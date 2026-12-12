@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
 import db0_vfs  # noqa: E402
-import v010_core_service  # noqa: E402
+import placement_service  # noqa: E402
 import viewer_payload  # noqa: E402
 
 
@@ -121,10 +121,10 @@ def test_liblzo2_lookup_order() -> None:
 
 
 def test_placement_move_keeps_one_object() -> None:
-    v010_core_service.CURRENT_STATE["placed_objects"] = []
-    v010_core_service.UNDO_STACK.clear()
-    v010_core_service.REDO_STACK.clear()
-    placed = v010_core_service.handle_placement_action({
+    placement_service.CURRENT_STATE["placed_objects"] = []
+    placement_service.UNDO_STACK.clear()
+    placement_service.REDO_STACK.clear()
+    placed = placement_service.handle_placement_action({
         "op": "place",
         "level": "l01_escape",
         "section": "quest_case_01",
@@ -138,7 +138,7 @@ def test_placement_move_keeps_one_object() -> None:
     assert placed["ok"] is True
     assert len(placed["objects"]) == 1
     obj_id = placed["object"]["id"]
-    moved = v010_core_service.handle_placement_action({
+    moved = placement_service.handle_placement_action({
         "op": "move",
         "id": obj_id,
         "level": "l01_escape",
@@ -151,37 +151,45 @@ def test_placement_move_keeps_one_object() -> None:
     assert moved["objects"][0]["id"] == obj_id
     assert moved["objects"][0]["x"] == 8.5
     assert moved["objects"][0]["z"] == -4.25
-    undone = v010_core_service.perform_undo()
+    undone = placement_service.perform_undo()
     restored = [o for o in undone["state"]["placed_objects"] if o.get("level") == "l01_escape"]
     assert len(restored) == 1
     assert restored[0]["id"] == obj_id
     assert restored[0]["x"] == 1.0
-    redone = v010_core_service.perform_redo()
+    redone = placement_service.perform_redo()
     again = [o for o in redone["state"]["placed_objects"] if o.get("level") == "l01_escape"]
     assert len(again) == 1
     assert again[0]["x"] == 8.5
 
 
+def _frontend_sources() -> str:
+    parts = [(ROOT / "frontend" / "index.html").read_text(encoding="utf-8")]
+    for path in sorted((ROOT / "frontend" / "js").glob("*.js")):
+        parts.append(path.read_text(encoding="utf-8"))
+    parts.append((ROOT / "frontend" / "studio_asset_registry.js").read_text(encoding="utf-8"))
+    return "\n".join(parts)
+
+
 def test_viewer_sources_use_canonical_path() -> None:
     html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-    placed = (ROOT / "frontend" / "studio_v010_alpha.js").read_text(encoding="utf-8")
-    assert "cdnjs.cloudflare.com" not in html
-    assert "cdn.jsdelivr.net" not in html
+    sources = _frontend_sources()
+    assert "cdnjs.cloudflare.com" not in sources
+    assert "cdn.jsdelivr.net" not in sources
     assert "/vendor/three/r128/three.min.js" in html
-    assert "webglcontextlost" in html
-    assert "webglcontextrestored" in html
-    assert "AbortController" in html or "createLoadState" in html
-    assert "isSpawnEntity" in html
-    assert "hideSourceTriangles" in html
-    assert "selectionWire" in html
-    assert "syncStaticVisualWireframes" in html
-    assert "clearAll3DSelection" in html
-    assert "record.boxWire = boxWire" in html or "boxWire," in html
-    assert "clearAll3DSelection();" in html
-    assert "cage.visible = Boolean(selected)" in placed
-    assert "scene.remove(studioPlacementGroup3D)" not in placed
-    assert "meshToken" in placed
-    assert "moveInPlace" in placed
+    assert "webglcontextlost" in sources
+    assert "webglcontextrestored" in sources
+    assert "AbortController" in sources or "createLoadState" in sources
+    assert "isSpawnEntity" in sources
+    assert "hideSourceTriangles" in sources
+    assert "selectionWire" in sources
+    assert "syncStaticVisualWireframes" in sources
+    assert "clearAll3DSelection" in sources
+    assert "record.boxWire = boxWire" in sources or "boxWire," in sources
+    assert "clearAll3DSelection();" in sources
+    assert "cage.visible = Boolean(selected)" in sources
+    assert "scene.remove(studioPlacementGroup3D)" not in sources
+    assert "meshToken" in sources
+    assert "moveInPlace" in sources
     assert "getdata(" not in (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
 
 

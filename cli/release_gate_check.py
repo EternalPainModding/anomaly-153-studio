@@ -56,10 +56,9 @@ def run_static_gate() -> int:
             errors.append(f"[FORBIDDEN_REF] '{m_fw.group(0)}' found in {rel}")
 
         if rel.startswith("frontend/") and rel.endswith((".html", ".js", ".css")):
-            if rel != "frontend/studio_v010_alpha.js":
-                umlauts = UMLAUT_PATTERN.findall(txt)
-                if umlauts:
-                    errors.append(f"[GERMAN_UMLAUT] {rel} contains German umlaut words: {umlauts[:5]}")
+            umlauts = UMLAUT_PATTERN.findall(txt)
+            if umlauts:
+                errors.append(f"[GERMAN_UMLAUT] {rel} contains German umlaut words: {umlauts[:5]}")
             emojis = EMOJI_PATTERN.findall(txt)
             if emojis:
                 errors.append(f"[EMOJI_FORBIDDEN] {rel} contains emojis: {list(set(emojis))[:5]}")

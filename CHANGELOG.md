@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [v0.2.0] — 2026-12-12 (3D Level and Quest Editor, dev)
+
+### Changed
+- Replaced the multi-tab editor with one three-pane workspace: Scene Outliner, 3D Viewport, and Assets / Inspector.
+- The toolbar is Level, Translate / Rotate / Scale, Undo, Redo, Quests, and Export Mod.
+- The quest drawer edits id, title, description, quest giver, objective type, a 3D trigger picked in the viewport, reward, and dialog text.
+- Export Mod writes a vanilla S.T.A.L.K.E.R. Anomaly 1.5.3 zip with task LTX, English string table, and the placed-spawn script.
+- `frontend/index.html` is a thin shell. Editor code lives in `frontend/styles.css` and `frontend/js/` modules.
+- `backend/server.py` is a thin router for levels, geometry, collision, textures, spawns, the asset catalog, quests, projects, settings, and mod export.
+- Placement undo/redo lives in `backend/placement_service.py`. Phase 1 geometry and VFS readers live in `backend/level_stream.py`.
+
+### Removed
+- Standalone OGF viewer, LTX editor, and addon packer tabs.
+- Premature services for dialog linking, typechecking, smart terrains, quest-item cloning, campaign presets, and grass details.
+
+---
+
 ## [v0.2.0-phase1] — 2026-12-12 (3D Viewer, dev)
 
 ### Fixed

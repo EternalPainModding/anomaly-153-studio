@@ -365,7 +365,7 @@ def import_mod_into_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     workspace (either into the currently active project or as a newly created project).
     """
     import project_service
-    import v010_core_service
+    import placement_service
     import db0_vfs
 
     mod_path_str = (payload.get("mod_path") or "").strip()
@@ -427,7 +427,7 @@ def import_mod_into_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     else:
         return {"ok": False, "error": f"Unsupported mod format: {src}"}
 
-    v010_core_service.append_log(
+    placement_service.append_log(
         "INFO",
         f"Imported mod '{src.name}' -> project '{proj_id}' ({len(copied_files)} files copied into gamedata/).",
         f"Импортирован мод '{src.name}' -> проект '{proj_id}' ({len(copied_files)} файлов скопировано в gamedata/).",

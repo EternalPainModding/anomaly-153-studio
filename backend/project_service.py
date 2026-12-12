@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import settings_service
-import v010_core_service
+import placement_service
 
 STUDIO_ROOT = (
     Path(os.environ["ANOMALY_STUDIO_ROOT"]).resolve()
@@ -110,8 +110,8 @@ def get_project_summary(project_id: str, active_project_id: str = "default") -> 
     placed_count = 0
     quest_count = 0
     dialog_count = 0
-    if pid == active_project_id and v010_core_service.CURRENT_STATE.get("project") == pid:
-        st = v010_core_service.CURRENT_STATE
+    if pid == active_project_id and placement_service.CURRENT_STATE.get("project") == pid:
+        st = placement_service.CURRENT_STATE
         placed_count = len(st.get("placed_objects") or [])
         quest_count = len(st.get("quest_edits") or {})
         dialog_count = len(st.get("dialog_edits") or {})
@@ -154,8 +154,8 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
     manifest = load_manifest(pid)
     pdir = _project_dir(pid)
 
-    if v010_core_service.CURRENT_STATE.get("project") == pid:
-        state = v010_core_service.CURRENT_STATE
+    if placement_service.CURRENT_STATE.get("project") == pid:
+        state = placement_service.CURRENT_STATE
     else:
         state_file = pdir / "autosave" / "state_latest.json"
         state = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {}
@@ -301,6 +301,7 @@ def create_project(payload: Dict[str, Any]) -> Dict[str, Any]:
             "active_campaign": manifest["entry_campaign"],
             "active_dialog": manifest["entry_dialog"],
             "placed_objects": [],
+            "quests": [],
             "quest_edits": {},
             "dialog_edits": {},
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -310,7 +311,7 @@ def create_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     if payload.get("switch_to", True):
         return switch_project({"project_id": pid})
 
-    v010_core_service.append_log(
+    placement_service.append_log(
         "INFO",
         f"Created project '{title}' ({pid}) -> {pdir / 'project.anomaly'}",
         f"Создан проект '{title}' ({pid}) -> {pdir / 'project.anomaly'}",
@@ -321,38 +322,39 @@ def create_project(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     target_pid = sanitize_project_id(payload.get("project_id") or "default")
-    v010_core_service._persist_autosave("Pre-switch autosave", "Автосохранение перед переключением")
+    placement_service._persist_autosave("Pre-switch autosave", "Автосохранение перед переключением")
 
     settings_service.save_settings({"active_project": target_pid})
     _project_dir(target_pid)
     manifest = load_manifest(target_pid)
 
-    v010_core_service.UNDO_STACK.clear()
-    v010_core_service.REDO_STACK.clear()
-    v010_core_service.CURRENT_STATE.clear()
-    v010_core_service.CURRENT_STATE.update({
+    placement_service.UNDO_STACK.clear()
+    placement_service.REDO_STACK.clear()
+    placement_service.CURRENT_STATE.clear()
+    placement_service.CURRENT_STATE.update({
         "project": target_pid,
         "active_level": manifest.get("entry_level", "l01_escape"),
         "active_campaign": manifest.get("entry_campaign", "tm_escape.ltx"),
         "active_dialog": manifest.get("entry_dialog", "inf_trader_buy_transitions"),
         "placed_objects": [],
+        "quests": [],
         "quest_edits": {},
         "dialog_edits": {},
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     })
-    v010_core_service.load_autosave_state(target_pid)
-    v010_core_service.CURRENT_STATE["project"] = target_pid
-    v010_core_service._persist_autosave()
+    placement_service.load_autosave_state(target_pid)
+    placement_service.CURRENT_STATE["project"] = target_pid
+    placement_service._persist_autosave()
     lua_res = generate_lua_spawn_script(target_pid, write_to_disk=True)
 
-    v010_core_service.append_log(
+    placement_service.append_log(
         "INFO",
-        f"Switched active project to '{manifest.get('title', target_pid)}' ({target_pid}/project.anomaly, {len(v010_core_service.CURRENT_STATE.get('placed_objects', []))} placed 3D objects).",
-        f"Активный проект переключён на '{manifest.get('title', target_pid)}' ({target_pid}/project.anomaly, 3D объектов: {len(v010_core_service.CURRENT_STATE.get('placed_objects', []))}).",
+        f"Switched active project to '{manifest.get('title', target_pid)}' ({target_pid}/project.anomaly, {len(placement_service.CURRENT_STATE.get('placed_objects', []))} placed 3D objects).",
+        f"Активный проект переключён на '{manifest.get('title', target_pid)}' ({target_pid}/project.anomaly, 3D объектов: {len(placement_service.CURRENT_STATE.get('placed_objects', []))}).",
         category="project",
     )
     res = list_projects()
-    res["state"] = v010_core_service.CURRENT_STATE
+    res["state"] = placement_service.CURRENT_STATE
     res["lua_spawn_script"] = lua_res
     return res
 
@@ -361,8 +363,8 @@ def save_project_and_snapshot(payload: Dict[str, Any]) -> Dict[str, Any]:
     st = settings_service.load_settings()
     pid = sanitize_project_id(payload.get("project_id") or st.get("active_project") or "default")
     manifest = save_manifest(pid, payload)
-    v010_core_service.CURRENT_STATE["project"] = pid
-    v010_core_service._persist_autosave("Project Save", "Сохранение проекта")
+    placement_service.CURRENT_STATE["project"] = pid
+    placement_service._persist_autosave("Project Save", "Сохранение проекта")
     lua_res = generate_lua_spawn_script(pid, write_to_disk=True)
 
     snap_file = None
@@ -373,13 +375,13 @@ def save_project_and_snapshot(payload: Dict[str, Any]) -> Dict[str, Any]:
         snap_path = snap_dir / f"{ts}_{label or 'snap'}.json"
         snap_payload = {
             "manifest": manifest,
-            "state": v010_core_service.CURRENT_STATE,
+            "state": placement_service.CURRENT_STATE,
             "saved_at": datetime.now().isoformat(),
         }
         snap_path.write_text(json.dumps(snap_payload, indent=2, ensure_ascii=False), encoding="utf-8")
         snap_file = snap_path.name
 
-    v010_core_service.append_log(
+    placement_service.append_log(
         "INFO",
         f"Saved project '{manifest['title']}' ({pid}/project.anomaly) + generated {lua_res['script_rel']} ({lua_res['entity_count']} entities).",
         f"Проект '{manifest['title']}' ({pid}/project.anomaly) сохранён + сгенерирован {lua_res['script_rel']} (объектов: {lua_res['entity_count']}).",
@@ -532,7 +534,7 @@ def simulate_lua_spawn_script(project_id: Optional[str] = None) -> Dict[str, Any
     sim_logs: List[str] = [str(logs_tbl[k]) for k in logs_tbl] if logs_tbl else []
     ok = (first_run_count == gen["entity_count"]) and (duplicates_on_reload == 0)
 
-    v010_core_service.append_log(
+    placement_service.append_log(
         "INFO" if ok else "ERROR",
         f"[Lua Placer VM ({lua_version})] Executed {gen['script_rel']}: {first_run_count}/{gen['entity_count']} ALife entities spawned, {duplicates_on_reload} duplicates on save-reload, {len(story_map)} story_ids registered.",
         f"[Lua Placer VM ({lua_version})] Выполнен {gen['script_rel']}: создано {first_run_count}/{gen['entity_count']} объектов ALife, дубликатов при перезагрузке: {duplicates_on_reload}, story_id: {len(story_map)}.",

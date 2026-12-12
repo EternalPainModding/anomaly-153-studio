@@ -31,10 +31,12 @@ Go to [**Releases (`v0.1.1-alpha`)**](https://github.com/EternalPainModding/anom
 4. Click **Save & Mount VFS**. Anomaly Studio will immediately index all 68 `.db0` archives in the background.
 
 ### 3. First Steps in the Editor
-- **Tab 1 — Story, Dialog & Quest Builder:** Create or edit quests and NPC dialogs in a visual node graph (`Drag & Drop` to connect lines, `Click` a wire to disconnect), edit conditions in the right-hand Inspector, or pick 3D target coordinates directly from the map.
-- **Tab 2 — 3D World & Object Placement:** Pick any Anomaly level (e.g. `l01_escape`), move around with **`WASD` + Right-Click Mouse Look**, click any 3D object or spawn to inspect it, or place new `.ogf` objects with **Snap to Ground (`G`)** and **Surface Normal (`N`)**.
-- **Tab 3 — 3D Asset & `.OGF` Viewer:** Browse and preview `.ogf` models and `.dds` textures directly from the `.db0` archives.
-- **Tab 4 — `.db0` Packer & Pre-Flight Check:** Run **Spawn & Load Check** to verify your changes in the bottom Console, then export your mod as a `.db0` file or MO2 `.zip` package.
+The editor is one screen:
+- **Level** in the toolbar loads an Anomaly 1.5.3 map into the 3D viewport.
+- **Scene Outliner** lists spawns, placed objects, and quest markers. Click a row to select it.
+- **Assets** places NPCs, mutants, props, anomalies, and quest triggers with a click in the viewport.
+- **Inspector** edits position, rotation, name, section, and visual, and shows quest fields for a quest marker.
+- **Quests** opens the drawer. Use **Pick in 3D** to set the trigger, then **Export Mod** to write a vanilla Anomaly 1.5.3 zip.
 
 <details>
 <summary><b>Running from Source (Optional — Python 3.10+)</b></summary>
@@ -51,13 +53,13 @@ python3 backend/server.py
 
 ---
 
-## Current Features in `v0.1.1-alpha` (Tech Demo)
+## Current Features in `v0.2.0` (dev)
 
-- **Direct `.db0` Virtual File System (VFS):** Streams levels, `.ogf` meshes, `.dds` textures, `.ltx` configs, and `.xml` dialogs directly from Anomaly's `db/*.db0` archives without unpacking.
-- **Visual Quest & Dialog Graph (Tab 1):** Drag-and-drop node connections, resizable property inspector, pre-flight syntax & softlock checks, and 3D map target picker (`LVID` / `GVID`).
-- **3D Level & Placement Preview (Tab 2):** Renders `level.cform` collision geometry, `level + level.geom` textured static meshes, 3D trees, `level.ai` navigation nodes, and `.ogf` spawns with a 3D Transform Gizmo (`Move`, `Rotate`, `Scale`, `Snap to Ground [G]`, `Surface Normal [N]`, `Grid Snap`) and automatic `alife_create` Lua spawn script generation.
-- **`.OGF` Viewer & `.db0` / MO2 Exporter (Tabs 3 & 4):** Live `.ogf` + `.dds` model preview, pre-flight validation console, `Ctrl+Z` / `Ctrl+Y` Undo/Redo, crash-recovery autosave, and standalone `.db0` / `.zip` export.
-- **Interface Languages:** English (`EN` primary) + Russian (`RU (Exp)` experimental preview).
+- **Direct `.db0` Virtual File System (VFS):** Streams level geometry, collision, `.ogf` meshes, and `.dds` textures from Anomaly 1.5.3 archives without unpacking them.
+- **Single 3D workspace:** Level selector, translate / rotate / scale gizmo, undo / redo, scene outliner, asset browser, and inspector.
+- **Quests:** Create quests with a 3D trigger, giver, objective, reward, and dialog text, then include them in the mod export.
+- **Vanilla export:** One click writes a Mod Organizer 2 zip with task LTX, an English string table, and the placed-spawn script for S.T.A.L.K.E.R. Anomaly 1.5.3.
+- **Interface language:** English.
 
 ---
 
