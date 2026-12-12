@@ -823,14 +823,20 @@ window.showStudioToast = function(msg, isError) {
     }
 
     if (typeof mapScene === "undefined" || !mapScene || typeof THREE === "undefined") return;
+    const loadGen = window._levelLoadGen || 0;
+    const signal = window._levelLoadSignal || null;
     if (window._grass3DGroup) {
       mapScene.remove(window._grass3DGroup);
+      if (typeof window.disposeObject3D === "function") window.disposeObject3D(window._grass3DGroup, { textures: false });
       window._grass3DGroup = null;
     }
 
     try {
-      const resp = await fetch(`/api/level_details/${encodeURIComponent(lvl)}?max_instances=22000`);
+      const resp = await fetch(`/api/level_details/${encodeURIComponent(lvl)}?max_instances=22000`, signal ? { signal } : {});
+      if ((window._levelLoadGen || 0) !== loadGen) return;
+      if (!resp.ok) return;
       const data = await resp.json();
+      if ((window._levelLoadGen || 0) !== loadGen) return;
       if (!data || !data.ok || !data.positions || !data.positions.length) return;
 
       const atlasTex = (typeof getThreeTexture === "function")
@@ -915,10 +921,15 @@ window.showStudioToast = function(msg, isError) {
       const grp = new THREE.Group();
       grp.name = "levelDetailsGrass3D";
       grp.add(instMesh);
+      if ((window._levelLoadGen || 0) !== loadGen) {
+        if (typeof window.disposeObject3D === "function") window.disposeObject3D(grp, { textures: false });
+        return;
+      }
       mapScene.add(grp);
       window._grass3DGroup = grp;
       window._grassLoadedForLevel = lvl;
     } catch (e) {
+      if (e && e.name === "AbortError") return;
       console.warn("Failed to load 3D grass details:", e);
     }
   };

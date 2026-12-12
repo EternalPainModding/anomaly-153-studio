@@ -6,9 +6,10 @@
   <meta name="color-scheme" content="dark" />
   <link rel="icon" type="image/png" href="assets/favicon.png" />
   <title>S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (v0.1.1-alpha)</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
+  <script src="/vendor/three/r128/three.min.js"></script>
+  <script src="/vendor/three/r128/OrbitControls.js"></script>
+  <script src="/vendor/three/r128/TransformControls.js"></script>
+  <script src="/studio_asset_registry.js"></script>
   <style>
     :root {
       --bg-dark: #0f1114;
@@ -410,7 +411,9 @@
       <button class="btn" onclick="resetCamera()" title="Shortcut: Home — Reset camera" data-i18n="btn_reset_cam">Reset</button>
     </div>
     <div id="hoverTooltip" style="position:fixed;display:none;pointer-events:none;z-index:999;background:rgba(15,19,24,0.95);border:1px solid var(--accent);color:var(--text);padding:6px 10px;border-radius:5px;font-size:11px;box-shadow:0 4px 12px rgba(0,0,0,0.5);"></div>
-    <div id="mapCanvas" style="flex:1; width:100%; height:100%; position:relative;"></div>
+    <div id="mapCanvas" style="flex:1; width:100%; height:100%; position:relative;">
+      <div id="webglContextNotice" style="display:none;position:absolute;left:12px;bottom:12px;z-index:40;max-width:460px;background:#141000;color:#f5c400;border:1px solid #f5c400;padding:8px 12px;font-size:12px;line-height:1.4;"></div>
+    </div>
     <div class="hud-overlay" id="mapHud">
       Arrow Keys: Camera | LMB on Object + Drag: Move on Terrain | W: Move | E: Rotate | R: Click-Spawn | G: Ground Snap | F: Focus | Ctrl+D: Clone | ?: Shortcuts
     </div>
@@ -774,10 +777,12 @@ function getThreeTexture(texPath, levelName) {
   const key = (levelName || '') + ':' + texPath;
   if (loadedTexCache[key]) return loadedTexCache[key];
   const url = `/api/texture/${encodeURIComponent(texPath)}` + (levelName ? `?level=${encodeURIComponent(levelName)}` : '');
-  const tex = texLoader.load(url, () => { if (ogfRenderer && ogfScene && ogfCamera) ogfRenderer.render(ogfScene, ogfCamera); });
+  const tex = texLoader.load(url, () => { if (ogfRenderer && ogfScene && ogfCamera && !window._webglContextLost) ogfRenderer.render(ogfScene, ogfCamera); });
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.flipY = false;
+  tex.userData = tex.userData || {};
+  tex.userData.sharedCache = true;
   loadedTexCache[key] = tex;
   return tex;
 }
@@ -1038,6 +1043,8 @@ function initMap3D() {
   mapRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   mapRenderer.domElement.style.cssText = 'width:100%;height:100%;display:block;';
   container.appendChild(mapRenderer.domElement);
+  mapRenderer.domElement.addEventListener('webglcontextlost', onMapWebglContextLost, false);
+  mapRenderer.domElement.addEventListener('webglcontextrestored', onMapWebglContextRestored, false);
 
   window.mapRenderer = mapRenderer;
   window.cformMeshes = cformMeshes;
@@ -1096,7 +1103,7 @@ function initMap3D() {
     const autoGround = Boolean(document.getElementById('chkCformSnap3D')?.checked || document.getElementById('chkSdkNormalAlign')?.checked || document.getElementById('chkSdkVertexSnap')?.checked);
     if (isHorizDrag && autoGround && transformControl.object && typeof raycastGroundAt === 'function') {
       const o = transformControl.object;
-      const halfH = o.userData?.isStaticLevelVisual ? (((o.userData.bboxSize && o.userData.bboxSize[1]) || 1.0) * 0.5) : (o.userData?.isMarkerSphere ? 1.2 : 0);
+      const halfH = o.userData?.isStaticLevelVisual ? (((o.userData.bboxSize && o.userData.bboxSize[1]) || 1.0) * 0.5) : (o.userData?.isSpawnEntity ? 0 : (o.userData?.isMarkerSphere ? 1.2 : 0));
       const hit = raycastGroundAt(o.position.x, o.position.y - halfH, o.position.z);
       if (hit) {
         o.position.y = Number((hit.point.y + halfH).toFixed(3));
@@ -1121,12 +1128,14 @@ function initMap3D() {
       document.getElementById('inspRotZ').value = Number(o.rotation.z.toFixed(3));
       return;
     }
-    if (transformControl.object && selectedSpawnIndex >= 0 && currentSpawns[selectedSpawnIndex]) {
+    if (transformControl.object && (transformControl.object.userData?.isSpawnEntity || selectedSpawnIndex >= 0) && currentSpawns[transformControl.object.userData?.spawnIndex ?? selectedSpawnIndex]) {
       const obj = transformControl.object;
-      const sp = currentSpawns[selectedSpawnIndex];
+      const spawnIdx = obj.userData?.spawnIndex ?? selectedSpawnIndex;
+      const sp = currentSpawns[spawnIdx];
+      const yOffset = obj.userData?.isSpawnEntity ? 0 : (obj.userData?.isMarkerSphere ? 1.2 : 0);
       sp.position = [
         Number(obj.position.x.toFixed(3)),
-        Number((obj.position.y - (obj.userData.isMarkerSphere ? 1.2 : 0)).toFixed(3)),
+        Number((obj.position.y - yOffset).toFixed(3)),
         Number(obj.position.z.toFixed(3))
       ];
       if (transformControl.getMode() === 'rotate') {
@@ -1144,7 +1153,11 @@ function initMap3D() {
       document.getElementById('inspRotX').value = sp.rotation[0];
       document.getElementById('inspRotY').value = sp.rotation[1];
       document.getElementById('inspRotZ').value = sp.rotation[2];
-      syncSpawn3DAndMarkerPositions(selectedSpawnIndex);
+      if (obj.userData?.isSpawnEntity) rememberSpawnPose(spawnIdx, sp);
+      else syncSpawn3DAndMarkerPositions(spawnIdx);
+      if (selectionRingMesh && selectionRingMesh.visible) {
+        selectionRingMesh.position.set(sp.position[0], sp.position[1] + 0.15, sp.position[2]);
+      }
     }
   });
   mapScene.add(transformControl);
@@ -1285,7 +1298,7 @@ function initMap3D() {
     } else if (keyLower === 'h' || e.key === '?') {
       if (typeof window.toggleShortcutsModal === 'function') window.toggleShortcutsModal();
     } else if (e.key === 'Escape') {
-      if (transformControl) transformControl.detach();
+      clearAll3DSelection();
       const lm = document.getElementById('layerDropdownMenu');
       if (lm) lm.style.display = 'none';
       const sm = document.getElementById('shortcutsModal');
@@ -1357,6 +1370,7 @@ function initMap3D() {
     }
     const isMapTabActive = Boolean(document.getElementById('tab-map')?.classList.contains('active'));
     const isOgfTabActive = Boolean(document.getElementById('tab-ogf')?.classList.contains('active'));
+    if (window._webglContextLost) return;
     if (isMapTabActive) {
       mapRenderer.render(mapScene, mapCamera);
     } else if (isOgfTabActive && ogfControls) {
@@ -1367,42 +1381,407 @@ function initMap3D() {
   animate();
 }
 
+function disposeMaterialResources(mat, dropTextures) {
+  if (!mat || mat.userData?.shared) return;
+  if (dropTextures) {
+    const keys = ['map', 'alphaMap', 'normalMap', 'bumpMap', 'specularMap', 'emissiveMap', 'lightMap', 'aoMap', 'roughnessMap', 'metalnessMap'];
+    for (let i = 0; i < keys.length; i++) {
+      const tex = mat[keys[i]];
+      if (tex && !tex.userData?.sharedCache && typeof tex.dispose === 'function') tex.dispose();
+    }
+  }
+  if (typeof mat.dispose === 'function') mat.dispose();
+}
+
+function disposeObject3D(root, options) {
+  if (!root || typeof root.traverse !== 'function') return;
+  const dropTextures = Boolean(options && options.textures);
+  let seen = 0;
+  root.traverse((obj) => {
+    if (seen++ > 200000) return;
+    if (obj.geometry && !obj.geometry.userData?.shared && typeof obj.geometry.dispose === 'function') obj.geometry.dispose();
+    const mats = Array.isArray(obj.material) ? obj.material : (obj.material ? [obj.material] : []);
+    const mlim = Math.min(mats.length, 512);
+    for (let i = 0; i < mlim; i++) disposeMaterialResources(mats[i], dropTextures);
+  });
+}
+window.disposeObject3D = disposeObject3D;
+
+function showWebglNotice(text) {
+  const note = document.getElementById('webglContextNotice');
+  if (!note) return;
+  note.textContent = text;
+  note.style.display = 'block';
+}
+
+function hideWebglNotice() {
+  const note = document.getElementById('webglContextNotice');
+  if (note) note.style.display = 'none';
+}
+
+function onMapWebglContextLost(event) {
+  if (event) event.preventDefault();
+  window._webglContextLost = true;
+  showWebglNotice('WebGL context lost. The 3D view will reload when the browser restores the graphics context.');
+}
+
+function onMapWebglContextRestored() {
+  window._webglContextLost = false;
+  hideWebglNotice();
+  loadLevel3D(window.currentLevel || currentLevel || 'l01_escape');
+}
+
+function beginLevelLoad(levelName) {
+  if (!window._levelLoadState && window.StudioAssetRegistry) {
+    window._levelLoadState = window.StudioAssetRegistry.createLoadState();
+  }
+  let generation;
+  if (window._levelLoadState && window.StudioAssetRegistry) {
+    generation = window.StudioAssetRegistry.nextGeneration(window._levelLoadState);
+    window._levelLoadAbort = window._levelLoadState.abort;
+    window._levelLoadSignal = window._levelLoadAbort ? window._levelLoadAbort.signal : null;
+  } else {
+    if (window._levelLoadAbort) window._levelLoadAbort.abort();
+    window._levelLoadAbort = new AbortController();
+    window._levelLoadSignal = window._levelLoadAbort.signal;
+    generation = (window._levelLoadGen || 0) + 1;
+  }
+  window._levelLoadGen = generation;
+  window._levelLoadName = levelName;
+  return generation;
+}
+
+function levelLoadIsCurrent(generation) {
+  if (window._levelLoadState && window.StudioAssetRegistry) {
+    return window.StudioAssetRegistry.isCurrentGeneration(window._levelLoadState, generation);
+  }
+  return generation === window._levelLoadGen;
+}
+
+function fetchOrNull(url, signal, asBuffer) {
+  return fetch(url, { signal: signal }).then((res) => {
+    if (!res || !res.ok) return null;
+    return asBuffer ? res.arrayBuffer() : res.json();
+  }).catch((err) => {
+    if (err && err.name === 'AbortError') throw err;
+    return null;
+  });
+}
+
+async function fetchLevelViewerPayloads(levelName, signal) {
+  const enc = encodeURIComponent(levelName);
+  const [cformBuf, geomBuf, aiData, spData, detailData, smartData] = await Promise.all([
+    fetchOrNull(`/api/level_cform_bin/${enc}`, signal, true),
+    fetchOrNull(`/api/level_geom/${enc}`, signal, true),
+    fetchOrNull(`/api/level_ai/${enc}?max_nodes=25000`, signal, false),
+    fetchOrNull(`/api/level_spawns/${enc}`, signal, false),
+    fetchOrNull(`/api/level_details/${enc}?max_instances=22000`, signal, false),
+    fetchOrNull(`/api/smart_terrains/${enc}`, signal, false)
+  ]);
+  return { cformBuf, geomBuf, aiData, spData, detailData, smartData };
+}
+
+function disposeStaticVisuals() {
+  window._staticTriOwner = new Map();
+  window._selectedStaticVisual = null;
+  if (!window._staticVisualRoot) return;
+  if (mapScene) mapScene.remove(window._staticVisualRoot);
+  disposeObject3D(window._staticVisualRoot, { textures: false });
+  window._staticVisualRoot = null;
+}
+
+function disposeLevelDynamicContent() {
+  window._spawnMeshEpoch = (window._spawnMeshEpoch || 0) + 1;
+  syncStaticVisualWireframes(null);
+  window._selectedStaticVisual = null;
+  if (selectionRingMesh) selectionRingMesh.visible = false;
+  if (highlightTriMesh) highlightTriMesh.visible = false;
+  if (transformControl) transformControl.detach();
+  disposeStaticVisuals();
+  for (let i = 0; i < 6; i++) {
+    if (!cformMeshes[i]) continue;
+    mapScene.remove(cformMeshes[i]);
+    disposeObject3D(cformMeshes[i], { textures: true });
+    cformMeshes[i] = null;
+  }
+  window._currentTerrainSplatTex = null;
+  window._currentLevelGeomAtlas = null;
+  window._cformTiledUVAttr = null;
+  window._cformSplatUVAttr = null;
+  window._cformBldgUVAttr = null;
+  window._cformTiledUVCount = 0;
+  window._cformTiledUVLevel = '';
+  window._currentLevelGeomGroups = null;
+  if (aiPoints) { mapScene.remove(aiPoints); disposeObject3D(aiPoints, { textures: false }); aiPoints = null; }
+  if (spawnGroup) { mapScene.remove(spawnGroup); disposeObject3D(spawnGroup, { textures: false }); spawnGroup = null; }
+  if (spawnOgfGroup) { mapScene.remove(spawnOgfGroup); disposeObject3D(spawnOgfGroup, { textures: false }); spawnOgfGroup = null; }
+  if (patrolGroup) { mapScene.remove(patrolGroup); disposeObject3D(patrolGroup, { textures: false }); patrolGroup = null; }
+  if (window._grass3DGroup) {
+    if (mapScene) mapScene.remove(window._grass3DGroup);
+    disposeObject3D(window._grass3DGroup, { textures: false });
+    window._grass3DGroup = null;
+    window._grassLoadedForLevel = null;
+  }
+  if (window._spawnAssetRegistry && window.StudioAssetRegistry) {
+    window.StudioAssetRegistry.syncToIds(window._spawnAssetRegistry, []);
+  }
+}
+
+function ensureStaticVisualRoot() {
+  if (!window._staticVisualRoot) {
+    const root = new THREE.Group();
+    root.name = 'StaticVisualCanonicalRoot';
+    mapScene.add(root);
+    window._staticVisualRoot = root;
+  }
+  return window._staticVisualRoot;
+}
+
+function staticFaceKey(faceIndex) {
+  return (window.currentLevel || currentLevel || '') + ':' + faceIndex;
+}
+
+function hideSourceTriangles(geometry, faceIndices) {
+  const indexAttr = geometry && geometry.index;
+  if (!indexAttr || !indexAttr.array) return 0;
+  const arr = indexAttr.array;
+  let hidden = 0;
+  const limit = Math.min(faceIndices.length, 6000);
+  for (let i = 0; i < limit; i++) {
+    const base = faceIndices[i] * 3;
+    if (base < 0 || base + 2 >= arr.length) continue;
+    const anchor = arr[base];
+    arr[base + 1] = anchor;
+    arr[base + 2] = anchor;
+    hidden += 1;
+  }
+  indexAttr.needsUpdate = true;
+  return hidden;
+}
+
+function staticWireId(group, index) {
+  const stored = group && group.userData && group.userData.logicId;
+  return stored || ('static:' + index);
+}
+
+function syncStaticVisualWireframes(activeRecord) {
+  const root = window._staticVisualRoot;
+  if (!root) return;
+  const limit = Math.min(root.children.length, 4000);
+  const ids = [];
+  for (let i = 0; i < limit; i++) {
+    const group = root.children[i];
+    const id = staticWireId(group, i);
+    if (group.userData) group.userData.logicId = id;
+    ids.push(id);
+  }
+  const activeGroup = activeRecord && activeRecord.proxyGroup;
+  const activeId = activeGroup && activeGroup.userData ? staticWireId(activeGroup, -1) : '';
+  const flags = window.StudioAssetRegistry
+    ? window.StudioAssetRegistry.wireVisibilityFor(ids, activeId)
+    : null;
+  for (let i = 0; i < limit; i++) {
+    const group = root.children[i];
+    const wire = group.userData && group.userData.selectionWire;
+    if (!wire) continue;
+    wire.visible = flags ? Boolean(flags[ids[i]]) : group === activeGroup;
+  }
+}
+
+function clearAll3DSelection() {
+  window._selectedStaticVisual = null;
+  window.selectedStudioObjectId = null;
+  selectedSpawnIndex = -1;
+  syncStaticVisualWireframes(null);
+  if (selectionRingMesh) selectionRingMesh.visible = false;
+  if (highlightTriMesh) highlightTriMesh.visible = false;
+  if (transformControl) transformControl.detach();
+  const placedList = document.getElementById('selPlacedEntityList');
+  if (placedList) placedList.value = '';
+  const hasPlaced = window.studioPlacementGroup3D || (window.placedStudioObjects && window.placedStudioObjects.length);
+  if (hasPlaced && typeof window.renderPlaced3DObjectsOnMap === 'function') window.renderPlaced3DObjectsOnMap();
+  if (typeof applySpawnLayerVisibility === 'function') applySpawnLayerVisibility();
+}
+window.syncStaticVisualWireframes = syncStaticVisualWireframes;
+window.clearAll3DSelection = clearAll3DSelection;
+
+function focusStaticVisualGroup(group) {
+  if (!group) return;
+  const record = group.userData.record || null;
+  clearAll3DSelection();
+  window._selectedStaticVisual = record;
+  syncStaticVisualWireframes(record);
+  window.selectedStudioObjectId = null;
+  selectedSpawnIndex = -1;
+  const p = group.position;
+  const setVal = (id, value) => { const el = document.getElementById(id); if (el) el.value = value; };
+  setVal('inspName', group.userData.name || '');
+  setVal('inspSection', 'static_level_visual');
+  setVal('inspVisual', group.userData.tex ? ('textures/' + group.userData.tex + '.dds') : '');
+  setVal('inspPosX', Number(p.x.toFixed(2)));
+  setVal('inspPosY', Number(p.y.toFixed(2)));
+  setVal('inspPosZ', Number(p.z.toFixed(2)));
+  setVal('inspRotX', Number(group.rotation.x.toFixed(3)));
+  setVal('inspRotY', Number(group.rotation.y.toFixed(3)));
+  setVal('inspRotZ', Number(group.rotation.z.toFixed(3)));
+  if (selectionRingMesh) {
+    selectionRingMesh.position.set(p.x, p.y, p.z);
+    selectionRingMesh.visible = true;
+  }
+  if (transformControl && editorMode !== 'place') {
+    transformControl.attach(group);
+    transformControl.setMode(editorMode === 'rotate' ? 'rotate' : (editorMode === 'scale' ? 'scale' : 'translate'));
+  }
+}
+
+function rememberSpawnPose(index, sp) {
+  if (!window.StudioAssetRegistry || !sp || !sp.position) return;
+  if (!window._spawnAssetRegistry) window._spawnAssetRegistry = window.StudioAssetRegistry.createRegistry();
+  const id = 'spawn:' + index;
+  const pose = {
+    x: sp.position[0], y: sp.position[1], z: sp.position[2],
+    rotY: (sp.rotation && sp.rotation[1]) || 0,
+    scale: 1
+  };
+  const reg = window._spawnAssetRegistry;
+  if (!window.StudioAssetRegistry.countById(reg, id)) {
+    window.StudioAssetRegistry.upsertAsset(reg, id, { pose: pose, kind: 'spawn', mesh: sp.visual || '' });
+  } else {
+    window.StudioAssetRegistry.moveInPlace(reg, id, pose);
+  }
+}
+
+function syncSpawnRegistry() {
+  if (!window.StudioAssetRegistry) return;
+  if (!window._spawnAssetRegistry) window._spawnAssetRegistry = window.StudioAssetRegistry.createRegistry();
+  const ids = [];
+  const limit = Math.min(currentSpawns.length, 20000);
+  for (let i = 0; i < limit; i++) ids.push('spawn:' + i);
+  window.StudioAssetRegistry.syncToIds(window._spawnAssetRegistry, ids);
+  for (let i = 0; i < limit; i++) rememberSpawnPose(i, currentSpawns[i]);
+}
+
+function tagSpawnSubtree(root, index) {
+  const stack = [root];
+  let seen = 0;
+  while (stack.length && seen < 4000) {
+    const node = stack.pop();
+    seen += 1;
+    if (node && node.userData) node.userData.spawnIndex = index;
+    const kids = (node && node.children) || [];
+    const klim = Math.min(kids.length, 256);
+    for (let i = 0; i < klim; i++) stack.push(kids[i]);
+  }
+}
+
+function assertUniqueSpawnEntities() {
+  if (!spawnGroup) return;
+  const seen = Object.create(null);
+  const n = Math.min(spawnGroup.children.length, 20000);
+  for (let i = 0; i < n; i++) {
+    const idx = spawnGroup.children[i].userData && spawnGroup.children[i].userData.spawnIndex;
+    if (seen[idx]) console.error('Spawn canonical group duplicated', idx);
+    seen[idx] = true;
+  }
+}
+
+function clearObjectChildren(holder) {
+  if (!holder) return;
+  let guard = 0;
+  while (holder.children.length > 0 && guard < 256) {
+    const child = holder.children[0];
+    holder.remove(child);
+    disposeObject3D(child, { textures: false });
+    guard += 1;
+  }
+}
+
+function createSpawnEntityGroup(sp, index, showLogic) {
+  const group = new THREE.Group();
+  const pos = sp.position || [0, 0, 0];
+  const rot = sp.rotation || sp.angle || [0, 0, 0];
+  group.position.set(pos[0] || 0, pos[1] || 0, pos[2] || 0);
+  group.rotation.set(rot[0] || 0, rot[1] || 0, rot[2] || 0, 'YXZ');
+  const isLogic = isInvisibleLogicSpawn(sp);
+  group.name = 'spawn-entity-' + index;
+  group.userData = {
+    isSpawnEntity: true,
+    isCanonicalAsset: true,
+    spawnIndex: index,
+    visual: sp.visual || '',
+    logicId: sp.section_name || sp.section || sp.entity_name || ('spawn_' + index),
+    isLogicZone: isLogic
+  };
+  const mat = new THREE.MeshStandardMaterial({
+    color: index === selectedSpawnIndex ? 0xffffff : getSpawnMarkerBaseColor(sp),
+    emissive: index === selectedSpawnIndex ? 0xe59a2e : 0x000000,
+    roughness: 0.3
+  });
+  const marker = new THREE.Mesh(window._spawnMarkerGeom, mat);
+  marker.name = 'spawnMarker';
+  marker.position.y = 1.2;
+  marker.userData = { spawnIndex: index, isMarkerSphere: true, isLogicZone: isLogic, part: 'marker' };
+  marker.visible = (!isLogic || showLogic);
+  group.add(marker);
+  const holder = new THREE.Group();
+  holder.name = 'spawnOgfHolder';
+  holder.userData = { spawnIndex: index, part: 'mesh' };
+  group.add(holder);
+  return group;
+}
+
+function rebuildSpawnEntities() {
+  window._spawnMeshEpoch = (window._spawnMeshEpoch || 0) + 1;
+  if (transformControl && transformControl.object && transformControl.object.userData?.isSpawnEntity) transformControl.detach();
+  if (spawnGroup && mapScene) {
+    mapScene.remove(spawnGroup);
+    disposeObject3D(spawnGroup, { textures: false });
+  }
+  spawnGroup = new THREE.Group();
+  spawnGroup.name = 'SpawnCanonicalRoot';
+  if (!window._spawnMarkerGeom) {
+    window._spawnMarkerGeom = new THREE.OctahedronGeometry(0.45, 1);
+    window._spawnMarkerGeom.userData = { shared: true };
+  }
+  const showLogic = Boolean(document.getElementById('chkLogicZones')?.checked);
+  const limit = Math.min(currentSpawns.length, 20000);
+  for (let i = 0; i < limit; i++) spawnGroup.add(createSpawnEntityGroup(normalizeSpawnObject(currentSpawns[i], i), i, showLogic));
+  mapScene.add(spawnGroup);
+  spawnOgfGroup = null;
+  spawnOgfLoadedCount = 0;
+  syncSpawnRegistry();
+  applySpawnLayerVisibility();
+  assertUniqueSpawnEntities();
+}
+
 async function loadLevel3D(levelName) {
   window.__level3DLoadedOnce = true;
+  const loadGen = beginLevelLoad(levelName);
   window.currentLevel = currentLevel = levelName;
   if (typeof window.syncEdenCampaignForLevel === 'function') window.syncEdenCampaignForLevel(levelName);
   spawnOgfLoadedCount = 0;
   document.getElementById('currentLevelBadge').textContent = levelName;
   document.getElementById('infoLevelName').textContent = levelName;
   filterLevels();
-
-  // Clear old meshes
-  for (let i = 0; i < 6; i++) {
-    if (cformMeshes[i]) {
-      mapScene.remove(cformMeshes[i]);
-      cformMeshes[i].geometry.dispose();
-      cformMeshes[i] = null;
-    }
-  }
-  if (aiPoints) { mapScene.remove(aiPoints); aiPoints.geometry.dispose(); aiPoints = null; }
-  if (spawnGroup) { mapScene.remove(spawnGroup); spawnGroup = null; }
-  if (spawnOgfGroup) { mapScene.remove(spawnOgfGroup); spawnOgfGroup = null; }
-  if (patrolGroup) { mapScene.remove(patrolGroup); patrolGroup = null; }
+  disposeLevelDynamicContent();
 
   document.getElementById('infoLevelMeta').textContent = `Loading 100% full-resolution multi-layer CFORM + satellite DDS texture for ${levelName}...`;
 
-  const [cformRes, geomRes, aiRes, spRes] = await Promise.all([
-    fetch(`/api/level_cform_bin/${levelName}`),
-    fetch(`/api/level_geom/${levelName}`).catch(() => null),
-    fetch(`/api/level_ai/${levelName}?max_nodes=25000`),
-    fetch(`/api/level_spawns/${levelName}`)
-  ]);
-  const [cformBuf, geomBuf, aiData, spData] = await Promise.all([
-    cformRes.arrayBuffer(),
-    (geomRes && geomRes.ok) ? geomRes.arrayBuffer() : Promise.resolve(null),
-    aiRes.json(),
-    spRes.json()
-  ]);
+  let payloads;
+  try {
+    payloads = await fetchLevelViewerPayloads(levelName, window._levelLoadSignal);
+  } catch (err) {
+    if (!levelLoadIsCurrent(loadGen) || (err && err.name === 'AbortError')) return;
+    console.warn('Level load failed', levelName, err);
+    return;
+  }
+  if (!levelLoadIsCurrent(loadGen)) return;
+  const cformBuf = payloads.cformBuf;
+  const geomBuf = payloads.geomBuf;
+  const aiData = payloads.aiData || { positions: [], covers: [], total_nodes: 0 };
+  const spData = payloads.spData || { spawns: [], patrols: [] };
+  window._levelDetailsPayload = payloads.detailData;
+  window._levelSmartTerrains = payloads.smartData;
 
   let minX = -200, minY = -20, minZ = -200, maxX = 200, maxY = 50, maxZ = 200;
   let totalVertices = 0, totalTriangles = 0;
@@ -1529,7 +1908,10 @@ async function loadLevel3D(levelName) {
           new THREE.TextureLoader().load(
             `/api/texture/terrain_splat?level=${encodeURIComponent(levelName)}`,
             splatTex => {
-              if (window.currentLevel !== levelName) return;
+              if (!levelLoadIsCurrent(loadGen) || window.currentLevel !== levelName) {
+                splatTex.dispose();
+                return;
+              }
               splatTex.wrapS = THREE.ClampToEdgeWrapping;
               splatTex.wrapT = THREE.ClampToEdgeWrapping;
               splatTex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -1574,7 +1956,10 @@ async function loadLevel3D(levelName) {
               side: THREE.DoubleSide
             }));
             new THREE.TextureLoader().load(`/api/texture/level_geom_atlas?level=${encodeURIComponent(levelName)}&v=14`, atlasTex => {
-              if (window.currentLevel !== levelName || !cformMeshes[1]) return;
+              if (!levelLoadIsCurrent(loadGen) || window.currentLevel !== levelName || !cformMeshes[1]) {
+                atlasTex.dispose();
+                return;
+              }
               window._currentLevelGeomAtlas = atlasTex;
               const atlasImg = atlasTex.image;
               if (atlasImg && atlasImg.width >= 128 && Array.isArray(groupsMeta) && groupsMeta.length > 0) {
@@ -1669,8 +2054,7 @@ async function loadLevel3D(levelName) {
   redoStack = [];
   updateUndoRedoButtons();
   document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
-  spawnOgfGroup = new THREE.Group();
-  mapScene.add(spawnOgfGroup);
+  if (!levelLoadIsCurrent(loadGen)) return;
   rebuildSpawnMarkers();
 
   // 4. Build Patrol Paths
@@ -1763,29 +2147,37 @@ function createThreeObjectFromOgfData(data, levelName, useTextures = true, wiref
 }
 
 async function spawnSingle3DOgfInMap(sp, index) {
-  if (!sp || !sp.visual || !spawnOgfGroup) return;
-  if (spawnOgfGroup.children.some(c => c.userData.spawnIndex === index)) return;
+  if (!sp || !sp.visual || !spawnGroup) return;
+  const entity = spawnGroup.children[index];
+  if (!entity || !entity.userData || !entity.userData.isSpawnEntity) return;
+  const holder = entity.getObjectByName('spawnOgfHolder');
+  if (!holder) return;
+  if (holder.userData.loadedVisual === sp.visual && holder.children.length > 0) return;
+  const epoch = window._spawnMeshEpoch || 0;
   const data = await fetchOgfCached(sp.visual, currentLevel);
+  if ((window._spawnMeshEpoch || 0) !== epoch || !entity.parent) return;
+  if (!spawnGroup || spawnGroup.children[index] !== entity) return;
+  if (holder.userData.loadedVisual === sp.visual && holder.children.length > 0) return;
+  clearObjectChildren(holder);
   if (!data || data.error) return;
   const obj = createThreeObjectFromOgfData(data, currentLevel, true, false);
-  obj.position.set(sp.position[0], sp.position[1], sp.position[2]);
-  const rot = sp.rotation || sp.angle;
-  if (rot) {
-    obj.rotation.set(rot[0], rot[1], rot[2], 'YXZ');
-  }
-  obj.userData = { spawnIndex: index, visual: sp.visual };
-  obj.traverse(m => { m.userData = { spawnIndex: index }; });
-  spawnOgfGroup.add(obj);
-  if (spawnGroup && spawnGroup.children[index]) {
-    spawnGroup.children[index].visible = false;
-  }
-  if (index === selectedSpawnIndex && transformControl && editorMode !== 'place') {
-    transformControl.attach(obj);
+  obj.userData = { spawnIndex: index, visual: sp.visual, part: 'mesh' };
+  let tagged = 0;
+  obj.traverse((node) => {
+    if (tagged++ > 4000) return;
+    node.userData = Object.assign({}, node.userData, { spawnIndex: index, visual: sp.visual, part: 'mesh' });
+  });
+  holder.add(obj);
+  holder.userData.loadedVisual = sp.visual;
+  const marker = entity.getObjectByName('spawnMarker');
+  if (marker) marker.visible = false;
+  if (index === selectedSpawnIndex && transformControl && editorMode !== 'place' && transformControl.object !== entity) {
+    transformControl.attach(entity);
   }
 }
 
 async function loadSpawn3DModelsBatch(batchSize = 25) {
-  if (!spawnOgfGroup) return;
+  if (!spawnGroup) return;
   let loaded = 0;
   while (spawnOgfLoadedCount < currentSpawns.length && loaded < batchSize) {
     const idx = spawnOgfLoadedCount++;
@@ -1893,47 +2285,74 @@ function getSpawnMarkerBaseColor(sp) {
   return 0x42c87a;
 }
 
-function updateSpawnMarkerHighlight() {
+function applySpawnLayerVisibility() {
   if (!spawnGroup) return;
+  const showMarkers = document.getElementById('chkSpawns') ? document.getElementById('chkSpawns').checked : true;
+  const showModels = document.getElementById('chkSpawnModels') ? document.getElementById('chkSpawnModels').checked : true;
   const showLogic = Boolean(document.getElementById('chkLogicZones')?.checked);
-  spawnGroup.children.forEach(mesh => {
-    const idx = mesh.userData.spawnIndex;
-    const sp = currentSpawns[idx];
-    if (!sp) return;
-    const hasLoadedOgf = Boolean(spawnOgfGroup && spawnOgfGroup.children.some(c => c.userData.spawnIndex === idx));
-    const isLogic = isInvisibleLogicSpawn(sp);
-    mesh.visible = (idx === selectedSpawnIndex && !hasLoadedOgf) || (!hasLoadedOgf && (!isLogic || showLogic));
-    if (mesh.material) {
-      mesh.material.color.setHex(idx === selectedSpawnIndex ? 0xffffff : getSpawnMarkerBaseColor(sp));
-      mesh.material.emissive.setHex(idx === selectedSpawnIndex ? 0xe59a2e : 0x000000);
+  spawnGroup.visible = Boolean(showMarkers || showModels);
+  const n = Math.min(spawnGroup.children.length, 20000);
+  for (let i = 0; i < n; i++) {
+    const group = spawnGroup.children[i];
+    if (!group.userData || !group.userData.isSpawnEntity) continue;
+    const marker = group.getObjectByName('spawnMarker');
+    const holder = group.getObjectByName('spawnOgfHolder');
+    const hasOgf = Boolean(holder && holder.children.length > 0);
+    const selected = group.userData.spawnIndex === selectedSpawnIndex;
+    const isLogic = Boolean(group.userData.isLogicZone);
+    if (marker) {
+      marker.visible = showMarkers && !hasOgf && (!isLogic || showLogic || selected);
+      if (marker.material && currentSpawns[i]) {
+        marker.material.color.setHex(selected ? 0xffffff : getSpawnMarkerBaseColor(currentSpawns[i]));
+        marker.material.emissive.setHex(selected ? 0xe59a2e : 0x000000);
+      }
     }
-  });
+    if (holder) holder.visible = showModels;
+  }
+}
+
+function updateSpawnMarkerHighlight() {
+  applySpawnLayerVisibility();
+}
+
+function spawnEntitiesMatchSnapshot() {
+  if (!spawnGroup || spawnGroup.children.length !== currentSpawns.length) return false;
+  const n = Math.min(currentSpawns.length, 20000);
+  for (let i = 0; i < n; i++) {
+    const group = spawnGroup.children[i];
+    const sp = currentSpawns[i];
+    if (!group || !group.userData || !group.userData.isSpawnEntity) return false;
+    if ((group.userData.visual || '') !== ((sp && sp.visual) || '')) return false;
+  }
+  return true;
+}
+
+function applySpawnHistoryToScene() {
+  if (!spawnEntitiesMatchSnapshot()) {
+    rebuildSpawnEntities();
+    if (document.getElementById('chkSpawnModels')?.checked) loadSpawn3DModelsBatch(35);
+    return;
+  }
+  const n = Math.min(currentSpawns.length, 20000);
+  for (let i = 0; i < n; i++) {
+    const sp = normalizeSpawnObject(currentSpawns[i], i);
+    const group = spawnGroup.children[i];
+    group.position.set(sp.position[0], sp.position[1], sp.position[2]);
+    group.rotation.set(sp.rotation[0], sp.rotation[1], sp.rotation[2], 'YXZ');
+    rememberSpawnPose(i, sp);
+  }
+  applySpawnLayerVisibility();
+  assertUniqueSpawnEntities();
 }
 
 function rebuildSpawnMarkers() {
-  if (transformControl) transformControl.detach();
-  if (spawnGroup) mapScene.remove(spawnGroup);
-  spawnGroup = new THREE.Group();
-  const sphereGeom = new THREE.OctahedronGeometry(0.45, 1);
-  const showLogic = Boolean(document.getElementById('chkLogicZones')?.checked);
-
-  currentSpawns.forEach((sp, i) => {
-    normalizeSpawnObject(sp, i);
-    const color = getSpawnMarkerBaseColor(sp);
-    const mat = new THREE.MeshStandardMaterial({
-      color: i === selectedSpawnIndex ? 0xffffff : color,
-      emissive: i === selectedSpawnIndex ? 0xe59a2e : 0x000000,
-      roughness: 0.3
-    });
-    const mesh = new THREE.Mesh(sphereGeom, mat);
-    mesh.position.set(sp.position[0], sp.position[1] + 1.2, sp.position[2]);
-    const isLogic = isInvisibleLogicSpawn(sp);
-    mesh.userData = { spawnIndex: i, isMarkerSphere: true, isLogicZone: isLogic };
-    const hasLoadedOgf = Boolean(spawnOgfGroup && spawnOgfGroup.children.some(c => c.userData.spawnIndex === i));
-    mesh.visible = (i === selectedSpawnIndex && !hasLoadedOgf) || (!hasLoadedOgf && (!isLogic || showLogic));
-    spawnGroup.add(mesh);
-  });
-  mapScene.add(spawnGroup);
+  const first = spawnGroup && spawnGroup.children[0];
+  const sameShape = Boolean(spawnGroup && spawnGroup.children.length === currentSpawns.length && first && first.userData && first.userData.isSpawnEntity);
+  if (!sameShape) {
+    rebuildSpawnEntities();
+    return;
+  }
+  applySpawnLayerVisibility();
 }
 
 function renderSpawnList(spawns) {
@@ -1970,25 +2389,13 @@ function filterSpawns() {
 
 function syncSpawn3DAndMarkerPositions(index) {
   const sp = currentSpawns[index];
-  if (!sp) return;
+  if (!sp || !spawnGroup) return;
   normalizeSpawnObject(sp, index);
-  if (spawnGroup) {
-    spawnGroup.children.forEach(m => {
-      if (m.userData.spawnIndex === index && m !== transformControl?.object) {
-        m.position.set(sp.position[0], sp.position[1] + 1.2, sp.position[2]);
-      }
-    });
-  }
-  if (spawnOgfGroup) {
-    spawnOgfGroup.children.forEach(c => {
-      if (c.userData.spawnIndex === index && c !== transformControl?.object) {
-        c.position.set(sp.position[0], sp.position[1], sp.position[2]);
-        c.rotation.set(sp.rotation[0], sp.rotation[1], sp.rotation[2], 'YXZ');
-      }
-    });
-  }
-  if (transformControl) {
-    transformControl.updateMatrixWorld();
+  const group = spawnGroup.children[index];
+  if (group && group.userData && group.userData.isSpawnEntity && transformControl?.object !== group) {
+    group.position.set(sp.position[0], sp.position[1], sp.position[2]);
+    group.rotation.set(sp.rotation[0], sp.rotation[1], sp.rotation[2], 'YXZ');
+    rememberSpawnPose(index, sp);
   }
   if (selectionRingMesh && selectionRingMesh.visible) {
     selectionRingMesh.position.set(sp.position[0], sp.position[1] + 0.15, sp.position[2]);
@@ -2206,10 +2613,7 @@ function updateUniversalPickCard(typeLabel, coordsText, title, subtitle, deepObj
 
 function selectSpawn(index, flyTo = true) {
   if (index < 0 || index >= currentSpawns.length) return;
-  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) { mapScene.remove(window._selectedStaticVisual.proxyGroup); window._selectedStaticVisual = null; }
-  window.selectedStudioObjectId = null;
-  const selPl = document.getElementById('selPlacedEntityList');
-  if (selPl) selPl.value = '';
+  clearAll3DSelection();
   selectedSpawnIndex = index;
   const sp = normalizeSpawnObject(currentSpawns[index], index);
   document.getElementById('inspName').value = sp.entity_name || sp.name || '';
@@ -2244,13 +2648,11 @@ function selectSpawn(index, flyTo = true) {
 
   updateSpawnMarkerHighlight();
 
-  // Attach 3D Transform Gizmo to the selected spawn's marker sphere or 3D OGF!
+  // Attach the gizmo to the one canonical group (mesh, marker, and logic id move together).
   if (transformControl && editorMode !== 'place') {
-    const ogfObj = spawnOgfGroup?.children.find(c => c.userData.spawnIndex === index);
-    const markerObj = spawnGroup?.children.find(c => c.userData.spawnIndex === index);
-    const targetObj = ogfObj || markerObj;
-    if (targetObj) {
-      transformControl.attach(targetObj);
+    const entity = spawnGroup?.children[index];
+    if (entity && entity.userData?.isSpawnEntity) {
+      transformControl.attach(entity);
       transformControl.setMode(editorMode === 'rotate' ? 'rotate' : (editorMode === 'scale' ? 'scale' : 'translate'));
     }
   }
@@ -2290,19 +2692,7 @@ function pushUndoSnapshot() {
 }
 
 function refreshSpawn3DOgfSceneAfterHistory() {
-  if (!spawnOgfGroup) return;
-  const toRemove = [];
-  spawnOgfGroup.children.forEach(c => {
-    const idx = c.userData.spawnIndex;
-    const sp = currentSpawns[idx];
-    if (!sp || sp.visual !== c.userData.visual) {
-      toRemove.push(c);
-    } else {
-      c.position.set(sp.position[0], sp.position[1], sp.position[2]);
-      c.rotation.set(sp.rotation[0], sp.rotation[1], sp.rotation[2], 'YXZ');
-    }
-  });
-  toRemove.forEach(c => spawnOgfGroup.remove(c));
+  applySpawnHistoryToScene();
 }
 
 function undoSpawnEdit() {
@@ -2313,8 +2703,7 @@ function undoSpawnEdit() {
   updateUndoRedoButtons();
   if (transformControl) transformControl.detach();
   document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
-  rebuildSpawnMarkers();
-  refreshSpawn3DOgfSceneAfterHistory();
+  applySpawnHistoryToScene();
   filterSpawns();
   if (currentSpawns.length > 0) {
     selectedSpawnIndex = Math.min(Math.max(0, selectedSpawnIndex), currentSpawns.length - 1);
@@ -2334,8 +2723,7 @@ function redoSpawnEdit() {
   updateUndoRedoButtons();
   if (transformControl) transformControl.detach();
   document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
-  rebuildSpawnMarkers();
-  refreshSpawn3DOgfSceneAfterHistory();
+  applySpawnHistoryToScene();
   filterSpawns();
   if (currentSpawns.length > 0) {
     selectedSpawnIndex = Math.min(Math.max(0, selectedSpawnIndex), currentSpawns.length - 1);
@@ -2395,21 +2783,11 @@ function updateSelectedSpawnField() {
     parseFloat(document.getElementById('inspRotZ').value) || 0
   ];
   normalizeSpawnObject(sp, selectedSpawnIndex);
-  // Live-update 3D marker, 3D OGF model, and TransformControl gizmo without rebuilding scene!
-  if (spawnGroup) {
-    spawnGroup.children.forEach(m => {
-      if (m.userData.spawnIndex === selectedSpawnIndex) {
-        m.position.set(sp.position[0], sp.position[1] + 1.2, sp.position[2]);
-      }
-    });
-  }
-  if (spawnOgfGroup) {
-    spawnOgfGroup.children.forEach(c => {
-      if (c.userData.spawnIndex === selectedSpawnIndex) {
-        c.position.set(sp.position[0], sp.position[1], sp.position[2]);
-        c.rotation.set(sp.rotation[0], sp.rotation[1], sp.rotation[2], 'YXZ');
-      }
-    });
+  const entity = spawnGroup && spawnGroup.children[selectedSpawnIndex];
+  if (entity && entity.userData && entity.userData.isSpawnEntity) {
+    entity.position.set(sp.position[0], sp.position[1], sp.position[2]);
+    entity.rotation.set(sp.rotation[0], sp.rotation[1], sp.rotation[2], 'YXZ');
+    rememberSpawnPose(selectedSpawnIndex, sp);
   }
   if (selectionRingMesh && selectionRingMesh.visible) {
     selectionRingMesh.position.set(sp.position[0], sp.position[1] + 0.15, sp.position[2]);
@@ -2460,24 +2838,23 @@ function deleteSelectedSpawn() {
   pushUndoSnapshot();
   const delIdx = selectedSpawnIndex;
   if (transformControl) transformControl.detach();
-  if (spawnOgfGroup) {
-    const toRemove = spawnOgfGroup.children.filter(c => c.userData.spawnIndex === delIdx);
-    toRemove.forEach(c => spawnOgfGroup.remove(c));
-    spawnOgfGroup.children.forEach(c => {
-      if (c.userData.spawnIndex > delIdx) {
-        c.userData.spawnIndex -= 1;
-        const newIdx = c.userData.spawnIndex;
-        c.traverse(m => { m.userData = { ...m.userData, spawnIndex: newIdx }; });
-      }
-    });
+  if (spawnGroup && spawnGroup.children[delIdx]) {
+    const removed = spawnGroup.children[delIdx];
+    spawnGroup.remove(removed);
+    disposeObject3D(removed, { textures: false });
   }
   currentSpawns.splice(delIdx, 1);
   currentSpawns.forEach((sp, i) => {
     sp.idx = sp.spawn_id = i;
     normalizeSpawnObject(sp, i);
   });
+  if (spawnGroup) {
+    const n = Math.min(spawnGroup.children.length, 20000);
+    for (let i = 0; i < n; i++) tagSpawnSubtree(spawnGroup.children[i], i);
+  }
+  syncSpawnRegistry();
   document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
-  rebuildSpawnMarkers();
+  applySpawnLayerVisibility();
   filterSpawns();
   if (currentSpawns.length > 0) {
     const nextIdx = Math.min(delIdx, currentSpawns.length - 1);
@@ -2544,6 +2921,12 @@ function selectStaticLevelVisualFromHit(hit) {
     }
   }
   if (!foundGroup) return false;
+  if (!window._staticTriOwner) window._staticTriOwner = new Map();
+  const alreadyOwned = window._staticTriOwner.get(staticFaceKey(hit.faceIndex));
+  if (alreadyOwned) {
+    focusStaticVisualGroup(alreadyOwned);
+    return true;
+  }
 
   const dStart = foundDraw ? foundDraw[0] : foundGroup.start;
   const dCount = foundDraw ? foundDraw[1] : foundGroup.count;
@@ -2597,6 +2980,16 @@ function selectStaticLevelVisualFromHit(hit) {
     }
   }
 
+  if (selectedTriIndices.length > 0) {
+    const freeTris = [];
+    const freeLimit = Math.min(selectedTriIndices.length, 6000);
+    for (let fi = 0; fi < freeLimit; fi++) {
+      const face = Math.floor(dStart / 3) + selectedTriIndices[fi];
+      if (!window._staticTriOwner.has(staticFaceKey(face))) freeTris.push(selectedTriIndices[fi]);
+    }
+    selectedTriIndices = freeTris;
+  }
+
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   const vertMap = new Map();
@@ -2648,13 +3041,6 @@ function selectStaticLevelVisualFromHit(hit) {
     subPos[i + 2] -= cz;
   }
 
-  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) {
-    if (transformControl && transformControl.object === window._selectedStaticVisual.proxyGroup) {
-      transformControl.detach();
-    }
-    mapScene.remove(window._selectedStaticVisual.proxyGroup);
-  }
-
   // Deselect any active Studio placed object or spawn so only this clicked 3D object is selected
   if (window.selectedStudioObjectId) {
     window.selectedStudioObjectId = null;
@@ -2678,36 +3064,60 @@ function selectStaticLevelVisualFromHit(hit) {
     new THREE.BoxGeometry(sx + 0.08, sy + 0.08, sz + 0.08),
     new THREE.MeshBasicMaterial({ color: 0x10b981, wireframe: true, transparent: true, opacity: 0.9, depthTest: false })
   );
+  boxWire.name = 'staticSelectionWire';
   boxWire.renderOrder = 995;
+  window._staticVisualSeq = (window._staticVisualSeq || 0) + 1;
+  const logicId = 'static:' + window._staticVisualSeq;
 
   const proxyGroup = new THREE.Group();
   proxyGroup.position.set(cx, cy, cz);
   const objName = `level_visual_${(foundGroup.tex || 'obj').split('/').pop()}_${drawIdxInGroup >= 0 ? drawIdxInGroup : foundGroup.groupIndex}`;
   const triCount = Math.round(subIdx.length / 3);
-  proxyGroup.userData = {
-    isStaticLevelVisual: true,
+  const record = {
+    proxyGroup,
+    boxWire,
     name: objName,
     tex: foundGroup.tex || 'unknown',
     dStart,
     dCount,
     triangles: triCount,
     origCenter: [cx, cy, cz],
-    bboxSize: [sx, sy, sz]
+    bboxSize: [sx, sy, sz],
+    logicId: logicId
+  };
+  proxyGroup.userData = {
+    isStaticLevelVisual: true,
+    isCanonicalAsset: true,
+    name: objName,
+    tex: foundGroup.tex || 'unknown',
+    logicId: logicId,
+    selectionWire: boxWire,
+    dStart,
+    dCount,
+    triangles: triCount,
+    origCenter: [cx, cy, cz],
+    bboxSize: [sx, sy, sz],
+    record: record
   };
   proxyGroup.add(proxyMesh);
   proxyGroup.add(boxWire);
-  mapScene.add(proxyGroup);
-
-  window._selectedStaticVisual = {
-    proxyGroup,
-    name: objName,
-    tex: foundGroup.tex || 'unknown',
-    dStart,
-    dCount,
-    triangles: triCount,
-    origCenter: [cx, cy, cz],
-    bboxSize: [sx, sy, sz]
-  };
+  const hiddenFaces = [];
+  if (selectedTriIndices.length > 0) {
+    const hideLimit = Math.min(selectedTriIndices.length, 6000);
+    for (let hi = 0; hi < hideLimit; hi++) hiddenFaces.push(Math.floor(dStart / 3) + selectedTriIndices[hi]);
+  } else {
+    const tri0 = Math.floor(dStart / 3);
+    const triN = Math.min(tri0 + Math.floor(dCount / 3), tri0 + 6000);
+    for (let face = tri0; face < triN; face++) {
+      if (!window._staticTriOwner.has(staticFaceKey(face))) hiddenFaces.push(face);
+    }
+  }
+  hideSourceTriangles(geom, hiddenFaces);
+  for (let oi = 0; oi < hiddenFaces.length; oi++) window._staticTriOwner.set(staticFaceKey(hiddenFaces[oi]), proxyGroup);
+  ensureStaticVisualRoot().add(proxyGroup);
+  window._selectedStaticVisual = record;
+  syncStaticVisualWireframes(record);
+  applySpawnLayerVisibility();
 
   document.getElementById('inspName').value = objName;
   document.getElementById('inspSection').value = 'static_level_visual';
@@ -2762,14 +3172,22 @@ function onMapPointerMove(e) {
 
   const interactiveTargets = [];
   if (window.studioPlacementGroup3D && window.studioPlacementGroup3D.visible) interactiveTargets.push(...window.studioPlacementGroup3D.children.filter(c => c.visible));
-  if (spawnOgfGroup && spawnOgfGroup.visible) interactiveTargets.push(...spawnOgfGroup.children.filter(c => c.visible));
+  if (window._staticVisualRoot) interactiveTargets.push(...window._staticVisualRoot.children);
   if (spawnGroup && spawnGroup.visible) interactiveTargets.push(...spawnGroup.children.filter(c => c.visible));
 
   const hits = raycaster.intersectObjects(interactiveTargets, true);
   if (hits.length > 0) {
     let obj = hits[0].object;
-    while (obj && obj.userData?.spawnIndex === undefined && obj.userData?.patrolIndex === undefined) {
+    while (obj && obj.userData?.spawnIndex === undefined && obj.userData?.patrolIndex === undefined && !obj.userData?.isStaticLevelVisual) {
       obj = obj.parent;
+    }
+    if (obj && obj.userData?.isStaticLevelVisual) {
+      mapRenderer.domElement.style.cursor = 'pointer';
+      tip.style.display = 'block';
+      tip.style.left = (e.clientX + 14) + 'px';
+      tip.style.top = (e.clientY + 14) + 'px';
+      tip.innerHTML = `<strong style="color:var(--accent);">${obj.userData.name || 'Static visual'}</strong><br/>Texture: <code>${obj.userData.tex || ''}</code>`;
+      return;
     }
     if (obj && obj.userData?.spawnIndex !== undefined) {
       const sp = currentSpawns[obj.userData.spawnIndex];
@@ -2843,9 +3261,7 @@ function onMapPointerUp(e) {
   if (window.studioPlacementGroup3D && window.studioPlacementGroup3D.visible) {
     pickCandidates.push(...window.studioPlacementGroup3D.children.filter(c => c.visible));
   }
-  if (spawnOgfGroup && spawnOgfGroup.visible) {
-    pickCandidates.push(...spawnOgfGroup.children.filter(c => c.visible));
-  }
+  if (window._staticVisualRoot) pickCandidates.push(...window._staticVisualRoot.children);
   if (spawnGroup && spawnGroup.visible) {
     pickCandidates.push(...spawnGroup.children.filter(c => c.visible));
   }
@@ -2854,13 +3270,21 @@ function onMapPointerUp(e) {
   if (objHits.length > 0) {
     for (const h of objHits) {
       let cur = h.object;
-      while (cur && cur.userData?.studioObjectId === undefined && cur.userData?.spawnIndex === undefined) {
+      while (cur && cur.userData?.studioObjectId === undefined && cur.userData?.spawnIndex === undefined && !cur.userData?.isStaticLevelVisual) {
         cur = cur.parent;
+      }
+      if (cur && cur.userData?.isStaticLevelVisual) {
+        if (highlightTriMesh) highlightTriMesh.visible = false;
+        focusStaticVisualGroup(cur);
+        return;
       }
       if (cur && cur.userData?.studioObjectId !== undefined && typeof window.selectStudioPlaced3DObject === 'function') {
         if (highlightTriMesh) highlightTriMesh.visible = false;
         window.selectStudioPlaced3DObject(cur.userData.studioObjectId, false);
         return;
+      }
+      if (cur && cur.userData?.spawnIndex !== undefined && !cur.userData?.isSpawnEntity && cur.parent && cur.parent.userData?.isSpawnEntity) {
+        cur = cur.parent;
       }
       if (cur && cur.userData?.spawnIndex !== undefined) {
         if (highlightTriMesh) highlightTriMesh.visible = false;
@@ -2883,7 +3307,7 @@ function onMapPointerUp(e) {
 
   // 4. Check raw CFORM Collision Triangles ONLY on explicit Alt+Click
   if (!e.altKey) {
-    if (highlightTriMesh) highlightTriMesh.visible = false;
+    clearAll3DSelection();
     return;
   }
   if (visibleCform.length > 0) {
@@ -2948,8 +3372,7 @@ function toggleMapLayers() {
     }
   }
   if (aiPoints) aiPoints.visible = document.getElementById('chkAI').checked;
-  if (spawnGroup) spawnGroup.visible = document.getElementById('chkSpawns').checked;
-  if (spawnOgfGroup) spawnOgfGroup.visible = document.getElementById('chkSpawnModels').checked;
+  applySpawnLayerVisibility();
   if (patrolGroup) patrolGroup.visible = document.getElementById('chkPatrols').checked;
 }
 

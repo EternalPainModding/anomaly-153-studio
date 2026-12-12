@@ -25,6 +25,7 @@ except ImportError:
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import viewer_payload
 import quest_logic_service
 try:
     import landscape_service
@@ -116,6 +117,7 @@ STUDIO_DIR = ROOT
 FRONTEND_DIR = STUDIO_DIR / "frontend"
 TEXTURE_CACHE_DIR = STUDIO_DIR / "_tex_cache"
 TEXTURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+LEVEL_PAYLOAD_DIR = STUDIO_DIR / ".studio_cache" / "level_payloads"
 
 FAST_CFORM_LIB = None
 _CFORM_NAME = "fast_cform.dll" if os.name == "nt" else "libfast_cform.so"
@@ -693,9 +695,7 @@ def build_level_terrain_splat_png(level_name: str) -> tuple[bytes, str] | None:
                 im = open_dds_fast(p)
                 ib = im.split()
                 rgb = Image.merge("RGB", (ib[0], ib[1] if len(ib) > 1 else ib[0], ib[2] if len(ib) > 2 else ib[0])).resize((tile_px, tile_px), Image.Resampling.BILINEAR)
-                sr = sum(rgb.getdata(0)) / float(tile_px * tile_px)
-                sg = sum(rgb.getdata(1)) / float(tile_px * tile_px)
-                sb = sum(rgb.getdata(2)) / float(tile_px * tile_px)
+                sr, sg, sb = viewer_payload.rgb_channel_means(rgb)
                 lr = [max(40, min(230, int((i - sr) * 0.55 + target_rgb[0]))) for i in range(256)]
                 lg = [max(40, min(230, int((i - sg) * 0.55 + target_rgb[1]))) for i in range(256)]
                 lb = [max(40, min(230, int((i - sb) * 0.55 + target_rgb[2]))) for i in range(256)]
@@ -750,13 +750,36 @@ def build_level_terrain_splat_png(level_name: str) -> tuple[bytes, str] | None:
         print(f"[terrain_splat] error for {level_name}: {e}")
         return None
 
-MEM_LEVEL_GEOM_CACHE = {}
 MEM_LEVEL_GEOM_TEX_LIST = {}
+
+def _remember_level_payload(kind: str, level_name: str, payload: bytes) -> bytes:
+    viewer_payload.memory_put(kind, level_name, payload)
+    try:
+        viewer_payload.write_disk_payload(LEVEL_PAYLOAD_DIR, kind, level_name, payload, max_files=6)
+    except OSError as exc:
+        print(f"level payload disk cache skipped for {level_name}: {exc}")
+    return payload
+
+
+def _lookup_level_payload(kind: str, level_name: str) -> bytes | None:
+    cached = viewer_payload.memory_get(kind, level_name)
+    if cached is not None:
+        return cached
+    try:
+        disk = viewer_payload.read_disk_payload(LEVEL_PAYLOAD_DIR, kind, level_name)
+    except OSError:
+        return None
+    if disk is None:
+        return None
+    viewer_payload.memory_put(kind, level_name, disk)
+    return disk
+
 
 def load_level_geom_binary_payload(level_name: str) -> bytes | None:
     """Extract all static building/structure/prop visuals from level + level.geom with their exact UVs and textures."""
-    if level_name in MEM_LEVEL_GEOM_CACHE:
-        return MEM_LEVEL_GEOM_CACHE[level_name]
+    cached = _lookup_level_payload("geom", level_name)
+    if cached is not None:
+        return cached
     lvl_dir = resolve_level_dir(level_name)
     lvl_path = lvl_dir / "level"
     geom_path = lvl_dir / "level.geom"
@@ -968,10 +991,7 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
             + bytes(out_tile)[: v_tot.value * 8]
             + bytes(out_idx)[: i_tot.value * 4]
         )
-        if len(MEM_LEVEL_GEOM_CACHE) >= 4:
-            MEM_LEVEL_GEOM_CACHE.clear()
-        MEM_LEVEL_GEOM_CACHE[level_name] = payload
-        return payload
+        return _remember_level_payload("geom", level_name, payload)
     except Exception as exc:
         print("load_level_geom_binary_payload error:", exc)
         return None
@@ -1060,6 +1080,16 @@ def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
 
 
 def load_cform_binary_payload(level_name: str) -> bytes | None:
+    cached = _lookup_level_payload("cform", level_name)
+    if cached is not None:
+        return cached
+    payload = _build_cform_binary_payload(level_name)
+    if payload is None:
+        return None
+    return _remember_level_payload("cform", level_name, payload)
+
+
+def _build_cform_binary_payload(level_name: str) -> bytes | None:
     cform_path = resolve_level_dir(level_name) / "level.cform"
     if not cform_path.is_file() or FAST_CFORM_LIB is None:
         return None
@@ -1605,6 +1635,27 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _accepts_gzip(self) -> bool:
+        headers = getattr(self, "headers", None)
+        if headers is None or not hasattr(headers, "get"):
+            return False
+        return viewer_payload.accepts_gzip(headers.get("Accept-Encoding"))
+
+    def send_octet_stream(self, payload: bytes) -> None:
+        body, encoded = viewer_payload.maybe_gzip(payload, self._accepts_gzip())
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        if encoded:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
     def do_OPTIONS(self):
         self.send_response(200)
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -1903,11 +1954,10 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if not payload:
                 self.send_json({"error": f"level.geom not found for {lvl}"}, 404)
                 return
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+            lod = viewer_payload.parse_lod((qs.get("lod") or ["1"])[0])
+            if lod >= 2:
+                payload = viewer_payload.decimate_geom_payload(payload, stride=lod)
+            self.send_octet_stream(payload)
             return
 
         if path.startswith("/api/level_spawns/"):
@@ -1963,13 +2013,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if payload is None:
                 self.send_json({"error": f"Failed to load binary cform for {lvl}"}, 404)
                 return
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(len(payload)))
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
-            self.end_headers()
-            self.wfile.write(payload)
+            self.send_octet_stream(payload)
             return
 
         if path == "/api/ogf_list":
