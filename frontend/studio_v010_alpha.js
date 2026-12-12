@@ -1351,6 +1351,8 @@
   window.studioGhostGroup3D = null;
   window.studioGhostRotY = 0;
   let studioPlacementGroup3D = null;
+  const placedGroupById = new Map();
+  let placedMeshSerial = 0;
   let _currentGhostMeshPath = "";
   let _ghostLoadingPath = "";
 
@@ -1438,7 +1440,13 @@
       if (data && !data.error && window.studioGhostGroup3D) {
         const holder = window.studioGhostGroup3D.getObjectByName("GhostOgfHolder");
         if (holder) {
-          while (holder.children.length > 0) holder.remove(holder.children[0]);
+          let ghostGuard = 0;
+          while (holder.children.length > 0 && ghostGuard < 32) {
+            const oldChild = holder.children[0];
+            holder.remove(oldChild);
+            if (typeof window.disposeObject3D === "function") window.disposeObject3D(oldChild, { textures: false });
+            ghostGuard += 1;
+          }
           const ogfObj = window.createThreeObjectFromOgfData(data, window.currentLevel || "l01_escape", true, false);
           ogfObj.traverse((m) => {
             if (m.isMesh && m.material) {
@@ -1791,7 +1799,8 @@
   }
 
   window.selectStudioPlaced3DObject = function (id, flyTo = false) {
-    if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup && window.mapScene) { window.mapScene.remove(window._selectedStaticVisual.proxyGroup); window._selectedStaticVisual = null; }
+    if (window.transformControl && window.transformControl.object?.userData?.isStaticLevelVisual) window.transformControl.detach();
+    window._selectedStaticVisual = null;
     window.selectedStudioObjectId = id;
     const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
     const sel = document.getElementById("selPlacedEntityList");
@@ -1847,6 +1856,15 @@
     obj.z = Number(threeGroup.position.z.toFixed(3));
     obj.rot_y = Number((((threeGroup.rotation.y * 180) / Math.PI) % 360).toFixed(1));
     obj.scale = Number((threeGroup.scale.x || 1.0).toFixed(2));
+    if (window.StudioAssetRegistry) {
+      if (!window._placedAssetRegistry) window._placedAssetRegistry = window.StudioAssetRegistry.createRegistry();
+      const pose = { x: obj.x, y: obj.y, z: obj.z, rotY: obj.rot_y || 0, scale: obj.scale || 1 };
+      if (!window.StudioAssetRegistry.countById(window._placedAssetRegistry, id)) {
+        window.StudioAssetRegistry.upsertAsset(window._placedAssetRegistry, id, { pose: pose, kind: "placed", mesh: obj.mesh || "" });
+      } else {
+        window.StudioAssetRegistry.moveInPlace(window._placedAssetRegistry, id, pose);
+      }
+    }
     syncInspectorToStudioObject(obj);
   };
 
@@ -2013,117 +2031,198 @@
       .catch(() => {});
   };
 
+  function disposePlacedCanonicalGroup(group) {
+    if (!group) return;
+    if (window.transformControl && window.transformControl.object === group) window.transformControl.detach();
+    if (group.parent) group.parent.remove(group);
+    if (typeof window.disposeObject3D === "function") window.disposeObject3D(group, { textures: false });
+  }
+
+  function paintPlacedChrome(group, selected) {
+    const ring = group.getObjectByName("placedRing");
+    const cone = group.getObjectByName("placedDir");
+    const cage = group.getObjectByName("placedCage");
+    const color = selected ? 0x10b981 : 0x38bdf8;
+    if (ring && ring.material && ring.material.color) {
+      ring.material.color.setHex(color);
+      ring.material.opacity = selected ? 0.95 : 0.7;
+    }
+    if (cone && cone.material && cone.material.color) cone.material.color.setHex(color);
+    if (cage && cage.material && cage.material.color) {
+      const holder = group.getObjectByName("placedOgfHolder");
+      const hasMesh = Boolean(holder && holder.children.length);
+      cage.material.color.setHex(color);
+      cage.material.opacity = selected ? 0.65 : (hasMesh ? 0.0 : 0.25);
+    }
+  }
+
+  function rememberPlacedAsset(obj) {
+    if (!window.StudioAssetRegistry || !obj || !obj.id) return;
+    if (!window._placedAssetRegistry) window._placedAssetRegistry = window.StudioAssetRegistry.createRegistry();
+    const pose = { x: obj.x || 0, y: obj.y || 0, z: obj.z || 0, rotY: obj.rot_y || 0, scale: obj.scale || 1 };
+    const reg = window._placedAssetRegistry;
+    if (!window.StudioAssetRegistry.countById(reg, obj.id)) {
+      window.StudioAssetRegistry.upsertAsset(reg, obj.id, { pose: pose, kind: "placed", mesh: obj.mesh || "" });
+      return;
+    }
+    window.StudioAssetRegistry.moveInPlace(reg, obj.id, pose);
+  }
+
+  function applyPlacedPose(group, obj) {
+    const scale = obj.scale || 1.0;
+    group.position.set(obj.x || 0, obj.y || 0, obj.z || 0);
+    group.rotation.y = ((obj.rot_y || 0) * Math.PI) / 180;
+    group.scale.set(scale, scale, scale);
+    group.userData.placedObject = obj;
+    group.userData.logicId = obj.id;
+    group.userData.meshPath = obj.mesh || "";
+  }
+
+  function attachPlacedMesh(group, obj) {
+    const holder = group.getObjectByName("placedOgfHolder");
+    if (!holder || holder.children.length > 0) return;
+    if (typeof window.fetchOgfCached !== "function" || typeof window.createThreeObjectFromOgfData !== "function") return;
+    const token = ++placedMeshSerial;
+    group.userData.meshToken = token;
+    const meshPath = (obj.mesh || "dynamics\\equipments\\quest\\box_black.ogf").replace(/\\/g, "/");
+    window.fetchOgfCached(meshPath, obj.level || window.currentLevel || "l01_escape").then((data) => {
+      if (group.userData.meshToken !== token || !group.parent || holder.children.length > 0) return;
+      if (!data || data.error) return;
+      const ogfObj = window.createThreeObjectFromOgfData(data, obj.level || window.currentLevel || "l01_escape", true, false);
+      ogfObj.userData = { studioObjectId: obj.id, placedObject: obj, part: "mesh" };
+      let tagged = 0;
+      ogfObj.traverse((child) => {
+        if (tagged++ > 4000) return;
+        child.userData = { studioObjectId: obj.id, placedObject: obj, part: "mesh" };
+      });
+      holder.add(ogfObj);
+      const box = new THREE.Box3().setFromObject(ogfObj);
+      const cage = group.getObjectByName("placedCage");
+      if (!box.isEmpty() && cage) {
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+        group.worldToLocal(center);
+        if (cage.geometry && typeof cage.geometry.dispose === "function") cage.geometry.dispose();
+        cage.geometry = new THREE.BoxGeometry(Math.max(size.x, 0.35), Math.max(size.y, 0.35), Math.max(size.z, 0.35));
+        cage.position.copy(center);
+        cage.userData.hasMesh = true;
+      }
+      paintPlacedChrome(group, obj.id === window.selectedStudioObjectId);
+    }).catch(() => {});
+  }
+
+  function createPlacedCanonicalGroup(obj, THREE) {
+    const selected = obj.id === window.selectedStudioObjectId;
+    const group = new THREE.Group();
+    group.name = "placed-" + obj.id;
+    group.userData = { studioObjectId: obj.id, placedObject: obj, isCanonicalAsset: true, logicId: obj.id };
+    applyPlacedPose(group, obj);
+    const ringGeom = new THREE.RingGeometry(0.45, 0.68, 28);
+    ringGeom.rotateX(-Math.PI / 2);
+    const ring = new THREE.Mesh(ringGeom, new THREE.MeshBasicMaterial({
+      color: selected ? 0x10b981 : 0x38bdf8,
+      side: THREE.DoubleSide,
+      depthTest: false,
+      transparent: true,
+      opacity: selected ? 0.95 : 0.7
+    }));
+    ring.name = "placedRing";
+    ring.position.y = 0.03;
+    ring.renderOrder = 990;
+    ring.userData = { studioObjectId: obj.id, part: "marker" };
+    group.add(ring);
+    const dirGeom = new THREE.ConeGeometry(0.14, 0.38, 8);
+    dirGeom.rotateX(Math.PI / 2);
+    const cone = new THREE.Mesh(dirGeom, new THREE.MeshBasicMaterial({ color: selected ? 0x10b981 : 0x38bdf8, depthTest: false }));
+    cone.name = "placedDir";
+    cone.position.set(0, 0.08, 0.78);
+    cone.renderOrder = 991;
+    cone.userData = { studioObjectId: obj.id, part: "marker" };
+    group.add(cone);
+    const cage = new THREE.Mesh(
+      new THREE.BoxGeometry(0.75, 1.2, 0.75),
+      new THREE.MeshBasicMaterial({ color: selected ? 0x10b981 : 0x38bdf8, wireframe: true, transparent: true, opacity: selected ? 0.55 : 0.25 })
+    );
+    cage.name = "placedCage";
+    cage.position.y = 0.6;
+    cage.userData = { studioObjectId: obj.id, part: "marker" };
+    group.add(cage);
+    const holder = new THREE.Group();
+    holder.name = "placedOgfHolder";
+    holder.userData = { studioObjectId: obj.id, part: "mesh" };
+    group.add(holder);
+    return group;
+  }
+
   function renderPlaced3DObjectsOnMap() {
+    const objects = window.placedStudioObjects || [];
     const sel = document.getElementById("selPlacedEntityList");
     if (sel) {
-      sel.innerHTML =
-        `<option value="">-- Placed Objects (${window.placedStudioObjects.length}) --</option>` +
-        window.placedStudioObjects
-          .map(
-            (o) =>
-              `<option value="${o.id}" ${o.id === window.selectedStudioObjectId ? "selected" : ""}>${o.name} [${o.section}] (${o.x}, ${o.y}, ${o.z})</option>`
-          )
-          .join("");
+      const options = [`<option value="">-- Placed Objects (${objects.length}) --</option>`];
+      const optLimit = Math.min(objects.length, 2000);
+      for (let i = 0; i < optLimit; i++) {
+        const obj = objects[i];
+        const selected = obj.id === window.selectedStudioObjectId ? "selected" : "";
+        options.push(`<option value="${obj.id}" ${selected}>${obj.name} [${obj.section}] (${obj.x}, ${obj.y}, ${obj.z})</option>`);
+      }
+      sel.innerHTML = options.join("");
     }
     const scene = window.mapScene;
     const THREE = window.THREE;
     if (!scene || !THREE) return;
-    if (window.transformControl && window.transformControl.object?.userData?.studioObjectId) {
+    if (!studioPlacementGroup3D) {
+      studioPlacementGroup3D = new THREE.Group();
+      studioPlacementGroup3D.name = "StudioPlacedObjects3D";
+      window.studioPlacementGroup3D = studioPlacementGroup3D;
+      scene.add(studioPlacementGroup3D);
+    }
+    const live = Object.create(null);
+    const liveIds = [];
+    const limit = Math.min(objects.length, 2000);
+    for (let i = 0; i < limit; i++) {
+      live[objects[i].id] = true;
+      liveIds.push(objects[i].id);
+    }
+    if (window.StudioAssetRegistry) {
+      if (!window._placedAssetRegistry) window._placedAssetRegistry = window.StudioAssetRegistry.createRegistry();
+      const diff = window.StudioAssetRegistry.syncToIds(window._placedAssetRegistry, liveIds);
+      for (let i = 0; i < diff.removed.length; i++) {
+        const stale = placedGroupById.get(diff.removed[i]);
+        if (!stale) continue;
+        disposePlacedCanonicalGroup(stale);
+        placedGroupById.delete(diff.removed[i]);
+      }
+    }
+    const staleIds = [];
+    placedGroupById.forEach((group, id) => {
+      if (!live[id]) staleIds.push(id);
+    });
+    for (let i = 0; i < staleIds.length; i++) {
+      disposePlacedCanonicalGroup(placedGroupById.get(staleIds[i]));
+      placedGroupById.delete(staleIds[i]);
+    }
+    for (let i = 0; i < limit; i++) {
+      const obj = objects[i];
+      rememberPlacedAsset(obj);
+      let group = placedGroupById.get(obj.id);
+      if (!group) {
+        group = createPlacedCanonicalGroup(obj, THREE);
+        placedGroupById.set(obj.id, group);
+        studioPlacementGroup3D.add(group);
+        attachPlacedMesh(group, obj);
+      } else {
+        applyPlacedPose(group, obj);
+        paintPlacedChrome(group, obj.id === window.selectedStudioObjectId);
+      }
+      if (obj.id === window.selectedStudioObjectId && window.transformControl && window.editorMode !== "place" && window.transformControl.object !== group) {
+        window.transformControl.attach(group);
+      }
+    }
+    if (!window.selectedStudioObjectId && window.transformControl && window.transformControl.object && window.transformControl.object.userData && window.transformControl.object.userData.studioObjectId) {
       window.transformControl.detach();
     }
-    if (studioPlacementGroup3D) scene.remove(studioPlacementGroup3D);
-    studioPlacementGroup3D = new THREE.Group();
-    studioPlacementGroup3D.name = "StudioPlacedObjects3D";
-    window.studioPlacementGroup3D = studioPlacementGroup3D;
-
-    window.placedStudioObjects.forEach((o) => {
-      const isSel = o.id === window.selectedStudioObjectId;
-      const g = new THREE.Group();
-      g.position.set(o.x || 0, o.y || 0, o.z || 0);
-      g.rotation.y = ((o.rot_y || 0) * Math.PI) / 180;
-      const sc = o.scale || 1.0;
-      g.scale.set(sc, sc, sc);
-      g.userData = { studioObjectId: o.id, placedObject: o };
-
-      // 1. SDK Ground Ring + Facing Direction Cone
-      const ringGeom = new THREE.RingGeometry(0.45, 0.68, 28);
-      ringGeom.rotateX(-Math.PI / 2);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: isSel ? 0x10b981 : 0x38bdf8,
-        side: THREE.DoubleSide,
-        depthTest: false,
-        transparent: true,
-        opacity: isSel ? 0.95 : 0.7,
-      });
-      const ringMesh = new THREE.Mesh(ringGeom, ringMat);
-      ringMesh.position.y = 0.03;
-      ringMesh.renderOrder = 990;
-      ringMesh.userData = { studioObjectId: o.id, placedObject: o };
-      g.add(ringMesh);
-
-      const dirGeom = new THREE.ConeGeometry(0.14, 0.38, 8);
-      dirGeom.rotateX(Math.PI / 2);
-      const dirMesh = new THREE.Mesh(
-        dirGeom,
-        new THREE.MeshBasicMaterial({ color: isSel ? 0x10b981 : 0x38bdf8, depthTest: false })
-      );
-      dirMesh.position.set(0, 0.08, 0.78);
-      dirMesh.renderOrder = 991;
-      dirMesh.userData = { studioObjectId: o.id, placedObject: o };
-      g.add(dirMesh);
-
-      // 2. Fallback wireframe cage (shown immediately and kept as subtle selection bounds)
-      const fallbackCage = new THREE.Mesh(
-        new THREE.BoxGeometry(0.75, 1.2, 0.75),
-        new THREE.MeshBasicMaterial({
-          color: isSel ? 0x10b981 : 0x38bdf8,
-          wireframe: true,
-          transparent: true,
-          opacity: isSel ? 0.55 : 0.25,
-        })
-      );
-      fallbackCage.position.y = 0.6;
-      fallbackCage.userData = { studioObjectId: o.id, placedObject: o };
-      g.add(fallbackCage);
-
-      // 3. Load and attach the REAL 3D .OGF Model + DDS Texture from VFS!
-      const meshPath = (o.mesh || "dynamics\\equipments\\quest\\box_black.ogf").replace(/\\/g, "/");
-      if (typeof window.fetchOgfCached === "function" && typeof window.createThreeObjectFromOgfData === "function") {
-        window.fetchOgfCached(meshPath, o.level || window.currentLevel || "l01_escape").then((data) => {
-          if (!data || data.error) return;
-          const ogfObj = window.createThreeObjectFromOgfData(data, o.level || window.currentLevel || "l01_escape", true, false);
-          ogfObj.userData = { studioObjectId: o.id, placedObject: o };
-          ogfObj.traverse((child) => {
-            child.userData = { studioObjectId: o.id, placedObject: o };
-          });
-          g.add(ogfObj);
-          // Adjust selection box to fit real OGF bounding box
-          const box = new THREE.Box3().setFromObject(ogfObj);
-          if (!box.isEmpty()) {
-            const sz = new THREE.Vector3();
-            const center = new THREE.Vector3();
-            box.getSize(sz);
-            box.getCenter(center);
-            g.worldToLocal(center);
-            fallbackCage.geometry.dispose();
-            fallbackCage.geometry = new THREE.BoxGeometry(
-              Math.max(sz.x, 0.35),
-              Math.max(sz.y, 0.35),
-              Math.max(sz.z, 0.35)
-            );
-            fallbackCage.position.copy(center);
-            fallbackCage.material.opacity = isSel ? 0.65 : 0.0;
-          }
-        });
-      }
-
-      studioPlacementGroup3D.add(g);
-
-      if (isSel && window.transformControl && window.editorMode !== "place") {
-        window.transformControl.attach(g);
-      }
-    });
-    scene.add(studioPlacementGroup3D);
   }
   window.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;
 

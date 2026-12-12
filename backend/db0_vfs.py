@@ -11,6 +11,7 @@ Author / Credits: EternalPain
 """
 from __future__ import annotations
 import ctypes
+import ctypes.util
 import glob
 import json
 import os
@@ -34,15 +35,65 @@ _libxr.xr_decompress_lzhuf.argtypes = [
 _libxr.xr_decompress_lzhuf.restype = ctypes.c_void_p
 _libxr.xr_free_buf.argtypes = [ctypes.c_void_p]
 
-_lzo = ctypes.CDLL("/usr/lib/x86_64-linux-gnu/liblzo2.so.2")
-_lzo.lzo1x_decompress_safe.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_size_t,
-    ctypes.c_void_p,
-    ctypes.POINTER(ctypes.c_size_t),
-    ctypes.c_void_p,
-]
-_lzo.lzo1x_decompress_safe.restype = ctypes.c_int
+_LZO_CANDIDATES = (
+    "liblzo2.so.2",
+    "liblzo2.so",
+    "/usr/lib64/liblzo2.so.2",
+    "/usr/lib/x86_64-linux-gnu/liblzo2.so.2",
+    "/usr/lib/aarch64-linux-gnu/liblzo2.so.2",
+    "/lib64/liblzo2.so.2",
+    "/usr/lib/liblzo2.so.2",
+)
+_lzo = None
+
+
+def load_liblzo2(finder=None, loader=None, extra_paths=None):
+    """Load liblzo2 from the platform search path, then known distro locations."""
+    find = finder if finder is not None else ctypes.util.find_library
+    open_lib = loader if loader is not None else ctypes.CDLL
+    candidates: List[str] = []
+    try:
+        found = find("lzo2")
+    except Exception:
+        found = None
+    if found:
+        candidates.append(found)
+    candidates.extend(_LZO_CANDIDATES)
+    if extra_paths:
+        candidates.extend(list(extra_paths)[:8])
+    seen = set()
+    errors: List[str] = []
+    for path in candidates:
+        if not path or path in seen or len(seen) >= 16:
+            continue
+        seen.add(path)
+        try:
+            lib = open_lib(path)
+        except OSError as exc:
+            errors.append(f"{path}: {exc}")
+            continue
+        if lib is None:
+            errors.append(f"{path}: loader returned None")
+            continue
+        return lib
+    detail = "; ".join(errors[:8]) if errors else "no candidates"
+    raise OSError(f"liblzo2 not found ({detail})")
+
+
+def _ensure_lzo():
+    global _lzo
+    if _lzo is None:
+        lib = load_liblzo2()
+        lib.lzo1x_decompress_safe.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_size_t),
+            ctypes.c_void_p,
+        ]
+        lib.lzo1x_decompress_safe.restype = ctypes.c_int
+        _lzo = lib
+    return _lzo
 
 
 @dataclass
@@ -165,7 +216,8 @@ def extract_db0_entry(entry: Db0Entry) -> bytes:
     # Try LZO1X first (standard Anomaly/CoP chunk payload compression)
     out_buf = ctypes.create_string_buffer(entry.size_real + 64)
     out_len = ctypes.c_size_t(entry.size_real + 64)
-    rc = _lzo.lzo1x_decompress_safe(comp, len(comp), out_buf, ctypes.byref(out_len), None)
+    lzo = _ensure_lzo()
+    rc = lzo.lzo1x_decompress_safe(comp, len(comp), out_buf, ctypes.byref(out_len), None)
     if rc == 0 and out_len.value == entry.size_real:
         return out_buf.raw[: entry.size_real]
     # Fallback: LZHUF if compressed with xr_compress LZHUF

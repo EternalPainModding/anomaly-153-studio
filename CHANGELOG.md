@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [v0.2.0-phase1] — 2026-12-12 (3D Viewer, dev)
+
+### Fixed
+- **Asset move duplication in the 3D Viewer (`frontend/index.html`, `frontend/studio_v010_alpha.js`)**:
+  - Selecting a static level visual copied its triangles into a proxy and left the original `level.geom` triangles in place, so a move looked like a second copy.
+  - Source triangles are now hidden, and the movable object is one canonical `THREE.Group` (mesh, helper, and id). A later click selects that same group.
+  - Level spawns use one group per spawn (marker, OGF mesh, logic id). Moves, inspector edits, and undo/redo update that group in place and dispose any replaced representation.
+  - Placed objects update the existing group instead of rebuilding the scene. Stale OGF loads cannot attach a mesh to a group that has already been removed.
+- **Offline Three.js**: `three.min.js` r128, `OrbitControls`, and `TransformControls` are served from `frontend/vendor/three/r128/` instead of cdnjs/jsDelivr.
+- **Level switching**: `loadLevel3D` uses a monotonic generation plus `AbortController` for cform, geom, AI, spawns, level details, and smart terrains. Stale texture and grass callbacks are dropped.
+- **WebGL cleanup**: level switches dispose geometries, materials, and level textures. `webglcontextlost` / `webglcontextrestored` show a notice and reload the current level.
+- **Large map payloads (`backend/server.py`, `backend/viewer_payload.py`)**: `level.geom` and `level.cform` responses are gzip-encoded when the client sends `Accept-Encoding: gzip`, with an in-memory and on-disk LRU. Optional `?lod=2..8` drops triangles but keeps the original vertex coordinates. The default response stays full resolution.
+- **Pillow**: terrain detail averages no longer call deprecated `Image.getdata`.
+- **liblzo2 (`backend/db0_vfs.py`)**: the loader uses `ctypes.util.find_library("lzo2")` and falls back through Fedora `/usr/lib64` and Debian `/usr/lib/x86_64-linux-gnu` paths.
+
+---
+
 ## [v0.1.1-alpha] — 2026-10-26 (Hotfix & Standalone Packaging Update)
 
 ### Fixed
