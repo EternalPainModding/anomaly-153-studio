@@ -1298,7 +1298,7 @@ function initMap3D() {
     } else if (keyLower === 'h' || e.key === '?') {
       if (typeof window.toggleShortcutsModal === 'function') window.toggleShortcutsModal();
     } else if (e.key === 'Escape') {
-      if (transformControl) transformControl.detach();
+      clearAll3DSelection();
       const lm = document.getElementById('layerDropdownMenu');
       if (lm) lm.style.display = 'none';
       const sm = document.getElementById('shortcutsModal');
@@ -1492,6 +1492,10 @@ function disposeStaticVisuals() {
 
 function disposeLevelDynamicContent() {
   window._spawnMeshEpoch = (window._spawnMeshEpoch || 0) + 1;
+  syncStaticVisualWireframes(null);
+  window._selectedStaticVisual = null;
+  if (selectionRingMesh) selectionRingMesh.visible = false;
+  if (highlightTriMesh) highlightTriMesh.visible = false;
   if (transformControl) transformControl.detach();
   disposeStaticVisuals();
   for (let i = 0; i < 6; i++) {
@@ -1555,9 +1559,58 @@ function hideSourceTriangles(geometry, faceIndices) {
   return hidden;
 }
 
+function staticWireId(group, index) {
+  const stored = group && group.userData && group.userData.logicId;
+  return stored || ('static:' + index);
+}
+
+function syncStaticVisualWireframes(activeRecord) {
+  const root = window._staticVisualRoot;
+  if (!root) return;
+  const limit = Math.min(root.children.length, 4000);
+  const ids = [];
+  for (let i = 0; i < limit; i++) {
+    const group = root.children[i];
+    const id = staticWireId(group, i);
+    if (group.userData) group.userData.logicId = id;
+    ids.push(id);
+  }
+  const activeGroup = activeRecord && activeRecord.proxyGroup;
+  const activeId = activeGroup && activeGroup.userData ? staticWireId(activeGroup, -1) : '';
+  const flags = window.StudioAssetRegistry
+    ? window.StudioAssetRegistry.wireVisibilityFor(ids, activeId)
+    : null;
+  for (let i = 0; i < limit; i++) {
+    const group = root.children[i];
+    const wire = group.userData && group.userData.selectionWire;
+    if (!wire) continue;
+    wire.visible = flags ? Boolean(flags[ids[i]]) : group === activeGroup;
+  }
+}
+
+function clearAll3DSelection() {
+  window._selectedStaticVisual = null;
+  window.selectedStudioObjectId = null;
+  selectedSpawnIndex = -1;
+  syncStaticVisualWireframes(null);
+  if (selectionRingMesh) selectionRingMesh.visible = false;
+  if (highlightTriMesh) highlightTriMesh.visible = false;
+  if (transformControl) transformControl.detach();
+  const placedList = document.getElementById('selPlacedEntityList');
+  if (placedList) placedList.value = '';
+  const hasPlaced = window.studioPlacementGroup3D || (window.placedStudioObjects && window.placedStudioObjects.length);
+  if (hasPlaced && typeof window.renderPlaced3DObjectsOnMap === 'function') window.renderPlaced3DObjectsOnMap();
+  if (typeof applySpawnLayerVisibility === 'function') applySpawnLayerVisibility();
+}
+window.syncStaticVisualWireframes = syncStaticVisualWireframes;
+window.clearAll3DSelection = clearAll3DSelection;
+
 function focusStaticVisualGroup(group) {
   if (!group) return;
-  window._selectedStaticVisual = group.userData.record || null;
+  const record = group.userData.record || null;
+  clearAll3DSelection();
+  window._selectedStaticVisual = record;
+  syncStaticVisualWireframes(record);
   window.selectedStudioObjectId = null;
   selectedSpawnIndex = -1;
   const p = group.position;
@@ -2560,11 +2613,7 @@ function updateUniversalPickCard(typeLabel, coordsText, title, subtitle, deepObj
 
 function selectSpawn(index, flyTo = true) {
   if (index < 0 || index >= currentSpawns.length) return;
-  if (transformControl && transformControl.object && transformControl.object.userData?.isStaticLevelVisual) transformControl.detach();
-  window._selectedStaticVisual = null;
-  window.selectedStudioObjectId = null;
-  const selPl = document.getElementById('selPlacedEntityList');
-  if (selPl) selPl.value = '';
+  clearAll3DSelection();
   selectedSpawnIndex = index;
   const sp = normalizeSpawnObject(currentSpawns[index], index);
   document.getElementById('inspName').value = sp.entity_name || sp.name || '';
@@ -3015,7 +3064,10 @@ function selectStaticLevelVisualFromHit(hit) {
     new THREE.BoxGeometry(sx + 0.08, sy + 0.08, sz + 0.08),
     new THREE.MeshBasicMaterial({ color: 0x10b981, wireframe: true, transparent: true, opacity: 0.9, depthTest: false })
   );
+  boxWire.name = 'staticSelectionWire';
   boxWire.renderOrder = 995;
+  window._staticVisualSeq = (window._staticVisualSeq || 0) + 1;
+  const logicId = 'static:' + window._staticVisualSeq;
 
   const proxyGroup = new THREE.Group();
   proxyGroup.position.set(cx, cy, cz);
@@ -3023,19 +3075,23 @@ function selectStaticLevelVisualFromHit(hit) {
   const triCount = Math.round(subIdx.length / 3);
   const record = {
     proxyGroup,
+    boxWire,
     name: objName,
     tex: foundGroup.tex || 'unknown',
     dStart,
     dCount,
     triangles: triCount,
     origCenter: [cx, cy, cz],
-    bboxSize: [sx, sy, sz]
+    bboxSize: [sx, sy, sz],
+    logicId: logicId
   };
   proxyGroup.userData = {
     isStaticLevelVisual: true,
     isCanonicalAsset: true,
     name: objName,
     tex: foundGroup.tex || 'unknown',
+    logicId: logicId,
+    selectionWire: boxWire,
     dStart,
     dCount,
     triangles: triCount,
@@ -3060,6 +3116,8 @@ function selectStaticLevelVisualFromHit(hit) {
   for (let oi = 0; oi < hiddenFaces.length; oi++) window._staticTriOwner.set(staticFaceKey(hiddenFaces[oi]), proxyGroup);
   ensureStaticVisualRoot().add(proxyGroup);
   window._selectedStaticVisual = record;
+  syncStaticVisualWireframes(record);
+  applySpawnLayerVisibility();
 
   document.getElementById('inspName').value = objName;
   document.getElementById('inspSection').value = 'static_level_visual';
@@ -3249,7 +3307,7 @@ function onMapPointerUp(e) {
 
   // 4. Check raw CFORM Collision Triangles ONLY on explicit Alt+Click
   if (!e.altKey) {
-    if (highlightTriMesh) highlightTriMesh.visible = false;
+    clearAll3DSelection();
     return;
   }
   if (visibleCform.length > 0) {

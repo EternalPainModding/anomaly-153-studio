@@ -125,6 +125,18 @@
     return !(signal && signal.aborted);
   }
 
+  function wireVisibilityFor(ids, activeId) {
+    var visible = Object.create(null);
+    var active = activeId == null ? "" : String(activeId);
+    var list = Array.isArray(ids) ? ids : [];
+    var limit = Math.min(list.length, MAX_ASSETS);
+    for (var i = 0; i < limit; i++) {
+      var id = String(list[i]);
+      visible[id] = active !== "" && id === active;
+    }
+    return visible;
+  }
+
   var api = {
     MAX_ASSETS: MAX_ASSETS,
     createRegistry: createRegistry,
@@ -135,6 +147,7 @@
     syncToIds: syncToIds,
     nextGeneration: nextGeneration,
     isCurrentGeneration: isCurrentGeneration,
+    wireVisibilityFor: wireVisibilityFor,
     sanitizePose: sanitizePose
   };
 

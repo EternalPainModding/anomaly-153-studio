@@ -173,6 +173,12 @@ def test_viewer_sources_use_canonical_path() -> None:
     assert "AbortController" in html or "createLoadState" in html
     assert "isSpawnEntity" in html
     assert "hideSourceTriangles" in html
+    assert "selectionWire" in html
+    assert "syncStaticVisualWireframes" in html
+    assert "clearAll3DSelection" in html
+    assert "record.boxWire = boxWire" in html or "boxWire," in html
+    assert "clearAll3DSelection();" in html
+    assert "cage.visible = Boolean(selected)" in placed
     assert "scene.remove(studioPlacementGroup3D)" not in placed
     assert "meshToken" in placed
     assert "moveInPlace" in placed

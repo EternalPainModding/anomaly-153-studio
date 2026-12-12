@@ -12,6 +12,7 @@ All notable changes to this project are documented in this file.
   - Selecting a static level visual copied its triangles into a proxy and left the original `level.geom` triangles in place, so a move looked like a second copy.
   - Source triangles are now hidden, and the movable object is one canonical `THREE.Group` (mesh, helper, and id). A later click selects that same group.
   - Level spawns use one group per spawn (marker, OGF mesh, logic id). Moves, inspector edits, and undo/redo update that group in place and dispose any replaced representation.
+  - The green static-selection wireframe hides when the selection changes, when the viewport background or Escape clears the selection, and when the level unloads. Placed-object selection cages hide the same way.
   - Placed objects update the existing group instead of rebuilding the scene. Stale OGF loads cannot attach a mesh to a group that has already been removed.
 - **Offline Three.js**: `three.min.js` r128, `OrbitControls`, and `TransformControls` are served from `frontend/vendor/three/r128/` instead of cdnjs/jsDelivr.
 - **Level switching**: `loadLevel3D` uses a monotonic generation plus `AbortController` for cform, geom, AI, spawns, level details, and smart terrains. Stale texture and grass callbacks are dropped.

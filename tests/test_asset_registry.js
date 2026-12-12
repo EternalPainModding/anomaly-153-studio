@@ -57,8 +57,27 @@ function testMoveMissingIsNotCreated() {
   assert.strictEqual(reg.ids.length, 0);
 }
 
+function testSelectionWireHidesOnDeselect() {
+  const ids = ["static:1", "static:2", "static:3"];
+  const first = regApi.wireVisibilityFor(ids, "static:1");
+  assert.strictEqual(first["static:1"], true);
+  assert.strictEqual(first["static:2"], false);
+  assert.strictEqual(first["static:3"], false);
+
+  const second = regApi.wireVisibilityFor(ids, "static:2");
+  assert.strictEqual(second["static:1"], false);
+  assert.strictEqual(second["static:2"], true);
+
+  const cleared = regApi.wireVisibilityFor(ids, null);
+  assert.strictEqual(cleared["static:1"], false);
+  assert.strictEqual(cleared["static:2"], false);
+  assert.strictEqual(cleared["static:3"], false);
+  assert.strictEqual(regApi.wireVisibilityFor(ids, "")["static:1"], false);
+}
+
 testMoveDoesNotDuplicate();
 testSyncRemovesGhosts();
 testLoadGeneration();
 testMoveMissingIsNotCreated();
+testSelectionWireHidesOnDeselect();
 console.log("asset registry tests passed");

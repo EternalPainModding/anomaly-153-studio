@@ -1645,6 +1645,8 @@
           const id = e.target.value || null;
           if (id) {
             window.selectStudioPlaced3DObject(id, true);
+          } else if (typeof window.clearAll3DSelection === "function") {
+            window.clearAll3DSelection();
           } else {
             window.selectedStudioObjectId = null;
             renderPlaced3DObjectsOnMap();
@@ -1799,8 +1801,7 @@
   }
 
   window.selectStudioPlaced3DObject = function (id, flyTo = false) {
-    if (window.transformControl && window.transformControl.object?.userData?.isStaticLevelVisual) window.transformControl.detach();
-    window._selectedStaticVisual = null;
+    if (typeof window.clearAll3DSelection === "function") window.clearAll3DSelection();
     window.selectedStudioObjectId = id;
     const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
     const sel = document.getElementById("selPlacedEntityList");
@@ -2049,10 +2050,9 @@
     }
     if (cone && cone.material && cone.material.color) cone.material.color.setHex(color);
     if (cage && cage.material && cage.material.color) {
-      const holder = group.getObjectByName("placedOgfHolder");
-      const hasMesh = Boolean(holder && holder.children.length);
+      cage.visible = Boolean(selected);
       cage.material.color.setHex(color);
-      cage.material.opacity = selected ? 0.65 : (hasMesh ? 0.0 : 0.25);
+      cage.material.opacity = selected ? 0.65 : 0.0;
     }
   }
 
