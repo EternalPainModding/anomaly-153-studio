@@ -11,38 +11,256 @@ Author / Credits: EternalPain
 """
 from __future__ import annotations
 import ctypes
+import ctypes.util
 import glob
 import json
 import os
 import struct
+import sys
 import time
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from path_security import PathTraversalError, safe_join, sanitize_component  # noqa: E402
+
 STUDIO_ROOT = Path(__file__).resolve().parent.parent
 NATIVE_DIR = STUDIO_ROOT / "backend" / "native"
 CACHE_DIR = STUDIO_ROOT / ".studio_cache"
 
-_libxr = ctypes.CDLL(str(NATIVE_DIR / "libxr_unpack.so"))
-_libxr.xr_decompress_lzhuf.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_uint32,
-    ctypes.POINTER(ctypes.c_uint32),
-]
-_libxr.xr_decompress_lzhuf.restype = ctypes.c_void_p
-_libxr.xr_free_buf.argtypes = [ctypes.c_void_p]
+# Sanity caps for untrusted archive metadata (a crafted .db0 must not be
+# able to force multi-GB allocations).
+MAX_ENTRY_SIZE = 512 * 1024 * 1024
+MAX_TOC_SIZE = 64 * 1024 * 1024
 
-_lzo = ctypes.CDLL("/usr/lib/x86_64-linux-gnu/liblzo2.so.2")
-_lzo.lzo1x_decompress_safe.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_size_t,
-    ctypes.c_void_p,
-    ctypes.POINTER(ctypes.c_size_t),
-    ctypes.c_void_p,
-]
-_lzo.lzo1x_decompress_safe.restype = ctypes.c_int
+# Native helpers are OPTIONAL.  The studio must import and start on
+# Windows, macOS and Linux distributions without the bundled .so or a
+# system liblzo2; missing pieces degrade to clear errors / fallbacks
+# instead of crashing the whole backend at import time.
+NATIVE_WARNINGS: List[str] = []
+
+
+def _load_libxr():
+    """Load the bundled LZHUF helper if present and loadable, else None."""
+    candidates = []
+    if os.name == "nt":
+        candidates.append(NATIVE_DIR / "xr_unpack.dll")
+    elif sys.platform == "darwin":
+        candidates.append(NATIVE_DIR / "libxr_unpack.dylib")
+    else:
+        candidates.append(NATIVE_DIR / "libxr_unpack.so")
+    for cand in candidates:
+        if not cand.is_file():
+            continue
+        try:
+            lib = ctypes.CDLL(str(cand))
+            lib.xr_decompress_lzhuf.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+                ctypes.POINTER(ctypes.c_uint32),
+            ]
+            lib.xr_decompress_lzhuf.restype = ctypes.c_void_p
+            lib.xr_free_buf.argtypes = [ctypes.c_void_p]
+            return lib
+        except OSError as exc:
+            NATIVE_WARNINGS.append(f"Could not load {cand.name}: {exc}")
+            return None
+    NATIVE_WARNINGS.append(
+        "Native LZHUF helper (libxr_unpack) not available for this platform; "
+        "archives with LZHUF-compressed TOCs cannot be read."
+    )
+    return None
+
+
+def _load_lzo():
+    """Find a system liblzo2 via the platform library search, else None."""
+    names = []
+    found = ctypes.util.find_library("lzo2")
+    if found:
+        names.append(found)
+    if os.name == "nt":
+        names += ["lzo2.dll", "liblzo2-2.dll"]
+    elif sys.platform == "darwin":
+        names += ["liblzo2.2.dylib", "liblzo2.dylib"]
+    else:
+        names += [
+            "liblzo2.so.2",
+            "/usr/lib64/liblzo2.so.2",
+            "/usr/lib/liblzo2.so.2",
+            "/usr/lib/x86_64-linux-gnu/liblzo2.so.2",
+        ]
+    for name in names:
+        try:
+            lib = ctypes.CDLL(name)
+            lib.lzo1x_decompress_safe.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_size_t,
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_size_t),
+                ctypes.c_void_p,
+            ]
+            lib.lzo1x_decompress_safe.restype = ctypes.c_int
+            return lib
+        except OSError:
+            continue
+    NATIVE_WARNINGS.append(
+        "System liblzo2 not found; using the built-in pure-Python LZO1X decoder."
+    )
+    return None
+
+
+_libxr = _load_libxr()
+_lzo = _load_lzo()
+
+
+def lzo1x_decompress_py(data: bytes, expected_size: int) -> bytes:
+    """Pure-Python LZO1X decompressor (fallback when liblzo2 is missing).
+
+    Implements the standard LZO1X stream format.  Raises ValueError on
+    malformed input or when the output does not match *expected_size*.
+    """
+    if expected_size < 0 or expected_size > MAX_ENTRY_SIZE:
+        raise ValueError(f"Implausible decompressed size: {expected_size}")
+    out = bytearray()
+    ip = 0
+    n = len(data)
+
+    def _byte() -> int:
+        nonlocal ip
+        if ip >= n:
+            raise ValueError("Truncated LZO stream")
+        b = data[ip]
+        ip += 1
+        return b
+
+    def _copy_literals(count: int) -> None:
+        nonlocal ip
+        if count < 0 or ip + count > n:
+            raise ValueError("Truncated LZO literal run")
+        out.extend(data[ip:ip + count])
+        ip += count
+
+    def _copy_match(offset: int, length: int) -> None:
+        if offset <= 0 or offset > len(out):
+            raise ValueError("Invalid LZO match offset")
+        start = len(out) - offset
+        for i in range(length):
+            out.append(out[start + i])
+        if len(out) > expected_size:
+            raise ValueError("LZO output exceeds expected size")
+
+    if n == 0:
+        if expected_size == 0:
+            return b""
+        raise ValueError("Empty LZO stream")
+
+    first = _byte()
+    if first > 17:
+        _copy_literals(first - 17)
+        if ip >= n:
+            return _finish_lzo(out, expected_size)
+        state = _byte()
+        if state < 16:
+            raise ValueError("Invalid LZO stream after initial literals")
+    else:
+        state = first
+
+    while True:
+        t = state
+        if t >= 16:
+            if t >= 64:
+                length = (t >> 5) - 1
+                offset = 1 + ((t >> 2) & 0x07) + (_byte() << 3)
+                _copy_match(offset, length + 2)
+                state = t & 0x03
+            elif t >= 32:
+                length = t & 0x1F
+                if length == 0:
+                    while True:
+                        b = _byte()
+                        if b:
+                            length += 31 + b
+                            break
+                        length += 255
+                length += 2
+                lo = _byte()
+                hi = _byte()
+                offset = ((hi << 6) | (lo >> 2)) + 1
+                _copy_match(offset, length)
+                state = lo & 0x03
+            elif t >= 16:
+                length = t & 0x07
+                if length == 0:
+                    while True:
+                        b = _byte()
+                        if b:
+                            length += 7 + b
+                            break
+                        length += 255
+                length += 2
+                lo = _byte()
+                hi = _byte()
+                offset = ((t & 0x08) << 11) + (hi << 6) + (lo >> 2)
+                if offset == 0:
+                    break  # end-of-stream marker
+                _copy_match(offset, length)
+                state = lo & 0x03
+            if state == 0:
+                state = _byte()
+                continue
+            _copy_literals(state)
+            state = _byte()
+            continue
+        # Literal run (t < 16)
+        if t == 0:
+            length = 0
+            while True:
+                b = _byte()
+                if b:
+                    length += 15 + b
+                    break
+                length += 255
+            _copy_literals(length + 3)
+        else:
+            _copy_literals(t + 3)
+        state = _byte()
+        if state < 16:
+            # Short match following a literal run
+            offset = 1 + (state >> 2) + (_byte() << 2)
+            _copy_match(offset, 3)
+            state = state & 0x03
+            if state == 0:
+                state = _byte()
+                continue
+            _copy_literals(state)
+            state = _byte()
+    return _finish_lzo(out, expected_size)
+
+
+def _finish_lzo(out: bytearray, expected_size: int) -> bytes:
+    if len(out) != expected_size:
+        raise ValueError(
+            f"LZO output size {len(out)} != expected {expected_size}"
+        )
+    return bytes(out)
+
+
+def _decompress_lzhuf(data: bytes) -> Optional[bytes]:
+    if _libxr is None or not data:
+        return None
+    raw = ctypes.create_string_buffer(data, len(data))
+    out_sz = ctypes.c_uint32(0)
+    ptr = _libxr.xr_decompress_lzhuf(raw, len(data), ctypes.byref(out_sz))
+    if not ptr or out_sz.value == 0 or out_sz.value > MAX_TOC_SIZE:
+        if ptr:
+            _libxr.xr_free_buf(ptr)
+        return None
+    try:
+        return ctypes.string_at(ptr, out_sz.value)
+    finally:
+        _libxr.xr_free_buf(ptr)
 
 
 @dataclass
@@ -138,17 +356,15 @@ def read_db0_toc(archive_path: str) -> List[Db0Entry]:
             if chunk_id == 666 and not comp and csz <= 4096:
                 prefix = read_archive_header_prefix(f, csz)
             elif chunk_id == 1:
+                if csz > MAX_TOC_SIZE:
+                    return []
                 raw_bytes = f.read(csz)
                 if not comp:
                     toc = raw_bytes
                 else:
-                    raw = ctypes.create_string_buffer(raw_bytes, csz)
-                    out_sz = ctypes.c_uint32(0)
-                    ptr = _libxr.xr_decompress_lzhuf(raw, csz, ctypes.byref(out_sz))
-                    if not ptr or out_sz.value == 0:
+                    toc = _decompress_lzhuf(raw_bytes)
+                    if not toc:
                         return []
-                    toc = ctypes.string_at(ptr, out_sz.value)
-                    _libxr.xr_free_buf(ptr)
                 return parse_toc_bytes(toc, archive_path, prefix)
             pos += 8 + csz
     return []
@@ -157,24 +373,32 @@ def read_db0_toc(archive_path: str) -> List[Db0Entry]:
 def extract_db0_entry(entry: Db0Entry) -> bytes:
     if entry.size_real == 0 or entry.offset == 0:
         return b""
+    if entry.size_real > MAX_ENTRY_SIZE or entry.size_compr > MAX_ENTRY_SIZE:
+        raise RuntimeError(
+            f"Refusing implausible entry size for {entry.vfs_path} "
+            f"(real={entry.size_real}, compr={entry.size_compr})"
+        )
     with open(entry.archive_path, "rb") as f:
         f.seek(entry.offset)
         comp = f.read(entry.size_compr)
     if entry.size_real == entry.size_compr:
         return comp
     # Try LZO1X first (standard Anomaly/CoP chunk payload compression)
-    out_buf = ctypes.create_string_buffer(entry.size_real + 64)
-    out_len = ctypes.c_size_t(entry.size_real + 64)
-    rc = _lzo.lzo1x_decompress_safe(comp, len(comp), out_buf, ctypes.byref(out_len), None)
-    if rc == 0 and out_len.value == entry.size_real:
-        return out_buf.raw[: entry.size_real]
+    rc = None
+    if _lzo is not None:
+        out_buf = ctypes.create_string_buffer(entry.size_real + 64)
+        out_len = ctypes.c_size_t(entry.size_real + 64)
+        rc = _lzo.lzo1x_decompress_safe(comp, len(comp), out_buf, ctypes.byref(out_len), None)
+        if rc == 0 and out_len.value == entry.size_real:
+            return out_buf.raw[: entry.size_real]
+    else:
+        try:
+            return lzo1x_decompress_py(comp, entry.size_real)
+        except ValueError:
+            pass
     # Fallback: LZHUF if compressed with xr_compress LZHUF
-    raw = ctypes.create_string_buffer(comp, len(comp))
-    out_sz = ctypes.c_uint32(0)
-    ptr = _libxr.xr_decompress_lzhuf(raw, len(comp), ctypes.byref(out_sz))
-    if ptr and out_sz.value > 0:
-        res = ctypes.string_at(ptr, out_sz.value)
-        _libxr.xr_free_buf(ptr)
+    res = _decompress_lzhuf(comp)
+    if res is not None and len(res) == entry.size_real:
         return res
     raise RuntimeError(f"Failed to decompress {entry.vfs_path} from {os.path.basename(entry.archive_path)} (LZO rc={rc})")
 
@@ -485,7 +709,10 @@ def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
         if arc.is_file():
             for e in read_db0_toc(str(arc)):
                 if e.size_real > 0:
-                    dest = mount / e.vfs_path
+                    try:
+                        dest = safe_join(mount, e.vfs_path)
+                    except PathTraversalError:
+                        continue
                     if not dest.is_file():
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         dest.write_bytes(extract_db0_entry(e))
@@ -501,7 +728,7 @@ def ensure_vfs_file(rel_path: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path:
     """
     norm = normalize_vfs_path(rel_path)
     mount = get_vfs_mount_dir()
-    dest = mount / norm
+    dest = safe_join(mount, norm)
     if dest.is_file() and dest.stat().st_size > 0:
         return dest
     if vfs is None:
@@ -520,7 +747,7 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
     the packed `db/levels/level_*.db0` archive into `.studio_cache/vfs_mount/levels/<level_id>/`.
     """
     mount = get_vfs_mount_dir()
-    lvl_dir = mount / "levels" / level_id
+    lvl_dir = safe_join(mount, "levels", sanitize_component(level_id, fallback="level"))
     if (lvl_dir / "level.cform").is_file() and (lvl_dir / "level.ai").is_file() and (lvl_dir / "terrain").is_dir():
         return lvl_dir
     if vfs is None:
@@ -531,7 +758,10 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
             # Extract terrain/*.dds and build_details.dds, skip only lmap# lightmaps and level_lods
             if k.endswith(".dds") and ("/lmap#" in k or "level_lods" in k):
                 continue
-            dest = mount / k
+            try:
+                dest = safe_join(mount, k)
+            except PathTraversalError:
+                continue
             if not dest.is_file():
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(extract_db0_entry(entry))
