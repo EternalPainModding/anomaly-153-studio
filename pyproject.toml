@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "anomaly-153-studio"
+version = "0.1.1a0"
+description = "S.T.A.L.K.E.R. Anomaly 1.5.3 Studio — standalone 3D map, spawn, quest & dialog SDK (early alpha)"
+readme = "README.md"
+requires-python = ">=3.10"
+# The backend runs on the Python standard library alone.  Everything
+# below is optional and only enables the named feature; the studio
+# must start and serve the editor without any of it installed.
+dependencies = []
+
+[project.optional-dependencies]
+# Texture conversion / DDS preview helpers (backend/server.py).
+# Without Pillow those endpoints return a clear error instead of crashing.
+textures = ["Pillow>=10"]
+# Real Lua VM for the spawn-script simulation (backend/project_service.py).
+# Without lupa the simulation endpoint reports LUPA_MISSING.
+lua-sim = ["lupa>=2"]
+# Native GTK/WebKit desktop window (backend/native_desktop_app.py).
+# PyGObject needs system GTK3/WebKit2 libraries; on most Linux distros
+# install it from the system package manager instead of pip.
+native-gtk = ["PyGObject>=3.42"]
+
+[tool.setuptools]
+packages = []
+
+# Tests use the standard-library unittest runner (no pytest needed):
+#   python -m unittest discover -s tests -v
