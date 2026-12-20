@@ -1044,7 +1044,7 @@ _PLACEMENT_OPS = ("list", "place", "move", "update", "rotate_scale",
                   "delete", "clear", "group_assign", "group_move",
                   "group_delete", "group_duplicate", "group_rotate",
                   "group_align", "group_distribute", "group_array",
-                  "group_state")
+                  "group_paste", "group_state")
 
 
 def _group_locked_error(level: str, group: str, what: str) -> Dict[str, Any]:
@@ -2438,6 +2438,189 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             log_ru = (f"Продублировано объектов на {level}: "
                       f"{result['changed_count']}.")
         append_log("INFO", log_en, log_ru, category="placement")
+        return result
+
+
+    if op == "group_paste":
+        # Paket AE: paste a clipboard snapshot of placed objects
+        # into `level` (same level or another one -- the clipboard
+        # survives a level switch in the frontend, so a built base
+        # can move between levels).  Atomic like the other group
+        # ops: every entry is validated before mutation/undo.
+        # Honesty rules: story_id is never pasted (cleared and
+        # counted, it must stay unique), clipboard LVID/GVID are
+        # never read (they belong to the source position/level);
+        # pasted objects start at lvid/gvid 0 and are rebound at
+        # the paste position, with ai_ids_missing reporting how
+        # many got no fresh AI ids (no level.ai mounted) instead
+        # of pretending the export ids are valid.
+        problems = []
+        delta = {}
+        for key in ("dx", "dy", "dz"):
+            delta[key] = round(
+                _placement_number(body, key, 0.0, problems), 3)
+            if abs(delta[key]) > MAX_GROUP_MOVE_DELTA:
+                problems.append(
+                    f"'{key}' must be within "
+                    f"+/-{MAX_GROUP_MOVE_DELTA:g} metres")
+        source_level = _placement_str(body, "source_level", "",
+                                      problems)
+        if len(source_level) > 128:
+            problems.append(
+                "'source_level' must be at most 128 characters")
+        raw_objs = body.get("objects")
+        if not isinstance(raw_objs, list) or not raw_objs:
+            problems.append(
+                "'objects' must be a non-empty list (the "
+                "clipboard snapshot)")
+            raw_objs = []
+        if len(raw_objs) > MAX_GROUP_ASSIGN_IDS:
+            problems.append(
+                f"group_paste accepts at most "
+                f"{MAX_GROUP_ASSIGN_IDS} objects per call "
+                f"(got {len(raw_objs)})")
+        entries = []
+        story_cleared = 0
+        for i, raw in enumerate(raw_objs[:MAX_GROUP_ASSIGN_IDS]):
+            where = f"objects[{i}]"
+            if not isinstance(raw, dict):
+                problems.append(f"{where} must be an object")
+                continue
+            entry = {}
+            for key, cap, default in (
+                    ("name", 256, ""), ("section", 128, ""),
+                    ("mesh", 512, ""), ("category", 64, "npc"),
+                    ("group", GROUP_NAME_MAX, "")):
+                val = raw.get(key, default)
+                if val is None:
+                    val = default
+                if not isinstance(val, str) or len(val.strip()) > cap:
+                    problems.append(
+                        f"{where} '{key}' must be a string of "
+                        f"at most {cap} characters")
+                    val = default
+                entry[key] = val.strip() or default
+            if not entry["section"]:
+                problems.append(
+                    f"{where} 'section' must not be empty")
+            for key in ("x", "y", "z", "rot_y", "scale"):
+                if key in ("rot_y", "scale") and key not in raw:
+                    entry[key] = 0.0 if key == "rot_y" else 1.0
+                    continue
+                val = raw.get(key)
+                if isinstance(val, bool) \
+                        or not isinstance(val, (int, float)) \
+                        or not math.isfinite(val):
+                    problems.append(
+                        f"{where} '{key}' must be a finite "
+                        "number")
+                    val = 0.0
+                entry[key] = round(float(val), 3)
+            if not MIN_PLACED_SCALE <= entry["scale"] \
+                    <= MAX_PLACED_SCALE:
+                problems.append(
+                    f"{where} 'scale' must be between "
+                    f"{MIN_PLACED_SCALE:g} and "
+                    f"{MAX_PLACED_SCALE:g} (editor-only factor)")
+            if raw.get("story_id"):
+                story_cleared += 1
+            entries.append(entry)
+        if problems:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                "Invalid group_paste payload: "
+                + "; ".join(problems[:20])
+                + ("; ..." if len(problems) > 20 else "")
+                + "; nothing was changed.",
+                "Некорректные данные group_paste; "
+                "ничего не изменено.")
+        copies = []
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            locked_groups = sorted({
+                e["group"] for e in entries
+                if _group_entry(level, e["group"])["locked"]})
+            if locked_groups:
+                return _group_locked_error(
+                    level, locked_groups[0],
+                    f"pasting {len(entries)} object(s) into it")
+            if len(objs) + len(entries) > MAX_PLACED_OBJECTS:
+                return make_error_response(
+                    "PLACED_OBJECTS_LIMIT",
+                    f"group_paste refused: pasting "
+                    f"{len(entries)} object(s) would exceed "
+                    f"the placed-object limit "
+                    f"({MAX_PLACED_OBJECTS}); nothing was "
+                    "changed.",
+                    "Достигнут лимит размещённых объектов; "
+                    "ничего не изменено.")
+            CURRENT_STATE["active_level"] = level
+            push_undo_snapshot(
+                f"Paste {len(entries)} placed object(s) on "
+                f"{level}",
+                f"Вставка {len(entries)} объектов на {level}")
+            for entry in entries:
+                uid = uuid.uuid4().hex
+                base = (entry["name"] or entry["section"])[:200]
+                copies.append({
+                    "id": f"obj_{uid}",
+                    "name": f"{base}_paste_{uid[:8]}",
+                    "section": entry["section"],
+                    "mesh": entry["mesh"],
+                    "category": entry["category"],
+                    "level": level,
+                    "x": round(entry["x"] + delta["dx"], 3),
+                    "y": round(entry["y"] + delta["dy"], 3),
+                    "z": round(entry["z"] + delta["dz"], 3),
+                    "rot_y": entry["rot_y"],
+                    "scale": entry["scale"],
+                    "lvid": 0, "gvid": 0,
+                    "story_id": "",
+                    "group": entry["group"],
+                })
+            objs.extend(copies)
+            result = {
+                "ok": True, "changed": True,
+                "changed_count": len(copies),
+                "pasted_ids": [c["id"] for c in copies],
+                "delta": delta,
+                "story_ids_cleared": story_cleared,
+                "source_level": source_level,
+                "cross_level": bool(source_level
+                                    and source_level != level),
+                "level": level,
+                "objects": [o for o in objs
+                            if isinstance(o, dict)
+                            and o.get("level") == level],
+                "group_state": _placement_group_state_copy(),
+                "undo_count": len(UNDO_STACK),
+                "redo_count": len(REDO_STACK),
+            }
+        result["ai_rebound"] = _rebind_placed_ai(
+            level,
+            [(c["id"], c["x"], c["y"], c["z"]) for c in copies],
+            find_nearest_ai_fn, op)
+        result["ai_ids_missing"] = (
+            len(copies) - result["ai_rebound"])
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            result["objects"] = [
+                o for o in objs
+                if isinstance(o, dict)
+                and o.get("level") == level]
+        _persist_autosave()
+        append_log(
+            "INFO",
+            f"Pasted {len(copies)} placed object(s) on {level}"
+            + (f" (copied from {source_level})"
+               if result["cross_level"] else "")
+            + f" offset by ({delta['dx']}, {delta['dy']}, "
+            f"{delta['dz']}); {story_cleared} story_id(s) "
+            f"cleared, AI ids rebound for "
+            f"{result['ai_rebound']}, "
+            f"{result['ai_ids_missing']} without fresh AI ids.",
+            f"Вставлено объектов на {level}: {len(copies)}.",
+            category="placement")
         return result
 
     if op == "group_state":

@@ -1853,7 +1853,7 @@
               <option value="">All groups</option>
             </select>
           </div>
-          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Rotate, Align, Distribute, Duplicate and Delete Selected apply to all selected; scale needs a single selection).">
+          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Rotate, Align, Distribute, Duplicate, Array, Copy and Delete Selected apply to all selected; scale needs a single selection).">
             <option value="">-- Placed Objects (0) --</option>
           </select>
           <div id="lblPlacedSelection" style="font-size:10.5px;color:#94a3b8;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
@@ -1903,6 +1903,11 @@
             <span style="font-size:10.5px;color:#94a3b8;">Array copies</span>
             <input type="text" inputmode="numeric" id="inpPlacedArrayCount" class="search-box" value="3" title="Additional copies per selected object (1-100), each one Move Δ step further" style="padding:4px 6px;font-size:11px;min-width:0;">
             <button class="btn" id="btnArrayPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#34d399;color:#6ee7b7;" title="Array all selected placed objects: N additional copies each, stepped by the Move Δ values above (step must not be 0/0/0). Atomic, one undo step; locked groups refuse.">Array Selected</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
+            <button class="btn" id="btnCopyPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Copy all selected placed objects to the studio clipboard (Ctrl+C). The clipboard survives a level switch, so a built base can be pasted into another level. story_id and AI ids are not copied.">Copy Selected</button>
+            <button class="btn" id="btnPastePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Paste the clipboard into this level, offset by the Move Δ values above (Ctrl+V). Pasted objects get fresh ids/names, story_id stays cleared, AI ids are rebound at the paste position. Atomic, one undo step; locked target groups refuse. The pasted objects become the selection.">Paste</button>
+            <button class="btn" id="btnSelectAllPlaced" style="padding:4px 8px;font-size:11px;" title="Select all placed objects matching the current search/group filter on this level (Ctrl+A). Clear the filter to select everything on the level.">Select All</button>
           </div>
           <div id="placedGroupStateBox" style="border:1px solid #1e3a5f;background:#0b1322;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
             <div style="font-size:11px;font-weight:700;color:#38bdf8;">Group visibility / lock (editor only)</div>
@@ -2026,6 +2031,15 @@
         });
         document.getElementById("btnArrayPlacedGroup")?.addEventListener("click", () => {
           window.arraySelectedPlacedGroup?.();
+        });
+        document.getElementById("btnCopyPlacedGroup")?.addEventListener("click", () => {
+          window.copySelectedPlacedGroup?.();
+        });
+        document.getElementById("btnPastePlacedGroup")?.addEventListener("click", () => {
+          window.pastePlacedClipboard?.();
+        });
+        document.getElementById("btnSelectAllPlaced")?.addEventListener("click", () => {
+          window.selectAllPlacedObjects?.();
         });
         document.getElementById("inpPlacedGroup")?.addEventListener("keydown", (ev) => {
           if (ev.key === "Enter") window.setSelectedPlacedGroup?.();
@@ -2684,7 +2698,7 @@
     if (ids.length > 1) {
       window.showStudioToast?.(
         `${action}: ${ids.length} objects are selected — ` +
-        "multi-select applies to Set Group and Move/Rotate/Duplicate/Delete Selected. " +
+        "multi-select applies to Set Group and Move/Rotate/Align/Distribute/Duplicate/Array/Copy/Delete Selected. " +
         "Select a single " +
         "object first (click without Ctrl/Shift).", true);
       return false;
@@ -2750,7 +2764,7 @@
         ? "No placed object selected. Ctrl/Cmd+click in the list for multi-select."
         : ids.length === 1
           ? "1 placed object selected."
-          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Align, Distribute, Duplicate, Array and Delete Selected apply to all; scale needs a single selection and is editor-only (spawns at scale 1 in-game).`;
+          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Align, Distribute, Duplicate, Array, Copy and Delete Selected apply to all; scale needs a single selection and is editor-only (spawns at scale 1 in-game).`;
     }
     // Paket AA: scale != 1 never reaches the engine spawn
     // (alife_create has position/angle only).  Say so where the
@@ -2807,6 +2821,17 @@
     if (arrayBtn) {
       arrayBtn.textContent = ids.length > 1
         ? `Array Selected (${ids.length})` : "Array Selected";
+    }
+    const copyBtn = document.getElementById("btnCopyPlacedGroup");
+    if (copyBtn) {
+      copyBtn.textContent = ids.length > 1
+        ? `Copy Selected (${ids.length})` : "Copy Selected";
+    }
+    const pasteBtn = document.getElementById("btnPastePlacedGroup");
+    if (pasteBtn) {
+      const clip = window.studioPlacedClipboard;
+      pasteBtn.textContent = clip && clip.objects.length
+        ? `Paste (${clip.objects.length})` : "Paste";
     }
   }
 
@@ -3246,6 +3271,118 @@
         true);
     }
     return res;
+  };
+
+  // Paket AE: copy/paste placed objects.  The clipboard is an
+  // in-memory snapshot (window.studioPlacedClipboard) that
+  // survives a level switch, so a built base can be pasted into
+  // another level; the backend group_paste op validates every
+  // entry, clears story_id, never reads clipboard AI ids and
+  // rebinds LVID/GVID at the paste position (ai_ids_missing is
+  // reported honestly when no level.ai is mounted).
+  window.studioPlacedClipboard = null;
+
+  window.copySelectedPlacedGroup = function () {
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Copy Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const byId = new Map((window.placedStudioObjects || [])
+      .map((o) => [o.id, o]));
+    const objects = ids.map((id) => byId.get(id)).filter(Boolean)
+      .map((o) => ({
+        name: o.name || "", section: o.section || "",
+        mesh: o.mesh || "", category: o.category || "npc",
+        group: o.group || "",
+        x: o.x, y: o.y, z: o.z,
+        rot_y: o.rot_y || 0, scale: o.scale ?? 1,
+        story_id: o.story_id || "",
+      }));
+    window.studioPlacedClipboard = {
+      source_level: window.currentLevel || "l01_escape",
+      objects,
+    };
+    refreshPlacedGroupOptions();
+    window.showStudioToast?.(
+      `Copied ${objects.length} placed object(s) from ${window.studioPlacedClipboard.source_level} — Paste (Ctrl+V) inserts them here or on another level, offset by Move Δ. story_id/AI ids are not copied.`,
+      false);
+    return { ok: true, count: objects.length };
+  };
+
+  window.pastePlacedClipboard = async function () {
+    const clip = window.studioPlacedClipboard;
+    if (!clip || !clip.objects.length) {
+      window.showStudioToast?.(
+        "Paste: clipboard is empty — Copy Selected (Ctrl+C) first.", true);
+      return { ok: false };
+    }
+    const [dx, dy, dz] = placedDeltaValues();
+    if (![dx, dy, dz].every(Number.isFinite)) {
+      window.showStudioToast?.(
+        "Paste: ΔX/ΔY/ΔZ (paste offset) must be numbers (metres, empty is not 0).", true);
+      return { ok: false };
+    }
+    const res = await placedGroupOp("group_paste", {
+      objects: clip.objects, source_level: clip.source_level,
+      dx, dy, dz,
+    });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      window.selectedStudioObjectIds = res.pasted_ids || [];
+      window.selectedStudioObjectId =
+        window.selectedStudioObjectIds[0] || null;
+      window.recordPlacedObjectHistory?.(
+        `Paste ${res.changed_count} placed object(s) on ${res.level}`
+        + (res.cross_level ? ` (from ${res.source_level})` : ""));
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Pasted ${res.changed_count} object(s) on ${res.level}`
+        + (res.cross_level ? ` (copied from ${res.source_level})` : "")
+        + ` offset by (${dx}, ${dy}, ${dz}) — pasted objects are now selected`
+        + `; AI ids rebound for ${res.ai_rebound}`
+        + (res.ai_ids_missing
+          ? `, ${res.ai_ids_missing} without fresh AI ids (no level.ai mounted — move/snap them after mounting so the export ids match)`
+          : "")
+        + (res.story_ids_cleared
+          ? `; story_id cleared on ${res.story_ids_cleared} (must stay unique).`
+          : "."),
+        Boolean(res.ai_ids_missing));
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Paste failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  window.selectAllPlacedObjects = function () {
+    // Selects what the search/group filter shows on this level;
+    // the toast says filtered-vs-total so a filtered Select All
+    // never silently pretends to be the whole level.
+    const shown = filteredPlacedObjects();
+    const total = (window.placedStudioObjects || []).length;
+    if (!shown.length) {
+      window.showStudioToast?.(
+        total
+          ? "Select All: no placed objects match the current search/group filter."
+          : "Select All: no placed objects on this level.",
+        true);
+      return { ok: false };
+    }
+    window.selectedStudioObjectIds = shown.map((o) => o.id);
+    window.selectedStudioObjectId = shown[0].id;
+    renderPlaced3DObjectsOnMap();
+    window.showStudioToast?.(
+      shown.length === total
+        ? `Selected all ${total} placed object(s) on this level.`
+        : `Selected ${shown.length} of ${total} placed object(s) (search/group filter active — clear it to select the whole level).`,
+      false);
+    return { ok: true, count: shown.length, total };
   };
 
   window.deleteSelectedPlacedGroup = async function () {

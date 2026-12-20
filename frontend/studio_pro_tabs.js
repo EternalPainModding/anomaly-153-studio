@@ -315,7 +315,7 @@
             <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
               <h3 style="color:#38bdf8;font-size:15px;margin-top:0;">Placed-Object Groups (Tab 2)</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li><b>Multi-select:</b> Ctrl/Cmd+click (or Shift+click) in the placed-objects list, then <b>Set Group</b> assigns all selected at once and <b>Move Selected</b> shifts all by a ΔX/ΔY/ΔZ delta, <b>Rotate Selected</b> turns all around their selection centre by Δ° (height unchanged, each yaw turns too), <b>Align Selected</b> (at least 2) sets all to the same X/Y/Z coordinate of their object origin (selection min, mean or max -- origin, not mesh edge), <b>Distribute Selected</b> (at least 3) spaces them evenly along that axis between the current extremes (endpoints stay), <b>Duplicate Selected</b> copies all by the Move Δ offset, <b>Array Selected</b> creates N additional copies of each selected object stepped by the Move Δ values (rows of posts/lamps/crates; copies keep group/rotation, <code>story_id</code> is cleared and AI ids are rebound per copy), and <b>Delete Selected</b> removes all (atomic, one undo step each; locked groups refuse). Hovering a placed object or spawn in 3D shows its name and an amber ring; the primary selection is green, other multi-selected objects are violet, and <b>F</b> frames the whole selection. Scale needs a single selection and is <b>editor-only</b>: the engine spawn (<code>alife_create</code>) carries position/angle only, there is no scale in <code>all.spawn</code>/Lua -- a scaled object spawns at scale 1 in-game. The placement panel and the export warn with the exact count; no multi-scale is offered for the same reason.</li>
+                <li><b>Multi-select:</b> Ctrl/Cmd+click (or Shift+click) in the placed-objects list, then <b>Set Group</b> assigns all selected at once and <b>Move Selected</b> shifts all by a ΔX/ΔY/ΔZ delta, <b>Rotate Selected</b> turns all around their selection centre by Δ° (height unchanged, each yaw turns too), <b>Align Selected</b> (at least 2) sets all to the same X/Y/Z coordinate of their object origin (selection min, mean or max -- origin, not mesh edge), <b>Distribute Selected</b> (at least 3) spaces them evenly along that axis between the current extremes (endpoints stay), <b>Duplicate Selected</b> copies all by the Move Δ offset, <b>Array Selected</b> creates N additional copies of each selected object stepped by the Move Δ values (rows of posts/lamps/crates; copies keep group/rotation, <code>story_id</code> is cleared and AI ids are rebound per copy), <b>Copy Selected</b> (Ctrl+C) snapshots the selection into a clipboard that survives a level switch and <b>Paste</b> (Ctrl+V) inserts it into the current level offset by the Move Δ values (fresh ids/names, <code>story_id</code> cleared, AI ids rebound at the paste position -- clipboard AI ids are never reused, and the toast says how many got no fresh AI ids without a mounted <code>level.ai</code>), <b>Select All</b> (Ctrl+A) selects the placed objects matching the search/group filter, and <b>Delete Selected</b> removes all (atomic, one undo step each; locked groups refuse). Hovering a placed object or spawn in 3D shows its name and an amber ring; the primary selection is green, other multi-selected objects are violet, and <b>F</b> frames the whole selection. Scale needs a single selection and is <b>editor-only</b>: the engine spawn (<code>alife_create</code>) carries position/angle only, there is no scale in <code>all.spawn</code>/Lua -- a scaled object spawns at scale 1 in-game. The placement panel and the export warn with the exact count; no multi-scale is offered for the same reason.</li>
                 <li><b>AI-Node Snap:</b> enable <b>AI-Node Snap (G)</b> in the map toolbar, then <b>Ground (G)</b> moves the selected placed object/spawn exactly onto the nearest real AI navmesh node (<code>level.ai</code>, at most 10m away; the toast names node id and distance). Without a mounted <code>level.ai</code> or off the navmesh it refuses honestly and moves nothing -- it is not a grid snap. While gizmo-dragging it only ground-snaps the height.</li>
                 <li><b>Hide / Lock:</b> pick a group in the group filter, then use <b>Hide group in 3D</b> / <b>Lock group</b>. Both persist per level+group and are editor-only: hidden/locked objects still export. Locked objects cannot be moved, renamed, reassigned or deleted until unlocked.</li>
                 <li><b>Preview panels:</b> particle, shader/engine-asset and landscape panels are previews without a working backend in this build; their controls are disabled or labelled preview-only. The LTX editor (lab) reads/saves real files.</li>
@@ -1365,8 +1365,12 @@
       id: o.id, name: o.name, section: o.section,
       story_id: o.story_id, level: o.level,
     }));
+    // Paket AE: no silent slice -- validation used to see only
+    // the first 2000 spawns, so a reference to spawn 2001+
+    // looked unresolved.  All spawns of the level are sent
+    // (name/section/story_id only, a few thousand at most).
     const spawns = (typeof currentSpawns !== "undefined" && Array.isArray(currentSpawns)
-      ? currentSpawns : []).slice(0, 2000).map((sp) => ({
+      ? currentSpawns : []).map((sp) => ({
         name: sp.entity_name || sp.name, section: sp.section_name || sp.section,
         story_id: sp.story_id,
       }));
@@ -4030,11 +4034,13 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     const cat = document.getElementById("ptCategorySelect")?.value || "";
     const q = (document.getElementById("ptSearchInput")?.value || "").toLowerCase();
 
-    const filtered = (particlesData.particles || [])
-      .filter((p) => (!cat || p.category === cat) && (!q || p.name.toLowerCase().includes(q)))
-      .slice(0, 300);
+    const matching = (particlesData.particles || [])
+      .filter((p) => (!cat || p.category === cat) && (!q || p.name.toLowerCase().includes(q)));
+    const filtered = matching.slice(0, 300);
 
-    listEl.innerHTML = filtered
+    listEl.innerHTML = (matching.length === 0
+      ? '<div class="list-item" style="color:#94a3b8;">No particles match the category/search.</div>'
+      : "") + filtered
       .map(
         (p) => `
       <div class="list-item" data-pname="${escapeHtml(p.name)}" style="padding:7px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
@@ -4042,7 +4048,9 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         <div style="font-size:10px;color:#38bdf8;">Category: ${escapeHtml(p.category)}</div>
       </div>`
       )
-      .join("");
+      .join("") + (matching.length > filtered.length
+        ? `<div class="list-item" style="color:#94a3b8;">Showing first ${filtered.length} of ${matching.length} particles — narrow the category/search to see the rest.</div>`
+        : "");
 
     listEl.querySelectorAll(".list-item").forEach((el) => {
       el.addEventListener("click", () => {
@@ -5257,13 +5265,18 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       items = items.filter((it) => it.title.toLowerCase().includes(q) || it.sub.toLowerCase().includes(q));
     }
 
-    listEl.innerHTML = items.slice(0, 250).map((it, idx) => `
+    const shownSdk07 = items.slice(0, 250);
+    listEl.innerHTML = (items.length === 0
+      ? '<div class="list-item"><div class="meta">No entries match the search in this mode.</div></div>'
+      : shownSdk07.map((it, idx) => `
       <div class="list-item" onclick="window.inspectSdk07Item(${idx})" data-sdk-idx="${idx}">
         <div class="title">${escapeHtml(it.title)}</div>
         <div class="meta">${escapeHtml(it.sub)}</div>
       </div>
-    `).join("");
-    window._currentSdk07Items = items.slice(0, 250);
+    `).join("") + (items.length > shownSdk07.length
+        ? `<div class="list-item"><div class="meta">Showing first ${shownSdk07.length} of ${items.length} entries — narrow the search to see the rest.</div></div>`
+        : ""));
+    window._currentSdk07Items = shownSdk07;
   };
 
   window.inspectSdk07Item = async function (idx) {
