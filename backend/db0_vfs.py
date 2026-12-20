@@ -64,7 +64,7 @@ def _load_libxr():
             lib.xr_decompress_lzhuf.restype = ctypes.c_void_p
             lib.xr_free_buf.argtypes = [ctypes.c_void_p]
             return lib
-        except OSError as exc:
+        except (OSError, AttributeError) as exc:
             NATIVE_WARNINGS.append(f"Could not load {cand.name}: {exc}")
             return None
     NATIVE_WARNINGS.append(
@@ -103,7 +103,7 @@ def _load_lzo():
             ]
             lib.lzo1x_decompress_safe.restype = ctypes.c_int
             return lib
-        except OSError:
+        except (OSError, AttributeError):
             continue
     NATIVE_WARNINGS.append(
         "System liblzo2 not found; using the built-in pure-Python LZO1X decoder."
@@ -247,13 +247,13 @@ def _finish_lzo(out: bytearray, expected_size: int) -> bytes:
     return bytes(out)
 
 
-def _decompress_lzhuf(data: bytes) -> Optional[bytes]:
+def _decompress_lzhuf(data: bytes, max_size: int = MAX_TOC_SIZE) -> Optional[bytes]:
     if _libxr is None or not data:
         return None
     raw = ctypes.create_string_buffer(data, len(data))
     out_sz = ctypes.c_uint32(0)
     ptr = _libxr.xr_decompress_lzhuf(raw, len(data), ctypes.byref(out_sz))
-    if not ptr or out_sz.value == 0 or out_sz.value > MAX_TOC_SIZE:
+    if not ptr or out_sz.value == 0 or out_sz.value > max_size:
         if ptr:
             _libxr.xr_free_buf(ptr)
         return None
@@ -391,13 +391,13 @@ def extract_db0_entry(entry: Db0Entry) -> bytes:
         rc = _lzo.lzo1x_decompress_safe(comp, len(comp), out_buf, ctypes.byref(out_len), None)
         if rc == 0 and out_len.value == entry.size_real:
             return out_buf.raw[: entry.size_real]
-    else:
-        try:
-            return lzo1x_decompress_py(comp, entry.size_real)
-        except ValueError:
-            pass
+    # Pure-Python LZO as second attempt (also when native LZO failed)
+    try:
+        return lzo1x_decompress_py(comp, entry.size_real)
+    except ValueError:
+        pass
     # Fallback: LZHUF if compressed with xr_compress LZHUF
-    res = _decompress_lzhuf(comp)
+    res = _decompress_lzhuf(comp, max_size=MAX_ENTRY_SIZE)
     if res is not None and len(res) == entry.size_real:
         return res
     raise RuntimeError(f"Failed to decompress {entry.vfs_path} from {os.path.basename(entry.archive_path)} (LZO rc={rc})")

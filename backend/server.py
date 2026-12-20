@@ -1,6 +1,7 @@
+#!/usr/bin/env python3
+from __future__ import annotations
 import time as _boot_time
 SERVER_BOOT_ID = str(int(_boot_time.time() * 1000))
-#!/usr/bin/env python3
 """
 Anomaly 1.5.3 Studio — Fast Local Backend API & Web Server
 Serves:
@@ -623,7 +624,7 @@ def build_level_terrain_splat_png(level_name: str) -> tuple[bytes, str] | None:
     """
     cache_dir = Path("/tmp/anomaly_studio_dds_cache")
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / f"terrain_splat_{level_name}.png"
+    cache_file = cache_dir / f"terrain_splat_{sanitize_component(str(level_name), fallback='level')}.png"
     if cache_file.is_file() and cache_file.stat().st_size > 1024:
         return (cache_file.read_bytes(), "image/png")
 
@@ -978,7 +979,7 @@ def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
     cache_key = f"level_geom_atlas_v8:{level_name}"
     if cache_key in MEM_TEX_CACHE:
         return MEM_TEX_CACHE[cache_key]
-    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v8_{level_name.replace(':', '_')}.png"
+    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v8_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}.png"
     if disk_cache.is_file():
         data = disk_cache.read_bytes()
         res = (data, "image/png")
@@ -1784,6 +1785,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 "settings": st,
                 "validation": val,
                 "vfs": {
+                    "native_warnings": list(db0_vfs.NATIVE_WARNINGS),
                     "archives": vfs.total_archives,
                     "files": len(vfs.entries),
                     "scan_ms": vfs.scan_ms,

@@ -17,8 +17,8 @@ EXPORTS = ROOT / "exports"
 
 def load_level_details_grass(level_name: str = "l01_escape", max_instances: int = 25000) -> dict:
     try:
-        from db0_vfs import get_vfs
-        get_vfs().ensure_vfs_level(level_name)
+        import db0_vfs
+        db0_vfs.ensure_vfs_level(level_name)
     except Exception:
         pass
     candidates = [

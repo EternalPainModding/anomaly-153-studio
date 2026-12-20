@@ -114,6 +114,7 @@ def escape_lua_string(value: object) -> str:
     return (
         text.replace("\\", "\\\\")
         .replace('"', '\\"')
+        .replace("'", "\\'")
         .replace("\n", "\\n")
         .replace("\r", "\\r")
         .replace("\0", "")
