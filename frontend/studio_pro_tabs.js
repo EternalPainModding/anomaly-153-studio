@@ -448,6 +448,7 @@
           }
         }
         renderLoadscreenTipsList();
+        scheduleLiveGraphValidation();
       } catch (e) {
         console.error("Failed to load quests overview:", e);
         _questsOverviewPromise = null; // allow a retry on next tab open
@@ -1325,12 +1326,12 @@
         </div>
         <div class="bp-node-body" style="padding:8px 10px;display:flex;flex-direction:column;gap:6px;">
           <div style="font-size:11.5px;line-height:1.38;color:#e2e8f0;min-height:32px;max-height:50px;overflow:hidden;">${bodyTextFormatted}</div>
+          ${n.bound_object_id ? `<div class="bp-bound-chip" title="Bound to placed object ${escapeHtml(n.bound_object_id)}" style="font-size:10.5px;font-weight:700;color:#fbbf24;background:rgba(245,158,11,0.14);border:1px solid #713f12;padding:2px 7px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🔗 Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}</div>` : ""}
           <div class="bp-pin-row" style="display:flex;align-items:center;justify-content:space-between;padding-top:4px;border-top:1px solid #1e293b;user-select:none;">
             <span class="bp-pin-hit-in" data-nid="${escapeHtml(n.id)}" title="Drag or click IN to connect incoming link (Right-click to disconnect incoming)" style="cursor:crosshair;font-size:10px;font-weight:700;color:#94a3b8;padding:3px 8px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #334155;display:inline-flex;align-items:center;gap:4px;">
               <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#4ade80;"></span>IN
             </span>
             <span style="font-size:10px;color:#64748b;font-family:monospace;max-width:116px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(n.id)}">${escapeHtml(n.id)} (${n.x},${n.y})</span>
-            ${n.bound_object_id ? `<span class="bp-bound-chip" title="Bound to placed object ${escapeHtml(n.bound_object_id)}" style="font-size:10px;font-weight:700;color:#fbbf24;background:rgba(245,158,11,0.14);border:1px solid #713f12;padding:2px 6px;border-radius:4px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🔗 ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}</span>` : ""}
             <span class="bp-pin-hit-out" data-nid="${escapeHtml(n.id)}" title="Drag or click OUT to another node's IN (Right-click to disconnect outgoing)" style="cursor:crosshair;font-size:10px;font-weight:700;color:#94a3b8;padding:3px 8px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #334155;display:inline-flex;align-items:center;gap:4px;">
               OUT<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#38bdf8;"></span>
             </span>
