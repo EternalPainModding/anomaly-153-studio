@@ -1136,3 +1136,110 @@ ggf. Wert (aktuell ~5) am Playtest feinjustieren. Nächster Schritt:
 Playtest an Nils' Installation (FPS/Bild auf 5600G, Basis-Texturen
 mit ggf. >2.048 Texturen pro Level prüfen) oder Payload-Format-
 Paket.
+
+## Paket F: Payload-Format GEO3/CFR2 + Ladezeit (20.12.2026, Nacht)
+
+### Messung vorher (Promzone, New Levels 0.53, diese VM)
+
+Geometrie GEO2 **239.462.848 B** (4.507.812 Verts, 14.627.943
+Indizes, 575 Gruppen, 7.515 Draws): Positionen Float32×3 54,1 MB,
+Normalen Float32×3 54,1 MB, UVs Float32×2 36,1 MB, `aTile`
+Float32×2 36,1 MB, Indizes Uint32 58,5 MB, Gruppen-JSON 0,64 MB.
+CFORM CFRM **111.345.164 B** (2.148.734 Verts, 3.735.968 Faces):
+Positionen 25,8 MB, Farben Float32×3 25,8 MB, Indizes 44,8 MB,
+Materialien/Sektoren je Uint16 14,9 MB. Zusammen 350,8 MB, mit
+Atlas (5,6 MB), Splat (3,7 MB) und AI (0,67 MB) ≈ 360 MB pro
+Level-Wechsel. Verschwendung, ehrlich vermessen: keine
+unreferenzierten Vertices (beide Payloads 100 % referenziert);
+Normalen sind Einheitsvektoren, `aTile` nur die 16 Werte 0–15,
+CFORM-Farben liegen in 0,10–0,94, UVs sind quellseitig SHORT2
+(Bereich −32…33), und jeder Draw besitzt höchstens 12.308 Vertices
+(alle fünf New-Levels-Level ≤ 12.308) — globale Uint32-Indizes sind
+dafür überdimensioniert. zlib-1 würde GEO2 auf 82,1 MB drücken,
+kostet aber ~2,9 s CPU pro Build und spart weder GPU-Upload noch
+Browser-Speicher; deshalb Format-Quantisierung statt Transport-
+Kompression.
+
+### Neues Format (Versionierung + Rückwärtskompatibilität)
+
+**GEO3** (Magic `0x334F4547`, 20-B-Header mit Flags): Positionen
+Float32×3 (Picking-Präzision bleibt), UVs Int16×2 Skala 512
+(Fehler ≤ 1/1024 ≈ 0,125 px im 128-px-Tile, Shader reskaliert),
+Normalen Int8×3 normalisiert (Fehler ≤ 1/254), `aTile` Uint8×2
+(exakt), Indizes pro Draw lokal Uint16 (Flag Bit 0; Frontend
+expandiert über die Draw-Metadaten) mit Uint32-Fallback, wenn ein
+Draw > 65.536 Vertices besitzt oder der Extraktor Indizes verworfen
+hat (Metadaten-Ranges dann nicht exakt). **CFR2** (Magic
+`0x32524643`, gleicher 60-B-Header): Farben Uint8×3 normalisiert
+(Fehler ≤ 1/510), Rest unverändert. Gepackt wird in C
+(`pack_f32_s8/u8/s16`, `pack_indices_local_u16` in `fast_cform.c`,
+neue Symbole; `.so` neu gebaut) — reines Python bräuchte für ~50 Mio.
+Werte viele Sekunden und das Backend ist stdlib-only. Eine alte
+`fast_cform.dll`/`.so` ohne die Symbole serviert weiter GEO2/CFRM;
+`frontend/payload_decode.js` dekodiert beide Generationen per Magic,
+validiert jede Länge gegen den Header (Caps wie im Backend) und
+wirft bei kaputten Payloads eine klare Fehlermeldung statt Müll zu
+rendern (Geom-Fehler → ehrlicher Toast + CFORM-Gebäude-Fallback,
+CFORM-Fehler → Ladefehler wie bisher). Hinweis: `fast_cform.dll`
+(Windows) ist noch nicht neu gebaut — dort greift der Legacy-
+Fallback, bis jemand die DLL mit den neuen Symbolen kompiliert.
+
+### Zahlen vorher/nachher (Promzone)
+
+| Größe | vorher | nachher |
+|---|---:|---:|
+| Geometrie-Payload | 239,5 MB | **124,6 MB** (−48 %) |
+| CFORM-Payload | 111,3 MB | **92,0 MB** (−17 %) |
+| Geom + CFORM | 350,8 MB | **216,6 MB** (−38 %) |
+| inkl. Atlas/Splat/AI | ≈ 360 MB | **≈ 227 MB** |
+| Build kalt (Geom+CFORM, in-process) | 2,5–2,7 s | 2,3–2,7 s (gleich) |
+| Peak-RSS Messprozess | 1.069 MB | **910 MB** |
+| Draw Calls / Tris (Browser) | 8 / 5.032.722 | 8 / 5.032.722 |
+
+Alle fünf Level: Geometrie grimwood 107,8→56,2 MB, poselok_ug
+317,7→165,1 MB, bunker_a1 12,9→6,8 MB, collaider 87,4→45,6 MB;
+CFORM 37,9→30,8 / 149,5→123,6 / 5,6→4,6 / 38,2→31,5 MB. Die
+Cache-Budgets (512/256 MB) fassen jetzt entsprechend mehr warme
+Level. Browser-Ladezeit Headless (SwiftShader, Einzelwerte, rauschig):
+15,7 s vorher, 21,9 s nachher — kein Ladezeit-Gewinn behauptet,
+SwiftShader-Software-Rendering dominiert und schwankt stark
+(Paket E maß 12,5–24,8 s für dasselbe Level). Die eigentliche
+Decode-Arbeit ist klein: Geom 86 ms inkl. Expansion von 14,6 Mio.
+lokalen Indizes, CFORM 31 ms (`window.__payloadDecodeMs`); gespart
+werden 134 MB Transfer + GPU-Upload pro Level-Wechsel, was sich auf
+echter GPU/Hardware zeigen muss.
+
+### Sichtprüfung
+
+Screenshots: `~/workspace/your_files/playtest-2026-12-20/paket-f/`
+(before/after × overview/station/rookie, gleiche Kameras wie
+Paket E, Server nur 127.0.0.1, danach beendet; 0 Page-Errors,
+0 Responses ≥ 400). Payload-Größen im Browser bestätigt
+(Geom 124.558.538 B, CFORM 92.006.560 B). Canvas-Pixel-Diff: Mittel |Δ| 0,03–0,07, nur 0,05–0,08 % der
+Pixel > 8 (Overview/Station/Rookie) — die Quantisierung ist im
+Bild nicht sichtbar; Bahnhof/Foliage/Texturen unverändert, keine
+Löcher, keine Farbverschiebung.
+
+### Tests
+
+`tests/test_paket_f_payload.py` + `tests/payload_decode_node_test.js`:
+12 neue Tests — GEO3/CFR2-Header/Flags/Größen, lokale Indizes,
+Uint32-Fallbacks (großer Draw, verworfene Indizes), Clamp/NaN der
+Packer, Legacy-Layouts ohne Packer, Python-Encode → Node-Decode
+Roundtrip beider Generationen mit Fehlerbudgets (Normalen 1/254,
+UV 1/1024, Farben 1/510, `aTile`/Indizes exakt), kaputte Payloads
+(falsche Magic, absurde Counts, falsche Kategorie-Summe, Trunkierung)
+werden vom Frontend-Decoder verworfen, Verdrahtung in `index.html`.
+Gesamtsuite: 385 → **397 grün** (1 env-gated Skip).
+
+### Offene Punkte / nächster Schritt
+
+Positionen bleiben Float32 (Geom 54,1 MB + CFORM 25,8 MB):
+Int16-Quantisierung gegen die BBox gäbe ~1,8 cm Schrittweite und
+−40 MB, berührt aber Picking/Terrain-Snap — eigenes Paket mit
+Playtest. CFORM-Indizes (44,8 MB) bräuchten Delta-/Varint-Kodierung
+mit Decode-Kosten im Browser. Gruppen-JSON (0,64 MB, 85 B/Draw)
+ist dagegen vernachlässigbar. `fast_cform.dll` für Windows neu
+bauen, damit auch dort GEO3/CFR2 serviert wird. Nächster Schritt:
+Playtest an Nils' Installation (Ladezeit/FPS auf 5600G, Bild) oder
+Positions-Quantisierung.
