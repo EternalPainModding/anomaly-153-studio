@@ -4,7 +4,7 @@ STUDIO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$STUDIO_DIR"
 
 PORT="${ANOMALY_STUDIO_PORT:-8780}"
-echo "[Anomaly Studio v0.1.0-alpha] Starting backend server on http://127.0.0.1:${PORT} ..."
+echo "[Anomaly Studio v0.1.1-alpha] Starting backend server on http://127.0.0.1:${PORT} ..."
 
 # Kill any existing server on this port
 fuser -k "${PORT}/tcp" >/dev/null 2>&1 || true
@@ -16,7 +16,7 @@ echo "$SERVER_PID" > "$STUDIO_DIR/.studio_cache/server.pid"
 
 for i in $(seq 1 30); do
     if curl -fsS "http://127.0.0.1:${PORT}/" >/dev/null 2>&1; then
-        echo "[Anomaly Studio v0.1.0-alpha] Server ready (PID ${SERVER_PID})."
+        echo "[Anomaly Studio v0.1.1-alpha] Server ready (PID ${SERVER_PID})."
         break
     fi
     sleep 0.3

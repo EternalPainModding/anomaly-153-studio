@@ -2582,7 +2582,7 @@
     const bound = window.questNodesBoundTo
       ? window.questNodesBoundTo(target.refIds) : [];
     status.innerHTML = bound.length
-      ? `🔗 <b>${escapeHtml(target.label)}</b> bound to: ` +
+      ? `<b>${escapeHtml(target.label)}</b> bound to: ` +
         bound.map((n) =>
           `<a href="#" class="placed-bound-quest" data-nid="${escapeHtml(n.id)}" style="color:#fbbf24;" title="Open in Quests tab">${escapeHtml(n.id)}</a>`
         ).join(", ")

@@ -317,6 +317,14 @@ def verify_release_archives(linux_tar_path: Path | None = None, win_zip_path: Pa
             "index/game_graph_gvids.json",
             "config/studio_settings.json",
             "README.md",
+            "backend/graph_persistence.py",
+            "backend/quest_pin_schema.py",
+            "backend/config_index_service.py",
+            "frontend/studio_quest_wire.js",
+            "frontend/payload_decode.js",
+            "frontend/vendor/LICENSE",
+            "LICENSE",
+            "NOTICE",
         ]
         for rel in req_linux:
             p = lin_root / rel
@@ -356,6 +364,14 @@ def verify_release_archives(linux_tar_path: Path | None = None, win_zip_path: Pa
             "index/verified_spawn_catalog.json",
             "config/studio_settings.json",
             "README.md",
+            "backend/graph_persistence.py",
+            "backend/quest_pin_schema.py",
+            "backend/config_index_service.py",
+            "frontend/studio_quest_wire.js",
+            "frontend/payload_decode.js",
+            "frontend/vendor/LICENSE",
+            "LICENSE",
+            "NOTICE",
         ]
         for rel in req_win:
             p = win_root / rel

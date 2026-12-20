@@ -292,29 +292,29 @@
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:24px;">
             <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
-              <h3 style="color:#4ade80;font-size:15px;margin-top:0;">1. 3D Map & Spawn Editor (120 Maps)</h3>
+              <h3 style="color:#4ade80;font-size:15px;margin-top:0;">1. 3D Map & Spawn Editor</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
                 <li><b>Camera Controls:</b> Left-click orbit, right-click pan, scroll wheel zoom, or <code>Arrow Keys + PgUp/PgDn</code> for free flight.</li>
-                <li><b>Place Object:</b> Pick a <b>Quick-Spawn Preset</b> at the top, click <b>Place Object</b>, and click directly on the 3D terrain (automatic C-level AI node lookup in &lt; 2 ms!).</li>
+                <li><b>Place Object:</b> Pick a <b>Quick-Spawn Preset</b> at the top, click <b>Place Object</b>, and click directly on the 3D terrain (automatic AI node lookup for LVID/GVID).</li>
                 <li><b>Multi-Select & Ruler:</b> <code>Shift + Left-Drag</code> draws a marquee selection box; <code>3D Ruler</code> measures distances in meters; <code>Ctrl+Z / Ctrl+Y</code> provides <b>200-step Undo/Redo</b>.</li>
                 <li><b>In-Editor Play Mode:</b> Click <b>Play Here (F5)</b> for first-person walkthrough with flashlight (<code>F</code>), Geiger counter & compass.</li>
               </ul>
             </div>
 
             <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
-              <h3 style="color:#38bdf8;font-size:15px;margin-top:0;">2. Quests, Storylines, Dialogs & Loadscreen Tips</h3>
+              <h3 style="color:#38bdf8;font-size:15px;margin-top:0;">5. Quests, Storylines, Dialogs & Loadscreen Tips</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li>Open Tab <b>1. Story, Dialog & Quest Builder</b>.</li>
-                <li>Select a campaign at the top left (e.g. <i>Living Legend</i>, <i>Mortal Sin</i>, <i>Operation Afterglow</i>, or regional quests like <i>Cordon / Sidorovich</i>).</li>
+                <li>Open Tab <b>5. Quests & Dialogs</b>.</li>
+                <li>Select a campaign at the top left, or <b>Custom graph</b> for your own nodes without a campaign. Your saved graph per campaign/dialog/custom canvas is restored on load; <b>Reset Graph…</b> returns it to the fresh config state (asks first, keeps a backup, Ctrl+Z undoes).</li>
                 <li>Click any node in the <b>visual node graph</b>: The right inspector shows the live <b>Quest Title & Description (EN / RU)</b>, preconditions (<code>condlist</code>), rewards (<code>on_complete</code>), and linked dialogs.</li>
                 <li>Under <b>Loadscreen Tips</b> you can edit all 103 loadscreen strings (<code>ls_tip_1</code> to <code>ls_tip_100</code>) or add custom tips.</li>
               </ul>
             </div>
 
             <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
-              <h3 style="color:#f59e0b;font-size:15px;margin-top:0;">3. Direct .db0 Mod Archive Export & Pre-Flight Check</h3>
+              <h3 style="color:#f59e0b;font-size:15px;margin-top:0;">4. Direct .db0 Mod Archive Export & Pre-Flight Check</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li>Click <b>Export .db0</b> in the top bar or open Tab <b>4. .db0 Export & Spawn Check</b>.</li>
+                <li>Click <b>Export .db0</b> in the top bar or open Tab <b>4. Addons & DB0 Packer</b>.</li>
                 <li>The Studio packs all your modified quests, string tables, loadscreen tips, and configs <b>strictly locally</b> into a ready-to-use <code>.db0</code> or <code>.zip</code> archive under <code>exports/</code>.</li>
                 <li>The archive contains a valid Anomaly 1.5.3 <code>.db0</code> / <code>gamedata/</code> structure and <code>meta.ini</code> for <b>Mod Organizer 2 (MO2)</b>.</li>
               </ul>
@@ -409,7 +409,7 @@
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Del / Backspace</kbd> Delete selected spawn</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Ctrl + Z</kbd> / <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Ctrl + Y</kbd> Undo / Redo (up to 200 steps)</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Ctrl + S</kbd> Save spawns</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">F5</kbd> Play in Engine (Launch Anomaly 1.5.3 at camera position)</div>
+            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">F5</kbd> Play Here (first-person play-test inside the viewport; launching the real engine is the separate Play-in-Engine button)</div>
           </div>
           <div>
             <h4 style="margin:0 0 6px 0;color:#38bdf8;">Tools & Viewport</h4>
@@ -1219,7 +1219,7 @@
         `${(sim.fired || []).length} fire, ${(sim.blocked || []).length} blocked` +
         `${sim.complete ? (sim.proven_complete ? " — complete (proven)" : " — complete on info-portions only") : ""}` +
         ((sim.functor_gates && Object.keys(sim.functor_gates).length)
-          ? ` <span style="color:#fcd34d;">⚙ functor gates not evaluated (${Object.values(sim.functor_gates).flat().length})</span>` : "") +
+          ? ` <span style="color:#fcd34d;">functor gates not evaluated (${Object.values(sim.functor_gates).flat().length})</span>` : "") +
         ((sim.external_task_starts || []).length
           ? ` <span style="color:#94a3b8;">give_task → ${sim.external_task_starts.map((t) => escapeHtml(t.task) + (t.resolved ? "" : " (unresolved)")).join(", ")}</span>` : "") +
         `${(sim.cycle_nodes || []).length ? ` <span style="color:#f87171;">(wire cycle: ${sim.cycle_nodes.map(escapeHtml).join(", ")})</span>` : ""}</div>` +
@@ -1246,7 +1246,7 @@
             ? ` waiting for node ${s.waiting_for_nodes.map(escapeHtml).join("/")}` : "";
           const negTxt = (s.blocked_by_negative || []).length
             ? ` {-${s.blocked_by_negative.map(escapeHtml).join(", -")}} already granted` : "";
-          return `<div style="padding:1px 0;color:${ext ? "#fcd34d" : "#fca5a5"};">${ext ? "🌐" : "⛔"} ` +
+          return `<div style="padding:1px 0;color:${ext ? "#fcd34d" : "#fca5a5"};">${ext ? "[external]" : "[blocked]"} ` +
             `<span class="q-sim-node" data-nid="${escapeHtml(s.node_id)}" style="font-family:monospace;cursor:pointer;text-decoration:underline dotted;">${escapeHtml(s.node_id)}</span>` +
             ` blocked${waitTxt ? ` waiting for ${waitTxt}` : ""}${taskTxt}${nodeTxt}${negTxt}</div>`;
         }).join("") +
@@ -1288,7 +1288,7 @@
       (issues.length
         ? issues.map((i) =>
             `<div class="q-validation-issue" data-nid="${escapeHtml(i.node_id || "")}" title="Click to select node" style="cursor:${i.node_id ? "pointer" : "default"};padding:2px 0;color:${i.severity === "ERROR" ? "#fca5a5" : "#fcd34d"};">` +
-            `${i.severity === "ERROR" ? "✕" : "⚠"} [${escapeHtml(i.code)}] ${escapeHtml(i.message_en || "")}</div>`).join("")
+            `${i.severity === "ERROR" ? "[ERROR]" : "[WARN]"} [${escapeHtml(i.code)}] ${escapeHtml(i.message_en || "")}</div>`).join("")
         : `<div style="color:#4ade80;">No errors or warnings${infos ? ` (${infos} standalone/info)` : ""}. References: ${result.reference_count || 0} (${result.unresolved_reference_count || 0} not in registry — config-defined NPC/item/squad refs are fine).</div>`) +
       regLine + pinLine + kindLine + simLine;
     panel.style.display = _validationPanelOpen || errs || warns ? "block" : "none";
@@ -1338,7 +1338,7 @@
         el.querySelector(".bp-node-header")?.appendChild(mark);
       }
       if (mark) {
-        mark.textContent = sev === "ERROR" ? "✕ ERROR" : sev === "WARN" ? "⚠ WARN" : "";
+        mark.textContent = sev === "ERROR" ? "ERROR" : sev === "WARN" ? "WARN" : "";
         mark.style.display = sev ? "" : "none";
         mark.style.background = sev === "ERROR" ? "#7f1d1d" : "#713f12";
         mark.style.color = sev === "ERROR" ? "#fecaca" : "#fde68a";
@@ -2219,7 +2219,7 @@
         </div>
         <div class="bp-node-body" style="padding:8px 10px;display:flex;flex-direction:column;gap:6px;">
           <div style="font-size:11.5px;line-height:1.38;color:#e2e8f0;min-height:32px;max-height:50px;overflow:hidden;">${bodyTextFormatted}</div>
-          ${n.bound_object_id ? `<div class="bp-bound-chip" title="Bound to placed object ${escapeHtml(n.bound_object_id)}" style="font-size:10.5px;font-weight:700;color:#fbbf24;background:rgba(245,158,11,0.14);border:1px solid #713f12;padding:2px 7px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🔗 Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}</div>` : ""}
+          ${n.bound_object_id ? `<div class="bp-bound-chip" title="Bound to placed object ${escapeHtml(n.bound_object_id)}" style="font-size:10.5px;font-weight:700;color:#fbbf24;background:rgba(245,158,11,0.14);border:1px solid #713f12;padding:2px 7px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}</div>` : ""}
           <div class="bp-pin-row" style="display:flex;align-items:center;justify-content:space-between;gap:4px;padding-top:4px;border-top:1px solid #1e293b;user-select:none;">
             <span style="display:inline-flex;gap:3px;">${inChips}</span>
             <span class="bp-node-id" style="font-size:8.5px;color:#64748b;font-family:monospace;max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(n.id)} (${n.x},${n.y})">${escapeHtml(n.id)}</span>
@@ -2803,7 +2803,7 @@
       ? currentSpawns : []).slice(0, 400);
     const boundOptions =
       boundPlaced.map((o) =>
-        `<option value="placed:${escapeHtml(o.id)}" ${n.bound_object_id === o.id ? "selected" : ""}>🔗 ${escapeHtml(o.name || o.id)} [${escapeHtml(o.section || "")}${o.level ? " @ " + escapeHtml(o.level) : ""}]</option>`).join("") +
+        `<option value="placed:${escapeHtml(o.id)}" ${n.bound_object_id === o.id ? "selected" : ""}>${escapeHtml(o.name || o.id)} [${escapeHtml(o.section || "")}${o.level ? " @ " + escapeHtml(o.level) : ""}]</option>`).join("") +
       boundSpawns.map((sp) => {
         const nm = sp.entity_name || sp.name || "";
         return nm ? `<option value="spawn:${escapeHtml(nm)}" ${n.bound_object_id === nm ? "selected" : ""}>${escapeHtml(nm)} [${escapeHtml(sp.section_name || sp.section || "")}]</option>` : "";

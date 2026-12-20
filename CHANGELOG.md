@@ -5,6 +5,52 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [Unreleased] — next alpha in preparation (not released, no tag)
+
+> Everything below is on the development branch after `v0.1.1-alpha`
+> and is **not** part of any downloadable release yet. The planned
+> version is `v0.2.0-alpha`; version strings, archives and the tag
+> are only bumped/created at release time. Full audit, evidence and
+> open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
+
+### Security & stability
+- Local API hardened: `127.0.0.1` bind, per-start session token,
+  path-traversal/injection fixes, parser caps, atomic writes with
+  `.bak` backups, project-generation guards against cross-project
+  writes, honest `FEATURE_UNAVAILABLE` (503) for modules that are
+  not in the build instead of fake success.
+- Test suite grown to 500+ unit tests (stdlib `unittest`, no game
+  files needed); CI runs Linux/Windows × Python 3.10–3.12 plus
+  frontend syntax checks, narrow Ruff, and the static release gate.
+
+### Quest/dialog graph
+- Typed pins (event/condition/action), Condition/Action node kinds
+  that compile into quest `cond_0`/`on_init`/`on_complete` with
+  provenance and stale-compile detection.
+- Live validation + info-portion simulation playthrough in the
+  editor (softlocks, orphans, broken condlists, missing bound
+  objects; functor gates are labelled not-evaluated, never proven).
+- Config-reference index (NPC/item/squad/task/dialog/string) for
+  per-kind reference checks; unresolved vanilla references warn
+  instead of silently passing.
+- Whole-graph persistence per project (kinds, positions, wires,
+  provenance) with honest corruption errors, **Reset Graph…** back
+  to the fresh config state (confirmation, `.bak` backup, undo),
+  and a selectable **Custom graph** next to the campaigns.
+- Export gate: unknown projects are refused instead of created and
+  exported empty; kind-node expressions are validated on export.
+
+### Editor & content
+- One shared Undo/Redo history across spawns, placed objects,
+  visuals and the quest graph.
+- Promzone station base showcase (smart terrain, squads, quests,
+  dialog) built and validated through the studio APIs; see
+  `docs/promzone-base.md`. In-game verification is still open.
+- Three.js vendored locally (offline UI, no CDN), hashes documented
+  in `frontend/vendor/README.md`.
+
+---
+
 ## [v0.1.1-alpha] — 2026-10-26 (Hotfix & Standalone Packaging Update)
 
 ### Fixed
