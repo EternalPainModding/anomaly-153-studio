@@ -1243,3 +1243,124 @@ ist dagegen vernachlässigbar. `fast_cform.dll` für Windows neu
 bauen, damit auch dort GEO3/CFR2 serviert wird. Nächster Schritt:
 Playtest an Nils' Installation (Ladezeit/FPS auf 5600G, Bild) oder
 Positions-Quantisierung.
+
+## Paket G: Quest-Blueprint-Logik + Editor-Fähigkeiten (20.12.2026, Nacht)
+
+### Ist-Stand (ehrlich vermessen)
+
+Quest-Graph heute: Knoten-Karten mit genau einem IN- und einem
+OUT-Pin (keine typisierten Event/Condition/Action-Pins wie UE5),
+Drag- oder 2-Klick-Verkabelung, Auto-Layout (Tree/Flow), 24px-Grid-
+Snap, Undo/Redo über die eine Studio-History. Verbinden schreibt
+`+<id>_done` in `on_complete` des Quellknotens und `{+<id>_done}` in
+`cond_0` des Zielknotens. Inspector: Templates, geführter Builder
+(Archetyp/Giver/Smart-Terrain/Item/Belohnung mit Datalists),
+Quest-Item per XYZ oder 3D-Pick platzieren, manuelle
+Target/Condlist/On-Complete-Felder. Kompilierung: LTX-Block +
+String-Tabellen (EN/RU) beim Speichern, Export als MO2-Zip; kein
+Lua-Quest-Code, keine Info-Portion-Produzenten-Prüfung.
+
+Validator (`validate_quest_or_dialog_graph`) konnte bisher:
+dangling Edges, Dialog-Orphans ab `phr_0`, Softlock-Zyklen ohne
+Terminal, unausgeglichene `{}`/`%%` — aber nur in den Feldern
+`target_functor/cond_0/on_complete/precondition/action`, während
+Kampagnen-Knoten `target/cond` heißen (halber Graph ungeprüft).
+Entscheidend: Er lief nur aus Debug-Konsole/Selftest
+(`quest.validate`), nie live im Graphen — Fehler waren beim
+Verkabeln unsichtbar. Keine Referenzprüfung gegen platzierte
+Objekte/NPCs/Orte, keine Simulation (der „Quest Runtime Simulator"
+ist nur ein Zustands-String pro Quest-ID in der Konsole).
+
+3D-Editor heute (Screenshot `04-editor-tab-overview.png`):
+TransformControls-Gizmo (Move/Rotate/Scale, Achsen-Lock, Grid-/
+Winkel-Snap 0.5m/15°, Normal-/Vertex-AI-Snap, Ground-Snap),
+Layer-Menü (Terrain/Buildings/Water/Trees/Bushes/Fake-Walls/AI/
+Spawns/Logic-Zones/Patrols/Wireframe), Level- und Spawn-Suche/
+Filter, Spawn-Liste + Inspector-Attribute (Name/Section/Visual/
+Position/Rotation/GVID/LVID), Quick-Spawn-Presets, Multi-Select,
+Clone, Undo/Redo, Zone-3D-Director für Trigger/Waypoints. Fehlend
+gegenüber Eden: eigene Layer/Gruppen für platzierte Objekte,
+Suche/Filter über platzierte Objekte (nur Spawns), Trigger-/
+Zonen-Attribute im Inspector, Quest-Bindung aus dem 3D-Tab heraus.
+
+### Umgesetzter Schritt: Live-Validierung + Objekt-Bindung + Simulation
+
+Backend (`backend/v010_core_service.py`):
+- `extract_quest_references`: Welt-Referenzen aus Condlist-Funktoren
+  (`actor_has_item`, `talking_to_actor`, `dist_to_smart_terrain_le`,
+  `squad_exist`, `create_squad` inkl. Ziel-Smart, `actor_on_level`,
+  `remove_item` …), plainen Target-Tokens (`{=…} giver, smart`) und
+  den geführten Feldern (`target_smart/giver_id/item_section`).
+- Validator neu: doppelte/fehlende Knoten-IDs, Self-Loop-Warnung,
+  isolierte Knoten (Custom = WARN, Basis-Side-Task = INFO, damit
+  Vanilla-Kampagnen nicht mit Warnungen geflutet werden),
+  Condlist-Syntax in allen Feld-Schreibweisen inkl. `()`.
+- Bindungs-Integrität: `bound_object_id`/`bound_ref` eines Knotens
+  wird gegen das mitgesendete Register (`placed_objects` +
+  `spawn_refs` + `known_refs`) geprüft; gelöschtes Objekt =
+  `MISSING_BOUND_REFERENCE` (ERROR). Funktor-Referenzen werden mit
+  `resolved`-Flag berichtet und nur bei `refs_complete` zu Fehlern —
+  ein Teilregister (nur platzierte Objekte + aktuelles Level) darf
+  keine Basis-NPCs als fehlend melden.
+- Simulations-Vorschau im Ergebnis: deterministische Spielreihenfolge
+  (Kahn ab Wurzeln, Deklarationsreihenfolge als Tiebreak), Wurzeln,
+  Terminals, Zyklus-Knoten werden angehängt und markiert statt
+  verworfen; pro Schritt die Referenzen des Knotens.
+
+Frontend (`frontend/studio_pro_tabs.js`, Tab-Layout unverändert):
+- Validation-Badge in der Quest-Toolbar + aufklappbares Panel:
+  Fehler/Warnungen sofort sichtbar, Klick auf einen Eintrag
+  selektiert den Knoten, darunter die Simulations-Reihenfolge.
+  Re-Validierung debounced (500 ms) nach jeder Graph-Änderung
+  (Verbinden/Trennen, neuer Knoten, Inspector-Tippen in geführten
+  und manuellen Feldern), signaturgeschützt gegen Render-Schleifen.
+  Fehler-/Warn-Knoten bekommen rote/amber Umrandung + Markierung.
+- Inspector: „Bind to Placed Object / NPC / Place"-Picker
+  (platzierte Objekte + Level-Spawns). Bindung füllt je nach Typ
+  Giver/Smart-Terrain/Item, regeneriert Target/Condlist, zeigt
+  „🔗 Bound: …" auf der Knoten-Karte, ist undo-bar und wird beim
+  Speichern mit persistiert (`bound_object_id/bound_ref` + geführte
+  Felder; Backend speichert Payload-Keys, leere Werte löschen).
+- Ehrliche Grenze: Spawn-Bindung referenziert den Spawn-Namen des
+  aktuellen Levels; Levelwechsel kann sie als fehlend flaggen —
+  das ist gewollt sichtbar statt still falsch, aber ein
+  levelübergreifendes Register (all.spawn) wäre sauberer.
+
+### Sichtprüfung
+
+Screenshots: `~/workspace/your_files/playtest-2026-12-20/paket-g/`
+(Headless Chromium/SwiftShader, Server nur 127.0.0.1:8791, danach
+beendet; 0 Page-Errors, 0 Responses ≥ 400). Ohne Basis-Installation
+keine Kampagnen — zwei Custom-Knoten lokal angelegt (nicht
+gespeichert), verbunden, an ein im Browser geseedetes platziertes
+Objekt `prom_trader` gebunden (keine Persistenz, nur Sichtprüfung):
+`01` Validation OK + Bound-Chip + Simulations-Reihenfolge,
+`02` kaputte Condlist → sofort 1 Error, roter Knoten, Panel-Eintrag,
+`03` gebundenes Objekt entfernt → `MISSING_BOUND_REFERENCE`,
+`04` 3D-Editor-Tab (Gizmo/Layer/Snap/Suche/Inspector) unverändert.
+
+### Tests
+
+`tests/test_paket_g_quest_blueprint.py`: 14 neue Tests —
+Referenz-Extraktion (Funktoren, plain Targets, `create_squad`,
+geführte Felder), doppelte/fehlende IDs, Self-Loop, isolierte
+Custom- vs. Basis-Knoten, `target/cond`-Syntaxprüfung,
+Bindung vorhanden/gelöscht, Funktor-Referenzen nur bei
+`refs_complete`, Simulations-Reihenfolge/Zyklus, kaputte Payloads,
+Frontend-Verdrahtung. Gesamtsuite: 397 → **411 grün**
+(1 env-gated Skip; Flakes in dieser Nacht: ein Parallel-
+Stress-Test einmal ConnectionReset, ein Gesamtlauf Segfault im
+nativen Teil — Wiederholungsläufe jeweils komplett grün).
+
+### Offene Punkte / nächster Schritt
+
+Typisierte Pins (Event/Condition/Action getrennt, Verbindung nur
+zwischen kompatiblen Typen) sind der eigentliche UE5-Schritt —
+braucht ein Knoten-Schema mit Pin-Definitionen und Migration der
+bestehenden IN/OUT-Kanten. Danach: Info-Portion-Produzenten-Check
+(`{+info}` ohne Produzent), levelübergreifendes Referenzregister
+aus all.spawn (dann `refs_complete` ehrlich setzbar), Suche/Filter/
+Gruppen für platzierte Objekte im 3D-Tab, Bindung auch aus dem
+3D-Inspector heraus („Quest an dieses Objekt binden"). Simulation
+ist bisher Reihenfolge+Referenzen, kein Durchspielen mit
+Info-Portion-Zustand.
