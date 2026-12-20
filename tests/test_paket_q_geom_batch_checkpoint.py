@@ -272,5 +272,215 @@ class Geo5NodeRoundtripTests(unittest.TestCase):
         self.assertIn("decodeGeomVarintIndices", decoder)
 
 
+class MountBatchTests(unittest.TestCase):
+    def test_workers_capped_and_parallel(self):
+        self.assertGreaterEqual(db0_vfs.MOUNT_BATCH_WORKERS, 1)
+        self.assertLessEqual(db0_vfs.MOUNT_BATCH_WORKERS, 4)
+        active = 0
+        peak = 0
+        lock = threading.Lock()
+
+        def job():
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            time.sleep(0.05)
+            with lock:
+                active -= 1
+            return 10
+
+        batch = db0_vfs._MountBatch("test", refresh=False)
+        with mock.patch.object(db0_vfs, "MOUNT_BATCH_WORKERS", 2):
+            for i in range(8):
+                batch.add(pathlib.Path(f"/tmp/dest{i}"), 10, job)
+            batch.flush()
+        self.assertEqual(batch.written_bytes, 80)
+        self.assertGreaterEqual(peak, 2)   # actually parallel
+        self.assertLessEqual(peak, 2)      # and capped
+
+    def test_error_is_honest_and_others_still_run(self):
+        ran = []
+        batch = db0_vfs._MountBatch("test", refresh=False)
+        batch.add(pathlib.Path("/tmp/ok1"), 5,
+                  lambda: ran.append("ok1") or 5)
+
+        def boom():
+            ran.append("boom")
+            raise OSError("disk full (simulated)")
+
+        batch.add(pathlib.Path("/tmp/boom"), 5, boom)
+        batch.add(pathlib.Path("/tmp/ok2"), 7,
+                  lambda: ran.append("ok2") or 7)
+        with self.assertRaises(OSError):
+            batch.flush()
+        self.assertEqual(sorted(ran), ["boom", "ok1", "ok2"])
+        self.assertEqual(batch.written_bytes, 12)
+
+    def test_dedupe_first_wins_without_refresh_last_with(self):
+        for refresh, winner in ((False, "first"), (True, "last")):
+            ran = []
+            batch = db0_vfs._MountBatch("test", refresh=refresh)
+            dest = pathlib.Path("/tmp/same")
+            batch.add(dest, 3, lambda: ran.append("first") or 3)
+            batch.add(dest, 9, lambda: ran.append("last") or 9)
+            batch.flush()
+            self.assertEqual(ran, [winner])
+            self.assertEqual(batch.written_bytes,
+                             3 if winner == "first" else 9)
+
+    def test_budget_counts_written_plus_planned(self):
+        batch = db0_vfs._MountBatch("test", refresh=False)
+        with mock.patch.object(db0_vfs, "MAX_MOUNT_TOTAL_BYTES", 100), \
+                mock.patch.object(db0_vfs, "MAX_MOUNT_FILES", 3):
+            self.assertFalse(batch.budget_exceeded(0, 100))
+            self.assertTrue(batch.budget_exceeded(0, 101))
+            self.assertTrue(batch.budget_exceeded(3, 0))
+            batch.add(pathlib.Path("/tmp/a"), 60, lambda: 0)
+            # Planned bytes count until the chunk result is known...
+            self.assertTrue(batch.budget_exceeded(1, 41))
+            batch.flush()
+            # ...then only actually-written bytes count (historic
+            # semantics: already-current files do not eat budget).
+            self.assertFalse(batch.budget_exceeded(1, 100))
+
+
+class BatchMountIntegrationTests(unittest.TestCase):
+    def _core_install(self, tmp):
+        """Fake installation with db/configs/configs.db0."""
+        src = tmp / "src"
+        (src / "configs" / "misc").mkdir(parents=True)
+        (src / "configs" / "system.ltx").write_bytes(b"[system]\n")
+        files = {"configs/system.ltx": b"[system]\n"}
+        for i in range(40):
+            rel = f"configs/misc/f{i:02d}.ltx"
+            data = f"file {i}\n".encode() * 200
+            (src / rel).write_bytes(data)
+            files[rel] = data
+        inst = tmp / "inst"
+        (inst / "db" / "configs").mkdir(parents=True)
+        db0_vfs.pack_directory_to_db0(
+            src, inst / "db" / "configs" / "configs.db0")
+        return inst, files
+
+    def test_core_mount_parallel_contents_and_marker(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = pathlib.Path(td)
+            inst, files = self._core_install(tmp)
+            mount = tmp / "cache" / "vfs_mount"
+            vfs = db0_vfs.AnomalyDb0VFS(str(inst))
+            vfs.build_index()
+            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                                   return_value=mount):
+                db0_vfs.ensure_core_configs_mounted(vfs)
+            for rel, data in files.items():
+                self.assertEqual((mount / rel).read_bytes(), data)
+            marker = json.loads(
+                (mount / db0_vfs._MOUNT_MARKER_NAME).read_text())
+            self.assertEqual(marker["mounted_files"], len(files))
+            self.assertTrue(marker["core_archives"])
+
+    def test_core_mount_failure_writes_no_marker(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = pathlib.Path(td)
+            inst, _files = self._core_install(tmp)
+            mount = tmp / "cache" / "vfs_mount"
+            vfs = db0_vfs.AnomalyDb0VFS(str(inst))
+            vfs.build_index()
+            real_extract = db0_vfs.extract_db0_entry
+
+            def flaky(entry):
+                if entry.vfs_path.endswith("f07.ltx"):
+                    raise OSError("archive read failed (simulated)")
+                return real_extract(entry)
+
+            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                                   return_value=mount), \
+                    mock.patch.object(db0_vfs, "extract_db0_entry",
+                                      flaky):
+                with self.assertRaises(OSError):
+                    db0_vfs.ensure_core_configs_mounted(vfs)
+            # No fake success: marker absent, other files present.
+            self.assertFalse((mount / db0_vfs._MOUNT_MARKER_NAME).exists())
+            self.assertTrue((mount / "configs" / "system.ltx").is_file())
+
+    def test_level_mount_loose_parallel_and_packed_wins(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = pathlib.Path(td)
+            inst = tmp / "inst"
+            loose = inst / "gamedata" / "levels" / "testlvl"
+            (loose / "terrain").mkdir(parents=True)
+            (loose / "level.cform").write_bytes(b"loose-cform")
+            (loose / "level.ai").write_bytes(b"loose-ai")
+            for i in range(20):
+                (loose / "terrain" / f"t{i:02d}.dds").write_bytes(
+                    bytes([i]) * 3000)
+            # Packed level.cform must win over the loose copy.
+            src = tmp / "src"
+            (src / "levels" / "testlvl").mkdir(parents=True)
+            (src / "levels" / "testlvl" / "level.cform").write_bytes(
+                b"packed-cform")
+            archive = tmp / "level_testlvl.db0"
+            db0_vfs.pack_directory_to_db0(src, archive)
+            entry = next(
+                e for e in db0_vfs.read_db0_toc(str(archive))
+                if e.vfs_path.endswith("level.cform"))
+            fake_vfs = mock.Mock()
+            fake_vfs.level_entries.return_value = [
+                ("levels/testlvl/level.cform", entry)]
+            fake_vfs.anomaly_path = str(inst)
+            fake_vfs.mo2_path = ""
+            fake_vfs.entries = {}
+            fake_vfs._archive_sig = []
+            mount = tmp / "cache" / "vfs_mount"
+            db0_vfs._ENSURED_LEVELS.clear()
+            try:
+                with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                                       return_value=mount):
+                    out = db0_vfs.ensure_vfs_level("testlvl", vfs=fake_vfs)
+            finally:
+                db0_vfs._ENSURED_LEVELS.clear()
+            self.assertEqual((out / "level.cform").read_bytes(),
+                             b"packed-cform")
+            self.assertEqual((out / "level.ai").read_bytes(), b"loose-ai")
+            for i in range(20):
+                self.assertEqual(
+                    (out / "terrain" / f"t{i:02d}.dds").read_bytes(),
+                    bytes([i]) * 3000)
+
+    def test_level_mount_failure_no_ensured_memo(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = pathlib.Path(td)
+            inst = tmp / "inst"
+            loose = inst / "gamedata" / "levels" / "badlvl"
+            loose.mkdir(parents=True)
+            (loose / "level.cform").write_bytes(b"x")
+            fake_vfs = mock.Mock()
+            fake_vfs.level_entries.return_value = []
+            fake_vfs.anomaly_path = str(inst)
+            fake_vfs.mo2_path = ""
+            fake_vfs.entries = {}
+            fake_vfs._archive_sig = []
+            mount = tmp / "cache" / "vfs_mount"
+            db0_vfs._ENSURED_LEVELS.clear()
+            real_copy = db0_vfs.atomic_copy_file
+
+            def flaky_copy(src, dst, **kw):
+                raise OSError("copy failed (simulated)")
+
+            try:
+                with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                                       return_value=mount), \
+                        mock.patch.object(db0_vfs, "atomic_copy_file",
+                                          flaky_copy):
+                    with self.assertRaises(OSError):
+                        db0_vfs.ensure_vfs_level("badlvl", vfs=fake_vfs)
+                self.assertFalse(any(
+                    lvl == "badlvl" for lvl, _v in db0_vfs._ENSURED_LEVELS))
+            finally:
+                db0_vfs._ENSURED_LEVELS.clear()
+                db0_vfs.atomic_copy_file = real_copy
+
+
 if __name__ == "__main__":
     unittest.main()

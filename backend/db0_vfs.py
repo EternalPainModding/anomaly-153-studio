@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -852,13 +853,114 @@ _MOUNT_LOCK = threading.RLock()
 # per destination via striped locks: same dest = same stripe (no
 # duplicate extract/backup race), different dests extract in
 # parallel.  _MOUNT_LOCK still guards mount repair and the batch
-# mounts (core configs / whole level).  Lock ordering:
-# _MOUNT_LOCK before a dest stripe, never the reverse.
+# mounts (core configs / whole level) as a whole, so marker and
+# fast-path semantics are unchanged; Paket Q parallelises the
+# extraction *inside* a batch mount (see _MountBatch).  Lock
+# ordering: _MOUNT_LOCK before a dest stripe, never the reverse.
 _DEST_LOCKS = [threading.Lock() for _ in range(64)]
+# Paket Q batch mounts: extraction/copy jobs inside one batch mount
+# run in parallel under a hard worker cap, with a global semaphore
+# so concurrent batch mounts (core + level) cannot multiply it.
+MOUNT_BATCH_WORKERS = min(4, os.cpu_count() or 1)
+_MOUNT_BATCH_SEMAPHORE = threading.BoundedSemaphore(MOUNT_BATCH_WORKERS)
+# Jobs are planned and flushed in chunks: the byte budget keeps its
+# historic meaning (bytes actually written) because each chunk's
+# results are known before the next chunk is planned, and archive
+# override order across chunks is preserved by the chunk barrier.
+_MOUNT_BATCH_CHUNK = 128
 
 
 def _dest_lock(dest: Path) -> threading.Lock:
     return _DEST_LOCKS[hash(str(dest)) % len(_DEST_LOCKS)]
+
+
+class _MountBatch:
+    """Parallel extraction jobs for one batch mount (Paket Q).
+
+    Planning (budget accounting, mount repair, destination dedupe)
+    stays sequential in the caller under _MOUNT_LOCK; only the
+    extraction/copy work runs in worker threads, capped by
+    MOUNT_BATCH_WORKERS and the global batch semaphore.  Each job
+    returns the bytes it actually wrote (0 when the destination was
+    already current), which is what the mount byte budget counts --
+    exactly as the sequential loop counted it, chunk by chunk.
+
+    A destination planned twice in one chunk (the same vfs_path in
+    two core archives) keeps only the winning job: the first when
+    refresh is off (existing/first file wins), the last when
+    refresh is on (later archive overrides).  Across chunks the
+    barrier preserves archive order.  Job failures are logged per
+    file and the first one is re-raised after the chunk finishes,
+    so a failed batch mount never writes its marker / ensured memo
+    and never reports fake success; files already written stay
+    (the sequential loop left the same partial state)."""
+
+    def __init__(self, label: str, refresh: bool):
+        self.label = label
+        self.refresh = refresh
+        self.written_bytes = 0
+        self._jobs: List[Tuple[Path, int, Callable[[], int]]] = []
+        self._by_dest: Dict[Path, int] = {}
+        self._planned_bytes = 0
+
+    def budget_exceeded(self, count: int, size: int) -> bool:
+        return (count >= MAX_MOUNT_FILES
+                or self.written_bytes + self._planned_bytes + size
+                > MAX_MOUNT_TOTAL_BYTES)
+
+    def add(self, dest: Path, size: int, job: Callable[[], int]) -> None:
+        size = max(0, size)
+        idx = self._by_dest.get(dest)
+        if idx is not None:
+            if not self.refresh:
+                return  # first archive wins, as sequentially
+            old_size = self._jobs[idx][1]
+            self._planned_bytes += size - old_size
+            self._jobs[idx] = (dest, size, job)
+            return
+        self._by_dest[dest] = len(self._jobs)
+        self._jobs.append((dest, size, job))
+        self._planned_bytes += size
+        if len(self._jobs) >= _MOUNT_BATCH_CHUNK:
+            self.flush()
+
+    def flush(self) -> None:
+        if not self._jobs:
+            return
+        jobs, self._jobs = self._jobs, []
+        self._by_dest = {}
+        self._planned_bytes = 0
+
+        def run(job):
+            with _MOUNT_BATCH_SEMAPHORE:
+                return job()
+
+        results: List[Optional[int]] = [None] * len(jobs)
+        errors: List[Tuple[Path, BaseException]] = []
+        if MOUNT_BATCH_WORKERS > 1 and len(jobs) > 1:
+            with ThreadPoolExecutor(
+                    max_workers=MOUNT_BATCH_WORKERS) as pool:
+                futures = [pool.submit(run, job) for _d, _s, job in jobs]
+                for i, fut in enumerate(futures):
+                    try:
+                        results[i] = fut.result()
+                    except BaseException as exc:  # noqa: BLE001
+                        errors.append((jobs[i][0], exc))
+        else:
+            for i, (_d, _s, job) in enumerate(jobs):
+                try:
+                    results[i] = run(job)
+                except BaseException as exc:  # noqa: BLE001
+                    errors.append((jobs[i][0], exc))
+        self.written_bytes += sum(r or 0 for r in results)
+        if errors:
+            for dest, exc in errors:
+                logger.error("%s mount failed for %s: %r",
+                             self.label, dest, exc)
+            logger.error("%s mount: %d of %d files failed in this "
+                         "chunk; aborting without success marker",
+                         self.label, len(errors), len(jobs))
+            raise errors[0][1]
 
 
 def get_vfs_mount_dir() -> Path:
@@ -1184,12 +1286,15 @@ def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
             return mount
         refresh = bool(_read_mount_marker(mount)) or (mount / ".core_mounted_v1").is_file()
         count = 0
-        total_bytes = 0
+        # Paket Q: extraction runs parallel inside the batch (capped,
+        # see _MountBatch); planning/repair/budget stay sequential
+        # here under _MOUNT_LOCK, marker semantics unchanged.
+        batch = _MountBatch("core", refresh)
         for arc_name in ("configs.db0", "scripts.db0", "ai.db0", "files.db0"):
             arc = anom_db / arc_name
             if arc.is_file():
                 for e in read_db0_toc(str(arc)):
-                    if count >= MAX_MOUNT_FILES or total_bytes + max(0, e.size_real) > MAX_MOUNT_TOTAL_BYTES:
+                    if batch.budget_exceeded(count, max(0, e.size_real)):
                         logger.warning("Core mount budget exhausted at %r", e.vfs_path)
                         break
                     try:
@@ -1200,9 +1305,15 @@ def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
                             e.vfs_path,
                         )
                         continue
-                    if _repair_mount_dest(mount, dest) and _materialize_entry(mount, dest, e, refresh=refresh):
-                        total_bytes += max(0, e.size_real)
+                    if _repair_mount_dest(mount, dest):
+                        def _job(dest=dest, e=e):
+                            if _materialize_entry(mount, dest, e,
+                                                  refresh=refresh):
+                                return max(0, e.size_real)
+                            return 0
+                        batch.add(dest, e.size_real, _job)
                     count += 1
+                batch.flush()
         atomic_write_text(
             mount / _MOUNT_MARKER_NAME,
             json.dumps({
@@ -1284,14 +1395,16 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
     refresh = not _mount_is_current(mount, vfs)
     items = vfs.level_entries(safe_level.lower())
     mounted = 0
-    mounted_bytes = 0
     with _MOUNT_LOCK:
         # A previous broken mount may have left lvl_dir as a 0-byte
         # file (directory TOC entry); repair before writing into it.
         _repair_mount_dest(mount, lvl_dir / ".keep")
+        # Paket Q: extraction parallel inside the batch (capped,
+        # see _MountBatch); planning/repair/budget sequential here.
+        batch = _MountBatch(f"level {safe_level}", refresh)
         for k, entry in items:
             if not k.endswith("/"):
-                if mounted >= MAX_MOUNT_FILES or mounted_bytes + max(0, entry.size_real) > MAX_MOUNT_TOTAL_BYTES:
+                if batch.budget_exceeded(mounted, max(0, entry.size_real)):
                     logger.warning("Level mount budget exhausted at %r", k)
                     break
                 # Extract terrain/*.dds and build_details.dds, skip only lmap# lightmaps and level_lods
@@ -1304,9 +1417,17 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
                         "Skipping archive entry escaping mount dir: %r", k
                     )
                     continue
-                if _repair_mount_dest(mount, dest) and _materialize_entry(mount, dest, entry, refresh=refresh):
-                    mounted_bytes += max(0, entry.size_real)
+                if _repair_mount_dest(mount, dest):
+                    def _job(dest=dest, entry=entry):
+                        if _materialize_entry(mount, dest, entry,
+                                              refresh=refresh):
+                            return max(0, entry.size_real)
+                        return 0
+                    batch.add(dest, entry.size_real, _job)
                 mounted += 1
+        # Packed files must be on disk before the loose phase checks
+        # what is still missing (packed wins, as sequentially).
+        batch.flush()
         # Loose gamedata/levels/<level> fallback: some addon levels
         # exist only unpacked (bunker_a1), others ship loose
         # overrides next to the packed archive.  Copy what is still
@@ -1326,11 +1447,8 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
                     ):
                         continue
                     size = src.stat().st_size
-                    if (
-                        mounted >= MAX_MOUNT_FILES
-                        or mounted_bytes + size > MAX_MOUNT_TOTAL_BYTES
-                        or size > MAX_ENTRY_SIZE
-                    ):
+                    if batch.budget_exceeded(mounted, size) \
+                            or size > MAX_ENTRY_SIZE:
                         logger.warning(
                             "Loose level mount budget exhausted at %r", rel
                         )
@@ -1340,9 +1458,18 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
                     except PathTraversalError:
                         continue
                     if not dest.is_file() and _repair_mount_dest(mount, dest):
-                        atomic_copy_file(src, dest)
-                        mounted_bytes += size
+                        def _loose_job(src=src, dest=dest, size=size):
+                            # Re-check under the dest stripe: a
+                            # concurrent ensure_vfs_file may have
+                            # materialised it since planning.
+                            with _dest_lock(dest):
+                                if dest.is_file():
+                                    return 0
+                                atomic_copy_file(src, dest)
+                                return size
+                        batch.add(dest, size, _loose_job)
                     mounted += 1
+                batch.flush()
     # Remember under the now-current mount version (get_global_vfs
     # above may have published it); a version change misses the key
     # and re-mounts, exactly like the on-disk fast path.
