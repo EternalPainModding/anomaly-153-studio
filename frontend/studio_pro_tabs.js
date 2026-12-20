@@ -1359,6 +1359,10 @@
             ...(prev.condition_groups_added || []),
             ...(compiled.condition_groups_added || []),
           ])),
+          condition_groups: Array.from(new Set([
+            ...(prev.condition_groups || []),
+            ...(compiled.condition_groups || []),
+          ])),
         };
       }
     }

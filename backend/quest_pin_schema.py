@@ -291,11 +291,14 @@ def validate_pin_edges(nodes: List[Dict[str, Any]],
 
 
 _INFO_PRODUCER = re.compile(r"(?<![A-Za-z0-9_])\+([A-Za-z][A-Za-z0-9_]*)")
-_INFO_CONSUMER = re.compile(r"\{\+([A-Za-z][A-Za-z0-9_]*)")
-# Paket I: {-info} gates ("only while NOT granted") -- the simulation
-# playthrough needs them, otherwise a node that must run *before* an
-# info-portion is granted looks unconditionally fireable.
-_INFO_CONSUMER_NEG = re.compile(r"\{-([A-Za-z][A-Za-z0-9_]*)")
+# Consumers live inside {...} condlist groups and several can share
+# one group ("{+a_done +b_done =actor_has_item(x)}"): only the first
+# carries the "{", so a naive \{\+ regex silently misses the rest
+# (Paket I simulation would call such a node fireable).  Parse per
+# group instead.  {-info} is the negative gate ("only while NOT
+# granted") the playthrough also needs.
+_INFO_GROUP = re.compile(r"\{([^{}]*)\}")
+_INFO_IN_GROUP = re.compile(r"(?<![A-Za-z0-9_])([+\-])([A-Za-z][A-Za-z0-9_]*)")
 
 
 def info_portion_flow(nodes: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -320,7 +323,14 @@ def info_portion_flow(nodes: List[Dict[str, Any]]) -> Dict[str, Any]:
         for field in ("cond_0", "cond", "condlist_0", "target",
                       "target_functor", "precondition", "has_info"):
             val = str(node.get(field) or "")
-            hits = _INFO_CONSUMER.findall(val)
+            hits = []
+            for group in _INFO_GROUP.findall(val):
+                for sign, info in _INFO_IN_GROUP.findall(group):
+                    target = consumed if sign == "+" \
+                        else consumed_negative
+                    target.setdefault(info, [])
+                    if nid not in target[info]:
+                        target[info].append(nid)
             if field == "has_info":
                 hits += [t.strip() for t in re.split(r"[,\s]+", val)
                          if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*",
@@ -329,10 +339,6 @@ def info_portion_flow(nodes: List[Dict[str, Any]]) -> Dict[str, Any]:
                 consumed.setdefault(info, [])
                 if nid not in consumed[info]:
                     consumed[info].append(nid)
-            for info in _INFO_CONSUMER_NEG.findall(val):
-                consumed_negative.setdefault(info, [])
-                if nid not in consumed_negative[info]:
-                    consumed_negative[info].append(nid)
     without = sorted(info for info in consumed if info not in produced)
     return {
         "produced": {k: produced[k] for k in sorted(produced)},

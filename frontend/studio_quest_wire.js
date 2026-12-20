@@ -95,6 +95,10 @@
         return { ok: false, error: "no_source_condition" };
       }
       compiled.condition_groups_added = [];
+      // All groups this wire depends on (added or already present):
+      // a second wire carrying the same group must keep it alive
+      // when the first wire is disconnected.
+      compiled.condition_groups = groups.slice();
       if (dst) {
         let cond = String(dst.cond_0 || "complete");
         for (const group of groups) {
@@ -122,6 +126,50 @@
   function retractWires(nodes, remainingEdges, removedEdges) {
     const remaining = remainingEdges || [];
     const retracted = [];
+    // Provenance transfer: a shared token (+<src>_done, give_task,
+    // condition group) added by a removed wire but still needed by a
+    // remaining wire becomes that wire's responsibility -- otherwise
+    // disconnecting the last wire could never retract it, because
+    // only the first wire recorded "added".
+    for (const e of removedEdges || []) {
+      if (!e || !e.compiled) continue;
+      const c = e.compiled;
+      const pinType = edgePinType(e);
+      const adopt = (r, patch) => {
+        r.compiled = { ...(r.compiled || { pin_type: pinType }), ...patch };
+      };
+      if (pinType === "event" && c.done_token_added) {
+        const heir = remaining.find(
+          (r) => r.from === e.from && edgePinType(r) === "event");
+        if (heir) adopt(heir, { done_token_added: true });
+      }
+      if (pinType === "action" && c.give_token_added) {
+        const taskId = c.give_task_id || e.to;
+        const heir = remaining.find((r) => {
+          if (r.from !== e.from || edgePinType(r) !== "action") return false;
+          const rDst = nodeById(nodes, r.to);
+          return ((rDst && rDst.task_id) || r.to) === taskId;
+        });
+        if (heir) adopt(heir, { give_token_added: true,
+                                give_task_id: taskId });
+      }
+      if (pinType === "condition" &&
+          Array.isArray(c.condition_groups_added)) {
+        for (const group of c.condition_groups_added) {
+          const heir = remaining.find((r) =>
+            r.to === e.to && edgePinType(r) === "condition" &&
+            r.compiled &&
+            ((r.compiled.condition_groups || []).includes(group) ||
+             (r.compiled.condition_groups_added || []).includes(group)));
+          if (heir) {
+            adopt(heir, {
+              condition_groups_added: Array.from(new Set([
+                ...(heir.compiled.condition_groups_added || []), group])),
+            });
+          }
+        }
+      }
+    }
     for (const e of removedEdges || []) {
       if (!e) continue;
       const src = nodeById(nodes, e.from);
@@ -170,8 +218,8 @@
           const stillUsed = remaining.some((r) =>
             r.to === e.to && edgePinType(r) === "condition" &&
             r.compiled &&
-            Array.isArray(r.compiled.condition_groups_added) &&
-            r.compiled.condition_groups_added.includes(group));
+            ((r.compiled.condition_groups || []).includes(group) ||
+             (r.compiled.condition_groups_added || []).includes(group)));
           if (stillUsed) continue;
           const before = dst.cond_0 || "";
           const after = collapseSpaces(before.replace(group, ""));
