@@ -141,7 +141,7 @@
       <div class="viewport-container" style="position:relative;overflow:hidden;background:#090d14;">
         <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:6px;padding:6px 12px;background:#0b111e;border-bottom:1px solid #1e293b;">
           <div id="qToolbarLeftCluster" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <span class="badge" id="qGraphBadge" style="background:#0f172a;border:1px solid #1e3a5f;color:#38bdf8;padding:4px 8px;border-radius:5px;font-size:11px;font-weight:600;">611 Quests | 1,016 Dialogs | 103 Tips</span>
+            <span class="badge" id="qGraphBadge" style="background:#0f172a;border:1px solid #1e3a5f;color:#38bdf8;padding:4px 8px;border-radius:5px;font-size:11px;font-weight:600;">Quests / Dialogs: loading…</span>
             <button class="btn" id="btnAddQuestNode" style="padding:4px 9px;font-size:11px;border-color:#334155;">+ New Node</button>
             <button class="btn" id="btnAutoLayoutGraph" title="Toggle between Compact S-Curve Flow and Left-to-Right Tree Layout (Undoable with Ctrl+Z)" style="padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;background:rgba(56,189,248,0.1);">Auto-Layout (Tree / Flow)</button>
             <label title="Snap node bubbles to the 24px canvas grid while dragging" style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:5px;background:#0f172a;border:1px solid #334155;color:#cbd5e1;font-size:11px;cursor:pointer;white-space:nowrap;">
@@ -411,21 +411,51 @@
     _questsOverviewPromise = (async () => {
       try {
         const res = await fetch("/api/quests/overview");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         questsOverview = await res.json();
         loadscreenTips = questsOverview.loadscreen_tips || [];
 
+        // B-03: badge shows the real counts from the backend, never
+        // hardcoded numbers that contradict an empty list.
+        const badge = document.getElementById("qGraphBadge");
+        if (badge) {
+          badge.textContent =
+            `${questsOverview.total_tasks ?? 0} Quests | ` +
+            `${questsOverview.total_dialogs ?? 0} Dialogs | ` +
+            `${loadscreenTips.length} Tips`;
+        }
+
         const sel = document.getElementById("qCampaignSelect");
-        if (sel && questsOverview.campaigns) {
-          sel.innerHTML = questsOverview.campaigns
-            .map((c) => `<option value="${escapeHtml(c.file)}">${escapeHtml(c.label)} (${escapeHtml(c.count)})</option>`)
-            .join("");
-          if (questsOverview.campaigns.length && (!currentGraph || !currentGraph.nodes || !currentGraph.nodes.length)) {
-            await loadCampaignGraph(questsOverview.campaigns[0].file);
+        const campaigns = questsOverview.campaigns || [];
+        if (sel) {
+          if (campaigns.length) {
+            sel.disabled = false;
+            sel.innerHTML = campaigns
+              .map((c) => `<option value="${escapeHtml(c.file)}">${escapeHtml(c.label)} (${escapeHtml(c.count)})</option>`)
+              .join("");
+            if (!currentGraph || !currentGraph.nodes || !currentGraph.nodes.length) {
+              await loadCampaignGraph(campaigns[0].file);
+            }
+          } else {
+            // Honest empty state instead of a blank select.
+            sel.disabled = true;
+            sel.innerHTML =
+              `<option value="">No campaigns — base-game configs not mounted (set Anomaly path in Settings)</option>`;
+            renderQuestSidebarList();
           }
         }
         renderLoadscreenTipsList();
       } catch (e) {
         console.error("Failed to load quests overview:", e);
+        _questsOverviewPromise = null; // allow a retry on next tab open
+        const badge = document.getElementById("qGraphBadge");
+        if (badge) badge.textContent = "Quest data unavailable (backend error)";
+        const sel = document.getElementById("qCampaignSelect");
+        if (sel) {
+          sel.disabled = true;
+          sel.innerHTML = `<option value="">Campaigns unavailable — backend error, reopen tab to retry</option>`;
+        }
+        renderQuestSidebarList();
       }
     })();
     return _questsOverviewPromise;
@@ -457,6 +487,20 @@
     }
   }
 
+  // B-03: honest empty states. Without a mounted base installation
+  // there are no tm_*.ltx campaigns / dialogs*.xml, so the lists are
+  // legitimately empty -- say so instead of showing a blank panel.
+  function questEmptyStateHtml(title, hint) {
+    return `<div style="padding:14px 12px;color:#94a3b8;font-size:12px;line-height:1.55;">
+      <div style="font-weight:700;color:#e2e8f0;margin-bottom:4px;">${escapeHtml(title)}</div>
+      <div>${escapeHtml(hint)}</div>
+    </div>`;
+  }
+  const NO_BASE_HINT =
+    "No base-game configs are mounted. Set the Anomaly installation path in Settings; " +
+    "addon-only data (e.g. New Levels) contains levels, but no quest/dialog configs. " +
+    "You can still create custom quest nodes with + New Node.";
+
   function renderQuestSidebarList() {
     const listEl = document.getElementById("qItemList");
     const q = (document.getElementById("qSearchInput")?.value || "").toLowerCase();
@@ -470,6 +514,12 @@
           (n.title_en || "").toLowerCase().includes(q) ||
           (n.descr_en || "").toLowerCase().includes(q)
       );
+      if (!nodes.length) {
+        listEl.innerHTML = q
+          ? questEmptyStateHtml("No quests match your search.", "Clear the search to see all quests of this campaign.")
+          : questEmptyStateHtml("No campaign loaded.", NO_BASE_HINT);
+        return;
+      }
       listEl.innerHTML = nodes
         .map(
           (n) => `
@@ -489,17 +539,30 @@
       });
     } else if (activeSubTab === "dialogs") {
       const dlgs = (questsOverview?.dialogs || []).filter(
-        (d) => !q || d.id.toLowerCase().includes(q) || (d.sample_en || "").toLowerCase().includes(q)
+        (d) => !q || d.id.toLowerCase().includes(q) || (d.preview || d.sample_en || "").toLowerCase().includes(q)
       );
+      if (!dlgs.length) {
+        listEl.innerHTML = q
+          ? questEmptyStateHtml("No dialogs match your search.", "Clear the search to see all dialogs.")
+          : questEmptyStateHtml("No dialogs found.", NO_BASE_HINT);
+        return;
+      }
+      const totalDlgs = questsOverview?.total_dialogs ?? dlgs.length;
       listEl.innerHTML = dlgs
         .map(
           (d) => `
         <div class="list-item" data-did="${escapeHtml(d.id)}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
           <div style="font-weight:700;font-size:12px;color:#c084fc;">${escapeHtml(d.id)} (${d.phrase_count} phrases)</div>
-          <div style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(d.sample_en || d.file)}</div>
+          <div style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(d.preview || d.sample_en || d.file)}</div>
         </div>`
         )
-        .join("");
+        .join("") +
+        (!q && totalDlgs > dlgs.length
+          ? questEmptyStateHtml(
+              `Showing first ${dlgs.length} of ${totalDlgs} dialogs.`,
+              "Use the search above to find a specific dialog ID."
+            )
+          : "");
       listEl.querySelectorAll(".list-item").forEach((el) => {
         el.addEventListener("click", async () => {
           const res = await fetch("/api/quests/dialog/" + encodeURIComponent(el.dataset.did));
@@ -520,6 +583,12 @@
           (t.eng || "").toLowerCase().includes(q) ||
           (t.rus || "").toLowerCase().includes(q)
       );
+      if (!tips.length) {
+        listEl.innerHTML = q
+          ? questEmptyStateHtml("No tips match your search.", "Clear the search to see all loadscreen tips.")
+          : questEmptyStateHtml("No loadscreen tips found.", NO_BASE_HINT);
+        return;
+      }
       listEl.innerHTML = tips
         .map(
           (t) => `

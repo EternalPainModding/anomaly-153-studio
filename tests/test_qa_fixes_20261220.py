@@ -128,5 +128,27 @@ class TestB11UndoLogDuplicates(unittest.TestCase):
                 self.assertEqual(len(redo_logs), 1)
 
 
+class TestB03DialogCampaignEmptyState(unittest.TestCase):
+    def test_no_hardcoded_counts_in_badge(self):
+        self.assertNotIn("611 Quests | 1,016 Dialogs", PRO)
+        self.assertIn("total_tasks", PRO)
+        self.assertIn("total_dialogs", PRO)
+
+    def test_empty_states_and_disabled_campaign_select(self):
+        self.assertIn("No campaigns — base-game configs not mounted", PRO)
+        self.assertIn("No dialogs found.", PRO)
+        self.assertIn("No campaign loaded.", PRO)
+        self.assertIn("sel.disabled = true", PRO)
+
+    def test_dialog_preview_field_used(self):
+        # Backend liefert "preview", nicht "sample_en".
+        self.assertIn("d.preview || d.sample_en", PRO)
+
+    def test_overview_reports_base_availability(self):
+        server = read_be("server.py")
+        self.assertIn("base_data_available", server)
+        self.assertIn("dialogs_returned", server)
+
+
 if __name__ == "__main__":
     unittest.main()

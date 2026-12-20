@@ -617,12 +617,24 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             dlgs = quest_logic_service.list_all_dialogs()
             tips = quest_logic_service.get_loadscreen_tips()
             camps = [{"file": k, "label": v["label"], "count": v["count"]} for k, v in t_data["campaigns"].items()]
+            # B-03: say honestly when the base-game configs are not
+            # mounted (only addon .db0 data), instead of empty lists
+            # that look like a bug next to hardcoded UI counts.
+            base_available = bool(camps or dlgs)
             self.send_json({
+                "ok": True,
                 "campaigns": camps,
                 "total_tasks": len(t_data["tasks"]),
                 "dialogs": dlgs[:250],
+                "dialogs_returned": min(len(dlgs), 250),
                 "total_dialogs": len(dlgs),
                 "loadscreen_tips": tips,
+                "base_data_available": base_available,
+                "message_en": None if base_available else (
+                    "No base-game quest/dialog configs found. "
+                    "Set the Anomaly installation path in Settings "
+                    "(addon-only data has no tm_*.ltx / dialogs*.xml)."
+                ),
             })
             return
 
