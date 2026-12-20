@@ -5147,3 +5147,13 @@ Single-Quest-Export-Version/Autor editierbar machen
 Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup
 aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AJ — Single-Quest-Export Panel (2026-12-20)
+
+Single-Quest-Export nutzt jetzt dasselbe Mod-Archiv-Panel wie
+Export-All: Name, Version und Autor editierbar, Live-Vorschau des
+exakten Zip-Dateinamens inkl. Sanitizing-Ansage, Validierung vor
+Request, Doppelklick-Schutz, Warnungen sichtbar. Vorher hartcodiert
+`1.0.0`/`EternalPain`. QA-Automation (`qa_auto`) behält den
+direkten Pfad mit den alten Defaults. 4 neue Tests, Suite 761 grün.
+Offen unverändert: Blocker 1 Playtest, 2 DLL, 3 Versions-Bump, 5 CI.

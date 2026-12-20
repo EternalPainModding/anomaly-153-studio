@@ -163,8 +163,8 @@
       <div style="background:#0f172a;border:1px solid #10b981;border-radius:10px;
                   padding:16px 18px;width:min(480px,92vw);color:#e2e8f0;
                   display:flex;flex-direction:column;gap:8px;">
-        <div style="font-weight:700;font-size:14px;color:#34d399;">Export All Custom (.zip)</div>
-        <div style="font-size:11px;color:#94a3b8;">
+        <div id="lblModArchiveTitle" style="font-weight:700;font-size:14px;color:#34d399;">Export All Custom (.zip)</div>
+        <div id="lblModArchiveDesc" style="font-size:11px;color:#94a3b8;">
           Packages all custom quests, dialogs, string tables and 3D
           spawns into a Mod Organizer 2 / ModDB ready .zip under
           <code>exports/</code> (local only, then downloaded).
@@ -237,12 +237,14 @@
         const res = await fetch("/api/quests/export_mod", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mod_name: v.modName,
-            version: v.version,
-            author: v.author,
-            include_loadscreen: true,
-          }),
+          body: JSON.stringify(panel._buildPayload
+            ? panel._buildPayload(v)
+            : {
+              mod_name: v.modName,
+              version: v.version,
+              author: v.author,
+              include_loadscreen: true,
+            }),
         });
         const out = await res.json().catch(() => ({}));
         if (!res.ok || !out.ok || !out.download_url) {
@@ -255,6 +257,7 @@
         a.click();
         a.remove();
         const warnings = Array.isArray(out.warnings) ? out.warnings : [];
+        if (panel._onExported) panel._onExported(out, warnings);
         const fileCount = Array.isArray(out.included_files)
           ? out.included_files.length : 0;
         status.textContent =
@@ -286,12 +289,46 @@
 
   function openModArchivePanel() {
     const panel = ensureModArchivePanel();
+    panel._buildPayload = null;
+    panel._onExported = null;
+    panel.querySelector("#lblModArchiveTitle").textContent =
+      "Export All Custom (.zip)";
+    panel.querySelector("#lblModArchiveDesc").textContent =
+      "Packages all custom quests, dialogs, string tables and 3D "
+      + "spawns into a Mod Organizer 2 / ModDB ready .zip under "
+      + "exports/ (local only, then downloaded). An existing "
+      + "archive with the same filename is replaced.";
+    panel.querySelector("#inpModArchiveName").value =
+      "Anomaly_153_Custom_Quest_Mod";
     panel.style.display = "flex";
     panel._refreshModArchivePreview?.();
     const inp = panel.querySelector("#inpModArchiveName");
     inp.focus();
     inp.select();
   }
+
+  // Paket AJ: single-quest export reuses this panel so name,
+  // version and author are editable with the same live preview
+  // and validation instead of hardcoded 1.0.0/EternalPain.
+  window.openSingleQuestExportPanel = function (opts) {
+    const panel = ensureModArchivePanel();
+    panel._buildPayload = opts.buildPayload;
+    panel._onExported = opts.onExported || null;
+    panel.querySelector("#lblModArchiveTitle").textContent =
+      `Export Single Quest (.zip): ${opts.questId}`;
+    panel.querySelector("#lblModArchiveDesc").textContent =
+      "Packages only this quest (plus its string table and "
+      + "custom 3D spawns) into a Mod Organizer 2 / ModDB ready "
+      + ".zip under exports/ (local only, then downloaded). "
+      + "An existing archive with the same filename is replaced.";
+    panel.querySelector("#inpModArchiveName").value = opts.modName;
+    panel.querySelector("#lblModArchiveStatus").textContent = "";
+    panel.style.display = "flex";
+    panel._refreshModArchivePreview?.();
+    const inp = panel.querySelector("#inpModArchiveName");
+    inp.focus();
+    inp.select();
+  };
 
   function get3DScene() { return window.mapScene || (typeof mapScene !== "undefined" ? mapScene : null); }
   function get3DCamera() { return window.mapCamera || (typeof mapCamera !== "undefined" ? mapCamera : null); }
@@ -3889,40 +3926,58 @@
       const liveOnComp = document.getElementById("qiOnComplete")?.value ?? (qn.on_complete || "%=reward_random_money(4500:6000)%");
 
       const safeModName = `MO2_Quest_${liveId.replace(/[^A-Za-z0-9_\-]+/g, "_")}`;
-      // Paket AI: honest failure -- this used to return silently
-      // on ok:false and throw unhandled on network/JSON errors,
-      // so a failed export looked exactly like a successful one
-      // that just had not downloaded yet.
+      const buildPayload = (v) => ({
+        mod_name: v.modName,
+        version: v.version,
+        author: v.author,
+        description: `Standalone S.T.A.L.K.E.R. Anomaly 1.5.3 Quest Addon: ${liveTitleEn} (${liveId})`,
+        single_quest_id: liveId,
+        single_quest_node: {
+          id: liveId,
+          title: qn.title_id || `st_${liveId}_title`,
+          title_text: liveTitleEn,
+          title_ru: liveTitleRu,
+          descr: qn.descr_id || `st_${liveId}_descr`,
+          descr_text: liveDescrEn,
+          descr_ru: liveDescrRu,
+          icon: qn.icon || "ui_inGame2_Put_v_pripyat",
+          prior: qn.prior || 25,
+          storyline: Boolean(qn.storyline),
+          target_functor: liveTarget,
+          status_functor: qn.status_functor || "fetch_task_Need_return",
+          condlist_0: liveCond0,
+          on_init: qn.on_init || "",
+          on_complete: liveOnComp,
+          on_fail: qn.on_fail || "",
+        },
+      });
+      const onExported = (out, warnings) => {
+        const msg = `Exported MO2/ModDB .zip: ${out.zip_filename} (${out.size_bytes} bytes, saved in exports/${out.zip_filename})`
+          + (warnings.length ? ` Warnings: ${warnings.join("; ")}` : "");
+        const msgEl = document.getElementById("qiSaveMsg");
+        if (msgEl) msgEl.textContent = msg;
+      };
+      // Paket AJ: name/version/author editable in the shared
+      // mod-archive panel (live filename preview + validation)
+      // instead of hardcoded 1.0.0/EternalPain. QA automation
+      // keeps the direct path with the previous defaults.
+      if (!new URLSearchParams(window.location.search).get("qa_auto")
+          && typeof window.openSingleQuestExportPanel === "function") {
+        window.openSingleQuestExportPanel({
+          questId: liveId, modName: safeModName,
+          buildPayload, onExported,
+        });
+        return { ok: true, panel: true };
+      }
       let out;
       try {
         const res = await fetch("/api/quests/export_mod", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mod_name: safeModName,
-            version: "1.0.0",
+          body: JSON.stringify(buildPayload({
+            modName: safeModName, version: "1.0.0",
             author: "EternalPain",
-            description: `Standalone S.T.A.L.K.E.R. Anomaly 1.5.3 Quest Addon: ${liveTitleEn} (${liveId})`,
-            single_quest_id: liveId,
-            single_quest_node: {
-              id: liveId,
-              title: qn.title_id || `st_${liveId}_title`,
-              title_text: liveTitleEn,
-              title_ru: liveTitleRu,
-              descr: qn.descr_id || `st_${liveId}_descr`,
-              descr_text: liveDescrEn,
-              descr_ru: liveDescrRu,
-              icon: qn.icon || "ui_inGame2_Put_v_pripyat",
-              prior: qn.prior || 25,
-              storyline: Boolean(qn.storyline),
-              target_functor: liveTarget,
-              status_functor: qn.status_functor || "fetch_task_Need_return",
-              condlist_0: liveCond0,
-              on_init: qn.on_init || "",
-              on_complete: liveOnComp,
-              on_fail: qn.on_fail || "",
-            },
-          }),
+          })),
         });
         out = await res.json().catch(() => ({}));
         if (!res.ok || !out.ok || !out.download_url) {
@@ -3936,20 +3991,11 @@
         (window.showStudioToast || console.error)(msg, true);
         return { ok: false, error: String(err.message || err) };
       }
-      if (!new URLSearchParams(window.location.search).get("qa_auto")) {
-        const a = document.createElement("a");
-        a.href = out.download_url;
-        a.download = out.zip_filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      }
       const warnings = Array.isArray(out.warnings) ? out.warnings : [];
-      const msg = `Exported MO2/ModDB .zip: ${out.zip_filename} (${out.size_bytes} bytes, saved in exports/${out.zip_filename})`
-        + (warnings.length ? ` Warnings: ${warnings.join("; ")}` : "");
-      const msgEl = document.getElementById("qiSaveMsg");
-      if (msgEl) msgEl.textContent = msg;
-      (window.showStudioToast || console.log)(msg, warnings.length > 0);
+      onExported(out, warnings);
+      (window.showStudioToast || console.log)(
+        `Exported MO2/ModDB .zip: ${out.zip_filename}`,
+        warnings.length > 0);
       return out;
     };
 
