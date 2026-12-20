@@ -280,10 +280,10 @@ eine Migration oder Nils' Umgebung brauchen:
     AnomalyStudio` rekursiv, nicht atomar, „deterministic“ stimmt nicht.
     Release-Gate (`cli/release_gate_check.py:87`) ohne Token → 401,
     mutiert Live-Daten. Vor erstem Release fixen.
-11. **LICENSE ist kein MIT** (Zusatzbedingungen Credits/AI-Disclosure/
-    Free-of-Charge; geforderte Disclosure existiert nirgends). Nicht
-    angefasst — Nils' Entscheidung: echtes MIT + NOTICE/CREDITS oder
-    Lizenz ehrlich umbenennen.
+11. **LICENSE war kein MIT** (Zusatzbedingungen Credits/AI-Disclosure/
+    Free-of-Charge). Entschieden und gefixt am 20.12.2026: echtes
+    Standard-MIT in `LICENSE`, Credits/AI-Transparenz/Projektabsicht
+    in `NOTICE` und `CREDITS.md`.
 12. **Native Binaries ohne Herkunft** (`fast_cform.dll/.so`,
     `libxr_unpack.so` ohne Quelle, kein Build-Rezept/Hash-Doku wie bei
     `frontend/vendor/`). Hash-Doku + Build-Skript nötig; Quelle für
@@ -593,9 +593,8 @@ Parser-Caps + Projekt-Scope/Allowlist).
   NULL/NaN-Guards, fehlertolerantes Index-Laden, Dialog-Linker als
   NOT WIRED markiert + getestet, Fuzz/Stress (440 Mutationen,
   50 Save-Zyklen, 64 parallele Placements + 128 Reads).
-- **LICENSE:** unverändert, weiterhin kein echtes MIT — Nils'
-  Entscheidung steht aus (echtes MIT + NOTICE/CREDITS oder Lizenz
-  ehrlich umbenennen).
+- **LICENSE:** entschieden und gefixt am 20.12.2026 — echtes
+  Standard-MIT, Credits/AI-Transparenz in `NOTICE`.
 
 ### Performance (Backend/Frontend, Vorher → Nachher)
 

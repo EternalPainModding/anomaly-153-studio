@@ -1,0 +1,31 @@
+S.T.A.L.K.E.R. Anomaly 1.5.3 Studio
+Copyright (c) 2026 EternalPain and Contributors
+
+This software is licensed under the MIT License. See the LICENSE file for
+the full license text.
+
+Credits
+-------
+This is an unofficial, fan-made modding tool. It is not affiliated with,
+endorsed by, or connected to GSC Game World or the S.T.A.L.K.E.R. Anomaly
+Team.
+
+- S.T.A.L.K.E.R. and its game assets are the property of GSC Game World.
+- S.T.A.L.K.E.R. Anomaly and the Monolith Engine are the work of the
+  S.T.A.L.K.E.R. Anomaly Team.
+- This tool only reads game and mod files that the user already owns or has
+  downloaded. No game assets are included in this repository.
+
+Third-party components are credited in CREDITS.md.
+
+Project intent
+--------------
+The original project is developed as free and open-source software for the
+S.T.A.L.K.E.R. modding community, without paywalls, subscriptions, cloud
+lock-in, or telemetry. This statement describes the intent of the original
+project; it does not add conditions to the MIT License.
+
+AI transparency
+---------------
+Parts of this codebase were created and refactored with the assistance of
+AI coding tools, under human direction and review.
