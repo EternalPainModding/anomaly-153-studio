@@ -1038,7 +1038,7 @@ def reset_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
 _PLACEMENT_OPS = ("list", "place", "move", "update", "rotate_scale",
                   "delete", "clear", "group_assign", "group_move",
                   "group_delete", "group_duplicate", "group_rotate",
-                  "group_state")
+                  "group_align", "group_distribute", "group_state")
 
 
 def _group_locked_error(level: str, group: str, what: str) -> Dict[str, Any]:
@@ -1984,6 +1984,185 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             f"(AI ids rebound for {ai_rebound}).",
             f"Повернуто объектов на {level}: "
             f"{result['changed_count']} на {angle} градусов.",
+            category="placement",
+        )
+        return result
+
+    if op in ("group_align", "group_distribute"):
+        # Paket AC: align/distribute a multi-selection along one
+        # axis, atomic like group_move/group_rotate.  Align sets
+        # every selected object's axis coordinate (the object
+        # origin -- the backend has no mesh bounding boxes, so
+        # this never claims edge/centre-of-mesh alignment) to the
+        # selection minimum, maximum or mean.  Distribute spaces
+        # the objects evenly between the current axis extremes
+        # (endpoints stay, interior objects move; order along
+        # the axis is preserved, ties broken by id so the result
+        # is deterministic).  Every id is validated (exists,
+        # same level, numeric position, not in a locked group)
+        # before any mutation or undo snapshot; one undo step.
+        # An already-aligned / zero-span selection is an honest
+        # no-op without undo consumption (also when locked, like
+        # group_rotate's full turn).  Align needs >= 2 objects,
+        # distribute >= 3 -- fewer is refused, nothing changes.
+        axis = body.get("axis")
+        if axis not in ("x", "y", "z"):
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                f"{op} needs 'axis' to be 'x', 'y' or 'z'; "
+                "nothing was changed.",
+                f"Для {op} нужен 'axis' x/y/z; ничего не изменено.")
+        mode = body.get("mode", "mean") if op == "group_align" \
+            else "even"
+        if op == "group_align" and mode not in ("min", "max",
+                                                "mean"):
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                "group_align 'mode' must be 'min', 'max' or "
+                "'mean'; nothing was changed.",
+                "group_align: 'mode' должен быть min/max/mean; "
+                "ничего не изменено.")
+        ids, err = _placement_ids(body, op)
+        if err is not None:
+            return err
+        need = 2 if op == "group_align" else 3
+        if len(ids) < need:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                f"{op} needs at least {need} selected objects "
+                f"(got {len(ids)}); nothing was changed.",
+                f"Для {op} нужно минимум {need} объектов; "
+                "ничего не изменено.")
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            targets, err = _placement_targets(objs, ids, level, op)
+            if err is not None:
+                return err
+            bad_pos = [
+                o for o in targets
+                if any(isinstance(o.get(a), bool)
+                       or not isinstance(o.get(a), (int, float))
+                       or not math.isfinite(o.get(a))
+                       for a in ("x", "y", "z"))]
+            if bad_pos:
+                names = ", ".join(
+                    str(o.get("name") or o.get("id"))
+                    for o in bad_pos[:10])
+                return make_error_response(
+                    "INVALID_PLACEMENT_PAYLOAD",
+                    f"{op} refused: {len(bad_pos)} object(s) have "
+                    f"a non-numeric position ({names}); nothing "
+                    "was changed.",
+                    f"{op} отклонён: некорректные позиции; "
+                    "ничего не изменено.")
+            values = [o[axis] for o in targets]
+            lo, hi = min(values), max(values)
+            if op == "group_align":
+                target = {"min": lo, "max": hi,
+                          "mean": sum(values) / len(values)}[mode]
+                target = round(target, 3)
+                planned = [(o, target) for o in targets]
+                detail = {"target": target}
+            else:
+                ordered = sorted(targets,
+                                   key=lambda o: (o[axis],
+                                                  str(o.get("id"))))
+                step = (hi - lo) / (len(ordered) - 1)
+                planned = [(o, round(lo + i * step, 3))
+                           for i, o in enumerate(ordered)]
+                detail = {"span": [round(lo, 3), round(hi, 3)],
+                          "step": round(step, 3)}
+            moving = [(o, v) for o, v in planned
+                      if round(o[axis], 3) != v]
+            if not moving:
+                return {
+                    "ok": True, "changed": False, "changed_count": 0,
+                    "axis": axis, "mode": mode, **detail,
+                    "level": level, "ai_rebound": 0,
+                    "objects": [o for o in objs
+                                if isinstance(o, dict)
+                                and o.get("level") == level],
+                    "group_state": _placement_group_state_copy(),
+                    "undo_count": len(UNDO_STACK),
+                    "redo_count": len(REDO_STACK),
+                }
+            err = _placement_locked(targets, level, op)
+            if err is not None:
+                return err
+            CURRENT_STATE["active_level"] = level
+            verb = "Align" if op == "group_align" else "Distribute"
+            push_undo_snapshot(
+                f"{verb} {len(targets)} placed object(s) along "
+                f"{axis.upper()} ({mode})",
+                f"{verb} {len(targets)} объектов по оси "
+                f"{axis.upper()} ({mode})")
+            moved = []
+            for obj, value in moving:
+                obj[axis] = value
+                moved.append((obj.get("id"), obj["x"],
+                              obj["y"], obj["z"]))
+        # Foreign callback: never under _STATE_LOCK.  Only objects
+        # that actually moved need an LVID/GVID rebind; failures
+        # keep the old ids and are counted honestly.
+        ai_rebound = 0
+        if find_nearest_ai_fn and moved:
+            ai_updates: Dict[str, Dict[str, int]] = {}
+            for obj_id, mx, my, mz in moved:
+                try:
+                    ai_res = find_nearest_ai_fn(level, mx, my, mz)
+                    upd: Dict[str, int] = {}
+                    if isinstance(ai_res, dict):
+                        if "level_vertex_id" in ai_res:
+                            upd["lvid"] = int(
+                                ai_res["level_vertex_id"])
+                        elif "vertex_id" in ai_res:
+                            upd["lvid"] = int(ai_res["vertex_id"])
+                        if "game_vertex_id" in ai_res:
+                            upd["gvid"] = int(
+                                ai_res["game_vertex_id"])
+                    if upd:
+                        ai_updates[obj_id] = upd
+                except Exception:
+                    logger.debug(
+                        "find_nearest_ai_fn failed for %s of %s",
+                        op, obj_id, exc_info=True)
+            if ai_updates:
+                with _STATE_LOCK:
+                    for obj in CURRENT_STATE.get(
+                            "placed_objects") or []:
+                        if isinstance(obj, dict) \
+                                and obj.get("id") in ai_updates:
+                            obj.update(ai_updates[obj["id"]])
+                            ai_rebound += 1
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            result = {
+                "ok": True, "changed": True,
+                "changed_count": len(moved),
+                "selected_count": len(targets),
+                "moved_ids": [m[0] for m in moved],
+                "axis": axis, "mode": mode, **detail,
+                "level": level, "ai_rebound": ai_rebound,
+                "objects": [o for o in objs
+                            if isinstance(o, dict)
+                            and o.get("level") == level],
+                "group_state": _placement_group_state_copy(),
+                "undo_count": len(UNDO_STACK),
+                "redo_count": len(REDO_STACK),
+            }
+        _persist_autosave()
+        append_log(
+            "INFO",
+            f"{verb}ed {result['changed_count']} of "
+            f"{len(targets)} placed object(s) on {level} along "
+            f"{axis.upper()} ({mode}) (AI ids rebound for "
+            f"{ai_rebound})." if op == "group_align" else
+            f"Distributed {result['changed_count']} of "
+            f"{len(targets)} placed object(s) on {level} evenly "
+            f"along {axis.upper()} (AI ids rebound for "
+            f"{ai_rebound}).",
+            f"{op}: изменено объектов {result['changed_count']} "
+            f"из {len(targets)} на {level}.",
             category="placement",
         )
         return result

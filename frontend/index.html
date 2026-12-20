@@ -830,7 +830,7 @@ let mapScene, mapCamera, mapRenderer, mapControls, transformControl, raycaster, 
 let cformMeshes = [null, null, null, null, null, null]; // 6 category layers!
 let cformTriMats = [null, null, null, null, null, null];
 let cformTriSectors = [null, null, null, null, null, null];
-let highlightTriMesh = null, selectionRingMesh = null;
+let highlightTriMesh = null, selectionRingMesh = null, hoverRingMesh = null;
 let aiPoints = null, lastAiData = null, spawnGroup = null, spawnOgfGroup = null, patrolGroup = null;
 let editorMode = 'translate'; // 'translate' | 'rotate' | 'place'
 let pointerDownPos = { x: 0, y: 0 };
@@ -1362,12 +1362,26 @@ function initMap3D() {
   selectionRingMesh.renderOrder = 998;
   mapScene.add(selectionRingMesh);
 
+  // Paket AC: hover ring (amber) for the placed object / spawn
+  // under the cursor.  Separate from the green selection ring so
+  // hovering never looks like a selection change; it carries no
+  // userData ids, so picking can never select the ring itself.
+  const hoverGeom = new THREE.RingGeometry(0.85, 1.1, 32);
+  hoverGeom.rotateX(-Math.PI / 2);
+  const hoverMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 });
+  hoverRingMesh = new THREE.Mesh(hoverGeom, hoverMat);
+  hoverRingMesh.visible = false;
+  hoverRingMesh.renderOrder = 997;
+  mapScene.add(hoverRingMesh);
+  window.studioHover = null;
+
   mapRenderer.domElement.addEventListener('pointerdown', (e) => {
     pointerDownPos = { x: e.clientX, y: e.clientY };
   });
 
   mapRenderer.domElement.addEventListener('pointerup', onMapPointerUp);
   mapRenderer.domElement.addEventListener('pointermove', onMapPointerMove);
+  mapRenderer.domElement.addEventListener('pointerleave', () => clearStudioHover());
 
   const flyKeys = {};
   window.addEventListener('blur', () => {
@@ -1451,7 +1465,9 @@ function initMap3D() {
     }
     else if (keyLower === 'f') {
       if (window.selectedStudioObjectId && typeof window.selectStudioPlaced3DObject === 'function') {
-        window.selectStudioPlaced3DObject(window.selectedStudioObjectId, true);
+        // Paket AC: keepMulti -- F frames the whole selection
+        // instead of collapsing it to the primary object.
+        window.selectStudioPlaced3DObject(window.selectedStudioObjectId, true, { keepMulti: true });
       } else if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) {
         const p = window._selectedStaticVisual.proxyGroup.position;
         mapControls.target.set(p.x, p.y, p.z);
@@ -3435,15 +3451,36 @@ function selectStaticLevelVisualFromHit(hit) {
   return true;
 }
 
+// Paket AC: hover highlight.  clearStudioHover is the single
+// exit path (no hit, pointer leave, place/quest-pick mode,
+// gizmo drag) so a stale ring/tooltip can never linger.
+function clearStudioHover() {
+  window.studioHover = null;
+  if (hoverRingMesh) hoverRingMesh.visible = false;
+  const tip = document.getElementById('hoverTooltip');
+  if (tip) tip.style.display = 'none';
+  if (mapRenderer) {
+    mapRenderer.domElement.style.cursor =
+      (editorMode === 'place') ? 'crosshair' : 'default';
+  }
+}
+
 function onMapPointerMove(e) {
   const tip = document.getElementById('hoverTooltip');
   if (!tip || !mapRenderer) return;
+  // While dragging the gizmo the hover would chase the dragged
+  // object and fight the transform feedback -- stay quiet.
+  if (window._transformDragging || (transformControl && transformControl.axis)) {
+    clearStudioHover();
+    return;
+  }
   const rect = mapRenderer.domElement.getBoundingClientRect();
   mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
   mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(mouse, mapCamera);
 
   if ((editorMode === 'place' || (window.quest3DPickState && window.quest3DPickState.active)) && typeof window.updateStudio3DGhostPreview === 'function') {
+    clearStudioHover();
     const handled = window.updateStudio3DGhostPreview(e, raycaster, cformMeshes, tip, mapRenderer);
     if (handled) return;
   } else if (typeof window.hideStudio3DGhostPreview === 'function') {
@@ -3454,34 +3491,74 @@ function onMapPointerMove(e) {
   if (window.studioPlacementGroup3D && window.studioPlacementGroup3D.visible) interactiveTargets.push(...window.studioPlacementGroup3D.children.filter(c => c.visible));
   if (spawnOgfGroup && spawnOgfGroup.visible) interactiveTargets.push(...spawnOgfGroup.children.filter(c => c.visible));
   if (spawnGroup && spawnGroup.visible) interactiveTargets.push(...spawnGroup.children.filter(c => c.visible));
+  // Paket AC: patrol lines were never in the targets, so the
+  // patrol tooltip below was dead code.
+  if (patrolGroup && patrolGroup.visible) interactiveTargets.push(...patrolGroup.children.filter(c => c.visible));
 
+  // First resolvable hit wins (nearest first): a placed object
+  // in front of a spawn shows the placed object, and an
+  // unresolvable hit (e.g. a decoration mesh) no longer hides
+  // the spawn behind it.  Before Paket AC only hits[0] was
+  // checked and placed objects resolved to nothing at all.
   const hits = raycaster.intersectObjects(interactiveTargets, true);
-  if (hits.length > 0) {
-    let obj = hits[0].object;
-    while (obj && obj.userData?.spawnIndex === undefined && obj.userData?.patrolIndex === undefined) {
+  for (const hit of hits) {
+    let obj = hit.object;
+    while (obj && obj.userData?.studioObjectId === undefined
+        && obj.userData?.spawnIndex === undefined
+        && obj.userData?.patrolIndex === undefined) {
       obj = obj.parent;
     }
-    if (obj && obj.userData?.spawnIndex !== undefined) {
-      const sp = currentSpawns[obj.userData.spawnIndex];
-      if (sp) {
-        mapRenderer.domElement.style.cursor = 'pointer';
-        tip.style.display = 'block';
-        tip.style.left = (e.clientX + 14) + 'px';
-        tip.style.top = (e.clientY + 14) + 'px';
-        tip.innerHTML = `<strong style="color:var(--accent);">${escapeHtml(sp.entity_name || sp.name || '(unnamed)')}</strong><br/>Section: <code>${escapeHtml(sp.section_name || sp.section || '')}</code>${sp.visual ? '<br/>3D: <code>' + escapeHtml(sp.visual) + '</code>' : ''}`;
-        return;
-      }
-    } else if (obj && obj.userData?.patrolIndex !== undefined) {
+    if (!obj) continue;
+    const showTip = (html) => {
       mapRenderer.domElement.style.cursor = 'pointer';
       tip.style.display = 'block';
       tip.style.left = (e.clientX + 14) + 'px';
       tip.style.top = (e.clientY + 14) + 'px';
-      tip.innerHTML = `<strong style="color:var(--accent-blue);">Patrol Path: ${escapeHtml(obj.userData.patrolName)}</strong><br/>Waypoints: ${escapeHtml(obj.userData.pointCount)}`;
+      tip.innerHTML = html;
+    };
+    if (obj.userData?.studioObjectId !== undefined) {
+      const placed = (window.placedStudioObjects || [])
+        .find(o => o.id === obj.userData.studioObjectId)
+        || obj.userData.placedObject;
+      if (!placed) continue;
+      const isPrimary = placed.id === window.selectedStudioObjectId;
+      const inMulti = !isPrimary
+        && (window.selectedStudioObjectIds || []).includes(placed.id);
+      window.studioHover = { kind: 'placed', id: placed.id };
+      if (hoverRingMesh) {
+        hoverRingMesh.position.set(placed.x || 0,
+          (placed.y || 0) + 0.06, placed.z || 0);
+        // The primary already carries the green selection ring.
+        hoverRingMesh.visible = !isPrimary;
+      }
+      showTip(`<strong style="color:#fbbf24;">${escapeHtml(placed.name || placed.id)}</strong><br/>Section: <code>${escapeHtml(placed.section || '')}</code>`
+        + (placed.group ? `<br/>Group: ${escapeHtml(placed.group)}` : '')
+        + `<br/>Pos: ${escapeHtml(placed.x)}, ${escapeHtml(placed.y)}, ${escapeHtml(placed.z)}`
+        + (isPrimary ? '<br/>Selected (primary)'
+          : inMulti ? '<br/>In multi-selection' : '<br/>Click to select'));
+      return;
+    }
+    if (obj.userData?.spawnIndex !== undefined) {
+      const sp = currentSpawns[obj.userData.spawnIndex];
+      if (!sp) continue;
+      window.studioHover = { kind: 'spawn', index: obj.userData.spawnIndex };
+      if (hoverRingMesh && Array.isArray(sp.position)) {
+        hoverRingMesh.position.set(sp.position[0] || 0,
+          (sp.position[1] || 0) + 0.06, sp.position[2] || 0);
+        hoverRingMesh.visible =
+          obj.userData.spawnIndex !== selectedSpawnIndex;
+      }
+      showTip(`<strong style="color:var(--accent);">${escapeHtml(sp.entity_name || sp.name || '(unnamed)')}</strong><br/>Section: <code>${escapeHtml(sp.section_name || sp.section || '')}</code>${sp.visual ? '<br/>3D: <code>' + escapeHtml(sp.visual) + '</code>' : ''}`);
+      return;
+    }
+    if (obj.userData?.patrolIndex !== undefined) {
+      window.studioHover = { kind: 'patrol', index: obj.userData.patrolIndex };
+      if (hoverRingMesh) hoverRingMesh.visible = false;
+      showTip(`<strong style="color:var(--accent-blue);">Patrol Path: ${escapeHtml(obj.userData.patrolName)}</strong><br/>Waypoints: ${escapeHtml(obj.userData.pointCount)}`);
       return;
     }
   }
-  mapRenderer.domElement.style.cursor = (editorMode === 'place') ? 'crosshair' : 'default';
-  tip.style.display = 'none';
+  clearStudioHover();
 }
 
 function onMapPointerUp(e) {

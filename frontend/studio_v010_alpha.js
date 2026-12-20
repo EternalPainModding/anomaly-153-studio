@@ -1853,7 +1853,7 @@
               <option value="">All groups</option>
             </select>
           </div>
-          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Rotate, Duplicate and Delete Selected apply to all selected; scale needs a single selection).">
+          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Rotate, Align, Distribute, Duplicate and Delete Selected apply to all selected; scale needs a single selection).">
             <option value="">-- Placed Objects (0) --</option>
           </select>
           <div id="lblPlacedSelection" style="font-size:10.5px;color:#94a3b8;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
@@ -1877,6 +1877,23 @@
             <span style="font-size:10.5px;color:#94a3b8;">Rotate Δ°</span>
             <input type="text" inputmode="decimal" id="inpPlacedRotateDeg" class="search-box" value="45" step="15" title="Rotation angle (degrees, around the selection centre)" style="padding:4px 6px;font-size:11px;min-width:0;">
             <button class="btn" id="btnRotatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#fbbf24;color:#fcd34d;">Rotate Selected</button>
+          </div>
+          <div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:5px;align-items:center;" title="Align/Distribute act on the object origin along the chosen axis (no mesh-edge alignment). Atomic, one undo step; locked groups refuse.">
+            <span style="font-size:10.5px;color:#94a3b8;">Align axis</span>
+            <select id="selPlacedAlignAxis" class="search-box" title="Axis for Align/Distribute (object origin)" style="padding:4px 6px;font-size:11px;min-width:0;">
+              <option value="x">X</option>
+              <option value="y">Y (height)</option>
+              <option value="z">Z</option>
+            </select>
+            <select id="selPlacedAlignMode" class="search-box" title="Align target: selection minimum, mean (centre of origins) or maximum along the axis" style="padding:4px 6px;font-size:11px;min-width:0;">
+              <option value="min">to Min</option>
+              <option value="mean" selected>to Centre (mean)</option>
+              <option value="max">to Max</option>
+            </select>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+            <button class="btn" id="btnAlignPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Align all selected placed objects (at least 2) to the same axis coordinate of their object origin -- min, mean or max of the selection. Atomic, one undo step; locked groups refuse.">Align Selected</button>
+            <button class="btn" id="btnDistributePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Distribute all selected placed objects (at least 3) evenly along the axis between the current extremes; endpoints stay, order is kept. Atomic, one undo step; locked groups refuse.">Distribute Selected</button>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
             <button class="btn" id="btnDuplicatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#34d399;color:#6ee7b7;" title="Duplicate all selected placed objects, offset by the Move Δ values above (0/0/0 = copies on top, then Move Selected). Copies get fresh ids/names; story_id is cleared on copies so it stays unique. Atomic, one undo step; locked groups refuse. The copies become the selection.">Duplicate Selected</button>
@@ -1989,6 +2006,12 @@
         });
         document.getElementById("btnRotatePlacedGroup")?.addEventListener("click", () => {
           window.rotateSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnAlignPlacedGroup")?.addEventListener("click", () => {
+          window.alignSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnDistributePlacedGroup")?.addEventListener("click", () => {
+          window.distributeSelectedPlacedGroup?.();
         });
         document.getElementById("btnDuplicatePlacedGroup")?.addEventListener("click", () => {
           window.duplicateSelectedPlacedGroup?.();
@@ -2157,6 +2180,32 @@
     }
   }
 
+  // Paket AC: frame the whole (multi-)selection, not just the
+  // primary object -- F used to collapse a multi-selection to
+  // [primary] and fly to that one object, losing the selection
+  // the user was about to align/move.  Distance grows with the
+  // selection span (capped), same viewing direction as before.
+  window.framePlacedSelection = function (primaryObj) {
+    if (!window.mapControls || !window.mapCamera) return;
+    const ids = new Set(effectiveSelectedPlacedIds());
+    const sel = (window.placedStudioObjects || [])
+      .filter((o) => ids.has(o.id)
+        && [o.x, o.y, o.z].every(Number.isFinite));
+    const objs = sel.length ? sel : (primaryObj ? [primaryObj] : []);
+    if (!objs.length) return;
+    const xs = objs.map((o) => o.x), ys = objs.map((o) => o.y),
+      zs = objs.map((o) => o.z);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+    const span = Math.max(Math.max(...xs) - Math.min(...xs),
+      Math.max(...zs) - Math.min(...zs));
+    const d = Math.min(500, Math.max(12, span * 0.9 + 10));
+    window.mapControls.target.set(cx, cy + 1.0, cz);
+    window.mapCamera.position.set(cx + d, cy + d * 0.83, cz + d);
+    window.mapControls.update();
+  };
+
   window.selectStudioPlaced3DObject = function (id, flyTo = false, opts) {
     if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup && window.mapScene) { window.mapScene.remove(window._selectedStaticVisual.proxyGroup); window._selectedStaticVisual = null; }
     window.selectedStudioObjectId = id;
@@ -2176,9 +2225,7 @@
         );
       }
       if (flyTo && window.mapControls && window.mapCamera) {
-        window.mapControls.target.set(obj.x, obj.y + 1.0, obj.z);
-        window.mapCamera.position.set(obj.x + 12, obj.y + 10, obj.z + 12);
-        window.mapControls.update();
+        window.framePlacedSelection(obj);
       }
     }
     renderPlaced3DObjectsOnMap();
@@ -2563,6 +2610,13 @@
       cageMatSel: mk({ color: 0x10b981, wireframe: true, transparent: true, opacity: 0.55 }),
       cageMatHidden: mk({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.0 }),
       cageMatSelLoaded: mk({ color: 0x10b981, wireframe: true, transparent: true, opacity: 0.65 }),
+      // Paket AC: non-primary multi-selected objects get their
+      // own colour (violet) instead of looking unselected --
+      // only the primary (green) carries the gizmo/inspector.
+      ringMatMulti: mk({ color: 0xa78bfa, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }),
+      dirMatMulti: mk({ color: 0xa78bfa, depthTest: false }),
+      cageMatMulti: mk({ color: 0xa78bfa, wireframe: true, transparent: true, opacity: 0.5 }),
+      cageMatMultiLoaded: mk({ color: 0xa78bfa, wireframe: true, transparent: true, opacity: 0.6 }),
       ringMatLocked: mk({ color: 0x64748b, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.8 }),
       dirMatLocked: mk({ color: 0x64748b, depthTest: false }),
       cageMatLocked: mk({ color: 0x64748b, wireframe: true, transparent: true, opacity: 0.35 }),
@@ -2688,7 +2742,7 @@
         ? "No placed object selected. Ctrl/Cmd+click in the list for multi-select."
         : ids.length === 1
           ? "1 placed object selected."
-          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Duplicate and Delete Selected apply to all; scale needs a single selection and is editor-only (spawns at scale 1 in-game).`;
+          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Align, Distribute, Duplicate and Delete Selected apply to all; scale needs a single selection and is editor-only (spawns at scale 1 in-game).`;
     }
     // Paket AA: scale != 1 never reaches the engine spawn
     // (alife_create has position/angle only).  Say so where the
@@ -2719,6 +2773,17 @@
     if (rotBtn) {
       rotBtn.textContent = ids.length > 1
         ? `Rotate Selected (${ids.length})` : "Rotate Selected";
+    }
+    const alignBtn = document.getElementById("btnAlignPlacedGroup");
+    if (alignBtn) {
+      alignBtn.textContent = ids.length > 1
+        ? `Align Selected (${ids.length})` : "Align Selected";
+    }
+    const distBtn = document.getElementById("btnDistributePlacedGroup");
+    if (distBtn) {
+      distBtn.textContent = ids.length > 1
+        ? `Distribute Selected (${ids.length})`
+        : "Distribute Selected";
     }
     const dupBtn = document.getElementById("btnDuplicatePlacedGroup");
     if (dupBtn) {
@@ -3008,6 +3073,61 @@
     return res;
   };
 
+  // Paket AC: align/distribute along one axis (backend
+  // group_align/group_distribute; object origin, atomic, one
+  // undo step, locked groups refuse).  No optimistic local
+  // move: on refusal the viewport shows the unmoved truth.
+  async function alignDistributePlacedGroup(op) {
+    const ids = effectiveSelectedPlacedIds();
+    const isAlign = op === "group_align";
+    const label = isAlign ? "Align Selected" : "Distribute Selected";
+    const need = isAlign ? 2 : 3;
+    if (ids.length < need) {
+      window.showStudioToast?.(
+        `${label}: select at least ${need} placed objects first (Ctrl/Cmd+click for multi-select).`, true);
+      return { ok: false };
+    }
+    const axis = document.getElementById("selPlacedAlignAxis")?.value || "x";
+    const mode = document.getElementById("selPlacedAlignMode")?.value || "mean";
+    const res = await placedGroupOp(op,
+      isAlign ? { ids, axis, mode } : { ids, axis });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          isAlign
+            ? `Align ${res.selected_count} placed object(s) to ${axis.toUpperCase()}=${res.target} (${mode})`
+            : `Distribute ${res.selected_count} placed object(s) evenly along ${axis.toUpperCase()}`);
+      }
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        res.changed
+          ? (isAlign
+            ? `Aligned ${res.changed_count} of ${res.selected_count} object(s) to ${axis.toUpperCase()}=${res.target} (${mode}, object origin)`
+            : `Distributed ${res.changed_count} of ${res.selected_count} object(s) evenly along ${axis.toUpperCase()} (step ${res.step}m, endpoints stayed)`)
+            + (res.ai_rebound !== undefined
+              ? ` — AI ids rebound for ${res.ai_rebound}.` : ".")
+          : `${label}: nothing changed (already ${isAlign ? "aligned" : "evenly distributed"} along ${axis.toUpperCase()}).`,
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `${label} failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  }
+
+  window.alignSelectedPlacedGroup = function () {
+    return alignDistributePlacedGroup("group_align");
+  };
+
+  window.distributeSelectedPlacedGroup = function () {
+    return alignDistributePlacedGroup("group_distribute");
+  };
+
   window.duplicateSelectedPlacedGroup = async function () {
     // Paket Y: atomic multi-duplicate; the Move Δ fields are the
     // copy offset (0/0/0 copies in place, copies become the
@@ -3230,9 +3350,11 @@
           window.placedGroupState || {})
       : (placedFilterState().hideNonMatching
           ? filtered : (window.placedStudioObjects || []));
-    const multiSelected = effectiveSelectedPlacedIds().length > 1;
+    const selectedIdSet = new Set(effectiveSelectedPlacedIds());
+    const multiSelected = selectedIdSet.size > 1;
     shownIn3D.forEach((o) => {
       const isSel = o.id === window.selectedStudioObjectId;
+      const isMulti = !isSel && selectedIdSet.has(o.id);
       const g = new THREE.Group();
       g.position.set(o.x || 0, o.y || 0, o.z || 0);
       g.rotation.y = ((o.rot_y || 0) * Math.PI) / 180;
@@ -3246,6 +3368,7 @@
       const ringMesh = new THREE.Mesh(
         shared.ringGeom,
         isSel ? shared.ringMatSel
+          : isMulti ? shared.ringMatMulti
           : isLocked ? shared.ringMatLocked : shared.ringMat);
       ringMesh.position.y = 0.03;
       ringMesh.renderOrder = 990;
@@ -3255,6 +3378,7 @@
       const dirMesh = new THREE.Mesh(
         shared.dirGeom,
         isSel ? shared.dirMatSel
+          : isMulti ? shared.dirMatMulti
           : isLocked ? shared.dirMatLocked : shared.dirMat);
       dirMesh.position.set(0, 0.08, 0.78);
       dirMesh.renderOrder = 991;
@@ -3265,6 +3389,7 @@
       const fallbackCage = new THREE.Mesh(
         shared.cageGeom,
         isSel ? shared.cageMatSel
+          : isMulti ? shared.cageMatMulti
           : isLocked ? shared.cageMatLocked : shared.cageMat);
       fallbackCage.position.y = 0.6;
       fallbackCage.userData = { studioObjectId: o.id, placedObject: o };
@@ -3295,7 +3420,8 @@
               Math.max(sz.z, 0.35) / 0.75
             );
             fallbackCage.position.copy(center);
-            fallbackCage.material = isSel ? shared.cageMatSelLoaded : shared.cageMatHidden;
+            fallbackCage.material = isSel ? shared.cageMatSelLoaded
+              : isMulti ? shared.cageMatMultiLoaded : shared.cageMatHidden;
           }
         });
       }
