@@ -3251,3 +3251,107 @@ Blocker 2 (DLL-Neubau Windows/MinGW), danach Release-Paket
 weiterhin **No-Go für Tag/Release**, bis die Blocker abgehakt
 sind. Nächster Schritt: Abschluss-Backup nach Checkliste,
 dann Nils' Playtest.
+
+## Paket T: Playtest-Paket + Linux-Archiv + CI-Simulation (20.12.2026, Nacht)
+
+### Playtest-Paket für Nils
+
+Neu: `docs/PLAYTEST.md` — Schritt-für-Schritt für Nobara + echte
+Installation (Backup/MO2-Profil-Kopie/Test-Save, Voraussetzungen
+Python ≥ 3.10 + Pillow inkl. venv-Weg, Start aus Archiv `--web` oder
+Repo, Pfade über „Paths & Settings“ → „Save & Validate All Paths“,
+Basis-Level + Promzone mit Textur-Check, Platzieren/Snap/Undo,
+FPS-Tabelle, Kaltstart per Cache-Umbenennen, Promzone-Basis als
+MO2-Zip bauen/importieren/Quests in-game, Fehler-Melde-Vorlage mit
+Log-Pfaden, Ergebnis-Tabelle). Ehrlich gekennzeichnet: Basis war
+noch nie in der Engine, Versionsanzeige bleibt bis zum Release
+`v0.1.1-alpha`, Start-Tab ist der Quest-Builder (Browser-Fund,
+Anleitung korrigiert). Die Anleitung ist Pflichtdatei im
+Release-Gate und in beiden Archiven.
+
+**FPS-Anzeige im Editor** (Voraussetzung für den FPS-Schritt, es gab
+keine): Overlay unten rechts im Map-Tab, echte Frame-Zählung über
+500-ms-Fenster (`FPS: N (X ms)`, `window.__editorFps`), Vsync-Deckel
+im Tooltip benannt. Browser-Fund + Fix: Zählung läuft nur, solange
+der Map-Tab rendert — sonst wäre der Wert auf anderen Tabs
+aufgeblasen (`__editorFps` ist dort `null`, QA-belegt).
+
+### Härtung: Archiv-Build + CI-Matrix lokal
+
+Größtes ohne echte Installation lösbares Risiko aus der
+Release-Checkliste (Blocker 4/5): Das Linux-Archiv ließ sich gar
+nicht bauen, solange Windows-Launcher + Embedded-Runtime fehlten
+(`build_archives` verlangte beides), und die Verifikation fake-te
+einen GTK-Self-Test mit geratenem `DISPLAY=:0`. Jetzt:
+
+- `cli/build_releases.py --linux-only|--windows-only|--verify-only
+  --out-dir <pfad> --no-smoke`; beide Archive weiterhin atomar
+  (Temp + Rename, bei Fehler kein halbfertiges Archiv), Windows-Build
+  verweigert ohne Runtime ehrlich.
+- Verifikation pro Archiv: Pflichtdateien inkl. `docs/PLAYTEST.md`,
+  saubere Default-Settings, keine Local-Settings/`spawns_parsed`,
+  **keine Game-Asset-Endungen** (`.db0/.dds/.ogf/.spawn/…`, neu),
+  OPSEC-Scan, Launcher `+x`, plus ehrlicher Smoke-Test: entpackten
+  Server auf `127.0.0.1` (freier Port) starten und UI fetchen;
+  nativer GTK-Self-Test nur bei echtem `DISPLAY`/`WAYLAND_DISPLAY`,
+  sonst als übersprungen ausgewiesen statt gefakt.
+- CI-Matrix lokal simuliert, soweit hier möglich (nur Python
+  3.12/Linux installiert): `compileall`, statisches Release-Gate,
+  Node-Syntaxcheck aller `frontend/*.js` + Inline-Skript, Ruff
+  exakt in CI-Version 0.17.8 (`backend cli tests tools` sauber),
+  Pillow vorhanden (Textur-Tests laufen statt zu skippen). Für die
+  3.10/3.11-Legs neu als Test gepinnt: alle Python-Quellen parsen
+  mit der 3.10-Grammatik (`ast.parse(feature_version=(3,10))`).
+  Ehrliche Grenze: echte 3.10/3.11-Interpreter und Windows laufen
+  erst in der GitHub-CI (Blocker 5 bleibt).
+
+### Linux-Archiv gebaut und verifiziert
+
+`Anomaly_Studio_v0.1.1-alpha_Linux_x86_64.tar.gz` außerhalb des
+Repos (`~/workspace/your_files/playtest-2026-12-20/paket-t/`),
+1,53 MB, 144 Dateien / 9,65 MiB entpackt, deterministisch (Rebuild
+byteidentisch, SHA256 im Paket-T-Bericht), 0 Game-Assets, 0
+Symlinks, keine Local-Settings. Ehrlicher Inhalt: Allowlist = alle
+getrackten Dateien, also auch `tests/` (48 Dateien), `.github/` und
+die `.bat` — harmlos und für Nils zum Testlauf nützlich, aber eben
+kein schlankes Endnutzer-Paket; Index-JSONs sind die größten Posten.
+Versionsname bleibt `v0.1.1-alpha` bis zum Bump (Blocker 3).
+
+### Sichtprüfung (aus dem entpackten Archiv)
+
+Headless Chromium (Playwright, SwiftShader), Archiv nach außerhalb
+des Repos entpackt, Testdaten-Mount `new-levels-053`, Server nur
+127.0.0.1:8799, danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-t/`.
+
+- Start im Quest-Tab (`01`), Map-Tab mit FPS-Overlay (`02`,
+  `bunker_a1` 183,1k Tris/96 Spawns), Promzone texturiert (`03`,
+  3736,0k Tris, 893.360 AI, 975 Spawns, 4 Transitions — exakt die
+  Paket-S-Werte), 0 Page-Errors, 0 Responses ≥ 400 im finalen Lauf.
+- Ehrliche Lauf-Funde: Promzone-CFORM 404, weil die `/tmp`-tmpfs
+  (512 MB) durch Materialisierungs-Caches voll lief (`Errno 28` im
+  Server-Log; Anleitung nennt jetzt Plattenplatz als Voraussetzung);
+  Textur-404s in einem Lauf, weil der QA-Server mit einer Python-
+  Umgebung ohne Pillow lief; SwiftShader-FPS (0–4) ist keine Aussage
+  für die 5600G-APU — dafür ist Teil 5 der Anleitung da.
+
+### Tests
+
+`tests/test_paket_t_playtest_archive.py` (9 Tests): Linux-Build ohne
+Windows-Runtime (Inhalt, keine Untracked/Game-Daten, keine
+Temp-Reste), Windows-Verweigerung, Game-Asset-Ablehnung in der
+Verifikation, PLAYTEST-Pflicht in beiden Archiven + Gate,
+CLI-Flag-Konflikt, Anleitungs-Inhalte/Ehrlichkeit, FPS-Wiring,
+Python-3.10-Grammatik aller Quellen. Gesamtsuite: 616 → **625 grün**
+(1 env-gated Skip). Ruff 0.17.8 + Release-Gate + Node-Checks sauber.
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation — jetzt mit
+`docs/PLAYTEST.md` + Linux-Archiv ausführbar vorbereitet), Blocker 2
+(DLL-Neubau Windows/MinGW), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Blocker 4 ist für Linux erledigt (Archiv gebaut +
+verifiziert + Smoke), Windows-Archiv braucht weiter Nils' Maschine.
+Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup, dann Nils'
+Playtest nach `docs/PLAYTEST.md`.

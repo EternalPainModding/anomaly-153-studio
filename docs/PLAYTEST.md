@@ -56,6 +56,11 @@ python3 -c "import PIL; print(PIL.__version__)"
   `python3` starten (siehe Teil 2).
 - Browser: ein aktueller Chromium/Firefox reicht. Notiere für den
   Bericht, welchen du benutzt hast.
+- **Freier Plattenplatz:** Das Studio materialisiert Level-/Textur-
+  Daten aus den `.db0` in einen Cache (`.studio_cache`). Plane dafür
+  mehrere GB auf dem Laufwerk des Studio-Ordners ein; ist die Platte
+  voll, schlägt das Level-Laden mit HTTP 404/500 fehl (Log prüfen,
+  Teil 8).
 - Hardware-Referenz für FPS: Ryzen 5 5600G (APU), 32 GB RAM.
 
 ## 2. Studio starten

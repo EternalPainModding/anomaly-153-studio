@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket S, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket T, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–S).
+(Pakete A–T).
 
 ## Offene Blocker
 
@@ -39,14 +39,19 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
 3. **Versions-Bump** an allen Stellen (Liste unten), erst zum
    Release-Zeitpunkt, damit README-Downloads nicht auf
    nicht existierende Assets zeigen.
-4. **Archive bauen + verifizieren** (Windows-EXE/Runtime nur auf
-   Nils' Maschine, Linux-Launcher per gcc), danach Release-Gate
-   gegen eine isolierte Instanz.
+4. **Archive bauen + verifizieren:** Linux ist seit Paket T
+   erledigt (`--linux-only`, Archiv gebaut + verifiziert + Smoke,
+   siehe AUDIT Paket T); Windows-EXE/Runtime weiter nur auf Nils'
+   Maschine, danach Release-Gate gegen eine isolierte Instanz.
 5. **CI auf GitHub grün** (Push/PR): lokal ist nur
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
-Erledigt seit Paket M: Scope-Entscheidung Preview-Panels
+Erledigt seit Paket T: Playtest-Anleitung `docs/PLAYTEST.md` +
+FPS-Anzeige im Editor + Linux-Archiv-Build/Verify ohne
+Windows-Runtime + CI-Schritte lokal simuliert (Ruff 0.17.8, Gate,
+Node, Python-3.10-Grammatik-Test; echte 3.10/3.11/Windows-Legs
+erst in GitHub-CI). Erledigt seit Paket M: Scope-Entscheidung Preview-Panels
 (Paket N, ehrlich als Preview gekennzeichnet), Geom-Payload
 GEO5 und Batch-Mounts (Paket Q), zlib verworfen + DLL-Build-
 Skript + Security-Audit (Paket R), Gesamt-QA-Endabnahme
@@ -61,8 +66,11 @@ markiert statt evaluiert, RU experimentell, Kaltstart-Rest
 
 ## Playtest an Nils' Installation (Blocker 1)
 
-Vorher: Backup der Installation/MO2-Profile, Studio aus dem
-Branch starten, Server nur lokal.
+Ausführliche Schritt-für-Schritt-Anleitung: **`docs/PLAYTEST.md`**
+(inkl. FPS-Tabelle, MO2-Zip, Melde-Vorlage, Ergebnis-Tabelle).
+Kurzliste zur Abnahme unten. Vorher: Backup der
+Installation/MO2-Profile, Studio aus dem Branch starten, Server
+nur lokal.
 
 - [ ] Studio startet, Setup erkennt Anomaly-/MO2-Pfad, Level-Liste
       zeigt Basis- + Addon-Level mit echten Zahlen (keine
@@ -115,8 +123,12 @@ Branch starten, Server nur lokal.
       (Paket P/Q, keine neuen C-Symbole in Q).
 - [ ] Windows: `AnomalyStudio.exe` + `tools/win_runtime/`
       (gitignored, nur lokal) bereitstellen.
-- [ ] `python3 cli/build_releases.py` (baut + verifiziert beide
-      Archive deterministisch aus getrackten Dateien).
+- [x] Linux: `python3 cli/build_releases.py --linux-only
+      --out-dir <außerhalb Repo>` (Paket T, deterministisch,
+      verifiziert inkl. entpacktem Server-Smoke-Test).
+- [ ] Windows bzw. beide: `python3 cli/build_releases.py` (baut +
+      verifiziert beide Archive deterministisch aus getrackten
+      Dateien; braucht Windows-Launcher + Embedded-Runtime).
 - [ ] `python3 cli/release_gate_check.py` (statisches Gate, auch
       in CI) und `--full-qa` nur gegen eine isolierte
       Wegwerf-Instanz (Mutationen brauchen

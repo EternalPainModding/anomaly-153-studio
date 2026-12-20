@@ -32,6 +32,12 @@ All notable changes to this project are documented in this file.
 - Test suite grown to 600+ unit tests (stdlib `unittest`, no game
   files needed); CI runs Linux/Windows × Python 3.10–3.12 plus
   frontend syntax checks, narrow Ruff, and the static release gate.
+- Playtest package (Paket T): step-by-step `docs/PLAYTEST.md` for a
+  real installation (incl. MO2 zip import, quest checks, report
+  template), a measured FPS overlay in the map tab, Linux-only
+  release archive build/verify (`--linux-only`, extracted-server
+  smoke test, no game assets) and a Python-3.10 grammar guard for
+  the CI matrix.
 - Final QA acceptance (Paket S): all QA-01–QA-18 browser/API cases
   re-run and passing, including honest OGF empty states and the
   spawn-check result in the pack-tab log; the Promzone station
