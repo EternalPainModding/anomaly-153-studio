@@ -1,0 +1,120 @@
+# Release-Checkliste v0.2.0-alpha (Stand Paket Q, 20.12.2026)
+
+Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
+abgehakt sind.** Code, Tests und Doku sind vorbereitet
+(Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
+Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
+Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
+(Pakete A–Q).
+
+## Offene Blocker
+
+1. **Playtest an Nils' echter Anomaly-Installation** (hier lief
+   alles nur gegen Addon-Testdaten ohne Basis-Configs, 0
+   Kampagnen/Dialoge). Konkrete Schritte unten.
+2. **`fast_cform.dll` (Windows) neu bauen.** Die eingecheckte DLL
+   stammt aus v0.1.0 und exportiert nur `build_cform_multilayer`,
+   `extract_level_geom_draws` und `find_nearest_ai_node` — **keine**
+   Packer. Windows serviert damit aktuell die Legacy-Payloads
+   GEO2/CFRM (Promzone-Größenordnung 239 + 111 MB statt GEO5/CFR4
+   79 + 50 MB). Die Fallbacks sind getestet, aber die Ersparnis
+   kommt erst mit neuer DLL. Bauen aus `backend/fast_cform.c`
+   (MSVC oder MinGW, x64), danach Export-Liste prüfen:
+   `pack_f32_s8`, `pack_f32_u8`, `pack_f32_s16`,
+   `pack_indices_local_u16`, `pack_positions_u16_blocks`,
+   `pack_indices_delta_varint` müssen vorhanden sein (gleiche
+   Liste wie `backend/libfast_cform.so`). Es gibt noch kein
+   dokumentiertes DLL-Build-Skript im Repo — Befehl beim ersten
+   Bau hier eintragen.
+3. **Versions-Bump** an allen Stellen (Liste unten), erst zum
+   Release-Zeitpunkt, damit README-Downloads nicht auf
+   nicht existierende Assets zeigen.
+4. **Archive bauen + verifizieren** (Windows-EXE/Runtime nur auf
+   Nils' Maschine, Linux-Launcher per gcc), danach Release-Gate
+   gegen eine isolierte Instanz.
+5. **CI auf GitHub grün** (Push/PR): lokal ist nur
+   Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
+   nicht.
+
+Erledigt seit Paket M: Scope-Entscheidung Preview-Panels
+(Paket N, ehrlich als Preview gekennzeichnet), Geom-Payload
+GEO5 und Batch-Mounts (Paket Q).
+
+Nicht blocker für eine Alpha: flache Gruppen, Functor-Gates nur
+markiert statt evaluiert, RU experimentell, Kaltstart-Rest
+(Erst-Materialisierung aus den `.db0`), zlib-Payload-Sektionen
+(Decoder ist synchron; siehe AUDIT Paket Q).
+
+## Playtest an Nils' Installation (Blocker 1)
+
+Vorher: Backup der Installation/MO2-Profile, Studio aus dem
+Branch starten, Server nur lokal.
+
+- [ ] Studio startet, Setup erkennt Anomaly-/MO2-Pfad, Level-Liste
+      zeigt Basis- + Addon-Level mit echten Zahlen (keine
+      Fake-Counts).
+- [ ] Ein Basis-Level und Promzone laden: Texturen mit
+      Basis-Texturen sichtbar, keine Löcher/Risse, Ladezeit und
+      FPS auf der Ryzen-5-5600G-APU notieren (hier nur
+      SwiftShader-Software-Rendering, keine FPS-Aussage möglich).
+- [ ] Objekt platzieren, Snap-to-Ground, verschieben, Undo/Redo,
+      löschen; Platzier-Höhe plausibel.
+- [ ] Kampagnen-Graph: öffnen, ändern, Autosave, Reload
+      (Restore), **Reset Graph…** auf frischen Config-Stand,
+      Ctrl+Z stellt wieder her.
+- [ ] Dialog-Graph-Reset und Custom-Graph neben echter Kampagne.
+- [ ] Gruppen: Multi-Assign, Hide/Lock, Persistenz nach Reload.
+- [ ] Config-Index gegen echte Configs (Treffer für bekannte
+      Sections/Items), Quest-Blueprint-Validierung ohne Softlock.
+- [ ] Promzone-Basis: Export in Testordner/MO2, im Spiel laden,
+      Bahnhof-Basis + Quests in-game prüfen
+      (`docs/promzone-base.md`).
+- [ ] Export-Gate: fehlerhafter Export wird ehrlich abgelehnt,
+      kein Fake-Erfolg.
+- [ ] Kaltstart nach Cache-Löschen (`.studio_cache` umbenennen,
+      nicht löschen): Core-Mount + Level-Mount + Atlas-Zeit
+      notieren, Fortschrittsanzeige ehrlich (Phase/Sekunden/
+      ausstehende Texturen, kein Fake-Prozentwert).
+
+## Versions-Bump v0.1.1-alpha → v0.2.0-alpha (Blocker 3)
+
+- [ ] `frontend/index.html`: Titel/Badge/Handbook-Version.
+- [ ] Backend-Strings: `backend/db0_vfs.py` (Docstring +
+      Creator-Zeile), `backend/native_desktop_app.py`,
+      `backend/settings_service.py`, `backend/v010_core_service.py`
+      (Docstring, Generated-by, `sdk_version` `0.1.1-alpha` →
+      `0.2.0-alpha`), `cli/anomaly_db_tool.py`.
+- [ ] `cli/build_releases.py`: `VERSION` (Asset-Namen folgen).
+- [ ] Release-Gate-Assert in `cli/release_gate_check.py` prüfen.
+- [ ] `pyproject.toml`: `0.1.1a0` → `0.2.0a0`.
+- [ ] `README.md`: Titel, Download-Links, Feature-/Status-Abschnitt
+      (Unreleased → Release), `DISCLAIMER.md`, `INSTALL_STANDALONE.md`
+      falls Versionsbezug.
+- [ ] `CHANGELOG.md`: `[Unreleased]` → `[v0.2.0-alpha]` mit Datum.
+- [ ] `launch_anomaly_studio.sh` / `.bat`: Versionsausgabe.
+- [ ] Danach Volltext-Suche `v0.1.1` / `0.1.1a0`: Treffer nur noch
+      in Historie (CHANGELOG-Altsektionen, AUDIT).
+
+## Archive + Gate (Blocker 4)
+
+- [ ] `fast_cform.dll` neu (Blocker 2), `libfast_cform.so` aktuell
+      (Paket P/Q, keine neuen C-Symbole in Q).
+- [ ] Windows: `AnomalyStudio.exe` + `tools/win_runtime/`
+      (gitignored, nur lokal) bereitstellen.
+- [ ] `python3 cli/build_releases.py` (baut + verifiziert beide
+      Archive deterministisch aus getrackten Dateien).
+- [ ] `python3 cli/release_gate_check.py` (statisches Gate, auch
+      in CI) und `--full-qa` nur gegen eine isolierte
+      Wegwerf-Instanz (Mutationen brauchen
+      `ANOMALY_STUDIO_QA_MUTATING=1` + Nicht-Default-Base-URL).
+- [ ] Archive entpacken, Smoke-Test: Start, Level laden, Export.
+- [ ] Keine Spieldaten/Testdaten im Archiv (Gate prüft
+      Asset-Endungen/Symlinks; Builder packt nur Allowlist).
+
+## CI + Veröffentlichung (Blocker 5)
+
+- [ ] Branch pushen / PR öffnen, CI-Matrix
+      (Linux/Windows × Python 3.10–3.12) grün.
+- [ ] Tag `v0.2.0-alpha` erst nach Nils' Abnahme, Release-Notes
+      aus CHANGELOG, Archive anhängen, Download-Links prüfen.
+- [ ] Backup des Release-Stands (Git-Bundle + Archive) ablegen.

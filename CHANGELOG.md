@@ -69,6 +69,12 @@ All notable changes to this project are documented in this file.
 - CFORM indices delta/varint-coded (CFR4, lossless, decoded back
   to the exact uint32 indices with per-index range validation):
   Promzone CFORM 80.9 MB -> 49.5 MB, geometry + CFORM ~150 MB.
+- Geometry indices delta/varint-coded per draw and the per-vertex
+  atlas-tile section dropped (GEO5, both lossless: the tile is
+  constant per draw and rebuilt from the group metadata, verified
+  byte-identical by the encoder before dropping): Promzone
+  geometry 100.6 MB -> 79.3 MB, geometry + CFORM ~129 MB.
+  Older native libraries keep serving GEO4/GEO3/GEO2.
 - Multi-page texture atlas (no more dropped geometry past 256
   textures), byte-budget LRU caches for geometry/CFORM payloads,
   spawn/AI response caches, and a mount-version marker for
@@ -81,6 +87,11 @@ All notable changes to this project are documented in this file.
   and pending textures instead of a static "Loading..." line.
   Measured cold (New Levels test data): collaider textures
   13.9 s -> 7.5 s, promzona textures 5.4 s -> 3.3 s.
+- Batch mounts (core configs, whole level) extract in parallel
+  under a worker cap with honest per-file errors (a failed mount
+  writes no success marker): cold level mount promzona
+  4.4 s -> 3.1 s, poselok_ug 5.9 s -> 4.3 s, mounted files
+  byte-identical.
 
 ---
 

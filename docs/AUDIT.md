@@ -11,7 +11,7 @@
 **Stand:** Branch `refactor/phase1-5-audit` (Basis `refactor/phase1-stability`,
 davor Phase 0 Sicherheit + Phase 1 Stabilität). Kein Push. Tab-Layout
 unverändert, keine neuen Features, keine Spieldaten im Repo.
-Fortsetzung: Phase 1.6 und die Nacht-Pakete A–O stehen weiter unten
+Fortsetzung: Phase 1.6 und die Nacht-Pakete A–Q stehen weiter unten
 in diesem Dokument (Branch `refactor/phase1-6-hardening`); die
 historischen Abschnitte bleiben unverändert.
 
@@ -2796,3 +2796,190 @@ größte Einzelposten. Nächster Schritt unverändert: Playtest
 an Nils' Installation (Blocker 1 aus Paket M — dort auch
 Ladezeit/FPS auf der 5600G und Bild mit Basis-Texturen),
 danach Release-Paket (Bump + Build + DLL).
+
+## Paket Q: Geom-Payload (GEO5) + Batch-Mounts + Abschluss-Checkpoint (20.12.2026, Nacht)
+
+### Geom-Payload vermessen und verlustfrei reduziert (GEO5)
+
+Offen aus Paket P: Geom-Payload 100,6 MB (Promzone) größter
+Einzelposten. Vor dem Bau alle fünf New-Levels-Level vermessen
+(echte GEO4-Payloads, isolierte Kopie): Promzone 4.507.812
+Verts, 14.627.943 Indizes, 7.515 Draws; Sektionen Positionen
+30,1 MB (Tabelle 1,7 + Daten 28,5), Indizes lokal Uint16
+29,3 MB, UV 18,0 MB, Normalen 13,5 MB, aTile 9,0 MB, Gruppen-
+JSON 0,6 MB.
+
+Zwei verlustfreie Kandidaten gebaut, Rest verworfen:
+
+- **aTile-Sektion gestrichen.** aTile ist pro Draw konstant (der
+  Extraktor leitet es nur aus dem Tile-Index ab) und auf allen
+  fünf Leveln byteidentisch zu dem, was `groupsMeta` impliziert
+  (`tile_idx & 255` → Spalte, 15−Zeile). Der Encoder verifiziert
+  diese Identität bytegenau, bevor er die Sektion streicht;
+  weicht sie ab (oder fehlt `tile_idx`), bleibt es GEO4. Der
+  Decoder baut aTile aus der Meta exakt wieder auf.
+- **Indizes Delta/Varint pro Draw** (Paket-P-Packer wieder-
+  verwendet, Kategorien = Draws, Prädiktor-Reset pro Draw,
+  globale Indizes): Promzone 29,3 → 16,9 MB. Kein neues
+  C-Symbol, also keine neue DLL-Anforderung. Der lokale-
+  Uint16-Packer läuft vorher als Validator (jeder Index in
+  seiner Draw-Range, Draw ≤ 65.536 Verts) — der Varint-Packer
+  kennt nur Face-Counts und könnte das nicht prüfen; ohne
+  diesen Beweis würde der Decoder die Payload zu Recht
+  ablehnen. GEO5 nur, wenn es die Payload auch wirklich
+  verkleinert, sonst GEO4.
+
+**GEO5** (Magic `0x354F4547`, Flags Positionen+Varint) = GEO4
+ohne aTile-Sektion, Indizes als Uint32-Sektionslänge +
+Varint-Strom. Generationen: GEO5 (alle Packer + verifiziertes
+aTile), GEO4 (kein Varint-Packer / aTile weicht ab / kein
+Schrumpfen), GEO3, GEO2 — Decoder per Magic, strikte
+Flag-Sets pro Generation, Sektionslänge (1–5 B/Index),
+Varint-Länge (≤ 5 B), jeder Index in seiner Draw-Range,
+exaktes Stromende; Korruption wirft statt Müll zu rendern.
+
+| Geom-Payload | GEO4 | GEO5 |
+|---|---:|---:|
+| promzona | 100,61 MB | **79,25 MB** (−21 %) |
+| poselok_ug | 134,96 MB | **105,80 MB** |
+| collaider | 35,69 MB | **28,44 MB** |
+| grimwood | 44,79 MB | **35,57 MB** |
+| bunker_a1 | 5,27 MB | **4,24 MB** |
+| alle 5 | 321,3 MB | **253,3 MB** (−68 MB) |
+
+Geom+CFORM Promzone damit ~150,1 → ~128,8 MB (vor Paket F:
+350,8 MB). Preis ehrlich: Node-Decode der echten Promzone-
+Payload Best-of-5 152 ms statt 109 ms GEO4 (+43 ms; der
+Varint-Strom allein ~127 ms inkl. Range-Validierung, GEO4
+expandiert dafür 14,6 Mio. lokale Indizes). Dekodierte
+Indizes, aTile, Positionen, UVs und Normalen GEO5 vs. GEO4
+byte-/wertidentisch verifiziert — Sichtprüfung, Picking und
+Snap sehen dieselben Oberflächen.
+
+Verworfen mit Messung: Oktaeder-Normalen (−4,5 MB, aber
+Winkelfehler + Shader-Änderung für den kleinsten Gewinn);
+zlib-Sektionen (UV 18,0 → 4,8 MB, Normalen 13,5 → 4,5 MB,
+Indizes 29,3 → 9,7 MB Referenzwerte — deutlich kleiner, aber
+der Decoder ist synchron und `DecompressionStream` würde ihn
+asynchron machen; das ist ein größerer Eingriff als ein
+Checkpoint-Paket tragen sollte, Kandidat für nach v0.2);
+Draw-Merge (Gruppen mergen bereits pro Textur/Seite, Draws
+tragen Picking-Meta, JSON nur 0,6 MB); UV/Normalen feiner
+quantisieren (ändert Bild ohne Not, Gewinn klein gegen GEO5).
+
+**Fund zur Windows-DLL (korrigiert Paket O/P):** Die
+eingecheckte `fast_cform.dll` (v0.1.0) exportiert nur
+`build_cform_multilayer`, `extract_level_geom_draws` und
+`find_nearest_ai_node` — keine Packer. Windows serviert damit
+aktuell GEO2/CFRM, nicht GEO3/CFR2, wie in Paket O/P
+formuliert. Die Fallbacks sind getestet; die gesamte
+Payload-Ersparnis (GEO5/CFR4) kommt auf Windows erst mit neu
+gebauter DLL (Blocker 2 in der Release-Checkliste).
+
+### Batch-Mounts parallelisiert
+
+Core-Configs- und Level-Mount extrahierten strikt seriell
+unter dem Mount-Lock. Jetzt läuft die Extraktion/Kopie
+innerhalb des Batchs parallel (`_MountBatch` in
+`db0_vfs.py`): Worker-Cap `min(4, CPUs)`, globales Semaphor
+über parallele Batch-Mounts hinweg. Planung bleibt seriell
+unter dem Mount-Lock — Budget-Buchhaltung (gezählt werden
+weiter tatsächlich geschriebene Bytes, Chunk für Chunk mit
+128 Jobs, damit die historische Budget-Semantik und die
+Archiv-Override-Reihenfolge über Chunk-Grenzen erhalten
+bleiben), Mount-Repair, Ziel-Dedupe (ohne Refresh gewinnt das
+erste Archiv, mit Refresh das letzte, wie seriell), Marker-/
+Memo-Semantik unverändert. Gepackte Level-Dateien sind vor
+der Loose-Phase auf Platte (gepackt gewinnt wie bisher).
+Fehler ehrlich: pro Datei geloggt, erster Fehler nach dem
+Chunk propagiert, kein Erfolgs-Marker/Memo bei Fehlschlag,
+bereits geschriebene Dateien bleiben (wie beim seriellen
+Abbruch).
+
+Gemessen kalt (isolierte Kopie, Testdaten-Mount, inkl.
+VFS-Index beim ersten Level): promzona Level-Mount
+4,36 → 3,08 s, poselok_ug 5,9 → 4,33 s, collaider
+1,1 → 1,09 s (wenige Dateien, IO-gebunden); gemountete Bäume
+byteidentisch zum seriellen Stand. Core-Mount ist hier nicht
+messbar (Testdaten ohne `db/configs`), aber per Integrationstest
+mit gepacktem Fake-Archiv abgedeckt; auf Nils' Installation
+mit tausenden Config-Dateien ist der Gewinn zu erwarten und
+im Playtest zu notieren.
+
+### Abschluss-Checkpoint-Vorbereitung
+
+- **Release-Checkliste neu:** `docs/RELEASE_CHECKLIST.md` —
+  offene Blocker (Playtest an Nils' Installation,
+  DLL-Neubau inkl. Export-Liste, Versions-Bump mit
+  Dateiliste, Archive + Gate, CI-Matrix), konkrete
+  Playtest-Schritte, Bump-/Build-/Veröffentlichungs-
+  Checklisten. Stand ehrlich **No-Go für Tag/Release** bis
+  Blocker abgehakt; Scope-Blocker aus Paket M ist seit
+  Paket N erledigt.
+- **Doku-Konsistenz final:** CHANGELOG-Unreleased um GEO5 +
+  Batch-Mounts ergänzt (Geom+CFORM ~129 MB), README-
+  Unreleased-Absatz auf Delta/Varint-Indizes allgemein
+  korrigiert, AUDIT-Kopf nennt Pakete A–Q. Versions-Strings
+  weiter konsistent `v0.1.1-alpha` / `0.1.1a0` (Bump ist
+  Release-Zeit, Liste in der Checkliste). Statisches
+  Release-Gate grün (136 getrackte Dateien vor diesem Paket;
+  mit Checkliste + Tests entsprechend mehr).
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte
+Studio-Kopie außerhalb des Repos, Testdaten-Mount
+`new-levels-053`, Server nur 127.0.0.1, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-q/`.
+
+- Promzona lädt mit GEO5 (`geomBytes: 79247169`,
+  `geomIndexPacked/geomTileFromMeta: true`,
+  `geomIndexBytes: 16910913`, Decode 194 ms im Browser),
+  Overview texturiert (`01`): keine Löcher, keine Risse,
+  keine Farbverschiebung gegenüber Paket P — das aus der
+  Meta rekonstruierte aTile sitzt richtig.
+- Objekt am Bahnhof platziert → Konsole „Placed … at
+  (-154.0, -13.587, 22.0)“ (`02`), exakt die Paket-O/P-
+  Snap-Höhe; Cleanup gelöscht (3 → 2, die 2 waren Altlast
+  eines hängenden Laufs in der Scratch-Kopie).
+- 0 Page-Errors; einzige Response ≥400 `/api/qa_hold` 404
+  (QA-Probe). Ehrliche Grenzen: zwei frühere Läufe hingen
+  unter SwiftShader (Screenshot-Timeout bzw. Place-Evaluate
+  ohne pausierte Render-Schleife) und wurden verworfen; der
+  Kamera-Move für den Bahnhof-Shot griff nicht, `02` ist die
+  Overview mit Placed-Konsolenzeile. Keine FPS-Aussage für
+  die 5600G-APU; Basis-Texturen fehlen im Test-Mount weiter.
+
+### Tests
+
+`tests/test_paket_q_geom_batch_checkpoint.py` (21 Tests):
+GEO5-Header/Flags/Größe gegen GEO4, Fallbacks (aTile-
+Mismatch, fehlendes `tile_idx` behält Uint16, kein Varint-
+Packer → GEO4, kein Positions-Packer → GEO3, inakte Draws
+→ GEO4-Uint32, Cross-Draw-Index → GEO4, kein Schrumpfen →
+GEO4), Varint-Packer mit Draw-Kategorien (Roundtrip +
+Summen-Ablehnung), Python-Encode → Node-Decode-Roundtrip
+inkl. Korruption (absurde Sektionslänge, Trailing-Byte,
+Out-of-Draw-Delta, 6-Byte-Varint, falsche Flags,
+umbenanntes `tile_idx`, Trunkierung;
+`payload_decode_node_test.js` erweitert), Frontend-Wiring;
+Batch-Worker-Cap + echte Parallelität, Fehler-Ehrlichkeit
+(andere Jobs laufen, Fehler propagiert, geschriebene Bytes
+gezählt), Dedupe first/last-wins, Budget-Semantik
+(geplant vs. geschrieben), Core-Mount-Integration
+(Inhalte + Marker, Fehler → kein Marker), Level-Mount
+(gepackt gewinnt vor loose, Fehler → kein Ensured-Memo),
+Doku-Konsistenz (Checkliste/CHANGELOG/AUDIT). Paket-O-Tests
+pinnen jetzt explizit die GEO4-Generation. Gesamtsuite:
+570 → **591 grün** (1 env-gated Skip).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert der Playtest an Nils' Installation (Blocker 1,
+Schritte in `docs/RELEASE_CHECKLIST.md` — dort auch
+Ladezeit/FPS auf der 5600G, Bild mit Basis-Texturen und
+Core-Mount-Zeit), danach Release-Paket (DLL-Neubau, Bump,
+Archive, CI). Payload-Restkandidat nach v0.2: zlib-Sektionen
+mit asynchronem Decoder. Kaltstart-Rest bleibt die
+Erst-Materialisierung aus den `.db0`.

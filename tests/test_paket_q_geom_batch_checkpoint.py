@@ -482,5 +482,27 @@ class BatchMountIntegrationTests(unittest.TestCase):
                 db0_vfs.atomic_copy_file = real_copy
 
 
+class CheckpointDocsTests(unittest.TestCase):
+    def test_release_checklist_honest_blockers(self):
+        checklist = (ROOT / "docs" / "RELEASE_CHECKLIST.md").read_text(
+            encoding="utf-8")
+        self.assertIn("No-Go", checklist)
+        # The Windows DLL has no packers at all (GEO2/CFRM there),
+        # not merely an older generation -- the checklist must say so.
+        self.assertIn("fast_cform.dll", checklist)
+        self.assertIn("GEO2/CFRM", checklist)
+        self.assertIn("pack_indices_delta_varint", checklist)
+        self.assertIn("Playtest", checklist)
+        self.assertIn("v0.2.0-alpha", checklist)
+
+    def test_changelog_and_audit_know_geo5(self):
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertIn("GEO5", changelog)
+        self.assertIn("79.3 MB", changelog)
+        audit = (ROOT / "docs" / "AUDIT.md").read_text(encoding="utf-8")
+        self.assertIn("Paket Q", audit)
+        self.assertIn("RELEASE_CHECKLIST.md", audit)
+
+
 if __name__ == "__main__":
     unittest.main()
