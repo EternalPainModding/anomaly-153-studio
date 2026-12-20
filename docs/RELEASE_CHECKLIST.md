@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket X, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket Y, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–W).
+(Pakete A–Y).
 
 ## Offene Blocker
 
@@ -47,6 +47,11 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket Y: Gruppen-Multi-Delete/-Duplicate
+(Multi-Select atomar löschen mit Bestätigung/ein Undo-Schritt
+bzw. mit Move-Δ als Kopier-Offset duplizieren; Kopien frische
+IDs/Namen, `story_id` auf Kopien geleert, Kopien werden die
+Auswahl; Lock verweigert ganz).
 Erledigt seit Paket X: Gruppen-Multi-Move (Multi-Select per
 ΔX/ΔY/ΔZ atomar verschieben, ein Undo-Schritt, Lock verweigert
 ganz); Config-Index liest LTX-Overrides mit höchster Priorität
@@ -109,7 +114,8 @@ nur lokal.
 - [ ] Dialog-Graph-Reset und Custom-Graph neben echter Kampagne.
 - [ ] Gruppen: Multi-Assign, Hide/Lock, Persistenz nach Reload;
       Multi-Move (ΔX/ΔY/ΔZ) mit mehreren Objekten + Undo,
-      Lock verweigert den ganzen Move.
+      Lock verweigert den ganzen Move; Multi-Delete +
+      Multi-Duplicate (Kopien ausgewählt, `story_id` geleert).
 - [ ] Config-Index gegen echte Configs (Treffer für bekannte
       Sections/Items), Quest-Blueprint-Validierung ohne Softlock.
 - [ ] LTX-Tab an echten Basis-Configs: Datei editieren + Save

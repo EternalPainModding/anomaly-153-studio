@@ -3799,3 +3799,102 @@ Entscheidung), globale Stores (Migration). Go/No-Go
 unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup
 aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket Y: Gruppen-Multi-Delete/-Duplicate (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Dialog-Editor-Tiefe und Spawn-Katalog bleiben ohne Basis-
+Configs nicht ehrlich validierbar, Trash-Rotation ist Nils'
+Lösch-Entscheidung, Gruppen-Hierarchie/Pivot-Rotation ist ein
+Konzeptthema. Größte lösbare Lücke nach Paket X (Multi-Move):
+Multi-Select konnte gruppieren und verschieben, aber weder
+löschen noch duplizieren — für den Promzone-Basis-Bau hieß das
+weiter Einzelarbeit pro Objekt. Genau das wurde geschlossen.
+
+### Multi-Delete + Multi-Duplicate (`group_delete`/`group_duplicate`)
+
+- **Backend:** zwei neue Placement-Ops, atomar wie
+  `group_move`: jede ID wird vor Mutation/Undo validiert
+  (existiert, gleiches Level, keine gesperrte Gruppe; beim
+  Duplizieren zusätzlich numerische Position, Δ-Cap
+  ±10.000 m/Achse wie Multi-Move, Placed-Objects-Cap für die
+  ganze Kopie statt Teilkopie), sonst verweigert die ganze Op
+  ohne Teiländerung und ohne Undo-Verbrauch. Ein Undo-Schritt
+  für alle, Redo stellt den Endstand wieder her. Gemeinsame
+  Validierungs-Helper (`_placement_ids/_targets/_locked`)
+  statt dritter Kopie der ID-Prüfung.
+- **Identität der Kopien:** frische UUID-ID und eindeutiger
+  Name (`<name>_copy_<uid8>`), alle übrigen Felder (Gruppe,
+  Rotation, Scale, Mesh, Section) werden kopiert — aber
+  **`story_id` wird auf Kopien geleert** und als
+  `story_ids_cleared` gezählt/angezeigt: sie muss eindeutig
+  bleiben, eine Kopie mit gleicher Story-ID hätte im Export
+  zwei Objekte mit einer Identität erzeugt. Originale bleiben
+  unverändert.
+- **UI:** „Duplicate Selected (N)“ / „Delete Selected (N)“
+  unter der Move-Δ-Zeile im bestehenden Placement-Panel
+  (Tab-Layout unverändert). Duplizieren nutzt die Δ-Felder als
+  Kopier-Offset (0/0/0 = Kopie an gleicher Stelle); die Kopien
+  werden die neue Auswahl, damit Move Selected sie direkt
+  verschieben kann. Löschen fragt vorher mit Namen (max. 10 +
+  Restzähler) und Undo-Hinweis. Kein optimistisches lokales
+  Ändern: bei Verweigerung zeigt die Liste die unveränderte
+  Wahrheit. Auswahl-Label/Tooltips ehrlich angepasst
+  („Set Group, Move, Duplicate and Delete Selected apply to
+  all; rotate/scale need a single selection“).
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+aus `git archive HEAD` außerhalb des Repos, kein Mount
+(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8793,
+danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-y/`.
+
+- 3 Objekte per API platziert (Gruppe „Base“, eines mit
+  `story_id`), Reload, alle 3 in der echten Liste
+  multi-selektiert („Duplicate/Delete Selected (3)“, Label
+  ehrlich, `01`), ΔX=10 eingetragen, echter Duplicate-Button
+  → 6 Objekte, Kopien exakt bei x=10/12/14 mit
+  `_copy_`-Namen, `story_id` der Kopie leer (Original
+  behält sie), Kopien sind die Auswahl, Toast nennt die
+  geleerte Story-ID (`02`).
+- Echter Delete-Button → Bestätigungsdialog mit den drei
+  Kopienamen (Wortlaut im `qa-results.json`) → nur die 3
+  Originale bleiben, Auswahl leer (`03`). Gruppe per API
+  gesperrt, Delete erneut geklickt → 400, alle 3 Objekte
+  unverändert (`04`).
+- 0 Page-Errors; Responses ≥400 nur die Mount-404s + der
+  absichtliche Lock-400. Ehrlich: erster QA-Lauf scheiterte
+  am First-Launch-Setup-Wizard, der nach dem Reload wieder
+  erschien und den Duplicate-Button blockierte; zweiter Lauf
+  schloss ihn per echtem Close-Button.
+
+### Tests
+
+`tests/test_paket_y_multidelete_duplicate.py` (7 Tests):
+Multi-Delete atomar + ein Undo + Redo, 9 Delete- und 9
+Duplicate-Verweigerungsfälle ohne Mutation/Undo (fehlend,
+falsches Level, leer/falscher Typ, ID-Cap, Lock, korrupte
+Position, NaN/Bool/Δ-Cap), Duplicate-Offset + frische
+Identität + `story_id`-Leerung + Original unverändert,
+Null-Offset-Kopie, Placed-Cap verweigert die ganze Kopie,
+Frontend-Wiring. Gesamtsuite: 663 → **670 grün**
+(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js`)
+sauber. Ruff hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Multi-Delete/-Duplicate), Blocker 2 (DLL-Neubau),
+Blocker 3 (Versions-Bump), Blocker 5 (GitHub-CI). Weiter
+offen, bewusst: Gruppen-Hierarchie/Rotation um Pivot,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
+Trash-/Originals-Rotation (Nils' Entscheidung), globale
+Stores (Migration). Go/No-Go unverändert: **GO für
+Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
+Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+`docs/PLAYTEST.md`.

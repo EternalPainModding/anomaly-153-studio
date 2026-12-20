@@ -14,6 +14,13 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Group multi-delete/duplicate (Paket Y): a multi-selection can
+  now be deleted (confirm dialog, one undo step) or duplicated
+  with the Move Δ values as copy offset, both atomically --
+  one locked/missing/wrong-level object refuses the whole op.
+  Copies get fresh ids/names and their `story_id` is cleared
+  (it must stay unique), and become the new selection so they
+  can be moved right away. Rotate/scale stay single-object.
 - Group multi-move (Paket X): a multi-selection can now be
   shifted by a ΔX/ΔY/ΔZ delta atomically (one undo step, locked
   groups refuse the whole move, AI ids rebound and counted
