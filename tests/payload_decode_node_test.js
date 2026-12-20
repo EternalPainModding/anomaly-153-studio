@@ -1,11 +1,14 @@
-/* Node tests for frontend/payload_decode.js (Paket F + O).
+/* Node tests for frontend/payload_decode.js (Paket F + O + P + Q).
  * Payloads are encoded by the real Python backend encoders and
  * handed over as files by tests/test_paket_f_payload.py (GEO3/CFR2
- * + legacy) or tests/test_paket_o_positions.py (also GEO4/CFR3):
+ * + legacy), tests/test_paket_o_positions.py (also GEO4/CFR3),
+ * tests/test_paket_p_cform_varint_coldstart.py (CFR4) or
+ * tests/test_paket_q_geom_batch_checkpoint.py (GEO5):
  *   node tests/payload_decode_node_test.js <dir>
  * <dir> contains geom3.bin, geom2.bin, cfr2.bin, cfrm.bin and
  * expected.json with the source values; geom4.bin/cfr3.bin plus
- * expected.positions_o are checked when present.
+ * expected.positions_o, cfr4.bin plus expected.cform_p and
+ * geom5.bin plus expected.geom_q are checked when present.
  * Exits non-zero on failure. */
 "use strict";
 const assert = require("assert");
@@ -174,5 +177,47 @@ if (fs.existsSync(path.join(dir, "cfr4.bin"))) {
   const truncated4 = b4.buffer.slice(b4.byteOffset, b4.byteOffset + b4.byteLength - 3);
   assert.throws(() => decodeCform(truncated4), Error, "cfr4 truncated");
   console.log("ok - corrupt CFR4 payloads rejected");
+}
+// --- GEO5 varint indices + aTile from metadata (Paket Q, when present) ---
+if (fs.existsSync(path.join(dir, "geom5.bin"))) {
+  const exp = expected.geom_q;
+  const g5 = decodeGeom(buf("geom5.bin"));
+  assert.strictEqual(g5.packed, true);
+  assert.strictEqual(g5.posPacked, true);
+  assert.strictEqual(g5.indexPacked, true);
+  assert.strictEqual(g5.tileFromMeta, true);
+  assert.strictEqual(g5.indexBytes, exp.section_len);
+  assert.strictEqual(g5.verts, exp.verts);
+  assert.strictEqual(g5.indices, exp.indices);
+  // Lossless: indices and the rebuilt aTile exactly as encoded.
+  assert.deepStrictEqual(Array.from(g5.index), exp.index);
+  assert.deepStrictEqual(Array.from(g5.tiles), exp.tiles);
+  console.log("ok - GEO5 varint indices + aTile-from-meta roundtrip (lossless)");
+  const off = exp.varint_off;
+  // Absurd section length, trailing byte, out-of-draw-range delta,
+  // an overlong (6-byte) varint, wrong flags and a renamed
+  // tile_idx (same-length JSON edit) must all throw, never decode.
+  corrupt("geom5.bin", (b) => { b.writeUInt32LE(99999999, off); }, decodeGeom);
+  corrupt("geom5.bin", (b) => { b.writeUInt32LE(1, off); }, decodeGeom);
+  corrupt("geom5.bin", (b) => {
+    b.writeUInt32LE(exp.section_len + 1, off);
+  }, decodeGeom);
+  corrupt("geom5.bin", (b) => {
+    b.set([0xff, 0xff, 0xff, 0xff, 0x7f], off + 4); // huge i0 delta
+  }, decodeGeom);
+  corrupt("geom5.bin", (b) => {
+    b.set([0x80, 0x80, 0x80, 0x80, 0x80, 0x01], off + 4);
+  }, decodeGeom);
+  corrupt("geom5.bin", (b) => { b.writeUInt32LE(2, 16); }, decodeGeom);
+  corrupt("geom5.bin", (b) => { b.writeUInt32LE(7, 16); }, decodeGeom);
+  corrupt("geom5.bin", (b) => {
+    const at = b.indexOf("tile_idx");
+    assert.ok(at > 0);
+    b.write("tile_idy", at, "ascii");
+  }, decodeGeom);
+  const b5 = fs.readFileSync(path.join(dir, "geom5.bin"));
+  const truncated5 = b5.buffer.slice(b5.byteOffset, b5.byteOffset + b5.byteLength - 3);
+  assert.throws(() => decodeGeom(truncated5), Error, "geom5 truncated");
+  console.log("ok - corrupt GEO5 payloads rejected");
 }
 console.log("payload_decode_node_test: all checks passed");

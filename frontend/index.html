@@ -1694,8 +1694,9 @@ async function loadLevel3DInner(levelName, loadToken) {
     // latency added serially.  Materials are created here and
     // swapped into matArray as pages arrive; the category loop
     // below only builds the mesh and groups.
-    // Paket F/O: GEO4 (block-quantised positions), GEO3 (packed)
-    // and legacy GEO2/GEOM payloads are decoded + validated by
+    // Paket F/O/Q: GEO5 (block positions, varint indices, aTile
+    // from metadata), GEO4, GEO3 (packed) and legacy GEO2/GEOM
+    // payloads are decoded + validated by
     // payload_decode.js.  A corrupt geometry payload falls back to
     // the plain CFORM buildings with a console error, never to
     // garbage geometry.
@@ -1709,6 +1710,8 @@ async function loadLevel3DInner(levelName, loadToken) {
           geom: Math.round(performance.now() - _gT0),
           geomPacked: _geomEarly.packed, geomBytes: geomBuf.byteLength,
           geomPosPacked: _geomEarly.posPacked, geomPosRawBlocks: _geomEarly.posRawBlocks,
+          geomIndexPacked: _geomEarly.indexPacked, geomIndexBytes: _geomEarly.indexBytes,
+          geomTileFromMeta: _geomEarly.tileFromMeta,
         });
       } catch (e) {
         console.error('Level geometry payload rejected:', e.message);

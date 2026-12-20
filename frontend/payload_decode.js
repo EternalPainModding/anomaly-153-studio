@@ -1,8 +1,8 @@
 'use strict';
 /*
- * Binary level payload decoding (Paket F + O).
+ * Binary level payload decoding (Paket F + O + P + Q).
  *
- * Three generations of each payload exist and all are decoded here
+ * Several generations of each payload exist and all are decoded here
  * by magic, so a new frontend works with an old backend (and an old
  * fast_cform.dll that cannot pack) and vice versa:
  *
@@ -24,6 +24,17 @@
  *     Decoded here to float32 with error <= 1 mm per axis, so
  *     picking / terrain snap / placement see the same surfaces as
  *     GEO3 within that bound.  Promzone: 124.6 MB -> ~100.6 MB.
+ *   GEO5 (Paket Q): as GEO4, but no per-vertex aTile section and
+ *     delta/varint indices (uint32 section length, then per draw:
+ *     zigzag LEB128 deltas d0 = i0 - prev_i0, d1 = i1 - i0,
+ *     d2 = i2 - i0, predictor reset per draw).  aTile is constant
+ *     per draw, so it is rebuilt exactly from groupsMeta
+ *     (tile_idx & 255 -> col, 15-row); the encoder byte-verifies
+ *     that identity before dropping the section.  Both changes are
+ *     lossless.  Promzone: 100.6 MB -> ~79.3 MB (aTile 9.0 MB
+ *     dropped, indices 29.3 MB local uint16 -> ~16.9 MB varint)
+ *     for ~127 ms index-stream decode (Node bench, validation
+ *     included; GEO4 full decode measured 131-202 ms).
  *   CFRM (legacy): 60-byte header, positions float32x3, colours
  *     float32x3, indices uint32x3, tri materials/sectors uint16.
  *   CFR2 (Paket F): same header, colours uint8x3 normalised, zero
@@ -52,8 +63,10 @@
   var GEOM_MAGIC_V1 = 0x4d4f4547; // "GEOM", no aTile section
   var GEOM_MAGIC_V3 = 0x334f4547; // "GEO3"
   var GEOM_MAGIC_V4 = 0x344f4547; // "GEO4"
+  var GEOM_MAGIC_V5 = 0x354f4547; // "GEO5"
   var GEOM_FLAG_U16_LOCAL_INDICES = 1;
   var GEOM_FLAG_POS_U16_BLOCKS = 2;
+  var GEOM_FLAG_VARINT_INDICES = 4;
   var GEOM_UV_SCALE = 512;
   var CFORM_MAGIC_V1 = 0x4d524643; // "CFRM"
   var CFORM_MAGIC_V2 = 0x32524643; // "CFR2"
@@ -143,6 +156,87 @@
     };
   }
 
+  // Decode a Paket-Q GEO5 index section and rebuild aTile.
+  // Layout at off: uint32 section length, then the per-draw
+  // delta/varint stream (predictor reset per draw, global indices).
+  // The draw metadata must partition both the vertex range
+  // (draw[3] vertices each, in order) and the index range
+  // (draw[1] indices each, a multiple of 3); every decoded index
+  // must lie inside its own draw's vertex range -- stricter than
+  // the global [0, verts) check, and exactly what the encoder
+  // guarantees.  aTile is rebuilt from each group's tile_idx
+  // (page-local col, 15-row), the identity the encoder verified.
+  // Returns { index, tiles, indexBytes }.
+  function decodeGeomVarintIndices(buf, off, groupsMeta, verts, indices) {
+    if (off + 4 > buf.byteLength) fail('GEO5 varint index section is truncated');
+    var dv = new DataView(buf);
+    var sectionLen = dv.getUint32(off, true);
+    // 1..5 bytes per index (encoder emits at most 4 under the
+    // backend vertex cap; 5 keeps a future cap raise decodable).
+    if (sectionLen < indices || sectionLen > indices * 5) {
+      fail('GEO5 varint index section length is implausible: ' + sectionLen);
+    }
+    var start = off + 4;
+    var end = start + sectionLen;
+    if (end > buf.byteLength) fail('GEO5 varint index section overruns the payload');
+    var bytes = new Uint8Array(buf, start, sectionLen);
+    var index = new Uint32Array(indices);
+    var tiles = new Uint8Array(verts * 2);
+    var tiles16 = new Uint16Array(tiles.buffer);
+    var p = 0, pos = 0, vBase = 0;
+    function readDelta() {
+      var z = 0, mult = 1, b, n = 0;
+      do {
+        if (p >= sectionLen || ++n > 5) fail('GEO5 varint index stream is corrupt');
+        b = bytes[p++];
+        z += (b & 127) * mult;
+        mult *= 128;
+      } while (b & 128);
+      // Arithmetic zigzag (bitwise would overflow past 2^31).
+      return (z % 2 === 1) ? -((z + 1) / 2) : z / 2;
+    }
+    for (var g = 0; g < groupsMeta.length; g++) {
+      var tileIdx = groupsMeta[g].tile_idx;
+      if (!(typeof tileIdx === 'number' && tileIdx >= 0
+            && Math.floor(tileIdx) === tileIdx)) {
+        fail('GEO5 groups metadata has no usable tile_idx');
+      }
+      var pageTile = tileIdx & 255;
+      var tileWord = (pageTile & 15) | ((15 - (pageTile >> 4)) << 8);
+      var draws = groupsMeta[g].draws || [];
+      for (var d = 0; d < draws.length; d++) {
+        var drawCount = draws[d][1], drawVerts = draws[d][3];
+        if (!(drawCount >= 0) || drawCount % 3 !== 0
+            || !(drawVerts >= 0)
+            || pos + drawCount > indices || vBase + drawVerts > verts) {
+          fail('GEO5 draw metadata does not match the header');
+        }
+        tiles16.fill(tileWord, vBase, vBase + drawVerts);
+        var prevI0 = 0;
+        var vEnd = vBase + drawVerts;
+        for (var t = 0; t < drawCount; t += 3) {
+          var i0 = prevI0 + readDelta();
+          var i1 = i0 + readDelta();
+          var i2 = i0 + readDelta();
+          prevI0 = i0;
+          if (i0 < vBase || i0 >= vEnd || i1 < vBase || i1 >= vEnd
+              || i2 < vBase || i2 >= vEnd) {
+            fail('GEO5 varint index out of its draw range');
+          }
+          index[pos++] = i0;
+          index[pos++] = i1;
+          index[pos++] = i2;
+        }
+        vBase = vEnd;
+      }
+    }
+    if (pos !== indices || vBase !== verts) {
+      fail('GEO5 draw metadata does not cover the payload');
+    }
+    if (p !== sectionLen) fail('GEO5 varint index stream has trailing bytes');
+    return { index: index, tiles: tiles, indexBytes: sectionLen };
+  }
+
   function decodeGeom(buf) {
     if (!buf || buf.byteLength < 16) fail('level geometry payload is empty or truncated');
     var dv = new DataView(buf);
@@ -154,16 +248,34 @@
     if (indices <= 0 || indices > MAX_GEOM_INDICES) fail('level geometry index count is implausible: ' + indices);
     if (jsonLen <= 0 || 16 + jsonLen > buf.byteLength) fail('level geometry groups JSON overruns the payload');
 
-    var packed = (magic === GEOM_MAGIC_V3 || magic === GEOM_MAGIC_V4);
-    var posBlocks = (magic === GEOM_MAGIC_V4);
+    var packed = (magic === GEOM_MAGIC_V3 || magic === GEOM_MAGIC_V4
+      || magic === GEOM_MAGIC_V5);
+    var posBlocks = (magic === GEOM_MAGIC_V4 || magic === GEOM_MAGIC_V5);
+    var varintIndices = (magic === GEOM_MAGIC_V5);
     var hasTile = packed || magic === GEOM_MAGIC_V2;
     if (!packed && magic !== GEOM_MAGIC_V2 && magic !== GEOM_MAGIC_V1) {
       fail('unknown level geometry magic 0x' + magic.toString(16));
     }
     var headerLen = packed ? 20 : 16;
     var flags = packed ? dv.getUint32(16, true) : 0;
+    // Strict per-generation flag sets: a flag this generation does
+    // not define means the layout below would be misread.
+    if (magic === GEOM_MAGIC_V3
+        && (flags & ~GEOM_FLAG_U16_LOCAL_INDICES) !== 0) {
+      fail('GEO3 payload with flags it does not define: ' + flags);
+    }
+    if (magic === GEOM_MAGIC_V4
+        && (flags & ~(GEOM_FLAG_U16_LOCAL_INDICES
+                      | GEOM_FLAG_POS_U16_BLOCKS)) !== 0) {
+      fail('GEO4 payload with flags it does not define: ' + flags);
+    }
     if (posBlocks && (flags & GEOM_FLAG_POS_U16_BLOCKS) === 0) {
-      fail('GEO4 payload without the position-block flag');
+      fail('GEO4/GEO5 payload without the position-block flag');
+    }
+    if (varintIndices
+        && flags !== (GEOM_FLAG_POS_U16_BLOCKS
+                      | GEOM_FLAG_VARINT_INDICES)) {
+      fail('GEO5 payload with unexpected flags: ' + flags);
     }
     if (headerLen + jsonLen > buf.byteLength) fail('level geometry header overruns the payload');
     var groupsMeta;
@@ -197,6 +309,8 @@
 
     // GEO3/GEO4 sections: positions (float32 or block-quantised),
     // uv int16x2, normal int8x3, aTile uint8x2, pad, index.
+    // GEO5: positions (block-quantised), uv, normal, pad, varint
+    // index section; aTile is rebuilt from groupsMeta.
     var posInfo = null;
     var positionsPacked;
     if (posBlocks) {
@@ -210,13 +324,30 @@
     }
     var uvOff = off; off += verts * 4;
     var normOff = off; off += verts * 3;
-    var tileOff = off; off += verts * 2;
+    var tileOff = off; off += varintIndices ? 0 : verts * 2;
     off += (4 - (off & 3)) & 3; // zero padding to a 4-byte boundary
+    if (off > buf.byteLength) fail('packed level geometry payload is truncated');
+    uvs = new Int16Array(buf, uvOff, verts * 2);
+    normals = new Int8Array(buf, normOff, verts * 3);
+    if (varintIndices) {
+      var decoded5 = decodeGeomVarintIndices(
+        buf, off, groupsMeta, verts, indices);
+      return {
+        packed: true, posPacked: true,
+        posRawBlocks: posInfo ? posInfo.rawBlocks : 0,
+        posMaxStep: posInfo ? posInfo.maxStep : 0,
+        indexPacked: true, indexBytes: decoded5.indexBytes,
+        tileFromMeta: true,
+        hasTile: true, verts: verts, indices: indices,
+        groupsMeta: groupsMeta, positions: positionsPacked,
+        normals: normals, normalsNormalised: true, uvs: uvs,
+        uvScale: GEOM_UV_SCALE, tiles: decoded5.tiles,
+        index: decoded5.index,
+      };
+    }
     var u16Local = (flags & GEOM_FLAG_U16_LOCAL_INDICES) !== 0;
     var expectedPacked = off + indices * (u16Local ? 2 : 4);
     if (buf.byteLength < expectedPacked) fail('packed level geometry payload is truncated');
-    uvs = new Int16Array(buf, uvOff, verts * 2);
-    normals = new Int8Array(buf, normOff, verts * 3);
     tiles = new Uint8Array(buf, tileOff, verts * 2);
     if (!u16Local) {
       index = new Uint32Array(buf, off, indices);
@@ -253,6 +384,8 @@
       packed: true, posPacked: posBlocks,
       posRawBlocks: posInfo ? posInfo.rawBlocks : 0,
       posMaxStep: posInfo ? posInfo.maxStep : 0,
+      indexPacked: false, indexBytes: indices * (u16Local ? 2 : 4),
+      tileFromMeta: false,
       hasTile: true, verts: verts, indices: indices,
       groupsMeta: groupsMeta, positions: positionsPacked,
       normals: normals, normalsNormalised: true, uvs: uvs,

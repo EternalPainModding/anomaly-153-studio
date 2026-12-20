@@ -23,13 +23,16 @@ from cform_service import (  # noqa: E402
     FAST_CFORM_LIB,
     GEOM_FLAG_POS_U16_BLOCKS,
     GEOM_FLAG_U16_LOCAL_INDICES,
+    GEOM_FLAG_VARINT_INDICES,
     GEOM_MAGIC_V2,
     GEOM_MAGIC_V3,
     GEOM_MAGIC_V4,
+    GEOM_MAGIC_V5,
     GEOM_UV_SCALE,
     _GeomDrawSpec,
     pack_floats,
     pack_indices_local_u16,
+    pack_indices_varint,
     pack_positions_blocks,
 )
 from path_security import sanitize_component  # noqa: E402
@@ -125,26 +128,42 @@ MAX_ATLAS_DDS_PIXELS = 16_777_216
 
 def encode_geom_payload(groups_meta, pos, norm, uv, tile, idx,
                         vert_count, index_count, allow_u16_indices=True):
-    """Serialise a level-geometry payload (Paket F + O).
+    """Serialise a level-geometry payload (Paket F + O + Q).
 
-    GEO4 (current, both packer generations available): 20-byte
-    header (magic, verts, indices, json_len, flags), groups JSON
-    (space-padded to 4), position parameter table + block data
-    (Paket O: uint16x3 per 64-vertex block, raw float32 blocks
-    where the step would exceed 2 mm; decode error <= 1 mm per
-    axis, flags & GEOM_FLAG_POS_U16_BLOCKS), UVs int16x2 at scale
+    GEO5 (current, all packer generations available): as GEO4, but
+    without the per-vertex aTile section and with delta/varint
+    indices (flags & GEOM_FLAG_VARINT_INDICES).  aTile is constant
+    per draw -- the extractor derives it solely from the draw's
+    tile index -- so the decoder rebuilds it exactly from
+    groupsMeta (tile_idx & 255 -> col, 15-row); the encoder only
+    drops the section after byte-verifying that identity, so a
+    payload whose tiles differ keeps GEO4.  Indices reuse the
+    Paket-P varint packer with categories = draws (predictor reset
+    per draw, global indices, lossless): a uint32 section length,
+    then the stream.  Measured Promzone: aTile 9.0 MB dropped,
+    indices 29.3 MB local uint16 -> ~16.9 MB varint, payload
+    100.6 -> ~79.3 MB; the price is ~127 ms Node decode of the
+    index stream (GEO4 full decode measured 131-202 ms).
+
+    GEO4 (no varint packer, e.g. an older fast_cform.dll, or the
+    GEO5 preconditions above do not hold): 20-byte header (magic,
+    verts, indices, json_len, flags), groups JSON (space-padded
+    to 4), position parameter table + block data (Paket O:
+    uint16x3 per 64-vertex block, raw float32 blocks where the
+    step would exceed 2 mm; decode error <= 1 mm per axis,
+    flags & GEOM_FLAG_POS_U16_BLOCKS), UVs int16x2 at scale
     GEOM_UV_SCALE, normals int8x3 normalised (scale 127), aTile
-    uint8x2 (exact 0..15), zero padding to 4, then indices: per-draw
-    local uint16 when flags & GEOM_FLAG_U16_LOCAL_INDICES (every draw
-    owns <=65536 vertices; Promzone max is 12,308), else global
-    uint32.
+    uint8x2 (exact 0..15), zero padding to 4, then indices:
+    per-draw local uint16 when flags & GEOM_FLAG_U16_LOCAL_INDICES
+    (every draw owns <=65536 vertices; Promzone max is 12,308),
+    else global uint32.
 
     GEO3 (Paket-F packers only): positions float32x3, rest as GEO4.
     GEO2 (legacy fallback, e.g. an older fast_cform.dll): 16-byte
     header, then positions/normals/UVs/aTile all float32 and global
-    uint32 indices.  The frontend decodes all three by magic;
+    uint32 indices.  The frontend decodes all four by magic;
     measured Promzone sizes: GEO2 239.5 MB -> GEO3 124.6 MB ->
-    GEO4 ~100.6 MB."""
+    GEO4 ~100.6 MB -> GEO5 ~79.3 MB."""
     json_bytes = json.dumps(groups_meta).encode("utf-8")
     json_bytes += b" " * ((4 - (len(json_bytes) & 3)) & 3)
     packed_norm = pack_floats("s8", norm, vert_count * 3, 127.0)
@@ -169,23 +188,97 @@ def encode_geom_payload(groups_meta, pos, norm, uv, tile, idx,
         if clamped:
             logger.warning(
                 "packed geometry %s clamped for %d of %d values", label, clamped, total)
+    # Draw partition of the vertex/index ranges.  allow_u16_indices
+    # is the caller's promise that the extractor emitted exactly
+    # what the draw metadata describes; both the local-uint16 and
+    # the GEO5 varint/tile-from-meta layouts depend on it.
+    draw_vcounts = []
+    draw_icounts = []
+    tile_patterns = []
+    draws_exact = bool(allow_u16_indices)
+    tile_meta_ok = True
+    if draws_exact:
+        try:
+            for g in groups_meta:
+                tile_idx = g.get("tile_idx") if isinstance(g, dict) else None
+                if isinstance(tile_idx, int) and tile_idx >= 0:
+                    pattern = bytes(((tile_idx & 255) & 15,
+                                     15 - ((tile_idx & 255) >> 4)))
+                else:
+                    # No usable tile index: GEO5 is out, but the
+                    # local-uint16 layout does not need it.
+                    tile_meta_ok = False
+                    pattern = b"\x00\x00"
+                for d in g["draws"]:
+                    draw_icounts.append(d[1])
+                    draw_vcounts.append(d[3])
+                    tile_patterns.append(pattern)
+        except (KeyError, TypeError, IndexError, AttributeError):
+            draws_exact = False
+        if draws_exact and (
+                sum(draw_vcounts) != vert_count
+                or sum(draw_icounts) != index_count
+                or any(c < 0 or c % 3 for c in draw_icounts)
+                or any(c < 0 for c in draw_vcounts)):
+            draws_exact = False
+    draw_bases = []
+    base = 0
+    for count in draw_vcounts:
+        draw_bases.append(base)
+        base += count
+    packed_pos = pack_positions_blocks(pos, vert_count)
+    # The local-uint16 packer doubles as the GEO5 index validator:
+    # it proves every index lies inside its own draw's vertex range
+    # (and every draw owns <=65536 vertices), which the varint
+    # packer -- categories are just face counts -- cannot check.
+    # Without that proof the GEO5 decoder would rightly reject the
+    # payload, so GEO5 requires it; GEO4 below reuses the result.
+    local_u16 = None
+    if draws_exact and base == vert_count:
+        local_u16 = pack_indices_local_u16(
+            idx, index_count, draw_bases, draw_vcounts)
+    # GEO5 (Paket Q): only on top of GEO4 positions, only when the
+    # aTile section is byte-identical to what the decoder rebuilds
+    # from groupsMeta, and only when it actually shrinks the
+    # payload -- otherwise GEO4 below is served unchanged.
+    if packed_pos is not None and draws_exact and tile_meta_ok \
+            and local_u16 is not None and index_count > 0:
+        expected_tile = b"".join(
+            pattern * count
+            for pattern, count in zip(tile_patterns, draw_vcounts))
+        if expected_tile == packed_tile[0]:
+            varint_bytes = pack_indices_varint(
+                idx, index_count // 3,
+                [c // 3 for c in draw_icounts], vert_count)
+            if varint_bytes is not None and \
+                    4 + len(varint_bytes) < index_count * 2 + vert_count * 2:
+                pos_section = packed_pos[0] + packed_pos[1]
+                hdr = struct.pack(
+                    "<IIIII", GEOM_MAGIC_V5, vert_count, index_count,
+                    len(json_bytes),
+                    GEOM_FLAG_POS_U16_BLOCKS | GEOM_FLAG_VARINT_INDICES)
+                body_len = 20 + len(json_bytes) + len(pos_section) \
+                    + vert_count * (4 + 3)
+                pad = (4 - (body_len & 3)) & 3
+                return (
+                    hdr + json_bytes
+                    + pos_section
+                    + packed_uv[0]
+                    + packed_norm[0]
+                    + b"\x00" * pad
+                    + struct.pack("<I", len(varint_bytes))
+                    + varint_bytes
+                )
+            if varint_bytes is None:
+                logger.info(
+                    "geometry index varint unavailable/rejected; "
+                    "serving GEO4")
     flags = 0
-    index_bytes = None
-    if allow_u16_indices:
-        draw_vcounts = [d[3] for g in groups_meta for d in g["draws"]]
-        draw_bases = []
-        base = 0
-        for count in draw_vcounts:
-            draw_bases.append(base)
-            base += count
-        if base == vert_count:
-            index_bytes = pack_indices_local_u16(
-                idx, index_count, draw_bases, draw_vcounts)
+    index_bytes = local_u16
     if index_bytes is not None:
         flags |= GEOM_FLAG_U16_LOCAL_INDICES
     else:
         index_bytes = bytes(idx)[: index_count * 4]
-    packed_pos = pack_positions_blocks(pos, vert_count)
     if packed_pos is not None:
         magic = GEOM_MAGIC_V4
         flags |= GEOM_FLAG_POS_U16_BLOCKS

@@ -209,7 +209,10 @@ if FAST_CFORM_LIB is not None:
 
 # Paket P index varint packer: again a separate optional symbol, so
 # a library with the Paket-F/O packers but without this one still
-# serves CFR3 (raw uint32 indices) instead of dropping a generation.
+# serves CFR3 (raw uint32 indices) / GEO4 (local uint16 indices)
+# instead of dropping a generation.  Paket Q reuses the same symbol
+# for GEO5 geometry indices (categories = draws), so no new native
+# symbol -- and no new Windows-DLL requirement -- is added.
 VARINT_PACKER_AVAILABLE = False
 if FAST_CFORM_LIB is not None:
     try:
@@ -227,21 +230,25 @@ if FAST_CFORM_LIB is not None:
         VARINT_PACKER_AVAILABLE = True
     except AttributeError:
         logger.info(
-            "%s has no Paket-P index varint packer; serving CFR3 "
-            "payloads with raw uint32 indices",
+            "%s has no Paket-P index varint packer; serving CFR3/GEO4 "
+            "payloads with raw/local indices",
             _CFORM_NAME,
         )
 
 # Wire-format magics (little-endian FourCCs).  GEO2/CFRM are the
 # legacy all-float layouts; GEO3/CFR2 are the packed Paket-F layouts,
-# GEO4/CFR3 add Paket-O block-quantised positions and CFR4 adds
-# Paket-P delta/varint indices; all are documented in
-# docs/AUDIT.md and frontend/payload_decode.js.
+# GEO4/CFR3 add Paket-O block-quantised positions, CFR4 adds
+# Paket-P delta/varint indices and GEO5 (Paket Q) drops the per-vertex
+# aTile section (rebuilt from groupsMeta) and delta/varint-codes the
+# geometry indices per draw; all are documented in docs/AUDIT.md and
+# frontend/payload_decode.js.
 GEOM_MAGIC_V2 = 0x324F4547  # "GEO2"
 GEOM_MAGIC_V3 = 0x334F4547  # "GEO3"
 GEOM_MAGIC_V4 = 0x344F4547  # "GEO4"
+GEOM_MAGIC_V5 = 0x354F4547  # "GEO5"
 GEOM_FLAG_U16_LOCAL_INDICES = 1
 GEOM_FLAG_POS_U16_BLOCKS = 2
+GEOM_FLAG_VARINT_INDICES = 4
 CFORM_MAGIC_V1 = 0x4D524643  # "CFRM"
 CFORM_MAGIC_V2 = 0x32524643  # "CFR2"
 CFORM_MAGIC_V3 = 0x33524643  # "CFR3"
@@ -332,28 +339,30 @@ def pack_positions_blocks(pos_array, vert_count: int):
 
 def pack_indices_varint(index_array, facecount: int, cat_counts,
                         vertcount: int):
-    """CFORM indices -> Paket-P delta/varint bytes, or None.
+    """Triangle indices -> Paket-P delta/varint bytes, or None.
 
     Per category (predictor reset at each boundary):
     d0 = i0 - prev_i0, d1 = i1 - i0, d2 = i2 - i0, each zigzag +
-    unsigned LEB128.  Lossless; measured Promzone 44.8 MB raw ->
-    ~13.5 MB.  Returns None when the native packer is unavailable
-    or rejects the input (category sum != faces, an index >=
-    vertcount, capacity) -- callers then serve CFR3 raw indices."""
+    unsigned LEB128.  Lossless; measured Promzone CFORM 44.8 MB raw
+    -> ~13.5 MB (categories = the 6 CFORM categories) and geometry
+    29.3 MB local uint16 -> ~16.9 MB (Paket Q, categories = draws).
+    Returns None when the native packer is unavailable or rejects
+    the input (category sum != faces, an index >= vertcount,
+    capacity) -- callers then serve CFR3/GEO4 indices."""
     if not VARINT_PACKER_AVAILABLE or facecount <= 0 or vertcount <= 0:
         return None
-    if len(cat_counts) != 6 or sum(cat_counts) != facecount:
+    if not cat_counts or sum(cat_counts) != facecount:
         return None
     if any(c < 0 for c in cat_counts):
         return None
-    cats = (ctypes.c_uint32 * 6)(*cat_counts)
+    cats = (ctypes.c_uint32 * len(cat_counts))(*cat_counts)
     # |delta| < vertcount <= MAX_CFORM_VERTICES, so the zigzag value
     # is < 2^23 and 4 varint bytes per index always suffice.
     capacity = facecount * 12
     data = (ctypes.c_uint8 * capacity)()
     out_len = ctypes.c_uint32()
     rc = FAST_CFORM_LIB.pack_indices_delta_varint(
-        index_array, facecount, cats, 6, vertcount,
+        index_array, facecount, cats, len(cat_counts), vertcount,
         data, capacity, ctypes.byref(out_len))
     if rc != 0 or out_len.value > capacity:
         return None

@@ -77,9 +77,14 @@ GROUPS = [{"tex": "a", "start": 0, "count": len(INDEX), "tile_idx": 0,
 
 
 def encode_geom(packers=True, pos_packer=True):
+    # Pin the Paket-O generation: GEO5 (Paket Q varint indices +
+    # aTile from metadata) has its own tests in
+    # test_paket_q_geom_batch_checkpoint.py.
     with mock.patch.object(cform_service, "PACKERS_AVAILABLE", packers), \
             mock.patch.object(cform_service, "POS_PACKER_AVAILABLE",
-                              pos_packer):
+                              pos_packer), \
+            mock.patch.object(cform_service, "VARINT_PACKER_AVAILABLE",
+                              False):
         return level_geometry.encode_geom_payload(
             GROUPS, f32(POS), f32([0.0, 1.0, 0.0] * VERTS),
             f32([0.5, 0.5] * VERTS), f32([0, 15] * VERTS),
