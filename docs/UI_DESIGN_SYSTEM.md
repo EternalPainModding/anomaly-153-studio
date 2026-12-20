@@ -87,3 +87,25 @@ Graphit 11,1:1, Sekundärtext `#BDBCB2` 7,0:1, Kleinsttext `#A3A49B`
 WCAG AA für Text. Beton selbst ist Fläche/Rand, nicht Kleinsttext.
 Kein grelles Gelb und kein Blau/Grün/Türkis außerhalb der Palette;
 3D-Gizmo-Achsen behalten ihre funktionalen RGB-Farben.
+
+## Quest-Toolbar-Gruppen + Polish (20.12.2026)
+
+Die Quest-/Story-Toolbar folgt jetzt demselben Muster wie die
+3D-Toolbar: beschriftete Gruppen **Nodes** (+ New Node / + Condition /
++ Action), **Check** (Validation, Pre-Flight), **Layout**
+(Auto-Layout), **History** (Undo/Redo), **Export** (Export Quest als
+Amber-Primäraktion) und **More**-Overflow für seltene Aktionen
+(Grid Snap, Align to Grid, Export All Custom, Quest Logic Guide,
+Item Cloner, Auto-Start, Reset Graph). Status-Badge in Petrol,
+aktive/ausgewählte Zustände in Oliv, Fokus/Warnung/Primäraktion in
+Amber. Gruppenlabels und Status-Badge blenden unter 2100 px aus,
+damit die Leiste bei 1920×1080 eine ruhige Zeile bleibt; bei
+1280×720 scrollt sie horizontal wie die 3D-Toolbar. Die
+Redesign-Schicht verschiebt nur bestehende Knoten (inkl.
+nachträglich injizierter Controls), keine IDs, Handler oder APIs
+ändern sich; das Overflow-Menü schließt per Außenklick, Esc und
+nach Auswahl. Dazu Polish: Sub-Tab-Aktivzustand in Oliv,
+Leerzustände für Listen/Inspector, Disabled-/Pressed-Zustände,
+konsistente Abstände. Verifiziert per Playwright (alle Tabs,
+1920×1080 + 1280×720, 0 Page-Errors), Screenshots unter
+`~/workspace/your_files/ui-polish-2026-12-20/`.

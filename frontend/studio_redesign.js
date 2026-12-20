@@ -48,6 +48,112 @@
     bar.dataset.rdGrouped = '1';
   }
 
+
+  function questGroup(bar, key, label) {
+    var wrap = bar.querySelector('[data-rd-qgroup="' + key + '"]');
+    if (!wrap) {
+      wrap = el('div', 'rd-tool-group rd-qgroup');
+      wrap.dataset.rdQgroup = key;
+      wrap.setAttribute('role', 'group');
+      wrap.setAttribute('aria-label', label);
+      wrap.appendChild(el('span', 'rd-tool-label', label));
+      bar.appendChild(wrap);
+    }
+    return wrap;
+  }
+
+  function groupQuestToolbar() {
+    var bar = document.querySelector('#tab-quests .toolbar');
+    if (!bar) return;
+    var byId = function (id) { return document.getElementById(id); };
+    if (!byId('btnAddQuestNode')) return;
+    bar.classList.add('rd-quest-toolbar');
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Quest graph tools');
+
+    var badge = byId('qGraphBadge');
+    if (badge && badge.parentNode !== bar) bar.insertBefore(badge, bar.firstChild);
+    if (badge) badge.classList.add('rd-q-status');
+
+    var groups = {
+      nodes: questGroup(bar, 'nodes', 'Nodes'),
+      check: questGroup(bar, 'check', 'Check'),
+      layout: questGroup(bar, 'layout', 'Layout'),
+      history: questGroup(bar, 'history', 'History'),
+      export: questGroup(bar, 'export', 'Export')
+    };
+    groups.export.classList.add('rd-qgroup-export');
+
+    var more = bar.querySelector('.rd-overflow');
+    if (!more) {
+      more = el('details', 'rd-overflow');
+      var summary = el('summary', 'btn rd-overflow-btn', 'More');
+      summary.setAttribute('aria-haspopup', 'menu');
+      var menu = el('div', 'rd-overflow-menu');
+      menu.setAttribute('role', 'menu');
+      more.appendChild(summary);
+      more.appendChild(menu);
+      bar.appendChild(more);
+      summary.addEventListener('click', function () {
+        setTimeout(function () {
+          if (!more.open) return;
+          var r = summary.getBoundingClientRect();
+          menu.style.top = (r.bottom + 6) + 'px';
+          menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 248)) + 'px';
+        }, 0);
+      });
+      menu.addEventListener('click', function (ev) {
+        if (ev.target.closest('button')) more.open = false;
+      });
+      document.addEventListener('click', function (ev) {
+        if (more.open && !more.contains(ev.target)) more.open = false;
+      });
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && more.open) { more.open = false; summary.focus(); }
+      });
+    }
+    var menuEl = more.querySelector('.rd-overflow-menu');
+
+    function move(node, target) { if (node && node.parentNode !== target) target.appendChild(node); }
+    move(byId('btnAddQuestNode'), groups.nodes);
+    move(byId('btnAddConditionNode'), groups.nodes);
+    move(byId('btnAddActionNode'), groups.nodes);
+    move(byId('qValidationBadge'), groups.check);
+    move(byId('btnRunXrayTypecheck'), groups.check);
+    move(byId('btnAutoLayoutGraph'), groups.layout);
+    var snap = byId('chkSnapGraphGrid');
+    move(snap ? snap.closest('label') : null, menuEl);
+    move(byId('btnSnapAllNodesToGrid'), menuEl);
+    move(byId('btnGraphUndo'), groups.history);
+    move(byId('btnGraphRedo'), groups.history);
+    move(byId('btnExportSingleQuestMo2Zip'), groups.export);
+    move(byId('btnExportModZip'), menuEl);
+    move(byId('btnOpenQuestLogicGuide'), menuEl);
+    move(byId('btnOpenItemCloner'), menuEl);
+    var autoStart = byId('chkQuestAutoStart');
+    move(autoStart ? autoStart.closest('label') : null, menuEl);
+    move(byId('btnResetGraph'), menuEl);
+
+    var short = {btnAutoLayoutGraph:'Auto-Layout', btnGraphUndo:'\u21b6', btnGraphRedo:'\u21b7',
+      btnExportSingleQuestMo2Zip:'Export Quest (.zip)', btnRunXrayTypecheck:'Pre-Flight'};
+    Object.keys(short).forEach(function (id) {
+      var b = byId(id);
+      if (b && !b.dataset.rdShort) { b.title = (b.title ? b.title + ' — ' : '') + b.textContent.trim(); b.textContent = short[id]; b.dataset.rdShort = '1'; }
+    });
+
+    // Late-injected controls land in the old clusters first; once every
+    // known control has been moved, drop the empty clusters so the bar
+    // stays one calm row. If a control is still missing, keep them.
+    var known = ['btnRunXrayTypecheck', 'btnOpenItemCloner', 'chkQuestAutoStart'];
+    if (known.every(function (id) { return byId(id); })) {
+      ['qToolbarLeftCluster', 'qToolbarRightCluster'].forEach(function (id) {
+        var c = byId(id);
+        if (c && !c.children.length) c.remove();
+      });
+      bar.dataset.rdQuestGrouped = '1';
+    }
+  }
+
   function section(title, open) {
     var d = el('details', 'rd-section');
     if (open) d.open = true;
@@ -142,6 +248,7 @@
   function apply() {
     try { shortenHeader(); } catch (e) { /* presentation only */ }
     try { groupToolbar(); } catch (e) { /* presentation only */ }
+    try { groupQuestToolbar(); } catch (e) { /* presentation only */ }
     try { groupInspector(); } catch (e) { /* presentation only */ }
     try { consoleToggle(); } catch (e) { /* presentation only */ }
   }

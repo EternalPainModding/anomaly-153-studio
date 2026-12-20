@@ -304,3 +304,64 @@ input[type=checkbox],input[type=radio]{accent-color:var(--rd-olive-text)!importa
   background:var(--rd-olive-soft)!important;color:var(--rd-olive-text)!important;border-color:rgba(169,178,135,.35)!important}
 .btn.primary,.btn-primary,button.btn.primary{color:#d6a055!important}
 .viewport-container{background:#202326}
+
+/* ---------- Quest toolbar groups + UI polish (2026-12-20) ----------
+   Same pattern as the grouped 3D toolbar: labelled groups, one calm
+   row, rare actions in a More overflow. Oliv = active/selection,
+   Amber = primary/focus/warning, Petrol = technical/info. */
+.rd-quest-toolbar{align-items:center;gap:2px;padding:6px 12px!important}
+.rd-q-status{flex:0 0 auto;background:var(--rd-petrol-soft)!important;
+  border:1px solid rgba(138,184,184,.35)!important;color:var(--rd-petrol-text)!important;
+  border-radius:20px!important;padding:4px 10px!important;font-size:11px!important;
+  font-weight:600;white-space:nowrap;margin-right:10px}
+.rd-qgroup{padding-right:10px;margin-right:4px}
+.rd-qgroup-export{margin-left:auto}
+.rd-quest-toolbar .btn{min-height:28px}
+#btnAddQuestNode{color:var(--rd-olive-text)!important;font-weight:650}
+#btnAddConditionNode,#btnAddActionNode{color:var(--rd-text-2)!important}
+#qValidationBadge{color:var(--rd-olive-text)!important;font-weight:650}
+#btnRunXrayTypecheck{color:var(--rd-petrol-text)!important}
+#btnExportSingleQuestMo2Zip{background:var(--rd-accent)!important;color:#292d30!important;
+  font-weight:700;border-color:transparent!important}
+#btnExportSingleQuestMo2Zip:hover{background:#d6a055!important;color:#292d30!important}
+#btnExportModZip{background:transparent!important;color:var(--rd-text-2)!important}
+.rd-overflow{position:relative;flex:0 0 auto;margin-left:2px}
+.rd-overflow-btn{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:5px;
+  background:transparent;color:var(--rd-text-2);border-radius:6px;padding:4px 9px;
+  min-height:28px;font-size:12px;font-weight:550;white-space:nowrap}
+.rd-overflow-btn::-webkit-details-marker{display:none}
+.rd-overflow-btn::after{content:"▾";font-size:10px;color:var(--rd-text-3)}
+.rd-overflow-btn:hover{background:var(--rd-raised);color:var(--rd-text)}
+.rd-overflow[open] .rd-overflow-btn{background:var(--rd-olive-soft);color:var(--rd-olive-text)}
+.rd-overflow-menu{position:fixed;z-index:400;width:240px;display:flex;flex-direction:column;gap:2px;
+  background:var(--rd-panel);border:1px solid var(--rd-border);border-radius:10px;
+  padding:6px;box-shadow:0 18px 44px rgba(0,0,0,.55)}
+.rd-overflow-menu .btn,.rd-overflow-menu label{width:100%;text-align:left;justify-content:flex-start;
+  background:transparent!important;border-color:transparent!important;color:var(--rd-text-2)!important;
+  min-height:30px;padding:5px 10px!important;font-size:12px!important;border-radius:6px;
+  display:inline-flex;align-items:center;gap:7px;cursor:pointer;white-space:normal}
+.rd-overflow-menu .btn:hover,.rd-overflow-menu label:hover{background:var(--rd-raised)!important;color:var(--rd-text)!important}
+#btnResetGraph{color:#d29a86!important}
+#btnResetGraph:hover{background:rgba(197,122,104,.14)!important;color:#e0aa99!important}
+
+/* Polish: sub-tabs, empty states, lists, cards, handbook */
+#qSubTabStory,#qSubTabDialogs,#qSubTabTips{min-height:30px;font-weight:600}
+.workspace .btn.primary#qSubTabStory,.workspace .btn.primary#qSubTabDialogs,
+.workspace .btn.primary#qSubTabTips{background:var(--rd-olive-soft)!important;
+  color:var(--rd-olive-text)!important;border-color:rgba(169,178,135,.35)!important}
+.list-scroll:empty::after{content:"Nothing here yet.";display:block;padding:14px 10px;
+  color:var(--rd-text-3);font-size:12px}
+.inspector-body:empty::after{content:"Select an item to see its details.";display:block;
+  padding:14px 2px;color:var(--rd-text-3);font-size:12px}
+.btn:disabled,button.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.btn[aria-pressed="true"]{background:var(--rd-olive-soft)!important;color:var(--rd-olive-text)!important}
+#bpViewport{background-color:#202326}
+#qValidationPanel{border-bottom:1px solid var(--rd-border-soft)!important}
+#tab-howto .stat-card,#tab-howto [style*="border-radius:8px"]{border-color:var(--rd-border-soft)}
+.panel-header span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.search-box input{width:100%}
+@media (max-width:2100px){.rd-q-status{display:none}.rd-qgroup .rd-tool-label{display:none}}
+@media (max-width:1280px){
+  .rd-qgroup{padding-right:7px;margin-right:2px}
+  .rd-quest-toolbar{padding:5px 8px!important}
+}

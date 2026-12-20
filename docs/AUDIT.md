@@ -6430,3 +6430,24 @@ Tabs, Funktionen, APIs, EternalPainModding-Icon und Responsive
 bei 1920×1080 und 1280×720
 (`~/workspace/your_files/ui-palette-2026-12-20/`), 0 Page-Errors,
 volle Suite und `node --check` siehe Commit. Kein Push, kein Tag.
+
+## Quest-Toolbar-Gruppen + UI-Polish (20.12.2026)
+
+Quest-/Story-Toolbar wie die 3D-Toolbar in Gruppen gegliedert:
+Nodes, Check (Validation/Pre-Flight), Layout (Auto-Layout),
+History (Undo/Redo), Export (Export Quest, Amber-Primäraktion) und
+More-Overflow (Grid Snap, Align to Grid, Export All Custom, Quest
+Logic Guide, Item Cloner, Auto-Start, Reset Graph). Eine ruhige
+Zeile bei 1920×1080 (Labels/Badge unter 2100 px ausgeblendet),
+horizontales Scrollen bei 1280×720 wie die 3D-Toolbar. Aktive
+Zustände Oliv, Status Petrol, Primäraktion/Fokus Amber. Nur
+bestehende Knoten verschoben, keine IDs/Handler/APIs geändert,
+keine Funktion entfernt. Polish: Sub-Tab-Aktivzustand,
+Leerzustände, Disabled-/Pressed-Zustände, Abstände.
+Verifikation: Playwright alle Tabs 1920×1080 + 1280×720 inkl.
+geöffnetem More-Menü, 0 Page-Errors, Screenshots
+`~/workspace/your_files/ui-polish-2026-12-20/`; Tests und
+`node --check` siehe Commit. Kein Push, kein Tag.
+Offen: einzelne Inline-Farben in seltenen Dialogen bleiben
+überstimmt statt aus dem Code entfernt; Quest-Toolbar scrollt bei
+720p horizontal (Export/More dann per Scroll erreichbar).
