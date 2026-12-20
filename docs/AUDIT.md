@@ -6546,3 +6546,39 @@ farben greifen), Tower-/Baum-Texturen, FPS auf der APU.
 - Verifikation: Screenshots `npc-item-meshes-2026-12-20/`, 878 Tests grün.
 - Offen: Echte Basis-Meshes erst mit Anomaly-Installation/Download
   verifizierbar; Platzhalter sind Editor-Marker, keine Spiel-Assets.
+
+## Real-Data-Test gegen Anomaly 1.5.3 (2026-12-20)
+
+Setup: echte Installation (17 GB entpackt, MD5-verifiziert) plus
+New-Levels-Addon per Symlink-Kombination als `anomaly_path`,
+Server nur 127.0.0.1:8780, Projekt `prom_station_base`.
+Screenshots: `real-data-test-2026-12-20/` (11 Bilder).
+
+- **Texturabdeckung:** Promzona Atlas missing=0 (589 Texturen,
+  3 Seiten; vorher 409/604 fehlend ohne Basisdaten). Garbage
+  (l02_garbage) missing=0 (274 Texturen, 2 Seiten). Kein
+  Schachbrett mehr in Level-Atlasen.
+- **Viewer:** Bäume grün texturiert statt grau, Terrain blass-beige
+  statt Neon, Plain klar unterscheidbar. Garbage-Bäume erst weiß,
+  nach Textur-Ladezeit grün (Screenshot zu früh = Ladezustand).
+  Stationsfläche bleibt sehr dunkel/schwarz (echte Textur, kein
+  Checker). Terrain-Details weiterhin Fallback-Defaults
+  (`shaders.xr` ungeparst).
+- **Basis-Meshes:** NPC-OGFs laden echt (stalker_neutral-Varianten
+  1,5–1,8 MB Payload), Figuren sichtbar statt Platzhalter;
+  Item-OGFs (Box, Instrument, Equipment-Case, Sleepbag) liefern
+  200. Campfire zeigt weiterhin Checker-Box in Nahaufnahme —
+  offen prüfen. Platzierte Objekte aus Distanz klein; Ringe
+  sichtbar.
+- **Performance (Headless/SwiftShader, nicht APU):** Serverstart
+  ~45 s (Indexierung 17 GB), Promzona-Geom-Payload 65 MB in
+  12,2 s kalt, Garbage 47 MB in 4,5 s, Atlas-Seiten 2,7–28,6 MB,
+  Level-Load im Browser ~47–49 s, RSS Server bis ~1,8 GB nach
+  zwei Levels. Keine Page-Errors.
+- **Bug gefunden+gefixt:** Test
+  `test_missing_smart_errors_missing_npc_does_not` war nicht von
+  lokalen Settings isoliert — mit echter Installation löste der
+  Config-Index den NPC korrekt auf und der Test fiel. Config-Index
+  im Test gemockt.
+- Offen: FPS/Farben auf Nils' APU, Campfire-Checker, schwarze
+  Stationsfläche, Basis nie in Engine gelaufen.

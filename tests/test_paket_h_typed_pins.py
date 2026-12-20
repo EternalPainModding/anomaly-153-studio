@@ -277,7 +277,10 @@ class TestReferenceRegistry(unittest.TestCase):
                           "=actor_on_level(promzona)} complete"}
         with mock.patch.object(
                 spawn_data_service, "get_all_spawn",
-                return_value=(self._fake_all_spawn(), {})):
+                return_value=(self._fake_all_spawn(), {})), \
+                mock.patch.object(
+                    config_index_service, "config_index",
+                    return_value={"available": False, "known_refs": {}}):
             body = spawn_data_service.enrich_validation_payload(
                 {"nodes": [node], "edges": []})
         r = v010.validate_quest_or_dialog_graph(body)
