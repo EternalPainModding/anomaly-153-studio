@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
 import os
+import tempfile
 import struct
 import sys
 from pathlib import Path
@@ -29,6 +31,43 @@ from studio_context import (  # noqa: E402
 )
 
 MEM_TEX_CACHE = {}
+
+logger = logging.getLogger(__name__)
+
+# DDS decompression-bomb caps, checked from the header BEFORE
+# Pillow load(): 16384x16384 headers must never allocate ~1 GB.
+MAX_DDS_DIM = 8192
+MAX_DDS_PIXELS = 16_777_216  # 4096x4096
+MAX_DDS_FILE_BYTES = 128 * 1024 * 1024
+if Image is not None:
+    Image.MAX_IMAGE_PIXELS = MAX_DDS_PIXELS
+
+
+def _check_dds_dimensions(w: int, h: int) -> None:
+    if w <= 0 or h <= 0 or w > MAX_DDS_DIM or h > MAX_DDS_DIM or w * h > MAX_DDS_PIXELS:
+        raise ValueError(f"Implausible DDS dimensions {w}x{h}")
+
+
+def _check_dds_header_file(path: Path) -> None:
+    """Validate DDS header dimensions/pitch before any decode."""
+    try:
+        if path.stat().st_size > MAX_DDS_FILE_BYTES:
+            raise ValueError(f"DDS file too large: {path}")
+    except OSError:
+        raise
+    with open(path, "rb") as f:
+        hdr = f.read(128)
+    if len(hdr) == 128 and hdr[:4] == b"DDS ":
+        _, _, _, h, w, pitch, _, mips = struct.unpack_from("<4s7I", hdr, 0)
+        _check_dds_dimensions(w, h)
+        if mips > 32:
+            raise ValueError(f"Implausible DDS mip count {mips}")
+        # Pitch is a row stride only for uncompressed DDS; for
+        # DXT/BC formats the same field holds the linear size of
+        # the whole surface, which is legitimately much larger.
+        fourcc = hdr[84:88]
+        if fourcc == b"\x00\x00\x00\x00" and pitch > max(w * 4 * 2, w * 4 + 4096):
+            raise ValueError(f"Implausible DDS pitch {pitch} for width {w}")
 
 _ALPHA_TEX_HINTS = ("trees", "bush", "glas", "barbwire", "setka", "vetk",
                     "listva", "kamish", "weed", "frond", "spruce", "pine",
@@ -75,9 +114,22 @@ def _png_bytes_ok(data: bytes) -> bool:
 
 
 def _atomic_write(path: Path, data: bytes) -> None:
-    tmp = path.with_suffix(path.suffix + f".tmp{os.getpid()}")
-    tmp.write_bytes(data)
-    tmp.replace(path)
+    # Unique temp name in the target directory (mkstemp, 0600):
+    # a PID-only name is predictable and collides across threads.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=path.name + ".", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def _resize_bands(bands, size):
@@ -178,7 +230,9 @@ def load_texture_bytes(tex_rel: str, level_name: str = None) -> tuple[bytes, str
             pass
 
     try:
+        _check_dds_header_file(dds_path)
         with Image.open(dds_path) as opened:
+            _check_dds_dimensions(opened.size[0], opened.size[1])
             opened.load()
             im = opened.copy()
         if im.mode not in ("RGB", "RGBA", "L"):
@@ -266,12 +320,14 @@ def open_dds_fast(dds_path: Path):
     """
     if Image is None:
         raise RuntimeError("Pillow not installed -- cannot decode DDS")
+    _check_dds_header_file(Path(dds_path))
     with open(dds_path, "rb") as f:
         hdr = f.read(128)
         if len(hdr) == 128 and hdr[:4] == b"DDS ":
             _, _, _, h, w, pitch, _, _ = struct.unpack_from("<4s7I", hdr, 0)
             _, pf_flags, fourcc, bit_cnt, r_mask, g_mask, b_mask, a_mask = struct.unpack_from("<2I4s5I", hdr, 76)
-            if fourcc == b"\x00\x00\x00\x00" and bit_cnt in (24, 32) and 0 < w <= 16384 and 0 < h <= 16384:
+            if fourcc == b"\x00\x00\x00\x00" and bit_cnt in (24, 32):
+                _check_dds_dimensions(w, h)
                 bpp = bit_cnt // 8
                 if r_mask == 0x000000FF and b_mask == 0x00FF0000:
                     raw_mode = "RGBA" if bpp == 4 else "RGB"
@@ -281,7 +337,11 @@ def open_dds_fast(dds_path: Path):
                     raw_mode = None  # exotic masks: let Pillow sort it out
                 if raw_mode:
                     row = w * bpp
+                    if pitch > max(row * 2, row + 4096):
+                        raise ValueError(f"Implausible DDS pitch {pitch} for row {row}")
                     stride = pitch if pitch >= row else row
+                    if stride * h > MAX_DDS_FILE_BYTES:
+                        raise ValueError("DDS pixel data too large")
                     raw = f.read(stride * h)
                     if len(raw) >= stride * (h - 1) + row:
                         if stride != row:
@@ -291,6 +351,7 @@ def open_dds_fast(dds_path: Path):
                         return Image.frombuffer(mode, (w, h), raw[:row * h],
                                                 "raw", raw_mode, 0, 1).copy()
     with Image.open(dds_path) as opened:
+        _check_dds_dimensions(opened.size[0], opened.size[1])
         opened.load()
         return opened.copy()
 
@@ -305,7 +366,9 @@ def build_level_terrain_splat_png(level_name: str) -> tuple[bytes, str] | None:
     if Image is None:
         print("[terrain_splat] Pillow not installed -- terrain texture unavailable")
         return None
-    cache_dir = Path("/tmp/anomaly_studio_dds_cache")
+    # Studio cache dir, not a predictable world-visible /tmp path
+    # (symlink/pre-planting attacks on shared machines).
+    cache_dir = TEXTURE_CACHE_DIR
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     terrain_dir = resolve_level_dir(level_name) / "terrain"

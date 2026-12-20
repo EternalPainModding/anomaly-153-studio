@@ -39,6 +39,10 @@ CACHE_DIR = STUDIO_ROOT / ".studio_cache"
 # able to force multi-GB allocations).
 MAX_ENTRY_SIZE = 512 * 1024 * 1024
 MAX_TOC_SIZE = 64 * 1024 * 1024
+MAX_TOC_ENTRIES = 500_000
+MAX_VFS_ENTRIES = 1_000_000
+MAX_MOUNT_FILES = 20_000
+MAX_MOUNT_TOTAL_BYTES = 4 * 1024 * 1024 * 1024
 
 # Native helpers are OPTIONAL.  The studio must import and start on
 # Windows, macOS and Linux distributions without the bundled .so or a
@@ -146,17 +150,21 @@ def lzo1x_decompress_py(data: bytes, expected_size: int) -> bytes:
         nonlocal ip
         if count < 0 or ip + count > n:
             raise ValueError("Truncated LZO literal run")
+        # Reject BEFORE copying: a crafted run must not allocate
+        # far beyond the declared output size first.
+        if len(out) + count > expected_size:
+            raise ValueError("LZO output exceeds expected size")
         out.extend(data[ip:ip + count])
         ip += count
 
     def _copy_match(offset: int, length: int) -> None:
         if offset <= 0 or offset > len(out):
             raise ValueError("Invalid LZO match offset")
+        if length < 0 or len(out) + length > expected_size:
+            raise ValueError("LZO output exceeds expected size")
         start = len(out) - offset
         for i in range(length):
             out.append(out[start + i])
-        if len(out) > expected_size:
-            raise ValueError("LZO output exceeds expected size")
 
     if n == 0:
         if expected_size == 0:
@@ -191,6 +199,8 @@ def lzo1x_decompress_py(data: bytes, expected_size: int) -> bytes:
                             length += 31 + b
                             break
                         length += 255
+                        if length > expected_size:
+                            raise ValueError("LZO match length exceeds expected size")
                 length += 2
                 lo = _byte()
                 hi = _byte()
@@ -206,6 +216,8 @@ def lzo1x_decompress_py(data: bytes, expected_size: int) -> bytes:
                             length += 7 + b
                             break
                         length += 255
+                        if length > expected_size:
+                            raise ValueError("LZO match length exceeds expected size")
                 length += 2
                 lo = _byte()
                 hi = _byte()
@@ -229,6 +241,8 @@ def lzo1x_decompress_py(data: bytes, expected_size: int) -> bytes:
                     length += 15 + b
                     break
                 length += 255
+                if length > expected_size:
+                    raise ValueError("LZO literal length exceeds expected size")
             _copy_literals(length + 3)
         else:
             _copy_literals(t + 3)
@@ -335,6 +349,9 @@ def parse_toc_bytes(toc: bytes, archive_path: str, prefix: str) -> List[Db0Entry
             vfs_path = f"{prefix}/{rel}" if rel else prefix
         else:
             vfs_path = rel
+        if len(entries) >= MAX_TOC_ENTRIES:
+            logger.warning("TOC entry cap (%d) reached for %s", MAX_TOC_ENTRIES, archive_path)
+            break
         entries.append(
             Db0Entry(
                 vfs_path=vfs_path,
@@ -357,15 +374,23 @@ def read_db0_toc(archive_path: str) -> List[Db0Entry]:
         pos = 0
         while pos + 8 <= sz:
             f.seek(pos)
-            cid, csz = struct.unpack("<II", f.read(8))
+            hdr = f.read(8)
+            if len(hdr) < 8:
+                return []
+            cid, csz = struct.unpack("<II", hdr)
             comp = bool(cid & 0x80000000)
             chunk_id = cid & 0x7FFFFFFF
+            if csz > sz - pos - 8:
+                logger.warning("Truncated chunk id=%d size=%d in %s", chunk_id, csz, archive_path)
+                return []
             if chunk_id == 666 and not comp and csz <= 4096:
                 prefix = read_archive_header_prefix(f, csz)
             elif chunk_id == 1:
                 if csz > MAX_TOC_SIZE:
                     return []
                 raw_bytes = f.read(csz)
+                if len(raw_bytes) != csz:
+                    return []
                 if not comp:
                     toc = raw_bytes
                 else:
@@ -378,16 +403,33 @@ def read_db0_toc(archive_path: str) -> List[Db0Entry]:
 
 
 def extract_db0_entry(entry: Db0Entry) -> bytes:
-    if entry.size_real == 0 or entry.offset == 0:
-        return b""
-    if entry.size_real > MAX_ENTRY_SIZE or entry.size_compr > MAX_ENTRY_SIZE:
+    if (
+        entry.size_real < 0 or entry.size_compr < 0 or entry.offset < 0
+        or entry.size_real > MAX_ENTRY_SIZE or entry.size_compr > MAX_ENTRY_SIZE
+    ):
         raise RuntimeError(
             f"Refusing implausible entry size for {entry.vfs_path} "
-            f"(real={entry.size_real}, compr={entry.size_compr})"
+            f"(real={entry.size_real}, compr={entry.size_compr}, offset={entry.offset})"
+        )
+    if entry.size_real == 0:
+        if entry.size_compr != 0:
+            raise RuntimeError(
+                f"Inconsistent empty entry {entry.vfs_path}: size_compr={entry.size_compr}"
+            )
+        return b""
+    if entry.offset == 0 or entry.size_compr == 0:
+        raise RuntimeError(
+            f"Entry {entry.vfs_path} claims {entry.size_real} bytes but "
+            f"offset={entry.offset} size_compr={entry.size_compr}"
         )
     with open(entry.archive_path, "rb") as f:
         f.seek(entry.offset)
         comp = f.read(entry.size_compr)
+    if len(comp) != entry.size_compr:
+        raise RuntimeError(
+            f"Truncated archive entry {entry.vfs_path}: wanted "
+            f"{entry.size_compr} bytes, got {len(comp)}"
+        )
     if entry.size_real == entry.size_compr:
         return comp
     # Try LZO1X first (standard Anomaly/CoP chunk payload compression)
@@ -479,7 +521,7 @@ class AnomalyDb0VFS:
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
                 if cached.get("sig") == [list(x) for x in sig]:
-                    for item in cached.get("entries", []):
+                    for item in cached.get("entries", [])[:MAX_VFS_ENTRIES]:
                         e = Db0Entry(*item)
                         self.entries[e.vfs_path] = e
                     self.archive_counts = cached.get("archive_counts", {})
@@ -503,8 +545,12 @@ class AnomalyDb0VFS:
             ents = read_db0_toc(p)
             self.archive_counts[os.path.basename(p)] = len(ents)
             for e in ents:
-                if e.size_real > 0:
-                    self.entries[e.vfs_path] = e
+                # Zero-byte files are real entries: exists()/read
+                # must not pretend they are missing.
+                if len(self.entries) >= MAX_VFS_ENTRIES and e.vfs_path not in self.entries:
+                    logger.warning("VFS entry cap (%d) reached", MAX_VFS_ENTRIES)
+                    break
+                self.entries[e.vfs_path] = e
 
         self.total_archives = len(sig)
         self.scan_ms = round((time.time() - t0) * 1000.0, 1)
@@ -772,22 +818,26 @@ def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
         if marker.is_file() and (mount / "configs" / "system.ltx").is_file():
             return mount
         count = 0
+        total_bytes = 0
         for arc_name in ("configs.db0", "scripts.db0", "ai.db0", "files.db0"):
             arc = anom_db / arc_name
             if arc.is_file():
                 for e in read_db0_toc(str(arc)):
-                    if e.size_real > 0:
-                        try:
-                            dest = safe_join(mount, e.vfs_path)
-                        except PathTraversalError:
-                            logger.warning(
-                                "Skipping archive entry escaping mount dir: %r",
-                                e.vfs_path,
-                            )
-                            continue
-                        if not dest.is_file():
-                            atomic_write_bytes(dest, extract_db0_entry(e))
-                        count += 1
+                    if count >= MAX_MOUNT_FILES or total_bytes + max(0, e.size_real) > MAX_MOUNT_TOTAL_BYTES:
+                        logger.warning("Core mount budget exhausted at %r", e.vfs_path)
+                        break
+                    try:
+                        dest = safe_join(mount, e.vfs_path)
+                    except PathTraversalError:
+                        logger.warning(
+                            "Skipping archive entry escaping mount dir: %r",
+                            e.vfs_path,
+                        )
+                        continue
+                    if not dest.is_file():
+                        atomic_write_bytes(dest, extract_db0_entry(e))
+                        total_bytes += max(0, e.size_real)
+                    count += 1
         atomic_write_text(marker, f"mounted={count}\n", encoding="utf-8")
     return mount
 
@@ -806,12 +856,12 @@ def ensure_vfs_file(rel_path: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path:
         vfs = get_global_vfs()
     with vfs._lock:
         entry = vfs.entries.get(norm)
-    if entry and entry.size_real > 0:
-        # Extract outside _MOUNT_LOCK; only the write is serialized so
-        # two threads never materialize the same file concurrently.
+    if entry is not None:
+        # Includes zero-byte entries: materialize an empty file so
+        # existence checks downstream tell the truth.
         data = extract_db0_entry(entry)
         with _MOUNT_LOCK:
-            if not (dest.is_file() and dest.stat().st_size > 0):
+            if not dest.is_file() or (entry.size_real > 0 and dest.stat().st_size == 0):
                 atomic_write_bytes(dest, data)
     return dest
 
@@ -832,9 +882,14 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
     prefix = f"levels/{safe_level.lower()}/"
     with vfs._lock:
         items = list(vfs.entries.items())
+    mounted = 0
+    mounted_bytes = 0
     with _MOUNT_LOCK:
         for k, entry in items:
-            if k.startswith(prefix) and entry.size_real > 0:
+            if k.startswith(prefix):
+                if mounted >= MAX_MOUNT_FILES or mounted_bytes + max(0, entry.size_real) > MAX_MOUNT_TOTAL_BYTES:
+                    logger.warning("Level mount budget exhausted at %r", k)
+                    break
                 # Extract terrain/*.dds and build_details.dds, skip only lmap# lightmaps and level_lods
                 if k.endswith(".dds") and ("/lmap#" in k or "level_lods" in k):
                     continue
@@ -847,4 +902,6 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
                     continue
                 if not dest.is_file():
                     atomic_write_bytes(dest, extract_db0_entry(entry))
+                    mounted_bytes += max(0, entry.size_real)
+                mounted += 1
     return lvl_dir

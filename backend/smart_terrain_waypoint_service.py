@@ -8,6 +8,8 @@ Provides SDK 0.7 LevelEditor parity for Smart Terrains + Waypoint Chains:
 import ctypes
 import json
 import logging
+import math
+import os
 import re
 import struct
 import sys
@@ -82,7 +84,12 @@ LEVEL_SCRIPT_FOLDER_ALIASES = {
 }
 
 _FAST_CFORM_LIB = None
-_FAST_CFORM_SO = Path(__file__).resolve().parent / "libfast_cform.so"
+_FAST_CFORM_NAME = (
+    "fast_cform.dll" if os.name == "nt"
+    else "libfast_cform.dylib" if sys.platform == "darwin"
+    else "libfast_cform.so"
+)
+_FAST_CFORM_SO = Path(__file__).resolve().parent / _FAST_CFORM_NAME
 if _FAST_CFORM_SO.is_file():
     try:
         _FAST_CFORM_LIB = ctypes.CDLL(str(_FAST_CFORM_SO))
@@ -154,9 +161,17 @@ def _load_level_ai_bytes(level_name: str) -> bytes | None:
             logger.warning("Blocked level.ai path escaping %s: %r", base, level_name)
             continue
         if candidate.is_file():
+            try:
+                if candidate.stat().st_size > 512 * 1024 * 1024:
+                    logger.warning("level.ai too large, refusing: %s", candidate)
+                    return None
+            except OSError:
+                continue
             data = candidate.read_bytes()
             if len(data) >= 56:
                 with _CACHE_LOCK:
+                    if len(_LEVEL_AI_CACHE) >= 8:
+                        _LEVEL_AI_CACHE.clear()
                     _LEVEL_AI_CACHE[safe_level] = data
                 return data
     return None
@@ -196,12 +211,33 @@ def resolve_lvid_and_gvid(level_name: str, pos: list[float] | tuple[float, float
         version, vertex_count, cell_size, factor_y, min_x, min_y, min_z, max_x, max_y, max_z = struct.unpack_from(
             "<IIffffffff", ai_data, 0
         )
-        if vertex_count > 0:
+        # Validate before the native scan: vertex_count must fit in
+        # the bytes present (native OOB read otherwise), cell_size /
+        # AABB finite and sane, row_length >= 1.
+        _ai_ok = (
+            0 < vertex_count <= 10_000_000
+            and all(math.isfinite(v) for v in (cell_size, factor_y, min_x, min_y, min_z, max_x, max_y, max_z))
+            and cell_size > 0 and factor_y >= 0
+            and max_x >= min_x and max_y >= min_y and max_z >= min_z
+        )
+        rec_size = 0
+        row_length = 0
+        if _ai_ok:
             rec_size = (len(ai_data) - 56) // vertex_count
             if rec_size not in (21, 23, 25):
                 rec_size = 25 if version == 13 else (21 if version <= 8 else 23)
             row_length = int((max_z - min_z) / cell_size + 1.5001)
-            nodes_bytes = ai_data[56:]
+            _ai_ok = (
+                vertex_count <= (len(ai_data) - 56) // rec_size
+                and 1 <= row_length <= 1_000_000
+            )
+        if not _ai_ok:
+            logger.warning(
+                "Rejecting malformed level.ai for %s (vertex_count=%r cell_size=%r)",
+                level_name, vertex_count, cell_size,
+            )
+        if _ai_ok:
+            nodes_bytes = ai_data[56:56 + vertex_count * rec_size]
 
             if _FAST_CFORM_LIB is not None:
                 out_pos = (ctypes.c_float * 3)()
@@ -224,7 +260,10 @@ def resolve_lvid_and_gvid(level_name: str, pos: list[float] | tuple[float, float
                         ctypes.byref(out_dist),
                     )
                 )
-                lvid = best_id
+                if 0 <= best_id < vertex_count and math.isfinite(float(out_dist.value)):
+                    lvid = best_id
+                else:
+                    logger.warning("Native AI search implausible result %r", best_id)
                 node_pos = [round(float(out_pos[0]), 4), round(float(out_pos[1]), 4), round(float(out_pos[2]), 4)]
                 dist = round(float(out_dist.value), 4)
             else:
@@ -233,6 +272,8 @@ def resolve_lvid_and_gvid(level_name: str, pos: list[float] | tuple[float, float
                 best_d2 = 1e30
                 for i in range(vertex_count):
                     off = i * rec_size + pxz_off
+                    if off + 5 > len(nodes_bytes):
+                        break
                     b0, b1, b2, b3, b4 = nodes_bytes[off : off + 5]
                     packed_xz = b0 | (b1 << 8) | (b2 << 16)
                     packed_y = b3 | (b4 << 8)
@@ -634,7 +675,7 @@ def generate_smart_terrain_and_waypoints(payload: dict[str, Any]) -> dict[str, A
         # Build SDK 0.7 / all.spawn compatible .way / LTX representation
         way_lines = [
             f"[{cname}]",
-            f"points = {', '.join(f'p{p['id']}' for p in res_pts)}",
+            "points = " + ", ".join("p" + str(p["id"]) for p in res_pts),
         ]
         for p in res_pts:
             links_for_p = [f"p{e['to']}(1)" for e in edges if e["from"] == p["id"]]
@@ -865,6 +906,7 @@ def generate_smart_terrain_and_waypoints(payload: dict[str, Any]) -> dict[str, A
         )
         lua_waypoints_entries.append(f"    [{json.dumps(c['name'])}] = {{ role = {json.dumps(c['role'])}, points = {{ {pts_lua} }} }}")
 
+    lua_chains_joined = ",\n".join(lua_waypoints_entries)
     lua_script_content = f"""-- ============================================================================
 -- Anomaly 1.5.3 Studio — Smart-Terrain & 3D Waypoint Registration Script
 -- Smart Terrain: {smart_name} ({level_name})
@@ -880,7 +922,7 @@ local CENTER_GVID = {center_resolved['game_vertex_id']}
 local MAX_POPULATION = {max_population}
 
 SMART_WAYPOINT_CHAINS = {{
-{",\n".join(lua_waypoints_entries)}
+{lua_chains_joined}
 }}
 
 function get_smart_terrain_descriptor()

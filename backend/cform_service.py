@@ -7,6 +7,8 @@ library is missing/unloadable, exactly as before.
 from __future__ import annotations
 
 import ctypes
+import logging
+import math
 import os
 import struct
 import sys
@@ -15,6 +17,37 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_context import ROOT, resolve_level_dir  # noqa: E402
 from texture_pipeline import load_level_terrain_dds  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+# Caps for untrusted level.cform data (Python side; the C helper's
+# own NULL/NaN handling is out of scope here -- see audit report).
+MAX_CFORM_FILE_BYTES = 512 * 1024 * 1024
+MAX_CFORM_VERTICES = 4_000_000
+MAX_CFORM_FACES = 8_000_000
+
+
+class _GeomDrawSpec(ctypes.Structure):
+    """Draw spec shared with level_geometry / extract_level_geom_draws.
+
+    Defined unconditionally at module level: previously it only
+    existed when the native lib loaded, so level_geometry died with
+    a swallowed NameError whenever the lib was present but this
+    module's load path differed.
+    """
+
+    _fields_ = [
+        ("vb_id", ctypes.c_uint32),
+        ("vb_off", ctypes.c_uint32),
+        ("vb_cnt", ctypes.c_uint32),
+        ("ib_id", ctypes.c_uint32),
+        ("ib_off", ctypes.c_uint32),
+        ("ib_cnt", ctypes.c_uint32),
+        ("tile_idx", ctypes.c_uint32),
+        ("has_xform", ctypes.c_uint32),
+        ("xform", ctypes.c_float * 16),
+    ]
+
 
 FAST_CFORM_LIB = None
 _CFORM_NAME = "fast_cform.dll" if os.name == "nt" else "libfast_cform.so"
@@ -60,19 +93,6 @@ if FAST_CFORM_SO.is_file():
         ]
         FAST_CFORM_LIB.find_nearest_ai_node.restype = ctypes.c_uint32
 
-        class _GeomDrawSpec(ctypes.Structure):
-            _fields_ = [
-                ("vb_id", ctypes.c_uint32),
-                ("vb_off", ctypes.c_uint32),
-                ("vb_cnt", ctypes.c_uint32),
-                ("ib_id", ctypes.c_uint32),
-                ("ib_off", ctypes.c_uint32),
-                ("ib_cnt", ctypes.c_uint32),
-                ("tile_idx", ctypes.c_uint32),
-                ("has_xform", ctypes.c_uint32),
-                ("xform", ctypes.c_float * 16),
-            ]
-
         FAST_CFORM_LIB.extract_level_geom_draws.argtypes = [
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.c_uint32),
@@ -88,8 +108,8 @@ if FAST_CFORM_SO.is_file():
             ctypes.POINTER(ctypes.c_uint32),
         ]
         FAST_CFORM_LIB.extract_level_geom_draws.restype = ctypes.c_uint32
-    except Exception as e:
-        print("Warning: Could not load libfast_cform.so:", e)
+    except Exception:
+        logger.warning("Could not load %s", _CFORM_NAME, exc_info=True)
         FAST_CFORM_LIB = None
 
 
@@ -97,12 +117,32 @@ def load_cform_binary_payload(level_name: str) -> bytes | None:
     cform_path = resolve_level_dir(level_name) / "level.cform"
     if not cform_path.is_file() or FAST_CFORM_LIB is None:
         return None
+    try:
+        if cform_path.stat().st_size > MAX_CFORM_FILE_BYTES:
+            logger.warning("level.cform too large, refusing: %s", cform_path)
+            return None
+    except OSError:
+        return None
     raw_cform = cform_path.read_bytes()
+    if len(raw_cform) > MAX_CFORM_FILE_BYTES:
+        return None
     if len(raw_cform) < 36:
         return None
     version, vertcount, facecount = struct.unpack_from("<III", raw_cform, 0)
     min_x, min_y, min_z, max_x, max_y, max_z = struct.unpack_from("<ffffff", raw_cform, 12)
     bbox = (min_x, min_y, min_z, max_x, max_y, max_z)
+    if (
+        vertcount == 0 or facecount == 0
+        or vertcount > MAX_CFORM_VERTICES
+        or facecount > MAX_CFORM_FACES
+        or not all(math.isfinite(v) for v in bbox)
+        or max_x < min_x or max_y < min_y or max_z < min_z
+    ):
+        logger.warning(
+            "Rejecting malformed level.cform: verts=%r faces=%r bbox=%r",
+            vertcount, facecount, bbox,
+        )
+        return None
 
     verts_bytes_len = vertcount * 12
     faces_bytes_len = facecount * 16
@@ -147,6 +187,13 @@ def load_cform_binary_payload(level_name: str) -> bytes | None:
         out_tri_sectors,
         out_cat_counts,
     )
+
+    if rc > facecount:
+        logger.warning("build_cform_multilayer rc=%d > facecount=%d, discarding", rc, facecount)
+        return None
+    if any(out_cat_counts[i] > rc for i in range(6)):
+        logger.warning("build_cform_multilayer category counts exceed rc=%d, discarding", rc)
+        return None
 
     out_hdr = struct.pack(
         "<IIIffffffIIIIII",

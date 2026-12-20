@@ -21,6 +21,12 @@ ROOT = (Path(os.environ['ANOMALY_STUDIO_ROOT']).resolve() if os.environ.get('ANO
 UNPACKED = ROOT / ".studio_cache" / "vfs_mount"
 EXPORTS = ROOT / "exports"
 
+MAX_DETAILS_FILE_BYTES = 256 * 1024 * 1024
+MAX_DETAIL_OBJECTS = 64
+MAX_DETAIL_VERTICES = 100_000
+MAX_DETAIL_INDICES = 300_000
+MAX_DETAIL_SLOTS = 16_000_000
+
 def load_level_details_grass(level_name: str = "l01_escape", max_instances: int = 25000) -> dict:
     # level_name becomes part of file paths: reduce to one component.
     level_name = sanitize_component(str(level_name), fallback="l01_escape")
@@ -40,42 +46,85 @@ def load_level_details_grass(level_name: str = "l01_escape", max_instances: int 
     if not det_path:
         return {"ok": True, "underground_no_details": True, "level": level_name, "version": 3, "elevation_range": [0.0, 0.0], "atlas_texture": "build_details", "meshes": [], "slots_sampled": 0, "total_slots": 0, "positions": [], "scales": [], "rotations": [], "mesh_indices": [], "colors": [], "message": f"Underground/indoor level {level_name} has no 3D grass (level.details)."}
 
+    try:
+        if det_path.stat().st_size > MAX_DETAILS_FILE_BYTES:
+            return {"ok": False, "error": "level.details too large", "level": level_name}
+    except OSError:
+        return {"ok": False, "error": "level.details not readable", "level": level_name}
     raw = det_path.read_bytes()
+    if len(raw) > MAX_DETAILS_FILE_BYTES:
+        return {"ok": False, "error": "level.details too large", "level": level_name}
+    max_instances = max(0, min(int(max_instances or 0), 250_000))
     pos = 0
     chunks = {}
     while pos + 8 <= len(raw):
         cid, csize = struct.unpack_from("<II", raw, pos)
         csize &= 0x7FFFFFFF
+        if csize > len(raw) - pos - 8:
+            return {"ok": False, "error": f"Truncated level.details chunk {cid}", "level": level_name}
         chunks[cid] = raw[pos + 8 : pos + 8 + csize]
         pos += 8 + csize
 
     if 0 not in chunks or 1 not in chunks or 2 not in chunks:
         return {"ok": False, "error": "Incomplete level.details chunks"}
+    if len(chunks[0]) < 24:
+        return {"ok": False, "error": "Truncated level.details header chunk", "level": level_name}
 
     ver, obj_cnt, offs_x, offs_z, size_x, size_z = struct.unpack_from("<IIiiII", chunks[0], 0)
+    if size_x <= 0 or size_z <= 0 or size_x * size_z > MAX_DETAIL_SLOTS:
+        return {"ok": False, "error": f"Implausible level.details grid {size_x}x{size_z}", "level": level_name}
+    if obj_cnt > MAX_DETAIL_OBJECTS:
+        return {"ok": False, "error": f"Implausible detail object count {obj_cnt}", "level": level_name}
+    if len(chunks[2]) // 16 > size_x * size_z:
+        return {"ok": False, "error": "level.details slots exceed declared grid", "level": level_name}
 
     # Parse Chunk 1: Detail Objects
     meshes = []
     sub = chunks[1]
     spos = 0
     while spos + 8 <= len(sub):
+        if len(meshes) >= MAX_DETAIL_OBJECTS:
+            return {"ok": False, "error": "Too many detail objects", "level": level_name}
         scid, scsize = struct.unpack_from("<II", sub, spos)
+        scsize &= 0x7FFFFFFF
+        if scsize > len(sub) - spos - 8:
+            return {"ok": False, "error": "Truncated detail object chunk", "level": level_name}
         body = sub[spos + 8 : spos + 8 + scsize]
         spos += 8 + scsize
         z1 = body.find(b"\x00")
+        if z1 < 0:
+            return {"ok": False, "error": "Detail object shader string not NUL-terminated", "level": level_name}
         sh = body[:z1].decode("cp1251", "ignore")
         z2 = body.find(b"\x00", z1 + 1)
+        if z2 < 0:
+            return {"ok": False, "error": "Detail object texture string not NUL-terminated", "level": level_name}
         tx = body[z1 + 1 : z2].decode("cp1251", "ignore")
+        if z2 + 1 + 20 > len(body):
+            return {"ok": False, "error": "Truncated detail object header", "level": level_name}
         flags, min_s, max_s, vcnt, icnt = struct.unpack_from("<IffII", body, z2 + 1)
+        if not (math.isfinite(min_s) and math.isfinite(max_s)):
+            return {"ok": False, "error": "Non-finite detail object scale", "level": level_name}
         v_off = z2 + 1 + 20
+        if vcnt > MAX_DETAIL_VERTICES or v_off + vcnt * 20 > len(body):
+            return {"ok": False, "error": f"Detail object vertex count overruns chunk: {vcnt}", "level": level_name}
+        i_off = v_off + vcnt * 20
+        if icnt > MAX_DETAIL_INDICES or i_off + icnt * 2 > len(body):
+            return {"ok": False, "error": f"Detail object index count overruns chunk: {icnt}", "level": level_name}
         verts = []
         uvs = []
         for v in range(vcnt):
             px, py, pz, u, vv = struct.unpack_from("<fffff", body, v_off + v * 20)
+            if not all(math.isfinite(x) for x in (px, py, pz, u, vv)):
+                px = py = pz = u = vv = 0.0
             verts.extend([round(px, 4), round(py, 4), round(pz, 4)])
             uvs.extend([round(u, 4), round(vv, 4)])
-        i_off = v_off + vcnt * 20
-        idxs = list(struct.unpack_from(f"<{icnt}H", body, i_off))
+        raw_idxs = list(struct.unpack_from(f"<{icnt}H", body, i_off))
+        idxs = [
+            raw_idxs[i + k]
+            for i in range(0, len(raw_idxs) - 2, 3)
+            for k in range(3)
+            if raw_idxs[i] < vcnt and raw_idxs[i + 1] < vcnt and raw_idxs[i + 2] < vcnt
+        ]
         meshes.append({
             "id": scid,
             "shader": sh,
@@ -135,6 +184,17 @@ def load_level_details_grass(level_name: str = "l01_escape", max_instances: int 
     else:
         raw_items = candidates_all
 
+    if not candidates_all:
+        # Valid file, no grass: honest empty result instead of the
+        # old ok:true with elevation_range [1e9, -1e9].
+        return {
+            "ok": True, "level": level_name, "version": ver,
+            "elevation_range": [0.0, 0.0],
+            "atlas_texture": "build_details",
+            "meshes": meshes[:8], "instance_count": 0,
+            "positions": [], "scales": [], "colors": [], "mesh_ids": [],
+            "message": "level.details contains no valid grass slots",
+        }
     span_y = max(1.0, max_y - min_y)
     positions = []
     scales = []

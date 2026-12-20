@@ -5,6 +5,8 @@ re-exports these names.
 """
 from __future__ import annotations
 
+import logging
+import math
 import struct
 import sys
 from pathlib import Path
@@ -19,9 +21,38 @@ from studio_context import (  # noqa: E402
     resolve_level_dir,
 )
 
+logger = logging.getLogger(__name__)
+
+# Caps for untrusted OGF data: a crafted header must not force
+# multi-GB allocations or an effectively endless vertex loop.
+MAX_OGF_FILE_BYTES = 256 * 1024 * 1024
+MAX_OGF_VERTICES_PER_MESH = 2_000_000
+MAX_OGF_INDICES_PER_MESH = 6_000_000
+MAX_OGF_CHILDREN = 1024
+MAX_OGF_TOTAL_VERTICES = 8_000_000
+MAX_OGF_TOTAL_INDICES = 24_000_000
+_MIN_VERTEX_STRIDE = 32  # smallest real FVF layout (P+N+UV)
+
+
 def parse_Vertex_buffer(ss: bytes, vfmt: int, vcnt: int):
     """Extract positions, normals, and UVs from an X-Ray OGF_VERTICES chunk."""
-    stride = (len(ss) - 8) // max(1, vcnt)
+    # vcnt is attacker-controlled: validate against the actual chunk
+    # length and an absolute cap BEFORE looping/allocating.  The old
+    # code looped vcnt (up to 0xFFFFFFFF) times over a tiny chunk.
+    if (
+        vcnt <= 0
+        or vcnt > MAX_OGF_VERTICES_PER_MESH
+        or len(ss) < 8
+        or vcnt > (len(ss) - 8) // _MIN_VERTEX_STRIDE
+    ):
+        logger.warning(
+            "Rejecting OGF vertex buffer: vcnt=%r chunk_len=%d", vcnt, len(ss)
+        )
+        return [], [], []
+    stride = (len(ss) - 8) // vcnt
+    if stride < _MIN_VERTEX_STRIDE or stride > 256:
+        logger.warning("Rejecting OGF vertex buffer: implausible stride %d", stride)
+        return [], [], []
     positions = []
     normals = []
     uvs = []
@@ -56,7 +87,7 @@ def parse_Vertex_buffer(ss: bytes, vfmt: int, vcnt: int):
         vo = 8 + v * stride
         if vo + p_off + 12 <= len(ss):
             px, py, pz = struct.unpack_from("<fff", ss, vo + p_off)
-            if abs(px) > 10000 or abs(py) > 10000 or abs(pz) > 10000 or px != px:
+            if not (math.isfinite(px) and math.isfinite(py) and math.isfinite(pz)) or abs(px) > 10000 or abs(py) > 10000 or abs(pz) > 10000:
                 px = py = pz = 0.0
             positions.extend([round(px, 4), round(py, 4), round(pz, 4)])
         else:
@@ -64,7 +95,7 @@ def parse_Vertex_buffer(ss: bytes, vfmt: int, vcnt: int):
 
         if vo + n_off + 12 <= len(ss):
             nx, ny, nz = struct.unpack_from("<fff", ss, vo + n_off)
-            if nx != nx or abs(nx) > 10:
+            if not (math.isfinite(nx) and math.isfinite(ny) and math.isfinite(nz)) or abs(nx) > 10 or abs(ny) > 10 or abs(nz) > 10:
                 nx, ny, nz = 0.0, 1.0, 0.0
             normals.extend([round(nx, 3), round(ny, 3), round(nz, 3)])
         else:
@@ -72,7 +103,7 @@ def parse_Vertex_buffer(ss: bytes, vfmt: int, vcnt: int):
 
         if vo + uv_off + 8 <= len(ss):
             u, v_coord = struct.unpack_from("<ff", ss, vo + uv_off)
-            if u != u or v_coord != v_coord or abs(u) > 100 or abs(v_coord) > 100:
+            if not (math.isfinite(u) and math.isfinite(v_coord)) or abs(u) > 100 or abs(v_coord) > 100:
                 u = v_coord = 0.0
             uvs.extend([round(u, 4), round(v_coord, 4)])
         else:
@@ -90,6 +121,9 @@ def parse_single_mesh_chunks(csub: bytes, idx: int = 0) -> dict | None:
     while so + 8 <= len(csub):
         scid, scsz = struct.unpack_from("<II", csub, so)
         scid &= 0x7FFFFFFF
+        if scsz > len(csub) - so - 8:
+            logger.warning("Truncated OGF subchunk id=%d size=%d", scid, scsz)
+            break
         ss = csub[so + 8 : so + 8 + scsz]
         so += 8 + scsz
         if scid == 2:
@@ -101,9 +135,24 @@ def parse_single_mesh_chunks(csub: bytes, idx: int = 0) -> dict | None:
             positions, normals, uvs = parse_Vertex_buffer(ss, vfmt, vcnt)
         elif scid == 4 and len(ss) >= 4:
             icnt = struct.unpack_from("<I", ss, 0)[0]
-            if 4 + icnt * 2 <= len(ss):
+            if icnt > MAX_OGF_INDICES_PER_MESH or 4 + icnt * 2 > len(ss):
+                logger.warning("Rejecting OGF index buffer: icnt=%r chunk_len=%d", icnt, len(ss))
+                indices = []
+            else:
                 indices = list(struct.unpack_from(f"<{icnt}H", ss, 4))
     if not positions or not indices:
+        return None
+    # Drop triangles referencing vertices that do not exist instead
+    # of handing OOB indices to the renderer.
+    vcount = len(positions) // 3
+    indices = [
+        indices[i + k]
+        for i in range(0, len(indices) - 2, 3)
+        for k in range(3)
+        if indices[i] < vcount and indices[i + 1] < vcount and indices[i + 2] < vcount
+    ]
+    if not indices:
+        logger.warning("OGF mesh %d: all indices out of range (vcount=%d)", idx, vcount)
         return None
     return {
         "id": idx,
@@ -146,7 +195,15 @@ def load_ogf_mesh(rel_path: str, level_name: str = None) -> dict:
     if not path:
         return {"error": f"OGF not found: {rel_path}"}
 
+    try:
+        file_size = path.stat().st_size
+    except OSError:
+        return {"error": f"OGF not readable: {rel_path}"}
+    if file_size > MAX_OGF_FILE_BYTES:
+        return {"error": f"OGF too large ({file_size} bytes > {MAX_OGF_FILE_BYTES}): {rel_path}"}
     data = path.read_bytes()
+    if len(data) > MAX_OGF_FILE_BYTES:
+        return {"error": f"OGF too large: {rel_path}"}
     off = 0
     children = []
     bones = []
@@ -155,6 +212,9 @@ def load_ogf_mesh(rel_path: str, level_name: str = None) -> dict:
     while off + 8 <= len(data):
         cid, csz = struct.unpack_from("<II", data, off)
         cid &= 0x7FFFFFFF
+        if csz > len(data) - off - 8:
+            logger.warning("Truncated OGF chunk id=%d size=%d in %s", cid, csz, rel_path)
+            break
         sub = data[off + 8 : off + 8 + csz]
         off += 8 + csz
         top_chunks_data[cid] = sub
@@ -163,7 +223,13 @@ def load_ogf_mesh(rel_path: str, level_name: str = None) -> dict:
             coff = 0
             cidx = 0
             while coff + 8 <= len(sub):
+                if len(children) >= MAX_OGF_CHILDREN:
+                    logger.warning("OGF child cap reached in %s", rel_path)
+                    break
                 ccid, ccsz = struct.unpack_from("<II", sub, coff)
+                if ccsz > len(sub) - coff - 8:
+                    logger.warning("Truncated OGF child chunk size=%d in %s", ccsz, rel_path)
+                    break
                 csub = sub[coff + 8 : coff + 8 + ccsz]
                 coff += 8 + ccsz
                 child = parse_single_mesh_chunks(csub, cidx)
@@ -192,6 +258,14 @@ def load_ogf_mesh(rel_path: str, level_name: str = None) -> dict:
         single = parse_single_mesh_chunks(data, 0)
         if single:
             children.append(single)
+
+    if not children:
+        # Honest error instead of a 200 with empty geometry.
+        return {"error": f"OGF contains no parseable mesh: {rel_path}"}
+    total_v = sum(ch["vertex_count"] for ch in children)
+    total_i = sum(len(ch["indices"]) for ch in children)
+    if total_v > MAX_OGF_TOTAL_VERTICES or total_i > MAX_OGF_TOTAL_INDICES:
+        return {"error": f"OGF geometry too large ({total_v} verts, {total_i} indices): {rel_path}"}
 
     # Also build legacy merged arrays for backward compatibility while keeping `children` with full UVs & textures
     all_positions = []

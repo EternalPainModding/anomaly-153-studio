@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import math
 import struct
 import sys
 from pathlib import Path
@@ -17,6 +18,61 @@ from studio_context import INDEX_DIR, STUDIO_DIR, resolve_level_dir  # noqa: E40
 
 MEM_AI_RAW_CACHE = {}
 
+MAX_LEVEL_AI_BYTES = 512 * 1024 * 1024
+MAX_AI_VERTICES = 10_000_000
+MAX_AI_ROW_LENGTH = 1_000_000
+
+
+def _parse_ai_header(data: bytes):
+    """Validate a level.ai header before any native/Python scan.
+
+    Returns (fields_dict, None) or (None, error_str).  vertex_count
+    is bounded by the bytes actually present so the native
+    find_nearest_ai_node can never read past the buffer; cell_size,
+    factor_y and the AABB must be finite and sane, row_length >= 1.
+    """
+    if data is None or len(data) < 56:
+        return None, "level.ai too small"
+    (version, vertex_count, cell_size, factor_y,
+     min_x, min_y, min_z, max_x, max_y, max_z) = struct.unpack_from(
+        "<IIffffffff", data, 0
+    )
+    if vertex_count == 0:
+        return None, "Empty level.ai"
+    if vertex_count > MAX_AI_VERTICES:
+        return None, f"level.ai vertex_count implausible: {vertex_count}"
+    floats = (cell_size, factor_y, min_x, min_y, min_z, max_x, max_y, max_z)
+    if not all(math.isfinite(v) for v in floats):
+        return None, "level.ai header contains non-finite values"
+    if cell_size <= 0:
+        return None, f"level.ai cell_size must be positive: {cell_size}"
+    if factor_y < 0:
+        return None, f"level.ai factor_y must not be negative: {factor_y}"
+    if max_x < min_x or max_y < min_y or max_z < min_z:
+        return None, "level.ai AABB max < min"
+    derived = (len(data) - 56) // vertex_count
+    if derived in (21, 23, 25):
+        rec_size = derived
+    else:
+        rec_size = 25 if version == 13 else (21 if version <= 8 else 23)
+    if vertex_count > (len(data) - 56) // rec_size:
+        return None, (
+            f"level.ai truncated: vertex_count={vertex_count} rec_size={rec_size} "
+            f"but only {len(data) - 56} node bytes present"
+        )
+    row_length = int((max_z - min_z) / cell_size + 1.5001)
+    if row_length < 1 or row_length > MAX_AI_ROW_LENGTH:
+        return None, f"level.ai row_length implausible: {row_length}"
+    return {
+        "version": version, "vertex_count": vertex_count,
+        "cell_size": cell_size, "factor_y": factor_y,
+        "min_x": min_x, "min_y": min_y, "min_z": min_z,
+        "max_x": max_x, "max_y": max_y, "max_z": max_z,
+        "rec_size": rec_size, "row_length": row_length,
+    }, None
+
+
+
 
 def _get_level_ai_raw(level_name: str, addon_id: str = None):
     ai_path = resolve_level_dir(level_name, addon_id) / "level.ai"
@@ -25,7 +81,14 @@ def _get_level_ai_raw(level_name: str, addon_id: str = None):
     key = str(ai_path)
     if key in MEM_AI_RAW_CACHE:
         return MEM_AI_RAW_CACHE[key]
+    try:
+        if ai_path.stat().st_size > MAX_LEVEL_AI_BYTES:
+            return None
+    except OSError:
+        return None
     data = ai_path.read_bytes()
+    if len(data) > MAX_LEVEL_AI_BYTES:
+        return None
     if len(data) < 56:
         return None
     if len(MEM_AI_RAW_CACHE) >= 8:
@@ -40,17 +103,16 @@ def load_ai_point_cloud(level_name: str, max_nodes: int = 25000, addon_id: str =
     if data is None:
         return {"error": f"level.ai not found for {level_name}"}
 
-    version, vertex_count, cell_size, factor_y, min_x, min_y, min_z, max_x, max_y, max_z = struct.unpack_from(
-        "<IIffffffff", data, 0
-    )
-    if vertex_count == 0:
-        return {"error": "Empty level.ai"}
-
-    rec_size = (len(data) - 56) // vertex_count
-    if rec_size not in (21, 23, 25):
-        rec_size = 25 if version == 13 else (21 if version <= 8 else 23)
+    hdr, err = _parse_ai_header(data)
+    if err:
+        return {"error": err}
+    version = hdr["version"]; vertex_count = hdr["vertex_count"]
+    cell_size = hdr["cell_size"]; factor_y = hdr["factor_y"]
+    min_x, min_y, min_z = hdr["min_x"], hdr["min_y"], hdr["min_z"]
+    max_x, max_y, max_z = hdr["max_x"], hdr["max_y"], hdr["max_z"]
+    rec_size = hdr["rec_size"]; row_length = hdr["row_length"]
     pxz_off = 19 if rec_size == 25 else (rec_size - 5)
-    row_length = int((max_z - min_z) / cell_size + 1.5001)
+    max_nodes = max(1, min(int(max_nodes or 1), 250_000))
 
     step = max(1, vertex_count // max_nodes)
     positions = []
@@ -122,17 +184,18 @@ def find_nearest_ai_node(level_name: str, qx: float, qy: float, qz: float, addon
     if data is None:
         return {"error": f"level.ai not found for {level_name}", "level": level_name}
 
-    version, vertex_count, cell_size, factor_y, min_x, min_y, min_z, max_x, max_y, max_z = struct.unpack_from(
-        "<IIffffffff", data, 0
-    )
-    if vertex_count == 0:
-        return {"error": f"Empty level.ai for {level_name}", "level": level_name}
-
-    rec_size = (len(data) - 56) // vertex_count
-    if rec_size not in (21, 23, 25):
-        rec_size = 25 if version == 13 else (21 if version <= 8 else 23)
-    row_length = int((max_z - min_z) / cell_size + 1.5001)
-    nodes_bytes = data[56:]
+    if not all(math.isfinite(float(v)) for v in (qx, qy, qz)):
+        return {"error": "Non-finite query position", "level": level_name}
+    hdr, err = _parse_ai_header(data)
+    if err:
+        return {"error": err, "level": level_name}
+    vertex_count = hdr["vertex_count"]
+    cell_size = hdr["cell_size"]; factor_y = hdr["factor_y"]
+    min_x, min_y, min_z = hdr["min_x"], hdr["min_y"], hdr["min_z"]
+    rec_size = hdr["rec_size"]; row_length = hdr["row_length"]
+    # Exactly vertex_count records: the native scan must not be able
+    # to walk past this buffer.
+    nodes_bytes = data[56:56 + vertex_count * rec_size]
 
     if FAST_CFORM_LIB is not None and hasattr(FAST_CFORM_LIB, "find_nearest_ai_node"):
         out_pos = (ctypes.c_float * 3)()
@@ -155,6 +218,8 @@ def find_nearest_ai_node(level_name: str, qx: float, qy: float, qz: float, addon
                 ctypes.byref(out_dist),
             )
         )
+        if best_id < 0 or best_id >= vertex_count or not math.isfinite(float(out_dist.value)):
+            return {"error": "Native AI node search returned implausible result", "level": level_name}
         return {
             "level_vertex_id": best_id,
             "distance": round(float(out_dist.value), 4),
@@ -172,6 +237,8 @@ def find_nearest_ai_node(level_name: str, qx: float, qy: float, qz: float, addon
 
     for i in range(vertex_count):
         off = i * rec_size + pxz_off
+        if off + 5 > len(nodes_bytes):
+            break
         b0, b1, b2, b3, b4 = nodes_bytes[off : off + 5]
         packed_xz = b0 | (b1 << 8) | (b2 << 16)
         packed_y = b3 | (b4 << 8)

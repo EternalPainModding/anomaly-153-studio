@@ -8,15 +8,18 @@ from __future__ import annotations
 import ctypes
 import io
 import json
+import logging
+import math
 import struct
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cform_service import FAST_CFORM_LIB  # noqa: E402
+from cform_service import FAST_CFORM_LIB, _GeomDrawSpec  # noqa: E402
 from path_security import sanitize_component  # noqa: E402
 from studio_context import (  # noqa: E402
     TEXTURE_CACHE_DIR,
+    _contained,
     UNPACKED_DIR,
     resolve_level_dir,
 )
@@ -35,6 +38,20 @@ from texture_pipeline import (  # noqa: E402
 MEM_LEVEL_GEOM_CACHE = {}
 MEM_LEVEL_GEOM_TEX_LIST = {}
 
+logger = logging.getLogger(__name__)
+
+# Caps for untrusted level/level.geom data: counts in the file must
+# never amplify into unbounded ctypes allocations.
+MAX_LEVEL_FILE_BYTES = 256 * 1024 * 1024
+MAX_GEOM_FILE_BYTES = 1024 * 1024 * 1024
+MAX_GEOM_BUFFERS = 10_000
+MAX_GEOM_TOTAL_VERTICES = 8_000_000
+MAX_GEOM_TOTAL_INDICES = 24_000_000
+MAX_GEOM_DRAWS = 200_000
+MAX_ATLAS_DDS_BYTES = 64 * 1024 * 1024
+MAX_ATLAS_DDS_DIM = 8192
+MAX_ATLAS_DDS_PIXELS = 16_777_216
+
 def load_level_geom_binary_payload(level_name: str) -> bytes | None:
     """Extract all static building/structure/prop visuals from level + level.geom with their exact UVs and textures."""
     if level_name in MEM_LEVEL_GEOM_CACHE:
@@ -45,8 +62,13 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
     if not lvl_path.is_file() or not geom_path.is_file() or FAST_CFORM_LIB is None:
         return None
     try:
+        if lvl_path.stat().st_size > MAX_LEVEL_FILE_BYTES or geom_path.stat().st_size > MAX_GEOM_FILE_BYTES:
+            logger.warning("level/level.geom too large for %s, refusing", level_name)
+            return None
         data = lvl_path.read_bytes()
         gdata = geom_path.read_bytes()
+        if len(data) > MAX_LEVEL_FILE_BYTES or len(gdata) > MAX_GEOM_FILE_BYTES:
+            return None
 
         off = 0
         shaders = []
@@ -54,8 +76,11 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
         while off + 8 <= len(data):
             cid, csz = struct.unpack_from("<II", data, off)
             cid &= 0x7FFFFFFF
-            if cid == 2:
-                shaders = [s.decode("cp1251", "ignore") for s in data[off + 12 : off + 8 + csz].split(b"\x00")]
+            if csz > len(data) - off - 8:
+                logger.warning("Truncated level chunk id=%d size=%d", cid, csz)
+                break
+            if cid == 2 and csz >= 4:
+                shaders = [s.decode("cp1251", "ignore") for s in data[off + 12 : off + 8 + csz].split(b"\x00")][:65536]
             elif cid == 3:
                 visuals_raw = data[off + 8 : off + 8 + csz]
             off += 8 + csz
@@ -68,19 +93,29 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
         while goff + 8 <= len(gdata):
             gcid, gcsz = struct.unpack_from("<II", gdata, goff)
             gcid &= 0x7FFFFFFF
+            if gcsz > len(gdata) - goff - 8:
+                logger.warning("Truncated level.geom chunk id=%d size=%d", gcid, gcsz)
+                break
             sub = gdata[goff + 8 : goff + 8 + gcsz]
             goff += 8 + gcsz
-            if gcid == 9:
+            if gcid == 9 and len(sub) >= 4:
                 cnt = struct.unpack_from("<I", sub, 0)[0]
+                if cnt > MAX_GEOM_BUFFERS:
+                    logger.warning("level.geom vertex-buffer count implausible: %d", cnt)
+                    return None
                 pos = 4
                 for _ in range(cnt):
                     elems = []
                     while True:
+                        if pos + 8 > len(sub) or len(elems) > 64:
+                            raise ValueError("truncated/oversized vertex declaration")
                         stream, offset, vtype, method, usage, u_idx = struct.unpack_from("<HHBBBB", sub, pos)
                         pos += 8
                         if stream == 0xFF:
                             break
                         elems.append((offset, vtype, usage, u_idx))
+                    if pos + 4 > len(sub):
+                        raise ValueError("truncated vertex buffer header")
                     v_cnt = struct.unpack_from("<I", sub, pos)[0]
                     pos += 4
                     stride = sum(sz_map.get(e[1], 4) for e in elems)
@@ -89,18 +124,35 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
                         if e_usage == 5 and e_uidx == 0:
                             uv_off = e_off
                             break
-                    if stride == 32:
+                    if stride <= 0 or v_cnt > (len(sub) - pos) // stride:
+                        raise ValueError(
+                            f"vertex buffer overruns chunk: v_cnt={v_cnt} stride={stride} remaining={len(sub) - pos}"
+                        )
+                    # uv_off comes from the file; the C extractor reads
+                    # two floats there, so it must lie inside the stride.
+                    if stride == 32 and uv_off + 8 <= stride:
                         vb_slices.append((ctypes.c_uint8 * (v_cnt * 32)).from_buffer_copy(sub, pos))
                     else:
+                        if stride == 32:
+                            logger.warning("Dropping VB with uv_off=%d outside stride %d", uv_off, stride)
                         vb_slices.append(None)
-                    vb_uv_offs.append(uv_off)
+                    vb_uv_offs.append(min(uv_off, stride - 8) if stride >= 8 else 0)
                     pos += v_cnt * stride
-            elif gcid == 10:
+            elif gcid == 10 and len(sub) >= 4:
                 cnt = struct.unpack_from("<I", sub, 0)[0]
+                if cnt > MAX_GEOM_BUFFERS:
+                    logger.warning("level.geom index-buffer count implausible: %d", cnt)
+                    return None
                 pos = 4
                 for _ in range(cnt):
+                    if pos + 4 > len(sub):
+                        raise ValueError("truncated index buffer header")
                     i_cnt = struct.unpack_from("<I", sub, pos)[0]
                     pos += 4
+                    if i_cnt > (len(sub) - pos) // 2:
+                        raise ValueError(
+                            f"index buffer overruns chunk: i_cnt={i_cnt} remaining={len(sub) - pos}"
+                        )
                     ib_slices.append((ctypes.c_uint16 * i_cnt).from_buffer_copy(sub, pos))
                     pos += i_cnt * 2
 
@@ -110,6 +162,9 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
         tree_count = 0
         while voff + 8 <= len(visuals_raw):
             vcid, vcsz = struct.unpack_from("<II", visuals_raw, voff)
+            if vcsz > len(visuals_raw) - voff - 8:
+                logger.warning("Truncated visual chunk size=%d", vcsz)
+                break
             vsub = visuals_raw[voff + 8 : voff + 8 + vcsz]
             voff += 8 + vcsz
             soff = 0
@@ -122,6 +177,8 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
             while soff + 8 <= len(vsub):
                 scid, scsz = struct.unpack_from("<II", vsub, soff)
                 scid &= 0x7FFFFFFF
+                if scsz > len(vsub) - soff - 8:
+                    break
                 ssub = vsub[soff + 8 : soff + 8 + scsz]
                 soff += 8 + scsz
                 if scid == 1 and len(ssub) >= 28:
@@ -136,9 +193,15 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
                     xform_16 = struct.unpack_from("<16f", ssub, 0)
                 elif scid == 21 and len(ssub) == 24:
                     gcont = struct.unpack_from("<6I", ssub, 0)
-            if not gcont or mtype not in (0, 2):
+            # 7/11 are tree visuals handled below; the old (0, 2)
+            # filter made that whole branch unreachable.
+            if not gcont or mtype not in (0, 2, 7, 11):
                 continue
-            if mtype in (2, 11) and swi_s0 is not None and gcont[4] + swi_s0[0] + swi_s0[1] <= len(ib_slices[gcont[3]]):
+            if xform_16 is not None and not all(math.isfinite(v) for v in xform_16):
+                continue
+            if bbox_6 is not None and not all(math.isfinite(v) for v in bbox_6):
+                bbox_6 = None
+            if mtype in (2, 11) and swi_s0 is not None and gcont[3] < len(ib_slices) and gcont[4] + swi_s0[0] + swi_s0[1] <= len(ib_slices[gcont[3]]):
                 gcont = (gcont[0], gcont[1], gcont[2], gcont[3], gcont[4] + swi_s0[0], swi_s0[1])
             if mtype in (7, 11):
                 if xform_16 is None:
@@ -191,14 +254,23 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
         zero_xform = (ctypes.c_float * 16)(*([0.0] * 16))
         for t_idx, tex in enumerate(ordered_tex[:256]):
             glist = buckets[tex]
-            grp_i = sum(g[5] for g in glist)
-            grp_v = sum(g[2] for g in glist)
             draws_meta = []
             grp_start_idx = cur_idx
+            grp_i = 0
             for g in glist:
+                # Amplification cap: many draws may reference the
+                # same buffers; output must stay bounded regardless.
+                if (
+                    len(all_draws) >= MAX_GEOM_DRAWS
+                    or total_v + g[2] > MAX_GEOM_TOTAL_VERTICES
+                    or total_i + g[5] > MAX_GEOM_TOTAL_INDICES
+                ):
+                    logger.warning("level.geom output cap reached, dropping remaining draws")
+                    break
                 d_start = cur_idx
                 d_cnt = g[5]
                 cur_idx += d_cnt
+                grp_i += d_cnt
                 total_v += g[2]
                 total_i += d_cnt
                 bb = [round(float(x), 2) for x in g[7]] if g[7] else None
@@ -236,6 +308,12 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
             ctypes.byref(v_tot), ctypes.byref(i_tot)
         )
 
+        if v_tot.value > total_v or i_tot.value > total_i:
+            logger.warning(
+                "extract_level_geom_draws returned v=%d i=%d beyond allocated v=%d i=%d",
+                v_tot.value, i_tot.value, total_v, total_i,
+            )
+            return None
         json_bytes = json.dumps(groups_meta).encode("utf-8")
         pad = (4 - (len(json_bytes) & 3)) & 3
         if pad:
@@ -254,8 +332,8 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
             MEM_LEVEL_GEOM_CACHE.clear()
         MEM_LEVEL_GEOM_CACHE[level_name] = payload
         return payload
-    except Exception as exc:
-        print("load_level_geom_binary_payload error:", exc)
+    except Exception:
+        logger.exception("load_level_geom_binary_payload failed for %s", level_name)
         return None
 
 
@@ -265,13 +343,13 @@ def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
     # every atlas build without a pre-existing disk cache died with
     # NameError (500 JSON to TextureLoader -> buildings stayed plain).
     if Image is None:
-        print("[atlas] Pillow not installed -- level textures unavailable")
+        logger.warning("[atlas] Pillow not installed -- level textures unavailable")
         return None
     cache_key = f"level_geom_atlas_v9:{level_name}"
     if cache_key in MEM_TEX_CACHE:
         return MEM_TEX_CACHE[cache_key]
     disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v9_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}.png"
-    if disk_cache.is_file():
+    if disk_cache.is_file() and disk_cache.stat().st_size <= MAX_ATLAS_DDS_BYTES:
         data = disk_cache.read_bytes()
         if _png_bytes_ok(data):
             res = (data, "image/png")
@@ -294,14 +372,25 @@ def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
             row = idx >> 4
             clean = normalize_tex_rel(tex_rel)
             is_alpha = is_alpha_texture(clean)
-            p = resolve_dds_path(clean, level_name) or (UNPACKED_DIR / "textures" / f"{clean}.dds")
+            # Shader strings are file-controlled: the fallback must
+            # stay inside the textures dir (no ../../ escapes).
+            p = resolve_dds_path(clean, level_name) or _contained(
+                UNPACKED_DIR / "textures", f"{clean}.dds"
+            )
             tile_im = None
-            if p.is_file():
+            if p is not None and p.is_file() and p.stat().st_size <= MAX_ATLAS_DDS_BYTES:
                 try:
                     raw = p.read_bytes()
-                    if len(raw) < 128:
-                        raise ValueError("truncated DDS")
+                    if len(raw) < 128 or len(raw) > MAX_ATLAS_DDS_BYTES:
+                        raise ValueError("truncated/oversized DDS")
                     dh, dw, dpitch, ddepth, dmips = struct.unpack_from("<IIIII", raw, 12)
+                    if (
+                        dw <= 0 or dh <= 0
+                        or dw > MAX_ATLAS_DDS_DIM or dh > MAX_ATLAS_DDS_DIM
+                        or dw * dh > MAX_ATLAS_DDS_PIXELS
+                        or dmips > 32
+                    ):
+                        raise ValueError(f"implausible DDS dimensions {dw}x{dh} mips={dmips}")
                     fourcc = raw[84:88]
                     if fourcc in (b"DXT1", b"DXT3", b"DXT5") and dmips > 1 and dw > TILE and dh > TILE:
                         bsz = 8 if fourcc == b"DXT1" else 16
@@ -318,10 +407,12 @@ def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
                             ch = max(1, ch // 2)
                             m += 1
                         mlen = _blocks(cw, ch)
-                        if off + mlen <= len(raw):
+                        if off + mlen <= len(raw) and cw * ch <= MAX_ATLAS_DDS_PIXELS:
                             hdr = bytearray(raw[:128])
                             struct.pack_into("<IIIII", hdr, 12, ch, cw, mlen, 0, 1)
                             with Image.open(io.BytesIO(bytes(hdr) + raw[off : off + mlen])) as mip_im:
+                                if mip_im.size[0] * mip_im.size[1] > MAX_ATLAS_DDS_PIXELS:
+                                    raise ValueError("DDS mip too large")
                                 mip_im.load()
                                 tile_im = mip_im.copy().convert("RGBA" if is_alpha else "RGB")
                     if tile_im is None:
@@ -351,6 +442,6 @@ def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
         if len(MEM_TEX_CACHE) < 256:
             MEM_TEX_CACHE[cache_key] = res
         return res
-    except Exception as exc:
-        print("build_level_geom_atlas_png warning:", exc)
+    except Exception:
+        logger.exception("build_level_geom_atlas_png failed for %s", level_name)
         return None

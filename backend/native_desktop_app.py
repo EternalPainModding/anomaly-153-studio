@@ -31,6 +31,46 @@ _IPC_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=6, thread_name_pre
 logger = logging.getLogger(__name__)
 
 
+def _is_allowed_uri(uri: str) -> bool:
+    """Only anomaly://studio/... may be served/navigated to.
+
+    Pure helper (no GTK) so the policy is unit-testable headless.
+    """
+    try:
+        parsed = urllib.parse.urlparse(uri or "")
+    except Exception:
+        return False
+    return parsed.scheme == "anomaly" and (parsed.hostname or "") == "studio"
+
+
+def _finish_error(request, glib, message: str) -> None:
+    """Fail a URISchemeRequest instead of leaving it hanging.
+
+    Defensive: GTK/WebKit are not importable in every environment,
+    so every step is getattr-guarded and best-effort.
+    """
+    try:
+        error = None
+        error_cls = getattr(glib, "Error", None)
+        quark_fn = getattr(glib, "quark_from_string", None)
+        if error_cls is not None and quark_fn is not None:
+            try:
+                error = error_cls.new_literal(
+                    quark_fn("anomaly-studio"), message, 1
+                )
+            except Exception:
+                error = None
+        finish_error = getattr(request, "finish_error", None)
+        if finish_error is not None and error is not None:
+            finish_error(error)
+            return
+        finish = getattr(request, "finish", None)
+        if finish is not None:
+            finish()
+    except Exception:
+        logger.warning("Could not finish_error anomaly:// request", exc_info=True)
+
+
 # Injected into `index.html` when running in Native `anomaly://studio/` mode so `fetch('/api/...')`
 # with POST bodies and binary arrayBuffers work seamlessly over the custom scheme.
 NATIVE_IPC_BRIDGE_JS = r"""
@@ -70,6 +110,10 @@ def _handle_anomaly_uri_scheme(request) -> None:
     from gi.repository import Gio, GLib, Soup, WebKit2
 
     uri = request.get_uri() or "anomaly://studio/"
+    if not _is_allowed_uri(uri):
+        logger.warning("Refusing anomaly:// request for non-studio host: %r", uri)
+        _finish_error(request, GLib, "Forbidden host")
+        return
     parsed = urllib.parse.urlparse(uri)
     path = parsed.path or "/"
     qs_map = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
@@ -94,6 +138,21 @@ def _handle_anomaly_uri_scheme(request) -> None:
     raw_path = f"{path}?{clean_query}" if clean_query else path
 
     def _worker():
+        try:
+            _worker_inner()
+        except Exception:
+            logger.exception("anomaly:// worker failed for %s", path)
+
+            def _fail_on_main():
+                _finish_error(request, GLib, "Internal error")
+                return False
+
+            try:
+                GLib.idle_add(_fail_on_main)
+            except Exception:
+                logger.warning("Could not schedule finish_error", exc_info=True)
+
+    def _worker_inner():
         status_code, content_type, payload = studio_server.dispatch_inprocess_request(method, raw_path, body_bytes)
         if path in ("/", "/index.html") and content_type.startswith("text/html"):
             html_str = payload.decode("utf-8", errors="replace")
@@ -118,6 +177,7 @@ def _handle_anomaly_uri_scheme(request) -> None:
                     "Failed to finish anomaly:// request for %s",
                     path, exc_info=True,
                 )
+                _finish_error(request, GLib, "Internal error")
             return False
 
         GLib.idle_add(_finish_on_main)
@@ -141,7 +201,8 @@ def run_native_gtk_app(self_test_ms: int = 0) -> int:
     ctx = WebKit2.WebContext.get_default()
     sec = ctx.get_security_manager()
     sec.register_uri_scheme_as_secure("anomaly")
-    sec.register_uri_scheme_as_cors_enabled("anomaly")
+    # Deliberately NOT cors-enabled: a web page must never be able
+    # to fetch anomaly://studio/... (the local API) cross-origin.
     sec.register_uri_scheme_as_local("anomaly")
     ctx.register_uri_scheme("anomaly", _handle_anomaly_uri_scheme)
 
@@ -158,11 +219,46 @@ def run_native_gtk_app(self_test_ms: int = 0) -> int:
     settings = WebKit2.Settings()
     settings.set_enable_webgl(True)
     settings.set_enable_webaudio(True)
-    settings.set_enable_developer_extras(True)
+    settings.set_enable_developer_extras(
+        os.environ.get("ANOMALY_STUDIO_DEVTOOLS", "").strip() in ("1", "true", "yes")
+    )
     settings.set_enable_write_console_messages_to_stdout(False)
 
     webview = WebKit2.WebView.new_with_context(ctx)
     webview.set_settings(settings)
+
+    def _decide_policy(view, decision, decision_type):
+        """Block navigation/new windows away from anomaly://studio."""
+        try:
+            nav_types = []
+            for name in ("NAVIGATION_ACTION", "NEW_WINDOW_ACTION"):
+                value = getattr(getattr(WebKit2, "PolicyDecisionType", None), name, None)
+                if value is not None:
+                    nav_types.append(value)
+            if nav_types and decision_type not in nav_types:
+                return False
+            action = decision.get_navigation_action() if hasattr(decision, "get_navigation_action") else None
+            req = action.get_request() if action is not None and hasattr(action, "get_request") else None
+            uri = req.get_uri() if req is not None and hasattr(req, "get_uri") else ""
+            if _is_allowed_uri(uri or ""):
+                return False  # let WebKit proceed
+            logger.warning("Blocked navigation away from anomaly://studio: %r", uri)
+            if hasattr(decision, "ignore"):
+                decision.ignore()
+            return True
+        except Exception:
+            logger.warning("decide-policy handler failed, blocking", exc_info=True)
+            try:
+                if hasattr(decision, "ignore"):
+                    decision.ignore()
+            except Exception:
+                pass
+            return True
+
+    try:
+        webview.connect("decide-policy", _decide_policy)
+    except Exception:
+        logger.warning("Could not install decide-policy handler", exc_info=True)
     try:
         rgba = Gdk.RGBA()
         rgba.parse('#0f1114')
