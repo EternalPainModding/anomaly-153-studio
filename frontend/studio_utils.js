@@ -157,11 +157,19 @@
       + String((e && e.message) || e)
       + ") — preferences apply to this session only and will not "
       + "survive a browser restart.";
-    if (global && typeof global.showStudioToast === "function") {
-      global.showStudioToast(msg, true);
-    } else if (typeof console !== "undefined") {
-      console.warn(msg);
-    }
+    if (typeof console !== "undefined") console.warn(msg);
+    // The first failure can happen at language init, before the
+    // toast system exists; retry briefly instead of losing the
+    // only user-visible notice.
+    let tries = 0;
+    const flush = () => {
+      if (global && typeof global.showStudioToast === "function") {
+        global.showStudioToast(msg, true);
+      } else if (++tries <= 20 && typeof setTimeout === "function") {
+        setTimeout(flush, 500);
+      }
+    };
+    flush();
   }
   function studioStorageGet(key, fallback, storage) {
     try {
