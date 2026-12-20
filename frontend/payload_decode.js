@@ -1,26 +1,37 @@
 'use strict';
 /*
- * Binary level payload decoding (Paket F).
+ * Binary level payload decoding (Paket F + O).
  *
- * Two generations of each payload exist and both are decoded here by
- * magic, so a new frontend works with an old backend (and an old
+ * Three generations of each payload exist and all are decoded here
+ * by magic, so a new frontend works with an old backend (and an old
  * fast_cform.dll that cannot pack) and vice versa:
  *
  *   GEO2 (legacy): 16-byte header (magic, verts, indices, json_len),
  *     groups JSON, positions/normals/UVs/aTile float32, global
  *     uint32 indices.  GEO2-without-aTile (GEOM, 0x4D4F4547) is the
  *     even older layout the previous decoder also accepted.
- *   GEO3 (packed): 20-byte header (magic, verts, indices, json_len,
+ *   GEO3 (Paket F): 20-byte header (magic, verts, indices, json_len,
  *     flags), groups JSON, positions float32x3, UVs int16x2 at scale
  *     512, normals int8x3 normalised, aTile uint8x2, zero padding to
  *     4 bytes, indices: per-draw local uint16 when flags&1 (expanded
  *     to global uint32 here using the draw metadata), else global
  *     uint32.  Promzone: 239.5 MB -> 124.6 MB.
+ *   GEO4 (Paket O): as GEO3, but positions are block-quantised
+ *     (flags&2): a parameter table (float32x6 origin/scale per
+ *     64-vertex block), then block data -- uint16x3 per vertex, or
+ *     raw float32x3 for blocks whose step would exceed 2 mm or that
+ *     contain a non-finite coordinate (scale -1,-1,-1 marker).
+ *     Decoded here to float32 with error <= 1 mm per axis, so
+ *     picking / terrain snap / placement see the same surfaces as
+ *     GEO3 within that bound.  Promzone: 124.6 MB -> ~100.6 MB.
  *   CFRM (legacy): 60-byte header, positions float32x3, colours
  *     float32x3, indices uint32x3, tri materials/sectors uint16.
- *   CFR2 (packed): same header, colours uint8x3 normalised, zero
+ *   CFR2 (Paket F): same header, colours uint8x3 normalised, zero
  *     padding to 4 bytes, then indices/materials/sectors as CFRM.
  *     Promzone: 111.3 MB -> 92.0 MB.
+ *   CFR3 (Paket O): as CFR2, but positions block-quantised as in
+ *     GEO4 (table + block data right after the header).
+ *     Promzone: 92.0 MB -> ~80.9 MB.
  *
  * Every length is validated against the header before any typed-array
  * view is created; a truncated or inconsistent payload throws an
@@ -32,10 +43,20 @@
   var GEOM_MAGIC_V2 = 0x324f4547; // "GEO2"
   var GEOM_MAGIC_V1 = 0x4d4f4547; // "GEOM", no aTile section
   var GEOM_MAGIC_V3 = 0x334f4547; // "GEO3"
+  var GEOM_MAGIC_V4 = 0x344f4547; // "GEO4"
   var GEOM_FLAG_U16_LOCAL_INDICES = 1;
+  var GEOM_FLAG_POS_U16_BLOCKS = 2;
   var GEOM_UV_SCALE = 512;
   var CFORM_MAGIC_V1 = 0x4d524643; // "CFRM"
   var CFORM_MAGIC_V2 = 0x32524643; // "CFR2"
+  var CFORM_MAGIC_V3 = 0x33524643; // "CFR3"
+  // Paket O position blocks: must match POS_BLOCK_VERTS /
+  // POS_MAX_STEP_M in backend/cform_service.py.  The decoder accepts
+  // steps up to POS_STEP_SANITY_M (encoder cap is 2 mm) so a future
+  // cap change does not need a new magic, but rejects absurd scales
+  // from corrupt payloads.
+  var POS_BLOCK_VERTS = 64;
+  var POS_STEP_SANITY_M = 0.1;
   // Sanity caps mirroring the backend (MAX_GEOM_TOTAL_VERTICES etc.):
   // a corrupt header must not turn into a giant allocation attempt.
   var MAX_GEOM_VERTS = 8000000;
@@ -44,6 +65,74 @@
   var MAX_CFORM_FACES = 8000000;
 
   function fail(msg) { throw new Error(msg); }
+
+  // Decode a Paket-O position section starting at tableOff:
+  // parameter table (float32x6 per block), then block data in order.
+  // Returns { positions: Float32Array, endOff, rawBlocks, maxStep }.
+  function decodePosBlocks(buf, tableOff, verts, label) {
+    var blocks = Math.ceil(verts / POS_BLOCK_VERTS);
+    var tableBytes = blocks * 24;
+    if (tableOff + tableBytes > buf.byteLength) {
+      fail(label + ' position block table overruns the payload');
+    }
+    var params = new Float32Array(buf, tableOff, blocks * 6);
+    // First pass: validate every block and compute the data length,
+    // so a corrupt table cannot make us read past the payload.
+    var dataLen = 0;
+    var rawBlocks = 0;
+    var maxStep = 0;
+    for (var b = 0; b < blocks; b++) {
+      var count = Math.min(POS_BLOCK_VERTS, verts - b * POS_BLOCK_VERTS);
+      var sx = params[b * 6 + 3], sy = params[b * 6 + 4], sz = params[b * 6 + 5];
+      if (sx === -1 && sy === -1 && sz === -1) {
+        rawBlocks++;
+        dataLen += count * 12;
+      } else {
+        if (!(sx >= 0 && sx <= POS_STEP_SANITY_M)
+            || !(sy >= 0 && sy <= POS_STEP_SANITY_M)
+            || !(sz >= 0 && sz <= POS_STEP_SANITY_M)
+            || !isFinite(params[b * 6]) || !isFinite(params[b * 6 + 1])
+            || !isFinite(params[b * 6 + 2])) {
+          fail(label + ' position block ' + b + ' has implausible origin/scale');
+        }
+        if (sx > maxStep) maxStep = sx;
+        if (sy > maxStep) maxStep = sy;
+        if (sz > maxStep) maxStep = sz;
+        dataLen += count * 6;
+      }
+    }
+    var dataOff = tableOff + tableBytes;
+    if (dataOff + dataLen > buf.byteLength) {
+      fail(label + ' position block data overruns the payload');
+    }
+    var positions = new Float32Array(verts * 3);
+    var off = dataOff;
+    for (var b2 = 0; b2 < blocks; b2++) {
+      var start = b2 * POS_BLOCK_VERTS;
+      var count2 = Math.min(POS_BLOCK_VERTS, verts - start);
+      var p = b2 * 6;
+      if (params[p + 3] === -1) {
+        positions.set(new Float32Array(buf, off, count2 * 3), start * 3);
+        off += count2 * 12;
+      } else {
+        var q = new Uint16Array(buf, off, count2 * 3);
+        var ox = params[p], oy = params[p + 1], oz = params[p + 2];
+        var qx = params[p + 3], qy = params[p + 4], qz = params[p + 5];
+        var dst = start * 3;
+        for (var k = 0; k < count2; k++) {
+          positions[dst] = ox + q[k * 3] * qx;
+          positions[dst + 1] = oy + q[k * 3 + 1] * qy;
+          positions[dst + 2] = oz + q[k * 3 + 2] * qz;
+          dst += 3;
+        }
+        off += count2 * 6;
+      }
+    }
+    return {
+      positions: positions, endOff: dataOff + dataLen,
+      rawBlocks: rawBlocks, blocks: blocks, maxStep: maxStep,
+    };
+  }
 
   function decodeGeom(buf) {
     if (!buf || buf.byteLength < 16) fail('level geometry payload is empty or truncated');
@@ -56,13 +145,17 @@
     if (indices <= 0 || indices > MAX_GEOM_INDICES) fail('level geometry index count is implausible: ' + indices);
     if (jsonLen <= 0 || 16 + jsonLen > buf.byteLength) fail('level geometry groups JSON overruns the payload');
 
-    var packed = (magic === GEOM_MAGIC_V3);
+    var packed = (magic === GEOM_MAGIC_V3 || magic === GEOM_MAGIC_V4);
+    var posBlocks = (magic === GEOM_MAGIC_V4);
     var hasTile = packed || magic === GEOM_MAGIC_V2;
     if (!packed && magic !== GEOM_MAGIC_V2 && magic !== GEOM_MAGIC_V1) {
       fail('unknown level geometry magic 0x' + magic.toString(16));
     }
     var headerLen = packed ? 20 : 16;
     var flags = packed ? dv.getUint32(16, true) : 0;
+    if (posBlocks && (flags & GEOM_FLAG_POS_U16_BLOCKS) === 0) {
+      fail('GEO4 payload without the position-block flag');
+    }
     if (headerLen + jsonLen > buf.byteLength) fail('level geometry header overruns the payload');
     var groupsMeta;
     try {
@@ -86,15 +179,26 @@
       if (hasTile) off += verts * 8;
       index = new Uint32Array(buf, off, indices);
       return {
-        packed: false, hasTile: hasTile, verts: verts, indices: indices,
-        groupsMeta: groupsMeta, positions: positions, normals: normals,
-        normalsNormalised: false, uvs: uvs, uvScale: 1, tiles: tiles,
-        index: index,
+        packed: false, posPacked: false, hasTile: hasTile, verts: verts,
+        indices: indices, groupsMeta: groupsMeta, positions: positions,
+        normals: normals, normalsNormalised: false, uvs: uvs, uvScale: 1,
+        tiles: tiles, index: index,
       };
     }
 
-    // GEO3 sections: uv int16x2, normal int8x3, aTile uint8x2, pad, index.
-    var posOff = off; off += verts * 12;
+    // GEO3/GEO4 sections: positions (float32 or block-quantised),
+    // uv int16x2, normal int8x3, aTile uint8x2, pad, index.
+    var posInfo = null;
+    var positionsPacked;
+    if (posBlocks) {
+      posInfo = decodePosBlocks(buf, off, verts, 'level geometry');
+      positionsPacked = posInfo.positions;
+      off = posInfo.endOff;
+    } else {
+      if (off + verts * 12 > buf.byteLength) fail('packed level geometry payload is truncated');
+      positionsPacked = new Float32Array(buf, off, verts * 3);
+      off += verts * 12;
+    }
     var uvOff = off; off += verts * 4;
     var normOff = off; off += verts * 3;
     var tileOff = off; off += verts * 2;
@@ -102,7 +206,6 @@
     var u16Local = (flags & GEOM_FLAG_U16_LOCAL_INDICES) !== 0;
     var expectedPacked = off + indices * (u16Local ? 2 : 4);
     if (buf.byteLength < expectedPacked) fail('packed level geometry payload is truncated');
-    var positions = new Float32Array(buf, posOff, verts * 3);
     uvs = new Int16Array(buf, uvOff, verts * 2);
     normals = new Int8Array(buf, normOff, verts * 3);
     tiles = new Uint8Array(buf, tileOff, verts * 2);
@@ -138,10 +241,13 @@
       }
     }
     return {
-      packed: true, hasTile: true, verts: verts, indices: indices,
-      groupsMeta: groupsMeta, positions: positions, normals: normals,
-      normalsNormalised: true, uvs: uvs, uvScale: GEOM_UV_SCALE,
-      tiles: tiles, index: index,
+      packed: true, posPacked: posBlocks,
+      posRawBlocks: posInfo ? posInfo.rawBlocks : 0,
+      posMaxStep: posInfo ? posInfo.maxStep : 0,
+      hasTile: true, verts: verts, indices: indices,
+      groupsMeta: groupsMeta, positions: positionsPacked,
+      normals: normals, normalsNormalised: true, uvs: uvs,
+      uvScale: GEOM_UV_SCALE, tiles: tiles, index: index,
     };
   }
 
@@ -149,7 +255,8 @@
     if (!buf || buf.byteLength <= 60) fail('CFORM response is empty or truncated');
     var dv = new DataView(buf);
     var magic = dv.getUint32(0, true);
-    if (magic !== CFORM_MAGIC_V1 && magic !== CFORM_MAGIC_V2) {
+    if (magic !== CFORM_MAGIC_V1 && magic !== CFORM_MAGIC_V2
+        && magic !== CFORM_MAGIC_V3) {
       fail('unknown CFORM magic 0x' + magic.toString(16));
     }
     var verts = dv.getUint32(4, true);
@@ -168,8 +275,19 @@
       catSum += catCounts[c];
     }
     if (catSum !== faces) fail('CFORM category counts do not add up to the face count');
-    var packed = (magic === CFORM_MAGIC_V2);
-    var colorsOff = 60 + verts * 12;
+    var packed = (magic === CFORM_MAGIC_V2 || magic === CFORM_MAGIC_V3);
+    var posBlocks = (magic === CFORM_MAGIC_V3);
+    var posInfo = null;
+    var positions;
+    var colorsOff;
+    if (posBlocks) {
+      posInfo = decodePosBlocks(buf, 60, verts, 'CFORM');
+      positions = posInfo.positions;
+      colorsOff = posInfo.endOff;
+    } else {
+      positions = null; // view created after the length check below
+      colorsOff = 60 + verts * 12;
+    }
     var indicesOff;
     if (packed) {
       indicesOff = colorsOff + verts * 3;
@@ -179,14 +297,17 @@
     }
     var expected = indicesOff + faces * 12 + faces * 2 + faces * 2;
     if (buf.byteLength < expected) fail('CFORM payload is truncated');
-    var positions = new Float32Array(buf, 60, verts * 3);
+    if (!posBlocks) positions = new Float32Array(buf, 60, verts * 3);
     var colors = packed
       ? new Uint8Array(buf, colorsOff, verts * 3)
       : new Float32Array(buf, colorsOff, verts * 3);
     var indices = new Uint32Array(buf, indicesOff, faces * 3);
     var matsOff = indicesOff + faces * 12;
     return {
-      packed: packed, verts: verts, faces: faces, bbox: bbox,
+      packed: packed, posPacked: posBlocks,
+      posRawBlocks: posInfo ? posInfo.rawBlocks : 0,
+      posMaxStep: posInfo ? posInfo.maxStep : 0,
+      verts: verts, faces: faces, bbox: bbox,
       catCounts: catCounts, positions: positions, colors: colors,
       colorsNormalised: packed, indices: indices,
       triMats: new Uint16Array(buf, matsOff, faces),
@@ -198,6 +319,7 @@
     decodeGeom: decodeGeom,
     decodeCform: decodeCform,
     GEOM_UV_SCALE: GEOM_UV_SCALE,
+    POS_BLOCK_VERTS: POS_BLOCK_VERTS,
   };
   global.StudioPayload = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

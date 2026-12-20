@@ -1,9 +1,12 @@
-/* Node tests for frontend/payload_decode.js (Paket F).
+/* Node tests for frontend/payload_decode.js (Paket F + O).
  * Payloads are encoded by the real Python backend encoders and
- * handed over as files by tests/test_paket_f_payload.py:
+ * handed over as files by tests/test_paket_f_payload.py (GEO3/CFR2
+ * + legacy) or tests/test_paket_o_positions.py (also GEO4/CFR3):
  *   node tests/payload_decode_node_test.js <dir>
  * <dir> contains geom3.bin, geom2.bin, cfr2.bin, cfrm.bin and
- * expected.json with the source values.  Exits non-zero on failure. */
+ * expected.json with the source values; geom4.bin/cfr3.bin plus
+ * expected.positions_o are checked when present.
+ * Exits non-zero on failure. */
 "use strict";
 const assert = require("assert");
 const fs = require("fs");
@@ -94,4 +97,47 @@ for (const [name, decode] of [["geom3.bin", decodeGeom], ["geom2.bin", decodeGeo
   assert.throws(() => decode(new ArrayBuffer(8)), Error, name + " tiny");
 }
 console.log("ok - corrupt payloads rejected");
+
+// --- GEO4/CFR3 block-quantised positions (Paket O, when present) ---
+if (fs.existsSync(path.join(dir, "geom4.bin"))) {
+  const src = expected.positions_o; // null marks a NaN coordinate
+  const tol = 0.001 + 1e-6; // <= 1 mm per axis + float32 slack
+  const g4 = decodeGeom(buf("geom4.bin"));
+  assert.strictEqual(g4.packed, true);
+  assert.strictEqual(g4.posPacked, true);
+  assert.ok(g4.posRawBlocks >= 2, "wide + NaN blocks stored raw");
+  assert.ok(g4.posMaxStep <= 0.002, "step cap respected: " + g4.posMaxStep);
+  assert.strictEqual(g4.positions.length, src.length);
+  for (let i = 0; i < src.length; i++) {
+    if (src[i] === null) assert.ok(Number.isNaN(g4.positions[i]), "NaN kept exact");
+    else close(g4.positions[i], src[i], tol, "geo4 position");
+  }
+  console.log("ok - GEO4 block positions roundtrip (err <= 1mm)");
+  const c3 = decodeCform(buf("cfr3.bin"));
+  assert.strictEqual(c3.packed, true);
+  assert.strictEqual(c3.posPacked, true);
+  assert.ok(c3.posRawBlocks >= 2, "wide + NaN blocks stored raw");
+  assert.ok(c3.posMaxStep <= 0.002, "step cap respected: " + c3.posMaxStep);
+  for (let i = 0; i < src.length; i++) {
+    if (src[i] === null) assert.ok(Number.isNaN(c3.positions[i]), "NaN kept exact");
+    else close(c3.positions[i], src[i], tol, "cfr3 position");
+  }
+  console.log("ok - CFR3 block positions roundtrip (err <= 1mm)");
+  // Corrupt block table: absurd scale must throw, not decode.
+  corrupt("geom4.bin", (b) => {
+    const jlen = b.readUInt32LE(12);
+    b.writeFloatLE(5.0, 20 + jlen + 12); // first block scale x
+  }, decodeGeom);
+  corrupt("cfr3.bin", (b) => { b.writeFloatLE(5.0, 60 + 12); }, decodeCform);
+  // GEO4 without the position-block flag must throw.
+  corrupt("geom4.bin", (b) => {
+    b.writeUInt32LE(b.readUInt32LE(16) & ~2, 16);
+  }, decodeGeom);
+  for (const [name, decode] of [["geom4.bin", decodeGeom], ["cfr3.bin", decodeCform]]) {
+    const b = fs.readFileSync(path.join(dir, name));
+    const truncated = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength - 3);
+    assert.throws(() => decode(truncated), Error, name + " truncated");
+  }
+  console.log("ok - corrupt GEO4/CFR3 payloads rejected");
+}
 console.log("payload_decode_node_test: all checks passed");

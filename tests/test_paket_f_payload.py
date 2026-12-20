@@ -77,7 +77,10 @@ def encode_geom(packed=True, allow_u16=True, groups=None, verts=None,
     groups = GEOM_GROUPS if groups is None else groups
     verts = GEOM_VERTS if verts is None else verts
     index = GEOM_INDEX if index is None else index
-    with mock.patch.object(cform_service, "PACKERS_AVAILABLE", packed):
+    # Pin the Paket-F generation: GEO4 (Paket O positions) has its
+    # own tests in test_paket_o_positions.py.
+    with mock.patch.object(cform_service, "PACKERS_AVAILABLE", packed), \
+            mock.patch.object(cform_service, "POS_PACKER_AVAILABLE", False):
         return level_geometry.encode_geom_payload(
             groups, f32(GEOM_POS), f32(GEOM_NORM), f32(GEOM_UV),
             f32(GEOM_TILE), u32(index), verts, len(index),
@@ -85,7 +88,8 @@ def encode_geom(packed=True, allow_u16=True, groups=None, verts=None,
 
 
 def encode_cform(packed=True):
-    with mock.patch.object(cform_service, "PACKERS_AVAILABLE", packed):
+    with mock.patch.object(cform_service, "PACKERS_AVAILABLE", packed), \
+            mock.patch.object(cform_service, "POS_PACKER_AVAILABLE", False):
         return cform_service.encode_cform_payload(
             CFORM_VERTS, CFORM_FACES, CFORM_BBOX, CFORM_CATS,
             f32(CFORM_POS), f32(CFORM_COLORS), u32(CFORM_INDEX),

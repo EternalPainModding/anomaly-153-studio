@@ -20,6 +20,9 @@ typedef struct { uint32_t vb_id, vb_off, vb_cnt, ib_id, ib_off, ib_cnt, tile_idx
 uint32_t extract_level_geom_draws(
     const uint8_t **, const uint32_t *, const uint16_t **, const GeomDrawSpec *, uint32_t,
     float *, float *, float *, float *, uint32_t *, uint32_t *, uint32_t *);
+uint32_t pack_positions_u16_blocks(
+    const float *, uint32_t, uint32_t, float, float *, uint8_t *,
+    uint32_t, uint32_t *, uint32_t *);
 
 static int failures = 0;
 #define CHECK(cond, name) do { \
@@ -100,6 +103,33 @@ int main(void) {
     CHECK(extract_level_geom_draws(vbs, uv_offs, ibs, &draw, 1,
           opos, onorm, ouv, otile, oidx, &vtot, &itot) == 0,
           "geom uv_off out of stride skipped");
+
+    /* pack_positions_u16_blocks guards (Paket O). */
+    {
+        float pos[6] = {0,0,0, 1,2,3};
+        float params[6];
+        uint8_t data[24];
+        uint32_t len = 0, raw = 99;
+        CHECK(pack_positions_u16_blocks(pos, 2, 64, 0.002f, params, data,
+              sizeof(data), &len, &raw) == 0 && len == 12 && raw == 0,
+              "pos blocks quantised");
+        CHECK(pack_positions_u16_blocks(NULL, 2, 64, 0.002f, params, data,
+              sizeof(data), &len, &raw) == 1, "pos blocks NULL in");
+        CHECK(pack_positions_u16_blocks(pos, 0, 64, 0.002f, params, data,
+              sizeof(data), &len, &raw) == 1, "pos blocks zero verts");
+        CHECK(pack_positions_u16_blocks(pos, 2, 64, NAN, params, data,
+              sizeof(data), &len, &raw) == 1, "pos blocks NaN max_step");
+        CHECK(pack_positions_u16_blocks(pos, 2, 64, 0.002f, params, data,
+              4, &len, &raw) == 1, "pos blocks capacity");
+        float wide[6] = {0,0,0, 500,0,0};
+        CHECK(pack_positions_u16_blocks(wide, 2, 64, 0.002f, params, data,
+              sizeof(data), &len, &raw) == 0 && len == 24 && raw == 1
+              && params[3] == -1.0f, "pos blocks wide raw");
+        float nanpos[6] = {0,NAN,0, 1,2,3};
+        CHECK(pack_positions_u16_blocks(nanpos, 2, 64, 0.002f, params, data,
+              sizeof(data), &len, &raw) == 0 && raw == 1
+              && params[3] == -1.0f, "pos blocks NaN raw");
+    }
 
     printf(failures ? "FAST_CFORM_TESTS_FAIL %d\n" : "FAST_CFORM_TESTS_PASS\n", failures);
     return failures ? 1 : 0;

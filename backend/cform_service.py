@@ -181,18 +181,59 @@ if FAST_CFORM_LIB is not None:
             _CFORM_NAME,
         )
 
+# Paket O position block packer: a separate optional symbol, so a
+# library with the Paket-F packers but without this one still serves
+# GEO3/CFR2 (positions float32) instead of dropping to GEO2/CFRM.
+POS_PACKER_AVAILABLE = False
+if FAST_CFORM_LIB is not None:
+    try:
+        FAST_CFORM_LIB.pack_positions_u16_blocks.argtypes = [
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_float,
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_uint8),
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        FAST_CFORM_LIB.pack_positions_u16_blocks.restype = ctypes.c_uint32
+        POS_PACKER_AVAILABLE = True
+    except AttributeError:
+        logger.info(
+            "%s has no Paket-O position packer; serving GEO3/CFR2 "
+            "payloads with float32 positions",
+            _CFORM_NAME,
+        )
+
 # Wire-format magics (little-endian FourCCs).  GEO2/CFRM are the
 # legacy all-float layouts; GEO3/CFR2 are the packed Paket-F layouts
-# documented in docs/AUDIT.md (Paket F) and frontend/payload_decode.js.
+# and GEO4/CFR3 add Paket-O block-quantised positions; all are
+# documented in docs/AUDIT.md and frontend/payload_decode.js.
 GEOM_MAGIC_V2 = 0x324F4547  # "GEO2"
 GEOM_MAGIC_V3 = 0x334F4547  # "GEO3"
+GEOM_MAGIC_V4 = 0x344F4547  # "GEO4"
 GEOM_FLAG_U16_LOCAL_INDICES = 1
+GEOM_FLAG_POS_U16_BLOCKS = 2
 CFORM_MAGIC_V1 = 0x4D524643  # "CFRM"
 CFORM_MAGIC_V2 = 0x32524643  # "CFR2"
+CFORM_MAGIC_V3 = 0x33524643  # "CFR3"
 # GEO3 UVs are int16 at this scale: source UVs are SHORT2/1024 (trees
 # /2048) in [-32, 33], so scale 512 covers [-64, 64] with a worst-case
 # decode error of 1/1024 (0.125 px in a 128px atlas tile).
 GEOM_UV_SCALE = 512.0
+# Paket O positions: uint16 per 64-vertex block against the block
+# origin/scale (24-byte parameter table entry per block).  A block
+# whose quantisation step would exceed POS_MAX_STEP_M, or that
+# contains a non-finite coordinate, is stored raw float32, so the
+# decode error is <= POS_MAX_STEP_M / 2 = 1 mm per axis for every
+# vertex (measured on all five New-Levels levels; a whole-level
+# uint16 grid would step ~1.8 cm instead).  Picking, terrain snap
+# and placement read the dequantised float32 positions, so their
+# surfaces move by at most that 1 mm.
+POS_BLOCK_VERTS = 64
+POS_MAX_STEP_M = 0.002
 
 
 def pack_floats(kind: str, float_array, count: int, scale: float):
@@ -235,29 +276,55 @@ def pack_indices_local_u16(index_array, total: int,
     return bytes(out)
 
 
+def pack_positions_blocks(pos_array, vert_count: int):
+    """Positions -> (params_bytes, data_bytes, raw_blocks) or None.
+
+    GEO4/CFR3 position section (Paket O): a parameter table with
+    one float32x6 entry (origin xyz, scale xyz) per POS_BLOCK_VERTS
+    vertices, then the block data in order -- uint16x3 per vertex
+    for quantised blocks, float32x3 for raw blocks (scale -1,-1,-1:
+    step would exceed POS_MAX_STEP_M or a coordinate is non-finite).
+    Returns None when the native packer is unavailable or rejects
+    the input; callers then serve the GEO3/CFR2 float32 layout."""
+    if not POS_PACKER_AVAILABLE or vert_count <= 0:
+        return None
+    blocks = (vert_count + POS_BLOCK_VERTS - 1) // POS_BLOCK_VERTS
+    params = (ctypes.c_float * (blocks * 6))()
+    capacity = vert_count * 12
+    data = (ctypes.c_uint8 * capacity)()
+    out_len = ctypes.c_uint32()
+    raw_blocks = ctypes.c_uint32()
+    rc = FAST_CFORM_LIB.pack_positions_u16_blocks(
+        pos_array, vert_count, POS_BLOCK_VERTS, POS_MAX_STEP_M,
+        params, data, capacity,
+        ctypes.byref(out_len), ctypes.byref(raw_blocks))
+    if rc != 0 or out_len.value > capacity:
+        return None
+    return bytes(params), bytes(data)[: out_len.value], raw_blocks.value
+
+
 def encode_cform_payload(vertcount, facecount, bbox, cat_counts,
                          verts, colors, indices, tri_mats, tri_sectors):
-    """Serialise a CFORM payload (Paket F).
+    """Serialise a CFORM payload (Paket F + O).
 
-    CFR2 (packed, when the native packers are available): 60-byte
+    CFR3 (current, both packer generations available): 60-byte
     header (magic, verts, faces, bbox 6f, category counts 6I),
-    positions float32x3, colours uint8x3 (normalised; measured
-    Promzone range 0.10-0.94, decode error <= 1/510), zero padding
-    to a 4-byte boundary, indices uint32x3, tri materials uint16,
-    tri sectors uint16.  Positions/indices stay full width: picking
-    and terrain snap read them, and 2.1M verts cannot use uint16.
+    position parameter table + block data (Paket O: uint16x3 per
+    64-vertex block, raw float32 blocks where the step would exceed
+    2 mm; decode error <= 1 mm per axis), colours uint8x3
+    (normalised; measured Promzone range 0.10-0.94, decode error
+    <= 1/510), zero padding to a 4-byte boundary, indices
+    uint32x3, tri materials uint16, tri sectors uint16.  Indices
+    stay full width (2.1M verts cannot use uint16; delta/varint
+    indices are measured but not built -- see AUDIT Paket O).
 
+    CFR2 (Paket-F packers only): positions float32x3, rest as CFR3.
     CFRM (legacy fallback): same header, colours float32x3, no
-    padding.  The frontend decodes both by magic."""
-    header = struct.pack(
-        "<IIIffffffIIIIII",
-        CFORM_MAGIC_V2 if PACKERS_AVAILABLE else CFORM_MAGIC_V1,
-        vertcount, facecount, *bbox, *cat_counts,
-    )
+    padding.  The frontend decodes all three by magic."""
     packed_colors = pack_floats("u8", colors, vertcount * 3, 255.0)
     if packed_colors is None:
-        # Legacy layout; rebuild the header with the legacy magic in
-        # case packing failed despite the symbols being present.
+        # Legacy layout (also when packing failed despite the
+        # symbols being present).
         header = struct.pack(
             "<IIIffffffIIIIII", CFORM_MAGIC_V1,
             vertcount, facecount, *bbox, *cat_counts,
@@ -276,10 +343,21 @@ def encode_cform_payload(vertcount, facecount, bbox, cat_counts,
             "CFORM colours clamped for %d of %d values (outside 0..1)",
             clamped, vertcount * 3,
         )
-    pad = (4 - ((60 + vertcount * 15) & 3)) & 3
+    packed_pos = pack_positions_blocks(verts, vertcount)
+    if packed_pos is not None:
+        magic = CFORM_MAGIC_V3
+        pos_section = packed_pos[0] + packed_pos[1]
+    else:
+        magic = CFORM_MAGIC_V2
+        pos_section = bytes(verts)[: vertcount * 12]
+    header = struct.pack(
+        "<IIIffffffIIIIII", magic,
+        vertcount, facecount, *bbox, *cat_counts,
+    )
+    pad = (4 - ((60 + len(pos_section) + vertcount * 3) & 3)) & 3
     return (
         header
-        + bytes(verts)[: vertcount * 12]
+        + pos_section
         + color_bytes
         + b"\x00" * pad
         + bytes(indices)[: facecount * 12]

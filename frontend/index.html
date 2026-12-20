@@ -1597,8 +1597,9 @@ async function loadLevel3DInner(levelName, loadToken) {
   let totalVertices = 0, totalTriangles = 0;
   let catCounts = [0, 0, 0, 0, 0, 0];
 
-  // Parse the multi-layer binary CFORM payload.  Paket F: CFR2
-  // (uint8 colours) and legacy CFRM (float colours) are both decoded
+  // Parse the multi-layer binary CFORM payload.  Paket F/O: CFR3
+  // (block-quantised positions, uint8 colours), CFR2 and legacy
+  // CFRM (float colours) are all decoded
   // and length-validated by payload_decode.js; a corrupt payload
   // throws here instead of rendering garbage.
   if (cformBuf && cformBuf.byteLength > 60) {
@@ -1615,6 +1616,7 @@ async function loadLevel3DInner(levelName, loadToken) {
     window.__payloadDecodeMs = Object.assign(window.__payloadDecodeMs || {}, {
       cform: Math.round(performance.now() - _decodeT0),
       cformPacked: cform.packed, cformBytes: cformBuf.byteLength,
+      cformPosPacked: cform.posPacked, cformPosRawBlocks: cform.posRawBlocks,
     });
 
     // Ensure all terrain triangles (catCounts[0]) have consistent upward-facing winding (ny >= 0) before computing smooth vertex normals!
@@ -1726,7 +1728,8 @@ async function loadLevel3DInner(levelName, loadToken) {
           );
         } else if (c === 1 && geomBuf && geomBuf.byteLength > 16) {
           // Build exact static building/wall/roof/prop meshes directly from level + level.geom (all 196+ original DDS textures & exact UVs!)
-          // Paket F: GEO3 (packed) and legacy GEO2/GEOM payloads are
+          // Paket F/O: GEO4 (block-quantised positions), GEO3
+          // (packed) and legacy GEO2/GEOM payloads are
           // decoded + validated by payload_decode.js.  A corrupt
           // geometry payload falls back to the plain CFORM buildings
           // below with a console error, never to garbage geometry.
@@ -1737,6 +1740,7 @@ async function loadLevel3DInner(levelName, loadToken) {
             window.__payloadDecodeMs = Object.assign(window.__payloadDecodeMs || {}, {
               geom: Math.round(performance.now() - _gT0),
               geomPacked: geom.packed, geomBytes: geomBuf.byteLength,
+              geomPosPacked: geom.posPacked, geomPosRawBlocks: geom.posRawBlocks,
             });
           } catch (e) {
             console.error('Level geometry payload rejected:', e.message);
@@ -1812,7 +1816,7 @@ async function loadLevel3DInner(levelName, loadToken) {
                     });
                     mat.extensions = { derivatives: true };
                     mat.onBeforeCompile = (shader) => {
-                      // GEO3 UVs are int16 at scale 512; rescale in
+                      // GEO3/GEO4 UVs are int16 at scale 512; rescale in
                       // the shader (uvTransform is identity here).
                       const uvRescale = geom.packed
                         ? '\n#ifdef USE_MAP\n vUv = uv * 0.001953125;\n#endif'

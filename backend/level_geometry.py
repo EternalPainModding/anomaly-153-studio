@@ -18,13 +18,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cform_service import (  # noqa: E402
     FAST_CFORM_LIB,
+    GEOM_FLAG_POS_U16_BLOCKS,
     GEOM_FLAG_U16_LOCAL_INDICES,
     GEOM_MAGIC_V2,
     GEOM_MAGIC_V3,
+    GEOM_MAGIC_V4,
     GEOM_UV_SCALE,
     _GeomDrawSpec,
     pack_floats,
     pack_indices_local_u16,
+    pack_positions_blocks,
 )
 from path_security import sanitize_component  # noqa: E402
 from studio_context import (  # noqa: E402
@@ -109,21 +112,26 @@ MAX_ATLAS_DDS_PIXELS = 16_777_216
 
 def encode_geom_payload(groups_meta, pos, norm, uv, tile, idx,
                         vert_count, index_count, allow_u16_indices=True):
-    """Serialise a level-geometry payload (Paket F).
+    """Serialise a level-geometry payload (Paket F + O).
 
-    GEO3 (packed, when the native packers are available): 20-byte
+    GEO4 (current, both packer generations available): 20-byte
     header (magic, verts, indices, json_len, flags), groups JSON
-    (space-padded to 4), positions float32x3, UVs int16x2 at scale
+    (space-padded to 4), position parameter table + block data
+    (Paket O: uint16x3 per 64-vertex block, raw float32 blocks
+    where the step would exceed 2 mm; decode error <= 1 mm per
+    axis, flags & GEOM_FLAG_POS_U16_BLOCKS), UVs int16x2 at scale
     GEOM_UV_SCALE, normals int8x3 normalised (scale 127), aTile
     uint8x2 (exact 0..15), zero padding to 4, then indices: per-draw
     local uint16 when flags & GEOM_FLAG_U16_LOCAL_INDICES (every draw
     owns <=65536 vertices; Promzone max is 12,308), else global
-    uint32.  Positions stay float32 (picking precision).
+    uint32.
 
+    GEO3 (Paket-F packers only): positions float32x3, rest as GEO4.
     GEO2 (legacy fallback, e.g. an older fast_cform.dll): 16-byte
     header, then positions/normals/UVs/aTile all float32 and global
-    uint32 indices.  The frontend decodes both by magic; measured
-    Promzone sizes: GEO2 239.5 MB -> GEO3 ~124.6 MB."""
+    uint32 indices.  The frontend decodes all three by magic;
+    measured Promzone sizes: GEO2 239.5 MB -> GEO3 124.6 MB ->
+    GEO4 ~100.6 MB."""
     json_bytes = json.dumps(groups_meta).encode("utf-8")
     json_bytes += b" " * ((4 - (len(json_bytes) & 3)) & 3)
     packed_norm = pack_floats("s8", norm, vert_count * 3, 127.0)
@@ -147,7 +155,7 @@ def encode_geom_payload(groups_meta, pos, norm, uv, tile, idx,
     ):
         if clamped:
             logger.warning(
-                "GEO3 %s clamped for %d of %d values", label, clamped, total)
+                "packed geometry %s clamped for %d of %d values", label, clamped, total)
     flags = 0
     index_bytes = None
     if allow_u16_indices:
@@ -164,13 +172,22 @@ def encode_geom_payload(groups_meta, pos, norm, uv, tile, idx,
         flags |= GEOM_FLAG_U16_LOCAL_INDICES
     else:
         index_bytes = bytes(idx)[: index_count * 4]
-    hdr = struct.pack("<IIIII", GEOM_MAGIC_V3, vert_count, index_count,
+    packed_pos = pack_positions_blocks(pos, vert_count)
+    if packed_pos is not None:
+        magic = GEOM_MAGIC_V4
+        flags |= GEOM_FLAG_POS_U16_BLOCKS
+        pos_section = packed_pos[0] + packed_pos[1]
+    else:
+        magic = GEOM_MAGIC_V3
+        pos_section = bytes(pos)[: vert_count * 12]
+    hdr = struct.pack("<IIIII", magic, vert_count, index_count,
                       len(json_bytes), flags)
-    body_len = 20 + len(json_bytes) + vert_count * (12 + 4 + 3 + 2)
+    body_len = 20 + len(json_bytes) + len(pos_section) \
+        + vert_count * (4 + 3 + 2)
     pad = (4 - (body_len & 3)) & 3
     return (
         hdr + json_bytes
-        + bytes(pos)[: vert_count * 12]
+        + pos_section
         + packed_uv[0]
         + packed_norm[0]
         + packed_tile[0]

@@ -694,3 +694,104 @@ uint32_t pack_indices_local_u16(
     }
     return 0;
 }
+
+/*
+ * Position block quantisation (Paket O): GEO4 / CFR3 positions.
+ *
+ * A single uint16 grid over a whole level would step ~1.8 cm
+ * (Promzone BBox 1200 m / 65535) and move picking / terrain-snap
+ * surfaces by up to ~9 mm per axis.  Vertex order is not spatially
+ * coherent at large block sizes either (geometry is grouped by
+ * texture), but measured on all five New-Levels levels, blocks of
+ * 64 consecutive vertices are local enough that almost every block
+ * spans <= 131 m.  So positions are quantised per 64-vertex block
+ * against the block's own origin/scale:
+ *
+ *   out_params[block] = origin xyz, scale xyz (float32 x6)
+ *   scale = extent / 65535 per axis, q = round((x - origin) / scale)
+ *
+ * Blocks whose step would exceed max_step (2 mm => decode error
+ * <= 1 mm per axis), and blocks containing a non-finite coordinate,
+ * are stored raw float32 instead (scale = -1,-1,-1 marker), so the
+ * error bound holds for every vertex and corrupt input keeps its
+ * exact previous bytes.  Measured Promzone: geometry positions
+ * 54.1 MB -> ~30 MB, CFORM 25.8 MB -> ~15 MB, max error < 1 mm.
+ *
+ * out_data capacity must be verts*12 (all-raw worst case); the
+ * actual length is returned via out_len.  Returns 0 on success,
+ * 1 on NULL/invalid arguments or insufficient capacity.  This is a
+ * NEW symbol like the Paket-F packers: an older .dll/.so without it
+ * keeps serving GEO3/CFR2, which the frontend also decodes.
+ */
+uint32_t pack_positions_u16_blocks(
+    const float* in, uint32_t verts, uint32_t block_verts,
+    float max_step, float* out_params, uint8_t* out_data,
+    uint32_t out_capacity, uint32_t* out_len, uint32_t* out_raw_blocks
+) {
+    if (!in || !out_params || !out_data || !out_len || !out_raw_blocks)
+        return 1;
+    if (verts == 0 || block_verts == 0 || !isfinite(max_step)
+        || max_step <= 0.0f)
+        return 1;
+    uint32_t blocks = (verts + block_verts - 1) / block_verts;
+    uint32_t written = 0;
+    uint32_t raw_blocks = 0;
+    for (uint32_t b = 0; b < blocks; ++b) {
+        uint32_t start = b * block_verts;
+        uint32_t count = verts - start;
+        if (count > block_verts) count = block_verts;
+        const float* src = in + (size_t)start * 3;
+        float mn[3] = { src[0], src[1], src[2] };
+        float mx[3] = { src[0], src[1], src[2] };
+        int finite = 1;
+        for (uint32_t k = 0; k < count * 3; ++k) {
+            float v = src[k];
+            if (!isfinite(v)) { finite = 0; break; }
+            uint32_t axis = k % 3;
+            if (v < mn[axis]) mn[axis] = v;
+            if (v > mx[axis]) mx[axis] = v;
+        }
+        float scale[3];
+        int raw = !finite;
+        for (int axis = 0; axis < 3; ++axis) {
+            double extent = (double)mx[axis] - (double)mn[axis];
+            scale[axis] = (float)(extent / 65535.0);
+            if (finite && scale[axis] > max_step) raw = 1;
+        }
+        float* params = out_params + (size_t)b * 6;
+        if (raw) {
+            uint32_t need = count * 12;
+            if (written + need > out_capacity) return 1;
+            params[0] = params[1] = params[2] = 0.0f;
+            params[3] = params[4] = params[5] = -1.0f;
+            memcpy(out_data + written, src, need);
+            written += need;
+            raw_blocks++;
+            continue;
+        }
+        uint32_t need = count * 6;
+        if (written + need > out_capacity) return 1;
+        params[0] = mn[0]; params[1] = mn[1]; params[2] = mn[2];
+        params[3] = scale[0]; params[4] = scale[1]; params[5] = scale[2];
+        uint8_t* dst = out_data + written;
+        for (uint32_t k = 0; k < count; ++k) {
+            for (int axis = 0; axis < 3; ++axis) {
+                float s = scale[axis];
+                long q = 0;
+                if (s > 0.0f) {
+                    double v = ((double)src[k * 3 + axis] - (double)mn[axis])
+                               / (double)s;
+                    q = lround(v);
+                    if (q < 0) q = 0;
+                    if (q > 65535) q = 65535;
+                }
+                uint16_t qv = (uint16_t)q;
+                memcpy(dst + (k * 3 + axis) * 2, &qv, sizeof(qv));
+            }
+        }
+        written += need;
+    }
+    *out_len = written;
+    *out_raw_blocks = raw_blocks;
+    return 0;
+}
