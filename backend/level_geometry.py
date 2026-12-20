@@ -6,6 +6,7 @@ re-exports these names.
 from __future__ import annotations
 
 import ctypes
+from collections import OrderedDict
 import io
 import json
 import logging
@@ -35,8 +36,45 @@ from texture_pipeline import (  # noqa: E402
     resolve_dds_path,
 )
 
-MEM_LEVEL_GEOM_CACHE = {}
+# LRU cache with a byte budget (Paket D): one big level payload is
+# ~230 MB (promzona measured), so the old "max 4 entries, then clear
+# everything" rule could pin ~1 GB and threw away warm levels.
+MEM_LEVEL_GEOM_CACHE = OrderedDict()
 MEM_LEVEL_GEOM_TEX_LIST = {}
+# Per-level atlas-cap accounting so dropped textures are reported
+# honestly instead of silently missing from the 3D view.
+MEM_LEVEL_GEOM_TEX_STATS = {}
+MAX_GEOM_CACHE_BYTES = 512 * 1024 * 1024
+ATLAS_TILE_CAP = 256  # 16x16 tiles of 128px in a 2048x2048 atlas
+
+
+def geom_cache_get(level_name: str) -> bytes | None:
+    payload = MEM_LEVEL_GEOM_CACHE.get(level_name)
+    if payload is not None:
+        MEM_LEVEL_GEOM_CACHE.move_to_end(level_name)
+    return payload
+
+
+def geom_cache_put(level_name: str, payload: bytes,
+                   budget: int = MAX_GEOM_CACHE_BYTES) -> bool:
+    """Cache *payload* under a total byte budget, evicting LRU first.
+
+    A single payload larger than the budget is not cached (it is
+    still returned to the caller); returns True when cached."""
+    if len(payload) > budget:
+        MEM_LEVEL_GEOM_CACHE.pop(level_name, None)
+        return False
+    MEM_LEVEL_GEOM_CACHE[level_name] = payload
+    MEM_LEVEL_GEOM_CACHE.move_to_end(level_name)
+    total = sum(len(p) for p in MEM_LEVEL_GEOM_CACHE.values())
+    while total > budget and len(MEM_LEVEL_GEOM_CACHE) > 1:
+        _, evicted = MEM_LEVEL_GEOM_CACHE.popitem(last=False)
+        total -= len(evicted)
+    return True
+
+
+def geom_cache_bytes() -> int:
+    return sum(len(p) for p in MEM_LEVEL_GEOM_CACHE.values())
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +92,9 @@ MAX_ATLAS_DDS_PIXELS = 16_777_216
 
 def load_level_geom_binary_payload(level_name: str) -> bytes | None:
     """Extract all static building/structure/prop visuals from level + level.geom with their exact UVs and textures."""
-    if level_name in MEM_LEVEL_GEOM_CACHE:
-        return MEM_LEVEL_GEOM_CACHE[level_name]
+    cached = geom_cache_get(level_name)
+    if cached is not None:
+        return cached
     lvl_dir = resolve_level_dir(level_name)
     lvl_path = lvl_dir / "level"
     geom_path = lvl_dir / "level.geom"
@@ -258,7 +297,7 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
         total_v = 0
         total_i = 0
         zero_xform = (ctypes.c_float * 16)(*([0.0] * 16))
-        for t_idx, tex in enumerate(ordered_tex[:256]):
+        for t_idx, tex in enumerate(ordered_tex[:ATLAS_TILE_CAP]):
             glist = buckets[tex]
             draws_meta = []
             grp_start_idx = cur_idx
@@ -290,7 +329,24 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
             t_low = tex.lower()
             is_alpha = any(k in t_low for k in ("bushes", "frond", "spruce", "pine", "birch", "poplar", "oak", "fuflo", "vetka", "setka", "rabica", "kamish", "ivy", "leaf")) and not any(k in t_low for k in ("bark", "spil", "cap"))
             groups_meta.append({"tex": tex, "start": grp_start_idx, "count": grp_i, "tile_idx": t_idx, "alpha": is_alpha, "draws": draws_meta})
-        MEM_LEVEL_GEOM_TEX_LIST[level_name] = ordered_tex[:256]
+        MEM_LEVEL_GEOM_TEX_LIST[level_name] = ordered_tex[:ATLAS_TILE_CAP]
+        dropped_tex = ordered_tex[ATLAS_TILE_CAP:]
+        dropped_idx = sum(sum(g[5] for g in buckets[t]) for t in dropped_tex)
+        MEM_LEVEL_GEOM_TEX_STATS[level_name] = {
+            "textures_total": len(ordered_tex),
+            "textures_kept": min(len(ordered_tex), ATLAS_TILE_CAP),
+            "textures_dropped": len(dropped_tex),
+            "dropped_indices": dropped_idx,
+            "atlas_tile_cap": ATLAS_TILE_CAP,
+        }
+        if dropped_tex:
+            logger.warning(
+                "level.geom atlas cap for %s: %d of %d textures kept, "
+                "%d textures (%d indices) dropped -- their geometry "
+                "is not shown; see MEM_LEVEL_GEOM_TEX_STATS",
+                level_name, ATLAS_TILE_CAP, len(ordered_tex),
+                len(dropped_tex), dropped_idx,
+            )
 
         n_vb = len(vb_slices)
         n_ib = len(ib_slices)
@@ -334,9 +390,12 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
             + bytes(out_tile)[: v_tot.value * 8]
             + bytes(out_idx)[: i_tot.value * 4]
         )
-        if len(MEM_LEVEL_GEOM_CACHE) >= 4:
-            MEM_LEVEL_GEOM_CACHE.clear()
-        MEM_LEVEL_GEOM_CACHE[level_name] = payload
+        if not geom_cache_put(level_name, payload):
+            logger.warning(
+                "level.geom payload for %s is %d bytes, over the %d-byte "
+                "cache budget; serving uncached",
+                level_name, len(payload), MAX_GEOM_CACHE_BYTES,
+            )
         return payload
     except Exception:
         logger.exception("load_level_geom_binary_payload failed for %s", level_name)
@@ -373,7 +432,7 @@ def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
         atlas = Image.new("RGBA", (TILE * GRID, TILE * GRID), (150, 146, 138, 255))
         lut_bright = [min(255, int(v * 1.38 + 10)) for v in range(256)]
         lut_ident = list(range(256))
-        for idx, tex_rel in enumerate(tex_list[:256]):
+        for idx, tex_rel in enumerate(tex_list[:ATLAS_TILE_CAP]):
             col = idx & 15
             row = idx >> 4
             clean = normalize_tex_rel(tex_rel)
@@ -456,6 +515,7 @@ def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
 def invalidate_level_geometry_caches() -> None:
     MEM_LEVEL_GEOM_CACHE.clear()
     MEM_LEVEL_GEOM_TEX_LIST.clear()
+    MEM_LEVEL_GEOM_TEX_STATS.clear()
 
 
 from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402

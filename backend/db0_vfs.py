@@ -950,6 +950,13 @@ def discover_levels(
 _MOUNT_MARKER_NAME = ".core_mounted_v2.json"
 _MOUNT_VERSION_CURRENT: Optional[str] = None
 _MARKER_CACHE: Dict[str, Any] = {}
+# Paket D: levels already materialized in this process, keyed by
+# (level, mount version).  The on-disk fast path below requires a
+# terrain/ directory, which addon levels like promzona do not have
+# (terrain_*.dds files instead), so every resolve_level_dir() call
+# rescanned the archive entries + loose tree (~0.57 s measured) --
+# on every geometry/CFORM/texture request.
+_ENSURED_LEVELS: set = set()
 
 
 def mount_version(vfs: "AnomalyDb0VFS") -> str:
@@ -1192,8 +1199,15 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
     mount = get_vfs_mount_dir()
     safe_level = sanitize_component(level_id, fallback="level")
     lvl_dir = safe_join(mount, "levels", safe_level)
+    version_token = mount_version(vfs) if vfs is not None else _MOUNT_VERSION_CURRENT
+    ensured_key = (safe_level.lower(), version_token)
+    if (ensured_key in _ENSURED_LEVELS
+            and (lvl_dir / "level.cform").is_file()
+            and (lvl_dir / "level.ai").is_file()):
+        return lvl_dir
     if ((lvl_dir / "level.cform").is_file() and (lvl_dir / "level.ai").is_file()
             and (lvl_dir / "terrain").is_dir() and _mount_is_current(mount, vfs)):
+        _ENSURED_LEVELS.add(ensured_key)
         return lvl_dir
     if vfs is None:
         vfs = get_global_vfs()
@@ -1259,4 +1273,18 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
                         atomic_copy_file(src, dest)
                         mounted_bytes += size
                     mounted += 1
+    # Remember under the now-current mount version (get_global_vfs
+    # above may have published it); a version change misses the key
+    # and re-mounts, exactly like the on-disk fast path.
+    _ENSURED_LEVELS.add(
+        (safe_level.lower(),
+         mount_version(vfs) if vfs is not None else _MOUNT_VERSION_CURRENT))
     return lvl_dir
+
+
+def _clear_ensured_levels() -> None:
+    _ENSURED_LEVELS.clear()
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("vfs_ensured_levels", _clear_ensured_levels)

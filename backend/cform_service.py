@@ -7,6 +7,7 @@ library is missing/unloadable, exactly as before.
 from __future__ import annotations
 
 import ctypes
+from collections import OrderedDict
 import logging
 import math
 import os
@@ -25,6 +26,38 @@ logger = logging.getLogger(__name__)
 MAX_CFORM_FILE_BYTES = 512 * 1024 * 1024
 MAX_CFORM_VERTICES = 4_000_000
 MAX_CFORM_FACES = 8_000_000
+
+# Paket D: the CFORM payload (111 MB for promzona, >1 s to build)
+# was rebuilt on every request.  Cache it LRU under a byte budget,
+# keyed by file identity so a changed level.cform never serves
+# stale data; settings/hot-reload invalidation clears it too.
+MEM_CFORM_CACHE = OrderedDict()
+MAX_CFORM_CACHE_BYTES = 256 * 1024 * 1024
+
+
+def cform_cache_get(key) -> bytes | None:
+    payload = MEM_CFORM_CACHE.get(key)
+    if payload is not None:
+        MEM_CFORM_CACHE.move_to_end(key)
+    return payload
+
+
+def cform_cache_put(key, payload: bytes,
+                    budget: int = MAX_CFORM_CACHE_BYTES) -> bool:
+    if len(payload) > budget:
+        MEM_CFORM_CACHE.pop(key, None)
+        return False
+    MEM_CFORM_CACHE[key] = payload
+    MEM_CFORM_CACHE.move_to_end(key)
+    total = sum(len(p) for p in MEM_CFORM_CACHE.values())
+    while total > budget and len(MEM_CFORM_CACHE) > 1:
+        _, evicted = MEM_CFORM_CACHE.popitem(last=False)
+        total -= len(evicted)
+    return True
+
+
+def invalidate_cform_cache() -> None:
+    MEM_CFORM_CACHE.clear()
 
 
 class _GeomDrawSpec(ctypes.Structure):
@@ -118,11 +151,16 @@ def load_cform_binary_payload(level_name: str) -> bytes | None:
     if not cform_path.is_file() or FAST_CFORM_LIB is None:
         return None
     try:
-        if cform_path.stat().st_size > MAX_CFORM_FILE_BYTES:
+        stat = cform_path.stat()
+        if stat.st_size > MAX_CFORM_FILE_BYTES:
             logger.warning("level.cform too large, refusing: %s", cform_path)
             return None
     except OSError:
         return None
+    cache_key = (level_name, str(cform_path), stat.st_mtime_ns, stat.st_size)
+    cached = cform_cache_get(cache_key)
+    if cached is not None:
+        return cached
     raw_cform = cform_path.read_bytes()
     if len(raw_cform) > MAX_CFORM_FILE_BYTES:
         return None
@@ -208,7 +246,7 @@ def load_cform_binary_payload(level_name: str) -> bytes | None:
         out_cat_counts[4],
         out_cat_counts[5],
     )
-    return (
+    payload = (
         out_hdr
         + bytes(out_verts)
         + bytes(out_colors)
@@ -216,3 +254,9 @@ def load_cform_binary_payload(level_name: str) -> bytes | None:
         + bytes(out_tri_mats)[: rc * 2]
         + bytes(out_tri_sectors)[: rc * 2]
     )
+    cform_cache_put(cache_key, payload)
+    return payload
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("cform", invalidate_cform_cache)

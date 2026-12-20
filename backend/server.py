@@ -128,6 +128,7 @@ from cform_service import (  # noqa: E402,F401
 from level_geometry import (  # noqa: E402,F401
     MEM_LEVEL_GEOM_CACHE,
     MEM_LEVEL_GEOM_TEX_LIST,
+    MEM_LEVEL_GEOM_TEX_STATS,
     build_level_geom_atlas_png,
     load_level_geom_binary_payload,
 )
@@ -741,6 +742,18 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(len(payload)))
+            # Honest atlas-cap accounting (Paket D): textures beyond
+            # the 256-tile atlas are dropped with their geometry;
+            # the UI must be able to say so instead of hiding it.
+            tex_stats = MEM_LEVEL_GEOM_TEX_STATS.get(lvl) or {}
+            if tex_stats:
+                self.send_header(
+                    "X-Studio-Geom-Textures",
+                    f"kept={tex_stats.get('textures_kept', 0)}"
+                    f";total={tex_stats.get('textures_total', 0)}"
+                    f";dropped={tex_stats.get('textures_dropped', 0)}"
+                    f";dropped_indices={tex_stats.get('dropped_indices', 0)}",
+                )
             self.end_headers()
             self.wfile.write(payload)
             return
