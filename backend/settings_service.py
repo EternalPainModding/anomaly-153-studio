@@ -14,6 +14,13 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, List
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from path_security import PathTraversalError, is_within, safe_join  # noqa: E402
+
+# Caps against zip bombs / runaway imports from untrusted mod archives.
+MAX_IMPORT_FILES = 20000
+MAX_IMPORT_BYTES = 4 * 1024 * 1024 * 1024
+
 STUDIO_ROOT = (
     Path(os.environ["ANOMALY_STUDIO_ROOT"]).resolve()
     if os.environ.get("ANOMALY_STUDIO_ROOT")
@@ -243,16 +250,23 @@ def browse_directory_dialog(title: str = "Select Directory", initial_dir: str = 
     init_p = str(Path(initial_dir).expanduser()) if initial_dir and Path(initial_dir).expanduser().is_dir() else str(Path.home())
     if os.name == "nt":
         try:
+            # Title/path travel via the environment, never interpolated
+            # into the script text (json.dumps is not PowerShell escaping;
+            # "$(...)" in a title would otherwise execute).
             ps_script = (
                 "Add-Type -AssemblyName System.Windows.Forms; "
                 "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
-                f"$f.Description = {json.dumps(title)}; "
-                f"$f.SelectedPath = {json.dumps(init_p)}; "
+                "$f.Description = $env:ANOMALY_STUDIO_DIALOG_TITLE; "
+                "$f.SelectedPath = $env:ANOMALY_STUDIO_DIALOG_INIT; "
                 "$f.ShowNewFolderButton = $true; "
                 "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }"
             )
+            ps_env = os.environ.copy()
+            ps_env["ANOMALY_STUDIO_DIALOG_TITLE"] = str(title)
+            ps_env["ANOMALY_STUDIO_DIALOG_INIT"] = str(init_p)
             res = subprocess.run(
                 ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+                env=ps_env,
                 capture_output=True,
                 text=True,
                 timeout=120,
@@ -387,16 +401,30 @@ def import_mod_into_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     else:
         proj_id = project_service.sanitize_project_id(payload.get("project_id") or st.get("active_project") or "default")
 
-    dest_gamedata = PROJECTS_DIR / proj_id / "gamedata"
+    dest_gamedata = safe_join(PROJECTS_DIR, proj_id, "gamedata")
     dest_gamedata.mkdir(parents=True, exist_ok=True)
     copied_files: List[str] = []
+    total_bytes = 0
+
+    def _budget(nbytes: int) -> bool:
+        nonlocal total_bytes
+        total_bytes += max(0, nbytes)
+        return len(copied_files) < MAX_IMPORT_FILES and total_bytes <= MAX_IMPORT_BYTES
 
     if src.is_dir():
         src_root = src / "gamedata" if (src / "gamedata").is_dir() else src
         for f in sorted(src_root.rglob("*")):
             if f.is_file() and not f.name.startswith(".") and f.name != "meta.ini":
+                # Never follow symlinks out of the mod folder.
+                if not is_within(f, src_root):
+                    continue
                 rel = f.relative_to(src_root)
-                target = dest_gamedata / rel
+                if not _budget(f.stat().st_size):
+                    return {"ok": False, "error": "Import exceeds size/file-count limit"}
+                try:
+                    target = safe_join(dest_gamedata, rel.as_posix())
+                except PathTraversalError:
+                    continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, target)
                 copied_files.append(rel.as_posix())
@@ -410,20 +438,28 @@ def import_mod_into_project(payload: Dict[str, Any]) -> Dict[str, Any]:
                     norm = norm[len("gamedata/"):]
                 if not norm or norm.startswith(".") or norm == "meta.ini":
                     continue
-                target = (dest_gamedata / norm).resolve()
-                if str(target).startswith(str(dest_gamedata.resolve())):
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(zf.read(member))
-                    copied_files.append(norm)
+                if not _budget(member.file_size):
+                    return {"ok": False, "error": "Import exceeds size/file-count limit"}
+                try:
+                    target = safe_join(dest_gamedata, norm)
+                except PathTraversalError:
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(zf.read(member))
+                copied_files.append(norm)
     elif src.is_file() and src.suffix.lower().startswith(".db"):
         entries = db0_vfs.read_db0_toc(str(src))
         for e in entries:
             if e.size_real > 0:
-                target = (dest_gamedata / e.vfs_path).resolve()
-                if str(target).startswith(str(dest_gamedata.resolve())):
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(db0_vfs.extract_db0_entry(e))
-                    copied_files.append(e.vfs_path)
+                if not _budget(e.size_real):
+                    return {"ok": False, "error": "Import exceeds size/file-count limit"}
+                try:
+                    target = safe_join(dest_gamedata, e.vfs_path)
+                except PathTraversalError:
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(db0_vfs.extract_db0_entry(e))
+                copied_files.append(e.vfs_path)
     else:
         return {"ok": False, "error": f"Unsupported mod format: {src}"}
 
