@@ -14,8 +14,8 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     document.body.appendChild(box);
   }
   box.style.background = isError ? "rgba(65,18,18,0.95)" : "rgba(16,38,28,0.95)";
-  box.style.border = isError ? "1px solid #f85149" : "1px solid #2ea043";
-  box.style.color = isError ? "#ffa198" : "#7ee787";
+  box.style.border = isError ? "1px solid #d29a86" : "1px solid #7d8a5f";
+  box.style.color = isError ? "#d29a86" : "#a9b287";
   box.textContent = String(msg || "");
   box.style.opacity = "1";
   clearTimeout(window._studioToastTimer);
@@ -129,15 +129,15 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
         display: inline-flex;
         align-items: center;
         gap: 3px;
-        background: #0d1117;
-        border: 1px solid #2b3542;
+        background: #202326;
+        border: 1px solid #174b50;
         border-radius: 6px;
         padding: 2px;
         margin-right: 8px;
       }
       .segment-switch-btn {
         background: transparent;
-        color: #8b96a5;
+        color: #bdbcb2;
         border: 1px solid transparent;
         padding: 5px 10px;
         border-radius: 4px;
@@ -151,22 +151,22 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
         white-space: nowrap;
       }
       .segment-switch-btn:hover {
-        color: #e2e6ec;
+        color: #e9e7de;
         background: rgba(255, 255, 255, 0.04);
       }
       .segment-switch-btn.active[data-segment="core"] {
         background: rgba(229, 154, 46, 0.16);
-        color: #e59a2e;
+        color: #c58a3a;
         border-color: rgba(229, 154, 46, 0.55);
       }
       .segment-switch-btn.active[data-segment="lab"] {
         background: rgba(74, 158, 255, 0.16);
-        color: #4a9eff;
+        color: #a9c8c4;
         border-color: rgba(74, 158, 255, 0.55);
       }
       .segment-switch-btn.active[data-segment="all"] {
         background: rgba(66, 200, 122, 0.16);
-        color: #42c87a;
+        color: #a9b287;
         border-color: rgba(66, 200, 122, 0.55);
       }
       .nav-btn {
@@ -184,8 +184,8 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
         flex-wrap: wrap;
         gap: 10px;
         padding: 8px 12px;
-        background: #141920;
-        border-bottom: 1px solid #2b3542;
+        background: #202326;
+        border-bottom: 1px solid #174b50;
       }
       .quest-core-toolbar label {
         display: inline-flex;
@@ -193,7 +193,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
         gap: 6px;
         font-size: 12px;
         font-weight: 600;
-        color: #42c87a;
+        color: #a9b287;
         cursor: pointer;
         padding: 4px 8px;
         border-radius: 4px;
@@ -206,10 +206,10 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
         right: 18px;
         z-index: 9999;
         max-width: 520px;
-        background: #161c24;
-        color: #e2e6ec;
-        border: 1px solid #e59a2e;
-        border-left: 4px solid #e59a2e;
+        background: #202326;
+        color: #e9e7de;
+        border: 1px solid #c58a3a;
+        border-left: 4px solid #c58a3a;
         padding: 10px 14px;
         border-radius: 6px;
         font-size: 12px;
@@ -227,11 +227,11 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       banner.className = 'studio-toast-banner';
       document.body.appendChild(banner);
     }
-    banner.style.borderColor = isError ? '#e54848' : '#42c87a';
-    banner.style.borderLeftColor = isError ? '#e54848' : '#42c87a';
+    banner.style.borderColor = isError ? '#d29a86' : '#a9b287';
+    banner.style.borderLeftColor = isError ? '#d29a86' : '#a9b287';
     banner.innerHTML = `
-      <div style="font-weight:700;margin-bottom:4px;color:${isError ? '#e54848' : '#42c87a'};">${escapeHtml(title)}</div>
-      <div style="color:#b8c2cc;white-space:pre-wrap;font-family:monospace;font-size:11px;">${escapeHtml(details || '')}</div>
+      <div style="font-weight:700;margin-bottom:4px;color:${isError ? '#d29a86' : '#a9b287'};">${escapeHtml(title)}</div>
+      <div style="color:#bdbcb2;white-space:pre-wrap;font-family:monospace;font-size:11px;">${escapeHtml(details || '')}</div>
     `;
     banner.style.display = 'block';
     clearTimeout(banner._hideTimer);
@@ -471,29 +471,29 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     panel.style.cssText = 'display:none;position:fixed;inset:0;z-index:100000;'
       + 'background:rgba(2,6,16,0.72);align-items:center;justify-content:center;';
     panel.innerHTML = `
-      <div style="background:#0f172a;border:1px solid #38bdf8;border-radius:10px;
-                  padding:16px 18px;width:min(480px,92vw);color:#e2e8f0;
+      <div style="background:#202326;border:1px solid #8ab8b8;border-radius:10px;
+                  padding:16px 18px;width:min(480px,92vw);color:#e9e7de;
                   display:flex;flex-direction:column;gap:8px;">
-        <div style="font-weight:700;font-size:14px;color:#38bdf8;">Quest Item Cloner</div>
-        <div style="font-size:11px;color:#94a3b8;">
+        <div style="font-weight:700;font-size:14px;color:#8ab8b8;">Quest Item Cloner</div>
+        <div style="font-size:11px;color:#a3a49b;">
           Clones a verified quest-item template into the custom quest
           items index (LTX/DLTX + string table, bundled on export).
           An existing item with the same section ID is replaced --
           the result line says so.
         </div>
-        <label style="font-size:11px;color:#cbd5e1;">Template
+        <label style="font-size:11px;color:#bdbcb2;">Template
           <select id="selClonerTemplate" class="search-box" style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;"></select>
         </label>
-        <label style="font-size:11px;color:#cbd5e1;">New section ID
+        <label style="font-size:11px;color:#bdbcb2;">New section ID
           <input type="text" id="inpClonerSection" class="search-box" maxlength="128"
                  style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
         </label>
-        <label style="font-size:11px;color:#cbd5e1;">Inventory display name
+        <label style="font-size:11px;color:#bdbcb2;">Inventory display name
           <input type="text" id="inpClonerName" class="search-box" maxlength="256"
                  style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
         </label>
-        <div id="lblClonerPreview" style="font-size:11px;color:#94a3b8;font-family:monospace;"></div>
-        <div id="lblClonerStatus" style="font-size:11px;color:#cbd5e1;"></div>
+        <div id="lblClonerPreview" style="font-size:11px;color:#a3a49b;font-family:monospace;"></div>
+        <div id="lblClonerStatus" style="font-size:11px;color:#bdbcb2;"></div>
         <div style="display:flex;gap:8px;justify-content:flex-end;">
           <button type="button" class="btn" id="btnClonerClose" style="padding:5px 10px;font-size:12px;">Close</button>
           <button type="button" class="btn primary" id="btnClonerClone" style="padding:5px 10px;font-size:12px;">Clone quest item</button>
@@ -549,13 +549,13 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
           sel.value, inpSection.value, inpName.value);
         if (!v.ok) {
           status.textContent = v.error;
-          status.style.color = '#f87171';
+          status.style.color = '#d29a86';
           return;
         }
         const autoStart = Boolean(
           document.getElementById('chkQuestAutoStart')?.checked);
         status.textContent = 'Cloning…';
-        status.style.color = '#cbd5e1';
+        status.style.color = '#bdbcb2';
         try {
           const resp = await fetch('/api/quests/clone_item', {
             method: 'POST',
@@ -584,7 +584,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
             + (data.bundle
               ? ' Bundled into gamedata.'
               : ' DLTX/LTX blocks generated (bundled on export).');
-          status.style.color = '#7ee787';
+          status.style.color = '#a9b287';
           showStudioToast(
             'Quest Item Cloned Successfully',
             `Section: [${data.section_id || v.section}]\n`
@@ -598,7 +598,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
         } catch (err) {
           status.textContent =
             `Clone failed: ${err.message || err}`;
-          status.style.color = '#f87171';
+          status.style.color = '#d29a86';
           showStudioToast(
             'Quest Item Clone Error', String(err.message || err), true);
         }
@@ -614,7 +614,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     const inpName = panel.querySelector('#inpClonerName');
     const status = panel.querySelector('#lblClonerStatus');
     status.textContent = 'Loading templates…';
-    status.style.color = '#cbd5e1';
+    status.style.color = '#bdbcb2';
     const templates = await loadQuestItemTemplates();
     const prev = sel.value;
     sel.innerHTML = templates.map((t) =>
@@ -718,9 +718,9 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     if (!document.getElementById('chkQuestAutoStart')) {
       const lbl = document.createElement('label');
       lbl.title = 'Starts the quest immediately after game load for rapid in-game testing';
-      lbl.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:5px;background:#0f172a;border:1px solid #334155;color:#cbd5e1;font-size:11px;cursor:pointer;white-space:nowrap;';
+      lbl.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:5px;background:#202326;border:1px solid #3b4044;color:#bdbcb2;font-size:11px;cursor:pointer;white-space:nowrap;';
       lbl.innerHTML = `
-        <input type="checkbox" id="chkQuestAutoStart" checked style="margin:0;accent-color:#38bdf8;" />
+        <input type="checkbox" id="chkQuestAutoStart" checked style="margin:0;accent-color:#8ab8b8;" />
         <span>Auto-Start</span>
       `;
       rightCluster.appendChild(lbl);
@@ -731,7 +731,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       btnClone.type = 'button';
       btnClone.id = 'btnOpenItemCloner';
       btnClone.className = 'btn';
-      btnClone.style.cssText = 'padding:4px 9px;font-size:11px;border-color:#475569;color:#e2e8f0;background:#1e293b;white-space:nowrap;';
+      btnClone.style.cssText = 'padding:4px 9px;font-size:11px;border-color:#555b57;color:#e9e7de;background:#303438;white-space:nowrap;';
       btnClone.textContent = 'Item Cloner';
       btnClone.addEventListener('click', triggerQuestItemCloner);
       rightCluster.appendChild(btnClone);
@@ -742,7 +742,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       btnCheck.type = 'button';
       btnCheck.id = 'btnRunXrayTypecheck';
       btnCheck.className = 'btn';
-      btnCheck.style.cssText = 'padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;background:rgba(56,189,248,0.08);white-space:nowrap;';
+      btnCheck.style.cssText = 'padding:4px 9px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;background:rgba(138,184,184,0.08);white-space:nowrap;';
       btnCheck.textContent = 'Pre-Flight Check';
       btnCheck.addEventListener('click', triggerXrayPreFlightTypecheck);
       rightCluster.appendChild(btnCheck);
@@ -843,9 +843,9 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
         drawer = document.createElement('div');
         drawer.id = 'landscapeCraterCard';
         drawer.className = 'stat-card';
-        drawer.style.cssText = 'border-left:3px solid #e59a2e; background:#141b22; margin-top:8px;';
+        drawer.style.cssText = 'border-left:3px solid #c58a3a; background:#2c3133; margin-top:8px;';
         drawer.innerHTML = `
-          <div style="font-weight:700;font-size:11px;color:#e59a2e;text-transform:uppercase;margin-bottom:6px;">
+          <div style="font-weight:700;font-size:11px;color:#c58a3a;text-transform:uppercase;margin-bottom:6px;">
             5-Layer Landscape & Crater Patcher (not in this build)
           </div>
         `;
@@ -877,15 +877,15 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     card.className = 'stat-card';
     card.style.cssText = 'padding:18px; border:1px solid rgba(16,185,129,0.45); background:rgba(15,23,42,0.92); margin-bottom:16px;';
     card.innerHTML = `
-      <h2 style="color:#34d399; margin-bottom:8px;">Mod Organizer 2 (.zip) Export & Pre-Flight Validator</h2>
+      <h2 style="color:#a9b287; margin-bottom:8px;">Mod Organizer 2 (.zip) Export & Pre-Flight Validator</h2>
       <p style="color:var(--text-muted); margin-bottom:12px; font-size:13px;">
         Validates your mod package prior to export against Anomaly 1.5.3 (64-bit Monolith Engine) rules (encoding, LVID/GVID graph consistency, XML includes, OGF paths, and Lua syntax) and packages a ready-to-install archive for <b>Mod Organizer 2 (MO2)</b> or standalone Anomaly 1.5.3.
       </p>
       <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
-        <button type="button" class="btn btn-primary" id="btnPackTabRunTypecheck" style="background:#059669; border-color:#10b981; padding:8px 14px; font-weight:700;">
+        <button type="button" class="btn btn-primary" id="btnPackTabRunTypecheck" style="background:#51583b; border-color:#7d8a5f; padding:8px 14px; font-weight:700;">
           Run Pre-Flight Check
         </button>
-        <button type="button" class="btn btn-primary" id="btnPackTabExportMo2Zip" style="background:#0284c7; border-color:#38bdf8; padding:8px 14px; font-weight:700;">
+        <button type="button" class="btn btn-primary" id="btnPackTabExportMo2Zip" style="background:#174b50; border-color:#8ab8b8; padding:8px 14px; font-weight:700;">
           Export MO2 Mod Package (.zip)
         </button>
 
@@ -941,12 +941,12 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     if (mapDrawer && !document.getElementById("btnNavMeshTools")) {
       const bar = document.createElement("div");
       bar.id = "sdk07CoreMapActions";
-      bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding:6px;background:rgba(20,26,34,0.9);border:1px solid #334155;border-radius:6px;";
+      bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding:6px;background:rgba(20,26,34,0.9);border:1px solid #3b4044;border-radius:6px;";
       bar.innerHTML = `
-        <button id="btnNavMeshTools" type="button" disabled title="Not in this build (backend 503)" style="padding:5px 9px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;">xrAI NavMesh-Builder — not in this build</button>
-        <button id="btnPlaceStaticProp" type="button" disabled title="Not in this build: static_prop_placer backend module is missing (HTTP 503). Placed objects export via Lua spawns instead." style="padding:5px 9px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;">Bake Static 3D Prop + CFORM — not in this build</button>
-        <button id="btnSmartWaypointBuilder" type="button" style="padding:5px 9px;background:#10b981;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">Smart-Terrain & Waypoints</button>
-        <button id="btnSpawnCatalogPicker" type="button" style="padding:5px 9px;background:#f59e0b;color:#111;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:700;">Verified Spawn Catalog</button>
+        <button id="btnNavMeshTools" type="button" disabled title="Not in this build (backend 503)" style="padding:5px 9px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;">xrAI NavMesh-Builder — not in this build</button>
+        <button id="btnPlaceStaticProp" type="button" disabled title="Not in this build: static_prop_placer backend module is missing (HTTP 503). Placed objects export via Lua spawns instead." style="padding:5px 9px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;">Bake Static 3D Prop + CFORM — not in this build</button>
+        <button id="btnSmartWaypointBuilder" type="button" style="padding:5px 9px;background:#7d8a5f;color:#f0eee6;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">Smart-Terrain & Waypoints</button>
+        <button id="btnSpawnCatalogPicker" type="button" style="padding:5px 9px;background:#c58a3a;color:#202326;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:700;">Verified Spawn Catalog</button>
       `;
       mapDrawer.appendChild(bar);
 
@@ -989,7 +989,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       b.textContent = "ActorEditor: Binary Patch OGF — not in this build";
       b.disabled = true;
       b.title = "Not in this build: no backend endpoint for binary OGF patching";
-      b.style.cssText = "padding:5px 10px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;";
+      b.style.cssText = "padding:5px 10px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;";
       ogfToolbar.appendChild(b);
     }
 
@@ -998,8 +998,8 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       const wrap = document.createElement("div");
       wrap.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:8px;width:250px;flex:none;align-self:flex-start;";
       wrap.innerHTML = `
-        <button id="btnGenerateThmDds" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:12px;font-weight:600;">Texture Pipeline: Generate .dds + .thm — not in this build</button>
-        <button id="btnCompilePpeXr" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:12px;font-weight:600;">Postprocess (.ppe) & .xr Compiler — not in this build</button>
+        <button id="btnGenerateThmDds" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:12px;font-weight:600;">Texture Pipeline: Generate .dds + .thm — not in this build</button>
+        <button id="btnCompilePpeXr" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:12px;font-weight:600;">Postprocess (.ppe) & .xr Compiler — not in this build</button>
       `;
       sdkTab.prepend(wrap);
     }
@@ -1021,8 +1021,8 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     const btn = document.getElementById("btnToggleRealGrassTex");
     const chk = document.getElementById("chkRealGrassDetails");
     if (btn) {
-      btn.style.background = window._realTexturesEnabled ? "#16a34a" : "#334155";
-      btn.style.borderColor = window._realTexturesEnabled ? "#4ade80" : "#64748b";
+      btn.style.background = window._realTexturesEnabled ? "#7d8a5f" : "#3b4044";
+      btn.style.borderColor = window._realTexturesEnabled ? "#a9b287" : "#777873";
       btn.innerHTML = window._realTexturesEnabled
         ? "3D Grass (level.details): ON"
         : "3D Grass (level.details): OFF";
@@ -1051,7 +1051,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       // Never use vertexColors on terrain (cform vertex colors have per-vertex lighting variations that look blotchy);
       // instead slightly warm/saturate material.color in Detail+Grass mode so 3D grass + splat terrain look natural and distinct!
       cformMeshes[0].material.vertexColors = false;
-      cformMeshes[0].material.color.setHex(window._realTexturesEnabled ? 0xe2f4d0 : 0xffffff);
+      cformMeshes[0].material.color.setHex(window._realTexturesEnabled ? 0xe9e7de : 0xffffff);
       cformMeshes[0].material.needsUpdate = true;
     }
 
@@ -1159,7 +1159,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
 
       const grassMat = new THREE.MeshLambertMaterial({
         map: atlasTex,
-        color: atlasTex ? 0xffffff : 0x5c8a3c,
+        color: atlasTex ? 0xffffff : 0x51583b,
         alphaTest: 0.28,
         // Cutout only: transparent+alphaTest double-blends edges and
         // breaks instanced depth sorting (halos / see-through tufts).
@@ -1216,7 +1216,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       btn.id = "btnToggleRealGrassTex";
       btn.type = "button";
       btn.className = "btn";
-      btn.style.cssText = "padding:5px 10px;background:#334155;color:#f8fafc;border:1px solid #64748b;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600;";
+      btn.style.cssText = "padding:5px 10px;background:#3b4044;color:#f0eee6;border:1px solid #777873;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600;";
       btn.innerHTML = "3D Grass (level.details): OFF";
       btn.title = "Toggle 3D grass instances from level.details. The terrain texture (splat) does not change.";
       btn.onclick = () => window.toggleRealTexturesAndGrass();

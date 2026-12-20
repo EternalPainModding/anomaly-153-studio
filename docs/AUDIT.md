@@ -6413,3 +6413,20 @@ und APIs unverändert. Verifikation: Playwright-Screenshots aller Tabs bei
 0 Page-Errors, volle Suite 851 Tests grün (1 Skip), `node --check` sauber.
 Offen: Quest-Toolbar ist noch nicht in Gruppen gegliedert, einzelne
 Inline-Farben in seltenen Dialogen bleiben überstimmt statt entfernt.
+
+
+## UI-Farbpalette Graphit/Beton/Oliv/Petrol/Amber (20.12.2026)
+
+Nils hat die Palette festgelegt: Graphit `#292D30` (Grundflächen),
+Beton `#777873` (Betonoptik/Ränder), Oliv `#51583B` (Zone/Auswahl),
+Petrol `#174B50` (Technik/Info), Amber `#C58A3A` (Primäraktion,
+Fokus, Warnung). Alle Design-Tokens und die Legacy-Inline-Farben in
+HTML/JS/CSS wurden auf diese Anker und daraus abgeleitete Abstufungen
+umgestellt; kein grelles Gelb, kein Blau/Grün/Türkis außerhalb der
+Palette (3D-Gizmo-Achsen ausgenommen). Textkontraste WCAG AA
+(Haupttext 11,1:1, Sekundär 7,0:1, Kleinsttext 5,0:1 auf Graphit).
+Tabs, Funktionen, APIs, EternalPainModding-Icon und Responsive
+4K–720p unverändert. Verifikation: Playwright-Screenshots aller Tabs
+bei 1920×1080 und 1280×720
+(`~/workspace/your_files/ui-palette-2026-12-20/`), 0 Page-Errors,
+volle Suite und `node --check` siehe Commit. Kein Push, kein Tag.

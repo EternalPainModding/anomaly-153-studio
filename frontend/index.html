@@ -15,18 +15,18 @@
   <script src="studio_quest_wire.js"></script>
   <style>
     :root {
-      --bg-dark: #0f1114;
-      --bg-panel: #15181c;
-      --bg-panel-alt: #1c2026;
-      --accent: #f5c400;
-      --accent-green: #42c87a;
-      --accent-blue: #46a0f5;
-      --accent-red: #e5534b;
-      --text: #f1f5f9;
-      --text-muted: #cbd5e1;
-      --muted: #cbd5e1;
+      --bg-dark: #202326;
+      --bg-panel: #202326;
+      --bg-panel-alt: #202326;
+      --accent: #c58a3a;
+      --accent-green: #a9b287;
+      --accent-blue: #8ab8b8;
+      --accent-red: #c47a68;
+      --text: #e9e7de;
+      --text-muted: #bdbcb2;
+      --muted: #bdbcb2;
       color-scheme: dark;
-      --border: #2a3441;
+      --border: #174b50;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -39,7 +39,7 @@
       overflow: hidden;
     }
     header {
-      background: #12171d;
+      background: #292d30;
       border-bottom: 1px solid var(--border);
       padding: 6px 14px;
       display: flex;
@@ -58,7 +58,7 @@
       color: var(--accent);
     }
     .brand span.badge {
-      background: #27313f;
+      background: #174b50;
       color: var(--text);
       font-size: 11px;
       padding: 2px 7px;
@@ -82,7 +82,7 @@
     }
     .nav-btn:hover, .nav-btn.active {
       background: var(--accent);
-      color: #111;
+      color: #202326;
       border-color: var(--accent);
     }
     .header-right {
@@ -108,7 +108,7 @@
     }
     .lang-btn.active {
       background: var(--accent-blue);
-      color: #fff;
+      color: #f0eee6;
     }
     .workspace {
       flex: 1;
@@ -153,7 +153,7 @@
     }
     .search-box input, select, input[type="text"], input[type="number"], textarea {
       width: 100%;
-      background: #0d1116;
+      background: #202326;
       border: 1px solid var(--border);
       color: var(--text);
       padding: 6px 9px;
@@ -190,7 +190,7 @@
     .viewport-container {
       flex: 1;
       position: relative;
-      background: #090c10;
+      background: #1d2123;
       display: flex;
       flex-direction: column;
     }
@@ -237,10 +237,10 @@
     .btn:hover { border-color: var(--accent); color: var(--accent); }
     .btn-primary {
       background: var(--accent);
-      color: #111;
+      color: #202326;
       border-color: var(--accent);
     }
-    .btn-primary:hover { background: #f3ab42; color: #000; }
+    .btn-primary:hover { background: #d6a055; color: #171a1c; }
     .inspector-body {
       padding: 12px;
       overflow-y: auto;
@@ -281,7 +281,7 @@
       display: flex;
       flex-direction: column;
       border-top: 1px solid var(--border);
-      background: #0b0e12;
+      background: #202326;
       min-height: 120px;
     }
     .ltx-diff-head {
@@ -302,17 +302,17 @@
       font-size: 12px;
       line-height: 1.5;
       white-space: pre;
-      color: #d7e2f0;
+      color: #e9e7de;
     }
-    .ltx-diff-add { color: #4ade80; }
-    .ltx-diff-del { color: #f87171; }
-    .ltx-diff-hunk { color: #38bdf8; }
+    .ltx-diff-add { color: #a9b287; }
+    .ltx-diff-del { color: #d29a86; }
+    .ltx-diff-hunk { color: #8ab8b8; }
     .ltx-diff-meta { color: var(--text-muted); }
     textarea.code-editor {
       flex: 1;
       width: 100%;
-      background: #0b0e12;
-      color: #d7e2f0;
+      background: #202326;
+      color: #e9e7de;
       border: none;
       padding: 14px;
       font-family: 'JetBrains Mono', 'Fira Code', monospace;
@@ -392,7 +392,7 @@
       <!-- Compact Layer Filter Dropdown -->
       <div style="position:relative;display:inline-block;">
         <button class="btn" id="btnToggleLayerMenu" onclick="const m=document.getElementById('layerDropdownMenu');m.style.display=m.style.display==='grid'?'none':'grid';" title="Toggle visible 3D layers (Shortcut: V)">Layers & Visibility</button>
-        <div id="layerDropdownMenu" style="display:none;position:absolute;top:34px;left:0;z-index:120;background:rgba(15,20,28,0.98);border:1px solid var(--accent);border-radius:6px;padding:10px 12px;grid-template-columns:1fr 1fr;gap:7px 14px;min-width:340px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
+        <div id="layerDropdownMenu" style="display:none;position:absolute;top:34px;left:0;z-index:120;background:rgba(32,35,38,0.98);border:1px solid var(--accent);border-radius:6px;padding:10px 12px;grid-template-columns:1fr 1fr;gap:7px 14px;min-width:340px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
           <label><input type="checkbox" id="chkTerrain" checked onchange="toggleMapLayers()" /> <span data-i18n="lbl_terrain">Terrain & Roads</span></label>
           <label><input type="checkbox" id="chkBuildings" checked onchange="toggleMapLayers()" /> <span data-i18n="lbl_buildings">Buildings & Props</span></label>
           <label><input type="checkbox" id="chkWater" checked onchange="toggleMapLayers()" /> <span data-i18n="lbl_water">Water Surfaces</span></label>
@@ -428,10 +428,10 @@
         <option value="world" selected>Gizmo: World</option>
         <option value="local">Gizmo: Local</option>
       </select>
-      <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#141b24;padding:3px 7px;border:1px solid var(--border);border-radius:4px;" title="X-Ray SDK Normal Alignment: Automatically aligns the object to the surface normal when dragging/snapping (Key N)">
+      <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#303438;padding:3px 7px;border:1px solid var(--border);border-radius:4px;" title="X-Ray SDK Normal Alignment: Automatically aligns the object to the surface normal when dragging/snapping (Key N)">
         <input type="checkbox" id="chkSdkNormalAlign" /> Normal-Snap (N)
       </label>
-      <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#141b24;padding:3px 7px;border:1px solid var(--border);border-radius:4px;" title="AI-Node Snap: with Ground (G), the selected placed object/spawn moves onto the nearest real AI navmesh node (level.ai, max 10m away) instead of a grid. Needs a mounted level.ai; without one nothing moves and an error is shown. While gizmo-dragging it only ground-snaps the height.">
+      <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#303438;padding:3px 7px;border:1px solid var(--border);border-radius:4px;" title="AI-Node Snap: with Ground (G), the selected placed object/spawn moves onto the nearest real AI navmesh node (level.ai, max 10m away) instead of a grid. Needs a mounted level.ai; without one nothing moves and an error is shown. While gizmo-dragging it only ground-snaps the height.">
         <input type="checkbox" id="chkSdkVertexSnap" /> AI-Node Snap (G)
       </label>
       <select id="placePresetSelect" style="width:auto;max-width:185px;padding:4px 7px;font-size:11px;" onchange="setGizmoMode('place')" title="Quick-Spawn Preset (empty = preset from the inspector panel on the right)">
@@ -454,7 +454,7 @@
       <button class="btn" onclick="snapSelectedSpawnToGround()" title="Shortcut: G — Snaps the selected spawn onto ground collision" data-i18n="btn_snap_ground">Ground (G)</button>
       <button class="btn" onclick="resetCamera()" title="Shortcut: Home — Reset camera" data-i18n="btn_reset_cam">Reset</button>
     </div>
-    <div id="hoverTooltip" style="position:fixed;display:none;pointer-events:none;z-index:999;background:rgba(15,19,24,0.95);border:1px solid var(--accent);color:var(--text);padding:6px 10px;border-radius:5px;font-size:11px;box-shadow:0 4px 12px rgba(0,0,0,0.5);"></div>
+    <div id="hoverTooltip" style="position:fixed;display:none;pointer-events:none;z-index:999;background:rgba(32,35,38,0.95);border:1px solid var(--accent);color:var(--text);padding:6px 10px;border-radius:5px;font-size:11px;box-shadow:0 4px 12px rgba(0,0,0,0.5);"></div>
     <div id="mapCanvas" style="flex:1; width:100%; height:100%; position:relative;"></div>
     <div class="hud-overlay" id="mapHud">
       Hold RMB + WASD/QE + Mouse: Fly | Arrow Keys: Camera | Ctrl+LMB: Pan | LMB on Object + Drag: Move on Terrain | W: Move | E: Rotate | S: Scale | R: Click-Spawn (Q/E rotate ghost) | G: Ground Snap | F: Focus | Ctrl+D: Clone | Ctrl+C/V: Copy/Paste Placed | Ctrl+A: Select All Placed | Shift+Drag: Multi-Select | ?: Shortcuts
@@ -483,10 +483,10 @@
         <div style="color:var(--text-muted); font-size:11px;" data-i18n="active_level_lbl">Active Level</div>
         <div class="val" id="infoLevelName">l01_escape</div>
         <div id="infoLevelMeta" style="margin-top:4px; color:var(--text-muted); font-size:11px;"></div>
-        <button class="btn" id="btnCancelLevelLoad" onclick="cancelLevelLoad()" style="display:none;margin-top:6px;padding:3px 8px;font-size:11px;border-color:#ef4444;color:#f87171;" title="Cancel this level load: stops the level-data download (CFORM/geometry/AI/spawns). Texture builds already started on the server may finish in the background and are discarded. The viewport was already cleared for the new level, and Save stays blocked until a level loads successfully.">Cancel load</button>
+        <button class="btn" id="btnCancelLevelLoad" onclick="cancelLevelLoad()" style="display:none;margin-top:6px;padding:3px 8px;font-size:11px;border-color:#b96a55;color:#d29a86;" title="Cancel this level load: stops the level-data download (CFORM/geometry/AI/spawns). Texture builds already started on the server may finish in the background and are discarded. The viewport was already cleared for the new level, and Save stays blocked until a level loads successfully.">Cancel load</button>
       </div>
 
-      <div class="stat-card" id="universalPickCard" style="border-left:3px solid var(--accent-green); background:#141b22;">
+      <div class="stat-card" id="universalPickCard" style="border-left:3px solid var(--accent-green); background:#2c3133;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <span style="color:var(--accent-green);font-weight:700;font-size:11px;text-transform:uppercase;" id="pickTypeBadge">Click-Selection Ready</span>
           <span style="font-size:10px;color:var(--text-muted);" id="pickCoordBadge">—</span>
@@ -495,7 +495,7 @@
         <div id="pickSubtitle" style="font-size:11px;color:var(--text-muted);margin-top:2px;">Spawns, 3D models, patrol points, AI NavMesh, or buildings/terrain</div>
         <details id="pickDeepDetails" style="margin-top:6px;font-size:11px;color:var(--text-muted);">
           <summary style="cursor:pointer;color:var(--accent);font-weight:600;">Technical Engine Details (Deep Info)</summary>
-          <div id="pickDeepBody" style="margin-top:6px;padding:6px;background:#0b0e12;border-radius:4px;font-family:monospace;white-space:pre-wrap;font-size:11px;">Nothing selected yet.</div>
+          <div id="pickDeepBody" style="margin-top:6px;padding:6px;background:#202326;border-radius:4px;font-family:monospace;white-space:pre-wrap;font-size:11px;">Nothing selected yet.</div>
         </details>
       </div>
 
@@ -587,7 +587,7 @@
     <div id="ltxOverrideStorage" style="padding:6px 10px; font-size:11px; color:var(--text-muted); border-bottom:1px solid var(--border); display:none;"></div>
     <div id="ltxOverrideList" class="list-scroll"></div>
   </div>
-  <div class="viewport-container" style="background:#0b0e12;">
+  <div class="viewport-container" style="background:#202326;">
     <div style="padding:8px 14px; background:var(--bg-panel-alt); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
       <strong id="currentLtxPath" style="color:var(--accent); font-size:13px;">weapons/w_ak74.ltx</strong>
       <div style="display:flex; gap:10px; align-items:center;">
@@ -635,9 +635,9 @@
       </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap;">
         <button class="btn btn-primary" onclick="buildDbArchive()" style="padding:9px 16px; font-size:13px;" data-i18n="btn_build_db">Build & Verify .db0 Archive Now</button>
-        <button class="btn" onclick="window.runStudioSpawnLoadCheck && window.runStudioSpawnLoadCheck()" style="padding:9px 16px; font-size:13px; border-color:#38bdf8; color:#38bdf8;">Run Pre-Flight Spawn & Load Check</button>
+        <button class="btn" onclick="window.runStudioSpawnLoadCheck && window.runStudioSpawnLoadCheck()" style="padding:9px 16px; font-size:13px; border-color:#8ab8b8; color:#8ab8b8;">Run Pre-Flight Spawn & Load Check</button>
       </div>
-      <pre id="packResultLog" style="margin-top:14px; background:#090c10; padding:12px; border-radius:4px; border:1px solid var(--border); font-size:12px; white-space:pre-wrap; min-height:90px;">Ready. Click "Build & Verify .db0 Archive Now" or "Run Pre-Flight Spawn & Load Check".</pre>
+      <pre id="packResultLog" style="margin-top:14px; background:#1d2123; padding:12px; border-radius:4px; border:1px solid var(--border); font-size:12px; white-space:pre-wrap; min-height:90px;">Ready. Click "Build & Verify .db0 Archive Now" or "Run Pre-Flight Spawn & Load Check".</pre>
     </div>
 
     <div class="stat-card" style="padding:18px;">
@@ -919,8 +919,8 @@ function getThreeTexture(texPath, levelName) {
       const c = document.createElement('canvas');
       c.width = c.height = 64;
       const g = c.getContext('2d');
-      g.fillStyle = '#8a8f98'; g.fillRect(0, 0, 64, 64);
-      g.fillStyle = '#5c6169'; g.fillRect(0, 0, 32, 32); g.fillRect(32, 32, 32, 32);
+      g.fillStyle = '#777873'; g.fillRect(0, 0, 64, 64);
+      g.fillStyle = '#777873'; g.fillRect(0, 0, 32, 32); g.fillRect(32, 32, 32, 32);
       tex.image = c;
       tex.needsUpdate = true;
     });
@@ -1176,7 +1176,7 @@ async function initApp() {
   } else {
     const statusEl = document.getElementById('ltxSaveStatus');
     if (statusEl) {
-      statusEl.style.color = '#f87171';
+      statusEl.style.color = '#d29a86';
       statusEl.textContent = `No LTX loaded yet: ${defaultLtx} was not found in the mounted config list (base-game file? set the Anomaly path in Settings). Pick a file from the list.`;
     }
     const ltxTitle = document.getElementById('currentLtxPath');
@@ -1195,13 +1195,13 @@ function renderAddonsPanel(addons) {
   container.innerHTML = '';
   addons.forEach(a => {
     const row = document.createElement('div');
-    row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:10px;background:#12171d;border:1px solid var(--border);border-radius:4px;';
+    row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:10px;background:#292d30;border:1px solid var(--border);border-radius:4px;';
     row.innerHTML = `
       <div>
         <strong style="color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">${escapeHtml(a.name)}</strong>
         <div style="font-size:11px;color:var(--text-muted);">Path: <code>${escapeHtml(a.path)}</code> ${a.source_path ? ' | Source: <code>' + escapeHtml(a.source_path) + '</code>' : ''}</div>
       </div>
-      <span style="font-size:11px;padding:3px 8px;border-radius:4px;background:${a.ready ? 'rgba(66,200,122,0.18)' : 'rgba(229,154,46,0.18)'};color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">
+      <span style="font-size:11px;padding:3px 8px;border-radius:4px;background:${a.ready ? 'rgba(169,178,135,0.18)' : 'rgba(197,138,58,0.18)'};color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">
         ${a.ready ? 'READY (' + a.levels_count + ' Levels)' : 'SEPARATED / MODULAR'}
       </span>
     `;
@@ -1257,8 +1257,8 @@ function filterLevels() {
 function initMap3D() {
   const container = document.getElementById('mapCanvas');
   mapScene = new THREE.Scene(); window.mapScene = mapScene;
-  mapScene.background = new THREE.Color(0x0b1016);
-  mapScene.fog = new THREE.FogExp2(0x0b1016, 0.00055);
+  mapScene.background = new THREE.Color(0x202326);
+  mapScene.fog = new THREE.FogExp2(0x202326, 0.00055);
 
   const initMw = Math.max(container.clientWidth || 0, 960);
   const initMh = Math.max(container.clientHeight || 0, 640);
@@ -1290,14 +1290,14 @@ function initMap3D() {
   // Ctrl/Cmd+LMB drag (OrbitControls modifier behaviour).
   mapControls.mouseButtons.RIGHT = -1;
 
-  const hemiLight = new THREE.HemisphereLight(0xddeeff, 0x2a3228, 0.9);
+  const hemiLight = new THREE.HemisphereLight(0xe9e7de, 0x2a3228, 0.9);
   mapScene.add(hemiLight);
 
   const dirLight = new THREE.DirectionalLight(0xfff4e0, 0.75);
   dirLight.position.set(300, 600, 250);
   mapScene.add(dirLight);
 
-  const dirLight2 = new THREE.DirectionalLight(0x90b4e8, 0.35);
+  const dirLight2 = new THREE.DirectionalLight(0x8ab8b8, 0.35);
   dirLight2.position.set(-300, 400, -250);
   mapScene.add(dirLight2);
 
@@ -1395,7 +1395,7 @@ function initMap3D() {
   // Highlight triangle mesh when clicking terrain / buildings / props
   const hlGeom = new THREE.BufferGeometry();
   hlGeom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
-  const hlMat = new THREE.MeshBasicMaterial({ color: 0xffaa00, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.75 });
+  const hlMat = new THREE.MeshBasicMaterial({ color: 0xc58a3a, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.75 });
   highlightTriMesh = new THREE.Mesh(hlGeom, hlMat);
   highlightTriMesh.visible = false;
   highlightTriMesh.renderOrder = 999;
@@ -1404,7 +1404,7 @@ function initMap3D() {
   // Selection ring around active object
   const ringGeom = new THREE.RingGeometry(1.4, 1.85, 32);
   ringGeom.rotateX(-Math.PI / 2);
-  const ringMat = new THREE.MeshBasicMaterial({ color: 0x42c87a, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 });
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xa9b287, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 });
   selectionRingMesh = new THREE.Mesh(ringGeom, ringMat);
   selectionRingMesh.visible = false;
   selectionRingMesh.renderOrder = 998;
@@ -1416,7 +1416,7 @@ function initMap3D() {
   // userData ids, so picking can never select the ring itself.
   const hoverGeom = new THREE.RingGeometry(0.85, 1.1, 32);
   hoverGeom.rotateX(-Math.PI / 2);
-  const hoverMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 });
+  const hoverMat = new THREE.MeshBasicMaterial({ color: 0xd6a055, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 });
   hoverRingMesh = new THREE.Mesh(hoverGeom, hoverMat);
   hoverRingMesh.visible = false;
   hoverRingMesh.renderOrder = 997;
@@ -2119,7 +2119,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
       }
       if (pageRanges.length > 0) {
         const matArray = pageRanges.map(() => new THREE.MeshLambertMaterial({
-          color: 0xb8c2cc, side: THREE.DoubleSide
+          color: 0xbdbcb2, side: THREE.DoubleSide
         }));
         _atlasEarly = { pageRanges, matArray };
         window._currentLevelGeomAtlasPages = [];
@@ -2328,7 +2328,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
 
             window._currentLevelGeomGroups = groupsMeta;
             cformMeshes[c] = new THREE.Mesh(realGeom, new THREE.MeshLambertMaterial({
-              color: 0xb8c2cc,
+              color: 0xbdbcb2,
               side: THREE.DoubleSide
             }));
             if (_atlasEarly) {
@@ -2396,7 +2396,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
 
   // 4. Build Patrol Paths
   patrolGroup = new THREE.Group();
-  const lineMat = new THREE.LineBasicMaterial({ color: 0xe59a2e, transparent: true, opacity: 0.55 });
+  const lineMat = new THREE.LineBasicMaterial({ color: 0xc58a3a, transparent: true, opacity: 0.55 });
   currentPatrols.slice(0, 400).forEach((p, pIdx) => {
     if (p.points && p.points.length >= 2) {
       const pts = p.points.map(pt => { const c = pt.pos || pt.position || [0,0,0]; return new THREE.Vector3(c[0], c[1] + 0.6, c[2]); });
@@ -2514,7 +2514,7 @@ function createThreeObjectFromOgfData(data, levelName, useTextures = true, wiref
       tex = getThreeTexture(ch.texture, levelName);
     }
     const mat = new THREE.MeshStandardMaterial({
-      color: tex ? 0xffffff : 0xc8d2dc,
+      color: tex ? 0xffffff : 0xbdbcb2,
       map: tex || null,
       roughness: 0.65,
       metalness: 0.15,
@@ -2675,11 +2675,11 @@ function isInvisibleLogicSpawn(sp) {
 
 function getSpawnMarkerBaseColor(sp) {
   const sec = sp.section_name || sp.section || '';
-  if (sec.includes('smart_terrain') || sec.includes('Smart')) return 0x46a0f5;
-  if (sec.includes('zone_') || sec.includes('anom')) return 0xe5534b;
-  if (sec.includes('space_restrictor') || sec.includes('level_changer')) return 0x38b2ac;
-  if (sp.visual) return 0xf5b942;
-  return 0x42c87a;
+  if (sec.includes('smart_terrain') || sec.includes('Smart')) return 0x8ab8b8;
+  if (sec.includes('zone_') || sec.includes('anom')) return 0xc47a68;
+  if (sec.includes('space_restrictor') || sec.includes('level_changer')) return 0x174b50;
+  if (sp.visual) return 0xd6a055;
+  return 0xa9b287;
 }
 
 const _markerShared = { geom: null, mats: new Map() };
@@ -2689,7 +2689,7 @@ function spawnMarkerMaterial(color, selected) {
   if (!mat) {
     mat = new THREE.MeshStandardMaterial({
       color: selected ? 0xffffff : color,
-      emissive: selected ? 0xe59a2e : 0x000000,
+      emissive: selected ? 0xc58a3a : 0x000000,
       roughness: 0.3
     });
     mat.userData.shared = true;
@@ -3501,7 +3501,7 @@ async function saveCurrentSpawns(isAuto = false, boundLevel = null, boundSnapsho
   const levelToSave = boundLevel || currentLevel;
   if (!boundLevel && (levelLoading || loadedLevelName !== currentLevel)) {
     if (statusEl) {
-      statusEl.style.color = '#f87171';
+      statusEl.style.color = '#d29a86';
       statusEl.textContent = 'Save blocked: current level is not fully loaded yet.';
     }
     return false;
@@ -3532,7 +3532,7 @@ async function saveCurrentSpawns(isAuto = false, boundLevel = null, boundSnapsho
     return true;
   } catch (err) {
     if (statusEl && levelToSave === currentLevel) {
-      statusEl.style.color = '#f87171';
+      statusEl.style.color = '#d29a86';
       statusEl.textContent = `Spawn save failed: ${err.message || err}`;
     }
     return false;
@@ -3712,7 +3712,7 @@ function selectStaticLevelVisualFromHit(hit) {
   const proxyMesh = new THREE.Mesh(subGeom, srcMat ? srcMat.clone() : new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
   const boxWire = new THREE.Mesh(
     new THREE.BoxGeometry(sx + 0.08, sy + 0.08, sz + 0.08),
-    new THREE.MeshBasicMaterial({ color: 0x10b981, wireframe: true, transparent: true, opacity: 0.9, depthTest: false })
+    new THREE.MeshBasicMaterial({ color: 0x7d8a5f, wireframe: true, transparent: true, opacity: 0.9, depthTest: false })
   );
   boxWire.renderOrder = 995;
 
@@ -3861,7 +3861,7 @@ function onMapPointerMove(e) {
         // The primary already carries the green selection ring.
         hoverRingMesh.visible = !isPrimary;
       }
-      showTip(`<strong style="color:#fbbf24;">${escapeHtml(placed.name || placed.id)}</strong><br/>Section: <code>${escapeHtml(placed.section || '')}</code>`
+      showTip(`<strong style="color:#d6a055;">${escapeHtml(placed.name || placed.id)}</strong><br/>Section: <code>${escapeHtml(placed.section || '')}</code>`
         + (placed.group ? `<br/>Group: ${escapeHtml(placed.group)}` : '')
         + `<br/>Pos: ${escapeHtml(placed.x)}, ${escapeHtml(placed.y)}, ${escapeHtml(placed.z)}`
         + (isPrimary ? '<br/>Selected (primary)'
@@ -4057,7 +4057,7 @@ function applyPlainToMaterial(mat, plain) {
       // Textured materials are tinted white; plain white would
       // blow out, so fall back to the same grey the untextured
       // fallbacks use.  Non-white tints stay as they are.
-      if (mat.color && mat.color.getHex() === 0xffffff) mat.color.setHex(0xb8c2cc);
+      if (mat.color && mat.color.getHex() === 0xffffff) mat.color.setHex(0xbdbcb2);
       mat.needsUpdate = true;
     }
   } else {
@@ -4144,7 +4144,7 @@ function resetCamera() {
 function initOgf3D() {
   const container = document.getElementById('ogfCanvas');
   ogfScene = new THREE.Scene();
-  ogfScene.background = new THREE.Color(0x0c1015);
+  ogfScene.background = new THREE.Color(0x202326);
 
   const initOw = Math.max(container.clientWidth || 0, 960);
   const initOh = Math.max(container.clientHeight || 0, 640);
@@ -4164,11 +4164,11 @@ function initOgf3D() {
   const dl1 = new THREE.DirectionalLight(0xfff0dd, 0.95);
   dl1.position.set(4, 8, 6);
   ogfScene.add(dl1);
-  const dl2 = new THREE.DirectionalLight(0x88bbff, 0.5);
+  const dl2 = new THREE.DirectionalLight(0x8ab8b8, 0.5);
   dl2.position.set(-5, -3, -4);
   ogfScene.add(dl2);
 
-  const grid = new THREE.GridHelper(6, 12, 0x2a3441, 0x1a222b);
+  const grid = new THREE.GridHelper(6, 12, 0x777873, 0x3b4044);
   ogfScene.add(grid);
 }
 
@@ -4189,7 +4189,7 @@ async function searchOgfList() {
     container.innerHTML = '';
     const div = document.createElement('div');
     div.className = 'stat-card';
-    div.style.cssText = 'color:#f87171;font-size:11px;line-height:1.55;';
+    div.style.cssText = 'color:#d29a86;font-size:11px;line-height:1.55;';
     div.textContent = `OGF list could not be loaded (${(err && err.message) || err}). `
       + 'Nothing is listed; this is a backend error, not an empty mount. Search again to retry.';
     container.appendChild(div);
@@ -4359,7 +4359,7 @@ async function searchLtxList() {
     }
   } catch (err) {
     if (header) header.textContent = 'LTX Configs (?)';
-    container.innerHTML = '<div class="list-item" style="color:#f87171;">'
+    container.innerHTML = '<div class="list-item" style="color:#d29a86;">'
       + `LTX list could not be loaded (${escapeHtml((err && err.message) || String(err))}). `
       + 'Nothing is listed; search again to retry.</div>';
     return [];
@@ -4371,7 +4371,7 @@ async function searchLtxList() {
       : `LTX Configs (${matches.length})`;
   }
   container.innerHTML = matches.length ? ''
-    : '<div class="list-item" style="color:#94a3b8;">No LTX files in the mounted data match. Mount a full Anomaly installation in Settings for base-game configs.</div>';
+    : '<div class="list-item" style="color:#a3a49b;">No LTX files in the mounted data match. Mount a full Anomaly installation in Settings for base-game configs.</div>';
   matches.forEach(rel => {
     const div = document.createElement('div');
     div.className = 'list-item';
@@ -4409,7 +4409,7 @@ async function loadLtxFile(rel, opts = null) {
   } catch (err) {
     if (token !== ltxLoadToken) return;
     if (statusEl) {
-      statusEl.style.color = '#f87171';
+      statusEl.style.color = '#d29a86';
       statusEl.textContent = (opts && opts.silent)
         ? `No LTX loaded yet: ${rel} is not in the mounted data (base-game file? set the Anomaly path in Settings). Pick a file from the list.`
         : `LTX load failed (${rel}): ${err.message || err} — previous file stays open.`;
@@ -4424,7 +4424,7 @@ async function saveCurrentLtx() {
   const statusEl = document.getElementById('ltxSaveStatus');
   if (!currentLtxRel || currentLtxRel !== ltxLoadedRel) {
     if (statusEl) {
-      statusEl.style.color = '#f87171';
+      statusEl.style.color = '#d29a86';
       statusEl.textContent = 'Save blocked: no LTX file loaded successfully.';
     }
     return;
@@ -4455,7 +4455,7 @@ async function saveCurrentLtx() {
     refreshLtxOverrides();
   } catch (err) {
     if (statusEl) {
-      statusEl.style.color = '#f87171';
+      statusEl.style.color = '#d29a86';
       statusEl.textContent = `Save failed (${relAtSave}): ${err.message || err}`;
     }
     window.showStudioToast?.(`LTX save failed: ${err.message || err}`, true);
@@ -4507,7 +4507,7 @@ async function refreshLtxOverrides() {
     }
     list.innerHTML = '';
     if (!data.files.length) {
-      list.innerHTML = '<div class="list-item" style="color:#94a3b8;">'
+      list.innerHTML = '<div class="list-item" style="color:#a3a49b;">'
         + 'No LTX overrides in this project yet. Saving a file in '
         + 'the editor creates one; it then ships in the export.</div>';
     }
@@ -4518,7 +4518,7 @@ async function refreshLtxOverrides() {
       const info = document.createElement('div');
       info.style.cssText = 'word-break:break-all; flex:1;';
       info.innerHTML = `<div>${escapeHtml(f.path)}</div>`
-        + `<div style="color:#94a3b8; font-size:11px;">${f.bytes} Bytes`
+        + `<div style="color:#a3a49b; font-size:11px;">${f.bytes} Bytes`
         + ` — exports as ${escapeHtml(f.export_path || '')}`
         + (f.has_original ? '' : ' — no pre-edit snapshot (legacy)')
         + '</div>';
@@ -4537,7 +4537,7 @@ async function refreshLtxOverrides() {
       del.className = 'btn';
       del.textContent = 'Delete';
       del.title = 'Move this override to the project trash (Undo available)';
-      del.style.cssText = 'padding:2px 8px; font-size:11px; color:#f87171;';
+      del.style.cssText = 'padding:2px 8px; font-size:11px; color:#d29a86;';
       del.onclick = (ev) => { ev.stopPropagation(); deleteLtxOverride(f); };
       div.appendChild(info);
       div.appendChild(diffBtn);
@@ -4545,14 +4545,14 @@ async function refreshLtxOverrides() {
       list.appendChild(div);
     });
     if (Array.isArray(data.errors) && data.errors.length) {
-      setLtxOverrideStatus('<span style="color:#f87171;">Export blocked: '
+      setLtxOverrideStatus('<span style="color:#d29a86;">Export blocked: '
         + data.errors.map(e => escapeHtml(e.message_en || e.code || ''))
             .join('; ') + '</span>');
     }
     return data;
   } catch (err) {
     if (header) header.textContent = 'Project Overrides (?)';
-    list.innerHTML = '<div class="list-item" style="color:#f87171;">'
+    list.innerHTML = '<div class="list-item" style="color:#d29a86;">'
       + `Override list failed: ${escapeHtml(err.message || String(err))}</div>`;
     return null;
   }
@@ -4675,7 +4675,7 @@ async function deleteLtxOverride(f) {
     await refreshLtxOverrides();
     if (isOpen) await loadLtxFile(f.path);
   } catch (err) {
-    setLtxOverrideStatus('<span style="color:#f87171;">Delete failed '
+    setLtxOverrideStatus('<span style="color:#d29a86;">Delete failed '
       + `(${escapeHtml(f.path)}): ${escapeHtml(err.message || String(err))}</span>`);
     window.showStudioToast?.(`LTX override delete failed: ${err.message || err}`, true);
   }
@@ -4703,7 +4703,7 @@ async function undoDeleteLtxOverride() {
   } catch (err) {
     // Keep the Undo handle: a conflict (newer override saved) is
     // resolved by deleting that one first, then Undo works again.
-    setLtxOverrideStatus('<span style="color:#f87171;">Undo failed: '
+    setLtxOverrideStatus('<span style="color:#d29a86;">Undo failed: '
       + `${escapeHtml(err.message || String(err))}</span> `
       + '<button class="btn" id="ltxOverrideUndoBtn" '
       + 'style="padding:2px 8px; font-size:11px;">Undo</button>');

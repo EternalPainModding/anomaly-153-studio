@@ -160,33 +160,33 @@
     panel.style.cssText = "display:none;position:fixed;inset:0;z-index:100000;"
       + "background:rgba(2,6,16,0.72);align-items:center;justify-content:center;";
     panel.innerHTML = `
-      <div style="background:#0f172a;border:1px solid #10b981;border-radius:10px;
-                  padding:16px 18px;width:min(480px,92vw);color:#e2e8f0;
+      <div style="background:#202326;border:1px solid #7d8a5f;border-radius:10px;
+                  padding:16px 18px;width:min(480px,92vw);color:#e9e7de;
                   display:flex;flex-direction:column;gap:8px;">
-        <div id="lblModArchiveTitle" style="font-weight:700;font-size:14px;color:#34d399;">Export All Custom (.zip)</div>
-        <div id="lblModArchiveDesc" style="font-size:11px;color:#94a3b8;">
+        <div id="lblModArchiveTitle" style="font-weight:700;font-size:14px;color:#a9b287;">Export All Custom (.zip)</div>
+        <div id="lblModArchiveDesc" style="font-size:11px;color:#a3a49b;">
           Packages all custom quests, dialogs, string tables and 3D
           spawns into a Mod Organizer 2 / ModDB ready .zip under
           <code>exports/</code> (local only, then downloaded).
           An existing archive with the same filename is replaced.
         </div>
-        <label style="font-size:11px;color:#cbd5e1;">Mod archive name
+        <label style="font-size:11px;color:#bdbcb2;">Mod archive name
           <input type="text" id="inpModArchiveName" class="search-box" maxlength="128"
                  value="Anomaly_153_Custom_Quest_Mod"
                  style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
         </label>
-        <label style="font-size:11px;color:#cbd5e1;">Version
+        <label style="font-size:11px;color:#bdbcb2;">Version
           <input type="text" id="inpModArchiveVersion" class="search-box" maxlength="128"
                  value="1.0.0"
                  style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
         </label>
-        <label style="font-size:11px;color:#cbd5e1;">Author (readme / meta.ini)
+        <label style="font-size:11px;color:#bdbcb2;">Author (readme / meta.ini)
           <input type="text" id="inpModArchiveAuthor" class="search-box" maxlength="4096"
                  value="EternalPain"
                  style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
         </label>
-        <div id="lblModArchivePreview" style="font-size:11px;color:#94a3b8;font-family:monospace;"></div>
-        <div id="lblModArchiveStatus" style="font-size:11px;color:#cbd5e1;"></div>
+        <div id="lblModArchivePreview" style="font-size:11px;color:#a3a49b;font-family:monospace;"></div>
+        <div id="lblModArchiveStatus" style="font-size:11px;color:#bdbcb2;"></div>
         <div style="display:flex;gap:8px;justify-content:flex-end;">
           <button type="button" class="btn" id="btnModArchiveClose" style="padding:5px 10px;font-size:12px;">Close</button>
           <button type="button" class="btn primary" id="btnModArchiveExport" style="padding:5px 10px;font-size:12px;">Export .zip</button>
@@ -227,12 +227,12 @@
       const v = validate();
       if (!v.ok) {
         status.textContent = v.error;
-        status.style.color = "#f87171";
+        status.style.color = "#d29a86";
         return;
       }
       exportBtn.disabled = true;
       status.textContent = "Exporting…";
-      status.style.color = "#cbd5e1";
+      status.style.color = "#bdbcb2";
       try {
         const res = await fetch("/api/quests/export_mod", {
           method: "POST",
@@ -265,7 +265,7 @@
           + `${fileCount} included file(s)).`
           + (warnings.length
             ? ` Warnings: ${warnings.join("; ")}` : "");
-        status.style.color = warnings.length ? "#facc15" : "#7ee787";
+        status.style.color = warnings.length ? "#d6a055" : "#a9b287";
         (window.showStudioToast || console.log)(
           `Local mod archive created: exports/${out.zip_filename} `
           + `(${out.size_bytes} bytes, ${fileCount} file(s))`
@@ -276,7 +276,7 @@
         status.textContent =
           `Mod archive export failed: ${err.message || err}. `
           + "Nothing was downloaded.";
-        status.style.color = "#f87171";
+        status.style.color = "#d29a86";
         (window.showStudioToast || console.error)(
           `Mod archive export failed: ${err.message || err}`, true);
       } finally {
@@ -451,45 +451,45 @@
         <div class="list-scroll" id="qItemList"></div>
       </div>
 
-      <div class="viewport-container" style="position:relative;overflow:hidden;background:#090d14;">
-        <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:6px;padding:6px 12px;background:#0b111e;border-bottom:1px solid #1e293b;">
+      <div class="viewport-container" style="position:relative;overflow:hidden;background:#202326;">
+        <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:6px;padding:6px 12px;background:#1d2123;border-bottom:1px solid #303438;">
           <div id="qToolbarLeftCluster" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <span class="badge" id="qGraphBadge" style="background:#0f172a;border:1px solid #1e3a5f;color:#38bdf8;padding:4px 8px;border-radius:5px;font-size:11px;font-weight:600;">Quests / Dialogs: loading…</span>
-            <button class="btn" id="btnAddQuestNode" style="padding:4px 9px;font-size:11px;border-color:#334155;">+ New Node</button>
-            <button class="btn" id="btnAddConditionNode" title="Add a Condition node: a condlist gate ({=functor(...)} / {+info}) that compiles into the wired quest cond_0 — not a task" style="padding:4px 9px;font-size:11px;border-color:#14532d;color:#4ade80;">+ Condition</button>
-            <button class="btn" id="btnAddActionNode" title="Add an Action node: an effect list (%=functor(...)% / +info) that compiles into the wired quest on_complete/on_init — not a task" style="padding:4px 9px;font-size:11px;border-color:#581c87;color:#c084fc;">+ Action</button>
-            <button class="btn" id="qValidationBadge" title="Live validation: softlocks, orphans, broken condlists, missing bound objects. Click to show/hide details + simulation order." style="padding:4px 9px;font-size:11px;border-color:#334155;color:#94a3b8;">Validation: …</button>
-            <button class="btn" id="btnAutoLayoutGraph" title="Toggle between Compact S-Curve Flow and Left-to-Right Tree Layout (Undoable with Ctrl+Z)" style="padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;background:rgba(56,189,248,0.1);">Auto-Layout (Tree / Flow)</button>
-            <label title="Snap node bubbles to the 24px canvas grid while dragging" style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:5px;background:#0f172a;border:1px solid #334155;color:#cbd5e1;font-size:11px;cursor:pointer;white-space:nowrap;">
-              <input type="checkbox" id="chkSnapGraphGrid" checked style="margin:0;accent-color:#38bdf8;" />
+            <span class="badge" id="qGraphBadge" style="background:#202326;border:1px solid #174b50;color:#8ab8b8;padding:4px 8px;border-radius:5px;font-size:11px;font-weight:600;">Quests / Dialogs: loading…</span>
+            <button class="btn" id="btnAddQuestNode" style="padding:4px 9px;font-size:11px;border-color:#3b4044;">+ New Node</button>
+            <button class="btn" id="btnAddConditionNode" title="Add a Condition node: a condlist gate ({=functor(...)} / {+info}) that compiles into the wired quest cond_0 — not a task" style="padding:4px 9px;font-size:11px;border-color:#51583b;color:#a9b287;">+ Condition</button>
+            <button class="btn" id="btnAddActionNode" title="Add an Action node: an effect list (%=functor(...)% / +info) that compiles into the wired quest on_complete/on_init — not a task" style="padding:4px 9px;font-size:11px;border-color:#51583b;color:#a9b287;">+ Action</button>
+            <button class="btn" id="qValidationBadge" title="Live validation: softlocks, orphans, broken condlists, missing bound objects. Click to show/hide details + simulation order." style="padding:4px 9px;font-size:11px;border-color:#3b4044;color:#a3a49b;">Validation: …</button>
+            <button class="btn" id="btnAutoLayoutGraph" title="Toggle between Compact S-Curve Flow and Left-to-Right Tree Layout (Undoable with Ctrl+Z)" style="padding:4px 9px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;background:rgba(138,184,184,0.1);">Auto-Layout (Tree / Flow)</button>
+            <label title="Snap node bubbles to the 24px canvas grid while dragging" style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:5px;background:#202326;border:1px solid #3b4044;color:#bdbcb2;font-size:11px;cursor:pointer;white-space:nowrap;">
+              <input type="checkbox" id="chkSnapGraphGrid" checked style="margin:0;accent-color:#8ab8b8;" />
               <span>Grid Snap (24px)</span>
             </label>
-            <button class="btn" id="btnSnapAllNodesToGrid" title="Align all current node bubbles to the 24px grid" style="padding:4px 8px;font-size:11px;border-color:#334155;color:#cbd5e1;">Align to Grid</button>
-            <button class="btn" id="btnGraphUndo" title="Undo Graph / Layout Change (Ctrl+Z)" style="padding:4px 8px;font-size:11px;border-color:#334155;color:#cbd5e1;">Undo (0)</button>
-            <button class="btn" id="btnGraphRedo" title="Redo Graph / Layout Change (Ctrl+Y)" style="padding:4px 8px;font-size:11px;border-color:#334155;color:#cbd5e1;">Redo (0)</button>
-            <button class="btn" id="btnResetGraph" title="Reset the saved graph of this campaign/dialog/custom canvas back to the fresh config state (asks first, keeps a .bak backup, Ctrl+Z undoes)" style="padding:4px 8px;font-size:11px;border-color:#7f1d1d;color:#fca5a5;">Reset Graph…</button>
+            <button class="btn" id="btnSnapAllNodesToGrid" title="Align all current node bubbles to the 24px grid" style="padding:4px 8px;font-size:11px;border-color:#3b4044;color:#bdbcb2;">Align to Grid</button>
+            <button class="btn" id="btnGraphUndo" title="Undo Graph / Layout Change (Ctrl+Z)" style="padding:4px 8px;font-size:11px;border-color:#3b4044;color:#bdbcb2;">Undo (0)</button>
+            <button class="btn" id="btnGraphRedo" title="Redo Graph / Layout Change (Ctrl+Y)" style="padding:4px 8px;font-size:11px;border-color:#3b4044;color:#bdbcb2;">Redo (0)</button>
+            <button class="btn" id="btnResetGraph" title="Reset the saved graph of this campaign/dialog/custom canvas back to the fresh config state (asks first, keeps a .bak backup, Ctrl+Z undoes)" style="padding:4px 8px;font-size:11px;border-color:#5b332a;color:#d29a86;">Reset Graph…</button>
           </div>
           <div id="qToolbarRightCluster" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <button class="btn" id="btnOpenQuestLogicGuide" title="Open searchable X-Ray & Anomaly 1.5.3 Quest Logic, Section Fields & Condlist Command Reference" style="padding:4px 9px;font-size:11px;border-color:#a855f7;color:#c084fc;background:rgba(168,85,247,0.12);font-weight:700;">? Quest Logic & Command Guide</button>
-            <button class="btn primary" id="btnExportSingleQuestMo2Zip" title="Package ONLY the currently selected quest (+ strings + 3D spawns + MO2 meta.ini) into a ready-to-share Mod Organizer 2 / ModDB .zip file" style="background:#0ea5e9;border-color:#0284c7;color:#082f49;font-weight:700;padding:4px 10px;font-size:11px;">Export Selected Quest (.zip)</button>
-            <button class="btn primary" id="btnExportModZip" title="Package all custom quests, dialogs, strings, and 3D spawns into a Mod Organizer 2 / ModDB ready .zip file" style="background:#10b981;border-color:#059669;color:#052e16;font-weight:700;padding:4px 10px;font-size:11px;">Export All Custom (.zip)</button>
+            <button class="btn" id="btnOpenQuestLogicGuide" title="Open searchable X-Ray & Anomaly 1.5.3 Quest Logic, Section Fields & Condlist Command Reference" style="padding:4px 9px;font-size:11px;border-color:#51583b;color:#a9b287;background:rgba(168,85,247,0.12);font-weight:700;">? Quest Logic & Command Guide</button>
+            <button class="btn primary" id="btnExportSingleQuestMo2Zip" title="Package ONLY the currently selected quest (+ strings + 3D spawns + MO2 meta.ini) into a ready-to-share Mod Organizer 2 / ModDB .zip file" style="background:#a9c8c4;border-color:#174b50;color:#174b50;font-weight:700;padding:4px 10px;font-size:11px;">Export Selected Quest (.zip)</button>
+            <button class="btn primary" id="btnExportModZip" title="Package all custom quests, dialogs, strings, and 3D spawns into a Mod Organizer 2 / ModDB ready .zip file" style="background:#7d8a5f;border-color:#51583b;color:#2e3527;font-weight:700;padding:4px 10px;font-size:11px;">Export All Custom (.zip)</button>
           </div>
         </div>
 
-        <div id="qValidationPanel" style="display:none;padding:7px 12px;background:#0b111e;border-bottom:1px solid #1e293b;font-size:11px;color:#cbd5e1;max-height:340px;overflow-y:auto;"></div>
+        <div id="qValidationPanel" style="display:none;padding:7px 12px;background:#1d2123;border-bottom:1px solid #303438;font-size:11px;color:#bdbcb2;max-height:340px;overflow-y:auto;"></div>
 
         <!-- UE5-Style Node Canvas with SVG Arrows -->
-        <div id="bpViewport" style="flex:1;position:relative;overflow:auto;background-image:radial-gradient(#1e293b 1px, transparent 1px);background-size:24px 24px;">
+        <div id="bpViewport" style="flex:1;position:relative;overflow:auto;background-image:radial-gradient(#303438 1px, transparent 1px);background-size:24px 24px;">
           <svg id="bpSvgEdges" style="position:absolute;top:0;left:0;width:3600px;height:2800px;pointer-events:none;z-index:2;"></svg>
           <div id="bpNodesContainer" style="position:relative;width:3600px;height:2800px;z-index:5;pointer-events:none;"></div>
         </div>
 
         <!-- Loadscreen Tips Full Table Overlay (shown when Loadscreen Tips subtab active) -->
-        <div id="loadscreenTipsPanel" style="display:none;flex:1;overflow-y:auto;padding:18px;background:#0b0f17;">
+        <div id="loadscreenTipsPanel" style="display:none;flex:1;overflow-y:auto;padding:18px;background:#1d2123;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
             <div>
-              <h3 style="font-size:16px;color:#38bdf8;margin:0;">Ladebildschirm-Texte & Tipps Editor (ui_st_loadscreen.xml)</h3>
-              <p style="font-size:12px;color:#94a3b8;margin:4px 0 0;">Search, edit, or add the loadscreen tips from the mounted configs (<code>ls_header</code>, <code>ls_tip_number</code>, <code>ls_tip_1</code> ..) directly; the badge above shows the real count.</p>
+              <h3 style="font-size:16px;color:#8ab8b8;margin:0;">Ladebildschirm-Texte & Tipps Editor (ui_st_loadscreen.xml)</h3>
+              <p style="font-size:12px;color:#a3a49b;margin:4px 0 0;">Search, edit, or add the loadscreen tips from the mounted configs (<code>ls_header</code>, <code>ls_tip_number</code>, <code>ls_tip_1</code> ..) directly; the badge above shows the real count.</p>
             </div>
             <button class="btn primary" id="btnNewLoadscreenTip">+ New Loadscreen Tip</button>
           </div>
@@ -509,12 +509,12 @@
            from the backend state (found / corrupt / none) so the
            author confirms what actually happens. -->
       <div id="qGraphResetModal" style="display:none;position:fixed;inset:0;background:rgba(5,8,15,0.82);z-index:9999;align-items:center;justify-content:center;padding:20px;">
-        <div style="background:#0f172a;border:1.5px solid #f87171;border-radius:10px;max-width:560px;width:100%;padding:20px 24px;color:#e2e8f0;box-shadow:0 20px 50px rgba(0,0,0,0.85);">
-          <h3 style="margin:0 0 10px 0;color:#fca5a5;font-size:16px;">Reset saved graph?</h3>
-          <div id="qGraphResetText" style="font-size:12.5px;line-height:1.6;color:#cbd5e1;"></div>
+        <div style="background:#202326;border:1.5px solid #d29a86;border-radius:10px;max-width:560px;width:100%;padding:20px 24px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);">
+          <h3 style="margin:0 0 10px 0;color:#d29a86;font-size:16px;">Reset saved graph?</h3>
+          <div id="qGraphResetText" style="font-size:12.5px;line-height:1.6;color:#bdbcb2;"></div>
           <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:18px;">
             <button class="btn" id="btnGraphResetCancel" style="padding:6px 14px;font-size:12px;">Cancel</button>
-            <button class="btn" id="btnGraphResetConfirm" style="padding:6px 14px;font-size:12px;background:#7f1d1d;border-color:#991b1b;color:#fecaca;font-weight:700;">Reset to fresh config</button>
+            <button class="btn" id="btnGraphResetConfirm" style="padding:6px 14px;font-size:12px;background:#5b332a;border-color:#b96a55;color:#d29a86;font-weight:700;">Reset to fresh config</button>
           </div>
         </div>
       </div>
@@ -538,16 +538,16 @@
         </div>
         <div class="list-scroll" id="ptItemList"></div>
       </div>
-      <div class="viewport-container" style="position:relative;background:#06090e;">
+      <div class="viewport-container" style="position:relative;background:#202326;">
         <div class="toolbar" style="justify-content:space-between;">
-          <span id="ptActiveTitle" style="font-weight:700;color:#38bdf8;font-size:13px;">Particle Preview (2D approximation)</span>
+          <span id="ptActiveTitle" style="font-weight:700;color:#8ab8b8;font-size:13px;">Particle Preview (2D approximation)</span>
           <div style="display:flex;gap:6px;">
             <button class="btn" id="btnPtBurst" title="Local preview only: bursts particles on this canvas, nothing in the game">Preview Burst (local)</button>
             <button class="btn primary" id="btnPtSave" title="Stores the preview parameters locally (index/particles_custom.json) and exports them as a JSON note. This does NOT edit particles.xr and has no in-game effect.">Save Preview Preset (local only)</button>
           </div>
         </div>
         <div id="ptCanvasWrap" style="flex:1;position:relative;display:flex;align-items:center;justify-content:center;">
-          <canvas id="ptPreviewCanvas" width="760" height="520" style="width:100%;height:100%;display:block;background:radial-gradient(circle at center, #111927 0%, #06080d 100%);"></canvas>
+          <canvas id="ptPreviewCanvas" width="760" height="520" style="width:100%;height:100%;display:block;background:radial-gradient(circle at center, #202326 0%, #202326 100%);"></canvas>
         </div>
       </div>
       <div class="sidebar-right" style="width:330px;">
@@ -555,24 +555,24 @@
         <div class="inspector-body" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
           <label style="font-size:12px;">Effect Path:<input type="text" id="ptNameField" class="search-box" readonly style="margin-top:4px;"></label>
           <div style="font-size:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Max Particles:</span><input type="number" id="ptMaxInput" min="1" max="5000" step="1" value="220" style="width:72px;background:#0b0f17;color:#38bdf8;border:1px solid #334155;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Max Particles:</span><input type="number" id="ptMaxInput" min="1" max="5000" step="1" value="220" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
             <input type="range" id="ptMaxSlider" min="1" max="1000" value="220" style="width:100%;">
           </div>
           <div style="font-size:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Emission Rate / sec:</span><input type="number" id="ptRateInput" min="1" max="2000" step="1" value="65" style="width:72px;background:#0b0f17;color:#38bdf8;border:1px solid #334155;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Emission Rate / sec:</span><input type="number" id="ptRateInput" min="1" max="2000" step="1" value="65" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
             <input type="range" id="ptRateSlider" min="1" max="300" value="65" style="width:100%;">
           </div>
           <div style="font-size:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Velocity (m/s):</span><input type="number" id="ptSpeedInput" min="0.1" max="100" step="0.1" value="2.4" style="width:72px;background:#0b0f17;color:#38bdf8;border:1px solid #334155;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Velocity (m/s):</span><input type="number" id="ptSpeedInput" min="0.1" max="100" step="0.1" value="2.4" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
             <input type="range" id="ptSpeedSlider" min="0.1" max="20" step="0.1" value="2.4" style="width:100%;">
           </div>
           <div style="font-size:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Particle Size:</span><input type="number" id="ptSizeInput" min="0.1" max="100" step="0.1" value="4.5" style="width:72px;background:#0b0f17;color:#38bdf8;border:1px solid #334155;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Particle Size:</span><input type="number" id="ptSizeInput" min="0.1" max="100" step="0.1" value="4.5" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
             <input type="range" id="ptSizeSlider" min="0.5" max="25" step="0.5" value="4.5" style="width:100%;">
           </div>
-          <label style="font-size:12px;">Color / Glow:<input type="color" id="ptColorPicker" value="#38bdf8" style="width:100%;height:34px;margin-top:4px;border:none;background:none;"></label>
-          <div id="ptSaveStatus" style="font-size:12px;color:#4ade80;"></div>
-          <div id="ptPreviewNote" style="font-size:11px;color:#fbbf24;background:#451a03;border:1px solid #d97706;border-radius:6px;padding:7px;">Preview only: the emitter is a 2D canvas approximation and its parameters are guessed from the effect name, not read from particles.xr. Saving stores a local preset (exported as a JSON note) and does not change the game.</div>
+          <label style="font-size:12px;">Color / Glow:<input type="color" id="ptColorPicker" value="#8ab8b8" style="width:100%;height:34px;margin-top:4px;border:none;background:none;"></label>
+          <div id="ptSaveStatus" style="font-size:12px;color:#a9b287;"></div>
+          <div id="ptPreviewNote" style="font-size:11px;color:#d6a055;background:#4a3a20;border:1px solid #d6a055;border-radius:6px;padding:7px;">Preview only: the emitter is a 2D canvas approximation and its parameters are guessed from the effect name, not read from particles.xr. Saving stores a local preset (exported as a JSON note) and does not change the game.</div>
         </div>
       </div>
     `;
@@ -585,14 +585,14 @@
     pHowto.id = "tab-howto";
     pHowto.className = "workspace";
     pHowto.innerHTML = `
-      <div style="flex:1;overflow-y:auto;padding:24px 36px;background:#0b0f17;color:#e2e8f0;line-height:1.65;">
+      <div style="flex:1;overflow-y:auto;padding:24px 36px;background:#1d2123;color:#e9e7de;line-height:1.65;">
         <div style="max-width:1040px;margin:0 auto;">
-          <h1 style="color:#38bdf8;font-size:24px;margin-bottom:6px;">S.T.A.L.K.E.R. Anomaly 1.5.3 Studio — Complete Handbook & Workflow Guide (EN / RU)</h1>
-          <p style="color:#94a3b8;font-size:13px;margin-bottom:20px;"><b>Open Source (MIT License) · Early Alpha / Tech Demo (<code>v0.1.1-alpha</code>)</b> · Built for <b>S.T.A.L.K.E.R. Anomaly 1.5.3 (64-bit Monolith Engine)</b> · Local execution with direct <code>.db0</code> and Mod Organizer 2 (<code>.zip</code>) export.</p>
+          <h1 style="color:#8ab8b8;font-size:24px;margin-bottom:6px;">S.T.A.L.K.E.R. Anomaly 1.5.3 Studio — Complete Handbook & Workflow Guide (EN / RU)</h1>
+          <p style="color:#a3a49b;font-size:13px;margin-bottom:20px;"><b>Open Source (MIT License) · Early Alpha / Tech Demo (<code>v0.1.1-alpha</code>)</b> · Built for <b>S.T.A.L.K.E.R. Anomaly 1.5.3 (64-bit Monolith Engine)</b> · Local execution with direct <code>.db0</code> and Mod Organizer 2 (<code>.zip</code>) export.</p>
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:24px;">
-            <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
-              <h3 style="color:#4ade80;font-size:15px;margin-top:0;">Tab 2 — 3D World & Eden Placement</h3>
+            <div style="background:#202326;border:1px solid #292d30;border-radius:8px;padding:16px;">
+              <h3 style="color:#a9b287;font-size:15px;margin-top:0;">Tab 2 — 3D World & Eden Placement</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
                 <li><b>Camera Controls:</b> Left-click orbit, Ctrl/Cmd+left-drag pan, scroll wheel zoom, <code>Arrow Keys + PgUp/PgDn</code> for free flight, or Eden-style: <b>hold right mouse button</b> to look around with the mouse while <code>WASD</code> flies and <code>Q/E</code> sink/rise (Shift = fast). Without RMB held, W/E/S/Q keep their gizmo/director meanings. While a level loads, the inspector shows the phase, elapsed time and pending textures, and <b>Cancel load</b> stops the level-data download (texture builds already started on the server may finish in the background and are discarded; Save stays blocked until a level loads successfully). Camera bookmarks: type a name next to <b>Kamera-Pos</b> and click <b>Save view</b> (Enter works too; duplicate names are refused, nothing is overwritten), pick an entry to jump there, <b>Delete view</b> removes the selected one -- stored in this browser only. The <b>History</b> panel in the right inspector lists every undo/redo step (placed objects, spawns, graph, visuals) -- click an entry to jump straight there; if a step in between refuses, the toast says how many of the requested steps were applied.</li>
                 <li><b>Place Object:</b> Pick a <b>Quick-Spawn Preset</b> at the top, click <b>Place Object</b>, and click directly on the 3D terrain (automatic AI node lookup for LVID/GVID).</li>
@@ -602,8 +602,8 @@
               </ul>
             </div>
 
-            <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
-              <h3 style="color:#38bdf8;font-size:15px;margin-top:0;">Tab 1 — Story, Dialog & Quest Builder</h3>
+            <div style="background:#202326;border:1px solid #292d30;border-radius:8px;padding:16px;">
+              <h3 style="color:#8ab8b8;font-size:15px;margin-top:0;">Tab 1 — Story, Dialog & Quest Builder</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
                 <li>Open Tab <b>1. Story, Dialog & Quest Builder</b>.</li>
                 <li>Select a campaign at the top left, or <b>Custom graph</b> for your own nodes without a campaign. Your saved graph per campaign/dialog/custom canvas is restored on load; <b>Reset Graph…</b> returns it to the fresh config state (asks first, keeps a backup, Ctrl+Z undoes).</li>
@@ -615,8 +615,8 @@
               </ul>
             </div>
 
-            <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
-              <h3 style="color:#38bdf8;font-size:15px;margin-top:0;">Placed-Object Groups (Tab 2)</h3>
+            <div style="background:#202326;border:1px solid #292d30;border-radius:8px;padding:16px;">
+              <h3 style="color:#8ab8b8;font-size:15px;margin-top:0;">Placed-Object Groups (Tab 2)</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
                 <li><b>Multi-select:</b> Ctrl/Cmd+click (or Shift+click) in the placed-objects list, then <b>Set Group</b> assigns all selected at once and <b>Move Selected</b> shifts all by a ΔX/ΔY/ΔZ delta, <b>Rotate Selected</b> turns all around their selection centre by Δ° (height unchanged, each yaw turns too), <b>Align Selected</b> (at least 2) sets all to the same X/Y/Z coordinate of their object origin (selection min, mean or max -- origin, not mesh edge), <b>Distribute Selected</b> (at least 3) spaces them evenly along that axis between the current extremes (endpoints stay), <b>Duplicate Selected</b> copies all by the Move Δ offset, <b>Array Selected</b> creates N additional copies of each selected object stepped by the Move Δ values (rows of posts/lamps/crates; copies keep group/rotation, <code>story_id</code> is cleared and AI ids are rebound per copy), <b>Copy Selected</b> (Ctrl+C) snapshots the selection into a clipboard that survives a level switch and a browser restart (stored in this browser only; <code>story_id</code> is never stored) and <b>Paste</b> (Ctrl+V) inserts it into the current level offset by the Move Δ values (fresh ids/names, <code>story_id</code> cleared, AI ids rebound at the paste position -- clipboard AI ids are never reused, and the toast says how many got no fresh AI ids without a mounted <code>level.ai</code>), <b>Select All</b> (Ctrl+A) selects the placed objects matching the search/group filter, and <b>Delete Selected</b> removes all (atomic, one undo step each; locked groups refuse). Hovering a placed object or spawn in 3D shows its name and an amber ring; the primary selection is green, other multi-selected objects are violet, and <b>F</b> frames the whole selection. Scale needs a single selection and is <b>editor-only</b>: the engine spawn (<code>alife_create</code>) carries position/angle only, there is no scale in <code>all.spawn</code>/Lua -- a scaled object spawns at scale 1 in-game. The placement panel and the export warn with the exact count; no multi-scale is offered for the same reason.</li>
                 <li><b>AI-Node Snap:</b> enable <b>AI-Node Snap (G)</b> in the map toolbar, then <b>Ground (G)</b> moves the selected placed object/spawn exactly onto the nearest real AI navmesh node (<code>level.ai</code>, at most 10m away; the toast names node id and distance). Without a mounted <code>level.ai</code> or off the navmesh it refuses honestly and moves nothing -- it is not a grid snap. While gizmo-dragging it only ground-snaps the height.</li>
@@ -625,8 +625,8 @@
               </ul>
             </div>
 
-            <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
-              <h3 style="color:#f59e0b;font-size:15px;margin-top:0;">Tab 4 — .db0 Export & Spawn Check</h3>
+            <div style="background:#202326;border:1px solid #292d30;border-radius:8px;padding:16px;">
+              <h3 style="color:#c58a3a;font-size:15px;margin-top:0;">Tab 4 — .db0 Export & Spawn Check</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
                 <li>Click <b>Export .db0</b> in the top bar or open Tab <b>4. .db0 Export & Spawn Check</b>.</li>
                 <li>The Studio packs all your modified quests, string tables, loadscreen tips, and configs <b>strictly locally</b> into a ready-to-use <code>.db0</code> or <code>.zip</code> archive under <code>exports/</code>.</li>
@@ -635,16 +635,16 @@
             </div>
           </div>
 
-          <div style="background:#111826;border:1px solid #2b3a55;border-radius:8px;padding:18px;margin-top:16px;">
-            <h3 style="color:#facc15;font-size:16px;margin-top:0;">4. Credits & Attribution (CREDITS.md)</h3>
+          <div style="background:#202326;border:1px solid #174b50;border-radius:8px;padding:18px;margin-top:16px;">
+            <h3 style="color:#d6a055;font-size:16px;margin-top:0;">4. Credits & Attribution (CREDITS.md)</h3>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;font-size:13px;">
               <div>
-                <b style="color:#38bdf8;">Project & Engineering:</b><br>
+                <b style="color:#8ab8b8;">Project & Engineering:</b><br>
                 • <b>EternalPain</b> (Project Lead & Architecture for S.T.A.L.K.E.R. Anomaly 1.5.3 Studio)<br>
                 • Native C acceleration (<code>libfast_cform</code>), direct <code>.db0</code> VFS reader/packer, 3D level editor, and visual Quest/Dialog builder.
               </div>
               <div>
-                <b style="color:#4ade80;">Engine & Game Teams:</b><br>
+                <b style="color:#a9b287;">Engine & Game Teams:</b><br>
                 • <b>S.T.A.L.K.E.R. Anomaly Team</b> (Anomaly 1.5.3 & 64-bit Monolith Engine)<br>
                 • <b>GSC Game World</b> (Original S.T.A.L.K.E.R. Series)<br>
               </div>
@@ -666,7 +666,7 @@
       <div class="sidebar" style="width:350px;">
         <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;">
           <span>Shaders, PPE & Engine Assets</span>
-          <span class="badge" style="background:#f5c400;color:#111315;" title="Preview: read-only index if present; inspect/validate/compile backends are not in this build (HTTP 503)">Preview</span>
+          <span class="badge" style="background:#c58a3a;color:#202326;" title="Preview: read-only index if present; inspect/validate/compile backends are not in this build (HTTP 503)">Preview</span>
         </div>
         <div class="search-box" style="display:grid;grid-template-columns:1fr 1fr;gap:5px;border-bottom:1px solid var(--border);padding-bottom:10px;">
           <button class="btn primary" id="sdkSubShaders" onclick="window.switchSdk07Sub('shaders')" style="font-size:11px;padding:6px;">Shaders (read-only)</button>
@@ -674,16 +674,16 @@
           <button class="btn" id="sdkSubOmf" onclick="window.switchSdk07Sub('omf')" style="font-size:11px;padding:6px;">Actor Motions (.omf)</button>
           <button class="btn" id="sdkSubDiag" onclick="window.switchSdk07Sub('diag')" style="font-size:11px;padding:6px;">Validator (not in build)</button>
         </div>
-        <div style="font-size:11px;color:#fbbf24;background:#451a03;border-bottom:1px solid #d97706;padding:7px 10px;">Preview only: this tab shows a prebuilt index file if one is present. Inspecting files, the Lua/LTX validator and all compilers are not in this build (HTTP 503) and nothing here edits engine assets.</div>
+        <div style="font-size:11px;color:#d6a055;background:#4a3a20;border-bottom:1px solid #d6a055;padding:7px 10px;">Preview only: this tab shows a prebuilt index file if one is present. Inspecting files, the Lua/LTX validator and all compilers are not in this build (HTTP 503) and nothing here edits engine assets.</div>
         <div class="search-box">
           <input type="text" id="sdk07SearchInput" placeholder="Search shader, .ppe, lanim, .omf, material..." oninput="window.renderSdk07List()" />
         </div>
         <div class="item-list" id="sdk07ItemList" style="flex:1;overflow-y:auto;"></div>
       </div>
 
-      <div class="center-view" style="padding:18px;overflow-y:auto;background:#090d14;flex:1;">
-        <div id="sdk07MainContent" style="max-width:1180px;margin:0 auto;color:#e2e8f0;">
-          <div style="color:#94a3b8;">Loading Engine Asset Index (shaders.xr, shaders_xrlc.xr, gamemtl.xr, lanims.xr, senvironment.xr, .ppe, .omf)...</div>
+      <div class="center-view" style="padding:18px;overflow-y:auto;background:#202326;flex:1;">
+        <div id="sdk07MainContent" style="max-width:1180px;margin:0 auto;color:#e9e7de;">
+          <div style="color:#a3a49b;">Loading Engine Asset Index (shaders.xr, shaders_xrlc.xr, gamemtl.xr, lanims.xr, senvironment.xr, .ppe, .omf)...</div>
         </div>
       </div>
     `;
@@ -694,46 +694,46 @@
     sModal.id = "shortcutsModal";
     sModal.style.cssText = "display:none;position:fixed;inset:0;background:rgba(5,8,15,0.82);z-index:9999;align-items:center;justify-content:center;padding:20px;";
     sModal.innerHTML = `
-      <div style="background:#0f172a;border:1.5px solid #38bdf8;border-radius:10px;max-width:760px;width:100%;padding:20px 24px;color:#e2e8f0;box-shadow:0 20px 50px rgba(0,0,0,0.85);">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:10px;margin-bottom:14px;">
-          <h3 style="margin:0;color:#38bdf8;font-size:16px;">Anomaly 1.5.3 Studio — Keyboard Shortcuts</h3>
+      <div style="background:#202326;border:1.5px solid #8ab8b8;border-radius:10px;max-width:760px;width:100%;padding:20px 24px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303438;padding-bottom:10px;margin-bottom:14px;">
+          <h3 style="margin:0;color:#8ab8b8;font-size:16px;">Anomaly 1.5.3 Studio — Keyboard Shortcuts</h3>
           <button class="btn" onclick="window.toggleShortcutsModal()" style="padding:3px 9px;">Close (Esc)</button>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;font-size:12px;line-height:1.6;">
           <div>
-            <h4 style="margin:0 0 6px 0;color:#f59e0b;">3D Camera & Navigation</h4>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">↑</kbd> <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">↓</kbd> <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">←</kbd> <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">→</kbd> Move camera forward / backward / sideways</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">PgUp</kbd> / <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">PgDn</kbd> Raise / lower camera vertically</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Shift</kbd> + Arrow Keys — Fast camera movement (3x speed)</div>
+            <h4 style="margin:0 0 6px 0;color:#c58a3a;">3D Camera & Navigation</h4>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">↑</kbd> <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">↓</kbd> <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">←</kbd> <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">→</kbd> Move camera forward / backward / sideways</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">PgUp</kbd> / <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">PgDn</kbd> Raise / lower camera vertically</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Shift</kbd> + Arrow Keys — Fast camera movement (3x speed)</div>
             <div><b>Hold Right Mouse + WASD/QE:</b> Eden fly (mouse looks, Q/E sink/rise, Shift fast); Ctrl/Cmd+LMB drag pans</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">F</kbd> Focus camera on selected 3D object</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Home</kbd> Reset camera to full level overview</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">F</kbd> Focus camera on selected 3D object</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Home</kbd> Reset camera to full level overview</div>
           </div>
           <div>
-            <h4 style="margin:0 0 6px 0;color:#10b981;">3D Object Editing & Direct Terrain Drag</h4>
+            <h4 style="margin:0 0 6px 0;color:#7d8a5f;">3D Object Editing & Direct Terrain Drag</h4>
             <div><b>Hold Left Mouse Button on object + drag:</b> Move directly across the terrain!</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">W</kbd> or <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">1</kbd> Move Mode (3D Gizmo + Direct Terrain Drag)</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">E</kbd> or <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">2</kbd> Rotate Mode (3D Rotation Gizmo)</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">R</kbd> or <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">3</kbd> Click-Spawn (Q/E rotate ghost in place mode)</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">S</kbd> or <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">4</kbd> Scale Mode</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Shift</kbd> + Left-Drag — Marquee multi-select spawns</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">G</kbd> Snap selected object onto terrain ground</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">W</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">1</kbd> Move Mode (3D Gizmo + Direct Terrain Drag)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">E</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">2</kbd> Rotate Mode (3D Rotation Gizmo)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">R</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">3</kbd> Click-Spawn (Q/E rotate ghost in place mode)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">S</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">4</kbd> Scale Mode</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Shift</kbd> + Left-Drag — Marquee multi-select spawns</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">G</kbd> Snap selected object onto terrain ground</div>
           </div>
           <div>
-            <h4 style="margin:0 0 6px 0;color:#a855f7;">Editor Actions</h4>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Ctrl + D</kbd> Clone selected spawn (+1.5m offset)</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Del / Backspace</kbd> Delete selected spawn</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Ctrl + Z</kbd> / <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Ctrl + Y</kbd> Undo / Redo (up to 200 steps)</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Ctrl + S</kbd> Save spawns</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">F5</kbd> Play Here (first-person play-test inside the viewport; launching the real engine is the separate Play-in-Engine button)</div>
+            <h4 style="margin:0 0 6px 0;color:#51583b;">Editor Actions</h4>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Ctrl + D</kbd> Clone selected spawn (+1.5m offset)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Del / Backspace</kbd> Delete selected spawn</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Ctrl + Z</kbd> / <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Ctrl + Y</kbd> Undo / Redo (up to 200 steps)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Ctrl + S</kbd> Save spawns</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">F5</kbd> Play Here (first-person play-test inside the viewport; launching the real engine is the separate Play-in-Engine button)</div>
           </div>
           <div>
-            <h4 style="margin:0 0 6px 0;color:#38bdf8;">Tools & Viewport</h4>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Q</kbd> Toggle Zone 3D Director (in place mode: rotate ghost)</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">L</kbd> Toggle 3D Landscape panel (not in this build)</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">M</kbd> Toggle 3D ruler (distance & elevation measurement)</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">V</kbd> Toggle layer menu | <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Z</kbd> AI-NavMesh | <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Alt+W</kbd> Wireframe</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">H</kbd> or <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">?</kbd> Open/close this shortcut window</div>
+            <h4 style="margin:0 0 6px 0;color:#8ab8b8;">Tools & Viewport</h4>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Q</kbd> Toggle Zone 3D Director (in place mode: rotate ghost)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">L</kbd> Toggle 3D Landscape panel (not in this build)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">M</kbd> Toggle 3D ruler (distance & elevation measurement)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">V</kbd> Toggle layer menu | <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Z</kbd> AI-NavMesh | <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Alt+W</kbd> Wireframe</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">H</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">?</kbd> Open/close this shortcut window</div>
           </div>
         </div>
       </div>
@@ -954,8 +954,8 @@
   // there are no tm_*.ltx campaigns / dialogs*.xml, so the lists are
   // legitimately empty -- say so instead of showing a blank panel.
   function questEmptyStateHtml(title, hint) {
-    return `<div style="padding:14px 12px;color:#94a3b8;font-size:12px;line-height:1.55;">
-      <div style="font-weight:700;color:#e2e8f0;margin-bottom:4px;">${escapeHtml(title)}</div>
+    return `<div style="padding:14px 12px;color:#a3a49b;font-size:12px;line-height:1.55;">
+      <div style="font-weight:700;color:#e9e7de;margin-bottom:4px;">${escapeHtml(title)}</div>
       <div>${escapeHtml(hint)}</div>
     </div>`;
   }
@@ -992,9 +992,9 @@
         .map(
           (n) => `
         <div class="list-item" data-nid="${escapeHtml(n.id)}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
-          <div style="font-weight:700;font-size:12px;color:#e2e8f0;">${escapeHtml(n.title_en || n.id)}</div>
-          <div style="font-size:11px;color:${n.node_kind === "condition" ? "#4ade80" : n.node_kind === "action" ? "#c084fc" : "#38bdf8"};">[${escapeHtml(n.id)}] · ${escapeHtml(n.node_kind === "condition" || n.node_kind === "action" ? n.node_kind : (n.giver || "task"))}</div>
-          <div style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(n.descr_en || "")}</div>
+          <div style="font-weight:700;font-size:12px;color:#e9e7de;">${escapeHtml(n.title_en || n.id)}</div>
+          <div style="font-size:11px;color:${n.node_kind === "condition" ? "#a9b287" : n.node_kind === "action" ? "#a9b287" : "#8ab8b8"};">[${escapeHtml(n.id)}] · ${escapeHtml(n.node_kind === "condition" || n.node_kind === "action" ? n.node_kind : (n.giver || "task"))}</div>
+          <div style="font-size:11px;color:#a3a49b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(n.descr_en || "")}</div>
         </div>`
         )
         .join("");
@@ -1020,8 +1020,8 @@
         .map(
           (d) => `
         <div class="list-item" data-did="${escapeHtml(d.id)}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
-          <div style="font-weight:700;font-size:12px;color:#c084fc;">${escapeHtml(d.id)} (${d.phrase_count} phrases)</div>
-          <div style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(d.preview || d.sample_en || d.file)}</div>
+          <div style="font-weight:700;font-size:12px;color:#a9b287;">${escapeHtml(d.id)} (${d.phrase_count} phrases)</div>
+          <div style="font-size:11px;color:#a3a49b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(d.preview || d.sample_en || d.file)}</div>
         </div>`
         )
         .join("") +
@@ -1072,8 +1072,8 @@
         .map(
           (t) => `
         <div class="list-item" data-tid="${escapeHtml(t.id)}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
-          <div style="font-weight:700;font-size:12px;color:#4ade80;">${escapeHtml(t.id)}</div>
-          <div style="font-size:11px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(t.eng)}</div>
+          <div style="font-weight:700;font-size:12px;color:#a9b287;">${escapeHtml(t.id)}</div>
+          <div style="font-size:11px;color:#e9e7de;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(t.eng)}</div>
         </div>`
         )
         .join("");
@@ -1595,8 +1595,8 @@
         ? `Validation: OK, ${warns} warning(s)`
         : "Validation: OK") +
       (simBlocked ? ` · Sim: ${simBlocked} blocked` : "");
-    badge.style.color = errs ? "#f87171" : warns ? "#fbbf24" : "#4ade80";
-    badge.style.borderColor = errs ? "#7f1d1d" : warns ? "#713f12" : "#14532d";
+    badge.style.color = errs ? "#d29a86" : warns ? "#d6a055" : "#a9b287";
+    badge.style.borderColor = errs ? "#5b332a" : warns ? "#c58a3a" : "#51583b";
     const issues = (result.issues || []).filter((i) => i.severity !== "INFO");
     const sim = result.simulation || {};
     // Paket I: step-by-step info-portion playthrough (backend
@@ -1606,25 +1606,25 @@
     // such instead of silently assumed.
     const play = sim.playthrough || [];
     const simLine = play.length
-      ? `<div style="margin-top:6px;border-top:1px solid #1e293b;padding-top:5px;">` +
-        `<div style="color:#cbd5e1;font-weight:700;">Simulation playthrough (info-portions): ` +
+      ? `<div style="margin-top:6px;border-top:1px solid #303438;padding-top:5px;">` +
+        `<div style="color:#bdbcb2;font-weight:700;">Simulation playthrough (info-portions): ` +
         `${(sim.fired || []).length} fire, ${(sim.blocked || []).length} blocked` +
         `${sim.complete ? (sim.proven_complete ? " — complete (proven)" : " — complete on info-portions only") : ""}` +
         ((sim.functor_gates && Object.keys(sim.functor_gates).length)
-          ? ` <span style="color:#fcd34d;">functor gates not evaluated (${Object.values(sim.functor_gates).flat().length})</span>` : "") +
+          ? ` <span style="color:#d6a055;">functor gates not evaluated (${Object.values(sim.functor_gates).flat().length})</span>` : "") +
         ((sim.external_task_starts || []).length
-          ? ` <span style="color:#94a3b8;">give_task → ${sim.external_task_starts.map((t) => escapeHtml(t.task) + (t.resolved ? "" : " (unresolved)")).join(", ")}</span>` : "") +
-        `${(sim.cycle_nodes || []).length ? ` <span style="color:#f87171;">(wire cycle: ${sim.cycle_nodes.map(escapeHtml).join(", ")})</span>` : ""}</div>` +
-        `<label style="display:flex;gap:5px;align-items:center;color:#94a3b8;cursor:pointer;margin:3px 0;">` +
+          ? ` <span style="color:#a3a49b;">give_task → ${sim.external_task_starts.map((t) => escapeHtml(t.task) + (t.resolved ? "" : " (unresolved)")).join(", ")}</span>` : "") +
+        `${(sim.cycle_nodes || []).length ? ` <span style="color:#d29a86;">(wire cycle: ${sim.cycle_nodes.map(escapeHtml).join(", ")})</span>` : ""}</div>` +
+        `<label style="display:flex;gap:5px;align-items:center;color:#a3a49b;cursor:pointer;margin:3px 0;">` +
         `<input type="checkbox" id="qSimAssumeExternal" ${_simAssumeExternal ? "checked" : ""}> ` +
         `Assume external info-portions granted (${(sim.external_infos || []).length} without producer in graph${_simAssumeExternal ? " — assumed, not proven" : ""})</label>` +
         `<div style="max-height:180px;overflow:auto;">` +
         play.slice(0, 80).map((s) => {
           if (s.status === "fires") {
-            return `<div style="padding:1px 0;color:#cbd5e1;"><span style="color:#4ade80;">▶ ${s.step}.</span> ` +
+            return `<div style="padding:1px 0;color:#bdbcb2;"><span style="color:#a9b287;">▶ ${s.step}.</span> ` +
               `<span class="q-sim-node" data-nid="${escapeHtml(s.node_id)}" style="font-family:monospace;cursor:pointer;text-decoration:underline dotted;">${escapeHtml(s.node_id)}</span>` +
-              `${(s.waits_for || []).length ? ` <span style="color:#94a3b8;">waits {+${s.waits_for.map(escapeHtml).join(", +")}}</span>` : ""}` +
-              `${(s.produces || []).length ? ` <span style="color:#fbbf24;">grants +${s.produces.map(escapeHtml).join(", +")}</span>` : ""}</div>`;
+              `${(s.waits_for || []).length ? ` <span style="color:#a3a49b;">waits {+${s.waits_for.map(escapeHtml).join(", +")}}</span>` : ""}` +
+              `${(s.produces || []).length ? ` <span style="color:#d6a055;">grants +${s.produces.map(escapeHtml).join(", +")}</span>` : ""}</div>`;
           }
           const ext = s.status === "blocked_external";
           const waitTxt = (s.waiting_for || []).map((info) => {
@@ -1638,11 +1638,11 @@
             ? ` waiting for node ${s.waiting_for_nodes.map(escapeHtml).join("/")}` : "";
           const negTxt = (s.blocked_by_negative || []).length
             ? ` {-${s.blocked_by_negative.map(escapeHtml).join(", -")}} already granted` : "";
-          return `<div style="padding:1px 0;color:${ext ? "#fcd34d" : "#fca5a5"};">${ext ? "[external]" : "[blocked]"} ` +
+          return `<div style="padding:1px 0;color:${ext ? "#d6a055" : "#d29a86"};">${ext ? "[external]" : "[blocked]"} ` +
             `<span class="q-sim-node" data-nid="${escapeHtml(s.node_id)}" style="font-family:monospace;cursor:pointer;text-decoration:underline dotted;">${escapeHtml(s.node_id)}</span>` +
             ` blocked${waitTxt ? ` waiting for ${waitTxt}` : ""}${taskTxt}${nodeTxt}${negTxt}</div>`;
         }).join("") +
-        (play.length > 80 ? `<div style="color:#94a3b8;">… +${play.length - 80} more nodes</div>` : "") +
+        (play.length > 80 ? `<div style="color:#a3a49b;">… +${play.length - 80} more nodes</div>` : "") +
         `</div></div>`
       : "";
     const reg = result.reference_registry;
@@ -1660,28 +1660,28 @@
       : "";
     const regLine = reg
       ? (reg.available
-          ? `<div style="margin-top:5px;color:#94a3b8;">Reference registry: all.spawn ` +
+          ? `<div style="margin-top:5px;color:#a3a49b;">Reference registry: all.spawn ` +
             `${reg.entity_count} entities, ${reg.level_count} levels (all levels) — ` +
             (reg.complete
               ? `complete for ${(result.refs_complete_kinds || reg.refs_complete_kinds || []).join(" + ") || "nothing"}.`
               : `incomplete: ${(reg.incomplete_reasons || []).join("; ")}`) +
             cfgLine + `</div>`
-          : `<div style="margin-top:5px;color:#fbbf24;">Reference registry unavailable (${escapeHtml(reg.code || "no all.spawn")}): only placed objects + current level spawns are checked.${cfgLine}</div>`)
+          : `<div style="margin-top:5px;color:#d6a055;">Reference registry unavailable (${escapeHtml(reg.code || "no all.spawn")}): only placed objects + current level spawns are checked.${cfgLine}</div>`)
       : "";
     const mig = result.pin_migration;
     const pinLine = mig && mig.legacy_edges_migrated
-      ? `<div style="margin-top:3px;color:#94a3b8;">Typed pins schema v2: ${mig.legacy_edges_migrated} legacy wire(s) migrated (Event/Action), no data lost.</div>`
+      ? `<div style="margin-top:3px;color:#a3a49b;">Typed pins schema v2: ${mig.legacy_edges_migrated} legacy wire(s) migrated (Event/Action), no data lost.</div>`
       : "";
     const nk = result.node_kinds || {};
     const kindLine = (nk.condition || nk.action)
-      ? `<div style="margin-top:3px;color:#94a3b8;">Node kinds: ${nk.quest || 0} quest, <span style="color:#4ade80;">${nk.condition || 0} condition</span>, <span style="color:#c084fc;">${nk.action || 0} action</span> — kind nodes compile into quest cond_0/on_complete/on_init (${(result.kind_compiles || []).length} compiled token(s)), never into task sections.</div>`
+      ? `<div style="margin-top:3px;color:#a3a49b;">Node kinds: ${nk.quest || 0} quest, <span style="color:#a9b287;">${nk.condition || 0} condition</span>, <span style="color:#a9b287;">${nk.action || 0} action</span> — kind nodes compile into quest cond_0/on_complete/on_init (${(result.kind_compiles || []).length} compiled token(s)), never into task sections.</div>`
       : "";
     panel.innerHTML =
       (issues.length
         ? issues.map((i) =>
-            `<div class="q-validation-issue" data-nid="${escapeHtml(i.node_id || "")}" title="Click to select node" style="cursor:${i.node_id ? "pointer" : "default"};padding:2px 0;color:${i.severity === "ERROR" ? "#fca5a5" : "#fcd34d"};">` +
+            `<div class="q-validation-issue" data-nid="${escapeHtml(i.node_id || "")}" title="Click to select node" style="cursor:${i.node_id ? "pointer" : "default"};padding:2px 0;color:${i.severity === "ERROR" ? "#d29a86" : "#d6a055"};">` +
             `${i.severity === "ERROR" ? "[ERROR]" : "[WARN]"} [${escapeHtml(i.code)}] ${escapeHtml(i.message_en || "")}</div>`).join("")
-        : `<div style="color:#4ade80;">No errors or warnings${infos ? ` (${infos} standalone/info)` : ""}. References: ${result.reference_count || 0} (${result.unresolved_reference_count || 0} not in registry — config-defined NPC/item/squad refs are fine).</div>`) +
+        : `<div style="color:#a9b287;">No errors or warnings${infos ? ` (${infos} standalone/info)` : ""}. References: ${result.reference_count || 0} (${result.unresolved_reference_count || 0} not in registry — config-defined NPC/item/squad refs are fine).</div>`) +
       regLine + pinLine + kindLine + simLine;
     panel.style.display = _validationPanelOpen || errs || warns ? "block" : "none";
     panel.querySelectorAll(".q-validation-issue").forEach((el) => {
@@ -1717,10 +1717,10 @@
       const sev = worst[el.dataset.nid];
       el.dataset.validation = sev || "";
       if (sev === "ERROR") {
-        el.style.borderColor = "#ef4444";
+        el.style.borderColor = "#b96a55";
         el.style.boxShadow = "0 0 0 2px rgba(239,68,68,0.45), 0 8px 20px rgba(0,0,0,0.6)";
       } else if (sev === "WARN" && !(selectedQuestNode && selectedQuestNode.id === el.dataset.nid)) {
-        el.style.borderColor = "#f59e0b";
+        el.style.borderColor = "#c58a3a";
       }
       let mark = el.querySelector(".bp-validation-mark");
       if (sev && !mark) {
@@ -1732,8 +1732,8 @@
       if (mark) {
         mark.textContent = sev === "ERROR" ? "ERROR" : sev === "WARN" ? "WARN" : "";
         mark.style.display = sev ? "" : "none";
-        mark.style.background = sev === "ERROR" ? "#7f1d1d" : "#713f12";
-        mark.style.color = sev === "ERROR" ? "#fecaca" : "#fde68a";
+        mark.style.background = sev === "ERROR" ? "#5b332a" : "#c58a3a";
+        mark.style.color = sev === "ERROR" ? "#d29a86" : "#d6a055";
       }
     });
   }
@@ -1787,8 +1787,8 @@
       const panel = document.getElementById("qValidationPanel");
       if (badge) {
         badge.textContent = "Validation: unavailable";
-        badge.style.color = "#f87171";
-        badge.style.borderColor = "#7f1d1d";
+        badge.style.color = "#d29a86";
+        badge.style.borderColor = "#5b332a";
       }
       if (panel) {
         panel.textContent = `Validation could not run (${msg}). `
@@ -1954,11 +1954,11 @@
   // (give_task). Only same-type pins connect; incompatible wires are
   // prevented here and rejected by the backend validator.
   const QUEST_PIN_TYPES = {
-    event: { label: "Event", short: "Ev", color: "#f59e0b",
+    event: { label: "Event", short: "Ev", color: "#c58a3a",
              inLabel: "Wait info", outLabel: "Done +info" },
-    condition: { label: "Condition", short: "Co", color: "#4ade80",
+    condition: { label: "Condition", short: "Co", color: "#a9b287",
                  inLabel: "Gate", outLabel: "Check" },
-    action: { label: "Action", short: "Ac", color: "#c084fc",
+    action: { label: "Action", short: "Ac", color: "#a9b287",
               inLabel: "Started by", outLabel: "Effects" },
   };
   function pinsCompatible(fromPinType, toPinType) {
@@ -2062,15 +2062,15 @@
       const isSource = activeSrcId === nid;
 
       if (isHoveredTarget) {
-        nodeEl.style.borderColor = "#10b981";
+        nodeEl.style.borderColor = "#7d8a5f";
         nodeEl.style.boxShadow = "0 0 0 3px rgba(16,185,129,0.42), 0 8px 20px rgba(0,0,0,0.65)";
       } else if (isSource) {
-        nodeEl.style.borderColor = "#38bdf8";
-        nodeEl.style.boxShadow = "0 0 0 2px rgba(56,189,248,0.45), 0 8px 20px rgba(0,0,0,0.6)";
+        nodeEl.style.borderColor = "#8ab8b8";
+        nodeEl.style.boxShadow = "0 0 0 2px rgba(138,184,184,0.45), 0 8px 20px rgba(0,0,0,0.6)";
       } else {
-        nodeEl.style.borderColor = isSelected ? "#38bdf8" : "#1e293b";
+        nodeEl.style.borderColor = isSelected ? "#8ab8b8" : "#303438";
         nodeEl.style.boxShadow = isSelected
-          ? "0 0 0 2px rgba(56,189,248,0.28), 0 8px 20px rgba(0,0,0,0.6)"
+          ? "0 0 0 2px rgba(138,184,184,0.28), 0 8px 20px rgba(0,0,0,0.6)"
           : "0 4px 12px rgba(0,0,0,0.45)";
       }
 
@@ -2080,15 +2080,15 @@
       nodeEl.querySelectorAll(".bp-pin-chip").forEach((chip) => {
         const type = chip.dataset.pinType;
         const dir = chip.dataset.pinDir;
-        const color = QUEST_PIN_TYPES[type]?.color || "#94a3b8";
+        const color = QUEST_PIN_TYPES[type]?.color || "#a3a49b";
         const isActiveChip = isSource && dir === activeDir && type === activePinType;
         const isValidTarget = Boolean(activeSrcId && nid !== activeSrcId &&
           dir !== activeDir && pinsCompatible(activePinType, type));
         const isSnap = isHoveredTarget && isValidTarget;
-        chip.style.borderColor = isSnap ? "#10b981" : (isActiveChip || isValidTarget) ? color : "#334155";
+        chip.style.borderColor = isSnap ? "#7d8a5f" : (isActiveChip || isValidTarget) ? color : "#3b4044";
         chip.style.background = isSnap ? "rgba(16,185,129,0.35)"
           : (isActiveChip || isValidTarget) ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.03)";
-        chip.style.color = (isActiveChip || isValidTarget) ? color : "#94a3b8";
+        chip.style.color = (isActiveChip || isValidTarget) ? color : "#a3a49b";
         chip.style.opacity = activeSrcId && nid !== activeSrcId && !isValidTarget ? "0.45" : "1";
       });
     });
@@ -2547,7 +2547,7 @@
       const isSelected = selectedQuestNode && selectedQuestNode.id === n.id;
       const div = document.createElement("div");
       div.className = "bp-node" + (isSelected ? " selected" : "");
-      div.style.cssText = `left:${n.x}px;top:${n.y}px;width:264px;border-radius:6px;background:#0f172a;border:1.5px solid ${isSelected ? "#38bdf8" : "#1e293b"};box-shadow:${isSelected ? "0 0 0 2px rgba(56,189,248,0.28), 0 8px 20px rgba(0,0,0,0.6)" : "0 4px 12px rgba(0,0,0,0.45)"};overflow:hidden;position:absolute;z-index:${isSelected ? 35 : 10};user-select:none;pointer-events:auto;transition:box-shadow 0.12s, border-color 0.12s;`;
+      div.style.cssText = `left:${n.x}px;top:${n.y}px;width:264px;border-radius:6px;background:#202326;border:1.5px solid ${isSelected ? "#8ab8b8" : "#303438"};box-shadow:${isSelected ? "0 0 0 2px rgba(138,184,184,0.28), 0 8px 20px rgba(0,0,0,0.6)" : "0 4px 12px rgba(0,0,0,0.45)"};overflow:hidden;position:absolute;z-index:${isSelected ? 35 : 10};user-select:none;pointer-events:auto;transition:box-shadow 0.12s, border-color 0.12s;`;
       div.dataset.nid = n.id;
       const nodeKind = window.StudioQuestWire
         ? window.StudioQuestWire.nodeKind(n) : "quest";
@@ -2560,8 +2560,8 @@
       const rawTextRu = (n.descr_ru || n.title_ru || "").trim();
       const displayBody = window.currentLang === "ru" ? (rawTextRu || rawTextEn) : (rawTextEn || rawTextRu);
 
-      let hdrBg = "linear-gradient(90deg,#0f2942,#0f172a)";
-      let hdrBorder = "#0284c7";
+      let hdrBg = "linear-gradient(90deg,#174b50,#202326)";
+      let hdrBorder = "#174b50";
       let badgeLabel = `Task #${idx + 1}`;
       let headerTitle = (window.currentLang === "ru" ? (n.title_ru || n.title || n.title_text) : (n.title_en || n.title_text || n.title)) || n.id;
 
@@ -2570,43 +2570,43 @@
         const isEntry = phrNum === "0";
         const isActor = isEntry || depthCol % 2 === 1;
         if (isEntry) {
-          hdrBg = "linear-gradient(90deg,#115e59,#0f172a)";
-          hdrBorder = "#14b8a6";
+          hdrBg = "linear-gradient(90deg,#174b50,#202326)";
+          hdrBorder = "#8ab8b8";
           badgeLabel = "Entry";
           headerTitle = `Phrase #0 (Start)`;
         } else if (isActor) {
-          hdrBg = "linear-gradient(90deg,#064e3b,#0f172a)";
-          hdrBorder = "#10b981";
+          hdrBg = "linear-gradient(90deg,#3e4630,#202326)";
+          hdrBorder = "#7d8a5f";
           badgeLabel = "Actor";
           headerTitle = `Phrase #${phrNum}`;
         } else {
-          hdrBg = "linear-gradient(90deg,#312e81,#0f172a)";
-          hdrBorder = "#6366f1";
+          hdrBg = "linear-gradient(90deg,#8ab8b8,#202326)";
+          hdrBorder = "#a9c8c4";
           badgeLabel = "NPC";
           headerTitle = `Phrase #${phrNum}`;
         }
       } else if (nodeKind === "condition") {
-        hdrBg = "linear-gradient(90deg,#052e16,#0f172a)";
-        hdrBorder = "#4ade80";
+        hdrBg = "linear-gradient(90deg,#2e3527,#202326)";
+        hdrBorder = "#a9b287";
         badgeLabel = "CONDITION";
       } else if (nodeKind === "action") {
-        hdrBg = "linear-gradient(90deg,#3b0764,#0f172a)";
-        hdrBorder = "#c084fc";
+        hdrBg = "linear-gradient(90deg,#51583b,#202326)";
+        hdrBorder = "#a9b287";
         badgeLabel = "ACTION";
       } else if (n.storyline || (n.id && n.id.includes("lttz"))) {
-        hdrBg = "linear-gradient(90deg,#3b0764,#0f172a)";
-        hdrBorder = "#a855f7";
+        hdrBg = "linear-gradient(90deg,#51583b,#202326)";
+        hdrBorder = "#51583b";
         badgeLabel = `Story #${idx + 1}`;
       }
 
       const kindExpr = nodeKind === "condition" ? (n.condition_expr || "")
         : nodeKind === "action" ? (n.action_expr || "") : "";
       const bodyTextFormatted = kindExpr
-        ? `<code style="font-family:monospace;font-size:11px;color:${nodeKind === "condition" ? "#86efac" : "#d8b4fe"};">${escapeHtml(kindExpr.slice(0, 135))}${kindExpr.length > 135 ? "…" : ""}</code>` +
-          (displayBody ? `<div style="color:#94a3b8;font-size:10.5px;">${escapeHtml(displayBody.slice(0, 80))}</div>` : "")
+        ? `<code style="font-family:monospace;font-size:11px;color:${nodeKind === "condition" ? "#a9b287" : "#a9b287"};">${escapeHtml(kindExpr.slice(0, 135))}${kindExpr.length > 135 ? "…" : ""}</code>` +
+          (displayBody ? `<div style="color:#a3a49b;font-size:10.5px;">${escapeHtml(displayBody.slice(0, 80))}</div>` : "")
         : displayBody && displayBody !== n.title_id
           ? escapeHtml(displayBody.slice(0, 135)) + (displayBody.length > 135 ? "…" : "")
-          : `<span style="color:#64748b;font-style:italic;">[Dialog Entry / Condition Gate]</span>`;
+          : `<span style="color:#777873;font-style:italic;">[Dialog Entry / Condition Gate]</span>`;
 
       // Paket H typed pin chips: Event/Condition/Action on both
       // sides (dialog phrases only Event -- dialog XML cannot carry
@@ -2617,7 +2617,7 @@
         const legacyCls = type === "event" ? (dir === "in" ? " bp-pin-hit-in" : " bp-pin-hit-out") : "";
         const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${spec.color};flex:none;"></span>`;
         const label = dir === "in" ? `${dot}${spec.short}` : `${spec.short}${dot}`;
-        return `<span class="bp-pin-chip${legacyCls}" data-nid="${escapeHtml(n.id)}" data-pin-type="${type}" data-pin-dir="${dir}" title="${spec.label} ${dir === "in" ? "IN" : "OUT"} (${dir === "in" ? spec.inLabel : spec.outLabel}) — drag or click to connect ${spec.label}->${spec.label} only (right-click disconnects ${spec.label} ${dir === "in" ? "incoming" : "outgoing"})" style="cursor:crosshair;font-size:9.5px;font-weight:700;color:#94a3b8;padding:3px 4px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #334155;display:inline-flex;align-items:center;gap:3px;">${label}</span>`;
+        return `<span class="bp-pin-chip${legacyCls}" data-nid="${escapeHtml(n.id)}" data-pin-type="${type}" data-pin-dir="${dir}" title="${spec.label} ${dir === "in" ? "IN" : "OUT"} (${dir === "in" ? spec.inLabel : spec.outLabel}) — drag or click to connect ${spec.label}->${spec.label} only (right-click disconnects ${spec.label} ${dir === "in" ? "incoming" : "outgoing"})" style="cursor:crosshair;font-size:9.5px;font-weight:700;color:#a3a49b;padding:3px 4px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #3b4044;display:inline-flex;align-items:center;gap:3px;">${label}</span>`;
       };
       // Paket K: chips follow the node kind's pins (condition:
       // Ev in/out + Co out; action: Ev + Ac in/out; dialog Ev).
@@ -2634,15 +2634,15 @@
 
       div.innerHTML = `
         <div class="bp-node-header" style="background:${hdrBg};border-left:3px solid ${hdrBorder};padding:6px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid rgba(255,255,255,0.08);cursor:grab;">
-          <span style="font-size:11.5px;font-weight:700;color:#f8fafc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(headerTitle)}</span>
-          <span style="font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;background:rgba(0,0,0,0.4);color:#cbd5e1;white-space:nowrap;">${badgeLabel}</span>
+          <span style="font-size:11.5px;font-weight:700;color:#f0eee6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(headerTitle)}</span>
+          <span style="font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;background:rgba(0,0,0,0.4);color:#bdbcb2;white-space:nowrap;">${badgeLabel}</span>
         </div>
         <div class="bp-node-body" style="padding:8px 10px;display:flex;flex-direction:column;gap:6px;">
-          <div style="font-size:11.5px;line-height:1.38;color:#e2e8f0;min-height:32px;max-height:50px;overflow:hidden;">${bodyTextFormatted}</div>
-          ${n.bound_object_id ? `<div class="bp-bound-chip" title="Bound to placed object ${escapeHtml(n.bound_object_id)}" style="font-size:10.5px;font-weight:700;color:#fbbf24;background:rgba(245,158,11,0.14);border:1px solid #713f12;padding:2px 7px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}</div>` : ""}
-          <div class="bp-pin-row" style="display:flex;align-items:center;justify-content:space-between;gap:4px;padding-top:4px;border-top:1px solid #1e293b;user-select:none;">
+          <div style="font-size:11.5px;line-height:1.38;color:#e9e7de;min-height:32px;max-height:50px;overflow:hidden;">${bodyTextFormatted}</div>
+          ${n.bound_object_id ? `<div class="bp-bound-chip" title="Bound to placed object ${escapeHtml(n.bound_object_id)}" style="font-size:10.5px;font-weight:700;color:#d6a055;background:rgba(197,138,58,0.14);border:1px solid #c58a3a;padding:2px 7px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}</div>` : ""}
+          <div class="bp-pin-row" style="display:flex;align-items:center;justify-content:space-between;gap:4px;padding-top:4px;border-top:1px solid #303438;user-select:none;">
             <span style="display:inline-flex;gap:3px;">${inChips}</span>
-            <span class="bp-node-id" style="font-size:8.5px;color:#64748b;font-family:monospace;max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(n.id)} (${n.x},${n.y})">${escapeHtml(n.id)}</span>
+            <span class="bp-node-id" style="font-size:8.5px;color:#777873;font-family:monospace;max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(n.id)} (${n.x},${n.y})">${escapeHtml(n.id)}</span>
             <span style="display:inline-flex;gap:3px;">${outChips}</span>
           </div>
         </div>
@@ -2806,13 +2806,13 @@
 
     let html = `<defs>
       <marker id="bpArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#38bdf8"/>
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#8ab8b8"/>
       </marker>
       <marker id="bpArrowActive" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#10b981"/>
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7d8a5f"/>
       </marker>
       <marker id="bpArrowDanger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#f87171"/>
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#d29a86"/>
       </marker>
       ${Object.entries(QUEST_PIN_TYPES).map(([t, spec]) =>
         `<marker id="bpArrow-${t}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="${spec.color}"/></marker>`).join("")}
@@ -2870,7 +2870,7 @@
       const hoveredPin = wireDragState.hoveredPin;
       const liveBad = hoveredPin && hoveredPin.nid !== wireDragState.nodeId &&
         (hoveredPin.dir === wireDragState.dir || !pinsCompatible(liveType, hoveredPin.pinType));
-      const liveColor = liveBad ? "#f87171" : QUEST_PIN_TYPES[liveType].color;
+      const liveColor = liveBad ? "#d29a86" : QUEST_PIN_TYPES[liveType].color;
       html += `<path id="bpLiveDragWire" d="${livePath}" stroke="${liveColor}" stroke-width="2.8" stroke-dasharray="6,4" fill="none" marker-end="url(#bpArrowActive)" style="pointer-events:none;opacity:0.98;"/>`;
     }
 
@@ -2880,7 +2880,7 @@
       const visibleLine = grp?.querySelector(".bp-edge-line");
       hitEl.addEventListener("mouseenter", () => {
         if (visibleLine) {
-          visibleLine.setAttribute("stroke", "#f87171");
+          visibleLine.setAttribute("stroke", "#d29a86");
           visibleLine.setAttribute("stroke-width", "3.2");
           visibleLine.setAttribute("marker-end", "url(#bpArrowDanger)");
         }
@@ -2892,7 +2892,7 @@
             lastConnectedEdge.from === hitEl.dataset.from &&
             lastConnectedEdge.to === hitEl.dataset.to;
           const pinType = hitEl.dataset.pinType || "event";
-          visibleLine.setAttribute("stroke", QUEST_PIN_TYPES[pinType]?.color || "#38bdf8");
+          visibleLine.setAttribute("stroke", QUEST_PIN_TYPES[pinType]?.color || "#8ab8b8");
           visibleLine.setAttribute("stroke-width", isRecent ? "3.2" : "2.2");
           visibleLine.setAttribute("marker-end", `url(#bpArrow-${pinType})`);
         }
@@ -2953,7 +2953,7 @@
     const kind = wire ? wire.nodeKind(n) : n.node_kind;
     const isCondition = kind === "condition";
     const exprField = isCondition ? "condition_expr" : "action_expr";
-    const color = isCondition ? "#4ade80" : "#c084fc";
+    const color = isCondition ? "#a9b287" : "#a9b287";
     const label = isCondition ? "Condition" : "Action";
     const outgoing = (currentGraph.edges || []).filter((e) => e.from === n.id);
     const incoming = (currentGraph.edges || []).filter((e) => e.to === n.id);
@@ -2975,24 +2975,24 @@
         : "Action expression (<code>action_expr</code> — effects, e.g. <code>%=give_task(custom_quest_2)%</code>, <code>+info</code>, <code>%=reward_random_money(1000:2000)%</code>)"}:
         <textarea id="qiKindExpr" class="search-box" rows="2" style="margin-top:3px;font-family:monospace;font-size:11px;">${escapeHtml(n[exprField] || "")}</textarea>
       </label>
-      <div id="qiKindExprStatus" style="font-size:11px;color:#94a3b8;"></div>
-      <div style="background:#0b1322;border:1px solid #1e3a5f;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+      <div id="qiKindExprStatus" style="font-size:11px;color:#a3a49b;"></div>
+      <div style="background:#1d2123;border:1px solid #174b50;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
         <div style="font-size:11px;font-weight:700;color:${color};">Compiled into quest fields</div>
-        <div id="qiKindCompiled" style="font-size:11px;color:#cbd5e1;font-family:monospace;">${
+        <div id="qiKindCompiled" style="font-size:11px;color:#bdbcb2;font-family:monospace;">${
           compiledInto.length
             ? compiledInto.map((r) => `${escapeHtml(r.token)} → ${escapeHtml(r.node_id)}.${escapeHtml(r.field)}`).join("<br>")
             : (isCondition
                 ? "Nothing yet — wire Condition OUT (or Event OUT) into a quest node."
                 : "Nothing yet — wire Action OUT into a quest, quest Action OUT into this node, or Event flow through it.")}
         </div>
-        <div style="font-size:10.5px;color:#94a3b8;">${isCondition
+        <div style="font-size:10.5px;color:#a3a49b;">${isCondition
           ? "Event flow quest → Condition → quest compiles {+quest_done} + this gate into the target cond_0. Disconnecting retracts exactly these tokens."
           : "Event flow quest → Action → quest compiles these effects into the first quest on_complete and {+quest_done} into the target cond_0. Without a predecessor quest, effects go to the target on_init."}</div>
       </div>
-      <div style="background:#0b1322;border:1px solid #1e3a5f;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
-        <div style="font-size:11px;font-weight:700;color:#38bdf8;">Wires</div>
-        <div style="font-size:11px;color:#cbd5e1;">In: ${incoming.length ? incoming.map((e) => escapeHtml(e.from)).join(", ") : "None"} · Out: ${
-          outgoing.length ? outgoing.map((e) => { const pt = edgePinType(e); return `<span class="bp-unlink-pill" data-target="${escapeHtml(e.to)}" data-pin-type="${pt}" title="Click to disconnect ${pt} wire ${escapeHtml(n.id)} -> ${escapeHtml(e.to)}" style="display:inline-flex;align-items:center;gap:4px;background:#1e293b;border:1px solid #334155;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e2e8f0;font-family:monospace;font-size:11px;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${QUEST_PIN_TYPES[pt].color};"></span>${escapeHtml(e.to)} <b style="color:#f87171;">x</b></span>`; }).join("") : "None"}</div>
+      <div style="background:#1d2123;border:1px solid #174b50;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+        <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Wires</div>
+        <div style="font-size:11px;color:#bdbcb2;">In: ${incoming.length ? incoming.map((e) => escapeHtml(e.from)).join(", ") : "None"} · Out: ${
+          outgoing.length ? outgoing.map((e) => { const pt = edgePinType(e); return `<span class="bp-unlink-pill" data-target="${escapeHtml(e.to)}" data-pin-type="${pt}" title="Click to disconnect ${pt} wire ${escapeHtml(n.id)} -> ${escapeHtml(e.to)}" style="display:inline-flex;align-items:center;gap:4px;background:#303438;border:1px solid #3b4044;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e9e7de;font-family:monospace;font-size:11px;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${QUEST_PIN_TYPES[pt].color};"></span>${escapeHtml(e.to)} <b style="color:#d29a86;">x</b></span>`; }).join("") : "None"}</div>
         <div style="display:flex;gap:5px;">
           <select id="qiNextQuestSelect" class="search-box" style="flex:1;font-size:11px;padding:4px;">
             <option value="">-- Connect OUT to node (IN) --</option>
@@ -3001,11 +3001,11 @@
           <select id="qiLinkPinType" class="search-box" title="Pin type for the new wire" style="width:104px;font-size:11px;padding:4px;">
             ${outPinTypes.map((t) => `<option value="${t}">${QUEST_PIN_TYPES[t].short} ${QUEST_PIN_TYPES[t].label}</option>`).join("")}
           </select>
-          <button class="btn" id="btnLinkNextQuest" style="padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;white-space:nowrap;">Link</button>
+          <button class="btn" id="btnLinkNextQuest" style="padding:4px 9px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;white-space:nowrap;">Link</button>
         </div>
       </div>
       <button class="btn primary" id="btnSaveKindNode" style="padding:8px;font-weight:700;">Save ${label} Node (kind + expression)</button>
-      <div id="qiSaveMsg" style="font-size:12px;color:#4ade80;"></div>
+      <div id="qiSaveMsg" style="font-size:12px;color:#a9b287;"></div>
     `;
     const exprEl = document.getElementById("qiKindExpr");
     const statusEl = document.getElementById("qiKindExprStatus");
@@ -3014,7 +3014,7 @@
       const check = isCondition
         ? wire.normalizeConditionExpr(n[exprField])
         : wire.normalizeActionExpr(n[exprField]);
-      statusEl.style.color = check.ok ? "#4ade80" : "#f87171";
+      statusEl.style.color = check.ok ? "#a9b287" : "#d29a86";
       statusEl.textContent = check.ok
         ? `Valid — canonical: ${check.canonical}`
         : `Invalid: ${check.error} (compiled tokens retracted until fixed)`;
@@ -3047,7 +3047,7 @@
         : wire.normalizeActionExpr(exprEl?.value)) : { ok: true };
       if (!check.ok) {
         if (msgEl) {
-          msgEl.style.color = "#f87171";
+          msgEl.style.color = "#d29a86";
           msgEl.textContent = `Not saved: ${check.error}`;
         }
         return;
@@ -3083,14 +3083,14 @@
           throw new Error(out.error || `HTTP ${res.status}`);
         }
         if (msgEl) {
-          msgEl.style.color = "#4ade80";
+          msgEl.style.color = "#a9b287";
           msgEl.textContent =
             `Saved ${label} node (kind + expression; no task section). ` +
             `Compiled tokens live in the wired quest fields — save those quests too.`;
         }
       } catch (err) {
         if (msgEl) {
-          msgEl.style.color = "#f87171";
+          msgEl.style.color = "#d29a86";
           msgEl.textContent = `Save failed: ${err.message || err}`;
         }
       }
@@ -3104,9 +3104,9 @@
       const isSel = el.dataset.nid === n.id;
       el.classList.toggle("selected", isSel);
       el.style.zIndex = isSel ? "35" : "10";
-      el.style.borderColor = isSel ? "#38bdf8" : "#1e293b";
+      el.style.borderColor = isSel ? "#8ab8b8" : "#303438";
       el.style.boxShadow = isSel
-        ? "0 0 0 2px rgba(56,189,248,0.28), 0 8px 20px rgba(0,0,0,0.6)"
+        ? "0 0 0 2px rgba(138,184,184,0.28), 0 8px 20px rgba(0,0,0,0.6)"
         : "0 4px 12px rgba(0,0,0,0.45)";
     });
     const body = document.getElementById("qInspectorBody");
@@ -3118,15 +3118,15 @@
       const phrNum = String(n.id).replace(/^phr_/, "");
       const outgoing = (currentGraph.edges || []).filter((e) => e.from === n.id).map((e) => e.to);
       body.innerHTML = `
-        <div style="font-size:11px;font-weight:700;color:#818cf8;text-transform:uppercase;letter-spacing:0.05em;">
+        <div style="font-size:11px;font-weight:700;color:#8ab8b8;text-transform:uppercase;letter-spacing:0.05em;">
           Dialog Phrase Inspector (${escapeHtml(n.file || "dialogs.xml")})
         </div>
-        <div style="background:#0f172a;border:1px solid #312e81;border-radius:6px;padding:9px;display:flex;flex-direction:column;gap:7px;">
+        <div style="background:#202326;border:1px solid #8ab8b8;border-radius:6px;padding:9px;display:flex;flex-direction:column;gap:7px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:11.5px;font-weight:700;color:#e2e8f0;">Phrase ID: <code>${escapeHtml(n.id)}</code> (#${escapeHtml(phrNum)})</span>
-            <span style="font-size:10.5px;padding:2px 7px;border-radius:4px;background:#1e1b4b;color:#c084fc;border:1px solid #4338ca;">${phrNum === "0" ? "Entry Phrase" : "Dialog Line"}</span>
+            <span style="font-size:11.5px;font-weight:700;color:#e9e7de;">Phrase ID: <code>${escapeHtml(n.id)}</code> (#${escapeHtml(phrNum)})</span>
+            <span style="font-size:10.5px;padding:2px 7px;border-radius:4px;background:#174b50;color:#a9b287;border:1px solid #8ab8b8;">${phrNum === "0" ? "Entry Phrase" : "Dialog Line"}</span>
           </div>
-          <div style="font-size:11px;color:#94a3b8;">String Table ID: <code>${escapeHtml(n.title_id || "(inline)")}</code></div>
+          <div style="font-size:11px;color:#a3a49b;">String Table ID: <code>${escapeHtml(n.title_id || "(inline)")}</code></div>
         </div>
 
         <label style="font-size:12px;">Dialog Text (EN):
@@ -3136,29 +3136,29 @@
           <textarea id="qiDescrRu" class="search-box" rows="4" placeholder="Введите текст реплики на русском..." style="margin-top:4px;font-family:inherit;">${escapeHtml(n.descr_ru || n.title_ru || "")}</textarea>
         </label>
 
-        <div style="background:#0b1322;border:1px solid #1e3a5f;border-radius:6px;padding:9px;display:flex;flex-direction:column;gap:6px;">
-          <div style="font-size:11px;font-weight:700;color:#38bdf8;">Next Phrase Links (OUT -> IN)</div>
-          <div style="font-size:11px;color:#cbd5e1;">
-            Connected Next Phrases: ${outgoing.length ? outgoing.map((t) => `<span class="bp-unlink-pill" data-target="${escapeHtml(t)}" title="Click to disconnect ${escapeHtml(n.id)} -> ${escapeHtml(t)}" style="display:inline-flex;align-items:center;gap:4px;background:#1e293b;border:1px solid #334155;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e2e8f0;font-family:monospace;font-size:11px;">${escapeHtml(t)} <b style="color:#f87171;">x</b></span>`).join("") : "<span style='color:#64748b;'>None (End of branch)</span>"}
+        <div style="background:#1d2123;border:1px solid #174b50;border-radius:6px;padding:9px;display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Next Phrase Links (OUT -> IN)</div>
+          <div style="font-size:11px;color:#bdbcb2;">
+            Connected Next Phrases: ${outgoing.length ? outgoing.map((t) => `<span class="bp-unlink-pill" data-target="${escapeHtml(t)}" title="Click to disconnect ${escapeHtml(n.id)} -> ${escapeHtml(t)}" style="display:inline-flex;align-items:center;gap:4px;background:#303438;border:1px solid #3b4044;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e9e7de;font-family:monospace;font-size:11px;">${escapeHtml(t)} <b style="color:#d29a86;">x</b></span>`).join("") : "<span style='color:#777873;'>None (End of branch)</span>"}
           </div>
           <div style="display:flex;gap:5px;">
             <select id="qiNextQuestSelect" class="search-box" style="flex:1;font-size:11px;padding:4px;">
               <option value="">-- Connect OUT to Phrase (IN) --</option>
               ${(currentGraph.nodes || []).filter((x) => x.id !== n.id).map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.id)} — ${escapeHtml((x.descr_text || x.title || "").slice(0, 40))}</option>`).join("")}
             </select>
-            <button class="btn" id="btnLinkNextQuest" style="padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;white-space:nowrap;">Link</button>
+            <button class="btn" id="btnLinkNextQuest" style="padding:4px 9px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;white-space:nowrap;">Link</button>
           </div>
         </div>
 
-        <label style="font-size:11.5px;color:#cbd5e1;">Precondition / Info Check (<code>&lt;has_info&gt;</code> / <code>&lt;precondition&gt;</code>):
+        <label style="font-size:11.5px;color:#bdbcb2;">Precondition / Info Check (<code>&lt;has_info&gt;</code> / <code>&lt;precondition&gt;</code>):
           <input type="text" id="qiCond0" class="search-box" value="${escapeHtml(n.cond || n.cond_0 || "")}" placeholder="e.g. dialogs.actor_have_medkit" style="margin-top:3px;font-family:monospace;font-size:11px;">
         </label>
-        <label style="font-size:11.5px;color:#cbd5e1;">Script Action / Give Info (<code>&lt;action&gt;</code> / <code>&lt;give_info&gt;</code>):
+        <label style="font-size:11.5px;color:#bdbcb2;">Script Action / Give Info (<code>&lt;action&gt;</code> / <code>&lt;give_info&gt;</code>):
           <textarea id="qiOnComplete" class="search-box" rows="2" placeholder="e.g. dialogs.relocate_item_section_to_actor" style="margin-top:3px;font-family:monospace;font-size:11px;">${escapeHtml(n.on_complete || n.target || "")}</textarea>
         </label>
 
         <button class="btn primary" id="btnSaveQuestNode" style="padding:8px;font-weight:700;">Save Dialog Phrase & Strings (XML)</button>
-        <div id="qiSaveMsg" style="font-size:12px;color:#4ade80;"></div>
+        <div id="qiSaveMsg" style="font-size:12px;color:#a9b287;"></div>
       `;
 
       body.querySelectorAll(".bp-unlink-pill").forEach((pill) => pill.addEventListener("click", () => disconnectBlueprintEdge(n.id, pill.dataset.target)));
@@ -3190,13 +3190,13 @@
             throw new Error(data.error || `HTTP ${res.status}`);
           }
           if (msgEl) {
-            msgEl.style.color = "#4ade80";
+            msgEl.style.color = "#a9b287";
             msgEl.textContent = "Saved dialog phrase & string table.";
           }
         } catch (err) {
           const message = `Save failed: ${err.message || err}`;
           if (msgEl) {
-            msgEl.style.color = "#f87171";
+            msgEl.style.color = "#d29a86";
             msgEl.textContent = message;
           }
           (window.showStudioToast || console.error)(message, true);
@@ -3254,12 +3254,12 @@
       }).join("");
 
     body.innerHTML = `
-      <div style="font-size:11px;font-weight:700;color:#38bdf8;text-transform:uppercase;letter-spacing:0.05em;">
+      <div style="font-size:11px;font-weight:700;color:#8ab8b8;text-transform:uppercase;letter-spacing:0.05em;">
         Quest / Campaign Node Inspector
       </div>
 
-      <div style="background:#0f172a;border:1px solid #1e3a5f;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;">
-        <div style="font-size:11px;font-weight:700;color:#38bdf8;">1. Quest Template (Select or Save Own)</div>
+      <div style="background:#202326;border:1px solid #174b50;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;">
+        <div style="font-size:11px;font-weight:700;color:#8ab8b8;">1. Quest Template (Select or Save Own)</div>
         <div style="display:flex;gap:5px;">
           <select id="qiTemplateSelect" class="search-box" style="flex:1;font-size:11px;padding:4px 6px;">
             <option value="">-- Choose a Quest Template --</option>
@@ -3269,14 +3269,14 @@
         </div>
         <div style="display:flex;gap:5px;">
           <input type="text" id="qiCustomTplName" class="search-box" placeholder="New Template Name (e.g. Wolf Carpark Box)..." style="flex:1;font-size:11px;padding:4px 6px;">
-          <button class="btn" id="btnSaveCustomTpl" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#38bdf8;white-space:nowrap;">Save as Template</button>
+          <button class="btn" id="btnSaveCustomTpl" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;white-space:nowrap;">Save as Template</button>
         </div>
       </div>
 
-      <div style="background:#0f172a;border:1px solid #334155;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;">
-        <div style="font-size:11px;font-weight:700;color:#a855f7;">2. Visual Quest Builder (Pick from List OR Type Custom ID)</div>
+      <div style="background:#202326;border:1px solid #3b4044;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;">
+        <div style="font-size:11px;font-weight:700;color:#51583b;">2. Visual Quest Builder (Pick from List OR Type Custom ID)</div>
 
-        <label style="font-size:11px;color:#cbd5e1;">Quest Pattern / Type:
+        <label style="font-size:11px;color:#bdbcb2;">Quest Pattern / Type:
           <select id="qiArchetype" class="search-box" style="margin-top:2px;font-size:11px;padding:4px;">
             <option value="fetch_return" ${curArchetype === "fetch_return" ? "selected" : ""}>Fetch Item at Location & Return to NPC</option>
             <option value="clear_smart" ${curArchetype === "clear_smart" ? "selected" : ""}>Eliminate Squad / Clear Smart Terrain</option>
@@ -3285,14 +3285,14 @@
           </select>
         </label>
 
-        <label style="font-size:11px;color:#cbd5e1;">Quest Giver / Return NPC (Select from list or type ID):
+        <label style="font-size:11px;color:#bdbcb2;">Quest Giver / Return NPC (Select from list or type ID):
           <input type="text" id="qiGiverId" list="dlQuestGivers" class="search-box" value="${escapeHtml(curGiver)}" placeholder="e.g. esc_2_12_stalker_wolf" style="margin-top:2px;font-size:11px;font-family:monospace;">
           <datalist id="dlQuestGivers">
             ${npcs.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.label_en)}</option>`).join("")}
           </datalist>
         </label>
 
-        <label style="font-size:11px;color:#cbd5e1;">Target Location / Smart Terrain (Select from list or type ID):
+        <label style="font-size:11px;color:#bdbcb2;">Target Location / Smart Terrain (Select from list or type ID):
           <input type="text" id="qiTargetSmart" list="dlSmartTerrains" class="search-box" value="${escapeHtml(curTargetSmart)}" placeholder="e.g. esc_smart_terrain_7_11 (Carpark)" style="margin-top:2px;font-size:11px;font-family:monospace;">
           <datalist id="dlSmartTerrains">
             ${locs.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.label_en)} [${(x.coords || []).join(", ")}]</option>`).join("")}
@@ -3300,10 +3300,10 @@
         </label>
 
         <div id="qiItemRow" style="display:${curArchetype === "fetch_return" ? "block" : "none"};">
-          <label style="font-size:11px;color:#cbd5e1;">Quest Item / Box to Recover (Select from list or type ID):
+          <label style="font-size:11px;color:#bdbcb2;">Quest Item / Box to Recover (Select from list or type ID):
             <div style="display:flex;gap:5px;margin-top:2px;">
               <input type="text" id="qiItemSec" list="dlQuestItems" class="search-box" value="${escapeHtml(curItem)}" placeholder="e.g. quest_case_01 or esc_wolf_carpark_box" style="flex:1;font-size:11px;font-family:monospace;">
-              <button class="btn" id="btnPreviewQuestItemOgf" title="Inspect this Quest Item's 3D .ogf mesh in the 3D Asset & OGF Viewer" style="padding:4px 8px;font-size:11px;white-space:nowrap;border-color:#38bdf8;color:#38bdf8;">3D View</button>
+              <button class="btn" id="btnPreviewQuestItemOgf" title="Inspect this Quest Item's 3D .ogf mesh in the 3D Asset & OGF Viewer" style="padding:4px 8px;font-size:11px;white-space:nowrap;border-color:#8ab8b8;color:#8ab8b8;">3D View</button>
             </div>
             <datalist id="dlQuestItems">
               ${items.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.label_en)}</option>`).join("")}
@@ -3311,33 +3311,33 @@
           </label>
         </div>
 
-        <div style="background:#080f1d;border:1px solid #1e3a5f;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
+        <div style="background:#202326;border:1px solid #174b50;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:10.5px;font-weight:700;color:#fbbf24;">3D World Coordinates (X, Y, Z) & Spawn Placement</span>
-            <span id="qiSpawnLvGvBadge" style="font-size:10px;font-family:monospace;color:#38bdf8;">${n.spawn_lvid !== undefined ? `LVID ${n.spawn_lvid} | GVID ${n.spawn_gvid}` : "Auto C-Ray / AI Grid"}</span>
+            <span style="font-size:10.5px;font-weight:700;color:#d6a055;">3D World Coordinates (X, Y, Z) & Spawn Placement</span>
+            <span id="qiSpawnLvGvBadge" style="font-size:10px;font-family:monospace;color:#8ab8b8;">${n.spawn_lvid !== undefined ? `LVID ${n.spawn_lvid} | GVID ${n.spawn_gvid}` : "Auto C-Ray / AI Grid"}</span>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;">
-            <label style="font-size:10px;color:#94a3b8;">X
+            <label style="font-size:10px;color:#a3a49b;">X
               <input type="number" step="0.1" id="qiSpawnX" class="search-box" value="${escapeHtml(String(n.spawn_x ?? ((locs.find((l) => l.id === curTargetSmart)?.coords || [112.5, -7.2, -16.0])[0])))}" style="margin-top:1px;font-size:11px;padding:3px 5px;font-family:monospace;">
             </label>
-            <label style="font-size:10px;color:#94a3b8;">Y (Height)
+            <label style="font-size:10px;color:#a3a49b;">Y (Height)
               <input type="number" step="0.1" id="qiSpawnY" class="search-box" value="${escapeHtml(String(n.spawn_y ?? ((locs.find((l) => l.id === curTargetSmart)?.coords || [112.5, -7.2, -16.0])[1])))}" style="margin-top:1px;font-size:11px;padding:3px 5px;font-family:monospace;">
             </label>
-            <label style="font-size:10px;color:#94a3b8;">Z
+            <label style="font-size:10px;color:#a3a49b;">Z
               <input type="number" step="0.1" id="qiSpawnZ" class="search-box" value="${escapeHtml(String(n.spawn_z ?? ((locs.find((l) => l.id === curTargetSmart)?.coords || [112.5, -7.2, -16.0])[2])))}" style="margin-top:1px;font-size:11px;padding:3px 5px;font-family:monospace;">
             </label>
           </div>
           <div style="display:flex;gap:5px;margin-top:2px;">
-            <button class="btn" id="btnSpawnQuestItem3D" title="Spawn this Quest Item at the exact X, Y, Z coordinates above (automatically snaps to CFORM ground & computes LVID/GVID)" style="flex:1;padding:5px 8px;font-size:11px;border-color:#f59e0b;color:#fbbf24;font-weight:700;">Spawn at X,Y,Z in 3D</button>
-            <button class="btn" id="btnPickQuestPos3D" title="Switch to the 3D World Editor and click anywhere on the terrain to pick X, Y, Z coordinates and spawn the object right there" style="flex:1;padding:5px 8px;font-size:11px;border-color:#38bdf8;color:#38bdf8;font-weight:700;">Pick Pos in 3D Editor</button>
+            <button class="btn" id="btnSpawnQuestItem3D" title="Spawn this Quest Item at the exact X, Y, Z coordinates above (automatically snaps to CFORM ground & computes LVID/GVID)" style="flex:1;padding:5px 8px;font-size:11px;border-color:#c58a3a;color:#d6a055;font-weight:700;">Spawn at X,Y,Z in 3D</button>
+            <button class="btn" id="btnPickQuestPos3D" title="Switch to the 3D World Editor and click anywhere on the terrain to pick X, Y, Z coordinates and spawn the object right there" style="flex:1;padding:5px 8px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;font-weight:700;">Pick Pos in 3D Editor</button>
           </div>
         </div>
 
         <div style="display:grid;grid-template-columns:1fr 1fr 70px;gap:5px;">
-          <label style="font-size:11px;color:#cbd5e1;">Reward RU (min:max)
+          <label style="font-size:11px;color:#bdbcb2;">Reward RU (min:max)
             <input type="text" id="qiRewardMoney" class="search-box" value="${escapeHtml(curMoney)}" placeholder="4500:6000" style="margin-top:2px;font-size:11px;font-family:monospace;">
           </label>
-          <label style="font-size:11px;color:#cbd5e1;">Faction
+          <label style="font-size:11px;color:#bdbcb2;">Faction
             <input type="text" id="qiRewardFaction" list="dlFactions" class="search-box" value="${escapeHtml(curFaction)}" style="margin-top:2px;font-size:11px;font-family:monospace;">
             <datalist id="dlFactions">
               <option value="stalker">Free Stalkers (Loner)</option>
@@ -3350,11 +3350,11 @@
               <option value="army">Military</option>
             </datalist>
           </label>
-          <label style="font-size:11px;color:#cbd5e1;">Goodwill
+          <label style="font-size:11px;color:#bdbcb2;">Goodwill
             <input type="number" id="qiRewardGoodwill" class="search-box" value="${escapeHtml(String(curGoodwill))}" style="margin-top:2px;font-size:11px;">
           </label>
         </div>
-        <label style="font-size:11px;color:#cbd5e1;display:flex;align-items:center;gap:6px;cursor:pointer;">
+        <label style="font-size:11px;color:#bdbcb2;display:flex;align-items:center;gap:6px;cursor:pointer;">
           <input type="checkbox" id="qiRewardStash" ${curStash ? "checked" : ""}> Grant random Stash Coordinates on completion (<code>reward_stash</code>)
         </label>
       </div>
@@ -3383,11 +3383,11 @@
       <label style="font-size:12px;">On Complete (Reward / Info Portion — Auto-generated or Manual):
         <textarea id="qiOnComplete" class="search-box" rows="2" style="margin-top:3px;font-family:monospace;font-size:11px;">${escapeHtml(n.on_complete || "")}</textarea>
       </label>
-      <div style="background:#0b1322;border:1px solid #1e3a5f;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
-        <div style="font-size:11px;font-weight:700;color:#38bdf8;">Connect Quest Chain (typed pins)</div>
-        <div style="font-size:10.5px;color:#94a3b8;">Drag pin to pin (or click, then click): <b style="color:#f59e0b;">Ev</b> Event = info-portion chain, <b style="color:#4ade80;">Co</b> Condition = condlist gate, <b style="color:#c084fc;">Ac</b> Action = give_task effect. Only same-type pins connect.</div>
-        <div style="font-size:11px;color:#cbd5e1;">
-          Connected: ${(currentGraph.edges || []).filter((e) => e.from === n.id).map((e) => { const pt = e.pin_type || (e.label === "give_task" ? "action" : "event"); return `<span class="bp-unlink-pill" data-target="${escapeHtml(e.to)}" data-pin-type="${pt}" title="Click to disconnect ${pt} wire ${escapeHtml(n.id)} -> ${escapeHtml(e.to)}" style="display:inline-flex;align-items:center;gap:4px;background:#1e293b;border:1px solid #334155;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e2e8f0;font-family:monospace;font-size:11px;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${QUEST_PIN_TYPES[pt].color};"></span>${escapeHtml(e.to)} <b style="color:#f87171;">x</b></span>`; }).join("") || "<span style='color:#64748b;'>None</span>"}
+      <div style="background:#1d2123;border:1px solid #174b50;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+        <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Connect Quest Chain (typed pins)</div>
+        <div style="font-size:10.5px;color:#a3a49b;">Drag pin to pin (or click, then click): <b style="color:#c58a3a;">Ev</b> Event = info-portion chain, <b style="color:#a9b287;">Co</b> Condition = condlist gate, <b style="color:#a9b287;">Ac</b> Action = give_task effect. Only same-type pins connect.</div>
+        <div style="font-size:11px;color:#bdbcb2;">
+          Connected: ${(currentGraph.edges || []).filter((e) => e.from === n.id).map((e) => { const pt = e.pin_type || (e.label === "give_task" ? "action" : "event"); return `<span class="bp-unlink-pill" data-target="${escapeHtml(e.to)}" data-pin-type="${pt}" title="Click to disconnect ${pt} wire ${escapeHtml(n.id)} -> ${escapeHtml(e.to)}" style="display:inline-flex;align-items:center;gap:4px;background:#303438;border:1px solid #3b4044;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e9e7de;font-family:monospace;font-size:11px;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${QUEST_PIN_TYPES[pt].color};"></span>${escapeHtml(e.to)} <b style="color:#d29a86;">x</b></span>`; }).join("") || "<span style='color:#777873;'>None</span>"}
         </div>
         <div style="display:flex;gap:5px;">
           <select id="qiNextQuestSelect" class="search-box" style="flex:1;font-size:11px;padding:4px;">
@@ -3399,26 +3399,26 @@
             <option value="condition">Co Condition</option>
             <option value="action">Ac Action</option>
           </select>
-          <button class="btn" id="btnLinkNextQuest" style="padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;white-space:nowrap;">Link</button>
+          <button class="btn" id="btnLinkNextQuest" style="padding:4px 9px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;white-space:nowrap;">Link</button>
         </div>
       </div>
-      <div style="background:#0b1322;border:1px solid #713f12;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
-        <div style="font-size:11px;font-weight:700;color:#fbbf24;">Bind to Placed Object / NPC / Place (3D Editor)</div>
-        <div style="font-size:10.5px;color:#94a3b8;">Binding fills giver / smart terrain / item from the object and is live-validated: deleting the object flags this node immediately.${boundPlaced.length || boundSpawns.length ? "" : " No placed objects or level spawns loaded yet — place something in the 3D tab first."}${boundSpawnNote}</div>
+      <div style="background:#1d2123;border:1px solid #c58a3a;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+        <div style="font-size:11px;font-weight:700;color:#d6a055;">Bind to Placed Object / NPC / Place (3D Editor)</div>
+        <div style="font-size:10.5px;color:#a3a49b;">Binding fills giver / smart terrain / item from the object and is live-validated: deleting the object flags this node immediately.${boundPlaced.length || boundSpawns.length ? "" : " No placed objects or level spawns loaded yet — place something in the 3D tab first."}${boundSpawnNote}</div>
         <select id="qiBoundObject" class="search-box" style="font-size:11px;padding:4px;">
           <option value="">-- Not bound --</option>
           ${boundOptions}
         </select>
-        <div id="qiBoundStatus" style="font-size:11px;color:#fbbf24;">${n.bound_object_id ? `Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}` : ""}</div>
+        <div id="qiBoundStatus" style="font-size:11px;color:#d6a055;">${n.bound_object_id ? `Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}` : ""}</div>
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;">
         <button class="btn primary" id="btnSaveQuestNode" style="padding:8px;font-weight:700;">Save Quest & Strings (LTX + XML)</button>
         <div style="display:flex;gap:5px;">
-          <button class="btn" id="btnExportThisQuestZip" title="Export ONLY this quest (+ strings + 3D spawns + MO2 meta.ini) as a ready-to-share Mod Organizer 2 / ModDB .zip file" style="flex:1;padding:6px 8px;font-size:11px;background:#0ea5e9;border-color:#0284c7;color:#082f49;font-weight:700;">Export Quest as MO2 .zip</button>
-          <button class="btn" id="btnOpenInspectorQuestGuide" title="Open X-Ray & Anomaly 1.5.3 Quest Logic, Section Fields & Condlist Command Guide" style="padding:6px 9px;font-size:11px;border-color:#a855f7;color:#c084fc;font-weight:700;">? Logic Guide</button>
+          <button class="btn" id="btnExportThisQuestZip" title="Export ONLY this quest (+ strings + 3D spawns + MO2 meta.ini) as a ready-to-share Mod Organizer 2 / ModDB .zip file" style="flex:1;padding:6px 8px;font-size:11px;background:#a9c8c4;border-color:#174b50;color:#174b50;font-weight:700;">Export Quest as MO2 .zip</button>
+          <button class="btn" id="btnOpenInspectorQuestGuide" title="Open X-Ray & Anomaly 1.5.3 Quest Logic, Section Fields & Condlist Command Guide" style="padding:6px 9px;font-size:11px;border-color:#51583b;color:#a9b287;font-weight:700;">? Logic Guide</button>
         </div>
       </div>
-      <div id="qiSaveMsg" style="font-size:12px;color:#4ade80;"></div>
+      <div id="qiSaveMsg" style="font-size:12px;color:#a9b287;"></div>
     `;
 
     function rebuildXrayExpressionsFromGuided() {
@@ -3797,11 +3797,11 @@
     grid.innerHTML = filtered
       .map(
         (t) => `
-      <div class="tip-card" data-tid="${escapeHtml(t.id)}" style="background:#111826;border:1px solid #1f2a3c;border-radius:6px;padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+      <div class="tip-card" data-tid="${escapeHtml(t.id)}" style="background:#202326;border:1px solid #292d30;border-radius:6px;padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;">
         <div style="flex:1;">
-          <div style="font-weight:700;font-size:12px;color:#4ade80;margin-bottom:3px;">${escapeHtml(t.id)}</div>
-          <div style="font-size:13px;color:#e2e8f0;">${escapeHtml(t.eng)}</div>
-          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">RU: ${escapeHtml(t.rus)}</div>
+          <div style="font-weight:700;font-size:12px;color:#a9b287;margin-bottom:3px;">${escapeHtml(t.id)}</div>
+          <div style="font-size:13px;color:#e9e7de;">${escapeHtml(t.eng)}</div>
+          <div style="font-size:11px;color:#a3a49b;margin-top:2px;">RU: ${escapeHtml(t.rus)}</div>
         </div>
         <button class="btn" style="font-size:11px;padding:5px 10px;">Edit</button>
       </div>`
@@ -3821,7 +3821,7 @@
     const body = document.getElementById("qInspectorBody");
     if (!body) return;
     body.innerHTML = `
-      <div style="font-size:11px;color:#4ade80;font-weight:700;">EDIT LOADSCREEN TIP (ui_st_loadscreen.xml)</div>
+      <div style="font-size:11px;color:#a9b287;font-weight:700;">EDIT LOADSCREEN TIP (ui_st_loadscreen.xml)</div>
       <label style="font-size:12px;">String-ID (in <code>ui_st_loadscreen.xml</code>):
         <input type="text" id="lsTipId" class="search-box" value="${escapeHtml(tip.id)}" style="margin-top:4px;font-family:monospace;">
       </label>
@@ -3832,7 +3832,7 @@
         <textarea id="lsTipRus" class="search-box" rows="5" style="margin-top:4px;font-family:inherit;">${escapeHtml(tip.rus)}</textarea>
       </label>
       <button class="btn primary" id="btnSaveLsTip" style="padding:8px;font-weight:700;">Save Loadscreen Tip</button>
-      <div id="lsSaveStatus" style="font-size:12px;color:#4ade80;"></div>
+      <div id="lsSaveStatus" style="font-size:12px;color:#a9b287;"></div>
     `;
 
     document.getElementById("btnSaveLsTip")?.addEventListener("click", async () => {
@@ -3849,7 +3849,7 @@
         // Paket AL: silent on ok:false, unhandled on network.
         const st = document.getElementById("lsSaveStatus");
         if (st) {
-          st.style.color = "#f87171";
+          st.style.color = "#d29a86";
           st.textContent =
             `Tip NOT saved: ${(e && e.message) || e}`;
         }
@@ -4190,13 +4190,13 @@
         banner = document.createElement("div");
         banner.id = "quest3DPickBanner";
         banner.style.cssText =
-          "position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:9500;background:#0f172a;border:2px solid #fbbf24;border-radius:8px;padding:8px 16px;color:#fef08a;font-size:12px;font-weight:700;display:flex;align-items:center;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,0.85);";
+          "position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:9500;background:#202326;border:2px solid #d6a055;border-radius:8px;padding:8px 16px;color:#d6a055;font-size:12px;font-weight:700;display:flex;align-items:center;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,0.85);";
         document.body.appendChild(banner);
       }
       banner.style.display = "flex";
       banner.innerHTML = `
         <span>QUEST TARGET PICK MODE: Click anywhere on the 3D Terrain to spawn <code>${escapeHtml(window.quest3DPickState.itemSection)}</code> &amp; capture X, Y, Z, LVID, GVID for Quest <code>${escapeHtml(window.quest3DPickState.questId)}</code></span>
-        <button class="btn" id="btnCancelQuest3DPick" style="padding:3px 9px;font-size:11px;border-color:#f87171;color:#f87171;">Cancel (Esc)</button>
+        <button class="btn" id="btnCancelQuest3DPick" style="padding:3px 9px;font-size:11px;border-color:#d29a86;color:#d29a86;">Cancel (Esc)</button>
       `;
       document.getElementById("btnCancelQuest3DPick")?.addEventListener("click", () => {
         window.quest3DPickState = null;
@@ -4234,8 +4234,8 @@
         const bannerErr = document.getElementById("quest3DPickBanner");
         if (bannerErr) {
           bannerErr.innerHTML = `
-            <span style="color:#f87171;">Pick failed: ${escapeHtml(String((e && e.message) || e))} — nothing was placed; click terrain to retry.</span>
-            <button class="btn" id="btnCancelQuest3DPickErr" style="padding:3px 9px;font-size:11px;border-color:#f87171;color:#f87171;">Cancel (Esc)</button>
+            <span style="color:#d29a86;">Pick failed: ${escapeHtml(String((e && e.message) || e))} — nothing was placed; click terrain to retry.</span>
+            <button class="btn" id="btnCancelQuest3DPickErr" style="padding:3px 9px;font-size:11px;border-color:#d29a86;color:#d29a86;">Cancel (Esc)</button>
           `;
           document.getElementById("btnCancelQuest3DPickErr")?.addEventListener("click", () => {
             window.quest3DPickState = null;
@@ -4252,8 +4252,8 @@
         const bannerErr = document.getElementById("quest3DPickBanner");
         if (bannerErr) {
           bannerErr.innerHTML = `
-            <span style="color:#f87171;">Pick failed: ${escapeHtml(window.studioBackendError(d, r.status))} — click terrain to retry.</span>
-            <button class="btn" id="btnCancelQuest3DPickErr" style="padding:3px 9px;font-size:11px;border-color:#f87171;color:#f87171;">Cancel (Esc)</button>
+            <span style="color:#d29a86;">Pick failed: ${escapeHtml(window.studioBackendError(d, r.status))} — click terrain to retry.</span>
+            <button class="btn" id="btnCancelQuest3DPickErr" style="padding:3px 9px;font-size:11px;border-color:#d29a86;color:#d29a86;">Cancel (Esc)</button>
           `;
           document.getElementById("btnCancelQuest3DPickErr")?.addEventListener("click", () => {
             window.quest3DPickState = null;
@@ -4278,7 +4278,7 @@
       const banner = document.getElementById("quest3DPickBanner");
       if (banner) {
         banner.innerHTML = `
-          <span style="color:#4ade80;">Picked 3D Position (${d?.object?.x ?? pt.x.toFixed(2)}, ${d?.object?.y ?? pt.y.toFixed(2)}, ${d?.object?.z ?? pt.z.toFixed(2)}) [LVID ${d?.object?.lvid ?? 0} | GVID ${d?.object?.gvid ?? 0}] for <code>${escapeHtml(st.questId)}</code>!</span>
+          <span style="color:#a9b287;">Picked 3D Position (${d?.object?.x ?? pt.x.toFixed(2)}, ${d?.object?.y ?? pt.y.toFixed(2)}, ${d?.object?.z ?? pt.z.toFixed(2)}) [LVID ${d?.object?.lvid ?? 0} | GVID ${d?.object?.gvid ?? 0}] for <code>${escapeHtml(st.questId)}</code>!</span>
           <button class="btn primary" id="btnReturnToQuestFrom3D" style="padding:4px 10px;font-size:11px;">Return to Quest Builder</button>
         `;
         document.getElementById("btnReturnToQuestFrom3D")?.addEventListener("click", () => {
@@ -4311,11 +4311,11 @@
         gm.style.cssText =
           "display:none;position:fixed;inset:0;z-index:9800;background:rgba(4,8,16,0.86);align-items:center;justify-content:center;padding:24px;";
         gm.innerHTML = `
-          <div style="background:#0f172a;border:1.5px solid #a855f7;border-radius:10px;max-width:960px;width:100%;max-height:88vh;display:flex;flex-direction:column;color:#e2e8f0;box-shadow:0 24px 60px rgba(0,0,0,0.9);">
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid #1e293b;background:#090d16;border-radius:10px 10px 0 0;">
+          <div style="background:#202326;border:1.5px solid #51583b;border-radius:10px;max-width:960px;width:100%;max-height:88vh;display:flex;flex-direction:column;color:#e9e7de;box-shadow:0 24px 60px rgba(0,0,0,0.9);">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid #303438;background:#1d2123;border-radius:10px 10px 0 0;">
               <div>
-                <h3 style="margin:0;color:#c084fc;font-size:16px;">S.T.A.L.K.E.R. Anomaly 1.5.3 — Quest Logic, Section Fields &amp; Condlist Command Guide</h3>
-                <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Complete reference for Task Sections (tm_*.ltx), Condlist Syntax, Preconditions (=func), Effects (%=func%), and Console Commands</div>
+                <h3 style="margin:0;color:#a9b287;font-size:16px;">S.T.A.L.K.E.R. Anomaly 1.5.3 — Quest Logic, Section Fields &amp; Condlist Command Guide</h3>
+                <div style="font-size:11px;color:#a3a49b;margin-top:2px;">Complete reference for Task Sections (tm_*.ltx), Condlist Syntax, Preconditions (=func), Effects (%=func%), and Console Commands</div>
               </div>
               <div style="display:flex;gap:8px;align-items:center;">
                 <input type="text" id="inpQuestGuideFilter" class="search-box" placeholder="Filter commands (e.g. reward, item, squad, smart, condlist)..." style="width:260px;font-size:11.5px;padding:5px 9px;">
@@ -4323,9 +4323,9 @@
               </div>
             </div>
             <div id="questGuideContentBody" style="padding:18px 22px;overflow-y:auto;display:flex;flex-direction:column;gap:16px;font-size:12px;line-height:1.55;">
-              <div class="qguide-sec" style="background:#0b111e;border:1px solid #1e293b;border-radius:8px;padding:12px 14px;">
-                <h4 style="margin:0 0 8px 0;color:#38bdf8;font-size:13.5px;">1. Anatomy of an Anomaly 1.5.3 Task Section (<code>gamedata/configs/misc/task/tm_*.ltx</code>)</h4>
-                <pre style="background:#050811;border:1px solid #1e293b;padding:10px;border-radius:6px;color:#a5f3fc;font-size:11px;overflow-x:auto;margin:0 0 8px 0;">[esc_wolf_carpark_box_task]
+              <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px 14px;">
+                <h4 style="margin:0 0 8px 0;color:#8ab8b8;font-size:13.5px;">1. Anatomy of an Anomaly 1.5.3 Task Section (<code>gamedata/configs/misc/task/tm_*.ltx</code>)</h4>
+                <pre style="background:#202326;border:1px solid #303438;padding:10px;border-radius:6px;color:#a9c8c4;font-size:11px;overflow-x:auto;margin:0 0 8px 0;">[esc_wolf_carpark_box_task]
 icon                  = ui_inGame2_Put_v_pripyat       ; PDA task icon from ui_ingame2_common.xml
 storyline             = false                          ; true = Golden Main Storyline Quest, false = Side / Task Quest
 prior                 = 25                             ; PDA sorting priority (higher priority appears first)
@@ -4336,23 +4336,23 @@ condlist_0            = {=actor_has_item(quest_case_01) =talking_to_actor(esc_2_
 on_init               = %=create_squad(esc_bandit_carpark_squad:esc_smart_terrain_7_11)%
 on_complete           = %=remove_item(quest_case_01) =reward_random_money(4500:6000) =reward_stash(true) =inc_faction_goodwill_to_actor(stalker:50)% +esc_wolf_carpark_box_task_done
 on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
-                <div style="color:#cbd5e1;font-size:11.5px;">
+                <div style="color:#bdbcb2;font-size:11.5px;">
                   <b>How <code>target</code> works:</b> Dynamic condlist evaluated every frame for the yellow PDA map marker. In the example above, while the player does <i>not</i> yet have <code>quest_case_01</code>, the PDA marker points to <code>esc_smart_terrain_7_11</code> (Carpark). As soon as the player picks up <code>quest_case_01</code>, <code>{=actor_has_item(quest_case_01)}</code> becomes true and the PDA marker automatically switches to Wolf (<code>esc_2_12_stalker_wolf</code>)!
                 </div>
               </div>
 
-              <div class="qguide-sec" style="background:#0b111e;border:1px solid #1e293b;border-radius:8px;padding:12px 14px;">
-                <h4 style="margin:0 0 8px 0;color:#f59e0b;font-size:13.5px;">2. X-Ray Condlist Syntax Rules (Conditions vs. Effects)</h4>
+              <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px 14px;">
+                <h4 style="margin:0 0 8px 0;color:#c58a3a;font-size:13.5px;">2. X-Ray Condlist Syntax Rules (Conditions vs. Effects)</h4>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                  <div style="background:#070b14;border:1px solid #1e293b;border-radius:6px;padding:9px;">
-                    <div style="font-weight:700;color:#4ade80;margin-bottom:4px;">Curly Braces <code>{ ... }</code> = Preconditions (Checks)</div>
+                  <div style="background:#1a1e20;border:1px solid #303438;border-radius:6px;padding:9px;">
+                    <div style="font-weight:700;color:#a9b287;margin-bottom:4px;">Curly Braces <code>{ ... }</code> = Preconditions (Checks)</div>
                     <div>• <code>{+info_id}</code> : True if Info Portion <code>info_id</code> is active</div>
                     <div>• <code>{-info_id}</code> : True if Info Portion <code>info_id</code> is NOT active</div>
                     <div>• <code>{=func(arg1:arg2)}</code> : True if Lua function in <code>xr_conditions.script</code> returns <code>true</code></div>
                     <div>• <code>{!func(arg1:arg2)}</code> : True if Lua function returns <code>false</code> (negated)</div>
                   </div>
-                  <div style="background:#070b14;border:1px solid #1e293b;border-radius:6px;padding:9px;">
-                    <div style="font-weight:700;color:#38bdf8;margin-bottom:4px;">Percent Signs <code>% ... %</code> = Effects (Actions)</div>
+                  <div style="background:#1a1e20;border:1px solid #303438;border-radius:6px;padding:9px;">
+                    <div style="font-weight:700;color:#8ab8b8;margin-bottom:4px;">Percent Signs <code>% ... %</code> = Effects (Actions)</div>
                     <div>• <code>%+info_id%</code> or <code>+info_id</code> : Grants Info Portion <code>info_id</code> (unlocks next quests/dialogs)</div>
                     <div>• <code>%-info_id%</code> : Removes / disables Info Portion <code>info_id</code></div>
                     <div>• <code>%=func(arg1:arg2)%</code> : Executes Lua action in <code>xr_effects.script</code></div>
@@ -4361,69 +4361,69 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
                 </div>
               </div>
 
-              <div class="qguide-sec" style="background:#0b111e;border:1px solid #1e293b;border-radius:8px;padding:12px 14px;">
-                <h4 style="margin:0 0 8px 0;color:#4ade80;font-size:13.5px;">3. Essential Preconditions (<code>xr_conditions.script</code> — use inside <code>{ ... }</code>) — Click any Snippet to Copy</h4>
+              <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px 14px;">
+                <h4 style="margin:0 0 8px 0;color:#a9b287;font-size:13.5px;">3. Essential Preconditions (<code>xr_conditions.script</code> — use inside <code>{ ... }</code>) — Click any Snippet to Copy</h4>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                  <div class="qguide-cmd" data-snippet="{=actor_has_item(quest_case_01)}" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#4ade80;font-weight:700;">=actor_has_item(section)</code>
-                    <div style="font-size:11px;color:#94a3b8;">True when the player carries the specified item section in their inventory.</div>
+                  <div class="qguide-cmd" data-snippet="{=actor_has_item(quest_case_01)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">=actor_has_item(section)</code>
+                    <div style="font-size:11px;color:#a3a49b;">True when the player carries the specified item section in their inventory.</div>
                   </div>
-                  <div class="qguide-cmd" data-snippet="{=talking_to_actor(esc_2_12_stalker_wolf)}" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#4ade80;font-weight:700;">=talking_to_actor(story_id)</code>
-                    <div style="font-size:11px;color:#94a3b8;">True while the player is in dialogue with the NPC matching <code>story_id</code>.</div>
+                  <div class="qguide-cmd" data-snippet="{=talking_to_actor(esc_2_12_stalker_wolf)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">=talking_to_actor(story_id)</code>
+                    <div style="font-size:11px;color:#a3a49b;">True while the player is in dialogue with the NPC matching <code>story_id</code>.</div>
                   </div>
-                  <div class="qguide-cmd" data-snippet="{!squad_exist(esc_smart_terrain_7_11)}" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#4ade80;font-weight:700;">!squad_exist(smart_or_squad_id)</code>
-                    <div style="font-size:11px;color:#94a3b8;">True when the target squad or smart terrain population has been eliminated.</div>
+                  <div class="qguide-cmd" data-snippet="{!squad_exist(esc_smart_terrain_7_11)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">!squad_exist(smart_or_squad_id)</code>
+                    <div style="font-size:11px;color:#a3a49b;">True when the target squad or smart terrain population has been eliminated.</div>
                   </div>
-                  <div class="qguide-cmd" data-snippet="{=dist_to_smart_terrain_le(esc_smart_terrain_7_11:25)}" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#4ade80;font-weight:700;">=dist_to_smart_terrain_le(smart:meters)</code>
-                    <div style="font-size:11px;color:#94a3b8;">True when the player is within <code>meters</code> of the Smart Terrain center (Recon tasks).</div>
+                  <div class="qguide-cmd" data-snippet="{=dist_to_smart_terrain_le(esc_smart_terrain_7_11:25)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">=dist_to_smart_terrain_le(smart:meters)</code>
+                    <div style="font-size:11px;color:#a3a49b;">True when the player is within <code>meters</code> of the Smart Terrain center (Recon tasks).</div>
                   </div>
-                  <div class="qguide-cmd" data-snippet="{=actor_on_level(l01_escape)}" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#4ade80;font-weight:700;">=actor_on_level(level_name)</code>
-                    <div style="font-size:11px;color:#94a3b8;">True when the player is currently on the specified level (e.g. <code>l01_escape</code>).</div>
+                  <div class="qguide-cmd" data-snippet="{=actor_on_level(l01_escape)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">=actor_on_level(level_name)</code>
+                    <div style="font-size:11px;color:#a3a49b;">True when the player is currently on the specified level (e.g. <code>l01_escape</code>).</div>
                   </div>
-                  <div class="qguide-cmd" data-snippet="{+my_previous_quest_done}" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#4ade80;font-weight:700;">+info_portion_id</code>
-                    <div style="font-size:11px;color:#94a3b8;">True when the specified Info Portion has been granted (used for OUT-&gt;IN quest chains).</div>
+                  <div class="qguide-cmd" data-snippet="{+my_previous_quest_done}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">+info_portion_id</code>
+                    <div style="font-size:11px;color:#a3a49b;">True when the specified Info Portion has been granted (used for OUT-&gt;IN quest chains).</div>
                   </div>
                 </div>
               </div>
 
-              <div class="qguide-sec" style="background:#0b111e;border:1px solid #1e293b;border-radius:8px;padding:12px 14px;">
-                <h4 style="margin:0 0 8px 0;color:#c084fc;font-size:13.5px;">4. Essential Effects &amp; Rewards (<code>xr_effects.script</code> — use inside <code>%= ... %</code> in <code>on_init</code> / <code>on_complete</code>)</h4>
+              <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px 14px;">
+                <h4 style="margin:0 0 8px 0;color:#a9b287;font-size:13.5px;">4. Essential Effects &amp; Rewards (<code>xr_effects.script</code> — use inside <code>%= ... %</code> in <code>on_init</code> / <code>on_complete</code>)</h4>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                  <div class="qguide-cmd" data-snippet="%=reward_random_money(4500:6000)%" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#c084fc;font-weight:700;">=reward_random_money(min:max)</code>
-                    <div style="font-size:11px;color:#94a3b8;">Transfers a random Ruble reward between <code>min</code> and <code>max</code> to the player with PDA notification.</div>
+                  <div class="qguide-cmd" data-snippet="%=reward_random_money(4500:6000)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">=reward_random_money(min:max)</code>
+                    <div style="font-size:11px;color:#a3a49b;">Transfers a random Ruble reward between <code>min</code> and <code>max</code> to the player with PDA notification.</div>
                   </div>
-                  <div class="qguide-cmd" data-snippet="%=reward_item(medkit_army)%" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#c084fc;font-weight:700;">=reward_item(section)</code>
-                    <div style="font-size:11px;color:#94a3b8;">Spawns the given item section directly into the player's inventory as a reward.</div>
+                  <div class="qguide-cmd" data-snippet="%=reward_item(medkit_army)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">=reward_item(section)</code>
+                    <div style="font-size:11px;color:#a3a49b;">Spawns the given item section directly into the player's inventory as a reward.</div>
                   </div>
-                  <div class="qguide-cmd" data-snippet="%=remove_item(quest_case_01)%" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#c084fc;font-weight:700;">=remove_item(section)</code>
-                    <div style="font-size:11px;color:#94a3b8;">Removes the quest item from the player's inventory when handing it over to the Quest Giver.</div>
+                  <div class="qguide-cmd" data-snippet="%=remove_item(quest_case_01)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">=remove_item(section)</code>
+                    <div style="font-size:11px;color:#a3a49b;">Removes the quest item from the player's inventory when handing it over to the Quest Giver.</div>
                   </div>
-                  <div class="qguide-cmd" data-snippet="%=reward_stash(true)%" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#c084fc;font-weight:700;">=reward_stash(true)</code>
-                    <div style="font-size:11px;color:#94a3b8;">Reveals a random loot stash on the player's PDA map via <code>treasure_manager</code>.</div>
+                  <div class="qguide-cmd" data-snippet="%=reward_stash(true)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">=reward_stash(true)</code>
+                    <div style="font-size:11px;color:#a3a49b;">Reveals a random loot stash on the player's PDA map via <code>treasure_manager</code>.</div>
                   </div>
-                  <div class="qguide-cmd" data-snippet="%=inc_faction_goodwill_to_actor(stalker:50)%" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#c084fc;font-weight:700;">=inc_faction_goodwill_to_actor(faction:delta)</code>
-                    <div style="font-size:11px;color:#94a3b8;">Increases reputation with <code>stalker</code>, <code>dolg</code>, <code>freedom</code>, <code>ecolog</code>, <code>csky</code>, <code>killer</code>, <code>army</code>, or <code>bandit</code>.</div>
+                  <div class="qguide-cmd" data-snippet="%=inc_faction_goodwill_to_actor(stalker:50)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">=inc_faction_goodwill_to_actor(faction:delta)</code>
+                    <div style="font-size:11px;color:#a3a49b;">Increases reputation with <code>stalker</code>, <code>dolg</code>, <code>freedom</code>, <code>ecolog</code>, <code>csky</code>, <code>killer</code>, <code>army</code>, or <code>bandit</code>.</div>
                   </div>
-                  <div class="qguide-cmd" data-snippet="%=create_squad(esc_bandit_carpark_squad:esc_smart_terrain_7_11)%" style="cursor:pointer;background:#070b14;border:1px solid #334155;border-radius:5px;padding:7px;">
-                    <code style="color:#c084fc;font-weight:700;">=create_squad(squad_sec:smart_terrain)</code>
-                    <div style="font-size:11px;color:#94a3b8;">Spawns an A-Life NPC/mutant squad at the target Smart Terrain (ideal in <code>on_init</code>).</div>
+                  <div class="qguide-cmd" data-snippet="%=create_squad(esc_bandit_carpark_squad:esc_smart_terrain_7_11)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                    <code style="color:#a9b287;font-weight:700;">=create_squad(squad_sec:smart_terrain)</code>
+                    <div style="font-size:11px;color:#a3a49b;">Spawns an A-Life NPC/mutant squad at the target Smart Terrain (ideal in <code>on_init</code>).</div>
                   </div>
                 </div>
               </div>
 
-              <div class="qguide-sec" style="background:#0b111e;border:1px solid #1e293b;border-radius:8px;padding:12px 14px;">
-                <h4 style="margin:0 0 8px 0;color:#38bdf8;font-size:13.5px;">5. Studio <code>SDK&gt;</code> Bottom Console Commands &amp; Sharing as MO2 / ModDB <code>.zip</code></h4>
-                <div style="font-size:11.5px;color:#cbd5e1;display:flex;flex-direction:column;gap:4px;">
+              <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px 14px;">
+                <h4 style="margin:0 0 8px 0;color:#8ab8b8;font-size:13.5px;">5. Studio <code>SDK&gt;</code> Bottom Console Commands &amp; Sharing as MO2 / ModDB <code>.zip</code></h4>
+                <div style="font-size:11.5px;color:#bdbcb2;display:flex;flex-direction:column;gap:4px;">
                   <div>• <code>quest.validate</code> — Runs full DAG cycle &amp; softlock verification across the active campaign graph.</div>
                   <div>• <code>quest.complete &lt;quest_id&gt;</code> / <code>quest.abandon &lt;quest_id&gt;</code> / <code>quest.reset &lt;quest_id&gt;</code> — Simulates quest state transitions in the Studio runtime.</div>
                   <div>• <code>vfs.reload</code> — Hot-reloads all modified LTX/XML/OGF assets and clears the VFS cache without restarting.</div>
@@ -4484,7 +4484,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
   // =========================================================================
   let ptAnimId = null;
   let ptParticles = [];
-  let ptConfig = { max: 220, rate: 65, speed: 2.4, size: 4.5, color: "#38bdf8" };
+  let ptConfig = { max: 220, rate: 65, speed: 2.4, size: 4.5, color: "#8ab8b8" };
 
   window.loadParticlesCatalog = loadParticlesCatalog;
   async function loadParticlesCatalog() {
@@ -4525,7 +4525,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           "Particle Preview — no catalog in this build";
         const listEl = document.getElementById("ptItemList");
         if (listEl) listEl.innerHTML =
-          '<div class="list-item" style="color:#94a3b8;">No particle catalog (index/particles_index.json) in this build, so there are no effects to preview. This tab is a preview shell, not a particles.xr editor.</div>';
+          '<div class="list-item" style="color:#a3a49b;">No particle catalog (index/particles_index.json) in this build, so there are no effects to preview. This tab is a preview shell, not a particles.xr editor.</div>';
         const catSel2 = document.getElementById("ptCategorySelect");
         if (catSel2) catSel2.innerHTML =
           '<option value="">No particle catalog in this build</option>';
@@ -4535,7 +4535,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       console.error("Failed to load particles:", e);
       const listEl = document.getElementById("ptItemList");
       if (listEl) listEl.innerHTML =
-        '<div class="list-item" style="color:#f87171;">Particle catalog failed to load ('
+        '<div class="list-item" style="color:#d29a86;">Particle catalog failed to load ('
         + escapeHtml(String((e && e.message) || e))
         + '). Nothing is previewed; reopen the tab to retry.</div>';
       const titleEl = document.getElementById("ptActiveTitle");
@@ -4555,20 +4555,20 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     const filtered = matching.slice(0, 300);
 
     listEl.innerHTML = (particlesData.custom_overrides_warning
-      ? '<div class="list-item" style="color:#fbbf24;">'
+      ? '<div class="list-item" style="color:#d6a055;">'
         + escapeHtml(particlesData.custom_overrides_warning) + '</div>'
       : "") + (matching.length === 0
-      ? '<div class="list-item" style="color:#94a3b8;">No particles match the category/search.</div>'
+      ? '<div class="list-item" style="color:#a3a49b;">No particles match the category/search.</div>'
       : "") + filtered
       .map(
         (p) => `
       <div class="list-item" data-pname="${escapeHtml(p.name)}" style="padding:7px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
-        <div style="font-weight:600;font-size:12px;color:#e2e8f0;">${escapeHtml(p.name)}</div>
-        <div style="font-size:10px;color:#38bdf8;">Category: ${escapeHtml(p.category)}</div>
+        <div style="font-weight:600;font-size:12px;color:#e9e7de;">${escapeHtml(p.name)}</div>
+        <div style="font-size:10px;color:#8ab8b8;">Category: ${escapeHtml(p.category)}</div>
       </div>`
       )
       .join("") + (matching.length > filtered.length
-        ? `<div class="list-item" style="color:#94a3b8;">Showing first ${filtered.length} of ${matching.length} particles — narrow the category/search to see the rest.</div>`
+        ? `<div class="list-item" style="color:#a3a49b;">Showing first ${filtered.length} of ${matching.length} particles — narrow the category/search to see the rest.</div>`
         : "");
 
     listEl.querySelectorAll(".list-item").forEach((el) => {
@@ -4589,15 +4589,15 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     // Derive deterministic visual preset from effect name
     const n = p.name.toLowerCase();
     if (n.includes("fire") || n.includes("burner") || n.includes("campfire")) {
-      ptConfig = { max: 280, rate: 95, speed: 3.1, size: 5.5, color: "#f97316" };
+      ptConfig = { max: 280, rate: 95, speed: 3.1, size: 5.5, color: "#d6a055" };
     } else if (n.includes("electr") || n.includes("el_") || n.includes("spark")) {
-      ptConfig = { max: 180, rate: 80, speed: 5.8, size: 3.5, color: "#38bdf8" };
+      ptConfig = { max: 180, rate: 80, speed: 5.8, size: 3.5, color: "#8ab8b8" };
     } else if (n.includes("acid") || n.includes("chem") || n.includes("gas")) {
-      ptConfig = { max: 240, rate: 50, speed: 1.4, size: 6.5, color: "#4ade80" };
+      ptConfig = { max: 240, rate: 50, speed: 1.4, size: 6.5, color: "#a9b287" };
     } else if (n.includes("blood") || n.includes("hit_flesh")) {
-      ptConfig = { max: 160, rate: 90, speed: 4.0, size: 4.0, color: "#ef4444" };
+      ptConfig = { max: 160, rate: 90, speed: 4.0, size: 4.0, color: "#b96a55" };
     } else {
-      ptConfig = { max: p.max_particles || 220, rate: p.rate || 65, speed: p.speed || 2.4, size: p.size || 4.5, color: p.color || "#a855f7" };
+      ptConfig = { max: p.max_particles || 220, rate: p.rate || 65, speed: p.speed || 2.4, size: p.size || 4.5, color: p.color || "#51583b" };
     }
 
     syncParticleSliders();
@@ -4912,7 +4912,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     if (rulerGroup) get3DScene().remove(rulerGroup);
     rulerGroup = new window.THREE.Group();
     const geom = new window.THREE.BufferGeometry().setFromPoints([p1, p2]);
-    const mat = new window.THREE.LineBasicMaterial({ color: 0xf59e0b, linewidth: 3 });
+    const mat = new window.THREE.LineBasicMaterial({ color: 0xc58a3a, linewidth: 3 });
     rulerGroup.add(new window.THREE.Line(geom, mat));
     get3DScene().add(rulerGroup);
   }
@@ -4994,21 +4994,21 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     const toggleBtn = document.createElement("button");
     toggleBtn.className = "btn";
     toggleBtn.id = "btnToggleDirector";
-    toggleBtn.style.cssText = "padding:4px 9px;font-size:11px;background:rgba(16,185,129,0.14);border:1px solid #059669;color:#34d399;font-weight:700;";
+    toggleBtn.style.cssText = "padding:4px 9px;font-size:11px;background:rgba(16,185,129,0.14);border:1px solid #51583b;color:#a9b287;font-weight:700;";
     toggleBtn.title = "Shortcut: Q — Open Zone 3D Director for waypoints, trigger zones & quest targets";
-    toggleBtn.innerHTML = `Zone 3D Director (Q) <span id="edenCountBadge" style="background:#065f46;padding:1px 5px;border-radius:4px;margin-left:3px;">0</span>`;
+    toggleBtn.innerHTML = `Zone 3D Director (Q) <span id="edenCountBadge" style="background:#3e4630;padding:1px 5px;border-radius:4px;margin-left:3px;">0</span>`;
     toolbar.appendChild(toggleBtn);
 
     const vpEl = document.getElementById("mapCanvas");
     const bar = document.createElement("div");
     bar.id = "edenToolbarBar";
-    bar.style.cssText = "display:none;position:absolute;top:12px;right:12px;width:310px;background:rgba(15,23,42,0.96);border:1.5px solid #059669;border-radius:8px;padding:12px;z-index:40;color:#e2e8f0;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,0.8);";
+    bar.style.cssText = "display:none;position:absolute;top:12px;right:12px;width:310px;background:rgba(15,23,42,0.96);border:1.5px solid #51583b;border-radius:8px;padding:12px;z-index:40;color:#e9e7de;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,0.8);";
     bar.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;border-bottom:1px solid #1e293b;padding-bottom:6px;">
-        <span style="font-size:12px;font-weight:700;color:#34d399;">Zone 3D Director (Quest & AI)</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;border-bottom:1px solid #303438;padding-bottom:6px;">
+        <span style="font-size:12px;font-weight:700;color:#a9b287;">Zone 3D Director (Quest & AI)</span>
         <button class="btn" id="btnCloseDirector" style="padding:2px 7px;font-size:11px;"></button>
       </div>
-      <div style="font-size:11px;color:#94a3b8;margin-bottom:8px;line-height:1.4;">
+      <div style="font-size:11px;color:#a3a49b;margin-bottom:8px;line-height:1.4;">
         Place waypoints, trigger zones, and quest targets directly on the 3D terrain or drag existing markers with the <b>left mouse button</b>.
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
@@ -5017,7 +5017,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         <button class="btn" id="btnEdenTask" title="Pin a 3D quest target marker directly to a location on the 3D map" style="padding:5px 8px;font-size:11px;">+Quest Target</button>
         <button class="btn" id="btnEdenLink" title="Connect two 3D objects (Waypoint -> Waypoint or Trigger -> Quest) with a 3D link" style="padding:5px 8px;font-size:11px;">Link Nodes</button>
       </div>
-      <button class="btn primary" id="btnEdenSaveCompile" title="Compile all 3D waypoints, triggers, and quests into Anomaly 1.5.3 LTX + String-Table XML" style="width:100%;padding:6px 9px;font-size:11px;background:#059669;border-color:#10b981;">Compile & Save Campaign</button>
+      <button class="btn primary" id="btnEdenSaveCompile" title="Compile all 3D waypoints, triggers, and quests into Anomaly 1.5.3 LTX + String-Table XML" style="width:100%;padding:6px 9px;font-size:11px;background:#51583b;border-color:#7d8a5f;">Compile & Save Campaign</button>
     `;
     vpEl?.appendChild(bar);
     toggleBtn.addEventListener("click", () => {
@@ -5266,12 +5266,12 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         g.userData = { edenId: e.id };
         const pole = new THREE.Mesh(
           new THREE.CylinderGeometry(0.12, 0.12, 3.2, 8),
-          new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+          new THREE.MeshBasicMaterial({ color: 0xd6a055 })
         );
         pole.position.y = 1.6;
         const diamond = new THREE.Mesh(
           new THREE.OctahedronGeometry(1.1, 0),
-          new THREE.MeshBasicMaterial({ color: 0xf59e0b, wireframe: false })
+          new THREE.MeshBasicMaterial({ color: 0xc58a3a, wireframe: false })
         );
         diamond.position.y = 3.4;
         g.add(pole, diamond);
@@ -5284,11 +5284,11 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         g.userData = { edenId: e.id };
         const dome = new THREE.Mesh(
           new THREE.SphereGeometry(rad, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2),
-          new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+          new THREE.MeshBasicMaterial({ color: 0x7d8a5f, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
         );
         const wire = new THREE.Mesh(
           new THREE.CylinderGeometry(rad, rad, 0.4, 28, 1, true),
-          new THREE.MeshBasicMaterial({ color: 0x34d399, wireframe: true })
+          new THREE.MeshBasicMaterial({ color: 0xa9b287, wireframe: true })
         );
         g.add(dome, wire);
         edenGroup3D.add(g);
@@ -5299,7 +5299,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         g.userData = { edenId: e.id };
         const box = new THREE.Mesh(
           new THREE.BoxGeometry(1.8, 1.8, 1.8),
-          new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+          new THREE.MeshBasicMaterial({ color: 0x8ab8b8 })
         );
         box.position.y = 2.6;
         g.add(box);
@@ -5315,7 +5315,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       const p1 = new THREE.Vector3(a.pos[0], a.pos[1] + 2.5, a.pos[2]);
       const p2 = new THREE.Vector3(b.pos[0], b.pos[1] + 2.5, b.pos[2]);
       const geom = new THREE.BufferGeometry().setFromPoints([p1, p2]);
-      const color = a.type === "waypoint" && b.type === "waypoint" ? 0xfacc15 : 0x38bdf8;
+      const color = a.type === "waypoint" && b.type === "waypoint" ? 0xd6a055 : 0x8ab8b8;
       const line = new THREE.Line(geom, new THREE.LineBasicMaterial({ color, linewidth: 3 }));
       edenGroup3D.add(line);
     });
@@ -5330,14 +5330,14 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     const insp = document.getElementById("spawnInspector");
     if (!insp) return;
     insp.innerHTML = `
-      <div style="background:#064e3b;padding:8px 10px;border-radius:6px;margin-bottom:10px;color:#ecfdf5;font-weight:700;font-size:12px;">
+      <div style="background:#3e4630;padding:8px 10px;border-radius:6px;margin-bottom:10px;color:#e9e7de;font-weight:700;font-size:12px;">
         Zone 3D Director Object: ${escapeHtml(String(ent.type || "").toUpperCase())} (${escapeHtml(ent.id)})
       </div>
       <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
         <label>Label / Name:
           <input type="text" id="edName" class="search-box" value="${escapeHtml(ent.name || "")}">
         </label>
-        <div style="font-size:11px;color:#94a3b8;">3D-Pos: (${(ent.pos || []).map((v) => Number(v) || 0).join(", ")}) · AI-Node LVID: <b>${Number(ent.lvid) || 0}</b> · GVID: <b>${Number(ent.gvid) || 0}</b></div>
+        <div style="font-size:11px;color:#a3a49b;">3D-Pos: (${(ent.pos || []).map((v) => Number(v) || 0).join(", ")}) · AI-Node LVID: <b>${Number(ent.lvid) || 0}</b> · GVID: <b>${Number(ent.gvid) || 0}</b></div>
         ${
           ent.type === "trigger"
             ? `<label>Trigger Radius (m):
@@ -5379,7 +5379,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         }
         <div style="display:flex;gap:6px;margin-top:6px;">
           <button class="btn primary" id="btnApplyEdenEnt" style="flex:1;">Apply</button>
-          <button class="btn" id="btnDeleteEdenEnt" style="background:#7f1d1d;color:#fecaca;">Delete</button>
+          <button class="btn" id="btnDeleteEdenEnt" style="background:#5b332a;color:#d29a86;">Delete</button>
         </div>
       </div>
     `;
@@ -5424,7 +5424,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     const btn = document.createElement("button");
     btn.className = "btn";
     btn.id = "btnToggleLandscape";
-    btn.style.cssText = "padding:5px 10px;font-size:11px;background:rgba(56,189,248,0.14);border-color:#0284c7;color:#7dd3fc;font-weight:700;";
+    btn.style.cssText = "padding:5px 10px;font-size:11px;background:rgba(138,184,184,0.14);border-color:#174b50;color:#a9c8c4;font-weight:700;";
     btn.textContent = "Landscape (L) [not in this build]"; btn.title = "Shortcut: L — Landscape backend is not in this build (503)";
     toolbar.appendChild(btn);
 
@@ -5433,16 +5433,16 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
 
     const drawer = document.createElement("div");
     drawer.id = "landscapeDrawer";
-    drawer.style.cssText = "display:none;position:absolute;top:12px;left:12px;width:340px;max-height:calc(100% - 24px);overflow-y:auto;background:rgba(15,23,42,0.95);border:1.5px solid #0284c7;border-radius:8px;padding:12px;z-index:35;color:#e2e8f0;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,0.75);";
+    drawer.style.cssText = "display:none;position:absolute;top:12px;left:12px;width:340px;max-height:calc(100% - 24px);overflow-y:auto;background:rgba(15,23,42,0.95);border:1.5px solid #174b50;border-radius:8px;padding:12px;z-index:35;color:#e9e7de;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,0.75);";
     drawer.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <span style="font-weight:700;color:#38bdf8;font-size:13px;">3D Landscape & Heightmap Tools</span>
+        <span style="font-weight:700;color:#8ab8b8;font-size:13px;">3D Landscape & Heightmap Tools</span>
         <button class="btn" id="btnCloseLandscape" style="padding:2px 7px;font-size:11px;"></button>
       </div>
 
       <!-- 1. OpenTopoMap & Real-World DEM GPS Import -->
-      <div style="background:#0b1120;border:1px solid #1e293b;border-radius:6px;padding:9px;margin-bottom:9px;">
-        <div style="font-weight:700;color:#4ade80;font-size:11px;margin-bottom:5px;">1. Real-World OpenTopoMap + DEM Import</div>
+      <div style="background:#1d2123;border:1px solid #303438;border-radius:6px;padding:9px;margin-bottom:9px;">
+        <div style="font-weight:700;color:#a9b287;font-size:11px;margin-bottom:5px;">1. Real-World OpenTopoMap + DEM Import</div>
         <select id="lsGpsPreset" class="search-box" style="margin-bottom:5px;font-size:11px;">
           <option value="pripyat_center">Pripyat City Center & Ferris Wheel (51.406°N, 30.057°E)</option>
           <option value="cnpp_reactor4">CNPP Reactor 4 & Sarcophagus (51.389°N, 30.099°E)</option>
@@ -5460,9 +5460,9 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       </div>
 
       <!-- 2. File Heightmap Import (.png, 16-bit .raw/.r16, NASA SRTM .hgt, GeoTIFF .tif) -->
-      <div style="background:#0b1120;border:1px solid #1e293b;border-radius:6px;padding:9px;margin-bottom:9px;">
-        <div style="font-weight:700;color:#38bdf8;font-size:11px;margin-bottom:5px;">2. Import Heightmap File</div>
-        <div style="font-size:10px;color:#94a3b8;margin-bottom:5px;">Supported: <code>.png</code> (8/16-Bit), <code>.raw/.r16</code> (World Machine / Gaea / UE5), <code>.hgt</code> (NASA SRTM), <code>.tif/.tiff</code> (GeoTIFF)</div>
+      <div style="background:#1d2123;border:1px solid #303438;border-radius:6px;padding:9px;margin-bottom:9px;">
+        <div style="font-weight:700;color:#8ab8b8;font-size:11px;margin-bottom:5px;">2. Import Heightmap File</div>
+        <div style="font-size:10px;color:#a3a49b;margin-bottom:5px;">Supported: <code>.png</code> (8/16-Bit), <code>.raw/.r16</code> (World Machine / Gaea / UE5), <code>.hgt</code> (NASA SRTM), <code>.tif/.tiff</code> (GeoTIFF)</div>
         <input type="file" id="lsHeightmapFile" accept=".png,.raw,.r16,.hgt,.tif,.tiff,.jpg,.webp" style="font-size:11px;width:100%;margin-bottom:5px;">
         <div style="display:flex;gap:4px;">
           <button class="btn" id="btnLsPresetValley" style="flex:1;font-size:10px;padding:4px;">Valley</button>
@@ -5472,8 +5472,8 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       </div>
 
       <!-- 3. 3D Sculpting Brushes -->
-      <div style="background:#0b1120;border:1px solid #1e293b;border-radius:6px;padding:9px;margin-bottom:9px;">
-        <div style="font-weight:700;color:#f59e0b;font-size:11px;margin-bottom:5px;">3. 3D Sculpting Brushes (Paint in Viewport)</div>
+      <div style="background:#1d2123;border:1px solid #303438;border-radius:6px;padding:9px;margin-bottom:9px;">
+        <div style="font-weight:700;color:#c58a3a;font-size:11px;margin-bottom:5px;">3. 3D Sculpting Brushes (Paint in Viewport)</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px;">
           <button class="btn" id="btnBrushRaise" style="font-size:11px;padding:5px;">Raise</button>
           <button class="btn" id="btnBrushLower" style="font-size:11px;padding:5px;">Lower</button>
@@ -5483,29 +5483,29 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         <div style="font-size:11px;margin-bottom:6px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
             <span>Brush Radius (m):</span>
-            <input type="number" id="lsRadInput" min="0.5" max="500" step="0.5" value="22" style="width:68px;background:#0b0f17;color:#38bdf8;border:1px solid #334155;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;">
+            <input type="number" id="lsRadInput" min="0.5" max="500" step="0.5" value="22" style="width:68px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;">
           </div>
           <input type="range" id="lsRadSlider" min="1" max="120" step="0.5" value="22" style="width:100%;">
         </div>
         <div style="font-size:11px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
             <span>Strength (m):</span>
-            <input type="number" id="lsStrInput" min="0.1" max="100" step="0.1" value="2.0" style="width:68px;background:#0b0f17;color:#38bdf8;border:1px solid #334155;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;">
+            <input type="number" id="lsStrInput" min="0.1" max="100" step="0.1" value="2.0" style="width:68px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;">
           </div>
           <input type="range" id="lsStrSlider" min="0.1" max="20.0" step="0.1" value="2.0" style="width:100%;">
         </div>
       </div>
 
       <!-- 4. Compile to X-Ray level.cform & Export 16-bit Heightmap -->
-      <button class="btn primary" id="btnCompileLandscapeCform" style="width:100%;padding:7px;font-weight:700;background:#10b981;border-color:#059669;color:#052e16;">Export level.cform + 16-bit Heightmap PNG</button>
-      <div id="lsStatusMsg" style="font-size:11px;color:#4ade80;margin-top:6px;"></div>
+      <button class="btn primary" id="btnCompileLandscapeCform" style="width:100%;padding:7px;font-weight:700;background:#7d8a5f;border-color:#51583b;color:#2e3527;">Export level.cform + 16-bit Heightmap PNG</button>
+      <div id="lsStatusMsg" style="font-size:11px;color:#a9b287;margin-top:6px;"></div>
     `;
     vp.appendChild(drawer);
 
     // Ehrlich deaktiviert: alle Landscape-Endpoints antworten in diesem
     // Build mit 503 FEATURE_UNAVAILABLE. Keine Fake-Erfolge/Zahlen.
     const lsNote = document.createElement("div");
-    lsNote.style.cssText = "background:#450a0a;border:1px solid #b91c1c;border-radius:6px;padding:8px 10px;font-size:11px;color:#fca5a5;margin-bottom:9px;";
+    lsNote.style.cssText = "background:#5b332a;border:1px solid #8a4a3a;border-radius:6px;padding:8px 10px;font-size:11px;color:#d29a86;margin-bottom:9px;";
     lsNote.textContent = "Landscape tools are not in this build (backend module missing, HTTP 503). Controls are disabled.";
     drawer.insertBefore(lsNote, drawer.children[1] || null);
     drawer.querySelectorAll("button, input, select").forEach((el) => {
@@ -5560,7 +5560,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       } catch (e) {
         // Paket AL: network throw left "Loading..." forever.
         if (st) {
-          st.style.color = "#f87171";
+          st.style.color = "#d29a86";
           st.textContent =
             `Landscape unavailable: ${(e && e.message) || e}`;
         }
@@ -5595,7 +5595,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           if (st) st.textContent = `Heightmap '${f.name}' imported (${out.vertex_count} Vertices)!`;
         } catch (e) {
           if (st) {
-            st.style.color = "#f87171";
+            st.style.color = "#d29a86";
             st.textContent =
               `Heightmap import unavailable: ${(e && e.message) || e}`;
           }
@@ -5604,7 +5604,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       reader.onerror = () => {
         const st = document.getElementById("lsStatusMsg");
         if (st) {
-          st.style.color = "#f87171";
+          st.style.color = "#d29a86";
           st.textContent =
             `Heightmap '${f.name}' could not be read in the browser.`;
         }
@@ -5632,7 +5632,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           buildOrUpdateLandscapeMesh3D("");
         } catch (e) {
           const st = document.getElementById("lsStatusMsg");
-          if (st) { st.style.color = "#f87171"; st.textContent = `Landscape preset unavailable: ${(e && e.message) || e}`; }
+          if (st) { st.style.color = "#d29a86"; st.textContent = `Landscape preset unavailable: ${(e && e.message) || e}`; }
         }
       });
     });
@@ -5696,7 +5696,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       const st = document.getElementById("lsStatusMsg");
       if (!lsHeights.length) {
         if (st) {
-          st.style.color = "#f87171";
+          st.style.color = "#d29a86";
           st.textContent =
             "Nothing to compile: load a DEM, heightmap or preset first.";
         }
@@ -5718,7 +5718,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         if (st) st.innerHTML = `Compiled!<br>• <code>${escapeHtml(out.cform_path)}</code> (${(out.cform_bytes / 1024).toFixed(1)} KB)<br>• 16-Bit PNG: <code>${escapeHtml(out.heightmap_png)}</code>`;
       } catch (e) {
         if (st) {
-          st.style.color = "#f87171";
+          st.style.color = "#d29a86";
           st.textContent =
             `Landscape compile unavailable: ${(e && e.message) || e}`;
         }
@@ -5954,43 +5954,43 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       }
       if (d.type === "ppe") {
         mainEl.innerHTML = `
-          <h3 style="margin-top:0;color:#38bdf8;">Postprocess Effector (.PPE): ${escapeHtml(d.path)}</h3>
-          <div style="display:flex;gap:16px;margin-bottom:14px;font-size:12px;color:#94a3b8;">
+          <h3 style="margin-top:0;color:#8ab8b8;">Postprocess Effector (.PPE): ${escapeHtml(d.path)}</h3>
+          <div style="display:flex;gap:16px;margin-bottom:14px;font-size:12px;color:#a3a49b;">
             <span>File Size: <b>${d.size} Bytes</b></span>
             <span>Version: <b>0x${(d.version || 0).toString(16)}</b></span>
             <span>Float Channels (Duality, Noise, Blur, ColorMatrix): <b>${(d.float_preview || []).length} values</b></span>
           </div>
-          <div style="background:#111827;border:1px solid #1e293b;border-radius:8px;padding:12px;margin-bottom:14px;">
-            <div style="font-weight:700;color:#f59e0b;margin-bottom:6px;">Channel Curve Values (Float32 Preview):</div>
-            <div style="font-family:monospace;font-size:12px;color:#a7f3d0;line-height:1.6;">${(d.float_preview || []).join("  |  ")}</div>
+          <div style="background:#202326;border:1px solid #303438;border-radius:8px;padding:12px;margin-bottom:14px;">
+            <div style="font-weight:700;color:#c58a3a;margin-bottom:6px;">Channel Curve Values (Float32 Preview):</div>
+            <div style="font-family:monospace;font-size:12px;color:#a9b287;line-height:1.6;">${(d.float_preview || []).join("  |  ")}</div>
           </div>
-          <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;">
-            <div style="font-weight:700;color:#93c5fd;margin-bottom:6px;">Binary Hex Dump (First 256 Bytes):</div>
-            <pre style="font-family:monospace;font-size:11px;color:#cbd5e1;white-space:pre-wrap;word-break:break-all;margin:0;">${escapeHtml(d.hex_head || "")}</pre>
+          <div style="background:#202326;border:1px solid #303438;border-radius:8px;padding:12px;">
+            <div style="font-weight:700;color:#a9c8c4;margin-bottom:6px;">Binary Hex Dump (First 256 Bytes):</div>
+            <pre style="font-family:monospace;font-size:11px;color:#bdbcb2;white-space:pre-wrap;word-break:break-all;margin:0;">${escapeHtml(d.hex_head || "")}</pre>
           </div>
         `;
       } else {
         mainEl.innerHTML = `
-          <h3 style="margin-top:0;color:#38bdf8;">Shader Source / Blender Table: ${escapeHtml(d.path)}</h3>
-          <textarea style="width:100%;height:72vh;background:#0b1120;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:14px;font-family:monospace;font-size:12px;line-height:1.5;" spellcheck="false">${escapeHtml(d.content || "")}</textarea>
+          <h3 style="margin-top:0;color:#8ab8b8;">Shader Source / Blender Table: ${escapeHtml(d.path)}</h3>
+          <textarea style="width:100%;height:72vh;background:#1d2123;color:#e9e7de;border:1px solid #3b4044;border-radius:8px;padding:14px;font-family:monospace;font-size:12px;line-height:1.5;" spellcheck="false">${escapeHtml(d.content || "")}</textarea>
         `;
       }
     } else if (it.type === "lanim") {
       const l = it.data;
       const swatchHtml = (l.keys || []).map((k) => {
         const [r, g, b] = k.rgba || [255, 255, 255];
-        return `<div style="padding:8px 12px;border-radius:6px;background:rgb(${r},${g},${b});color:${r + g + b > 380 ? '#000' : '#fff'};font-family:monospace;font-size:11px;font-weight:700;">Frame ${k.frame}: rgb(${r},${g},${b})</div>`;
+        return `<div style="padding:8px 12px;border-radius:6px;background:rgb(${r},${g},${b});color:${r + g + b > 380 ? '#171a1c' : '#f0eee6'};font-family:monospace;font-size:11px;font-weight:700;">Frame ${k.frame}: rgb(${r},${g},${b})</div>`;
       }).join("");
       mainEl.innerHTML = `
-        <h3 style="margin-top:0;color:#facc15;">Light Animation (lanims.xr): ${escapeHtml(l.name)}</h3>
-        <p style="font-size:13px;color:#94a3b8;">Speed: <b>${l.fps} FPS</b> · Duration: <b>${l.frame_count} Frames</b> · Keyframes: <b>${(l.keys || []).length}</b></p>
+        <h3 style="margin-top:0;color:#d6a055;">Light Animation (lanims.xr): ${escapeHtml(l.name)}</h3>
+        <p style="font-size:13px;color:#a3a49b;">Speed: <b>${l.fps} FPS</b> · Duration: <b>${l.frame_count} Frames</b> · Keyframes: <b>${(l.keys || []).length}</b></p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">${swatchHtml}</div>
       `;
     } else if (it.type === "xrlc") {
       const e = it.data;
       mainEl.innerHTML = `
-        <h3 style="margin-top:0;color:#38bdf8;">Compiler Shader (shaders_xrlc.xr): ${escapeHtml(e.name)}</h3>
-        <div style="background:#111827;border:1px solid #1e293b;border-radius:8px;padding:16px;font-size:13px;line-height:1.8;">
+        <h3 style="margin-top:0;color:#8ab8b8;">Compiler Shader (shaders_xrlc.xr): ${escapeHtml(e.name)}</h3>
+        <div style="background:#202326;border:1px solid #303438;border-radius:8px;padding:16px;font-size:13px;line-height:1.8;">
           <div>• <b>Shader Name:</b> <code>${escapeHtml(e.name)}</code></div>
           <div>• <b>Flags (Bitmask):</b> <code>0x${(e.flags || 0).toString(16)}</code></div>
           <div>• <b>Vertex Translucency:</b> <code>${e.vert_translucency}</code></div>
@@ -6001,9 +6001,9 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     } else if (it.type === "omf") {
       const f = it.data;
       mainEl.innerHTML = `
-        <h3 style="margin-top:0;color:#a855f7;">ActorEditor Skeletal Motion (.OMF): ${escapeHtml(f.name)}</h3>
-        <p style="font-size:13px;color:#cbd5e1;">Path: <code>${escapeHtml(f.rel_path)}</code> (${f.size.toLocaleString()} Bytes)</p>
-        <p style="font-size:12px;color:#94a3b8;">Tip: In the <b>3D OGF, Animations & Textures</b> tab you can preview any 3D model alongside its linked <code>.omf</code> skeletal animations and physics parameters.</p>
+        <h3 style="margin-top:0;color:#51583b;">ActorEditor Skeletal Motion (.OMF): ${escapeHtml(f.name)}</h3>
+        <p style="font-size:13px;color:#bdbcb2;">Path: <code>${escapeHtml(f.rel_path)}</code> (${f.size.toLocaleString()} Bytes)</p>
+        <p style="font-size:12px;color:#a3a49b;">Tip: In the <b>3D OGF, Animations & Textures</b> tab you can preview any 3D model alongside its linked <code>.omf</code> skeletal animations and physics parameters.</p>
         <button class="btn primary" onclick="window.switchTab('ogf')">Open in 3D OGF Viewer (Tab 3)</button>
       `;
     } else if (it.type === "goto_pack") {
@@ -6018,44 +6018,44 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     if (!mainEl || !sdk07Data) return;
     const m = sdk07Data.sdk07_parity_matrix || {};
     const cardsHtml = Object.entries(m).map(([k, v]) => `
-      <div style="background:#111827;border:1px solid #1e293b;border-radius:8px;padding:12px;">
+      <div style="background:#202326;border:1px solid #303438;border-radius:8px;padding:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <b style="color:#38bdf8;font-size:14px;">${escapeHtml(k)}</b>
-          <span style="background:#065f46;color:#a7f3d0;padding:2px 7px;border-radius:4px;font-size:10px;font-weight:700;">AVAILABLE</span>
+          <b style="color:#8ab8b8;font-size:14px;">${escapeHtml(k)}</b>
+          <span style="background:#3e4630;color:#a9b287;padding:2px 7px;border-radius:4px;font-size:10px;font-weight:700;">AVAILABLE</span>
         </div>
-        <div style="font-size:11px;color:#94a3b8;margin-bottom:4px;">Legacy SDK Tool: <code>${escapeHtml(v.sdk_exe)}</code></div>
-        <div style="font-size:12px;color:#e2e8f0;">Studio Workspace: <b>${escapeHtml(v.studio_tab)}</b></div>
+        <div style="font-size:11px;color:#a3a49b;margin-bottom:4px;">Legacy SDK Tool: <code>${escapeHtml(v.sdk_exe)}</code></div>
+        <div style="font-size:12px;color:#e9e7de;">Studio Workspace: <b>${escapeHtml(v.studio_tab)}</b></div>
       </div>
     `).join("");
 
     mainEl.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
         <div>
-          <h2 style="margin:0;color:#f8fafc;font-size:18px;">Monolith Engine Assets — Shaders, Postprocess (.PPE), Motions & Validator</h2>
-          <div style="font-size:12px;color:#94a3b8;margin-top:4px;">Inspect Anomaly 1.5.3 shaders, postprocess effectors (.ppe), light animations (lanims.xr), sound environments, and skeletal motions (.omf)</div>
+          <h2 style="margin:0;color:#f0eee6;font-size:18px;">Monolith Engine Assets — Shaders, Postprocess (.PPE), Motions & Validator</h2>
+          <div style="font-size:12px;color:#a3a49b;margin-top:4px;">Inspect Anomaly 1.5.3 shaders, postprocess effectors (.ppe), light animations (lanims.xr), sound environments, and skeletal motions (.omf)</div>
         </div>
         <button class="btn primary" disabled title="Not in this build: /api/sdk07/validate backend module is missing (HTTP 503). Use the Spawn & Load Check / typechecker in the export tab instead.">Lua & LTX Batch Validator — not in this build</button>
       </div>
       <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:10px;margin-bottom:18px;">
-        <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;">
-          <div style="font-size:11px;color:#94a3b8;">HLSL / Render Shaders</div>
-          <div style="font-size:22px;font-weight:800;color:#38bdf8;">${sdk07Data.shader_files_hlsl?.count ?? "—"}</div>
-          <div style="font-size:11px;color:#64748b;">r1 / r2 / r3 (DX10/DX11)</div>
+        <div style="background:#202326;border:1px solid #303438;border-radius:8px;padding:12px;">
+          <div style="font-size:11px;color:#a3a49b;">HLSL / Render Shaders</div>
+          <div style="font-size:22px;font-weight:800;color:#8ab8b8;">${sdk07Data.shader_files_hlsl?.count ?? "—"}</div>
+          <div style="font-size:11px;color:#777873;">r1 / r2 / r3 (DX10/DX11)</div>
         </div>
-        <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;">
-          <div style="font-size:11px;color:#94a3b8;">Postprocess (.PPE) & Lanims</div>
-          <div style="font-size:22px;font-weight:800;color:#f59e0b;">${(typeof sdk07Data.postprocess_ppe?.count === "number" && typeof sdk07Data.lanims_xr?.count === "number") ? sdk07Data.postprocess_ppe.count + sdk07Data.lanims_xr.count : "—"}</div>
-          <div style="font-size:11px;color:#64748b;">${sdk07Data.postprocess_ppe?.count ?? "—"} .ppe + ${sdk07Data.lanims_xr?.count ?? "—"} lanims.xr</div>
+        <div style="background:#202326;border:1px solid #303438;border-radius:8px;padding:12px;">
+          <div style="font-size:11px;color:#a3a49b;">Postprocess (.PPE) & Lanims</div>
+          <div style="font-size:22px;font-weight:800;color:#c58a3a;">${(typeof sdk07Data.postprocess_ppe?.count === "number" && typeof sdk07Data.lanims_xr?.count === "number") ? sdk07Data.postprocess_ppe.count + sdk07Data.lanims_xr.count : "—"}</div>
+          <div style="font-size:11px;color:#777873;">${sdk07Data.postprocess_ppe?.count ?? "—"} .ppe + ${sdk07Data.lanims_xr?.count ?? "—"} lanims.xr</div>
         </div>
-        <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;">
-          <div style="font-size:11px;color:#94a3b8;">xrLC Shaders & Sound-Env</div>
-          <div style="font-size:22px;font-weight:800;color:#10b981;">${(typeof sdk07Data.shaders_xrlc?.count === "number" && typeof sdk07Data.senvironment_xr?.count === "number") ? sdk07Data.shaders_xrlc.count + sdk07Data.senvironment_xr.count : "—"}</div>
-          <div style="font-size:11px;color:#64748b;">${sdk07Data.shaders_xrlc?.count ?? "—"} shaders_xrlc.xr + ${sdk07Data.senvironment_xr?.count ?? "—"} EAX zones</div>
+        <div style="background:#202326;border:1px solid #303438;border-radius:8px;padding:12px;">
+          <div style="font-size:11px;color:#a3a49b;">xrLC Shaders & Sound-Env</div>
+          <div style="font-size:22px;font-weight:800;color:#7d8a5f;">${(typeof sdk07Data.shaders_xrlc?.count === "number" && typeof sdk07Data.senvironment_xr?.count === "number") ? sdk07Data.shaders_xrlc.count + sdk07Data.senvironment_xr.count : "—"}</div>
+          <div style="font-size:11px;color:#777873;">${sdk07Data.shaders_xrlc?.count ?? "—"} shaders_xrlc.xr + ${sdk07Data.senvironment_xr?.count ?? "—"} EAX zones</div>
         </div>
-        <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;">
-          <div style="font-size:11px;color:#94a3b8;">Actor Motions (.OMF)</div>
-          <div style="font-size:22px;font-weight:800;color:#a855f7;">${sdk07Data.actor_motions_omf?.count ?? "—"}</div>
-          <div style="font-size:11px;color:#64748b;">Skelett-Animationen</div>
+        <div style="background:#202326;border:1px solid #303438;border-radius:8px;padding:12px;">
+          <div style="font-size:11px;color:#a3a49b;">Actor Motions (.OMF)</div>
+          <div style="font-size:22px;font-weight:800;color:#51583b;">${sdk07Data.actor_motions_omf?.count ?? "—"}</div>
+          <div style="font-size:11px;color:#777873;">Skelett-Animationen</div>
         </div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -6067,36 +6067,36 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
   window.runSdk07ScriptValidator = async function () {
     const mainEl = document.getElementById("sdk07MainContent");
     if (!mainEl) return;
-    mainEl.innerHTML = `<div style="color:#38bdf8;font-size:14px;">Validating Lua scripts and LTX configs...</div>`;
+    mainEl.innerHTML = `<div style="color:#8ab8b8;font-size:14px;">Validating Lua scripts and LTX configs...</div>`;
     try {
       const r = await fetch("/api/sdk07/validate");
       const d = await r.json().catch(() => null);
       if (!r.ok || !d || d.ok === false) {
-        mainEl.innerHTML = `<div style="color:#f43f5e;">Validator unavailable: ${escapeHtml(window.studioBackendError(d, r.status))}</div>`;
+        mainEl.innerHTML = `<div style="color:#d29a86;">Validator unavailable: ${escapeHtml(window.studioBackendError(d, r.status))}</div>`;
         return;
       }
       mainEl.innerHTML = `
-        <h3 style="margin-top:0;color:#10b981;">Lua & LTX Batch Validation Result</h3>
+        <h3 style="margin-top:0;color:#7d8a5f;">Lua & LTX Batch Validation Result</h3>
         <div style="display:flex;gap:16px;margin-bottom:14px;">
-          <div style="background:#111827;border:1px solid #059669;border-radius:8px;padding:12px;flex:1;">
-            <div style="font-size:12px;color:#94a3b8;">Validated Lua Scripts</div>
-            <div style="font-size:22px;font-weight:800;color:#34d399;">${d.checked_lua_scripts}</div>
+          <div style="background:#202326;border:1px solid #51583b;border-radius:8px;padding:12px;flex:1;">
+            <div style="font-size:12px;color:#a3a49b;">Validated Lua Scripts</div>
+            <div style="font-size:22px;font-weight:800;color:#a9b287;">${d.checked_lua_scripts}</div>
           </div>
-          <div style="background:#111827;border:1px solid #0284c7;border-radius:8px;padding:12px;flex:1;">
-            <div style="font-size:12px;color:#94a3b8;">Validated LTX Files</div>
-            <div style="font-size:22px;font-weight:800;color:#38bdf8;">${d.checked_ltx_configs}</div>
+          <div style="background:#202326;border:1px solid #174b50;border-radius:8px;padding:12px;flex:1;">
+            <div style="font-size:12px;color:#a3a49b;">Validated LTX Files</div>
+            <div style="font-size:22px;font-weight:800;color:#8ab8b8;">${d.checked_ltx_configs}</div>
           </div>
-          <div style="background:#111827;border:1px solid ${d.issues_count === 0 ? '#059669' : '#e11d48'};border-radius:8px;padding:12px;flex:1;">
-            <div style="font-size:12px;color:#94a3b8;">Syntax Errors Found</div>
-            <div style="font-size:22px;font-weight:800;color:${d.issues_count === 0 ? '#34d399' : '#f43f5e'};">${d.issues_count}</div>
+          <div style="background:#202326;border:1px solid ${d.issues_count === 0 ? '#51583b' : '#d29a86'};border-radius:8px;padding:12px;flex:1;">
+            <div style="font-size:12px;color:#a3a49b;">Syntax Errors Found</div>
+            <div style="font-size:22px;font-weight:800;color:${d.issues_count === 0 ? '#a9b287' : '#d29a86'};">${d.issues_count}</div>
           </div>
         </div>
-        <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;font-size:12px;color:#cbd5e1;">
+        <div style="background:#202326;border:1px solid #303438;border-radius:8px;padding:12px;font-size:12px;color:#bdbcb2;">
           ${d.issues_count === 0 ? "All validated Lua scripts and LTX sections are syntactically clean!" : escapeHtml(JSON.stringify(d.issues, null, 2))}
         </div>
       `;
     } catch (e) {
-      mainEl.innerHTML = `<div style="color:#f43f5e;">Validator Error: ${escapeHtml(String(e))}</div>`;
+      mainEl.innerHTML = `<div style="color:#d29a86;">Validator Error: ${escapeHtml(String(e))}</div>`;
     }
   };
 

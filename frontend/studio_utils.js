@@ -229,16 +229,16 @@
       const box = document.createElement("div");
       box.setAttribute("role", "alertdialog");
       box.setAttribute("aria-modal", "true");
-      box.style.cssText = "background:#0f172a;border:1px solid #ef4444;"
+      box.style.cssText = "background:#202326;border:1px solid #b96a55;"
         + "border-radius:10px;padding:16px 18px;width:min(480px,92vw);"
-        + "color:#e2e8f0;display:flex;flex-direction:column;gap:10px;";
+        + "color:#e9e7de;display:flex;flex-direction:column;gap:10px;";
       const title = document.createElement("div");
       title.id = "studioConfirmTitle";
-      title.style.cssText = "font-weight:700;font-size:14px;color:#f87171;";
+      title.style.cssText = "font-weight:700;font-size:14px;color:#d29a86;";
       title.textContent = String(opts.title || "Are you sure?");
       const message = document.createElement("div");
       message.id = "studioConfirmMessage";
-      message.style.cssText = "font-size:12px;color:#cbd5e1;"
+      message.style.cssText = "font-size:12px;color:#bdbcb2;"
         + "white-space:pre-wrap;word-break:break-word;";
       message.textContent = String(opts.message || "");
       const row = document.createElement("div");
@@ -250,7 +250,7 @@
       const okBtn = document.createElement("button");
       okBtn.id = "studioConfirmOk";
       okBtn.className = "btn";
-      okBtn.style.cssText = "border-color:#ef4444;color:#f87171;";
+      okBtn.style.cssText = "border-color:#b96a55;color:#d29a86;";
       okBtn.textContent = String(opts.confirmLabel || "Confirm");
       row.appendChild(cancelBtn);
       row.appendChild(okBtn);

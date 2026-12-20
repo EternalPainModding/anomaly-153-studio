@@ -238,7 +238,7 @@
     splitter.title = "Drag to resize Quest/Dialog Inspector (280px - 780px)";
     splitter.style.cssText =
       "position:absolute;left:-5px;top:0;bottom:0;width:10px;cursor:col-resize;z-index:50;background:transparent;display:flex;align-items:center;justify-content:center;";
-    splitter.innerHTML = `<div style="width:2px;height:48px;background:#38bdf8;border-radius:2px;opacity:0.65;"></div>`;
+    splitter.innerHTML = `<div style="width:2px;height:48px;background:#8ab8b8;border-radius:2px;opacity:0.65;"></div>`;
     rightSidebar.appendChild(splitter);
 
     let dragging = false, startX = 0, startW = 0;
@@ -304,14 +304,14 @@
       cluster.id = "v010TopBarCluster";
       cluster.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
       cluster.innerHTML = `
-        <span id="v010TechDemoBadge" title="Early Alpha / Technical Preview (v0.1.1-alpha) — For testing and evaluation. Always back up your gamedata/MO2 profile." style="font-size:10.5px;color:#fbbf24;background:#451a03;padding:3px 7px;border-radius:4px;border:1px solid #d97706;font-weight:700;letter-spacing:0.3px;">ALPHA TECH DEMO v0.1.1</span>
-        <button type="button" id="v010AutosaveBadge" title="Meta-Autosave: saves only active level + campaign metadata every 15s (not spawns/quests). Click to toggle." style="cursor:pointer;font-size:11px;color:#34d399;background:#064e3b;padding:4px 8px;border-radius:4px;border:1px solid #059669;font-weight:600;">${tr("autosave_ready")}</button>
+        <span id="v010TechDemoBadge" title="Early Alpha / Technical Preview (v0.1.1-alpha) — For testing and evaluation. Always back up your gamedata/MO2 profile." style="font-size:10.5px;color:#d6a055;background:#4a3a20;padding:3px 7px;border-radius:4px;border:1px solid #d6a055;font-weight:700;letter-spacing:0.3px;">ALPHA TECH DEMO v0.1.1</span>
+        <button type="button" id="v010AutosaveBadge" title="Meta-Autosave: saves only active level + campaign metadata every 15s (not spawns/quests). Click to toggle." style="cursor:pointer;font-size:11px;color:#a9b287;background:#3e4630;padding:4px 8px;border-radius:4px;border:1px solid #51583b;font-weight:600;">${tr("autosave_ready")}</button>
         <button class="btn" id="btnV010Undo" title="Undo (Ctrl+Z)" style="padding:4px 8px;font-size:11px;">${tr("btn_undo")}</button>
         <button class="btn" id="btnV010Redo" title="Redo (Ctrl+Y)" style="padding:4px 8px;font-size:11px;">${tr("btn_redo")}</button>
-        <button class="btn primary" id="btnV010SpawnCheck" style="background:#0284c7;border-color:#38bdf8;color:#fff;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_spawn_check")}</button>
-        <button class="btn" id="btnV010ProjectMgr" title="Godot-Style Project Manager (project.anomaly) & In-Game Lua Spawn Script Generator" style="background:#1e1b4b;border-color:#818cf8;color:#c7d2fe;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_project")}</button>
-        <button class="btn primary" id="btnV010ExportDb0" style="background:#10b981;border-color:#059669;color:#052e16;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_export_db0")}</button>
-        <button class="btn" id="btnV010Settings" style="padding:4px 10px;font-size:11px;border-color:#f59e0b;color:#fbbf24;">${tr("btn_settings")}</button>
+        <button class="btn primary" id="btnV010SpawnCheck" style="background:#174b50;border-color:#8ab8b8;color:#f0eee6;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_spawn_check")}</button>
+        <button class="btn" id="btnV010ProjectMgr" title="Godot-Style Project Manager (project.anomaly) & In-Game Lua Spawn Script Generator" style="background:#174b50;border-color:#8ab8b8;color:#a9c8c4;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_project")}</button>
+        <button class="btn primary" id="btnV010ExportDb0" style="background:#7d8a5f;border-color:#51583b;color:#2e3527;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_export_db0")}</button>
+        <button class="btn" id="btnV010Settings" style="padding:4px 10px;font-size:11px;border-color:#c58a3a;color:#d6a055;">${tr("btn_settings")}</button>
       `;
       hdrRight.insertBefore(cluster, hdrRight.firstChild);
 
@@ -396,28 +396,28 @@
     const panel = document.createElement("div");
     panel.id = "studioConsolePanel";
     panel.style.cssText =
-      "position:fixed;left:0;right:0;bottom:0;height:132px;background:#070a0f;border-top:2px solid #1e293b;z-index:9500;display:flex;flex-direction:column;font-family:monospace;box-shadow:0 -6px 20px rgba(0,0,0,0.65);";
+      "position:fixed;left:0;right:0;bottom:0;height:132px;background:#202326;border-top:2px solid #303438;z-index:9500;display:flex;flex-direction:column;font-family:monospace;box-shadow:0 -6px 20px rgba(0,0,0,0.65);";
     panel.innerHTML = `
-      <div id="studioConsoleDragBar" style="height:28px;background:#0f172a;border-bottom:1px solid #1e293b;display:flex;align-items:center;justify-content:space-between;padding:0 12px;cursor:ns-resize;user-select:none;">
+      <div id="studioConsoleDragBar" style="height:28px;background:#202326;border-bottom:1px solid #303438;display:flex;align-items:center;justify-content:space-between;padding:0 12px;cursor:ns-resize;user-select:none;">
         <div style="display:flex;align-items:center;gap:8px;">
-          <span id="studioConsoleTitleText" style="font-size:11.5px;font-weight:700;color:#38bdf8;">${tr("console_title")}</span>
-          <span id="studioConsoleCountBadge" style="font-size:10px;background:#1e293b;color:#94a3b8;padding:1px 6px;border-radius:4px;">0</span>
+          <span id="studioConsoleTitleText" style="font-size:11.5px;font-weight:700;color:#8ab8b8;">${tr("console_title")}</span>
+          <span id="studioConsoleCountBadge" style="font-size:10px;background:#303438;color:#a3a49b;padding:1px 6px;border-radius:4px;">0</span>
         </div>
         <div style="display:flex;align-items:center;gap:4px;">
           <button class="btn console-filter-btn active" data-filter="ALL" style="padding:2px 7px;font-size:10.5px;">${tr("console_all")}</button>
           <button class="btn console-filter-btn" data-filter="INFO" style="padding:2px 7px;font-size:10.5px;">${tr("console_info")}</button>
           <button class="btn console-filter-btn" data-filter="WARN" style="padding:2px 7px;font-size:10.5px;">${tr("console_warn")}</button>
           <button class="btn console-filter-btn" data-filter="ERROR" style="padding:2px 7px;font-size:10.5px;">${tr("console_error")}</button>
-          <button class="btn console-filter-btn" data-filter="SPAWN_CHECK" style="padding:2px 7px;font-size:10.5px;color:#34d399;">${tr("console_spawn")}</button>
+          <button class="btn console-filter-btn" data-filter="SPAWN_CHECK" style="padding:2px 7px;font-size:10.5px;color:#a9b287;">${tr("console_spawn")}</button>
           <button class="btn" id="btnConsoleClear" style="padding:2px 7px;font-size:10.5px;margin-left:6px;">${tr("console_clear")}</button>
           <button class="btn" id="btnConsoleCopy" style="padding:2px 7px;font-size:10.5px;">${tr("console_copy")}</button>
           <button class="btn" id="btnConsoleCollapse" style="padding:2px 7px;font-size:10.5px;">▼</button>
         </div>
       </div>
-      <div id="studioConsoleBody" style="flex:1;overflow-y:auto;padding:8px 12px;font-size:11.5px;line-height:1.5;color:#cbd5e1;"></div>
-      <div style="display:flex;align-items:center;gap:6px;padding:4px 12px;background:#090d16;border-top:1px solid #1e293b;">
-        <span style="font-size:11px;color:#38bdf8;font-family:monospace;font-weight:700;">SDK&gt;</span>
-        <input id="v010ConsoleCmdInput" type="text" placeholder="quest.complete &lt;id&gt; | quest.reset &lt;id&gt; | quest.abandon &lt;id&gt; | quest.validate | vfs.reload | help" style="flex:1;background:#0f172a;border:1px solid #334155;color:#f8fafc;padding:3px 8px;border-radius:4px;font-size:11px;font-family:monospace;" />
+      <div id="studioConsoleBody" style="flex:1;overflow-y:auto;padding:8px 12px;font-size:11.5px;line-height:1.5;color:#bdbcb2;"></div>
+      <div style="display:flex;align-items:center;gap:6px;padding:4px 12px;background:#1d2123;border-top:1px solid #303438;">
+        <span style="font-size:11px;color:#8ab8b8;font-family:monospace;font-weight:700;">SDK&gt;</span>
+        <input id="v010ConsoleCmdInput" type="text" placeholder="quest.complete &lt;id&gt; | quest.reset &lt;id&gt; | quest.abandon &lt;id&gt; | quest.validate | vfs.reload | help" style="flex:1;background:#202326;border:1px solid #3b4044;color:#f0eee6;padding:3px 8px;border-radius:4px;font-size:11px;font-family:monospace;" />
         <button class="btn primary" id="btnConsoleCmdExec" style="padding:2px 10px;font-size:10.5px;">Execute</button>
         <button class="btn" id="btnConsoleHotReload" style="padding:2px 8px;font-size:10.5px;" title="Hot-Reload .db0 VFS & State">Hot-Reload VFS</button>
       </div>
@@ -557,16 +557,16 @@
 
     body.innerHTML = filtered
       .map((l) => {
-        let color = "#94a3b8";
-        if (l.level === "ERROR") color = "#f87171";
-        else if (l.level === "WARN") color = "#fbbf24";
-        else if (l.category === "spawn_check") color = "#34d399";
-        else if (l.level === "INFO") color = "#38bdf8";
+        let color = "#a3a49b";
+        if (l.level === "ERROR") color = "#d29a86";
+        else if (l.level === "WARN") color = "#d6a055";
+        else if (l.category === "spawn_check") color = "#a9b287";
+        else if (l.level === "INFO") color = "#8ab8b8";
         const msg = isRu ? l.msg_ru || l.msg_en : l.msg_en;
         return `<div style="padding:2px 0;border-bottom:1px solid rgba(30,41,59,0.45);">
-          <span style="color:#64748b;">[${escapeHtml(l.ts)}]</span>
+          <span style="color:#777873;">[${escapeHtml(l.ts)}]</span>
           <span style="color:${color};font-weight:700;">[${escapeHtml(l.level)}]</span>
-          <span style="color:#e2e8f0;">${escapeHtml(msg)}</span>
+          <span style="color:#e9e7de;">${escapeHtml(msg)}</span>
         </div>`;
       })
       .join("");
@@ -733,7 +733,7 @@
         // silently never opened (or kept the previous folder
         // looking current).
         picker.style.display = "flex";
-        picker.innerHTML = `<div style="width:520px;max-width:95vw;background:#090d16;border:1px solid #b91c1c;border-radius:10px;padding:16px;color:#fca5a5;font-size:13px;">
+        picker.innerHTML = `<div style="width:520px;max-width:95vw;background:#1d2123;border:1px solid #8a4a3a;border-radius:10px;padding:16px;color:#d29a86;font-size:13px;">
           <strong>Folder list could not be loaded:</strong> ${escapeHtml(err.message || String(err))}<br>
           No folder was selected and nothing was changed.
           <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
@@ -752,13 +752,13 @@
 
       picker.style.display = "flex";
       picker.innerHTML = `
-        <div style="width:680px;max-width:95vw;max-height:85vh;background:#090d16;border:1px solid #38bdf8;border-radius:10px;padding:16px;color:#e2e8f0;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 50px rgba(0,0,0,0.9);">
-          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:8px;">
-            <strong style="color:#38bdf8;font-size:14px;">${escapeHtml(titleText || "Select Folder (Native Linux & Windows Navigator)")}</strong>
+        <div style="width:680px;max-width:95vw;max-height:85vh;background:#1d2123;border:1px solid #8ab8b8;border-radius:10px;padding:16px;color:#e9e7de;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 50px rgba(0,0,0,0.9);">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303438;padding-bottom:8px;">
+            <strong style="color:#8ab8b8;font-size:14px;">${escapeHtml(titleText || "Select Folder (Native Linux & Windows Navigator)")}</strong>
             <button class="btn" id="btnCloseDirPicker">Cancel</button>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <span style="font-size:11px;color:#94a3b8;">Drives / Roots:</span>
+            <span style="font-size:11px;color:#a3a49b;">Drives / Roots:</span>
             ${roots
               .map(
                 (rt) =>
@@ -771,16 +771,16 @@
             <input id="inpDirPickerCurrent" type="text" class="search-box" style="flex:1;margin:0;font-family:monospace;font-size:12px;" value="${escapeHtml(currentDir)}">
             <button class="btn" id="btnDirGo" style="padding:4px 10px;font-size:11px;">Go</button>
           </div>
-          <div style="flex:1;min-height:240px;max-height:360px;overflow-y:auto;background:#050811;border:1px solid #1e293b;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:3px;">
+          <div style="flex:1;min-height:240px;max-height:360px;overflow-y:auto;background:#202326;border:1px solid #303438;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:3px;">
             ${
               subdirs.length === 0
-                ? `<div style="padding:12px;color:#64748b;font-size:12px;">No subdirectories in this folder.</div>`
+                ? `<div style="padding:12px;color:#777873;font-size:12px;">No subdirectories in this folder.</div>`
                 : subdirs
                     .map(
                       (sd) => `
-                  <div class="dir-row-item" data-path="${escapeHtml(sd.path)}" style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;border-radius:4px;cursor:pointer;background:#0f172a;border:1px solid #1e293b;font-size:12px;">
-                    <span style="font-family:monospace;color:#e2e8f0;">[DIR] ${escapeHtml(sd.name)}</span>
-                    <span style="font-size:10px;color:#34d399;">
+                  <div class="dir-row-item" data-path="${escapeHtml(sd.path)}" style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;border-radius:4px;cursor:pointer;background:#202326;border:1px solid #303438;font-size:12px;">
+                    <span style="font-family:monospace;color:#e9e7de;">[DIR] ${escapeHtml(sd.name)}</span>
+                    <span style="font-size:10px;color:#a9b287;">
                       ${sd.is_anomaly_candidate ? "[db/*.db0 detected]" : sd.is_mo2_candidate ? "[MO2 detected]" : ""}
                     </span>
                   </div>`
@@ -788,10 +788,10 @@
                     .join("")
             }
             ${res.truncated
-              ? `<div style="padding:8px;color:#94a3b8;font-size:11px;">Showing first ${subdirs.length} of ${res.total_subdirs} subdirectories — type the path above or open a parent folder to reach the rest.</div>`
+              ? `<div style="padding:8px;color:#a3a49b;font-size:11px;">Showing first ${subdirs.length} of ${res.total_subdirs} subdirectories — type the path above or open a parent folder to reach the rest.</div>`
               : ""}
           </div>
-          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #1e293b;">
+          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #303438;">
             <button class="btn primary" id="btnSelectThisFolder" style="font-weight:700;">Use This Folder</button>
           </div>
         </div>
@@ -828,7 +828,7 @@
     }
     modal.style.display = "flex";
     if (!modal.innerHTML) {
-      modal.innerHTML = `<div style="background:#0f172a;border:1px solid #f5c400;border-radius:10px;padding:18px 24px;color:#f8fafc;font-size:13px;">Loading Paths & Settings...</div>`;
+      modal.innerHTML = `<div style="background:#202326;border:1px solid #c58a3a;border-radius:10px;padding:18px 24px;color:#f0eee6;font-size:13px;">Loading Paths & Settings...</div>`;
     }
     let settingsLoaded = true;
     let settingsLoadError = "";
@@ -867,24 +867,24 @@
 
     modal.style.display = "flex";
     modal.innerHTML = `
-      <div style="width:760px;max-width:96vw;max-height:92vh;overflow-y:auto;background:#0f172a;border:1px solid #38bdf8;border-radius:10px;padding:20px;color:#e2e8f0;box-shadow:0 16px 40px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:10px;">
+      <div style="width:760px;max-width:96vw;max-height:92vh;overflow-y:auto;background:#202326;border:1px solid #8ab8b8;border-radius:10px;padding:20px;color:#e9e7de;box-shadow:0 16px 40px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303438;padding-bottom:10px;">
           <div>
-            <h3 style="margin:0;color:#38bdf8;font-size:16px;">
+            <h3 style="margin:0;color:#8ab8b8;font-size:16px;">
               ${isRu ? "Настройка Путей, Папок Модов и Импорт из MO2 (Linux и Windows)" : "Workspace Paths, Input/Output Folders & MO2 Mod Importer (Linux & Windows)"}
             </h3>
-            <p style="font-size:11.5px;color:#94a3b8;margin:4px 0 0;">
+            <p style="font-size:11.5px;color:#a3a49b;margin:4px 0 0;">
               ${isRu ? "Прямое чтение архивов .db0 из папки игры (распаковка unpacked/ не требуется)." : "Direct .db0 VFS archive reader (zero unpacked/ folder required). Works natively on Linux and Windows."}
             </p>
           </div>
-          <button class="btn" id="btnAutoDetectPaths" style="font-size:11px;border-color:#38bdf8;color:#38bdf8;">
+          <button class="btn" id="btnAutoDetectPaths" style="font-size:11px;border-color:#8ab8b8;color:#8ab8b8;">
             ${isRu ? "Авто-Поиск Путей" : "Auto-Detect Paths"}
           </button>
         </div>
 
         ${
           !settingsLoaded
-            ? `<div style="background:#450a0a;border:1px solid #b91c1c;border-radius:8px;padding:10px 12px;font-size:12px;color:#fca5a5;">
+            ? `<div style="background:#5b332a;border:1px solid #8a4a3a;border-radius:8px;padding:10px 12px;font-size:12px;color:#d29a86;">
                 <strong>Settings could not be loaded:</strong> ${escapeHtml(settingsLoadError)}<br>
                 Saving is blocked so empty fields cannot overwrite your stored paths. Close and reopen to retry.
               </div>`
@@ -892,7 +892,7 @@
         }
         ${
           showFirstRunBanner
-            ? `<div style="background:#0c192c;border:1px solid #0284c7;border-radius:8px;padding:10px 12px;font-size:12px;color:#bae6fd;">
+            ? `<div style="background:#202326;border:1px solid #174b50;border-radius:8px;padding:10px 12px;font-size:12px;color:#a9c8c4;">
                 <strong>${isRu ? "Первый запуск Anomaly Studio:" : "First-Launch Setup Wizard:"}</strong>
                 ${
                   isRu
@@ -904,8 +904,8 @@
         }
 
         <!-- 1. Anomaly 1.5.3 Path -->
-        <div style="background:#090d16;border:1px solid #1e293b;border-radius:8px;padding:10px 12px;">
-          <label style="font-size:12px;font-weight:700;color:#cbd5e1;display:block;margin-bottom:4px;">
+        <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
+          <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
             1. ${isRu ? "Путь к S.T.A.L.K.E.R. Anomaly 1.5.3 (обязательно):" : "S.T.A.L.K.E.R. Anomaly 1.5.3 Installation Path (Required):"}
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
@@ -913,14 +913,14 @@
             <button class="btn btn-os-browse" data-target="inpSettingAnomalyPath" data-title="Select S.T.A.L.K.E.R. Anomaly 1.5.3 Directory" style="font-size:11px;">Browse (OS)</button>
             <button class="btn btn-tree-browse" data-target="inpSettingAnomalyPath" data-title="Select S.T.A.L.K.E.R. Anomaly 1.5.3 Directory" style="font-size:11px;">Navigator</button>
           </div>
-          <div style="font-size:11px;margin-top:4px;color:${val.anomaly_valid ? "#34d399" : "#f87171"};">
+          <div style="font-size:11px;margin-top:4px;color:${val.anomaly_valid ? "#a9b287" : "#d29a86"};">
             ${val.anomaly_valid ? `Valid (${val.anomaly_db0_count} packed .db0 archives detected)` : "Please select a valid Anomaly 1.5.3 root folder containing db/*.db0"}
           </div>
         </div>
 
         <!-- 2. Mod Organizer 2 (MO2) Path -->
-        <div style="background:#090d16;border:1px solid #1e293b;border-radius:8px;padding:10px 12px;">
-          <label style="font-size:12px;font-weight:700;color:#cbd5e1;display:block;margin-bottom:4px;">
+        <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
+          <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
             2. ${isRu ? "Путь к Mod Organizer 2 / MO2 (для импорта и деплоя модов):" : "Mod Organizer 2 (MO2) Path (Optional, for MO2 mod import & direct deployment):"}
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
@@ -928,14 +928,14 @@
             <button class="btn btn-os-browse" data-target="inpSettingMo2Path" data-title="Select Mod Organizer 2 (MO2) Directory" style="font-size:11px;">Browse (OS)</button>
             <button class="btn btn-tree-browse" data-target="inpSettingMo2Path" data-title="Select Mod Organizer 2 (MO2) Directory" style="font-size:11px;">Navigator</button>
           </div>
-          <div style="font-size:11px;margin-top:4px;color:${val.mo2_valid ? "#34d399" : "#fbbf24"};">
+          <div style="font-size:11px;margin-top:4px;color:${val.mo2_valid ? "#a9b287" : "#d6a055"};">
             ${val.mo2_valid ? `Valid MO2 directory (${val.mo2_mods_Count || 0} mods found in ${escapeHtml(val.mo2_mods_dir)})` : "Optional MO2 root or instance folder"}
           </div>
         </div>
 
         <!-- 3. Addons / Mods Input Folder -->
-        <div style="background:#090d16;border:1px solid #1e293b;border-radius:8px;padding:10px 12px;">
-          <label style="font-size:12px;font-weight:700;color:#cbd5e1;display:block;margin-bottom:4px;">
+        <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
+          <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
             3. ${isRu ? "Входная Папка Аддонов / Модов (Addons / Mods Input Folder):" : "Addons / Mods Input Folder (Source folder for external addons & unpacked mods):"}
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
@@ -943,14 +943,14 @@
             <button class="btn btn-os-browse" data-target="inpSettingAddonsInputPath" data-title="Select Addons / Mods Input Folder" style="font-size:11px;">Browse (OS)</button>
             <button class="btn btn-tree-browse" data-target="inpSettingAddonsInputPath" data-title="Select Addons / Mods Input Folder" style="font-size:11px;">Navigator</button>
           </div>
-          <div style="font-size:11px;margin-top:4px;color:${val.addons_input_valid ? "#34d399" : "#94a3b8"};">
+          <div style="font-size:11px;margin-top:4px;color:${val.addons_input_valid ? "#a9b287" : "#a3a49b"};">
             ${val.addons_input_valid ? `Ready (${val.addons_input_count || 0} addon folders detected)` : "Will be created automatically on save if it does not exist"}
           </div>
         </div>
 
         <!-- 4. Mods Output Folder -->
-        <div style="background:#090d16;border:1px solid #1e293b;border-radius:8px;padding:10px 12px;">
-          <label style="font-size:12px;font-weight:700;color:#cbd5e1;display:block;margin-bottom:4px;">
+        <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
+          <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
             4. ${isRu ? "Выходная Папка Готовых Модов (Mods Output Folder):" : "Mods Output Folder (Target directory for built .db0 archives & mod packages):"}
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
@@ -958,18 +958,18 @@
             <button class="btn btn-os-browse" data-target="inpSettingModsOutputPath" data-title="Select Mods Output Folder" style="font-size:11px;">Browse (OS)</button>
             <button class="btn btn-tree-browse" data-target="inpSettingModsOutputPath" data-title="Select Mods Output Folder" style="font-size:11px;">Navigator</button>
           </div>
-          <div style="font-size:11px;margin-top:4px;color:${val.mods_output_valid ? "#34d399" : "#94a3b8"};">
+          <div style="font-size:11px;margin-top:4px;color:${val.mods_output_valid ? "#a9b287" : "#a3a49b"};">
             ${val.mods_output_valid ? `Ready (${escapeHtml(st.mods_output_path)})` : "Will be created automatically on save if it does not exist"}
           </div>
         </div>
 
         <!-- 5. Direct Mod Importer from MO2 / Addons Input Folder -->
-        <div style="background:#090d16;border:1px solid #334155;border-radius:8px;padding:10px 12px;">
+        <div style="background:#1d2123;border:1px solid #3b4044;border-radius:8px;padding:10px 12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <span style="font-size:12px;font-weight:700;color:#38bdf8;">
+            <span style="font-size:12px;font-weight:700;color:#8ab8b8;">
               ${isRu ? "Импорт Модов из Mod Organizer 2 (MO2) или Входной Папки Аддонов" : "Import Mod from Mod Organizer 2 (MO2) or Addons Input Folder"}
             </span>
-            <span style="font-size:11px;color:#94a3b8;">${importableMods.length} mods available</span>
+            <span style="font-size:11px;color:#a3a49b;">${importableMods.length} mods available</span>
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <select id="selImportableMod" class="search-box" style="flex:1;min-width:240px;margin:0;">
@@ -986,7 +986,7 @@
                       .join("")
               }
             </select>
-            <label style="font-size:11px;color:#cbd5e1;display:flex;align-items:center;gap:4px;cursor:pointer;">
+            <label style="font-size:11px;color:#bdbcb2;display:flex;align-items:center;gap:4px;cursor:pointer;">
               <input type="checkbox" id="chkImportAsNewProj" checked>
               ${isRu ? "Создать как новый проект" : "Create as new Studio project"}
             </label>
@@ -996,7 +996,7 @@
           </div>
         </div>
 
-        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #1e293b;">
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #303438;">
           <button class="btn" id="btnCloseSettingsModal">${isRu ? "Закрыть" : "Close"}</button>
           <button class="btn primary" id="btnSaveSettingsModal" style="font-weight:700;" ${settingsLoaded ? "" : "disabled title=\"Blocked: settings not loaded\""}>${isRu ? "Сохранить Все Пути и Проверить" : "Save & Validate All Paths"}</button>
         </div>
@@ -1231,7 +1231,7 @@
     }
     modal.style.display = "flex";
     if (!modal.innerHTML) {
-      modal.innerHTML = `<div style="background:#0f172a;border:1px solid #f5c400;border-radius:10px;padding:18px 24px;color:#f8fafc;font-size:13px;">Loading Project Manager...</div>`;
+      modal.innerHTML = `<div style="background:#202326;border:1px solid #c58a3a;border-radius:10px;padding:18px 24px;color:#f0eee6;font-size:13px;">Loading Project Manager...</div>`;
     }
     const isRu = window.currentLang === "ru";
     let projectLoadError = "";
@@ -1243,7 +1243,7 @@
       })
       .catch((err) => { projectLoadError = String(err.message || err); return {}; });
     if (projectLoadError) {
-      modal.innerHTML = `<div style="width:560px;max-width:96vw;background:#0f172a;border:1px solid #b91c1c;border-radius:10px;padding:18px;color:#fca5a5;font-size:13px;">
+      modal.innerHTML = `<div style="width:560px;max-width:96vw;background:#202326;border:1px solid #8a4a3a;border-radius:10px;padding:18px;color:#d29a86;font-size:13px;">
         <strong>Project Manager could not be loaded:</strong> ${escapeHtml(projectLoadError)}<br><br>
         No project data is shown and nothing can be saved from this state.
         <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
@@ -1261,11 +1261,11 @@
 
     modal.style.display = "flex";
     modal.innerHTML = `
-      <div style="width:940px;max-width:96vw;max-height:90vh;overflow:auto;resize:both;background:#0f172a;border:1px solid #818cf8;border-radius:10px;padding:18px;color:#e2e8f0;box-shadow:0 20px 50px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:14px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:10px;">
+      <div style="width:940px;max-width:96vw;max-height:90vh;overflow:auto;resize:both;background:#202326;border:1px solid #8ab8b8;border-radius:10px;padding:18px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303438;padding-bottom:10px;">
           <div>
-            <h3 style="margin:0;color:#818cf8;font-size:16px;">${isRu ? "Менеджер Проектов (project.anomaly) и Генератор Lua Спавна" : "Project Workspace Manager (project.anomaly) & In-Game Lua Spawn Generator"}</h3>
-            <div style="font-size:11px;color:#94a3b8;margin-top:3px;">
+            <h3 style="margin:0;color:#8ab8b8;font-size:16px;">${isRu ? "Менеджер Проектов (project.anomaly) и Генератор Lua Спавна" : "Project Workspace Manager (project.anomaly) & In-Game Lua Spawn Generator"}</h3>
+            <div style="font-size:11px;color:#a3a49b;margin-top:3px;">
               ${isRu ? "Базовые архивы Anomaly 1.5.3 (.db0) остаются 100% только для чтения. Каждый проект изолирован в projects/<id>/." : "Base Anomaly 1.5.3 .db0 archives stay 100% read-only. Each mod workspace is isolated in projects/<id>/."}
             </div>
           </div>
@@ -1274,43 +1274,43 @@
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
           <!-- Left: Active Project Manifest & Project List -->
-          <div style="background:#090d16;border:1px solid #1e293b;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;">
-            <div style="font-size:12px;font-weight:700;color:#38bdf8;">${isRu ? "Активный Проект (project.anomaly)" : "Active Project Manifest (project.anomaly)"}</div>
+          <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:12px;font-weight:700;color:#8ab8b8;">${isRu ? "Активный Проект (project.anomaly)" : "Active Project Manifest (project.anomaly)"}</div>
             <div style="display:grid;grid-template-columns:110px 1fr;gap:6px;align-items:center;font-size:11.5px;">
-              <span style="color:#94a3b8;">Project ID:</span>
-              <code style="color:#34d399;font-weight:700;">projects/${escapeHtml(act.project_id || "default")}/project.anomaly</code>
-              <span style="color:#94a3b8;">Title:</span>
+              <span style="color:#a3a49b;">Project ID:</span>
+              <code style="color:#a9b287;font-weight:700;">projects/${escapeHtml(act.project_id || "default")}/project.anomaly</code>
+              <span style="color:#a3a49b;">Title:</span>
               <input id="inpProjTitle" class="search-box" style="margin:0;" value="${escapeHtml(mf.title || "")}">
-              <span style="color:#94a3b8;">Version:</span>
+              <span style="color:#a3a49b;">Version:</span>
               <input id="inpProjVersion" class="search-box" style="margin:0;" value="${escapeHtml(mf.version || "0.1.0")}">
-              <span style="color:#94a3b8;">Output .db0:</span>
+              <span style="color:#a3a49b;">Output .db0:</span>
               <input id="inpProjArchive" class="search-box" style="margin:0;" value="${escapeHtml(mf.archive_name || "zzz_default.db0")}">
             </div>
-            <label style="font-size:11px;color:#94a3b8;">${isRu ? "Описание мода:" : "Mod Description:"}</label>
+            <label style="font-size:11px;color:#a3a49b;">${isRu ? "Описание мода:" : "Mod Description:"}</label>
             <textarea id="inpProjDesc" class="search-box" style="width:100%;min-height:52px;resize:both;margin:0;font-family:sans-serif;">${escapeHtml(mf.description || "")}</textarea>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
               <button class="btn primary" id="btnSaveProjManifest" style="font-size:11px;">${isRu ? "Сохранить project.anomaly + Lua" : "Save project.anomaly + Generate Lua"}</button>
-              <button class="btn" id="btnSnapProjManifest" style="font-size:11px;border-color:#38bdf8;color:#38bdf8;">${isRu ? "Создать Снапшот" : "Save Snapshot"}</button>
-              <button class="btn primary" id="btnExportProjDb0Now" style="background:#10b981;border-color:#059669;color:#052e16;font-size:11px;font-weight:700;">${isRu ? "Собрать .db0 Архив" : "Build & Export .db0"}</button>
+              <button class="btn" id="btnSnapProjManifest" style="font-size:11px;border-color:#8ab8b8;color:#8ab8b8;">${isRu ? "Создать Снапшот" : "Save Snapshot"}</button>
+              <button class="btn primary" id="btnExportProjDb0Now" style="background:#7d8a5f;border-color:#51583b;color:#2e3527;font-size:11px;font-weight:700;">${isRu ? "Собрать .db0 Архив" : "Build & Export .db0"}</button>
             </div>
 
-            <div style="border-top:1px solid #1e293b;margin-top:6px;padding-top:8px;">
-              <div style="font-size:12px;font-weight:700;color:#cbd5e1;margin-bottom:6px;">${isRu ? "Все Проекты (" + projects.length + ")" : "Available Projects (" + projects.length + ")"}</div>
+            <div style="border-top:1px solid #303438;margin-top:6px;padding-top:8px;">
+              <div style="font-size:12px;font-weight:700;color:#bdbcb2;margin-bottom:6px;">${isRu ? "Все Проекты (" + projects.length + ")" : "Available Projects (" + projects.length + ")"}</div>
               <div style="max-height:135px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;">
                 ${projects
                   .map(
                     (p) => `
-                  <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:${p.is_active ? "#1e1b4b" : "#0f172a"};border:1px solid ${p.is_active ? "#818cf8" : "#1e293b"};border-radius:6px;font-size:11px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:${p.is_active ? "#174b50" : "#202326"};border:1px solid ${p.is_active ? "#8ab8b8" : "#303438"};border-radius:6px;font-size:11px;">
                     <div>
-                      <strong style="color:${p.is_active ? "#34d399" : "#f8fafc"};">${escapeHtml(p.manifest?.title || p.project_id)}</strong>
-                      <span style="color:#94a3b8;"> (${escapeHtml(p.project_id)} v${escapeHtml(p.manifest?.version || "0.1.0")})</span>
-                      <div style="font-size:10px;color:#64748b;">3D Objects: ${p.stats?.placed_objects_count || 0} | Quests: ${p.stats?.quest_edits_count || 0} | Snapshots: ${p.stats?.snapshots_count || 0}</div>
-                      ${p.stats_warning ? `<div style="font-size:10px;color:#fbbf24;">Counts unreliable: ${escapeHtml(p.stats_warning)}</div>` : ""}
-                      ${p.manifest_warning ? `<div style="font-size:10px;color:#fbbf24;">Manifest unreliable: ${escapeHtml(p.manifest_warning)}</div>` : ""}
+                      <strong style="color:${p.is_active ? "#a9b287" : "#f0eee6"};">${escapeHtml(p.manifest?.title || p.project_id)}</strong>
+                      <span style="color:#a3a49b;"> (${escapeHtml(p.project_id)} v${escapeHtml(p.manifest?.version || "0.1.0")})</span>
+                      <div style="font-size:10px;color:#777873;">3D Objects: ${p.stats?.placed_objects_count || 0} | Quests: ${p.stats?.quest_edits_count || 0} | Snapshots: ${p.stats?.snapshots_count || 0}</div>
+                      ${p.stats_warning ? `<div style="font-size:10px;color:#d6a055;">Counts unreliable: ${escapeHtml(p.stats_warning)}</div>` : ""}
+                      ${p.manifest_warning ? `<div style="font-size:10px;color:#d6a055;">Manifest unreliable: ${escapeHtml(p.manifest_warning)}</div>` : ""}
                     </div>
                     ${
                       p.is_active
-                        ? `<span style="font-size:10px;background:#065f46;color:#34d399;padding:2px 6px;border-radius:4px;font-weight:700;">ACTIVE</span>`
+                        ? `<span style="font-size:10px;background:#3e4630;color:#a9b287;padding:2px 6px;border-radius:4px;font-weight:700;">ACTIVE</span>`
                         : `<button class="btn btn-switch-proj" data-pid="${escapeHtml(p.project_id)}" style="padding:3px 8px;font-size:10.5px;">Switch</button>`
                     }
                   </div>`
@@ -1320,8 +1320,8 @@
             </div>
 
             <!-- Create New Project -->
-            <div style="border-top:1px solid #1e293b;margin-top:4px;padding-top:8px;">
-              <div style="font-size:11.5px;font-weight:700;color:#fbbf24;margin-bottom:4px;">${isRu ? "Создать Новый Изолированный Проект" : "Create New Isolated Mod Project"}</div>
+            <div style="border-top:1px solid #303438;margin-top:4px;padding-top:8px;">
+              <div style="font-size:11.5px;font-weight:700;color:#d6a055;margin-bottom:4px;">${isRu ? "Создать Новый Изолированный Проект" : "Create New Isolated Mod Project"}</div>
               <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;">
                 <input id="inpNewProjId" class="search-box" style="margin:0;font-size:11px;" placeholder="project_id (e.g. cordon_story)">
                 <input id="inpNewProjTitle" class="search-box" style="margin:0;font-size:11px;" placeholder="Mod Title">
@@ -1331,20 +1331,20 @@
           </div>
 
           <!-- Right: Live In-Game Lua Spawn Script Generator -->
-          <div style="background:#090d16;border:1px solid #1e293b;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <div>
-                <div style="font-size:12px;font-weight:700;color:#34d399;">${isRu ? "Генератор Lua-Скрипта Спавна в Игре" : "In-Game ALife Lua Spawn Script Generator"}</div>
-                <code id="lblLuaScriptRelPath" style="font-size:10.5px;color:#94a3b8;">${escapeHtml(luaInfo.script_rel || "gamedata/scripts/mod_studio_spawns_default.script")} (${luaInfo.entity_count || 0} entities)</code>
+                <div style="font-size:12px;font-weight:700;color:#a9b287;">${isRu ? "Генератор Lua-Скрипта Спавна в Игре" : "In-Game ALife Lua Spawn Script Generator"}</div>
+                <code id="lblLuaScriptRelPath" style="font-size:10.5px;color:#a3a49b;">${escapeHtml(luaInfo.script_rel || "gamedata/scripts/mod_studio_spawns_default.script")} (${luaInfo.entity_count || 0} entities)</code>
               </div>
               <div style="display:flex;gap:6px;">
                 <button class="btn" id="btnRegenLuaSpawn" style="padding:3px 8px;font-size:10.5px;">Refresh Lua</button>
-                <button class="btn primary" id="btnSimLuaSpawnModal" style="padding:3px 8px;font-size:10.5px;background:#059669;border-color:#10b981;color:#fff;">Simulate ALife VM</button>
+                <button class="btn primary" id="btnSimLuaSpawnModal" style="padding:3px 8px;font-size:10.5px;background:#51583b;border-color:#7d8a5f;color:#f0eee6;">Simulate ALife VM</button>
                 <button class="btn primary" id="btnCopyLuaSpawn" style="padding:3px 8px;font-size:10.5px;">Copy .script</button>
               </div>
             </div>
-            <textarea id="txtLuaSpawnPreview" spellcheck="false" style="flex:1;width:100%;min-height:330px;resize:both;background:#050811;color:#a7f3d0;border:1px solid #334155;border-radius:6px;padding:10px;font-family:monospace;font-size:11px;line-height:1.45;">${escapeHtml(luaInfo.lua_code || "")}</textarea>
-            <div style="font-size:10.5px;color:#94a3b8;">
+            <textarea id="txtLuaSpawnPreview" spellcheck="false" style="flex:1;width:100%;min-height:330px;resize:both;background:#202326;color:#a9b287;border:1px solid #3b4044;border-radius:6px;padding:10px;font-family:monospace;font-size:11px;line-height:1.45;">${escapeHtml(luaInfo.lua_code || "")}</textarea>
+            <div style="font-size:10.5px;color:#a3a49b;">
               ${isRu ? "Этот скрипт автоматически упаковывается в .db0 и спавнит все размещённые в 3D-редакторе объекты один раз на сохранение через alife_create(section, pos, lvid, gvid)." : "Automatically packed into your .db0 build. Spawns all placed 3D objects once per savegame via alife_create(section, pos, lvid, gvid) with exact rotation and story_id."}
             </div>
           </div>
@@ -1730,19 +1730,19 @@
     const badge = document.getElementById("v010AutosaveBadge");
     if (!badge) return;
     if (isError && window.studioAutosaveEnabled) {
-      badge.style.color = "#fca5a5";
-      badge.style.background = "#450a0a";
-      badge.style.borderColor = "#b91c1c";
+      badge.style.color = "#d29a86";
+      badge.style.background = "#5b332a";
+      badge.style.borderColor = "#8a4a3a";
       badge.textContent = tr("autosave_error");
     } else if (window.studioAutosaveEnabled) {
-      badge.style.color = "#34d399";
-      badge.style.background = "#064e3b";
-      badge.style.borderColor = "#059669";
+      badge.style.color = "#a9b287";
+      badge.style.background = "#3e4630";
+      badge.style.borderColor = "#51583b";
       badge.textContent = lastTimeStr ? `${tr("autosave_saved")} (${lastTimeStr})` : tr("autosave_ready");
     } else {
-      badge.style.color = "#94a3b8";
-      badge.style.background = "#1e293b";
-      badge.style.borderColor = "#475569";
+      badge.style.color = "#a3a49b";
+      badge.style.background = "#303438";
+      badge.style.borderColor = "#555b57";
       badge.textContent = tr("autosave_off");
     }
   };
@@ -1901,7 +1901,7 @@
       // SDK Ground Target Ring + Crosshair + Forward Arrow + Normal Line
       const ringGeom = new THREE.RingGeometry(0.55, 0.82, 32);
       ringGeom.rotateX(-Math.PI / 2);
-      const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.92 });
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x7d8a5f, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.92 });
       const ringMesh = new THREE.Mesh(ringGeom, ringMat);
       ringMesh.position.y = 0.04;
       ringMesh.renderOrder = 995;
@@ -1909,7 +1909,7 @@
 
       const arrowGeom = new THREE.ConeGeometry(0.18, 0.5, 10);
       arrowGeom.rotateX(Math.PI / 2);
-      const arrowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, depthTest: false, transparent: true, opacity: 0.9 });
+      const arrowMat = new THREE.MeshBasicMaterial({ color: 0x8ab8b8, depthTest: false, transparent: true, opacity: 0.9 });
       const arrowMesh = new THREE.Mesh(arrowGeom, arrowMat);
       arrowMesh.position.set(0, 0.12, 0.95);
       arrowMesh.renderOrder = 996;
@@ -1917,7 +1917,7 @@
 
       const normPoints = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1.6, 0)];
       const normGeom = new THREE.BufferGeometry().setFromPoints(normPoints);
-      const normLine = new THREE.Line(normGeom, new THREE.LineBasicMaterial({ color: 0x10b981, depthTest: false, transparent: true, opacity: 0.75 }));
+      const normLine = new THREE.Line(normGeom, new THREE.LineBasicMaterial({ color: 0x7d8a5f, depthTest: false, transparent: true, opacity: 0.75 }));
       normLine.renderOrder = 995;
       gg.add(normLine);
 
@@ -1963,7 +1963,7 @@
               m.material = m.material.clone();
               m.material.transparent = true;
               m.material.opacity = 0.72;
-              if (m.material.emissive) m.material.emissive.setHex(0x0d4f38);
+              if (m.material.emissive) m.material.emissive.setHex(0x51583b);
             }
           });
           holder.add(ogfObj);
@@ -2020,10 +2020,10 @@
       tip.style.top = (e.clientY + 16) + "px";
       const isQuestPick = Boolean(window.quest3DPickState && window.quest3DPickState.active);
       tip.innerHTML =
-        `<div style="border-left:3px solid #10b981;padding-left:6px;">` +
-        `<strong style="color:#10b981;">${isQuestPick ? "SDK 3D QUEST TARGET PICK" : "SDK 3D PLACEMENT PREVIEW (LMB TO PLACE)"}</strong><br/>` +
+        `<div style="border-left:3px solid #7d8a5f;padding-left:6px;">` +
+        `<strong style="color:#7d8a5f;">${isQuestPick ? "SDK 3D QUEST TARGET PICK" : "SDK 3D PLACEMENT PREVIEW (LMB TO PLACE)"}</strong><br/>` +
         `Section: <code>${escapeHtml(spec.section)}</code> | Mesh: <code>${escapeHtml(spec.mesh.split(/[\\/]/).pop())}</code><br/>` +
-        `World XYZ: <code>${sx.toFixed(2)}, ${sy.toFixed(2)}, ${sz.toFixed(2)}</code> | Yaw: <code>${window.studioGhostRotY || 0} deg</code> <span style="color:#94a3b8;">(Q/E rotate, Shift=Multi, Esc=Exit)</span>` +
+        `World XYZ: <code>${sx.toFixed(2)}, ${sy.toFixed(2)}, ${sz.toFixed(2)}</code> | Yaw: <code>${window.studioGhostRotY || 0} deg</code> <span style="color:#a3a49b;">(Q/E rotate, Shift=Multi, Esc=Exit)</span>` +
         `</div>`;
     }
     return true;
@@ -2060,11 +2060,11 @@
         bar.id = "v010PlacementBar";
         bar.className = "stat-card";
         bar.style.cssText =
-          "display:flex;flex-direction:column;gap:6px;padding:10px;background:#0b1320;border:1px solid #1e3a5f;border-left:3px solid #38bdf8;font-size:11.5px;";
+          "display:flex;flex-direction:column;gap:6px;padding:10px;background:#202326;border:1px solid #174b50;border-left:3px solid #8ab8b8;font-size:11.5px;";
         bar.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong style="color:#38bdf8;">${tr("place_bar_title")}</strong>
-            <span style="font-size:10px;color:#10b981;font-family:monospace;">SDK 0.7 OGF + Raycast</span>
+            <strong style="color:#8ab8b8;">${tr("place_bar_title")}</strong>
+            <span style="font-size:10px;color:#7d8a5f;font-family:monospace;">SDK 0.7 OGF + Raycast</span>
           </div>
           <select id="selPlacePreset" class="search-box" style="width:100%;padding:4px 6px;font-size:11px;">
             <option value="quest_case_01|dynamics\equipments\quest\box_black.ogf|item">Quest Box: Supply Case (quest_case_01)</option>
@@ -2075,21 +2075,21 @@
             <option value="af_medusa|dynamics\artefacts\af_medusa.ogf|artefact">Artefact: Jellyfish (af_medusa)</option>
             <option value="inv_backpack|dynamics\equipments\sumka1.ogf|stash">Stash: Backpack (inv_backpack)</option>
           </select>
-          <button class="btn" id="btnInteractivePlace3D" style="padding:5px 8px;font-size:11px;border-color:#10b981;color:#10b981;font-weight:600;">Click-to-Place on Terrain (R)</button>
+          <button class="btn" id="btnInteractivePlace3D" style="padding:5px 8px;font-size:11px;border-color:#7d8a5f;color:#7d8a5f;font-weight:600;">Click-to-Place on Terrain (R)</button>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
             <button class="btn primary" id="btnPlace3DObj" style="padding:5px 8px;font-size:11px;" title="Place 3D object right onto terrain at camera crosshair">${tr("btn_place_obj")}</button>
             <button class="btn" id="btnMove3DObj" style="padding:5px 8px;font-size:11px;">${tr("btn_move_obj")}</button>
             <button class="btn" id="btnRot3DObj" style="padding:5px 8px;font-size:11px;" title="Rotate +45 deg and scale x1.15 (single selection). Warning: scale is editor-only -- the engine spawn has no scale, the object spawns at scale 1 in-game.">${tr("btn_rot_obj")}</button>
-            <button class="btn" id="btnDel3DObj" style="padding:5px 8px;font-size:11px;border-color:#ef4444;color:#f87171;">${tr("btn_del_obj")}</button>
+            <button class="btn" id="btnDel3DObj" style="padding:5px 8px;font-size:11px;border-color:#b96a55;color:#d29a86;">${tr("btn_del_obj")}</button>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-            <label style="display:inline-flex;align-items:center;gap:5px;color:#94a3b8;cursor:pointer;font-size:11px;">
+            <label style="display:inline-flex;align-items:center;gap:5px;color:#a3a49b;cursor:pointer;font-size:11px;">
               <input type="checkbox" id="chkGridSnap3D" checked> ${tr("lbl_snap_grid")}
             </label>
-            <label style="display:inline-flex;align-items:center;gap:5px;color:#94a3b8;cursor:pointer;font-size:11px;">
+            <label style="display:inline-flex;align-items:center;gap:5px;color:#a3a49b;cursor:pointer;font-size:11px;">
               <input type="checkbox" id="chkCformSnap3D" checked> ${tr("lbl_snap_cform")}
             </label>
-            <button class="btn" id="btnSnapSelectedGround3D" style="padding:2px 7px;font-size:10.5px;margin-left:auto;border-color:#10b981;color:#34d399;" title="Snap selected 3D object or spawn onto terrain surface (Shortcut: G)">Snap to Ground (G)</button>
+            <button class="btn" id="btnSnapSelectedGround3D" style="padding:2px 7px;font-size:10.5px;margin-left:auto;border-color:#7d8a5f;color:#a9b287;" title="Snap selected 3D object or spawn onto terrain surface (Shortcut: G)">Snap to Ground (G)</button>
           </div>
           <div style="display:grid;grid-template-columns:1fr auto;gap:5px;">
             <input type="text" id="inpPlacedSearch" class="search-box" placeholder="Search placed objects (name / section / type / group)..." style="padding:4px 6px;font-size:11px;">
@@ -2100,30 +2100,30 @@
           <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Rotate, Align, Distribute, Duplicate, Array, Copy, Hide, Solo and Delete Selected apply to all selected; scale needs a single selection).">
             <option value="">-- Placed Objects (0) --</option>
           </select>
-          <div id="lblPlacedSelection" style="font-size:10.5px;color:#94a3b8;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
-          <div id="lblPlacedScaleWarning" style="display:none;font-size:10.5px;color:#fbbf24;border:1px solid #713f12;background:#1c1206;border-radius:4px;padding:4px 6px;"></div>
-          <label style="display:inline-flex;align-items:center;gap:5px;color:#94a3b8;cursor:pointer;font-size:11px;" title="Layer filter: non-matching placed objects are hidden in the 3D viewport (not deleted)">
+          <div id="lblPlacedSelection" style="font-size:10.5px;color:#a3a49b;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
+          <div id="lblPlacedScaleWarning" style="display:none;font-size:10.5px;color:#d6a055;border:1px solid #c58a3a;background:#4a3a20;border-radius:4px;padding:4px 6px;"></div>
+          <label style="display:inline-flex;align-items:center;gap:5px;color:#a3a49b;cursor:pointer;font-size:11px;" title="Layer filter: non-matching placed objects are hidden in the 3D viewport (not deleted)">
             <input type="checkbox" id="chkPlacedHideFiltered"> Hide non-matching in 3D (layer filter)
           </label>
           <div style="display:grid;grid-template-columns:1fr auto;gap:5px;">
             <input type="text" id="inpPlacedGroup" class="search-box" list="dlPlacedGroups" placeholder="Group / layer for selected (e.g. Promzone Base)..." maxlength="64" style="padding:4px 6px;font-size:11px;">
             <datalist id="dlPlacedGroups"></datalist>
-            <button class="btn" id="btnSetPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#38bdf8;" title="Assign all selected placed objects to this group (persisted, atomic; empty = ungrouped). New placements also use it.">Set Group</button>
+            <button class="btn" id="btnSetPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;" title="Assign all selected placed objects to this group (persisted, atomic; empty = ungrouped). New placements also use it.">Set Group</button>
           </div>
           <div style="display:grid;grid-template-columns:auto 1fr 1fr 1fr auto;gap:5px;align-items:center;" title="Move all selected placed objects by this delta in metres (atomic, one undo step; locked groups refuse). Duplicate uses the same Δ fields as copy offset.">
-            <span style="font-size:10.5px;color:#94a3b8;">Move Δ</span>
+            <span style="font-size:10.5px;color:#a3a49b;">Move Δ</span>
             <input type="text" inputmode="decimal" id="inpPlacedMoveDx" class="search-box" value="0" step="0.5" title="Delta X (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
             <input type="text" inputmode="decimal" id="inpPlacedMoveDy" class="search-box" value="0" step="0.5" title="Delta Y / height (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
             <input type="text" inputmode="decimal" id="inpPlacedMoveDz" class="search-box" value="0" step="0.5" title="Delta Z (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
-            <button class="btn" id="btnMovePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a78bfa;color:#c4b5fd;">Move Selected</button>
+            <button class="btn" id="btnMovePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a9c8c4;color:#a9c8c4;">Move Selected</button>
           </div>
           <div style="display:grid;grid-template-columns:auto 1fr auto;gap:5px;align-items:center;" title="Rotate all selected placed objects around their selection centre (mean X/Z, height unchanged) by this angle; each object's yaw turns by the same angle. Atomic, one undo step; locked groups refuse.">
-            <span style="font-size:10.5px;color:#94a3b8;">Rotate Δ°</span>
+            <span style="font-size:10.5px;color:#a3a49b;">Rotate Δ°</span>
             <input type="text" inputmode="decimal" id="inpPlacedRotateDeg" class="search-box" value="45" step="15" title="Rotation angle (degrees, around the selection centre)" style="padding:4px 6px;font-size:11px;min-width:0;">
-            <button class="btn" id="btnRotatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#fbbf24;color:#fcd34d;">Rotate Selected</button>
+            <button class="btn" id="btnRotatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#d6a055;color:#d6a055;">Rotate Selected</button>
           </div>
           <div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:5px;align-items:center;" title="Align/Distribute act on the object origin along the chosen axis (no mesh-edge alignment). Atomic, one undo step; locked groups refuse.">
-            <span style="font-size:10.5px;color:#94a3b8;">Align axis</span>
+            <span style="font-size:10.5px;color:#a3a49b;">Align axis</span>
             <select id="selPlacedAlignAxis" class="search-box" title="Axis for Align/Distribute (object origin)" style="padding:4px 6px;font-size:11px;min-width:0;">
               <option value="x">X</option>
               <option value="y">Y (height)</option>
@@ -2136,21 +2136,21 @@
             </select>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
-            <button class="btn" id="btnAlignPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Align all selected placed objects (at least 2) to the same axis coordinate of their object origin -- min, mean or max of the selection. Atomic, one undo step; locked groups refuse.">Align Selected</button>
-            <button class="btn" id="btnDistributePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Distribute all selected placed objects (at least 3) evenly along the axis between the current extremes; endpoints stay, order is kept. Atomic, one undo step; locked groups refuse.">Distribute Selected</button>
+            <button class="btn" id="btnAlignPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Align all selected placed objects (at least 2) to the same axis coordinate of their object origin -- min, mean or max of the selection. Atomic, one undo step; locked groups refuse.">Align Selected</button>
+            <button class="btn" id="btnDistributePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Distribute all selected placed objects (at least 3) evenly along the axis between the current extremes; endpoints stay, order is kept. Atomic, one undo step; locked groups refuse.">Distribute Selected</button>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
-            <button class="btn" id="btnDuplicatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#34d399;color:#6ee7b7;" title="Duplicate all selected placed objects, offset by the Move Δ values above (0/0/0 = copies on top, then Move Selected). Copies get fresh ids/names; story_id is cleared on copies so it stays unique. Atomic, one undo step; locked groups refuse. The copies become the selection.">Duplicate Selected</button>
-            <button class="btn" id="btnDeletePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#ef4444;color:#f87171;" title="Delete all selected placed objects (atomic, one undo step; locked groups refuse the whole delete).">Delete Selected</button>
+            <button class="btn" id="btnDuplicatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a9b287;color:#a9b287;" title="Duplicate all selected placed objects, offset by the Move Δ values above (0/0/0 = copies on top, then Move Selected). Copies get fresh ids/names; story_id is cleared on copies so it stays unique. Atomic, one undo step; locked groups refuse. The copies become the selection.">Duplicate Selected</button>
+            <button class="btn" id="btnDeletePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#b96a55;color:#d29a86;" title="Delete all selected placed objects (atomic, one undo step; locked groups refuse the whole delete).">Delete Selected</button>
           </div>
           <div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:5px;align-items:center;" title="Array: create this many additional copies of every selected placed object, each one Move Δ step further along (rows of fence posts, lamps, crates). Copies keep group/rotation/scale, story_id is cleared, AI ids are rebound per copy. Atomic, one undo step; locked groups refuse. The copies become the selection.">
-            <span style="font-size:10.5px;color:#94a3b8;">Array copies</span>
+            <span style="font-size:10.5px;color:#a3a49b;">Array copies</span>
             <input type="text" inputmode="numeric" id="inpPlacedArrayCount" class="search-box" value="3" title="Additional copies per selected object (1-100), each one Move Δ step further" style="padding:4px 6px;font-size:11px;min-width:0;">
-            <button class="btn" id="btnArrayPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#34d399;color:#6ee7b7;" title="Array all selected placed objects: N additional copies each, stepped by the Move Δ values above (step must not be 0/0/0). Atomic, one undo step; locked groups refuse.">Array Selected</button>
+            <button class="btn" id="btnArrayPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a9b287;color:#a9b287;" title="Array all selected placed objects: N additional copies each, stepped by the Move Δ values above (step must not be 0/0/0). Atomic, one undo step; locked groups refuse.">Array Selected</button>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
-            <button class="btn" id="btnCopyPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Copy all selected placed objects to the studio clipboard (Ctrl+C). The clipboard survives a level switch and a browser restart (stored in this browser only), so a built base can be pasted into another level later. story_id and AI ids are not copied.">Copy Selected</button>
-            <button class="btn" id="btnPastePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Paste the clipboard into this level, offset by the Move Δ values above (Ctrl+V). Pasted objects get fresh ids/names, story_id stays cleared, AI ids are rebound at the paste position. Atomic, one undo step; locked target groups refuse. The pasted objects become the selection.">Paste</button>
+            <button class="btn" id="btnCopyPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Copy all selected placed objects to the studio clipboard (Ctrl+C). The clipboard survives a level switch and a browser restart (stored in this browser only), so a built base can be pasted into another level later. story_id and AI ids are not copied.">Copy Selected</button>
+            <button class="btn" id="btnPastePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Paste the clipboard into this level, offset by the Move Δ values above (Ctrl+V). Pasted objects get fresh ids/names, story_id stays cleared, AI ids are rebound at the paste position. Atomic, one undo step; locked target groups refuse. The pasted objects become the selection.">Paste</button>
             <button class="btn" id="btnSelectAllPlaced" style="padding:4px 8px;font-size:11px;" title="Select all placed objects matching the current search/group filter on this level (Ctrl+A). Clear the filter to select everything on the level.">Select All</button>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
@@ -2158,34 +2158,34 @@
             <button class="btn" id="btnSoloPlacedGroup" style="padding:4px 8px;font-size:11px;" title="Solo: show only the selected placed objects in 3D, hide every other placed object on this level (editor only, persisted, one undo step). Hidden objects stay in the list and in exports.">Solo Selected</button>
             <button class="btn" id="btnShowAllPlaced" style="padding:4px 8px;font-size:11px;" title="Show all placed objects on this level in 3D again (clears per-object hide; group hide below is separate). Editor only, one undo step.">Show All</button>
           </div>
-          <div id="lblPlacedHiddenCount" style="display:none;font-size:10.5px;color:#94a3b8;"></div>
-          <div id="placedGroupStateBox" style="border:1px solid #1e3a5f;background:#0b1322;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
-            <div style="font-size:11px;font-weight:700;color:#38bdf8;">Group visibility / lock (editor only)</div>
-            <div id="lblPlacedGroupStateTarget" style="font-size:10.5px;color:#94a3b8;">Pick a group in the group filter above to hide or lock it. Hidden/locked objects still export.</div>
+          <div id="lblPlacedHiddenCount" style="display:none;font-size:10.5px;color:#a3a49b;"></div>
+          <div id="placedGroupStateBox" style="border:1px solid #174b50;background:#1d2123;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
+            <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Group visibility / lock (editor only)</div>
+            <div id="lblPlacedGroupStateTarget" style="font-size:10.5px;color:#a3a49b;">Pick a group in the group filter above to hide or lock it. Hidden/locked objects still export.</div>
             <div style="display:flex;gap:12px;flex-wrap:wrap;">
-              <label style="display:inline-flex;align-items:center;gap:5px;color:#cbd5e1;cursor:pointer;font-size:11px;" title="Hide this group in the 3D viewport (persisted per level+group). Objects stay in the list and in exports.">
+              <label style="display:inline-flex;align-items:center;gap:5px;color:#bdbcb2;cursor:pointer;font-size:11px;" title="Hide this group in the 3D viewport (persisted per level+group). Objects stay in the list and in exports.">
                 <input type="checkbox" id="chkPlacedGroupHidden" disabled> Hide group in 3D
               </label>
-              <label style="display:inline-flex;align-items:center;gap:5px;color:#cbd5e1;cursor:pointer;font-size:11px;" title="Lock this group: its objects cannot be moved, renamed, reassigned or deleted until unlocked (persisted per level+group, enforced by the backend). Objects still export.">
+              <label style="display:inline-flex;align-items:center;gap:5px;color:#bdbcb2;cursor:pointer;font-size:11px;" title="Lock this group: its objects cannot be moved, renamed, reassigned or deleted until unlocked (persisted per level+group, enforced by the backend). Objects still export.">
                 <input type="checkbox" id="chkPlacedGroupLocked" disabled> Lock group
               </label>
             </div>
           </div>
-          <div id="placedQuestBindBox" style="border:1px solid #713f12;background:#0b1322;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
-            <div style="font-size:11px;font-weight:700;color:#fbbf24;">Quest Binding (selected object / spawn)</div>
-            <div id="placedQuestBindStatus" style="font-size:11px;color:#cbd5e1;">Select a placed object or spawn to see bound quests.</div>
+          <div id="placedQuestBindBox" style="border:1px solid #c58a3a;background:#1d2123;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
+            <div style="font-size:11px;font-weight:700;color:#d6a055;">Quest Binding (selected object / spawn)</div>
+            <div id="placedQuestBindStatus" style="font-size:11px;color:#bdbcb2;">Select a placed object or spawn to see bound quests.</div>
             <div style="display:flex;gap:5px;">
               <select id="selBindQuestNode" class="search-box" style="flex:1;font-size:11px;padding:4px;min-width:0;">
                 <option value="">-- Bind quest node to selection --</option>
               </select>
-              <button class="btn" id="btnBindQuestToSelected" style="padding:4px 8px;font-size:11px;border-color:#f59e0b;color:#fbbf24;white-space:nowrap;">Bind</button>
+              <button class="btn" id="btnBindQuestToSelected" style="padding:4px 8px;font-size:11px;border-color:#c58a3a;color:#d6a055;white-space:nowrap;">Bind</button>
             </div>
           </div>
           <div style="display:grid;grid-template-columns:1fr auto;gap:5px;margin-top:2px;">
-            <button class="btn primary" id="btnLuaPlacerSim3D" style="padding:5px 8px;font-size:11px;background:#065f46;border-color:#10b981;color:#ecfdf5;font-weight:700;" title="Compile placed 3D objects to Lua .script and run ALife VM spawn simulation">Lua Placer: Build &amp; Simulate ALife (.script)</button>
-            <button class="btn" id="btnOpenLuaPlacerCode3D" style="padding:5px 8px;font-size:11px;border-color:#818cf8;color:#c7d2fe;" title="Open generated Lua spawn script in Project Manager">View Lua</button>
+            <button class="btn primary" id="btnLuaPlacerSim3D" style="padding:5px 8px;font-size:11px;background:#3e4630;border-color:#7d8a5f;color:#e9e7de;font-weight:700;" title="Compile placed 3D objects to Lua .script and run ALife VM spawn simulation">Lua Placer: Build &amp; Simulate ALife (.script)</button>
+            <button class="btn" id="btnOpenLuaPlacerCode3D" style="padding:5px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Open generated Lua spawn script in Project Manager">View Lua</button>
           </div>
-          <div id="lblLuaPlacerStatus3D" style="font-size:10.5px;color:#34d399;font-family:monospace;display:none;padding:4px 6px;background:#052e16;border:1px solid #059669;border-radius:4px;"></div>
+          <div id="lblLuaPlacerStatus3D" style="font-size:10.5px;color:#a9b287;font-family:monospace;display:none;padding:4px 6px;background:#2e3527;border:1px solid #51583b;border-radius:4px;"></div>
         `;
         inspBody.insertBefore(bar, inspBody.children[1] || inspBody.firstChild);
 
@@ -2323,12 +2323,12 @@
       if (ogfSidebar) {
         const impBox = document.createElement("div");
         impBox.id = "v010OgfImportBox";
-        impBox.style.cssText = "padding:8px 10px;background:#0d1522;border-bottom:1px solid #1e3a5f;display:flex;flex-direction:column;gap:6px;";
+        impBox.style.cssText = "padding:8px 10px;background:#202326;border-bottom:1px solid #174b50;display:flex;flex-direction:column;gap:6px;";
         impBox.innerHTML = `
-          <div style="font-size:11px;font-weight:700;color:#38bdf8;">Import Custom .OGF Model & Quest Items</div>
+          <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Import Custom .OGF Model & Quest Items</div>
           <div style="display:flex;align-items:center;gap:6px;">
             <label for="inpCustomOgfFile" class="btn" style="padding:3px 8px;font-size:10.5px;cursor:pointer;white-space:nowrap;">Select .OGF File</label>
-            <span id="lblCustomOgfFileName" style="font-size:10.5px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">No file selected</span>
+            <span id="lblCustomOgfFileName" style="font-size:10.5px;color:#a3a49b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">No file selected</span>
             <input type="file" id="inpCustomOgfFile" accept=".ogf" style="display:none;">
           </div>
           <div style="display:flex;gap:4px;">
@@ -2955,24 +2955,24 @@
       ringGeom,
       dirGeom,
       cageGeom,
-      ringMat: mk({ color: 0x38bdf8, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.7 }),
-      ringMatSel: mk({ color: 0x10b981, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }),
-      dirMat: mk({ color: 0x38bdf8, depthTest: false }),
-      dirMatSel: mk({ color: 0x10b981, depthTest: false }),
-      cageMat: mk({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.25 }),
-      cageMatSel: mk({ color: 0x10b981, wireframe: true, transparent: true, opacity: 0.55 }),
-      cageMatHidden: mk({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.0 }),
-      cageMatSelLoaded: mk({ color: 0x10b981, wireframe: true, transparent: true, opacity: 0.65 }),
+      ringMat: mk({ color: 0x8ab8b8, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.7 }),
+      ringMatSel: mk({ color: 0x7d8a5f, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }),
+      dirMat: mk({ color: 0x8ab8b8, depthTest: false }),
+      dirMatSel: mk({ color: 0x7d8a5f, depthTest: false }),
+      cageMat: mk({ color: 0x8ab8b8, wireframe: true, transparent: true, opacity: 0.25 }),
+      cageMatSel: mk({ color: 0x7d8a5f, wireframe: true, transparent: true, opacity: 0.55 }),
+      cageMatHidden: mk({ color: 0x8ab8b8, wireframe: true, transparent: true, opacity: 0.0 }),
+      cageMatSelLoaded: mk({ color: 0x7d8a5f, wireframe: true, transparent: true, opacity: 0.65 }),
       // Paket AC: non-primary multi-selected objects get their
       // own colour (violet) instead of looking unselected --
       // only the primary (green) carries the gizmo/inspector.
-      ringMatMulti: mk({ color: 0xa78bfa, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }),
-      dirMatMulti: mk({ color: 0xa78bfa, depthTest: false }),
-      cageMatMulti: mk({ color: 0xa78bfa, wireframe: true, transparent: true, opacity: 0.5 }),
-      cageMatMultiLoaded: mk({ color: 0xa78bfa, wireframe: true, transparent: true, opacity: 0.6 }),
-      ringMatLocked: mk({ color: 0x64748b, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.8 }),
-      dirMatLocked: mk({ color: 0x64748b, depthTest: false }),
-      cageMatLocked: mk({ color: 0x64748b, wireframe: true, transparent: true, opacity: 0.35 }),
+      ringMatMulti: mk({ color: 0xa9b287, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }),
+      dirMatMulti: mk({ color: 0xa9b287, depthTest: false }),
+      cageMatMulti: mk({ color: 0xa9b287, wireframe: true, transparent: true, opacity: 0.5 }),
+      cageMatMultiLoaded: mk({ color: 0xa9b287, wireframe: true, transparent: true, opacity: 0.6 }),
+      ringMatLocked: mk({ color: 0x777873, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.8 }),
+      dirMatLocked: mk({ color: 0x777873, depthTest: false }),
+      cageMatLocked: mk({ color: 0x777873, wireframe: true, transparent: true, opacity: 0.35 }),
     };
     return _placedShared;
   }
@@ -3939,7 +3939,7 @@
     status.innerHTML = bound.length
       ? `<b>${escapeHtml(target.label)}</b> bound to: ` +
         bound.map((n) =>
-          `<a href="#" class="placed-bound-quest" data-nid="${escapeHtml(n.id)}" style="color:#fbbf24;" title="Open in Quests tab">${escapeHtml(n.id)}</a>`
+          `<a href="#" class="placed-bound-quest" data-nid="${escapeHtml(n.id)}" style="color:#d6a055;" title="Open in Quests tab">${escapeHtml(n.id)}</a>`
         ).join(", ")
       : `<b>${escapeHtml(target.label)}</b> — no quest bound yet.`;
     status.querySelectorAll(".placed-bound-quest").forEach((a) => {

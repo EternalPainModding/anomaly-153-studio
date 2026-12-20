@@ -492,9 +492,9 @@
  style.id = 'studioPlayModeStyles';
  style.textContent = `
  .btn-pie-play {
- background: linear-gradient(180deg, #2ea043 0%, #238636 100%) !important;
- color: #ffffff !important;
- border: 1px solid #3fb950 !important;
+ background: linear-gradient(180deg, #7d8a5f 0%, #51583b 100%) !important;
+ color: #f0eee6 !important;
+ border: 1px solid #7d8a5f !important;
  font-weight: 700 !important;
  padding: 5px 12px !important;
  border-radius: 5px !important;
@@ -507,14 +507,14 @@
  box-shadow: 0 0 14px rgba(66, 200, 122, 0.6);
  }
  .btn-pie-play.active-play {
- background: linear-gradient(180deg, #e5534b 0%, #b93831 100%) !important;
- border-color: #ff7b72 !important;
+ background: linear-gradient(180deg, #c47a68 0%, #b96a55 100%) !important;
+ border-color: #d29a86 !important;
  box-shadow: 0 0 12px rgba(229, 83, 75, 0.65);
  }
  .btn-pie-engine {
- background: linear-gradient(180deg, #273445 0%, #1b2430 100%) !important;
- color: #79c0ff !important;
- border: 1px solid #388bfd !important;
+ background: linear-gradient(180deg, #174b50 0%, #174b50 100%) !important;
+ color: #a9c8c4 !important;
+ border: 1px solid #a9c8c4 !important;
  font-weight: 700 !important;
  padding: 5px 11px !important;
  border-radius: 5px !important;
@@ -522,8 +522,8 @@
  transition: all 0.15s ease;
  }
  .btn-pie-engine:hover {
- background: #388bfd !important;
- color: #0d1117 !important;
+ background: #a9c8c4 !important;
+ color: #202326 !important;
  }
  #stalkerPlayHud {
  position: absolute;
@@ -552,8 +552,8 @@
  width: 4px;
  height: 4px;
  border-radius: 50%;
- background: #42c87a;
- box-shadow: 0 0 6px #42c87a;
+ background: #a9b287;
+ box-shadow: 0 0 6px #a9b287;
  }
  .stalker-crosshair .ch-line {
  position: absolute;
@@ -570,8 +570,8 @@
  left: 50%;
  transform: translateX(-50%);
  font-size: 11px;
- color: #e59a2e;
- text-shadow: 0 1px 3px #000;
+ color: #c58a3a;
+ text-shadow: 0 1px 3px #171a1c;
  }
  .stalker-interact-prompt {
  position: absolute;
@@ -579,8 +579,8 @@
  left: 50%;
  transform: translateX(-50%);
  background: rgba(12, 16, 20, 0.92);
- border: 1px solid #e59a2e;
- color: #f3f6fa;
+ border: 1px solid #c58a3a;
+ color: #e9e7de;
  padding: 6px 14px;
  border-radius: 4px;
  font-size: 12px;
@@ -595,15 +595,15 @@
  left: 50%;
  transform: translateX(-50%);
  background: rgba(13, 18, 24, 0.88);
- border: 1px solid #354354;
- border-top: 2px solid #e59a2e;
+ border: 1px solid #3d4748;
+ border-top: 2px solid #c58a3a;
  padding: 6px 16px;
  border-radius: 5px;
  display: flex;
  align-items: center;
  gap: 16px;
  font-size: 12px;
- color: #dce3ec;
+ color: #e9e7de;
  box-shadow: 0 4px 14px rgba(0,0,0,0.6);
  }
  .stalker-hud-left {
@@ -611,12 +611,12 @@
  bottom: 48px;
  left: 14px;
  background: rgba(12, 16, 21, 0.90);
- border: 1px solid #303d4d;
- border-left: 3px solid #42c87a;
+ border: 1px solid #174b50;
+ border-left: 3px solid #a9b287;
  padding: 10px 14px;
  border-radius: 5px;
  min-width: 295px;
- color: #dce3ec;
+ color: #e9e7de;
  font-size: 11px;
  line-height: 1.55;
  box-shadow: 0 6px 18px rgba(0,0,0,0.65);
@@ -626,25 +626,25 @@
  bottom: 48px;
  right: 14px;
  background: rgba(12, 16, 21, 0.90);
- border: 1px solid #303d4d;
- border-right: 3px solid #e59a2e;
+ border: 1px solid #174b50;
+ border-right: 3px solid #c58a3a;
  padding: 10px 14px;
  border-radius: 5px;
  min-width: 300px;
- color: #dce3ec;
+ color: #e9e7de;
  font-size: 11px;
  line-height: 1.55;
  box-shadow: 0 6px 18px rgba(0,0,0,0.65);
  }
  .stalker-hud-right.anomaly-danger {
- border-color: #e5534b;
+ border-color: #c47a68;
  background: rgba(36, 12, 14, 0.92);
  box-shadow: 0 0 18px rgba(229, 83, 75, 0.55);
  }
  .stalker-bar-track {
  width: 100%;
  height: 6px;
- background: #1a222d;
+ background: #202326;
  border-radius: 3px;
  overflow: hidden;
  margin-top: 3px;
@@ -667,24 +667,24 @@
  display: flex;
  }
  .pie-modal-card {
- background: #151b22;
- border: 1px solid #354354;
- border-top: 3px solid #e59a2e;
+ background: #202326;
+ border: 1px solid #3d4748;
+ border-top: 3px solid #c58a3a;
  border-radius: 7px;
  width: 680px;
  max-width: 94vw;
  padding: 18px 20px;
- color: #dce3ec;
+ color: #e9e7de;
  box-shadow: 0 14px 40px rgba(0,0,0,0.8);
  }
  .pie-code-box {
- background: #0b0e12;
- border: 1px solid #2a3441;
+ background: #202326;
+ border: 1px solid #174b50;
  border-radius: 4px;
  padding: 9px 11px;
  font-family: 'JetBrains Mono', monospace;
  font-size: 11.5px;
- color: #79c0ff;
+ color: #a9c8c4;
  overflow-x: auto;
  white-space: pre-wrap;
  word-break: break-all;
@@ -728,10 +728,10 @@
  hud.id = 'stalkerPlayHud';
  hud.innerHTML = `
  <div class="stalker-top-compass">
- <strong style="color:#42c87a;" id="pieHudTitle">${t('hud_title')}</strong>
- <span id="pieCompassReadout" style="color:#e59a2e;font-weight:700;">N 000°</span>
- <span id="pieLevelReadout" style="color:#8b97a8;">l01_escape</span>
- <span id="pieStopHint" style="background:#2a1517;color:#ff7b72;border:1px solid #e5534b;padding:2px 8px;border-radius:4px;font-weight:700;">${t('hud_stop_hint')}</span>
+ <strong style="color:#a9b287;" id="pieHudTitle">${t('hud_title')}</strong>
+ <span id="pieCompassReadout" style="color:#c58a3a;font-weight:700;">N 000°</span>
+ <span id="pieLevelReadout" style="color:#a3a49b;">l01_escape</span>
+ <span id="pieStopHint" style="background:#5b332a;color:#d29a86;border:1px solid #c47a68;padding:2px 8px;border-radius:4px;font-weight:700;">${t('hud_stop_hint')}</span>
  </div>
 
  <div class="stalker-crosshair">
@@ -746,29 +746,29 @@
 
  <div class="stalker-hud-left">
  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
- <strong style="color:#42c87a;" id="pieStanceReadout">STANDING (1.70m)</strong>
- <span id="pieFlashlightReadout" style="color:#8b97a8;font-weight:700;"> [F]: OFF</span>
+ <strong style="color:#a9b287;" id="pieStanceReadout">STANDING (1.70m)</strong>
+ <span id="pieFlashlightReadout" style="color:#a3a49b;font-weight:700;"> [F]: OFF</span>
  </div>
- <div id="pieCoordsReadout" style="color:#dce3ec;">POS: X 0.00 | Y 0.00 | Z 0.00</div>
- <div id="pieAiNodeReadout" style="color:#79c0ff;">AI-Node (LVID): #—</div>
+ <div id="pieCoordsReadout" style="color:#e9e7de;">POS: X 0.00 | Y 0.00 | Z 0.00</div>
+ <div id="pieAiNodeReadout" style="color:#a9c8c4;">AI-Node (LVID): #—</div>
  <div style="margin-top:6px;">
- <div style="display:flex;justify-content:space-between;font-size:10px;color:#8b97a8;">
+ <div style="display:flex;justify-content:space-between;font-size:10px;color:#a3a49b;">
  <span>HP 100%</span><span id="pieSpeedReadout">0.0 m/s</span>
  </div>
  <div class="stalker-bar-track">
- <div class="stalker-bar-fill" id="pieStaminaBar" style="width:100%;background:#42c87a;"></div>
+ <div class="stalker-bar-fill" id="pieStaminaBar" style="width:100%;background:#a9b287;"></div>
  </div>
  </div>
- <div id="pieControlsHint" style="margin-top:6px;font-size:10px;color:#8b97a8;">${t('hud_controls_hint')}</div>
+ <div id="pieControlsHint" style="margin-top:6px;font-size:10px;color:#a3a49b;">${t('hud_controls_hint')}</div>
  </div>
 
  <div class="stalker-hud-right" id="pieAnomalyPanel">
- <div style="font-weight:700;color:#e59a2e;" id="pieGeigerHeader">${t('hud_geiger_safe')}</div>
- <div id="pieAnomalyNearest" style="color:#8b97a8;margin-top:2px;">Nearest Zone: —</div>
+ <div style="font-weight:700;color:#c58a3a;" id="pieGeigerHeader">${t('hud_geiger_safe')}</div>
+ <div id="pieAnomalyNearest" style="color:#a3a49b;margin-top:2px;">Nearest Zone: —</div>
  <div class="stalker-bar-track" style="margin-top:5px;">
- <div class="stalker-bar-fill" id="pieAnomalyBar" style="width:4%;background:#e59a2e;"></div>
+ <div class="stalker-bar-fill" id="pieAnomalyBar" style="width:4%;background:#c58a3a;"></div>
  </div>
- <div id="pieInspectedToast" style="margin-top:6px;color:#42c87a;font-weight:700;display:none;"></div>
+ <div id="pieInspectedToast" style="margin-top:6px;color:#a9b287;font-weight:700;display:none;"></div>
  </div>
  `;
  viewportContainer.appendChild(hud);
@@ -784,39 +784,39 @@
  modal.innerHTML = `
  <div class="pie-modal-card" style="width:740px;">
  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
- <h3 style="color:#e59a2e;font-size:15px;" id="pieModalTitle">${t('modal_title')}</h3>
+ <h3 style="color:#c58a3a;font-size:15px;" id="pieModalTitle">${t('modal_title')}</h3>
  <button class="btn" id="pieModalCloseTop" style="padding:3px 9px;"></button>
  </div>
- <p style="font-size:12px;color:#8b97a8;margin-bottom:10px;" id="pieModalSub">${t('modal_sub')}</p>
- <div id="pieModalMeta" style="font-size:12px;margin-bottom:10px;color:#42c87a;font-weight:600;"></div>
+ <p style="font-size:12px;color:#a3a49b;margin-bottom:10px;" id="pieModalSub">${t('modal_sub')}</p>
+ <div id="pieModalMeta" style="font-size:12px;margin-bottom:10px;color:#a9b287;font-weight:600;"></div>
 
- <div style="display:grid;grid-template-columns:1.25fr 0.75fr;gap:10px;background:#0e1318;border:1px solid #2a3441;border-radius:6px;padding:10px 12px;margin-bottom:10px;">
+ <div style="display:grid;grid-template-columns:1.25fr 0.75fr;gap:10px;background:#202326;border:1px solid #174b50;border-radius:6px;padding:10px 12px;margin-bottom:10px;">
  <div>
- <label style="display:block;font-size:11px;color:#8b97a8;font-weight:700;margin-bottom:4px;">Launch Mode:</label>
- <select id="pieLaunchModeSelect" style="width:100%;background:#151c24;border:1px solid #354354;color:#dce3ec;border-radius:4px;padding:5px 8px;font-size:12px;">
+ <label style="display:block;font-size:11px;color:#a3a49b;font-weight:700;margin-bottom:4px;">Launch Mode:</label>
+ <select id="pieLaunchModeSelect" style="width:100%;background:#202326;border:1px solid #3d4748;color:#e9e7de;border-radius:4px;padding:5px 8px;font-size:12px;">
  <option value="mo2" ${savedMode === 'mo2' ? 'selected' : ''}>Launch via Mod Organizer 2 (MO2)</option>
  <option value="direct" ${savedMode === 'direct' ? 'selected' : ''}>Direct Launch (Anomaly DX11 Binary)</option>
  </select>
  </div>
  <div>
- <label style="display:block;font-size:11px;color:#8b97a8;font-weight:700;margin-bottom:4px;">MO2 Profile (<span id="pieMo2StatusBadge" style="color:#42c87a;">Detected</span>):</label>
- <select id="pieMo2ProfileSelect" style="width:100%;background:#151c24;border:1px solid #354354;color:#dce3ec;border-radius:4px;padding:5px 8px;font-size:12px;">
+ <label style="display:block;font-size:11px;color:#a3a49b;font-weight:700;margin-bottom:4px;">MO2 Profile (<span id="pieMo2StatusBadge" style="color:#a9b287;">Detected</span>):</label>
+ <select id="pieMo2ProfileSelect" style="width:100%;background:#202326;border:1px solid #3d4748;color:#e9e7de;border-radius:4px;padding:5px 8px;font-size:12px;">
  <option value="${escapeHtml(savedProf)}">${escapeHtml(savedProf)}</option>
  </select>
  </div>
  <div style="grid-column:1 / -1;">
- <label style="display:block;font-size:11px;color:#8b97a8;font-weight:700;margin-bottom:4px;">Mod Organizer 2 Directory (Live Teleport Mod: <code>+ZZZ_Anomaly_Studio_Live_PIE</code>):</label>
- <input id="pieMo2PathInput" type="text" value="${escapeHtml(savedPath)}" style="width:100%;box-sizing:border-box;background:#151c24;border:1px solid #354354;color:#a8c5e6;border-radius:4px;padding:5px 8px;font-size:11.5px;font-family:'JetBrains Mono',monospace;" />
+ <label style="display:block;font-size:11px;color:#a3a49b;font-weight:700;margin-bottom:4px;">Mod Organizer 2 Directory (Live Teleport Mod: <code>+ZZZ_Anomaly_Studio_Live_PIE</code>):</label>
+ <input id="pieMo2PathInput" type="text" value="${escapeHtml(savedPath)}" style="width:100%;box-sizing:border-box;background:#202326;border:1px solid #3d4748;color:#a9c8c4;border-radius:4px;padding:5px 8px;font-size:11.5px;font-family:'JetBrains Mono',monospace;" />
  </div>
  </div>
 
  <div style="margin-bottom:10px;">
- <div style="font-size:11px;color:#8b97a8;font-weight:600;" id="pieModalCmdLbl">${t('modal_cmd_lbl')}</div>
+ <div style="font-size:11px;color:#a3a49b;font-weight:600;" id="pieModalCmdLbl">${t('modal_cmd_lbl')}</div>
  <div class="pie-code-box" id="pieModalCmdBox"></div>
  </div>
  <div style="margin-bottom:14px;">
- <div style="font-size:11px;color:#8b97a8;font-weight:600;" id="pieModalLtxLbl">${t('modal_ltx_lbl')}</div>
- <div class="pie-code-box" id="pieModalLtxBox" style="max-height:140px;overflow-y:auto;color:#dce3ec;"></div>
+ <div style="font-size:11px;color:#a3a49b;font-weight:600;" id="pieModalLtxLbl">${t('modal_ltx_lbl')}</div>
+ <div class="pie-code-box" id="pieModalLtxBox" style="max-height:140px;overflow-y:auto;color:#e9e7de;"></div>
  </div>
  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
  <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -1270,13 +1270,13 @@
  stanceEl.textContent = pieState.crouched
  ? t('hud_stance_crouch')
  : (sprinting ? t('hud_stance_sprint') : t('hud_stance_stand'));
- stanceEl.style.color = pieState.crouched ? '#79c0ff' : (sprinting ? '#e59a2e' : '#42c87a');
+ stanceEl.style.color = pieState.crouched ? '#a9c8c4' : (sprinting ? '#c58a3a' : '#a9b287');
  }
 
  const flEl = document.getElementById('pieFlashlightReadout');
  if (flEl) {
  flEl.textContent = pieState.flashlightOn ? t('hud_flashlight_on') : t('hud_flashlight_off');
- flEl.style.color = pieState.flashlightOn ? '#f5d76e' : '#8b97a8';
+ flEl.style.color = pieState.flashlightOn ? '#d6a055' : '#a3a49b';
  }
 
  const coordsEl = document.getElementById('pieCoordsReadout');
@@ -1317,10 +1317,10 @@
  const sp = currentSpawns[pieState.focusedSpawnIndex];
  promptEl.style.display = 'block';
  promptEl.textContent = `${t('hud_interact_prefix')} ${sp.entity_name || sp.name} [${sp.section_name || sp.section}] (${pieState.focusedSpawnDist.toFixed(1)}m)`;
- if (dotEl) dotEl.style.background = '#e59a2e';
+ if (dotEl) dotEl.style.background = '#c58a3a';
  } else {
  promptEl.style.display = 'none';
- if (dotEl) dotEl.style.background = '#42c87a';
+ if (dotEl) dotEl.style.background = '#a9b287';
  }
  }
 
@@ -1339,21 +1339,21 @@
  if (dist < 10.0) {
  anomPanel.classList.add('anomaly-danger');
  geigerHdr.textContent = `${t('hud_geiger_danger')} (${uSv} µSv/h)`;
- geigerHdr.style.color = '#ff7b72';
- anomBar.style.background = '#e5534b';
+ geigerHdr.style.color = '#d29a86';
+ anomBar.style.background = '#c47a68';
  } else {
  anomPanel.classList.remove('anomaly-danger');
  geigerHdr.textContent = `${t('hud_geiger_warn')} (${uSv} µSv/h)`;
- geigerHdr.style.color = '#e59a2e';
- anomBar.style.background = '#e59a2e';
+ geigerHdr.style.color = '#c58a3a';
+ anomBar.style.background = '#c58a3a';
  }
  anomNearest.textContent = `${sp.section_name || sp.section} (${sp.entity_name || sp.name}) — ${dist.toFixed(1)}m`;
  } else {
  anomPanel.classList.remove('anomaly-danger');
  geigerHdr.textContent = t('hud_geiger_safe');
- geigerHdr.style.color = '#42c87a';
+ geigerHdr.style.color = '#a9b287';
  anomBar.style.width = '4%';
- anomBar.style.background = '#42c87a';
+ anomBar.style.background = '#a9b287';
  anomNearest.textContent = sp
  ? `Nearest: ${sp.section_name || sp.section} (${dist.toFixed(1)}m)`
  : 'Nearest Zone: —';
@@ -1528,7 +1528,7 @@
  const badgeEl = document.getElementById('pieMo2StatusBadge');
  if (badgeEl) {
  badgeEl.textContent = data.mo2_available ? 'MO2 detected ' : 'Check path';
- badgeEl.style.color = data.mo2_available ? '#42c87a' : '#e59a2e';
+ badgeEl.style.color = data.mo2_available ? '#a9b287' : '#c58a3a';
  }
  document.getElementById('pieModalCmdBox').textContent = data.command || '';
  document.getElementById('pieModalLtxBox').textContent = data.script_content || '';

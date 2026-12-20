@@ -20,7 +20,7 @@ class DesignSystemTest(unittest.TestCase):
                         INDEX.index("studio_design_system.css"))
 
     def test_tokens(self):
-        for token in ("--ds-accent:#f7c500", "--ds-bg:", "--ds-surface:",
+        for token in ("--ds-accent:#c58a3a", "--ds-olive:#51583b", "--ds-petrol:#174b50", "--ds-concrete:#777873", "--ds-bg:", "--ds-surface:",
                       "--ds-space-3:", "--ds-radius:", "--ds-sidebar-w:",
                       "--ds-inspector-w:", "--ds-control-h:"):
             self.assertIn(token, CSS)

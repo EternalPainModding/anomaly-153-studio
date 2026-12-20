@@ -70,7 +70,7 @@ console.log(JSON.stringify({
 """)
         lines = out.strip().splitlines()
         self.assertIn('"atlasMap":null', lines[0])
-        self.assertIn('"atlasColor":12108492', lines[0])  # 0xb8c2cc
+        self.assertIn('"atlasColor":12434610', lines[0])  # 0xbdbcb2
         self.assertIn('"tintedColor":8956518', lines[0])  # kept
         self.assertIn('"markerTouched":false', lines[0])
         self.assertIn('"restored":true', lines[1])

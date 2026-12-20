@@ -1,7 +1,7 @@
 # UI Design System — Anomaly Studio
 
-Modulares, adaptives UI-System in Schwarz/Gelb (wie GitHub-Page und
-`frontend/assets/anomaly_studio_banner_yellow_black.png`).
+Modulares, adaptives UI-System in Nils’ Zone-Palette
+Graphit/Beton/Oliv/Petrol/Amber (20.12.2026).
 Datei: `frontend/studio_design_system.css`, als letztes Stylesheet
 geladen. Nur Präsentation/Layout — keine Funktions- oder API-Änderung,
 Tab-Ansicht bleibt.
@@ -48,7 +48,8 @@ Screenshots unter `~/workspace/your_files/ui-modular-2026-12-20/`.
   `.viewport-container`, `.sidebar-right` bauen — Sizing, Scrollen
   und Breakpoints kommen automatisch mit.
 - Farben/Abstände nur über `--ds-*`-Tokens, keine neuen Inline-Farben.
-- Primäraktion = `.btn.primary` (Gelb), alles andere neutral.
+- Primäraktion = `.btn.primary` (Amber), Auswahl/Aktiv = Oliv,
+  Technik/Info/Links = Petrol, Flächen = Graphit, Ränder = Beton.
 - Dialoge mit `…Modal`-ID bekommen Viewport-Fit und Innen-Scroll
   automatisch.
 - Lange Inhalte scrollen im Panel, nie das Layout sprengen
@@ -66,3 +67,23 @@ History/Landscape), Konsole standardmäßig als schlanke Statusleiste
 eingeklappt. Die JS-Schicht verschiebt nur bestehende Knoten, keine IDs,
 Handler oder APIs ändern sich. Plan und Quellen:
 `~/workspace/your_files/ui-layout-plan-2026-12-20.md`.
+
+
+## Zone-Palette (Nils, 20.12.2026)
+
+| Farbe | Hex | Rolle |
+|---|---|---|
+| Graphit | `#292D30` | Dunkle Grundfarbe, große Flächen, App-Shell |
+| Beton | `#777873` | Betonoptik, Ränder, industrielle Elemente |
+| Oliv | `#51583B` | Militärischer Zone-/Stalker-Charakter, Auswahl und aktive Werkzeuge |
+| Petrol | `#174B50` | Technische Akzente, Info, Links, Blueprint-Pins |
+| Amber | `#C58A3A` | Warmes Licht, Warnanzeigen, Primäraktion und Fokus |
+
+Abstufungen sind aus diesen Ankern abgeleitet: Graphit-Töne für
+Panels/Erhöhungen, warme Beton-Töne für Text, helles Oliv/Petrol/Amber
+für Text auf dunklen Flächen. Kontraste: Haupttext `#E9E7DE` auf
+Graphit 11,1:1, Sekundärtext `#BDBCB2` 7,0:1, Kleinsttext `#A3A49B`
+5,0:1, Amber auf Graphit 4,7:1, helles Oliv/Petrol über 5,9:1 —
+WCAG AA für Text. Beton selbst ist Fläche/Rand, nicht Kleinsttext.
+Kein grelles Gelb und kein Blau/Grün/Türkis außerhalb der Palette;
+3D-Gizmo-Achsen behalten ihre funktionalen RGB-Farben.

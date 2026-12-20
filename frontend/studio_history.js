@@ -388,7 +388,7 @@
         if (!entries.length) return;
         const head = doc.createElement("div");
         head.textContent = title;
-        head.style.cssText = "font-size:10px;color:#94a3b8;text-transform:uppercase;margin:6px 0 2px;";
+        head.style.cssText = "font-size:10px;color:#a3a49b;text-transform:uppercase;margin:6px 0 2px;";
         list.appendChild(head);
         entries.slice(0, HISTORY_PANEL_CAP).forEach((entry, i) => {
           const steps = i + 1;
@@ -403,7 +403,7 @@
             `to ${direction === "undo" ? "before" : "after"}: ${entry.label}`;
           const badge = doc.createElement("span");
           badge.textContent = entry.kind;
-          badge.style.cssText = "color:#38bdf8;flex:0 0 auto;";
+          badge.style.cssText = "color:#8ab8b8;flex:0 0 auto;";
           const text = doc.createElement("span");
           text.textContent = entry.label;
           text.style.cssText = "overflow:hidden;text-overflow:ellipsis;";
@@ -422,7 +422,7 @@
           note.textContent =
             `Showing ${direction === "undo" ? "newest" : "next"} ${HISTORY_PANEL_CAP} of ` +
             `${entries.length} ${direction} entries — Ctrl+${direction === "undo" ? "Z" : "Y"} reaches all of them.`;
-          note.style.cssText = "font-size:10px;color:#94a3b8;margin:2px 0;";
+          note.style.cssText = "font-size:10px;color:#a3a49b;margin:2px 0;";
           list.appendChild(note);
         }
       };
@@ -433,7 +433,7 @@
       if (!s.undoCount && !s.redoCount) {
         const empty = doc.createElement("div");
         empty.textContent = "No edits yet — placed objects, spawns, graph and visual edits will appear here.";
-        empty.style.cssText = "font-size:11px;color:#94a3b8;margin:4px 0;";
+        empty.style.cssText = "font-size:11px;color:#a3a49b;margin:4px 0;";
         list.appendChild(empty);
       }
     };
