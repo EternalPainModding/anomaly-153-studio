@@ -26,3 +26,16 @@ tools/Modelfile.qwen-clerk
 tools/qwen_clerk.py
 config/studio_settings.local.json
 tools/win_runtime/
+
+# User mod input / local tooling (never commit game files or local state)
+addons_input/
+.ruff_cache/
+.venv/
+dist/
+build/
+*.egg-info/
+.env
+*.log
+.DS_Store
+Thumbs.db
+node_modules/

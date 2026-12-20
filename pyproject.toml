@@ -14,7 +14,7 @@ requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
-# Texture conversion / DDS preview helpers (backend/server.py).
+# Texture conversion / DDS preview helpers (backend/texture_pipeline.py).
 # Without Pillow those endpoints return a clear error instead of crashing.
 textures = ["Pillow>=10"]
 # Real Lua VM for the spawn-script simulation (backend/project_service.py).
@@ -26,6 +26,9 @@ lua-sim = ["lupa>=2"]
 native-gtk = ["PyGObject>=3.42"]
 
 [tool.setuptools]
+# Intentionally no installable package: the studio runs from the
+# source tree (backend/server.py). `pip install .` only resolves the
+# optional dependency extras above; it does not install the app.
 packages = []
 
 # Tests use the standard-library unittest runner (no pytest needed):

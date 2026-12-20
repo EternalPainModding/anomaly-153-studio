@@ -15,6 +15,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -23,6 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atomic_io import atomic_write_bytes, atomic_write_text  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
     is_within,
@@ -137,6 +139,9 @@ from ai_graph import (  # noqa: E402,F401
 from play_in_engine import handle_play_in_engine  # noqa: E402,F401
 
 
+_SPAWN_WRITE_LOCK = threading.RLock()
+
+
 def _service_status(payload) -> int:
     """HTTP status for a service result dict.
 
@@ -174,15 +179,23 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                         "connect-src 'self'; frame-ancestors 'none'")
+        self.send_header("X-Frame-Options", "DENY")
         super().end_headers()
 
     def send_json(self, payload, status=200):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # client went away; never try a second response
 
     def send_service_json(self, payload):
         """send_json with the HTTP status derived from the result dict."""
@@ -268,7 +281,9 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 if part.startswith(TOKEN_COOKIE + "="):
                     presented = part[len(TOKEN_COOKIE) + 1:]
                     break
-        return bool(presented) and hmac.compare_digest(str(presented), SESSION_TOKEN)
+        return bool(presented) and hmac.compare_digest(
+            str(presented).encode('utf-8', 'replace'),
+            str(SESSION_TOKEN).encode('utf-8', 'replace'))
 
     def _authorize(self, need_token):
         """Return True if the request may proceed; else send 401/403."""
@@ -293,7 +308,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         }, 503)
 
     def _qa_gate(self):
-        if QA_ENABLED or self._trusted_inprocess:
+        if QA_ENABLED:
             return True
         self.send_json({"ok": False, "code": "QA_DISABLED",
                         "error": "QA endpoints are disabled (set ANOMALY_STUDIO_QA=1 to enable)"}, 404)
@@ -649,21 +664,36 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             file_key = sanitize_component(lvl.replace(":", "_"), fallback="level")
             sp_cache = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_spawns.json")
             sp_base = safe_join(SPAWNS_PARSED_DIR, f"{file_key}_spawns.json")
-            pt_file = safe_join(SPAWNS_PARSED_DIR, f"{file_key}_patrols.json") if safe_join(SPAWNS_PARSED_DIR, f"{file_key}_patrols.json").is_file() else safe_join(SPAWNS_CACHE_DIR, f"{file_key}_patrols.json")
+            pt_cache = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_patrols.json")
+            pt_file = pt_cache if pt_cache.is_file() else safe_join(SPAWNS_PARSED_DIR, f"{file_key}_patrols.json")
             spawns = []
-            for cand in (sp_cache, sp_base):
-                if cand.is_file():
-                    try:
-                        loaded = json.loads(cand.read_text(encoding="utf-8"))
-                    except Exception:
-                        continue
-                    if isinstance(loaded, list):
-                        # Cache wins even when empty: [] means the user
-                        # deleted all spawns for this level (B01), the
-                        # parsed base file must not resurrect them.
-                        spawns = loaded
-                        break
-            patrols = json.loads(pt_file.read_text(encoding="utf-8")) if pt_file.is_file() else []
+            with _SPAWN_WRITE_LOCK:
+                for cand in (sp_cache, sp_base):
+                    if cand.is_file():
+                        try:
+                            loaded = json.loads(cand.read_text(encoding="utf-8"))
+                        except Exception:
+                            if cand is sp_cache:
+                                # Corrupt user cache must not silently fall
+                                # back to the base file (deleted spawns
+                                # would resurrect). Report honestly.
+                                self.send_json({"ok": False, "code": "SPAWN_CACHE_CORRUPT",
+                                                "error": f"Spawn cache for {lvl} is corrupt; "
+                                                         "fix or delete it instead of silently "
+                                                         "restoring base spawns"}, 500)
+                                return
+                            continue
+                        if isinstance(loaded, list):
+                            # Cache wins even when empty: [] means the user
+                            # deleted all spawns for this level (B01).
+                            spawns = loaded
+                            break
+                try:
+                    patrols = json.loads(pt_file.read_text(encoding="utf-8")) if pt_file.is_file() else []
+                except Exception:
+                    self.send_json({"ok": False, "code": "PATROL_CACHE_CORRUPT",
+                                    "error": f"Patrol data for {lvl} is corrupt"}, 500)
+                    return
             if isinstance(patrols, dict):
                 patrols = list(patrols.values())
             self.send_json({"level": lvl, "spawns": spawns, "patrols": patrols})
@@ -861,13 +891,13 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/settings/list_dirs":
-            return self.send_json(settings_service.list_filesystem_dirs(body.get("path", "")))
+            return self.send_service_json(settings_service.list_filesystem_dirs(body.get("path", "")))
 
         if path == "/api/settings/browse_dir":
-            return self.send_json(settings_service.browse_directory_dialog(body.get("title", "Select Directory"), body.get("initial_dir", "")))
+            return self.send_service_json(settings_service.browse_directory_dialog(body.get("title", "Select Directory"), body.get("initial_dir", "")))
 
         if path == "/api/settings/import_mod":
-            return self.send_json(settings_service.import_mod_into_project(body))
+            return self.send_service_json(settings_service.import_mod_into_project(body))
 
         if path == "/api/settings":
             res_save = settings_service.save_settings(body)
@@ -881,9 +911,10 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 category="settings",
             )
             self.send_json({
-                "ok": True,
+                "ok": bool(res_save.get("ok", True)),
                 "settings": saved,
                 "validation": val,
+                "warnings": res_save.get("warnings", []),
                 "vfs": {
                     "archives": vfs.total_archives,
                     "files": len(vfs.entries),
@@ -909,7 +940,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/autosave":
             res = v010_core_service.save_autosave_payload(body)
-            self.send_json(res)
+            self.send_service_json(res)
             return
 
         if path == "/api/undo":
@@ -929,7 +960,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/spawn_load_check":
             res = v010_core_service.run_spawn_and_load_check(body, quest_logic_mod=quest_logic_service)
-            self.send_json(res)
+            self.send_service_json(res)
             return
 
         if path == "/api/projects/create":
@@ -942,10 +973,10 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return self.send_service_json(project_service.save_project_and_snapshot(body))
 
         if path == "/api/projects/generate_lua_spawns":
-            return self.send_json(project_service.generate_lua_spawn_script(body.get("project_id"), write_to_disk=True))
+            return self.send_service_json(project_service.generate_lua_spawn_script(body.get("project_id"), write_to_disk=True))
 
         if path == "/api/projects/simulate_lua_spawns":
-            return self.send_json(project_service.simulate_lua_spawn_script(body.get("project_id")))
+            return self.send_service_json(project_service.simulate_lua_spawn_script(body.get("project_id")))
 
         if path == "/api/export_db0":
             res = v010_core_service.export_project_to_db0(body)
@@ -960,12 +991,20 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 return
             pname = pname.strip()
             custom_p = INDEX_DIR / "particles_custom.json"
-            ov = json.loads(custom_p.read_text()) if custom_p.is_file() else {}
-            if not isinstance(ov, dict):
-                ov = {}
-            ov[pname] = body
-            custom_p.parent.mkdir(parents=True, exist_ok=True)
-            custom_p.write_text(json.dumps(ov, indent=2, ensure_ascii=False))
+            with _SPAWN_WRITE_LOCK:
+                try:
+                    ov = json.loads(custom_p.read_text()) if custom_p.is_file() else {}
+                except Exception:
+                    self.send_json({"ok": False, "code": "PARTICLE_STORE_CORRUPT",
+                                    "error": "particles_custom.json is corrupt; refusing to overwrite it"}, 500)
+                    return
+                if not isinstance(ov, dict):
+                    self.send_json({"ok": False, "code": "PARTICLE_STORE_CORRUPT",
+                                    "error": "particles_custom.json is not an object; refusing to overwrite it"}, 500)
+                    return
+                ov[pname] = body
+                custom_p.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write_text(custom_p, json.dumps(ov, indent=2, ensure_ascii=False), backup=True)
             self.send_json({"ok": True, "name": pname})
             return
 
@@ -979,7 +1018,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/map/generate_smart_terrain":
             if smart_terrain_waypoint_service:
-                self.send_json(smart_terrain_waypoint_service.generate_smart_terrain_and_waypoints(body))
+                self.send_service_json(smart_terrain_waypoint_service.generate_smart_terrain_and_waypoints(body))
             else:
                 self.send_json({"ok": False, "error": "smart_terrain_waypoint_service not loaded"}, 503)
             return
@@ -1009,9 +1048,9 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "Invalid rel_path"}, 400)
                 return
             dst_vfs.parent.mkdir(parents=True, exist_ok=True)
-            dst_vfs.write_bytes(raw_bytes)
+            atomic_write_bytes(dst_vfs, raw_bytes, backup=True)
             dst_cust.parent.mkdir(parents=True, exist_ok=True)
-            dst_cust.write_bytes(raw_bytes)
+            atomic_write_bytes(dst_cust, raw_bytes, backup=True)
             if rel_name not in OGF_FILES:
                 OGF_FILES.insert(0, rel_name)
             mesh_info = load_ogf_mesh(rel_name)
@@ -1141,7 +1180,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/save_loadscreen_tip":
-            self.send_json(quest_logic_service.save_loadscreen_tip(body))
+            self.send_service_json(quest_logic_service.save_loadscreen_tip(body))
             return
 
         if path == "/api/save_ltx":
@@ -1156,7 +1195,8 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"error": "Invalid path"}, 400)
                 return
             ltx_path.parent.mkdir(parents=True, exist_ok=True)
-            ltx_path.write_bytes(content.encode("cp1251", "replace"))
+            with _SPAWN_WRITE_LOCK:
+                atomic_write_bytes(ltx_path, content.encode("cp1251", "replace"), backup=True)
             self.send_json({"ok": True, "path": rel, "bytes": ltx_path.stat().st_size})
             return
 
@@ -1181,13 +1221,16 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             sp_file = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_spawns.json")
             # Always write, including []: an empty list is the explicit
             # "all spawns deleted" state and must override the parsed
-            # base file on the next load (B01).
-            sp_file.write_text(json.dumps(spawns, indent=2, ensure_ascii=False), encoding="utf-8")
+            # base file on the next load (B01). Atomic + locked so a
+            # concurrent GET never reads a half-written file.
+            with _SPAWN_WRITE_LOCK:
+                atomic_write_text(sp_file, json.dumps(spawns, indent=2, ensure_ascii=False),
+                                  encoding="utf-8", backup=True)
             self.send_json({"ok": True, "level": lvl, "count": len(spawns)})
             return
 
         if path in ("/api/play_in_engine", "/api/studio/play-in-engine"):
-            self.send_json(handle_play_in_engine(body))
+            self.send_service_json(handle_play_in_engine(body))
             return
 
         if path == "/api/pack_db":
@@ -1307,6 +1350,8 @@ if __name__ == "__main__":
             port = int(sys.argv[idx + 1])
         elif arg.startswith("--port="):
             port = int(arg.split("=", 1)[1])
+    ThreadingHTTPServer.daemon_threads = True
+    StudioRequestHandler.timeout = 120
     server = ThreadingHTTPServer(("127.0.0.1", port), StudioRequestHandler)
     print(f"[Anomaly 1.5.3 Studio] Listening on http://127.0.0.1:{port}", flush=True)
     server.serve_forever()
