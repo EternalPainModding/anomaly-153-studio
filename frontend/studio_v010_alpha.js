@@ -995,6 +995,7 @@
   };
 
   window.activeStudioProjectId = "default";
+  window.activeStudioProjectGeneration = null;
 
   window.refreshActiveProjectBadge = async function () {
     try {
@@ -1002,6 +1003,9 @@
       const data = await r.json();
       if (data && data.ok) {
         window.activeStudioProjectId = data.active_project || "default";
+        if (Number.isInteger(data.project_generation)) {
+          window.activeStudioProjectGeneration = data.project_generation;
+        }
         const btn = document.getElementById("btnV010ProjectMgr");
         const count = data.active_summary?.stats?.placed_objects_count ?? 0;
         if (btn) {

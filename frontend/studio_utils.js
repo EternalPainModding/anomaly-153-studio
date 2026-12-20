@@ -47,6 +47,22 @@
    * damit Aufrufer keinen Fake-Erfolg anzeigen koennen.
    */
   async function studioFetchJson(url, options) {
+    // Phase 1.6 project-generation guard: tag mutating JSON requests
+    // with the generation the UI last saw, so a request composed
+    // before a project switch is rejected (409) instead of writing
+    // into the newly active project.  Existing fields win.
+    if (global && options && String(options.method || "GET").toUpperCase() === "POST"
+        && typeof options.body === "string"
+        && Number.isInteger(global.activeStudioProjectGeneration)) {
+      try {
+        const payload = JSON.parse(options.body);
+        if (payload && typeof payload === "object" && !Array.isArray(payload)
+            && payload.project_generation === undefined) {
+          payload.project_generation = global.activeStudioProjectGeneration;
+          options = Object.assign({}, options, { body: JSON.stringify(payload) });
+        }
+      } catch (e) { /* non-JSON body: send unchanged */ }
+    }
     const res = await fetch(url, options);
     const data = await res.json().catch(() => null);
     if (!res.ok || !data || data.ok === false) {

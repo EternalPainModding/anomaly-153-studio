@@ -6,6 +6,7 @@ invisible in the level list, loose gamedata levels were ignored,
 SHORT2 UVs at offset 28 were dropped, AI sampling exceeded max_nodes,
 and several endpoints answered fake-ok for missing data.
 """
+import json
 import struct
 import sys
 import tempfile
@@ -218,3 +219,31 @@ class HonestMissingDataTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLevelsIndexShape(unittest.TestCase):
+    """Shipped levels_index_*.json are lists; boot loader must accept
+    them (regression: tolerant loader rejected lists, base levels
+    vanished until first cache refresh)."""
+
+    def test_list_index_loads(self):
+        import studio_context
+        levels = studio_context._load_levels_index()
+        self.assertIsInstance(levels, list)
+        self.assertGreaterEqual(len(levels), 30)
+        self.assertTrue(all(isinstance(e, dict) and e.get("level") for e in levels))
+
+    def test_dict_shapes_normalized(self):
+        import studio_context
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "levels_index_anomaly153.json").write_text(
+                json.dumps({"levels": [{"level": "l01_escape"}, "junk"]}))
+            self.assertEqual(
+                studio_context._load_levels_index(d),
+                [{"level": "l01_escape"}])
+            (d / "levels_index_anomaly153.json").write_text('{"nope": 1}')
+            (d / "levels_index.json").write_text('[{"level": "promzona"}]')
+            self.assertEqual(
+                studio_context._load_levels_index(d),
+                [{"level": "promzona"}])

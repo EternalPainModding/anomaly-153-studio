@@ -3491,7 +3491,7 @@ async function buildDbArchive() {
   const res = await fetch('/api/export_db0', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ project: 'default', mod_name: modName, archive_name: out, deploy_target: deployTarget })
+    body: JSON.stringify({ project: window.activeStudioProjectId || 'default', mod_name: modName, archive_name: out, deploy_target: deployTarget })
   });
   const data = await res.json();
   if (log) {

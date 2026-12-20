@@ -87,6 +87,15 @@ class TestPerfWiring(unittest.TestCase):
         self.assertNotIn("new THREE.ConeGeometry", render)
         self.assertNotIn("new THREE.BoxGeometry", render)
 
+    def test_project_generation_wired(self):
+        utils = (FE / "studio_utils.js").read_text(encoding="utf-8")
+        self.assertIn("activeStudioProjectGeneration", utils)
+        self.assertIn("project_generation", utils)
+        self.assertIn("data.project_generation", self.v010)
+        # Tab-4 export must use the active project, not hard-coded default.
+        self.assertNotIn("{ project: 'default', mod_name:", self.index)
+        self.assertIn("window.activeStudioProjectId || 'default'", self.index)
+
     def test_dispose_paths_present(self):
         self.assertGreaterEqual(self.index.count("disposeStudioObject3D("), 8)
         self.assertGreaterEqual(self.v010.count("disposeStudioObject3D"), 2)

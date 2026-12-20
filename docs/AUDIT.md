@@ -553,3 +553,72 @@ Nachher: ~1 µs/Lookup (1.000 Lookups in 1 ms, echte Daten).
 
 Tests: 226 → **236 grün** (10 neue Regressionstests in
 `tests/test_phase16_real_data.py`, synthetische Fixtures).
+
+---
+
+## Phase 1.6 Härtung: Integration (Backend/Frontend/Performance)
+
+Branch `refactor/phase1-6-hardening`, keine neuen Features, kein Push.
+Drei Teilbereiche (Echte-Daten oben, Backend-P0, Frontend/Parser/CLI)
+wurden integriert; Merge-Konflikte in `db0_vfs.py`/`server.py` und den
+Parser-Dateien sind semantisch zusammengeführt (Mount-Reparatur +
+Mount-Versionierung, ehrliche Spawn-Warnung + Response-Cache,
+Parser-Caps + Projekt-Scope/Allowlist).
+
+### P0-Stand
+
+- **Export-Vollständigkeit: umgesetzt.** Spawn-Overrides als
+  Lua-`alife_create`-Delta und geklonte Quest-Items (LTX/DLTX/
+  Strings/Mesh) landen in .db0 und MO2-ZIP; Gate prüft Quest-Graph,
+  korrupte Stores, Typechecker-Referenzen und Spawn-/Load-Check.
+  Blockierter Export lässt das alte Archiv unangetastet, `force`
+  bleibt der ehrliche Ausweg. Grenze: Vanilla-Spawn-Löschungen/
+  -Änderungen sind ohne all.spawn-Compiler nur Warnungen.
+- **Ein Undo-System: umgesetzt.** Gemeinsame History für Spawns,
+  Graph, platzierte Objekte und statische Visuals mit Labels,
+  Busy-Guard, Dedupe/Coalesce und 32-MiB-Byte-Budget.
+- **Cache-/Mount-Invalidierung (B17): umgesetzt.** Zentrale
+  `invalidate_caches()` bei Settings-/Pfad-/Mount-/Projekt-/
+  Level-Wechsel ohne Archiv-Rescan; Mount-Versionierung mit
+  Backup abweichender Dateien vor Refresh.
+- **Projekt-Scope + Lock: umgesetzt.** Globale Stores sind
+  projektgetaggt/gefiltert, Legacy-Migration mit `.pre-scope.bak`,
+  Generations-Token gegen Schreiben ins falsche Projekt (409);
+  Frontend sendet die Generation bei mutierenden JSON-Requests und
+  exportiert das aktive statt hartkodiert `default`.
+- **Weitere Audit-Punkte:** LTX/XML/Lua-Parser-Caps, Schreib-
+  Allowlist, eine `get_studio_root()`-Quelle, Release-Builder nur
+  mit Allowlist getrackter Dateien (keine Nutzerdaten, kein
+  Desktop-Löschen, deterministisch/atomar), `fast_cform.c`
+  NULL/NaN-Guards, fehlertolerantes Index-Laden, Dialog-Linker als
+  NOT WIRED markiert + getestet, Fuzz/Stress (440 Mutationen,
+  50 Save-Zyklen, 64 parallele Placements + 128 Reads).
+- **LICENSE:** unverändert, weiterhin kein echtes MIT — Nils'
+  Entscheidung steht aus (echtes MIT + NOTICE/CREDITS oder Lizenz
+  ehrlich umbenennen).
+
+### Performance (Backend/Frontend, Vorher → Nachher)
+
+| Messung | Vorher | Nachher |
+|---|---|---|
+| `load_settings` ×100 | 10,1 ms | 0,5 ms |
+| `get_global_vfs` ×100 | 10,1 ms | 0,6 ms |
+| `GET /api/level_spawns` (5000 Spawns) | 12,8 ms | 0,5 ms |
+| Pack 50 MB Peak-RAM | 100 MB | 1,5 MB (Streaming, byte-identisch) |
+| Cache-Invalidierung | — | 0,09 ms, kein Rescan |
+| Marker-Highlight (N=3000, 20 Läufe) | 206 ms | 4,3 ms (~48×) |
+| Textur-/OGF-Caches | unbegrenzt | LRU 256/128 mit Dispose |
+| Undo-History worst-case | ~208 MB | 32-MiB-Byte-Budget |
+
+Draw-Calls bleiben architekturbedingt objektabhängig (Picking/
+Gizmo); Instancing wäre ein Phase-2-Konzept, kein Härtungs-Fix.
+Geom-MEM-Cache ohne Byte-Cap und Atlas-Cap 256 bleiben offen
+(siehe Echte-Daten-Test).
+
+### Tests
+
+226 → **304 Tests grün** (Echte-Daten +12, Backend +25,
+Frontend/Parser/CLI/Fuzz +40), `compileall` und `node --check`
+für alle Frontend-Dateien OK. Ruff: Backend-Teilbereich mit
+Ruff 0.17.8 sauber geprüft; auf der Integrations-VM nicht
+installiert, CI prüft es beim ersten Push.

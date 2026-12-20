@@ -69,8 +69,12 @@ UNAVAILABLE_FEATURES = {
     "alao_lua_optimizer", "navmesh_cform_sync",
 }
 
-def _load_levels_index(index_dir: Path = INDEX_DIR) -> dict:
-    """Pre-built master level index; {} (with warning) if missing/corrupt."""
+def _load_levels_index(index_dir: Path = INDEX_DIR) -> list:
+    """Pre-built master level index as a list of level dicts.
+
+    The shipped index files are JSON lists; dict shapes ({"levels": [...]})
+    are normalized too.  [] (with warning) if missing/corrupt -- never
+    a dict, because merged_levels_summary() iterates level entries."""
     for name in ("levels_index_anomaly153.json", "levels_index.json"):
         candidate = index_dir / name
         if not candidate.is_file():
@@ -81,12 +85,18 @@ def _load_levels_index(index_dir: Path = INDEX_DIR) -> dict:
             logger.warning("Levels index %s unreadable, trying fallback",
                            candidate, exc_info=True)
             continue
+        if isinstance(data, list):
+            return [e for e in data if isinstance(e, dict)]
         if isinstance(data, dict):
-            return data
+            levels = data.get("levels")
+            if isinstance(levels, list):
+                return [e for e in levels if isinstance(e, dict)]
+            if isinstance(levels, dict):
+                return [e for e in levels.values() if isinstance(e, dict)]
         logger.warning("Levels index %s has unexpected shape %s",
                        candidate, type(data).__name__)
     logger.warning("No usable levels index in %s; starting with none", index_dir)
-    return {}
+    return []
 
 
 LEVELS_BY_ADDON = {"anomaly153": _load_levels_index()}
@@ -244,20 +254,11 @@ def refresh_file_indexes() -> None:
     summary = _load_spawns_summary()
     SPAWNS_SUMMARY.clear()
     SPAWNS_SUMMARY.update(summary)
-    try:
-        levels_file = INDEX_DIR / "levels_index_anomaly153.json"
-        if not levels_file.is_file():
-            levels_file = INDEX_DIR / "levels_index.json"
-        levels = json.loads(levels_file.read_text())
-        if isinstance(levels, (dict, list)):
-            LEVELS_BY_ADDON["anomaly153"] = levels
-            if isinstance(LEVELS_SUMMARY, list) and isinstance(levels, list):
-                LEVELS_SUMMARY[:] = levels
-            elif isinstance(LEVELS_SUMMARY, dict) and isinstance(levels, dict):
-                LEVELS_SUMMARY.clear()
-                LEVELS_SUMMARY.update(levels)
-    except Exception:
-        pass  # keep previous levels rather than emptying the UI
+    levels = _load_levels_index()
+    if levels:
+        LEVELS_BY_ADDON["anomaly153"] = levels
+        LEVELS_SUMMARY[:] = levels
+    # Empty result keeps previous levels rather than emptying the UI.
 
 
 from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
