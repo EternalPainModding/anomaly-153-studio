@@ -3898,3 +3898,138 @@ Stores (Migration). Go/No-Go unverändert: **GO für
 Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
 Abschluss-Backup aktualisieren, dann Nils' Playtest nach
 `docs/PLAYTEST.md`.
+
+## Paket Z: Pivot-Rotation für Multi-Select + Härtungsreste (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Dialog-Editor-Tiefe und Spawn-Katalog bleiben ohne Basis-
+Configs nicht ehrlich validierbar, Trash-Rotation ist Nils'
+Lösch-Entscheidung, Gruppen-Hierarchie ein Konzeptthema.
+Größte lösbare Lücke nach Paket Y (Multi-Delete/-Duplicate):
+Multi-Select konnte gruppieren, verschieben, kopieren und
+löschen, aber eine gebaute Basis (z. B. Promzone-Bahnhof)
+nicht als Ganzes drehen. Genau das wurde geschlossen.
+Bewusst **nicht** gebaut: Multi-Scale um den Pivot — `scale`
+ist nicht Teil des Lua-Spawn-Exports, eine Auswahl-Skalierung
+würde eine In-Game-Wirkung versprechen, die es nicht gibt.
+Scale bleibt Einzelobjekt und ist so beschriftet.
+
+### Pivot-Rotation (`group_rotate`)
+
+- **Backend:** neue Placement-Op `group_rotate` (ids +
+  `angle_deg`, Cap ±3.600°, normalisiert auf (−180, 180]):
+  jedes Objekt rotiert um das Auswahlzentrum (Mittelwert
+  X/Z der dedupten Auswahl, Höhe unverändert), der eigene
+  Yaw (`rot_y`) dreht um denselben Winkel mit und wird auf
+  (−180, 180] normalisiert. Atomar wie `group_move`: jede ID
+  wird vor Mutation/Undo validiert (existiert, gleiches
+  Level, numerische Position **und** numerischer Yaw, keine
+  gesperrte Gruppe), sonst verweigert die ganze Rotation
+  ohne Teiländerung und ohne Undo-Verbrauch. Ein
+  Undo-Schritt für alle, Redo stellt den Endstand wieder
+  her. Volle Drehung bzw. ein Winkel, der keinen gerundeten
+  Wert ändert, ist ehrlicher No-op ohne Undo-Verbrauch
+  (auch bei Lock, wie das Null-Delta bei `group_move`).
+  LVID/GVID-Rebind nur für Objekte, deren Position sich
+  wirklich bewegt hat (Einzelobjekt rotiert auf der Stelle,
+  kein Rebind-Aufruf), außerhalb des State-Locks, mit
+  ehrlichem `ai_rebound`-Zähler. Antwort nennt Pivot und
+  normalisierten Winkel.
+- **Vorzeichen-Konvention (geprüft, nicht geraten):** Der
+  Viewport rendert `rotation.y = rot_y` Grad bei Position
+  `(x, y, z)` (Three.js), also gilt für den Offset
+  `dx' = dx·cos + dz·sin`, `dz' = −dx·sin + dz·cos`
+  (+90°: `(dx, dz) → (dz, −dx)`). Der Export schreibt
+  `yaw_rad = radians(rot_y)` — dieselbe Größe, die der
+  Viewport zeigt. Ob die Engine das Yaw-Vorzeichen gleich
+  interpretiert, ist eine Alt-Frage aller Rotation im
+  Studio und bleibt Playtest-Sache (Blocker 1); Paket Z
+  führt keine neue Divergenz zwischen Anzeige und Export
+  ein.
+- **UI:** „Rotate Δ°“-Zeile + „Rotate Selected (N)“ zwischen
+  Move-Δ- und Duplicate/Delete-Zeile im bestehenden
+  Placement-Panel (Tab-Layout unverändert), Default 45°.
+  Kein optimistisches lokales Rotieren: bei Verweigerung
+  zeigt der Viewport die unrotierte Wahrheit. Toast nennt
+  Winkel, Auswahlzentrum und AI-Rebind-Zähler.
+
+### Härtungsreste (klein, aber echt)
+
+- **Veraltete Ehrlichkeits-Texte:** Auswahl-Label,
+  Listen-Tooltip, Single-Selection-Guard und Handbuch
+  behaupteten noch „rotate/delete need a single selection“
+  bzw. „multi-select applies to Set Group and Move Selected
+  only“ — seit Paket Y falsch. Alle Texte nennen jetzt
+  Set Group/Move/Rotate/Duplicate/Delete; nur Scale braucht
+  eine Einzelauswahl.
+- **Leeres Δ-Feld ist keine stille 0:** Move/Duplicate
+  parsten mit `Number("") === 0`; ein geleertes Feld
+  bewegte/kopierte um ein nie getipptes Delta. Jetzt
+  gemeinsamer strikter Parser (`placedDeltaValues`), leeres
+  Feld = ehrlicher Fehler-Toast; gleiches Verhalten beim
+  Rotationswinkel.
+- **`group_move` nutzt die gemeinsamen Validierungs-Helper**
+  (`_placement_ids/_targets/_locked` aus Paket Y) statt der
+  zweiten Kopie der ID-/Lock-Prüfung, die von
+  Delete/Duplicate/Rotate hätte wegdriften können.
+  Meldungen und Reihenfolge (Null-Delta-No-op vor Lock)
+  unverändert, Paket-X-Tests decken es ab.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+aus `git archive HEAD` außerhalb des Repos, kein Mount
+(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8792,
+danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-z/`.
+
+- 3 Objekte per API platziert ((0,2,0) rot 0, (4,2,0) rot 10,
+  (2,2,4) rot −20, Gruppe „Base“), Reload, alle 3 in der
+  echten Liste multi-selektiert („Rotate Selected (3)“,
+  Label ehrlich inkl. Rotate, `01`), Winkel 90 eingetragen,
+  echter Button-Klick → Positionen exakt (0.667, 3.333),
+  (0.667, −0.667), (4.667, 1.333) um Pivot (2, 1.333),
+  Yaws 90/100/70, Höhe unverändert, Toast nennt Pivot und
+  „AI ids rebound for 0“ (kein AI-Graph ohne Mount, ehrlich
+  0) (`02`).
+- Gruppe per API gesperrt, Rotate erneut geklickt → 400,
+  Positionen/Yaws unverändert (`03`). Winkel-Feld geleert,
+  Rotate geklickt → ehrlicher Toast „angle must be a number
+  (degrees, empty is not 0)“, keine Änderung (`04`).
+- 0 Page-Errors; Responses ≥400 nur die Mount-404s + der
+  absichtliche Lock-400.
+
+### Tests
+
+`tests/test_paket_z_pivot_rotate.py` (8 Tests): 90°-Rotation
+um das Zentrum inkl. ID-Dedupe (kein doppeltes Pivot-
+Gewicht), Yaw-Normalisierung, ein Undo + Redo; Schwerpunkt-
+und Abstandserhaltung bei 37°; Winkel-Normalisierung
+(270°→−90°, ±180°-Halbdrehung) + Einzelobjekt auf der
+Stelle; volle Drehung/Winz-Winkel als No-op ohne Undo
+(auch gesperrt); 12 Verweigerungsfälle ohne Mutation/Undo
+(fehlend, falsches Level, leer/falscher Typ, ID-Cap, Lock,
+NaN/Inf/Bool/Winkel-Cap); korrupte Position/Yaw verweigert;
+AI-Rebind ehrlich gezählt (2 bei Erfolg, 0 bei Fehler, kein
+Aufruf beim Einzelobjekt); Frontend-/Handbuch-Wiring inkl.
+Abwesenheit der veralteten Texte. Gesamtsuite: 670 →
+**678 grün** (1 env-gated Skip), Node-Syntaxchecks (alle
+`frontend/*.js`) sauber. Ruff hier nicht installiert
+(CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Pivot-Rotation und der Yaw-Vorzeichen-Frage in der
+Engine), Blocker 2 (DLL-Neubau), Blocker 3 (Versions-Bump),
+Blocker 5 (GitHub-CI). Weiter offen, bewusst:
+Gruppen-Hierarchie, Multi-Scale (erst sinnvoll, wenn
+`scale` in den Export kommt), Dialog-Editor-Tiefe +
+Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
+Rotation (Nils' Entscheidung), globale Stores (Migration).
+Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup
+aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.

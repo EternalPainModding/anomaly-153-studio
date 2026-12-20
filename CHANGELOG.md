@@ -14,13 +14,24 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Pivot rotation for multi-select (Paket Z): "Rotate
+  Selected" turns a whole selection around its centre
+  (mean X/Z, height unchanged) by a Δ° angle, atomically
+  with one undo step; each object's yaw turns along and
+  is normalised to (-180, 180], locked groups refuse the
+  whole rotation, and AI ids are rebound (and counted)
+  only for objects that actually moved. Scale stays
+  single-object on purpose -- it is not part of the Lua
+  spawn export. Also fixed: stale multi-select help texts
+  ("rotate/delete need a single selection"), and empty
+  Δ/angle fields no longer parse as a silent 0.
 - Group multi-delete/duplicate (Paket Y): a multi-selection can
   now be deleted (confirm dialog, one undo step) or duplicated
   with the Move Δ values as copy offset, both atomically --
   one locked/missing/wrong-level object refuses the whole op.
   Copies get fresh ids/names and their `story_id` is cleared
   (it must stay unique), and become the new selection so they
-  can be moved right away. Rotate/scale stay single-object.
+  can be moved right away.
 - Group multi-move (Paket X): a multi-selection can now be
   shifted by a ΔX/ΔY/ΔZ delta atomically (one undo step, locked
   groups refuse the whole move, AI ids rebound and counted
