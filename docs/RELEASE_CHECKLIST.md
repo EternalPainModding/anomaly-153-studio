@@ -1,4 +1,4 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket Z, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AA, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
@@ -47,6 +47,11 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AA: Scale-Ehrlichkeit (geprüft: Engine-
+Spawn/Lua hat kein Scale-Muster — kein Fake-Export, kein
+Multi-Scale; stattdessen Warnbox im Placement-Panel mit
+exakter Zahl, Lua-Warnung + Script-Header, Export-Gate trägt
+`PLACED_SCALE_NOT_EXPORTABLE`, Scale-Bounds 0,05–20).
 Erledigt seit Paket Z: Pivot-Rotation für Multi-Select
 („Rotate Selected“ dreht die Auswahl atomar um ihr
 Zentrum, Höhe unverändert, Yaw dreht mit und wird auf
@@ -127,7 +132,10 @@ nur lokal.
       Multi-Duplicate (Kopien ausgewählt, `story_id` geleert);
       Pivot-Rotation (Rotate Selected, z. B. 90°) — im Spiel
       prüfen, ob die Objekte wie im Viewport gedreht stehen
-      (Yaw-Vorzeichen Engine vs. Editor).
+      (Yaw-Vorzeichen Engine vs. Editor). Scale: Objekt
+      skalieren (Warnbox im Panel), exportieren
+      (Export-Warnung `PLACED_SCALE_NOT_EXPORTABLE`), in-game
+      spawnt es mit Scale 1 (Engine hat kein Scale).
 - [ ] Config-Index gegen echte Configs (Treffer für bekannte
       Sections/Items), Quest-Blueprint-Validierung ohne Softlock.
 - [ ] LTX-Tab an echten Basis-Configs: Datei editieren + Save

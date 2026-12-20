@@ -4033,3 +4033,120 @@ Rotation (Nils' Entscheidung), globale Stores (Migration).
 Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup
 aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AA: Scale-Ehrlichkeit statt Fake-Export + Härtung (20.12.2026, Nacht)
+
+### Prüfung: Kann `scale` ehrlich in Export/Lua landen? Nein.
+
+Geprüft, nicht geraten:
+
+- Der Engine-Spawn-Record trägt nur Position + Angle
+  (`backend/spawn_parser.py`: `position`, `angle`, LVID/GVID,
+  Section/Name — kein Scale-Feld in `all.spawn`/`level.spawn`).
+- Das Lua-Spawn-Muster ist vollständig
+  `alife_create(section, pos, lvid, gvid)` + `se_obj.angle`
+  (Placed-Objekte und Spawn-Overrides). Ein Scale-Parameter
+  oder Setter existiert darin nicht.
+- In den Addon-Testdaten (`~/workspace/testdata/new-levels-053/`,
+  nur gelesen, nichts committet: 167 LTX, 6 Scripts) und im
+  ganzen Repo: **0 Treffer** für `set_scale`, `visual_scale`
+  oder `scale_factor`. Es gibt also kein belegtes Engine-Muster,
+  auf das ein Export ehrlich aufsetzen könnte.
+- Ein erfundenes Lua-Feld `scale = …` in der Spawn-Tabelle wäre
+  ein Fake (die Engine liest es nie), ein skaliertes OGF-Klon-
+  Verfahren wäre ein eigenes, unvalidiertes Großprojekt.
+  **Entscheidung: kein Scale-Export, kein Multi-Scale.** Scale
+  bleibt Einzelobjekt-Editor-Faktor — aber der stille Verlust
+  wird geschlossen (unten).
+
+### Stiller Verlust geschlossen
+
+Vorher: Scale wurde persistiert, im Viewport gezeigt und per
+Rotate/Scale-Button/Gizmo geändert, fiel im Export aber
+kommentarlos weg — und die `lua_gen`-Warnungen wurden im
+Export-Gate gar nicht übernommen. Jetzt:
+
+- **Lua-Generierung** (`project_service.generate_lua_spawn_script`):
+  jedes Objekt mit `scale != 1` (inkl. ungültigem Legacy-Scale
+  wie `"huge"`/Bool/NaN) wird namentlich in `warnings` genannt
+  (max. 10 + Restzähler), als `scale_not_exported_count`/
+  `scale_not_exported` (Cap 50) strukturiert zurückgegeben und
+  als `-- WARNING:`-Kommentar in den Script-Header geschrieben.
+  Die Spawn-Tabelle enthält weiterhin **kein** Scale-Feld.
+  `simulate_lua_spawn_script` reicht Warnungen durch (auch im
+  Lupa-missing-Pfad).
+- **Export-Gate** (`export_project_to_db0`): `lua_gen`-Warnungen
+  landen jetzt in den Gate-Warnungen, Scale als
+  `PLACED_SCALE_NOT_EXPORTABLE`, Rest als `PLACED_LUA_WARNING`.
+  Export bleibt möglich (Warnung, kein Blocker), meldet aber
+  ehrlich, dass skalierte Objekte in-game mit Scale 1 spawnen.
+- **UI-Warnung:** gelbe Warnbox im Placement-Panel mit exakter
+  Zahl („Warning: N placed object(s) here have editor scale
+  != 1 … they spawn at scale 1 in-game (export warns too)“),
+  aktualisiert bei jedem Listen-Render; Auswahl-Label,
+  Rotate/Scale-Button-Tooltip, Scale-Gizmo-Tooltip, Handbuch
+  und Toast nach Rotate/Scale („Scale is now X (editor-only
+  …)“) sagen dasselbe. Lua-Placer-Simulation und
+  „Generate Lua“ zeigen die Backend-Warnungen im Badge/Toast.
+- **Scale-Bounds:** `place`/`update`/`rotate_scale` verweigern
+  Scale außerhalb 0,05–20 vor Mutation/Undo (0/negativ/riesig
+  wurde vorher still persistiert und machte Objekte unsichtbar
+  bzw. viewport-sprengend). Rotation wendet sich bei
+  verweigertem Scale nicht halb an. Legacy-Scale außerhalb der
+  Bounds in alten States bleibt lesbar und wird von der
+  Export-Warnung genannt statt weggeworfen.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+aus `git archive HEAD` außerhalb des Repos, kein Mount
+(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8791,
+danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-aa/`.
+Ehrlich: erster QA-Lauf scheiterte am Session-Token (401 bei
+API-Calls ohne Cookie); zweiter Lauf über Browser-Fetch.
+
+- 2 Objekte per API platziert (`paket_aa_big` Scale 2,
+  `paket_aa_normal` Scale 1), Place mit Scale 0 → 400 mit
+  ehrlicher Meldung, Lua-Generierung →
+  `scale_not_exported_count: 1`, Warnung nennt `paket_aa_big
+  (scale 2.0)`, Header-WARNING im Script, kein `scale =` in
+  der Spawn-Tabelle.
+- Reload, Map-Tab: gelbe Warnbox sichtbar mit exakter Zahl
+  (`01`), skaliertes Objekt in der echten Liste selektiert,
+  echter Rotate/Scale-Klick → Scale 2,3, Rot 45°, Toast
+  „Scale is now 2.3 (editor-only … spawns at scale 1
+  in-game)“, Warnbox bleibt (`02`).
+- 0 Page-Errors; Responses ≥400 nur die Mount-404s + der
+  absichtliche Scale-400.
+
+### Tests
+
+`tests/test_paket_aa_scale_honesty.py` (7 Tests): Bounds bei
+Place (0/negativ/0,01/20,5/1000 verweigert ohne Undo,
+0,05/1/1,15/20 ok), Update atomar (verweigerter Scale dreht
+nicht halb, ein Undo stellt Scale wieder her), Lua nennt
+skalierte + ungültige Objekte und erfindet kein Scale-Feld,
+Scale 1 bleibt still, .db0-Export (Subprozess, isolierte
+Root) trägt `PLACED_SCALE_NOT_EXPORTABLE` mit Namen,
+Frontend-/Handbuch-Wiring inkl. Abwesenheit einer
+`group_scale`-Op. Gesamtsuite: 678 → **685 grün**
+(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js`)
+sauber. Ruff hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Scale-Warnung: skaliertes Objekt exportieren und
+in-game Scale 1 + Export-Warnung prüfen), Blocker 2
+(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Scale-Export/Multi-Scale bleiben bewusst
+ungebaut, bis ein belegtes Engine-Muster existiert (z. B.
+aus Nils' Basis-Configs/Scripts) — dann wäre es ein eigenes
+Paket mit In-Game-Validierung. Weiter offen, bewusst:
+Gruppen-Hierarchie, Dialog-Editor-Tiefe + Spawn-Katalog
+(brauchen Basis-Configs), Trash-/Originals-Rotation (Nils'
+Entscheidung), globale Stores (Migration). Go/No-Go
+unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup
+aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.

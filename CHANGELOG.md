@@ -14,6 +14,18 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Honest editor-only scale (Paket AA): checked against the
+  spawn record (position+angle only), the Lua spawn pattern
+  (`alife_create` + `se_obj.angle`) and the addon test data
+  (no `set_scale`/`visual_scale` anywhere) -- the engine has
+  no scale to export to, so no fake Lua scale field and no
+  multi-scale were built.  Instead the silent loss is closed:
+  the placement panel warns with the exact count of scaled
+  objects, Lua generation names them (warning + script
+  header), the .db0/MO2 export gate carries
+  `PLACED_SCALE_NOT_EXPORTABLE` instead of dropping the
+  warning, and scale is bounded to 0.05-20 (refused before
+  mutation/undo).
 - Pivot rotation for multi-select (Paket Z): "Rotate
   Selected" turns a whole selection around its centre
   (mean X/Z, height unchanged) by a Δ° angle, atomically
