@@ -19,6 +19,16 @@ All notable changes to this project are documented in this file.
   `.bak` backups, project-generation guards against cross-project
   writes, honest `FEATURE_UNAVAILABLE` (503) for modules that are
   not in the build instead of fake success.
+- Native library build is scripted and verified:
+  `tools/build_fast_cform.py` builds `fast_cform.dll` /
+  `libfast_cform.so` with the export list pinned to the nine
+  entry points and refuses to replace the library unless the
+  export table (incl. all payload packers) verifies. The
+  checked-in Windows DLL still predates the packers and must be
+  rebuilt before release (see `docs/RELEASE_CHECKLIST.md`).
+- Security audit of the graph/config-index/group/export APIs:
+  graph count and nesting caps, config-id length cap, export
+  field caps, and honest HTTP status on zip-export failure.
 - Test suite grown to 500+ unit tests (stdlib `unittest`, no game
   files needed); CI runs Linux/Windows × Python 3.10–3.12 plus
   frontend syntax checks, narrow Ruff, and the static release gate.

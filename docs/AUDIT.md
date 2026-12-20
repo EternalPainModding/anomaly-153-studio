@@ -11,7 +11,7 @@
 **Stand:** Branch `refactor/phase1-5-audit` (Basis `refactor/phase1-stability`,
 davor Phase 0 Sicherheit + Phase 1 Stabilität). Kein Push. Tab-Layout
 unverändert, keine neuen Features, keine Spieldaten im Repo.
-Fortsetzung: Phase 1.6 und die Nacht-Pakete A–Q stehen weiter unten
+Fortsetzung: Phase 1.6 und die Nacht-Pakete A–R stehen weiter unten
 in diesem Dokument (Branch `refactor/phase1-6-hardening`); die
 historischen Abschnitte bleiben unverändert.
 
@@ -2983,3 +2983,162 @@ Core-Mount-Zeit), danach Release-Paket (DLL-Neubau, Bump,
 Archive, CI). Payload-Restkandidat nach v0.2: zlib-Sektionen
 mit asynchronem Decoder. Kaltstart-Rest bleibt die
 Erst-Materialisierung aus den `.db0`.
+
+## Paket R: zlib verworfen (Messung) + DLL-Build-Vorbereitung + Security-Audit (20.12.2026, Nacht)
+
+### zlib-Payload-Sektionen: gemessen und verworfen
+
+Offen aus Paket Q: zlib-Sektionen wären deutlich kleiner, aber
+der Decoder ist synchron; `DecompressionStream` würde ihn
+asynchron machen. Paket R hat das end-to-end an den echten
+Promzone-Payloads gemessen (GEO5 79,2 MB + CFR4 49,5 MB =
+128,8 MB), statt zu schätzen:
+
+- Größe: zlib Level 1 → 59,2 MB (45,9 %/46,1 %), Level 6 →
+  55,9 MB. Server-Kompression kalt +2,1 s (Level 1, beide
+  Payloads; Level 6 +3,7 s), Python-Dekompression 0,61 s.
+- Browser (Headless Chromium, Loopback, beide Payloads parallel,
+  `fetch` + `arrayBuffer`, Median aus 5): Identity **219 ms**,
+  HTTP-gzip Level 1 **494 ms**, manuelles
+  `DecompressionStream('deflate')` **612 ms**. Einzeln: Geom
+  136/330/407 ms, CFORM 93/202/234 ms.
+
+Entscheidung: **kein GEO6/CFR5, kein asynchroner Decoder.**
+Der Studio-Server bindet nur 127.0.0.1 (nativ zero-socket), es
+gibt keine Netzstrecke, auf der Kompression Zeit zurückgewinnen
+könnte — Dekompression kostet auf Loopback mehr als der
+gesparte Transfer, und sektionweises zlib müsste dieselben
+Bytes mit mehr Stream-Overhead dekomprimieren, kann die
+Whole-Payload-Zahlen also nicht schlagen. Format bleibt
+GEO5/CFR4 mit Legacy-Fallbacks GEO2/CFRM (alte DLL); Tests
+pinnen, dass kein `DecompressionStream`/`Content-Encoding`
+still einzieht und der Server loopback-only bleibt.
+Reproduzierbar: `tools/bench_payload_compression.py`
+(Größe/Server-Kosten; Browser-Zahlen oben). Wiederaufnahme nur,
+falls Payloads je über ein echtes Netz serviert werden.
+
+### DLL-Build-Vorbereitung
+
+Neu: `tools/build_fast_cform.py` — der dokumentierte Build-Pfad
+für Blocker 2 der Release-Checkliste. Baut
+`backend/fast_cform.dll` (MSVC `/LD` aus x64 Native Tools oder
+MinGW `x86_64-w64-mingw32-gcc`, auch Cross von Linux) bzw.
+`libfast_cform.so`, pinnt die Exporte per generierter `.def`
+auf exakt die neun Einstiegspunkte (3 Originale + 6 Packer;
+die alte MinGW-DLL exportierte die ganze CRT mit, 51 Exporte),
+baut in eine Temp-Datei und ersetzt das Ziel erst nach
+bestandener Verifikation. Verifikation ist pure Python
+(PE-Export-Tabelle inkl. x86-64-Machine-Check, ELF-`.dynsym`),
+läuft also auch unter Windows ohne objdump und für eine
+cross-gebaute DLL, die hier nicht ladbar ist; `--verify`
+prüft vorhandene Libraries, `--dry-run` zeigt den Befehl.
+
+Ehrlich geprüft auf dieser Maschine: **keine Windows-Toolchain
+vorhanden** (kein MinGW/MSVC; Clang vorhanden, aber ohne
+Windows-Headers — `stdlib.h` fehlt), die DLL wurde hier also
+**nicht** neu gebaut und das Skript sagt das mit Exit 2 statt
+einen Build zu faken. Verifiziert: `--verify` an der
+eingecheckten DLL fällt korrekt durch (PE x64, 51 Exporte, alle
+6 Packer fehlen), an der `.so` besteht er (9/9); ein echter
+Linux-Build über das Skript in ein Scratch-Ziel verifiziert
+9/9 Exporte und lädt per ctypes. Offen bleibt: Bau auf
+Windows/MinGW + Smoke-Test (Level laden, Payload-Stats
+GEO5/CFR4), dann DLL einchecken — Schritte in
+`docs/RELEASE_CHECKLIST.md` (Blocker 2 aktualisiert).
+
+### Security-Audit der neuen APIs (Graph, Config-Index, Gruppen, Export)
+
+Geprüft: Auth (alle `/api`-Routen Token + Host-Allowlist;
+POST zusätzlich Origin + JSON-Content-Type; QA-Endpunkte
+gated), Traversal (`safe_join`/`sanitize_component` auf
+Export-/Download-/Projektpfaden, Symlink-Containment),
+Caps, Injection (Lua/XML/LTX-Escaping in Export-Bundle und
+Quest-Export, Identifier-Validierung), ehrliche Fehler
+(Status-Codes, kein Fake-Erfolg). Gruppen-APIs
+(`group_assign`/`group_state`/Autosave) waren bereits
+vollständig gecappt (Objekte, IDs, Gruppen, Namenslänge,
+Lock-Semantik atomar). Vier Funde gefixt, alle mit Tests:
+
+1. **Graph-Anzahl unbegrenzt über die Graph-API.** Der
+   Autosave-Payload cappt `graphs` auf 512, aber
+   `save_graph_payload` nicht — beliebig viele `graph_id`s
+   konnten den Autosave-State (wird bei jedem Save komplett
+   neu geschrieben) unbegrenzt wachsen lassen. Jetzt ein
+   gemeinsames `MAX_GRAPHS_PER_PROJECT = 512` für beide
+   Schreibpfade; Update eines vorhandenen Graphen bleibt am
+   Cap erlaubt, neuer Graph darüber → 400 `GRAPH_LIMIT`,
+   nichts geschrieben.
+2. **Tief verschachtelte Graph-Felder → 500.** Node-/Edge-
+   Felder werden verbatim persistiert; tausende
+   Verschachtelungsebenen sprengten das Rekursionslimit in
+   `json.dumps`/`deepcopy`. Iterativer Tiefen-/Container-
+   Walk in `validate_graph_entry` (Tiefe ≤ 32, ≤ 250.000
+   Container) → sauberer 400 `INVALID_GRAPH`.
+3. **Config-Index-IDs ohne Längen-Cap.** Ein präparierter
+   Config-Eintrag wurde zur Multi-MB-Index-ID (Sektionsname,
+   Dialog-/String-IDs, Referenz-Sets). Jetzt
+   `MAX_ID_CHARS = 256`; Übersprungenes landet ehrlich in
+   `cap_reasons` und degradiert die Completeness statt
+   still zu verschwinden.
+4. **Export-`mod_name` unbegrenzt → 500.** Wurde zum
+   >255-Byte-Dateinamen (`tm_<mod>.ltx`, ZIP-Name, MO2-Ordner)
+   und uncaught `OSError`. Jetzt ehrliche Ablehnung über
+   128 Zeichen (`INVALID_MOD_NAME` db0 / `INVALID_EXPORT_FIELD`
+   ZIP, dort auch `author`/`description` ≤ 4096) statt stiller
+   Kürzung. Browser-QA fand zusätzlich: ZIP-Export antwortete
+   HTTP 200 mit `ok:false` und das Frontend schwieg bei
+   Fehlschlag — jetzt ehrlicher Status (400) + Fehler-Toast.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte
+Studio-Kopie außerhalb des Repos, Testdaten-Mount
+`new-levels-053`, Server nur 127.0.0.1, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-r/`.
+
+- Promzone lädt unverändert GEO5/CFR4 (`geomBytes: 79247169`,
+  `cformBytes: 49524154`, Decode 181/269 ms im Browser),
+  Overview texturiert (`01`), keine Löcher/Risse gegenüber
+  Paket Q; Meta identisch (3736.0k Tris, 975 Spawns).
+- Security-Proben live: `/api/config_index` und
+  `/api/quests/graph` ohne Token → 401; mit Session:
+  Export `mod_name` 300 Zeichen → 400 `INVALID_MOD_NAME`
+  (db0) bzw. 400 `INVALID_EXPORT_FIELD` (ZIP), tief
+  verschachtelter Graph → 400 `INVALID_GRAPH`,
+  Config-Index 200 (206 Dateien, ehrliche Counts).
+  0 Page-Errors; einzige Responses ≥400 sind die drei
+  absichtlichen 400-Proben.
+- Ehrliche Grenzen: zwei QA-Läufe hingen unter SwiftShader
+  (Tab-Klick/Screenshot ohne pausierte Render-Schleife) und
+  wurden verworfen; keine FPS-Aussage für die 5600G-APU;
+  Basis-Texturen fehlen im Test-Mount weiter.
+
+### Tests
+
+`tests/test_paket_r_zlib_dll_security.py` (19 Tests):
+Graph-Cap (neu darüber abgelehnt, Update erlaubt),
+Tiefen-Cap (Validierung + API 400, nichts gespeichert),
+Normalgraph bleibt valide, Config-Index-Übersize-Sektion/IDs
+übersprungen mit Cap-Grund + degradierter Completeness,
+Export-Feld-Caps db0/ZIP, ZIP-Export-HTTP-Status + Toast
+(Quell-Pin), DLL-Exportliste == C-Definitionen ==
+ctypes-Bindings, eingecheckte DLL fällt ehrlich durch
+(6 Packer fehlen), `.so` besteht, Garbage/trunkierte PE wird
+abgelehnt, `.def`-Pinning, Build-Befehle MinGW/MSVC/Linux,
+fehlende Toolchain → Exit 2 ohne Build, Checklisten-Doku,
+zlib-Mess-Tool Roundtrip/Ratio + Verdict beide Richtungen,
+kein zlib-Format/kein `Content-Encoding` im Bestand,
+Loopback-only-Pin. Gesamtsuite: 591 → **610 grün**
+(1 env-gated Skip; ein Lauf hatte einen Flaky-Timeout im
+Parallel-Fuzz-Test, Wiederholung + Einzeltest grün).
+Ruff (CI-Scope + tools) sauber.
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Playtest an Nils' Installation (Blocker 1) und
+DLL-Neubau auf Windows/MinGW mit dem neuen Skript inkl.
+Smoke-Test (Blocker 2, jetzt ausführbar dokumentiert),
+danach Release-Paket (Bump, Archive, CI). zlib ist bis zu
+einem echten Netz-Transport erledigt/verworfen, kein
+offener Payload-Kandidat mehr vor v0.2.
