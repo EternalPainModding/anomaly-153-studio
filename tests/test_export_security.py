@@ -30,14 +30,24 @@ class ExportTraversalTests(unittest.TestCase):
                     "bad]\\n[injected": {"title_text": "x"},
                     "good_quest": {"title_id": 'a"b', "title_text": "<b>hi</b>"},
                 }
-                res = v.export_project_to_db0({
+                # Paket L: a traversal project name sanitises to an
+                # unknown project and is refused, not created.
+                refused = v.export_project_to_db0({
                     "project": "../../evilproj",
+                    "archive_name": "../../evil.db0",
+                    "mod_name": "Test Mod",
+                })
+                # The active project with an evil archive name still
+                # exports, contained inside the studio tree.
+                res = v.export_project_to_db0({
                     "archive_name": "../../evil.db0",
                     "mod_name": "Test Mod",
                 })
                 # Autosave with traversal project name
                 v.load_autosave_state("../../../evilautosave")
-                print(json.dumps({"ok": res["ok"], "archive": res["archive_name"],
+                print(json.dumps({"ok": res["ok"],
+                                  "refused_code": refused.get("code"),
+                                  "archive": res["archive_name"],
                                   "out": res["output_db0"]}))
                 """
             )
@@ -49,6 +59,8 @@ class ExportTraversalTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
             out = json.loads(proc.stdout.strip().splitlines()[-1])
             self.assertTrue(out["ok"])
+            self.assertEqual(out["refused_code"], "PROJECT_NOT_FOUND")
+            self.assertFalse((root / "projects" / "evilproj").exists())
             self.assertNotIn("/", out["archive"])
             self.assertNotIn("..", out["archive"])
             self.assertTrue(str(Path(out["out"]).resolve()).startswith(str(root.resolve())))
