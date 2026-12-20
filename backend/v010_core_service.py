@@ -584,6 +584,12 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
         lvid = _placement_int(body, "lvid", 0, problems)
         gvid = _placement_int(body, "gvid", 362, problems)
         story_id = _placement_str(body, "story_id", "", problems)
+        # Paket I: editor group/layer name for placed objects.  Free
+        # text label persisted with the object (state autosave); the
+        # 3D tab groups/filters/hides by it.  Empty = ungrouped.
+        group = _placement_str(body, "group", "", problems)
+        if len(group) > 64:
+            problems.append("'group' must be at most 64 characters")
         # UUID suffix: name/id can never collide, even for objects
         # placed within the same millisecond or after deletions
         # (the old obj_<ms>_<len+1> scheme collided in both cases).
@@ -633,6 +639,7 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                 "rot_y": rot_y, "scale": scale,
                 "lvid": lvid, "gvid": gvid,
                 "story_id": story_id,
+                "group": group,
             }
             objs.append(new_obj)
             result = {
@@ -661,10 +668,14 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
         for k in ("x", "y", "z", "rot_y", "scale"):
             if k in body and body[k] is not None:
                 updates[k] = round(_placement_number(body, k, 0.0, problems), 3)
-        for k in ("name", "section", "mesh", "story_id"):
+        for k in ("name", "section", "mesh", "story_id", "group",
+                  "category"):
             if k in body and body[k] is not None:
                 if not isinstance(body[k], str):
                     problems.append(f"'{k}' must be a string")
+                elif k == "group" and len(body[k].strip()) > 64:
+                    problems.append(
+                        "'group' must be at most 64 characters")
                 else:
                     updates[k] = body[k].strip()
         if problems:
@@ -1823,6 +1834,96 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
     refs_by_node: Dict[str, List[Dict[str, Any]]] = {}
     for r in references:
         refs_by_node.setdefault(r["node_id"], []).append(r)
+
+    # Paket I: info-portion playthrough.  Fixpoint over declaration
+    # order: a node fires once every {+info} it waits for has been
+    # granted by an already-fired node and no {-info} it forbids has
+    # been granted; firing grants its own +info portions.  Infos with
+    # no producer in this graph are *external* (dialogs/scripts/base
+    # game): strictly they block (status blocked_external) unless the
+    # caller sets simulation_assume_external, in which case they count
+    # as granted from the start and are listed as assumptions -- the
+    # UI must never present an assumed playthrough as proven.
+    # One possible order is reported, not all interleavings
+    # ({-info}-gated nodes are scheduled first, see below).
+    assume_external = bool(payload.get("simulation_assume_external"))
+    produced_by: Dict[str, List[str]] = {}
+    waits_by: Dict[str, List[str]] = {}
+    forbids_by: Dict[str, List[str]] = {}
+    for info, producers in info_flow["produced"].items():
+        for nid in producers:
+            produced_by.setdefault(nid, []).append(info)
+    for info, consumers in info_flow["consumed"].items():
+        for nid in consumers:
+            waits_by.setdefault(nid, []).append(info)
+    for info, consumers in info_flow.get("consumed_negative",
+                                         {}).items():
+        for nid in consumers:
+            forbids_by.setdefault(nid, []).append(info)
+    external_infos = sorted(info_flow["without_producer"])
+    granted = set(external_infos) if assume_external else set()
+    declared = [str(n.get("id")) for n in nodes if n.get("id")]
+    # {-info} gates only hold *before* the info is granted, so nodes
+    # carrying one are scheduled ahead of plain nodes each pass --
+    # otherwise declaration order alone would report a false block
+    # for a node the player can legitimately finish first.
+    declared.sort(key=lambda nid: (0 if forbids_by.get(nid) else 1,
+                                   order_index.get(nid, 0)))
+    fired: List[str] = []
+    fired_set = set()
+    progress = True
+    while progress:
+        progress = False
+        for nid in declared:
+            if nid in fired_set:
+                continue
+            if all(info in granted for info in waits_by.get(nid, [])) \
+                    and not any(info in granted
+                                for info in forbids_by.get(nid, [])):
+                fired.append(nid)
+                fired_set.add(nid)
+                granted.update(produced_by.get(nid, []))
+                progress = True
+    playthrough: List[Dict[str, Any]] = []
+    granted_so_far = set(external_infos) if assume_external else set()
+    for step_no, nid in enumerate(fired, 1):
+        playthrough.append({
+            "step": step_no, "node_id": nid, "status": "fires",
+            "waits_for": sorted(waits_by.get(nid, [])),
+            "external_waits": sorted(
+                i for i in waits_by.get(nid, [])
+                if i in info_flow["without_producer"]),
+            "produces": sorted(produced_by.get(nid, [])),
+            "granted_before": sorted(granted_so_far),
+        })
+        granted_so_far.update(produced_by.get(nid, []))
+    blocked: List[str] = []
+    for nid in declared:
+        if nid in fired_set:
+            continue
+        blocked.append(nid)
+        waiting = sorted(i for i in waits_by.get(nid, [])
+                         if i not in granted)
+        external_waiting = [i for i in waiting
+                            if i in info_flow["without_producer"]]
+        neg_blocked = sorted(i for i in forbids_by.get(nid, [])
+                             if i in granted)
+        playthrough.append({
+            "step": None, "node_id": nid,
+            "status": ("blocked_external"
+                       if waiting and len(external_waiting) == len(waiting)
+                       and not neg_blocked else "blocked"),
+            "waits_for": sorted(waits_by.get(nid, [])),
+            "waiting_for": waiting,
+            "external_waiting": external_waiting,
+            "waiting_producers": {
+                i: info_flow["produced"].get(i, [])
+                for i in waiting if i not in external_waiting},
+            "blocked_by_negative": neg_blocked,
+            "produces": sorted(produced_by.get(nid, [])),
+            "granted_before": sorted(granted),
+        })
+    step_by_node = {s["node_id"]: s for s in playthrough}
     simulation = {
         "order": sim_order + sim_cycle,
         "roots": [nid for nid in sim_order if in_deg.get(nid, 0) == 0],
@@ -1830,8 +1931,20 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                             key=lambda x: order_index.get(x, 0)),
         "cycle_nodes": sim_cycle,
         "steps": [{"node_id": nid,
-                   "references": refs_by_node.get(nid, [])}
+                   "references": refs_by_node.get(nid, []),
+                   "status": step_by_node.get(nid, {}).get("status"),
+                   "produces": step_by_node.get(nid, {}).get(
+                       "produces", []),
+                   "waiting_for": step_by_node.get(nid, {}).get(
+                       "waiting_for", [])}
                   for nid in sim_order + sim_cycle],
+        "playthrough": playthrough,
+        "fired": fired,
+        "blocked": blocked,
+        "assume_external": assume_external,
+        "external_infos": external_infos,
+        "granted_infos": sorted(granted),
+        "complete": bool(declared) and not blocked,
     }
 
     err_cnt = sum(1 for i in issues if i["severity"] == "ERROR")

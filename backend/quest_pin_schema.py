@@ -292,6 +292,10 @@ def validate_pin_edges(nodes: List[Dict[str, Any]],
 
 _INFO_PRODUCER = re.compile(r"(?<![A-Za-z0-9_])\+([A-Za-z][A-Za-z0-9_]*)")
 _INFO_CONSUMER = re.compile(r"\{\+([A-Za-z][A-Za-z0-9_]*)")
+# Paket I: {-info} gates ("only while NOT granted") -- the simulation
+# playthrough needs them, otherwise a node that must run *before* an
+# info-portion is granted looks unconditionally fireable.
+_INFO_CONSUMER_NEG = re.compile(r"\{-([A-Za-z][A-Za-z0-9_]*)")
 
 
 def info_portion_flow(nodes: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -305,6 +309,7 @@ def info_portion_flow(nodes: List[Dict[str, Any]]) -> Dict[str, Any]:
     """
     produced: Dict[str, List[str]] = {}
     consumed: Dict[str, List[str]] = {}
+    consumed_negative: Dict[str, List[str]] = {}
     for node in nodes:
         nid = str(node.get("id") or "")
         for field in ("on_init", "on_complete", "give_info"):
@@ -324,10 +329,16 @@ def info_portion_flow(nodes: List[Dict[str, Any]]) -> Dict[str, Any]:
                 consumed.setdefault(info, [])
                 if nid not in consumed[info]:
                     consumed[info].append(nid)
+            for info in _INFO_CONSUMER_NEG.findall(val):
+                consumed_negative.setdefault(info, [])
+                if nid not in consumed_negative[info]:
+                    consumed_negative[info].append(nid)
     without = sorted(info for info in consumed if info not in produced)
     return {
         "produced": {k: produced[k] for k in sorted(produced)},
         "consumed": {k: consumed[k] for k in sorted(consumed)},
+        "consumed_negative": {k: consumed_negative[k]
+                              for k in sorted(consumed_negative)},
         "without_producer": without,
     }
 
