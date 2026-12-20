@@ -34,7 +34,7 @@ Go to [**Releases (`v0.1.1-alpha`)**](https://github.com/EternalPainModding/anom
 - **Tab 1 — Story, Dialog & Quest Builder:** Create or edit quests and NPC dialogs in a visual node graph, edit conditions in the right-hand Inspector, or pick 3D target coordinates directly from the map.
 - **Tab 2 — 3D World & Eden Placement:** Pick any Anomaly level (e.g. `l01_escape`), click any 3D object or spawn to inspect it, or place new objects with **Snap to Ground (`G`)** and **Surface Normal (`N`)**.
 - **Tab 3 — 3D Asset & `.OGF` Viewer:** Browse and preview `.ogf` models and `.dds` textures directly from the `.db0` archives.
-- **Tab 4 — `.db0` Export & Spawn Check:** Run the pre-flight/spawn checks in the Console, then export your mod as a `.db0` file or MO2 `.zip` package. **Tab 5** is the in-app Handbook & Shortcuts; further editor panels (particles, shaders/engine assets, LTX) are previews whose backends are partly not in this build yet (they say so instead of faking results).
+- **Tab 4 — `.db0` Export & Spawn Check:** Run the pre-flight/spawn checks in the Console, then export your mod as a `.db0` file or MO2 `.zip` package. **Tab 5** is the in-app Handbook & Shortcuts; further panels (particles, shaders/engine assets, landscape, LTX) are hidden lab previews: the LTX editor reads/saves real files, the particle/shader/landscape panels have no working backend in this build and say so (disabled controls, HTTP 503) instead of faking results.
 
 <details>
 <summary><b>Running from Source (Optional — Python 3.10+)</b></summary>
@@ -67,7 +67,7 @@ The download above is `v0.1.1-alpha`. Work since then (security
 hardening, typed quest-graph pins with Condition/Action nodes, live
 validation + simulation, whole-graph persistence per project with
 **Reset Graph…** back to the fresh config state and a selectable
-**Custom graph**, config-reference index, Promzone base showcase) is
+**Custom graph**, config-reference index, placed-object groups with persisted hide/lock, Promzone base showcase) is
 **not in a release yet** — see the `Unreleased` section of
 [`CHANGELOG.md`](CHANGELOG.md) and the honest audit/blocker list in
 [`docs/AUDIT.md`](docs/AUDIT.md). Running from source (above) gets

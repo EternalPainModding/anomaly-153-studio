@@ -43,6 +43,14 @@ All notable changes to this project are documented in this file.
 ### Editor & content
 - One shared Undo/Redo history across spawns, placed objects,
   visuals and the quest graph.
+- Placed-object groups: multi-select assignment (atomic), persisted
+  per-level+group hide-in-3D and lock (editor-only, still exported;
+  the backend refuses edits to locked groups).
+- Preview panels audited and labelled honestly: particle/shader/
+  landscape/static-prop/navmesh-builder controls without a backend
+  are disabled or marked preview-only with no invented counts; the
+  LTX editor is real. See the preview inventory in `docs/AUDIT.md`
+  (Paket N) for the v0.2 scope recommendation.
 - Promzone station base showcase (smart terrain, squads, quests,
   dialog) built and validated through the studio APIs; see
   `docs/promzone-base.md`. In-game verification is still open.

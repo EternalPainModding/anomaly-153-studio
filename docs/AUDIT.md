@@ -2246,3 +2246,162 @@ Nicht blocker für eine Alpha: flache Gruppen, Functor-Gates nur
 markiert statt evaluiert, RU experimentell. Nächster Schritt:
 Playtest an Nils' Installation (Blocker 1), danach Bump + Build
 (Blocker 2–4) in einem Release-Paket.
+
+## Paket N: Gruppen-Tiefe + Preview-Scope + Robustheit (20.12.2026, Nacht)
+
+### Gruppen: Multi-Select + persistierte Sichtbarkeit/Sperre
+
+Gruppen waren flach (nur `group`-String pro Objekt, Einzel-
+Zuweisung, Sichtbarkeit nur als flüchtiger Layer-Filter). Jetzt:
+
+- **Multi-Select-Zuweisung:** Die Placed-Objects-Liste ist eine
+  echte Mehrfachauswahl (Ctrl/Cmd- bzw. Shift-Klick, Primär-
+  auswahl = zuletzt hinzugefügtes Objekt für den Inspektor).
+  `Set Group (N)` ruft die neue Backend-Op `group_assign`:
+  atomar (alle IDs existieren, gleiches Level, keine gesperrte
+  Quell-/Zielgruppe — sonst wird die ganze Zuweisung mit Grund
+  verweigert und nichts geändert), ein Undo-Schritt, Cap 1.000
+  IDs. Move/Rotate/Delete/Inspektor/Gizmo verweigern ehrlich bei
+  Mehrfachauswahl statt still nur das Primärobjekt zu treffen.
+- **Persistierte Sichtbarkeit/Sperre pro Level+Gruppe:**
+  `placed_group_state` im Projekt-Autosave
+  (`{level: {group: {visible, locked}}}`, nur Nicht-Defaults
+  gespeichert, auch „ungrouped“ kann Zustand tragen). Neue Op
+  `group_state` (nur Gruppen mit Objekten auf dem Level, bool-
+  validiert, Caps 256 Level × 512 Gruppen, undo-fähig). UI:
+  Gruppe im Gruppenfilter wählen, dann „Hide group in 3D“ /
+  „Lock group“; ohne Gruppenwahl sind die Checkboxen deaktiviert
+  und der Grund steht daneben. Versteckte Gruppen verlassen den
+  3D-Viewport (bleiben in Liste + Export, `[hidden]`/`[locked]`-
+  Marker in Liste/Filter/Optgroup, graue Ringe bei Lock, kein
+  Gizmo bei Lock/Multi).
+- **Lock wird im Backend erzwungen**, nicht nur in der UI:
+  Move/Rotate/Update (inkl. Umbenennen + Reassign), Delete,
+  Clear (mit Anzahl + Gruppennamen), Place in gesperrte Gruppe
+  und `group_assign` aus/in gesperrte Gruppen antworten
+  `GROUP_LOCKED` ohne Mutation und ohne Undo-Verbrauch;
+  Entsperren geht immer, No-op-Updates bleiben ehrlich ok.
+  Überall steht dabei: Editor-only, Objekte exportieren weiter.
+  Promzone-Rebuild (Clear + Place) propagiert einen Lock-Fehler
+  ehrlich statt halb zu bauen.
+- **State-Hygiene:** Gruppen-State wird beim Laden eintragsweise
+  sanitisiert (kaputte Einträge fallen auf Defaults, kein
+  Quarantäne des ganzen Autosaves), leere Gruppen werden
+  geprunt (kein Auferstehen alter Flags bei Namenswiederver-
+  wendung), Pre-Paket-N-States laden unverändert, fehlende
+  State-Keys leaken nicht mehr vom Vorprojekt (Objekte/Edits/
+  Graphen/Gruppen-State resetten auf leer). Autosave-Payloads
+  validieren Gruppen-State strikt und cappen `placed_objects`
+  (10.000) sowie `graphs` (512 Einträge).
+
+Grenzen ehrlich: Gruppen bleiben flach (keine Hierarchie, kein
+Gruppen-Transform/Multi-Move), Lock schützt nicht vor Undo/Redo
+oder Hand-Editieren der State-Datei, und die Autosave-Payload
+kann Objekte weiterhin als Ganzes ersetzen (State-Sync, kein
+Editor-Pfad).
+
+### Preview-Panels: Inventar + Scope-Empfehlung für v0.2
+
+Inventar aller Preview-/503-Flächen (UI + Backend-Routen):
+
+| Fläche | Backend | Stand nach Paket N |
+|---|---|---|
+| Tab 1 Quest/Dialog, Tab 2 3D/Eden/Zone Director, Tab 3 OGF, Tab 4 Export, Tab 5 Handbook | vorhanden | echt, sichtbar (Core) |
+| AI-Nodes-Layer (Z) | `level.ai` lesen | echt, jetzt als „view only“ beschriftet |
+| Smart-Terrain/Waypoints, Spawn-Katalog (Map-Buttons) | vorhanden | echt (Listen/Counts) |
+| LTX-Editor (Lab, versteckt) | lesen/speichern echt | hartcodierte „1.148“-Zahl entfernt, echte Trefferzahl + Leerzustand; Export-Weg der gespeicherten Dateien braucht Playtest |
+| Particle-Tab (Lab, versteckt) | kein Katalog im Repo (`particles_index.json` fehlt), Save = lokale JSON-Notiz | „2D approximation“, erfundene „37 Kategorien/2.370 Effekte“ + „Live WebGL“ entfernt, Leerzustand ohne Katalog, Save als „local only, kein In-Game-Effekt“ beschriftet, Canvas ohne Effekt leer |
+| Shader/PPE/SDK07-Tab (Lab, versteckt) | Overview nur mit Index-Datei (fehlt im Repo), Inspect/Validate/Compile 503 | Preview-Badge + Warnhinweis, erfundene Counts (397/325) entfernt, Controls bei 503 deaktiviert, Validator-Button deaktiviert |
+| Landscape-Drawer + 5-Layer-Patcher | 503 (`landscape`, `level_5layer_patcher`) | war schon ehrlich deaktiviert, bleibt |
+| xrAI-NavMesh-Builder, ActorEditor-OGF-Patch, DDS/THM-Pipeline, PPE/.xr-Compiler | 503 | waren schon deaktiviert, bleiben |
+| „Bake Static 3D Prop + CFORM“ | 503 (`static_prop_placer`) | **Fund:** war aktiv und versprach Backen; jetzt deaktiviert + beschriftet wie die anderen |
+| Nur Backend-503, keine UI | `hom_snd_env`, `all_spawn_compiler` (Inspect ist echt), `alao_lua_optimizer`, NavMesh-Edit/Verify | ehrliche 503-Antworten, keine Fake-Erfolge |
+| Service-nicht-geladen-503 | Smart-Terrain/Item-Cloner/Grass/Typechecker/Presets (Module im Repo) | nur bei Import-Fehler, ehrlich |
+
+**Empfehlung v0.2 (Entscheidung Nils, nichts gelöscht):**
+Drin/sichtbar: Core-Tabs 1–5 wie jetzt. LTX-Editor im Lab
+versteckt lassen, bis der Export-Weg im Playtest bewiesen ist.
+Raus aus der sichtbaren UI (Code behalten): Particle- und
+SDK07-Tabs, Landscape-Drawer und alle deaktivierten 503-Buttons
+— sie sind ehrlich beschriftet, kosten aber Vertrauen und
+Support-Fragen; als versteckte Lab-Flächen schaden sie nicht.
+Damit ist Blocker 5 aus Paket M entscheidungsreif: Scope =
+Core + ehrlich verstecktes Lab.
+
+### Robustheit: Fuzz/Stress auf neue APIs
+
+- **Graph-Validierung war quadratisch:** Ein Eintrag mit 2.000
+  Knoten × 200 `compiled_into`-Records auf fehlende Knoten hing
+  > 10 s (Rescan aller Knoten pro Record + unbegrenzte
+  Problemliste). Jetzt O(1)-Set-Lookups, Cap 512 Records/Knoten,
+  Token-/Label-Caps, Problemliste bei 100 gedeckelt (mit
+  Weglass-Vermerk): derselbe Fuzz läuft in ~0,13 s.
+  `selected_id` als Liste crashte mit unhashable TypeError;
+  falsche Typen (Kind/Label/Graph-ID mit Whitespace) werden
+  jetzt als Probleme gemeldet statt zu crashen.
+- **Config-Index:** Referenz-Sets (Info/Dialog/Squad/Give-Task),
+  Sektionstabelle, Parents pro Sektion und die Skipped-Liste
+  waren unbegrenzt. Jetzt Caps (500k Sektionen/Refs, 64 Parents,
+  1.000 gespeicherte Skipped-Namen bei exakter Zählung); jeder
+  Cap-Treffer steht in `cap_reasons` und stuft die
+  Vollständigkeit ehrlich herab. Nicht-Text-Einträge und kaputte
+  VFS-Einträge (Größe kein Int, negative Größe, Nicht-Bytes)
+  werden übersprungen statt zu crashen.
+- **Persistenz/Gruppen:** siehe State-Hygiene oben; dazu
+  Fuzz-Payloads für Graph-Reset/Save (falsche Typen, String-
+  Confirm, Überlängen) und `group_assign`/`group_state`
+  (fehlende/fremde IDs, Über-Cap, Nicht-Bool) — alles ehrliche
+  Fehler ohne Mutation.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Studio-
+Kopie in `/tmp` (Repo-Zustand unberührt), Testdaten-Mount
+`new-levels-053`, Server nur 127.0.0.1:8798, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-n/`.
+
+- 3 Objekte platziert, 2 per Listen-Multi-Select gewählt
+  („Set Group (2)“, Auswahl-Label ehrlich), Gruppe `Base`
+  zugewiesen (`01`).
+- Filter `Base` → Hide: 3D-Kinder 3 → 1, Liste zeigt
+  `[hidden]`; Lock: Move/Delete verweigert mit Toast, Positionen
+  unverändert, Konsole loggt „editor-only, still exported“ (`02`).
+- **Reload:** Gruppen-State restored (`Base (2) [hidden]
+  [locked]` im Filter, weiter 1 3D-Kind) (`03`); Unlock/Unhide
+  über die Checkboxen → State leer, 3 3D-Kinder.
+- Particle-Tab: „no catalog in this build“, Save „local only“,
+  Preview-Notiz (`04`). SDK07: Preview-Badge, alle Controls
+  deaktiviert, ehrlicher 503-Text (`05`). Landscape-Drawer
+  deaktiviert mit Grund (`06`); Static-Prop/NavMesh/5-Layer-
+  Buttons deaktiviert (API-Check im QA-Ergebnis).
+- 0 Page-Errors; Responses ≥400 nur Textur-404 (Pillow fehlt in
+  der QA-Umgebung, wie Paket K/L) und der erwartete SDK07-503.
+
+### Tests
+
+`tests/test_paket_n_groups_preview_robust.py` (17 Tests):
+Multi-Assign atomar + Undo/Redo + No-op, Batch-Verweigerung
+(fehlend/fremdes Level/leer/falscher Typ/Über-Cap) ohne
+Mutation, Hide/Lock persistiert + Reload + Level-Unabhängigkeit
++ Default-Entfernung, Lock verweigert Move/Rotate/Update/
+Delete/Clear/Place/Assign ohne Mutation/Undo, Gruppen-State-
+Validierung + Pruning + Ungrouped, korrupter Gruppen-State wird
+sanitisiert/geprunt, Autosave-Payload-Gate, Preview-Wiring
+(keine Fake-Claims, deaktivierte 503-Buttons), Graph-Fuzz
+(unhashable/falsche Typen, compiled_into-Explosion gebunden,
+Reset/Save-Fuzz), Config-Index-Fuzz (Nicht-Text, Cap-Herab-
+stufung, Skipped-Zählung, VFS-Guards), Node-Suite inkl. neuer
+Gruppen-State-Helfer. Gesamtsuite: 528 → **545 grün**
+(1 env-gated Skip).
+
+### Offene Punkte / nächster Schritt
+
+Gruppen-Hierarchie und Multi-Move/Transform bewusst nicht
+gebaut (flach bleibt, aber jetzt mit Tiefe bei Auswahl/
+Sichtbarkeit/Sperre). Preview-Scope ist entscheidungsreif,
+aber die Entscheidung (Lab versteckt lassen vs. 503-Buttons aus
+der UI nehmen) liegt bei Nils. Index-Vollständigkeit, LTX-
+Export-Weg und Texturen brauchen weiter die echte Installation.
+Nächster Schritt unverändert: Playtest an Nils' Installation
+(Blocker 1 aus Paket M), danach Release-Paket (Bump + Build).
