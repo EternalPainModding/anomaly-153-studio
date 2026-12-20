@@ -994,6 +994,182 @@ def build_files(spawn_lua_code: str) -> Dict[str, str]:
     return files
 
 
+
+def _own_config_texts() -> Dict[str, str]:
+    """Rendered base files as configs-relative texts for indexing."""
+    bundles = build_dialog_bundles()
+    strings = _quest_strings()
+    fragments = []
+    for npc in ("prom_station_trader", "prom_station_mechanic"):
+        fragments.append(bundles[npc]["fragment_xml"].strip())
+        for lang, key in (("eng", "eng"), ("rus", "rus")):
+            for sid, text in bundles[npc]["strings"][key].items():
+                strings.setdefault(sid, {})[lang] = text
+    texts = {
+        "mod_system_prom_station.ltx": _render_mod_system_ltx(),
+        "misc/task/tm_prom_station.ltx": _render_task_ltx(),
+        "misc/mod_simulation_prom_station.ltx":
+            _render_simulation_patch(),
+        "gameplay/dialogs_prom_station.xml":
+            "<game_dialogs>\n" + "\n".join(fragments)
+            + "\n</game_dialogs>\n",
+        "gameplay/character_desc_prom_station.xml":
+            _render_character_desc(),
+        "gameplay/npc_profile_prom_station.xml":
+            _render_npc_profile(),
+        "text/eng/st_prom_station.xml":
+            _render_string_table(strings, "eng"),
+        "text/rus/st_prom_station.xml":
+            _render_string_table(strings, "rus"),
+    }
+    for section, spec in NPC_SECTIONS.items():
+        texts[f"scripts/promzona/{section}_logic.ltx"] = \
+            _render_npc_logic(section, spec)
+    return texts
+
+
+def validate_against_config_index(
+        external_known: Optional[Dict[str, Any]] = None,
+        external_complete_kinds: Optional[Any] = None
+        ) -> Dict[str, Any]:
+    """Check every base reference against own files + mounted data.
+
+    Own references (quest/dialog/string/profile ids the base itself
+    defines) must resolve in the base's own rendered files -- a miss
+    is a definition bug and blocks export.  External references
+    (vanilla parents, dm_* dialogs, simulation squad, placement
+    sections) resolve against the combined all.spawn + config index;
+    unresolved ones are warnings while their kind is not proven
+    complete (addon mount), and errors once it is.
+    """
+    import config_index_service
+    import v010_core_service
+
+    own = config_index_service.build_index_from_texts(
+        _own_config_texts())
+    if external_known is None:
+        import spawn_data_service
+        combined = spawn_data_service.combined_reference_registry()
+        external_known = combined["known_refs"]
+        external_complete_kinds = combined["refs_complete_kinds"]
+        external_summary = combined["summary"]
+    else:
+        external_summary = None
+    complete = {str(k) for k in (external_complete_kinds or [])}
+    own_known = own["known_refs"]
+    generic: set = set()
+    by_kind = {k: set(v) for k, v in external_known.items()}
+
+    references: List[Dict[str, Any]] = []
+    errors: List[str] = []
+    warnings: List[str] = []
+    warned: set = set()
+
+    def check(ref: str, kind: str, source: str, own_expected: bool):
+        if not ref:
+            return
+        if any(r["ref"] == ref and r["kind"] == kind
+               and r["source"] == source for r in references):
+            return
+        in_own = ref in own_known.get(kind, []) or (
+            kind in ("npc", "target")
+            and ref in own_known.get("section", []))
+        in_external = v010_core_service._ref_resolved(
+            ref, kind, generic, by_kind)
+        resolved_in = ("own" if in_own else
+                       "external" if in_external else "unresolved")
+        references.append({
+            "ref": ref, "kind": kind, "source": source,
+            "own_expected": own_expected,
+            "resolved_in": resolved_in,
+            "kind_complete": kind in complete})
+        if resolved_in == "unresolved":
+            msg = (f"{source}: {kind} '{ref}' not found in "
+                   f"{'own base files' if own_expected else 'mounted data'}")
+            if own_expected or kind in complete:
+                if (ref, kind) not in warned:
+                    errors.append(msg)
+                    warned.add((ref, kind))
+            elif (ref, kind) not in warned:
+                warned.add((ref, kind))
+                warnings.append(
+                    msg + " (kind not proven complete in this "
+                          "mount; expected from the full game)")
+
+    # Placements: NPC sections are own, object sections external.
+    for place in PLACEMENTS:
+        own_section = place["section"] in NPC_SECTIONS
+        check(place["section"],
+              "npc" if place["category"] == "npc" else "section",
+              f"placement {place['name']}", own_section)
+    # NPC definitions: parent/profile/logic.
+    for section, spec in NPC_SECTIONS.items():
+        check(spec["parent"], "npc", f"npc {section} parent", False)
+        if spec.get("profile"):
+            check(spec["profile"], "profile",
+                  f"npc {section} profile", True)
+    # Quests: giver, string ids, condlist references.
+    for quest in QUESTS:
+        check(quest["giver"], "npc", f"quest {quest['id']} giver",
+              True)
+        check(quest["id"], "task", f"quest {quest['id']}", True)
+        for suffix in ("_name", "_text"):
+            check(quest["id"] + suffix, "string",
+                  f"quest {quest['id']} title/descr", True)
+        node: Dict[str, Any] = {"id": quest["id"]}
+        for line in quest["ltx"]:
+            if "=" in line:
+                key, value = line.split("=", 1)
+                node[key.strip()] = value.strip()
+        for field in ("job_descr", "fetch_descr",
+                      "task_complete_descr"):
+            if node.get(field):
+                check(node[field], "string",
+                      f"quest {quest['id']} {field}", True)
+        for ref in v010_core_service.extract_quest_references(node):
+            if ref["ref"] in (quest["id"],):
+                continue
+            check(ref["ref"], ref["kind"],
+                  f"quest {quest['id']} {ref['field']}",
+                  ref["ref"].startswith("prom_station_"))
+    # Dialogs: own ids + info flow; actor_dialog refs from the
+    # character descriptions (dm_* are vanilla/external).
+    for npc, dialogs in DIALOGS.items():
+        for dlg in dialogs:
+            check(dlg["id"], "dialog", f"dialogs of {npc}", True)
+    for ref in own["dialog_refs"]:
+        check(ref, "dialog", "character_desc actor_dialog",
+              ref.startswith("prom_station_"))
+    # Simulation patch + character-desc externals.
+    check(SMART_TERRAIN, "smart_terrain", "simulation patch", False)
+    check("stalker_sim_squad_novice", "squad",
+          "simulation patch", False)
+    check("stalker_terrain", "section",
+          "character_desc terrain_sect", False)
+    for item in ("wpn_fort", "ammo_9x18_fmj"):
+        check(item, "item", "character_desc supplies", False)
+    for sid in EXTRA_STRINGS:
+        check(sid, "string", "extra strings", True)
+
+    unresolved = [r for r in references
+                  if r["resolved_in"] == "unresolved"]
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "warnings": warnings,
+        "references": references,
+        "reference_count": len(references),
+        "resolved_own": sum(1 for r in references
+                            if r["resolved_in"] == "own"),
+        "resolved_external": sum(1 for r in references
+                                 if r["resolved_in"] == "external"),
+        "unresolved": unresolved,
+        "own_counts": own["counts"],
+        "external_complete_kinds": sorted(complete),
+        "external_summary": external_summary,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Studio project application + export
 # ---------------------------------------------------------------------------
@@ -1089,9 +1265,11 @@ def export_base(output_dir: str | Path, spawn_lua_code: str,
     (nothing is written) and is reported with its reason.
     """
     definition = validate_definition(parsed)
+    config_refs = validate_against_config_index()
     graph = validate_quests_and_dialogs()
     smart = build_smart_terrain_design()
-    gate_errors = list(definition["errors"])
+    gate_errors = list(definition["errors"]) + list(
+        config_refs["errors"])
     if not graph.get("ok"):
         gate_errors.append(
             f"quest/dialog graph validation failed: {graph.get('issues')}")
@@ -1119,7 +1297,8 @@ def export_base(output_dir: str | Path, spawn_lua_code: str,
         reference = export_bundle.reference_validation(
             target / "gamedata", level=LEVEL)
         gate_errors.extend(e["message_en"] for e in reference["errors"])
-    warnings = list(definition["warnings"])
+    warnings = list(definition["warnings"]) + list(
+        config_refs["warnings"])
     if reference:
         warnings.extend(w["message_en"] for w in reference["warnings"])
     if smart.get("center_gvid") == 0:
@@ -1142,4 +1321,9 @@ def export_base(output_dir: str | Path, spawn_lua_code: str,
                          "chains": len(smart.get("waypoint_chains", [])),
                          "center_gvid": smart.get("center_gvid")},
         "reference_gate": (reference or {}).get("typechecker"),
+        "config_references": {
+            k: config_refs.get(k) for k in
+            ("ok", "reference_count", "resolved_own",
+             "resolved_external", "unresolved", "own_counts",
+             "external_complete_kinds")},
     }
