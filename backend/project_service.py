@@ -333,7 +333,13 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
         # All strings go through escape_lua_string inside double quotes;
         # stripping single quotes (the old approach) allowed breakout via
         # backslashes and newlines.
-        raw_id = str(o.get("id") or f"obj_{idx}")
+        # A story_id is the stable identity of a placed object: the
+        # placement API mints a fresh UUID on every (re)placement, so
+        # keying the spawn storage by UUID would respawn duplicates
+        # into an existing savegame after every rebuild (Paket C).
+        # Objects without a story_id keep their placement id.
+        raw_id = str(o.get("story_id") or "").strip() \
+            or str(o.get("id") or f"obj_{idx}")
         # Duplicate ids silently suppress spawns in-game (the storage
         # key already exists), so make them unique instead (audit fix).
         obj_id_raw = raw_id

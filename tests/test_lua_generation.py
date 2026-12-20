@@ -43,8 +43,14 @@ class LuaInjectionTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
             lua = json.loads(proc.stdout.strip().splitlines()[-1])["lua"]
             # The payload must appear only escaped inside a string literal,
-            # never as a bare statement.
-            self.assertIn('\\"}; os.execute(\\"id\\"); --', lua)
+            # never as a bare statement.  Since Paket C the spawn id is
+            # the (stable) story_id when present, so the malicious
+            # story_id is the payload that must stay escaped in both
+            # the id and story_id fields; the placement UUID payload
+            # no longer reaches the script at all.
+            self.assertIn('id = "a\\" .. evil() .. \\""', lua)
+            self.assertIn('story_id = "a\\" .. evil() .. \\""', lua)
+            self.assertNotIn("os.execute", lua)
             for line in lua.splitlines():
                 self.assertFalse(line.strip().startswith("os.execute"), line)
             self.assertIn("x = 0.0", lua)  # non-numeric coordinate coerced

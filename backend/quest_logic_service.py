@@ -1137,7 +1137,22 @@ def build_moddb_addon_zip(payload: dict) -> dict:
                 staged.write_bytes(data)
         bundle_report = export_bundle.bundle_into_gamedata(
             ROOT, active_project, staging_gd)
-        reference = export_bundle.reference_validation(staging_gd)
+        # Gate against the level the export actually targets (payload
+        # level, else the editor's active level) -- the default
+        # l01_escape made every non-Cordon spawn GVID a false error
+        # (Paket C: promzona GVIDs blocked by the Cordon range).
+        export_level = str(payload.get("level") or "").strip()
+        if not export_level:
+            try:
+                import v010_core_service as _v010
+                with _v010._STATE_LOCK:
+                    export_level = str(
+                        _v010.CURRENT_STATE.get("active_level")
+                        or "l01_escape")
+            except Exception:
+                export_level = "l01_escape"
+        reference = export_bundle.reference_validation(
+            staging_gd, level=export_level)
         gate_errors = bundle_report["errors"] + reference["errors"]
         for issue in bundle_report["warnings"] + reference["warnings"]:
             warnings.append(issue["message_en"])

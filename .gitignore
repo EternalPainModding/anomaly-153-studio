@@ -26,6 +26,9 @@ tools/Modelfile.qwen-clerk
 tools/qwen_clerk.py
 config/studio_settings.local.json
 tools/win_runtime/
+# atomic_write backup copies of local/project files (Paket C: project
+# switching regenerated these on every build)
+*.bak
 
 # User mod input / local tooling (never commit game files or local state)
 addons_input/

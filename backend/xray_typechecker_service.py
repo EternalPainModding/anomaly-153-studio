@@ -292,12 +292,29 @@ def gvid_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape") -
     gvid_to_level = idx["gvid_to_level"]
 
     resolved_lvl = _resolve_level_name(level_name, ranges)
-    lvl_range = ranges.get(resolved_lvl, (362, 640) if "escape" in level_name else (0, 65535))
-    valid_set = sets.get(resolved_lvl, set(range(lvl_range[0], lvl_range[1] + 1)))
+    # The bundled index only covers the base-game levels.  For a level
+    # it does not know (e.g. New Levels' promzona, GVID 5345-5559 in
+    # its all.spawn game graph) the old fallback range 0..65535 made
+    # every GVID "valid" -- a fake pass.  Honest behaviour instead:
+    # a GVID that belongs to a *known* other level is an error, a
+    # GVID unknown to the index is reported as unverifiable (warning),
+    # never silently validated.
+    level_known = resolved_lvl in sets
+    lvl_range = ranges.get(resolved_lvl, (0, 65535))
+    valid_set = sets.get(resolved_lvl, set())
 
     errors: List[str] = []
     warnings: List[str] = []
     checked_gvids: List[Dict[str, Any]] = []
+    unverifiable_gvids: Set[int] = set()
+
+    def _classify(gval: int) -> bool:
+        if level_known:
+            return gval in valid_set
+        if gval in gvid_to_level:
+            return False
+        unverifiable_gvids.add(gval)
+        return True
 
     # 1a. Check gamedata/scripts/*.script
     scripts_dir = gd_dir / "scripts"
@@ -319,7 +336,7 @@ def gvid_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape") -
                         found_in_line.append(val)
                 for gval in found_in_line:
                     actual_lvl = gvid_to_level.get(gval, "unknown")
-                    is_valid = gval in valid_set
+                    is_valid = _classify(gval)
                     checked_gvids.append({
                         "file": f"scripts/{sf.name}",
                         "line": lineno,
@@ -330,8 +347,7 @@ def gvid_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape") -
                     if not is_valid:
                         errors.append(
                             f"[gvid_check] scripts/{sf.name}:{lineno}: Ungültige GVID {gval} "
-                            f"(gehört zu Level '{actual_lvl}'). Erlaubter Bereich für '{resolved_lvl}': "
-                            f"{lvl_range[0]}..{lvl_range[1]}."
+                            f"(gehört zu Level '{actual_lvl}', nicht zu '{resolved_lvl}')."
                         )
 
     # 1b. Check gamedata/configs/**/*.ltx
@@ -347,7 +363,7 @@ def gvid_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape") -
                 if m:
                     gval = int(m.group(1))
                     actual_lvl = gvid_to_level.get(gval, "unknown")
-                    is_valid = gval in valid_set
+                    is_valid = _classify(gval)
                     checked_gvids.append({
                         "file": str(rel_path),
                         "line": lineno,
@@ -358,17 +374,25 @@ def gvid_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape") -
                     if not is_valid:
                         errors.append(
                             f"[gvid_check] {rel_path}:{lineno}: Ungültige GVID {gval} "
-                            f"(gehört zu Level '{actual_lvl}'). Erlaubter Bereich für '{resolved_lvl}': "
-                            f"{lvl_range[0]}..{lvl_range[1]}."
+                            f"(gehört zu Level '{actual_lvl}', nicht zu '{resolved_lvl}')."
                         )
 
+    if unverifiable_gvids:
+        warnings.append(
+            f"[gvid_check] Level '{resolved_lvl}' is not in the bundled "
+            f"game-graph index (base levels only); GVID(s) "
+            f"{sorted(unverifiable_gvids)} could not be verified against "
+            f"a graph -- check them against the level's all.spawn "
+            f"(Paket B parser) instead of trusting this check."
+        )
     return {
         "id": "gvid_check",
         "name": "Check 1: Game Graph GVID Range Verification",
         "ok": len(errors) == 0,
         "status": "passed" if not errors else "failed",
         "level": resolved_lvl,
-        "valid_gvid_range": [lvl_range[0], lvl_range[1]],
+        "level_known": level_known,
+        "valid_gvid_range": [lvl_range[0], lvl_range[1]] if level_known else None,
         "checked_count": len(checked_gvids),
         "checked_gvids": checked_gvids,
         "errors": errors,
