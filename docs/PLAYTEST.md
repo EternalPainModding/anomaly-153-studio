@@ -177,7 +177,17 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    `Q/E` sinken/steigen, `Shift` schnell; Loslassen stoppt.
    `W` ohne RMB bleibt Gizmo-Move, Pan geht per
    `Strg`+Links-Drag. **Melden, wenn:** Look zu schnell/langsam
-   oder Pan-Wechsel stört. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
+   oder Pan-Wechsel stört.
+   **Plain/Gizmo/Clipboard (Paket AG):** Layers-Menü →
+   **Plain (no textures)** an: Gebäude/Terrain/Spawns flach
+   ohne Texturen (Marker bleiben farbig), aus → Texturen
+   exakt zurück, nichts bleibt grau. Toolbar **Gizmo: Local**
+   an einem gedrehten Objekt: Achsen drehen mit dem Objekt
+   (Scale bleibt immer lokal). Objekte kopieren (`Strg+C`),
+   Browser komplett neu starten, Studio öffnen, `Strg+V`:
+   Clipboard und Gizmo-Local sind noch da. **Melden, wenn:**
+   Plain etwas Graues zurücklässt oder das Clipboard nach
+   Neustart leer ist. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
    hinterher, Undo nimmt mehr/weniger als einen Schritt zurück.
 
 ## 5. FPS messen (Editor)

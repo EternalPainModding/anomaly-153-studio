@@ -4738,3 +4738,126 @@ dem Backend geseedet wie bisher). Go/No-Go unverändert:
 **GO für Alpha-Vorbereitung, No-Go für Tag/Release.**
 Nächster Schritt: Abschluss-Backup aktualisieren, dann Nils'
 Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AG: Plain-Texturmodus + Gizmo World/Local + Clipboard-Persistenz (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie/Global-Stores sind Konzept/Migration,
+Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
+Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
+bräuchte Bounding-Boxes im Backend, History-Persistenz ein
+eigenes Restore-Konzept, Drag aus der Liste ein größerer
+Interaktions-Umbau. Die größten hier lösbaren Reste waren:
+(1) P1 „echte Texturmodi (Plain/Textur/Wireframe für alle
+Klassen)“ — Wireframe gab es, Plain fehlte komplett;
+(2) Audit-Tabelle „kein Local/World-Toggle“ am Gizmo;
+(3) offener AF-Punkt „Clipboard-Persistenz“ (Clipboard starb
+beim Browser-Neustart).
+
+### Umgesetzt
+
+- **Plain-Modus** (Layers-Menü, „Plain (no textures)“):
+  versteckt Texturen an Level-Geometrie (CFORM-Klassen inkl.
+  Atlas-Seiten und Terrain-Splat), Spawn-OGFs und platzierten
+  Objekten. Pro Material werden `map`/`color`/`vertexColors`
+  gestasht und beim Ausschalten exakt wiederhergestellt
+  (WeakMap, kein Leak über Level-Wechsel). Weiß-getintete
+  Textur-Materialien fallen auf das Fallback-Grau `0xb8c2cc`
+  zurück statt auszubrennen, andere Tints bleiben; Terrain
+  zeigt in Plain wieder seine Vertex-Farben. Materialien ohne
+  Map (Marker, Ringe, Cages, Fallbacks) werden nie angefasst —
+  Selektionsfarben können nicht versehentlich plattgemacht
+  werden; Tooltip/Handbuch nennen diese Grenze (Ghost bleibt
+  texturiert). Spät eintreffende Materialien (Atlas-Seiten,
+  Splat, Spawn-/Placed-OGFs) laufen erneut durch
+  `toggleMapLayers()` und joinen den aktuellen Modus statt
+  texturiert aufzuploppen — das fixt nebenbei, dass spät
+  geladene Placed-OGFs auch Wireframe ignorierten.
+- **Gizmo World/Local** (Toolbar-Select): World = Kartenachsen,
+  Local = Achsen des selektierten (gedrehten) Objekts, per
+  `TransformControls.setSpace`. Wahl wird im Browser gemerkt
+  (`localStorage`), korrupte Werte fallen ehrlich auf World
+  zurück. Scale bleibt in TransformControls immer lokal —
+  Select-Tooltip und Handbuch sagen es, statt Local für Scale
+  zu versprechen.
+- **Clipboard-Persistenz:** Copy speichert das Placed-Clipboard
+  zusätzlich in `localStorage` (nur dieser Browser, nichts
+  verlässt die Maschine), `story_id` wird nie persistiert.
+  Restore nur bei bestandener Validierung mit denselben
+  Caps wie das Backend (≤1000 Objekte, String-Caps, endliche
+  Zahlen, Scale 0,05–20, Section nicht leer) — korrupt/
+  übergroß wird ignoriert, nie halb restored. Storage
+  blockiert/voll: Copy geht weiter für die Session, der Toast
+  sagt ehrlich, dass es nicht persistiert wurde.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+des Arbeitsbaums außerhalb des Repos, kein Mount (Level-404
+ehrlich), Server nur 127.0.0.1:8796, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-ag/`.
+Ehrlich: erster QA-Lauf scheiterte am Start-Tab (Handbuch statt
+Map, wie bei AF), zweiter Lauf sauber. Ohne Mount gibt es keine
+echte Level-Textur, deshalb wurde eine synthetische texturierte
+Box als CFORM-Mesh eingehängt — geprüft ist damit der echte
+Material-Stash/Restore-Pfad in der Seite, nicht die Optik an
+echten Atlas-Texturen (das bleibt Nils' Playtest).
+
+- Texturierte Box (`01`) → Plain per echter Checkbox an: Box
+  grau, `map === null`, Farbe `b8c2cc` (`02`) → Plain aus:
+  exakt dieselbe Textur zurück (`map === tex`), Farbe wieder
+  weiß (`03`).
+- Gizmo-Select auf Local: `transformControl.space === 'local'`,
+  in `localStorage` gespeichert (`04`).
+- 2 Objekte platziert, Select All + Copy (427 Byte Storage,
+  keine `story_id` darin), Seite neu geladen: Clipboard
+  restored (2 Objekte, Quelle `l01_escape`), Gizmo weiter
+  Local (Select + Control), Paste mit Δ10/0/0 → 4 Objekte,
+  Toast ehrlich „AI ids rebound for 0, 2 without fresh AI ids
+  (no level.ai mounted …)“ (`05`).
+- 0 Page-Errors; Responses ≥400 nur die Mount-404s ohne
+  Spieldaten (CFORM/Geom/AI/Terrain-Splat, je 2× wegen Reload).
+
+### Tests
+
+Neu `tests/test_paket_ag_plain_gizmo_clipboard.py` (7 Tests):
+die drei Logik-Kerne werden aus den ausgelieferten Frontend-
+Dateien extrahiert und echt unter Node ausgeführt (Plain-
+Stash/Restore inkl. Tint-/Marker-Schutz und Idempotenz;
+Gizmo local/world/korrupter Wert; Clipboard-Restore gültig
+inkl. `story_id`-Drop sowie 10 korrupte/übergroße Fälle, die
+alle `null` liefern), dazu Wiring-/Handbuch-Pins.
+`test_wireframe_state_reapplied_after_atlas` prüft jetzt die
+ganze `toggleMapLayers`-Funktion statt eines 1200-Zeichen-
+Fensters (Funktion ist durch Plain gewachsen).
+Gesamtsuite: 729 → **736 grün** (1 env-gated Skip),
+Node-Syntaxchecks aller `frontend/*.js` sauber. Ruff hier
+nicht installiert (CI prüft).
+Ehrlicher Umgebungs-Fund: der erste Suite-Lauf hatte 1 Error
+(`No space left on device` im Streaming-Pack-Test), weil das
+512-MB-`/tmp`-tmpfs mit alten Paket-Scratch-Kopien voll war
+(3,1 MB frei). Nichts Fremdes gelöscht; Suite mit
+`TMPDIR` im Workspace erneut gefahren → grün. Alte
+`/tmp/paket-*`-Scratch-Kopien bei Gelegenheit aufräumen
+(Entscheidung/Aktion außerhalb dieses Pakets).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Plain-Modus an echter Atlas-/Splat-Textur, Gizmo-Local-
+Gefühl an gedrehten Objekten und Clipboard nach echtem
+Browser-Neustart), Blocker 2 (DLL-Neubau), Blocker 3
+(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen, bewusst:
+Gruppen-Hierarchie, Dialog-Editor-Tiefe + Spawn-Katalog
+(brauchen Basis-Configs), Trash-/Originals-Rotation (Nils'
+Entscheidung), globale Stores (Migration), Mesh-Kanten-Align
+(Bounding-Boxes im Backend), Drag aus der Liste,
+History-Persistenz über Browser-Neustart (eigenes
+Restore-Konzept). Go/No-Go unverändert: **GO für
+Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
+Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+`docs/PLAYTEST.md`.

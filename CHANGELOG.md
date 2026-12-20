@@ -14,6 +14,21 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Plain mode, gizmo axes, clipboard persistence (Paket AG):
+  **Layers & Visibility** gains **Plain (no textures)** --
+  level geometry, spawn OGFs and placed objects render flat
+  (terrain shows its vertex colours again) so shapes stay
+  readable, and switching back restores the exact textures;
+  markers, rings and the placement ghost keep their colours,
+  as the tooltip and handbook state.  The new **Gizmo:
+  World/Local** select switches the transform gizmo between
+  map axes and the selected object's own rotated axes (scale
+  is always local, and is labelled so); the choice is
+  remembered in the browser.  The placed-object clipboard
+  now also survives a browser restart (stored in this
+  browser only, `story_id` never stored, restored only after
+  validation against the backend caps; if browser storage
+  is blocked/full the copy toast says it is session-only).
 - History panel + Eden fly (Paket AF): the one undo history
   is now visible in the map inspector (kind + label per entry,
   newest undo / next redo first); clicking an entry jumps

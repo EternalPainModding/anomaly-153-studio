@@ -1,4 +1,4 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AF, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AG, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
@@ -47,6 +47,15 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AG: Plain-Texturmodus (Layers-Menü,
+Level-Geometrie/Spawn-OGFs/platzierte Objekte ohne Texturen,
+exakter Restore, Marker/Ringe/Ghost ehrlich ausgenommen,
+spät geladene Materialien joinen den Modus) + Gizmo
+World/Local (Toolbar-Select, im Browser gemerkt, Scale
+bleibt immer lokal und wird so beschriftet) + Clipboard-
+Persistenz (Copy überlebt Browser-Neustart per localStorage,
+`story_id` nie gespeichert, Restore nur validiert mit
+Backend-Caps, Storage-Fehler ehrlich im Toast).
 Erledigt seit Paket AF: History-Panel im Map-Inspector (eine
 History sichtbar: Kind + Label, Undo neueste/Redo nächste
 zuerst, Klick springt dorthin, erste Verweigerung stoppt den
@@ -207,7 +216,13 @@ nur lokal.
       AI-Rebind-Zahl, `story_id` auf Kopien leer; Level
       wechseln und erneut Ctrl+V → Basis im anderen Level,
       Toast nennt Quell-Level.
-      History-Panel (rechter Inspector, aufklappen): Einträge
+      Plain/Gizmo/Clipboard: Layers-Menü → **Plain (no
+      textures)** an echter Level-Textur (Gebäude/Terrain/
+      Spawns flach, Marker farbig), aus → Texturen exakt
+      zurück. Gizmo-Select **Local** an gedrehtem Objekt
+      (Achsen drehen mit), Browser neu starten → Local und
+      kopiertes Clipboard (Ctrl+C vorher) sind noch da,
+      Ctrl+V pastet. History-Panel (rechter Inspector, aufklappen): Einträge
       mit Kind/Label, Klick auf älteren Eintrag springt
       dorthin (Toast nennt Schrittzahl), Redo-Zeile springt
       zurück. Kamera: RMB halten + Maus = Look, WASD/QE
