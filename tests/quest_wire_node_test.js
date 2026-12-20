@@ -172,4 +172,132 @@ check("bound quest lookup by placed id and spawn name", () => {
   assert.deepStrictEqual(wire.boundQuestNodes(ns, ["nope"]), []);
 });
 
+/* ---- Paket K: Condition/Action node kinds ---- */
+
+function kindNodes() {
+  return [
+    { id: "a", cond_0: "complete", on_complete: "", on_init: "" },
+    { id: "c", node_kind: "condition",
+      condition_expr: "{=actor_has_item(medkit)}", compiled_into: [] },
+    { id: "x", node_kind: "action",
+      action_expr: "%=give_task(b)% +gate_open", compiled_into: [] },
+    { id: "b", cond_0: "complete", on_complete: "", on_init: "" },
+  ];
+}
+const ev = (from, to) => ({ from, to, pin_type: "event",
+  from_pin: "event_out", to_pin: "event_in" });
+
+check("kind pins per node kind, legacy quest keeps all six", () => {
+  assert.deepStrictEqual(wire.KIND_PINS.condition,
+    ["event_in", "event_out", "condition_out"]);
+  assert.deepStrictEqual(wire.KIND_PINS.action,
+    ["event_in", "event_out", "action_in", "action_out"]);
+  assert.strictEqual(wire.KIND_PINS.quest.length, 6);
+  assert.strictEqual(wire.nodeKind({ id: "q" }), "quest");
+  assert.strictEqual(wire.nodeKind({ id: "phr_1" }), "dialog");
+  assert.strictEqual(wire.kindAllowsPin(
+    { node_kind: "condition" }, "action", "out"), false);
+  assert.strictEqual(wire.kindAllowsPin(
+    { node_kind: "action" }, "action", "in"), true);
+});
+
+check("expression normalization mirrors backend grammar", () => {
+  assert.strictEqual(
+    wire.normalizeConditionExpr("=actor_has_item(medkit) +gate").canonical,
+    "{=actor_has_item(medkit) +gate}");
+  assert.strictEqual(wire.normalizeConditionExpr("medkit").ok, false);
+  assert.strictEqual(
+    wire.normalizeConditionExpr("%=give_task(b)%").ok, false);
+  assert.strictEqual(
+    wire.normalizeActionExpr("give_task(b) +gate_open").canonical,
+    "%=give_task(b)% +gate_open");
+  assert.strictEqual(wire.normalizeActionExpr("{+gate}").ok, false);
+  assert.strictEqual(wire.normalizeActionExpr("").ok, false);
+});
+
+check("event chain quest->condition->action->quest compiles through", () => {
+  const ns = kindNodes();
+  const es = [ev("a", "c"), ev("c", "x"), ev("x", "b")];
+  const res = wire.syncKindCompiles(ns, es);
+  assert.strictEqual(ns[0].on_complete,
+    "%=give_task(b)% +a_done +gate_open");
+  assert.ok(ns[3].cond_0.includes("{+a_done}"));
+  assert.ok(ns[3].cond_0.includes("{=actor_has_item(medkit)}"));
+  assert.strictEqual(ns[3].on_init, "");
+  // No fake +<kind>_done tokens anywhere.
+  assert.ok(!JSON.stringify(ns).includes("c_done"));
+  assert.ok(!JSON.stringify(ns).includes("x_done"));
+  assert.strictEqual(res.desired.length, 5);
+  // Idempotent: second sync adds/removes nothing.
+  const again = wire.syncKindCompiles(ns, es);
+  assert.deepStrictEqual([again.added, again.removed], [[], []]);
+});
+
+check("disconnect retracts kind tokens, terminal action stays on quest", () => {
+  const ns = kindNodes();
+  const es = [ev("a", "c"), ev("c", "x"), ev("x", "b")];
+  wire.syncKindCompiles(ns, es);
+  const res = wire.syncKindCompiles(ns, es.slice(0, 2));
+  assert.deepStrictEqual(res.removed.sort(),
+    ["{+a_done}", "{=actor_has_item(medkit)}"]);
+  assert.strictEqual(ns[3].cond_0, "complete");
+  // x is now terminal: its effects still compile into a.
+  assert.strictEqual(ns[0].on_complete,
+    "%=give_task(b)% +a_done +gate_open");
+  const res2 = wire.syncKindCompiles(ns, []);
+  assert.strictEqual(ns[0].on_complete, "");
+  assert.deepStrictEqual(ns[1].compiled_into, []);
+  assert.ok(res2.removed.includes("+a_done"));
+});
+
+check("provider wires: condition_out, action_in, action_out", () => {
+  const ns = kindNodes();
+  const es = [
+    { from: "c", to: "b", pin_type: "condition",
+      from_pin: "condition_out", to_pin: "condition_in" },
+    { from: "a", to: "x", pin_type: "action",
+      from_pin: "action_out", to_pin: "action_in" },
+  ];
+  wire.syncKindCompiles(ns, es);
+  assert.ok(ns[3].cond_0.includes("{=actor_has_item(medkit)}"));
+  assert.strictEqual(ns[0].on_complete, "%=give_task(b)% +gate_open");
+  // Action OUT into a quest compiles into on_init instead.
+  const ns2 = kindNodes();
+  wire.syncKindCompiles(ns2, [
+    { from: "x", to: "b", pin_type: "action",
+      from_pin: "action_out", to_pin: "action_in" }]);
+  assert.strictEqual(ns2[3].on_init, "%=give_task(b)% +gate_open");
+  assert.strictEqual(ns2[3].cond_0, "complete");
+});
+
+check("hand-typed identical token survives disconnect", () => {
+  const ns = kindNodes();
+  ns[3].cond_0 = "{=actor_has_item(medkit)} complete";
+  const es = [{ from: "c", to: "b", pin_type: "condition",
+                from_pin: "condition_out", to_pin: "condition_in" }];
+  wire.syncKindCompiles(ns, es);
+  const res = wire.syncKindCompiles(ns, []);
+  assert.deepStrictEqual(res.removed, []);
+  assert.strictEqual(ns[3].cond_0, "{=actor_has_item(medkit)} complete");
+});
+
+check("expression edit resyncs compiled tokens", () => {
+  const ns = kindNodes();
+  const es = [ev("a", "c"), ev("c", "b")];
+  wire.syncKindCompiles(ns, es);
+  assert.ok(ns[3].cond_0.includes("{=actor_has_item(medkit)}"));
+  ns[1].condition_expr = "{+gate_open}";
+  const res = wire.syncKindCompiles(ns, es);
+  assert.ok(res.removed.includes("{=actor_has_item(medkit)}"));
+  assert.ok(ns[3].cond_0.includes("{+gate_open}"));
+  assert.ok(!ns[3].cond_0.includes("medkit"));
+});
+
+check("compileWire refuses kind nodes (sync owns them)", () => {
+  const ns = kindNodes();
+  assert.strictEqual(wire.compileWire(ns, "a", "c", "event").ok, false);
+  assert.strictEqual(wire.compileWire(ns, "c", "b", "event").error,
+    "kind_node_use_sync");
+});
+
 console.log(`quest_wire_node_test: ${passed} checks passed`);
