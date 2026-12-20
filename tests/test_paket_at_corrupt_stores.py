@@ -60,6 +60,40 @@ class TestLegacyClaimReadPath(unittest.TestCase):
                 self._claim(td, json.dumps({"level": "l01_escape"})),
                 (None, None))
 
+    def test_same_dir_base_does_not_bypass_claim(self):
+        # QA find: SPAWNS_PARSED_DIR falls back to the cache dir
+        # when index/spawns_parsed is missing, so the "base"
+        # candidate was the legacy cache file itself.
+        import server
+        for meta in ("{corrupt", json.dumps({"project": "other"})):
+            with tempfile.TemporaryDirectory() as td:
+                cache = pathlib.Path(td)
+                (cache / "l01_escape_spawns.json").write_text(
+                    json.dumps([{"name": "foreign_spawn"}]),
+                    encoding="utf-8")
+                (cache / "l01_escape_spawns.meta.json").write_text(
+                    meta, encoding="utf-8")
+                fake = {"ok": False, "error": "no parsed data"}
+                with mock.patch.multiple(
+                        server, SPAWNS_CACHE_DIR=cache,
+                        SPAWNS_PARSED_DIR=cache), \
+                        mock.patch.object(
+                            server.project_scope, "active_project_id",
+                            return_value="mine"), \
+                        mock.patch.object(
+                            server.spawn_data_service, "level_spawns",
+                            return_value=fake):
+                    server._SPAWN_RESPONSE_CACHE.clear()
+                    status, _ct, body = \
+                        server.dispatch_inprocess_request(
+                            "GET", "/api/level_spawns/l01_escape", b"")
+                    server._SPAWN_RESPONSE_CACHE.clear()
+                data = json.loads(body)
+                self.assertEqual(status, 200)
+                self.assertEqual(data["spawns"], [])
+                if meta == "{corrupt":
+                    self.assertIn("legacy_spawn_claim_warning", data)
+
     def test_wiring_excludes_and_warns(self):
         src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
         self.assertIn("legacy_spawn_claim_warning", src)

@@ -862,7 +862,13 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if legacy_claim_corrupt is None and (
                     legacy_claim is None or legacy_claim == active_project):
                 spawn_candidates.append(sp_cache)
-            spawn_candidates.append(sp_base)
+            # Paket AT (QA find): without index/spawns_parsed,
+            # SPAWNS_PARSED_DIR falls back to the cache dir, so
+            # sp_base IS the legacy cache file -- appending it
+            # unconditionally bypassed the claim check entirely
+            # (foreign/corrupt-claim spawns served anyway).
+            if os.path.abspath(sp_base) != os.path.abspath(sp_cache):
+                spawn_candidates.append(sp_base)
             pt_cache = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_patrols.json")
             pt_file = pt_cache if pt_cache.is_file() else safe_join(SPAWNS_PARSED_DIR, f"{file_key}_patrols.json")
             cache_key = None
