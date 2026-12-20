@@ -45,8 +45,14 @@ def cache_generation() -> int:
         return _GENERATION
 
 
-def invalidate_caches(reason: str = "") -> Dict[str, object]:
-    """Drop every registered cache; returns a small report dict."""
+def invalidate_caches(reason: str = "", exclude=()) -> Dict[str, object]:
+    """Drop every registered cache; returns a small report dict.
+
+    *exclude* names caches that must survive this reason (Paket D:
+    a level switch must not drop the VFS mount memo -- materialized
+    level files are installation-scoped and keyed by mount version,
+    so clearing it only forced a ~0.57 s archive rescan per switch).
+    """
     global _GENERATION
     if getattr(_LOCAL, "running", False):
         return {"ok": True, "reason": reason, "generation": cache_generation(),
@@ -54,7 +60,9 @@ def invalidate_caches(reason: str = "") -> Dict[str, object]:
     with _LOCK:
         _GENERATION += 1
         generation = _GENERATION
-        callbacks = list(_INVALIDATORS.items())
+        excluded = {str(name) for name in (exclude or ())}
+        callbacks = [(name, fn) for name, fn in _INVALIDATORS.items()
+                     if name not in excluded]
     invalidated: List[str] = []
     errors: Dict[str, str] = {}
     _LOCAL.running = True

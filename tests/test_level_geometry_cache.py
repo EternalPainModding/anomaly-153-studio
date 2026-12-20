@@ -171,5 +171,24 @@ class EnsuredLevelMemoTests(unittest.TestCase):
                 db0_vfs._ENSURED_LEVELS.clear()
 
 
+class SelectiveInvalidationTests(unittest.TestCase):
+    def test_exclude_keeps_named_cache(self):
+        import cache_registry
+        calls = []
+        cache_registry.register_cache_invalidator(
+            "paket_d_test_keep", lambda: calls.append("keep"))
+        cache_registry.register_cache_invalidator(
+            "paket_d_test_drop", lambda: calls.append("drop"))
+        try:
+            report = cache_registry.invalidate_caches(
+                "level_change", exclude=("paket_d_test_keep",))
+            self.assertEqual(calls, ["drop"])
+            self.assertIn("paket_d_test_drop", report["invalidated"])
+            self.assertNotIn("paket_d_test_keep", report["invalidated"])
+        finally:
+            cache_registry._INVALIDATORS.pop("paket_d_test_keep", None)
+            cache_registry._INVALIDATORS.pop("paket_d_test_drop", None)
+
+
 if __name__ == "__main__":
     unittest.main()

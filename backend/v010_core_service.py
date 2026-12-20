@@ -475,8 +475,11 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     if updates.get("active_level") and updates["active_level"] != previous_level:
         # Level switch: drop level-scoped caches (geometry/textures/
         # AI) so nothing from the previous level is served (B17).
+        # The VFS mount memo is installation-scoped (keyed by mount
+        # version) and survives: clearing it forced an archive
+        # rescan on the next resolve of any level (Paket D).
         from cache_registry import invalidate_caches
-        invalidate_caches("level_change")
+        invalidate_caches("level_change", exclude=("vfs_ensured_levels",))
     return result
 
 
