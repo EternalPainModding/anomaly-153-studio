@@ -18,7 +18,10 @@ import time
 import urllib.error
 import urllib.request
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+from studio_root import get_studio_root  # noqa: E402
+
+ROOT = get_studio_root()
 BASE_URL = "http://127.0.0.1:8780"
 
 FORBIDDEN_SUBSTRINGS = tuple(bytes.fromhex(h).decode("utf-8") for h in ['53214c454e434533393934', '5374696c6c654e616368743339', '616b61204e696c73', '2f686f6d652f6f656d', '2f6d656469612f6f656d', '6531643332346535', '45535052494d4f'])

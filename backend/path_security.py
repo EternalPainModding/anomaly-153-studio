@@ -12,12 +12,16 @@ the UI or from imported mods must never be interpolated raw.
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from xml.sax.saxutils import escape as _xml_escape
 
 __all__ = [
     "PathTraversalError",
+    "WriteTargetError",
+    "validate_write_target",
+    "is_system_path",
     "is_within",
     "safe_join",
     "sanitize_component",
@@ -148,3 +152,86 @@ def sanitize_ltx_key(value: object) -> str:
     if not text or re.search(r"[\[\]=\r\n\0;]", text):
         raise ValueError(f"Invalid LTX key: {value!r}")
     return text
+
+
+class WriteTargetError(ValueError):
+    """Raised when a payload-supplied write target is not allowlisted."""
+
+
+# Directories the authenticated local API must never write into, even
+# when a payload asks for it (audit: API as write primitive).  A game
+# install or MO2 profile never legitimately lives inside these.
+_POSIX_SYSTEM_ROOTS = (
+    "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot",
+    "/sys", "/proc", "/dev", "/var/lib", "/var/log", "/root",
+    "/System", "/Library", "/private/etc", "/private/var",
+)
+_WINDOWS_SYSTEM_PARTS = (
+    "windows", "program files", "program files (x86)", "programdata",
+    "system volume information", "$recycle.bin", "recovery",
+)
+
+
+def is_system_path(path: Path | str) -> bool:
+    """True iff *path* is a system directory (or inside one)."""
+    resolved = Path(path).expanduser().resolve()
+    text = str(resolved).replace("\\", "/")
+    lowered = text.lower()
+    for root in _POSIX_SYSTEM_ROOTS:
+        if text == root or text.startswith(root + "/"):
+            return True
+    # Windows: C:\\Windows, D:\\Program Files\\... (drive letter varies).
+    parts = [part.lower() for part in resolved.parts]
+    if os.name == "nt" or re.match(r"^[a-z]:/", lowered):
+        if len(parts) >= 2 and parts[1] in _WINDOWS_SYSTEM_PARTS:
+            return True
+        if "windows" in parts and "system32" in parts:
+            return True
+    return False
+
+
+def validate_write_target(
+    raw_path: object,
+    *,
+    allowed_roots: "list[Path | str] | tuple[Path | str, ...]" = (),
+    purpose: str = "write target",
+) -> Path:
+    """Validate a payload-supplied directory the API wants to write to.
+
+    Allowlist model (Phase 1.6): the target must resolve inside one of
+    *allowed_roots* (studio root, configured Anomaly/MO2/output paths)
+    or inside the user's home directory / a removable-media mount
+    (``/mnt``, ``/media``) where game installs commonly live.  System
+    directories are always refused, as are the filesystem root and the
+    home directory itself (writing a mod tree directly into ``$HOME``
+    or ``/`` is never intended).  Returns the resolved path; raises
+    :class:`WriteTargetError` with an honest reason otherwise.
+    """
+    if raw_path is None or not str(raw_path).strip():
+        raise WriteTargetError(f"{purpose}: no directory given")
+    target = Path(str(raw_path)).expanduser().resolve()
+    if is_system_path(target):
+        raise WriteTargetError(
+            f"{purpose}: refusing to write into system directory {target}")
+    if target.parent == target:
+        raise WriteTargetError(
+            f"{purpose}: refusing to write into filesystem root {target}")
+    home = Path.home().resolve()
+    if target == home:
+        raise WriteTargetError(
+            f"{purpose}: refusing to write directly into home directory {target}")
+    roots: list[Path] = []
+    for root in allowed_roots:
+        if root:
+            roots.append(Path(root).expanduser().resolve())
+    roots.extend([home, Path("/mnt"), Path("/media"), Path("/tmp")])
+    if os.name == "nt":
+        # Any non-system drive is a plausible game location on Windows;
+        # the system-directory block above is the real guard there.
+        return target
+    for root in roots:
+        if target == root or root in target.parents:
+            return target
+    raise WriteTargetError(
+        f"{purpose}: {target} is outside the allowed write roots "
+        f"(studio/configured paths, home, /mnt, /media, /tmp)")

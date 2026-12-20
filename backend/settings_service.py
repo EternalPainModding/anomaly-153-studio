@@ -12,13 +12,15 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import uuid
 import zipfile
 from pathlib import Path
 from typing import Any, Dict, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from path_security import PathTraversalError, is_within, safe_join  # noqa: E402
+from studio_root import get_studio_root  # noqa: E402
+from path_security import PathTraversalError, is_system_path, is_within, safe_join  # noqa: E402
 from atomic_io import atomic_copy_file, atomic_write_bytes, atomic_write_text  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -26,15 +28,20 @@ logger = logging.getLogger(__name__)
 # Serializes settings read-modify-write cycles.
 _SETTINGS_LOCK = threading.RLock()
 
+# Performance: load_settings() is called on hot paths (every VFS
+# access, project-scope check, settings GET).  Cache the parsed
+# result keyed by the settings files' (mtime_ns, size); any external
+# edit or save_settings() invalidates it.  Callers get a copy.
+_SETTINGS_CACHE: Dict[str, Any] = {}
+_AUTO_DETECT_CACHE: Dict[str, Any] = {}
+_NORMALIZE_CACHE: Dict[str, Any] = {}
+_CACHE_TTL_SEC = 5.0
+
 # Caps against zip bombs / runaway imports from untrusted mod archives.
 MAX_IMPORT_FILES = 20000
 MAX_IMPORT_BYTES = 4 * 1024 * 1024 * 1024
 
-STUDIO_ROOT = (
-    Path(os.environ["ANOMALY_STUDIO_ROOT"]).resolve()
-    if os.environ.get("ANOMALY_STUDIO_ROOT")
-    else (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent)
-)
+STUDIO_ROOT = get_studio_root()
 CONFIG_DIR = STUDIO_ROOT / "config"
 SETTINGS_TEMPLATE_FILE = CONFIG_DIR / "studio_settings.json"
 SETTINGS_FILE = CONFIG_DIR / "studio_settings.local.json"
@@ -44,7 +51,7 @@ EXPORTS_DIR = STUDIO_ROOT / "exports"
 ADDONS_INPUT_DIR = STUDIO_ROOT / "addons_input"
 
 
-def auto_detect_paths() -> Dict[str, str]:
+def _auto_detect_paths_uncached() -> Dict[str, str]:
     """Scans common user directories to pre-fill Anomaly 1.5.3, MO2, Addons Input, and Mods Output paths on first start."""
     home = Path.home()
     anom_candidates = [
@@ -81,6 +88,17 @@ def auto_detect_paths() -> Dict[str, str]:
     }
 
 
+def auto_detect_paths() -> Dict[str, str]:
+    now = time.monotonic()
+    cached = _AUTO_DETECT_CACHE.get("value")
+    if cached is not None and now - _AUTO_DETECT_CACHE.get("ts", 0) < _CACHE_TTL_SEC:
+        return dict(cached)
+    result = _auto_detect_paths_uncached()
+    _AUTO_DETECT_CACHE["value"] = dict(result)
+    _AUTO_DETECT_CACHE["ts"] = now
+    return result
+
+
 DEFAULT_SETTINGS: Dict[str, Any] = {
     "anomaly_path": "",
     "mo2_path": "",
@@ -99,7 +117,7 @@ def ensure_dirs() -> None:
         d.mkdir(parents=True, exist_ok=True)
 
 
-def load_settings() -> Dict[str, Any]:
+def _load_settings_uncached() -> Dict[str, Any]:
     # Read-only (B07): no ensure_dirs() here, so GETs that load
     # settings (project list, settings page, SDK manifest) create no
     # directories.  save_settings() ensures them on explicit writes.
@@ -162,7 +180,51 @@ def load_settings() -> Dict[str, Any]:
     return data
 
 
+def _settings_cache_key():
+    key = []
+    for path in (SETTINGS_FILE, SETTINGS_TEMPLATE_FILE):
+        try:
+            stat = path.stat()
+            key.append((str(path), stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            key.append((str(path), None, None))
+    return tuple(key)
+
+
+def load_settings() -> Dict[str, Any]:
+    key = _settings_cache_key()
+    with _SETTINGS_LOCK:
+        if _SETTINGS_CACHE.get("key") == key and "value" in _SETTINGS_CACHE:
+            return dict(_SETTINGS_CACHE["value"])
+    result = _load_settings_uncached()
+    with _SETTINGS_LOCK:
+        _SETTINGS_CACHE["key"] = key
+        _SETTINGS_CACHE["value"] = dict(result)
+    return result
+
+
+def _invalidate_settings_cache() -> None:
+    with _SETTINGS_LOCK:
+        _SETTINGS_CACHE.clear()
+        _AUTO_DETECT_CACHE.clear()
+        _NORMALIZE_CACHE.clear()
+
+
 def _normalize_anomaly_root(raw_path: str) -> str:
+    # Cached (TTL): the uncached version rglobs db/**/*.db* on every
+    # call, which get_global_vfs() does per request.
+    if raw_path:
+        now = time.monotonic()
+        cached = _NORMALIZE_CACHE.get(raw_path)
+        if cached and now - cached[0] < _CACHE_TTL_SEC:
+            return cached[1]
+        result = _normalize_anomaly_root_uncached(raw_path)
+        _NORMALIZE_CACHE[raw_path] = (now, result)
+        return result
+    return _normalize_anomaly_root_uncached(raw_path)
+
+
+def _normalize_anomaly_root_uncached(raw_path: str) -> str:
     if not raw_path:
         return ""
     p = Path(raw_path).expanduser()
@@ -276,6 +338,15 @@ def _save_settings_locked(updates: Dict[str, Any] | None = None, **kwargs: Any) 
             current[k] = updates[k]
     if current.get("anomaly_path"):
         current["anomaly_path"] = _normalize_anomaly_root(str(current["anomaly_path"]))
+    # Configured paths become deploy/write targets later: never let a
+    # settings payload point them into a system directory.
+    for key in ("anomaly_path", "mo2_path", "addons_input_path",
+                "mods_output_path"):
+        value = str(current.get(key) or "").strip()
+        if value and is_system_path(value):
+            return {"ok": False, "code": "WRITE_TARGET_REJECTED",
+                    "error": f"Refusing {key} inside a system directory: {value}",
+                    "settings": current}
     # No auto-detect refill here (B18): load_settings() already
     # pre-fills a detected path when none was ever saved, so an empty
     # anomaly_path at this point means the user explicitly cleared it
@@ -290,6 +361,7 @@ def _save_settings_locked(updates: Dict[str, Any] | None = None, **kwargs: Any) 
         SETTINGS_FILE, json.dumps(current, indent=2, ensure_ascii=False),
         encoding="utf-8", backup=True,
     )
+    _invalidate_settings_cache()
     val = validate_paths(
         current.get("anomaly_path", ""),
         current.get("mo2_path", ""),

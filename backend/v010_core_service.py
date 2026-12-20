@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from path_security import (  # noqa: E402
     escape_xml_attr,
     escape_xml_text,
@@ -58,7 +59,7 @@ _LOG_LOCK = threading.RLock()
 _STATE_LOCK = threading.RLock()
 _AUTOSAVE_LOCK = threading.RLock()
 
-STUDIO_ROOT = (Path(os.environ['ANOMALY_STUDIO_ROOT']).resolve() if os.environ.get('ANOMALY_STUDIO_ROOT') else (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent.parent))
+STUDIO_ROOT = get_studio_root()
 PROJECTS_DIR = STUDIO_ROOT / "projects"
 EXPORTS_DIR = STUDIO_ROOT / "exports"
 
@@ -130,6 +131,36 @@ def make_error_response(code: str, msg_en: str, msg_ru: str, hint_en: str = "", 
 # ---------------------------------------------------------------------------
 UNDO_STACK: List[Dict[str, Any]] = []
 REDO_STACK: List[Dict[str, Any]] = []
+
+# Monotonic project generation: bumped on every project switch so a
+# mutating request composed before the switch can be recognised and
+# rejected instead of writing into the wrong project (Phase 1.6).
+_PROJECT_GENERATION = 0
+
+
+def get_project_generation() -> int:
+    with _STATE_LOCK:
+        return _PROJECT_GENERATION
+
+
+def bump_project_generation() -> int:
+    global _PROJECT_GENERATION
+    with _STATE_LOCK:
+        _PROJECT_GENERATION += 1
+        return _PROJECT_GENERATION
+
+
+def check_payload_project_guard(payload: Any,
+                                check_project: bool = True) -> Optional[Dict[str, Any]]:
+    """Error dict when *payload* predates a project switch, else None."""
+    from project_scope import check_project_guard
+    with _STATE_LOCK:
+        active = str(CURRENT_STATE.get("project") or "default")
+        generation = _PROJECT_GENERATION
+    return check_project_guard(
+        payload, active_project=active, generation=generation,
+        check_project=check_project)
+
 
 CURRENT_STATE: Dict[str, Any] = {
     "project": "default",
@@ -400,6 +431,11 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     # A payload naming a different project than the active in-memory
     # state is rejected (audit fix): applying it would persist one
     # project's edits into another project's autosave.
+    # Generation only here: the project-name check below keeps its
+    # specific AUTOSAVE_PROJECT_MISMATCH code.
+    guard_error = check_payload_project_guard(payload, check_project=False)
+    if guard_error is not None:
+        return guard_error
     payload_project = payload.get("project")
     if payload_project:
         with _STATE_LOCK:
@@ -417,6 +453,7 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     keys = ("active_level", "active_campaign", "active_dialog",
             "placed_objects", "quest_edits", "dialog_edits")
     with _STATE_LOCK:
+        previous_level = CURRENT_STATE.get("active_level")
         updates = {k: copy.deepcopy(payload[k]) for k in keys
                    if k in payload and payload[k] is not None}
         # No actual change -> no undo snapshot (audit fix: periodic
@@ -428,12 +465,18 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
             CURRENT_STATE.update(updates)
         result = {
             "ok": True,
+            "project_generation": _PROJECT_GENERATION,
             "changed": changed,
             "state": CURRENT_STATE,
             "undo_count": len(UNDO_STACK),
             "redo_count": len(REDO_STACK),
         }
     _persist_autosave(action_en, action_ru)
+    if updates.get("active_level") and updates["active_level"] != previous_level:
+        # Level switch: drop level-scoped caches (geometry/textures/
+        # AI) so nothing from the previous level is served (B17).
+        from cache_registry import invalidate_caches
+        invalidate_caches("level_change")
     return result
 
 
@@ -499,6 +542,10 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             "INVALID_OP", f"Unknown placement op: {op_raw}",
             f"Неизвестная операция размещения: {op_raw}")
     op = op_raw.lower()
+    if op != "list":
+        guard_error = check_payload_project_guard(body)
+        if guard_error is not None:
+            return guard_error
     problems: List[str] = []
     level = _placement_str(body, "level", "", problems)
     if problems:
@@ -1018,7 +1065,36 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         archive_name += ".db0"
 
     with _STATE_LOCK:
+        state_project = str(CURRENT_STATE.get("project") or "default")
         quest_edits_snapshot = copy.deepcopy(CURRENT_STATE.get("quest_edits", {}))
+        active_level = str(CURRENT_STATE.get("active_level") or "l01_escape")
+    if project != state_project:
+        # Exporting a non-active project must use *its* autosave, not
+        # the active project's in-memory quest edits (data leak).
+        state_file = safe_join(PROJECTS_DIR, project, "autosave",
+                               "state_latest.json")
+        manifest_file = safe_join(PROJECTS_DIR, project, "project.anomaly")
+        if not state_file.is_file() and not manifest_file.is_file():
+            # Not a real project (e.g. sanitized traversal name):
+            # keep the in-memory state instead of exporting empty.
+            pass
+        else:
+            quest_edits_snapshot = {}
+        if state_file.is_file():
+            try:
+                loaded_state = json.loads(state_file.read_text(encoding="utf-8"))
+                if not isinstance(loaded_state, dict):
+                    raise ValueError("autosave state is not an object")
+                quest_edits_snapshot = loaded_state.get("quest_edits") or {}
+                active_level = str(loaded_state.get("active_level")
+                                   or active_level)
+            except Exception as exc:
+                return {
+                    "ok": False, "code": "CORRUPT_AUTOSAVE_STATE",
+                    "error": f"Autosave state of project '{project}' is "
+                             f"corrupt ({type(exc).__name__}: {exc}); "
+                             "export aborted",
+                }
     if not isinstance(quest_edits_snapshot, dict):
         quest_edits_snapshot = {}
 
@@ -1147,8 +1223,102 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         xml_lines.append("</string_table>")
         atomic_write_bytes(st_xml, "\r\n".join(xml_lines).encode("cp1251", errors="replace"))
 
+    # Export completeness (Phase 1.6): spawn overrides + cloned
+    # quest items into the same gamedata tree, then the extended
+    # validation gate (bundle errors, typechecker reference checks,
+    # spawn/load check when an installation is present) BEFORE the
+    # archive is packed -- a blocked export leaves the previous .db0
+    # untouched.
+    import export_bundle
+    bundle_root = PROJECTS_DIR.parent
+    bundle_report = export_bundle.bundle_into_gamedata(
+        bundle_root, project, gd_dir)
+    gate_errors = list(bundle_report["errors"])
+    gate_warnings = list(bundle_report["warnings"])
+    vfs = db0_vfs.get_global_vfs()
+    reference = export_bundle.reference_validation(
+        gd_dir, level=active_level, vfs=vfs)
+    gate_errors.extend(reference["errors"])
+    gate_warnings.extend(reference["warnings"])
+    spawn_check_report = None
+    if vfs.total_archives > 0 and len(vfs.entries) > 1000:
+        spawn_check_report = run_spawn_and_load_check(
+            {"level": active_level})
+        for check in spawn_check_report.get("checks", []):
+            if check.get("status") == "FAIL":
+                gate_errors.append({
+                    "severity": "ERROR",
+                    "code": f"SPAWN_CHECK_{check.get('code')}",
+                    "message_en": check.get("msg_en", ""),
+                    "message_ru": check.get("msg_ru", check.get("msg_en", "")),
+                })
+            elif check.get("status") == "WARN":
+                gate_warnings.append({
+                    "severity": "WARN",
+                    "code": f"SPAWN_CHECK_{check.get('code')}",
+                    "message_en": check.get("msg_en", ""),
+                    "message_ru": check.get("msg_ru", check.get("msg_en", "")),
+                })
+    else:
+        gate_warnings.append({
+            "severity": "WARN", "code": "SPAWN_CHECK_SKIPPED",
+            "message_en": "Spawn/load check skipped: no Anomaly "
+                          "installation indexed (set anomaly_path in "
+                          "Settings to enable it)",
+            "message_ru": "Проверка спавна пропущена: установка "
+                          "Anomaly не проиндексирована",
+        })
+    validation = {
+        **validation,
+        "ok": not validation["errors"] and not gate_errors,
+        "error_count": validation["error_count"] + len(gate_errors),
+        "warn_count": validation["warn_count"] + len(gate_warnings),
+        "errors": validation["errors"] + gate_errors,
+        "warnings": validation["warnings"] + gate_warnings,
+        "bundle": {k: bundle_report[k] for k in (
+            "spawn_override_levels", "spawn_override_count",
+            "quest_item_count", "quest_item_sections", "missing_meshes",
+            "written_files")},
+        "typechecker": reference["typechecker"],
+        "spawn_check": (
+            {k: spawn_check_report[k] for k in (
+                "ok", "pass_count", "warn_count", "fail_count")}
+            if spawn_check_report else None),
+    }
+    if gate_errors and not payload.get("force"):
+        append_log(
+            "ERROR",
+            f"Export blocked by validation gate: {len(gate_errors)} "
+            "error(s) (spawn overrides/quest items/references). "
+            "Fix them or export with force=true.",
+            f"Экспорт заблокирован проверкой: {len(gate_errors)} ошибок.",
+            category="export",
+        )
+        return {
+            "ok": False,
+            "code": "EXPORT_VALIDATION_FAILED",
+            "error": "Export validation failed (spawn overrides / "
+                     "quest items / reference checks); export blocked "
+                     "(pass force=true to export anyway)",
+            "validation": validation,
+            "validation_warnings": validation["warnings"],
+            "warnings": validation["warnings"],
+        }
+
     EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    custom_out_dir = Path(st.get("mods_output_path") or EXPORTS_DIR).expanduser()
+    from path_security import WriteTargetError, validate_write_target
+    try:
+        custom_out_dir = validate_write_target(
+            st.get("mods_output_path") or EXPORTS_DIR,
+            allowed_roots=[EXPORTS_DIR, bundle_root],
+            purpose="mods_output_path")
+    except WriteTargetError as exc:
+        validation["warnings"].append({
+            "severity": "WARN", "code": "MODS_OUTPUT_REJECTED",
+            "message_en": f"{exc}; falling back to {EXPORTS_DIR}",
+            "message_ru": f"{exc}; используется {EXPORTS_DIR}",
+        })
+        custom_out_dir = EXPORTS_DIR
     try:
         custom_out_dir.mkdir(parents=True, exist_ok=True)
     except Exception:
@@ -1205,6 +1375,9 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         "validation": validation,
         "validation_warnings": validation["warnings"],
         "warnings": validation["warnings"],
+        "spawn_override_count": bundle_report["spawn_override_count"],
+        "quest_item_count": bundle_report["quest_item_count"],
+        "bundle_files": bundle_report["written_files"],
     }
 
 
@@ -1290,6 +1463,9 @@ def perform_hot_reload() -> Dict[str, Any]:
     t0 = time.time()
     vfs = db0_vfs.get_global_vfs()
     vfs.build_index(force_rescan=False)
+    db0_vfs.ensure_core_configs_mounted(vfs)
+    from cache_registry import invalidate_caches
+    cache_report = invalidate_caches("hot_reload")
     with _STATE_LOCK:
         active_project = CURRENT_STATE.get("project", "default")
     load_autosave_state(active_project, apply_to_current=True)
@@ -1305,6 +1481,7 @@ def perform_hot_reload() -> Dict[str, Any]:
         "elapsed_ms": elapsed_ms,
         "archives_count": vfs.total_archives,
         "total_files": len(vfs.entries),
+        "cache_invalidation": cache_report,
         "state": CURRENT_STATE,
     }
 

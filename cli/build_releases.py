@@ -20,7 +20,10 @@ import tarfile
 import tempfile
 import zipfile
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+from studio_root import get_studio_root  # noqa: E402
+
+ROOT = get_studio_root()
 RELEASES_DIR = ROOT / "exports" / "releases"
 VERSION = "v0.1.1-alpha"
 

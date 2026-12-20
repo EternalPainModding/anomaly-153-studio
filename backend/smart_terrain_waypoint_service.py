@@ -18,10 +18,13 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_write_bytes  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
+    WriteTargetError,
     safe_join,
+    validate_write_target,
     sanitize_component,
     sanitize_ltx_value,
 )
@@ -40,9 +43,8 @@ def _safe_ltx_name(raw: Any, fallback: str) -> str:
     cleaned = _LTX_NAME_CLEAN_RX.sub("_", str(raw or "")).strip("._")
     return cleaned or fallback
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = get_studio_root()
 STUDIO_DIR = ROOT
-TOOLS_INDEX_DIR = ROOT / "tools" / "_index"
 RE_INDEX_DIR = ROOT / "index"
 UNPACKED_DIR = ROOT / ".studio_cache" / "vfs_mount"
 CONFIGS_DIR = UNPACKED_DIR / "configs"
@@ -134,7 +136,6 @@ def _load_gvid_table_locked() -> dict[str, list[dict[str, Any]]]:
     for candidate in (
         STUDIO_DIR / "index" / "game_graph_gvids.json",
         RE_INDEX_DIR / "game_graph_gvids.json",
-        TOOLS_INDEX_DIR / "game_graph_gvids.json",
     ):
         if candidate.is_file():
             try:
@@ -304,7 +305,7 @@ def _find_spawns_parsed_file(level_name: str, suffix: str) -> Path | None:
         str(level_name).replace(":", "_"), fallback="l01_escape"
     )
     safe_suffix = sanitize_component(str(suffix), fallback="spawns")
-    for base in (STUDIO_DIR / ".studio_cache" / "spawns_parsed", TOOLS_INDEX_DIR / "spawns_parsed", RE_INDEX_DIR / "spawns_parsed"):
+    for base in (STUDIO_DIR / ".studio_cache" / "spawns_parsed", RE_INDEX_DIR / "spawns_parsed"):
         candidate = safe_join(base, f"{file_key}_{safe_suffix}.json")
         if candidate.is_file():
             return candidate
@@ -379,9 +380,9 @@ def _parse_smart_ltx_file(ltx_path: Path) -> dict[str, Any]:
 def list_level_smart_terrains(level_name: str = "l01_escape") -> dict[str, Any]:
     """
     Reads existing Smart Terrains and Patrol-Paths of a level from:
-    - tools/_index/spawns_parsed/<level>_spawns.json (or _re_index/spawns_parsed/<level>_spawns.json)
+    - .studio_cache/spawns_parsed/<level>_spawns.json (or index/spawns_parsed/<level>_spawns.json)
     - <level>_patrols.json
-    - tools/_unpacked/configs/scripts/<level>/smart/*.ltx
+    - .studio_cache/vfs_mount/configs/scripts/<level>/smart/*.ltx
     """
     sp_file = _find_spawns_parsed_file(level_name, "spawns")
     pt_file = _find_spawns_parsed_file(level_name, "patrols")
@@ -954,10 +955,14 @@ end
 
     written_files = []
     if payload.get("write_files", True):
-        export_root = Path(
-            payload.get("output_dir")
-            or (STUDIO_DIR / "exports" / f"SmartTerrain_{smart_name}_{level_name}" / "gamedata")
-        )
+        try:
+            export_root = validate_write_target(
+                payload.get("output_dir")
+                or (STUDIO_DIR / "exports" / f"SmartTerrain_{smart_name}_{level_name}" / "gamedata"),
+                allowed_roots=[ROOT], purpose="smart terrain output_dir")
+        except WriteTargetError as exc:
+            return {"ok": False, "code": "WRITE_TARGET_REJECTED",
+                    "error": str(exc), "written_files": []}
         for rel_p, text_content, enc in (
             (smart_rel, smart_ltx_content, "cp1251"),
             (logic_rel, logic_ltx_content, "cp1251"),
@@ -968,7 +973,7 @@ end
             atomic_write_bytes(target, text_content.encode(enc, errors="replace"))
             written_files.append(str(target))
 
-        # Also mirror into tools/_unpacked/configs/scripts/<level>/smart/ so list_level_smart_terrains sees it
+        # Also mirror into .studio_cache/vfs_mount/configs/scripts/<level>/smart/ so list_level_smart_terrains sees it
         unpacked_smart = safe_join(UNPACKED_DIR, smart_rel)
         unpacked_logic = safe_join(UNPACKED_DIR, logic_rel)
         atomic_write_bytes(unpacked_smart, smart_ltx_content.encode("cp1251", errors="replace"))
@@ -1003,3 +1008,14 @@ end
         "lua_script": lua_script_content,
         "written_files": written_files,
     }
+
+
+def invalidate_smart_terrain_caches() -> None:
+    global _GVID_CACHE
+    with _CACHE_LOCK:
+        _GVID_CACHE = None
+        _LEVEL_AI_CACHE.clear()
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("smart_terrain", invalidate_smart_terrain_caches)

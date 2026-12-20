@@ -31,6 +31,7 @@ from path_security import (  # noqa: E402
     safe_join,
     sanitize_component,
 )
+import project_scope
 import quest_logic_service
 import settings_service
 import db0_vfs
@@ -141,6 +142,40 @@ from play_in_engine import handle_play_in_engine  # noqa: E402,F401
 
 
 _SPAWN_WRITE_LOCK = threading.RLock()
+# Performance: serialized /api/level_spawns responses cached by the
+# source files' (mtime_ns, size); a save_spawns changes mtime and
+# therefore invalidates naturally.
+_SPAWN_RESPONSE_CACHE = {}
+
+
+def _spawns_studio_root() -> Path:
+    """Studio root for project spawn files.
+
+    Derived from SPAWNS_CACHE_DIR when it has been redirected (tests)
+    so no test ever writes into the real projects/ tree."""
+    cache = Path(SPAWNS_CACHE_DIR)
+    if cache.name == "spawns_parsed" and cache.parent.name == ".studio_cache":
+        return cache.parent.parent
+    if cache.resolve() == (ROOT / ".studio_cache" / "spawns_parsed").resolve():
+        return ROOT
+    return cache.parent
+
+
+def _project_spawns_file(file_key: str, project: str) -> Path:
+    return safe_join(_spawns_studio_root(), "projects",
+                     sanitize_component(project), "spawns",
+                     f"{file_key}_spawns.json")
+
+
+def _legacy_spawn_claim(file_key: str):
+    """Project that claimed the legacy global spawn cache, or None."""
+    meta = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_spawns.meta.json")
+    try:
+        data = json.loads(meta.read_text(encoding="utf-8"))
+        claim = data.get("project") if isinstance(data, dict) else None
+        return claim if isinstance(claim, str) and claim else None
+    except Exception:
+        return None
 
 
 def _service_status(payload) -> int:
@@ -197,6 +232,16 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass  # client went away; never try a second response
+
+    def send_json_bytes(self, body: bytes, status=200):
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def send_service_json(self, payload):
         """send_json with the HTTP status derived from the result dict."""
@@ -506,9 +551,16 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if custom_p.is_file():
                 try:
                     ov = json.loads(custom_p.read_text())
+                    if isinstance(ov, dict):
+                        ov = project_scope.scoped_mapping(
+                            ov, project_scope.active_project_id())
+                    else:
+                        ov = {}
                     for p in data.get("particles", []):
-                        if p["name"] in ov:
-                            p.update(ov[p["name"]])
+                        if p["name"] in ov and isinstance(ov[p["name"]], dict):
+                            merged = {k: v for k, v in ov[p["name"]].items()
+                                      if k != project_scope.PROJECT_TAG}
+                            p.update(merged)
                 except Exception:
                     pass
             self.send_json(data)
@@ -666,16 +718,42 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             file_key = sanitize_component(lvl.replace(":", "_"), fallback="level")
             sp_cache = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_spawns.json")
             sp_base = safe_join(SPAWNS_PARSED_DIR, f"{file_key}_spawns.json")
+            # Project scope (Phase 1.6): the active project's spawn
+            # file wins; the legacy global cache only counts when it
+            # is unclaimed or claimed by this project.
+            active_project = project_scope.active_project_id()
+            sp_project = _project_spawns_file(file_key, active_project)
+            legacy_claim = _legacy_spawn_claim(file_key)
+            spawn_candidates = [sp_project]
+            if legacy_claim is None or legacy_claim == active_project:
+                spawn_candidates.append(sp_cache)
+            spawn_candidates.append(sp_base)
             pt_cache = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_patrols.json")
             pt_file = pt_cache if pt_cache.is_file() else safe_join(SPAWNS_PARSED_DIR, f"{file_key}_patrols.json")
+            cache_key = None
+            try:
+                key_parts = []
+                for cand in spawn_candidates + [pt_file]:
+                    try:
+                        stat = cand.stat()
+                        key_parts.append((str(cand), stat.st_mtime_ns, stat.st_size))
+                    except OSError:
+                        key_parts.append((str(cand), None, None))
+                cache_key = (lvl, active_project, tuple(key_parts))
+                cached_body = _SPAWN_RESPONSE_CACHE.get(cache_key)
+                if cached_body is not None:
+                    self.send_json_bytes(cached_body)
+                    return
+            except Exception:
+                cache_key = None
             spawns = []
             with _SPAWN_WRITE_LOCK:
-                for cand in (sp_cache, sp_base):
+                for cand in spawn_candidates:
                     if cand.is_file():
                         try:
                             loaded = json.loads(cand.read_text(encoding="utf-8"))
                         except Exception:
-                            if cand is sp_cache:
+                            if cand is not sp_base:
                                 # Corrupt user cache must not silently fall
                                 # back to the base file (deleted spawns
                                 # would resurrect). Report honestly.
@@ -700,11 +778,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 patrols = list(patrols.values())
             payload = {"level": lvl, "spawns": spawns, "patrols": patrols}
             if not sp_cache.is_file() and not sp_base.is_file():
-                # No parsed spawn data for this level: an empty list
-                # must not pretend "level has no spawns" (addon levels
-                # ship all.spawn/level.spawn, which this path does not
-                # parse yet).  Stay 200 so geometry loading continues,
-                # but say so honestly.
                 payload["spawns_source"] = "none"
                 payload["warning"] = (
                     f"No parsed spawn data for {lvl}; "
@@ -712,7 +785,12 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 )
             else:
                 payload["spawns_source"] = "parsed_cache"
-            self.send_json(payload)
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            if cache_key is not None:
+                if len(_SPAWN_RESPONSE_CACHE) >= 64:
+                    _SPAWN_RESPONSE_CACHE.clear()
+                _SPAWN_RESPONSE_CACHE[cache_key] = body
+            self.send_json_bytes(body)
             return
 
         if path.startswith("/api/level_details/"):
@@ -889,6 +967,29 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         else:
             body = {}
 
+        # Project-generation guard (Phase 1.6): a mutating request
+        # composed before a project switch must not write into the
+        # newly active project.  Payloads without project/generation
+        # fields pass (backwards compatible); switch/create/settings
+        # and read-only checks are exempt by design.
+        _GUARDED_POST_PATHS = {
+            "/api/autosave", "/api/undo", "/api/redo",
+            "/api/placement/action", "/api/projects/save",
+            "/api/projects/generate_lua_spawns",
+            "/api/save_particle", "/api/map/generate_smart_terrain",
+            "/api/ogf/import_custom", "/api/quests/clone_item",
+            "/api/quests/instantiate_template", "/api/quests/save_template",
+            "/api/quest_templates/save_custom", "/api/quests/save_node",
+            "/api/quests/save", "/api/quests/export_mod", "/api/eden/save",
+            "/api/save_loadscreen_tip", "/api/save_ltx", "/api/save_spawns",
+            "/api/pack_db",
+        }
+        if path in _GUARDED_POST_PATHS:
+            guard_error = v010_core_service.check_payload_project_guard(body)
+            if guard_error is not None:
+                self.send_json(guard_error, 409)
+                return
+
         if path == "/api/sdk/hot_reload":
             self.send_json(v010_core_service.perform_hot_reload())
             return
@@ -922,7 +1023,20 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             res_save = settings_service.save_settings(body)
             saved = res_save.get("settings", {})
             val = res_save.get("validation", {})
-            vfs = db0_vfs.reload_global_vfs(saved.get("anomaly_path", ""))
+            if not res_save.get("ok", True):
+                # Rejected settings (e.g. system-directory target):
+                # do not reload the VFS or pretend paths changed.
+                self.send_json({
+                    "ok": False,
+                    "code": res_save.get("code", "SETTINGS_REJECTED"),
+                    "error": res_save.get("error", "Settings rejected"),
+                    "settings": saved,
+                }, 400)
+                return
+            # reload_global_vfs rebuilds the index once and then runs
+            # the central cache invalidation (B17).
+            vfs = db0_vfs.reload_global_vfs(
+                saved.get("anomaly_path", ""), saved.get("mo2_path", ""))
             v010_core_service.append_log(
                 "INFO",
                 f"Updated Studio paths: anomaly={saved.get('anomaly_path')} ({vfs.total_archives} .db0 archives), mo2={saved.get('mo2_path')}",
@@ -1021,7 +1135,16 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": False, "code": "PARTICLE_STORE_CORRUPT",
                                     "error": "particles_custom.json is not an object; refusing to overwrite it"}, 500)
                     return
-                ov[pname] = body
+                active_project = project_scope.active_project_id()
+                if any(isinstance(v, dict)
+                       and project_scope.entry_project(v) is None
+                       for v in ov.values()):
+                    project_scope.backup_before_migration(custom_p)
+                    project_scope.migrate_legacy_entries(
+                        ov.values(), active_project)
+                stored_particle = dict(body)
+                stored_particle[project_scope.PROJECT_TAG] = active_project
+                ov[pname] = stored_particle
                 custom_p.parent.mkdir(parents=True, exist_ok=True)
                 atomic_write_text(custom_p, json.dumps(ov, indent=2, ensure_ascii=False), backup=True)
             self.send_json({"ok": True, "name": pname})
@@ -1242,10 +1365,23 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             # "all spawns deleted" state and must override the parsed
             # base file on the next load (B01). Atomic + locked so a
             # concurrent GET never reads a half-written file.
+            active_project = project_scope.active_project_id()
+            sp_project = _project_spawns_file(file_key, active_project)
             with _SPAWN_WRITE_LOCK:
                 atomic_write_text(sp_file, json.dumps(spawns, indent=2, ensure_ascii=False),
                                   encoding="utf-8", backup=True)
-            self.send_json({"ok": True, "level": lvl, "count": len(spawns)})
+                # Project-scoped copy (Phase 1.6) + legacy claim so
+                # other projects stop inheriting these spawns.
+                sp_project.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write_text(sp_project, json.dumps(spawns, indent=2, ensure_ascii=False),
+                                  encoding="utf-8", backup=True)
+                atomic_write_text(
+                    safe_join(SPAWNS_CACHE_DIR, f"{file_key}_spawns.meta.json"),
+                    json.dumps({"project": active_project, "level": lvl},
+                               indent=2, ensure_ascii=False),
+                    encoding="utf-8")
+            self.send_json({"ok": True, "level": lvl, "count": len(spawns),
+                            "project": active_project})
             return
 
         if path in ("/api/play_in_engine", "/api/studio/play-in-engine"):

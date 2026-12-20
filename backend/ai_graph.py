@@ -267,3 +267,13 @@ def find_nearest_ai_node(level_name: str, qx: float, qy: float, qz: float, addon
         "node_pos": best_pos,
         "level": level_name,
     }
+
+
+def invalidate_ai_graph_caches() -> None:
+    global _GAME_GRAPH_GVID_CACHE
+    MEM_AI_RAW_CACHE.clear()
+    _GAME_GRAPH_GVID_CACHE = None
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("ai_graph", invalidate_ai_graph_caches)

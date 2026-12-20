@@ -17,11 +17,10 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-ROOT = (
-    Path(os.environ["ANOMALY_STUDIO_ROOT"]).resolve()
-    if os.environ.get("ANOMALY_STUDIO_ROOT")
-    else Path(__file__).resolve().parent.parent
-)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
+
+ROOT = get_studio_root()
 sys.path.insert(0, str(ROOT / "backend"))
 
 import server as studio_server  # noqa: E402

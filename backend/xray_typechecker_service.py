@@ -6,7 +6,7 @@ S.T.A.L.K.E.R. Anomaly 1.5.3 Studio — 7-Stage X-Ray Mod Typechecker Service
 Validates a `gamedata/` mod directory across 7 stages before export to prevent
 common X-Ray Monolith 1.5.3 engine crashes and quest/logic bugs:
   1. gvid_check: Validates all GVID values in scripts & LTX against level_name range
-     in `anomaly_studio/index/game_graph_gvids.json` (e.g. l01_escape = 362..640).
+     in `index/game_graph_gvids.json` (e.g. l01_escape = 362..640).
   2. dialog_xml_include_check: Verifies all dialog IDs added via
      `on_specific_character_dialog_list` (`dialog_list:add("...")`) are reachable
      via `gamedata/configs/gameplay/dialogs_<level>.xml` (including `#include` resolution)
@@ -17,8 +17,8 @@ common X-Ray Monolith 1.5.3 engine crashes and quest/logic bugs:
   4. string_table_check: Verifies all `<text>` IDs in dialog XMLs and `title`, `descr`,
      `inv_name`, `description` keys in mod LTX files against `gamedata/configs/text/eng/*.xml`.
   5. ogf_visual_check: Verifies all `visual = ...` paths in `gamedata/configs/**/*.ltx`
-     exist in `tools/_unpacked/meshes/` and/or `gamedata/meshes/`, and automatically
-     copies missing meshes from `tools/_unpacked/meshes/` into `gamedata/meshes/`.
+     exist in `.studio_cache/vfs_mount/meshes/` and/or `gamedata/meshes/`, and automatically
+     copies missing meshes from `.studio_cache/vfs_mount/meshes/` into `gamedata/meshes/`.
   6. pickup_callback_check: Checks quest scripts for `actor_on_item_take` and
      `story_objects.register` usage so quest item pickups advance reliably across levels.
   7. alao_lua_check: Runs an ALAO-style static Lua analyzer (`db.actor` caching,
@@ -36,13 +36,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_copy_file  # noqa: E402
-from path_security import PathTraversalError, safe_join, sanitize_component  # noqa: E402
+from path_security import PathTraversalError, WriteTargetError, safe_join, sanitize_component, validate_write_target  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-GVID_INDEX_PATH = ROOT_DIR / "anomaly_studio" / "index" / "game_graph_gvids.json"
+ROOT_DIR = get_studio_root()
+GVID_INDEX_PATH = ROOT_DIR / "index" / "game_graph_gvids.json"
 UNPACKED_DIR = ROOT_DIR / ".studio_cache" / "vfs_mount"
 UNPACKED_MESHES_DIR = UNPACKED_DIR / "meshes"
 UNPACKED_CONFIGS_DIR = UNPACKED_DIR / "configs"
@@ -78,30 +79,30 @@ def _strip_lua_comments(code: str) -> str:
     s = re.sub(r"--\[(=*)\[[\s\S]*?\]\1\]", _repl_block, code)
     out_lines = []
     for line in s.splitlines():
+        # Fast path (performance): no comment marker, nothing to strip.
+        if "--" not in line:
+            out_lines.append(line)
+            continue
         # Remove single-line comment outside simple strings
         in_sq = False
         in_dq = False
         esc = False
         cut_idx = None
-        i = 0
-        while i < len(line):
-            ch = line[i]
+        for i, ch in enumerate(line):
             if esc:
                 esc = False
-                i += 1
                 continue
             if ch == "\\":
                 esc = True
-                i += 1
                 continue
             if ch == "'" and not in_dq:
                 in_sq = not in_sq
             elif ch == '"' and not in_sq:
                 in_dq = not in_dq
-            elif ch == "-" and not in_sq and not in_dq and i + 1 < len(line) and line[i + 1] == "-":
+            elif (ch == "-" and not in_sq and not in_dq
+                    and line[i + 1:i + 2] == "-"):
                 cut_idx = i
                 break
-            i += 1
         out_lines.append(line[:cut_idx] if cut_idx is not None else line)
     return "\n".join(out_lines)
 
@@ -117,34 +118,35 @@ def _strip_lua_comments_and_strings(code: str) -> str:
     s = re.sub(r"\[(=*)\[[\s\S]*?\]\1\]", _repl_newlines, s)
     out_lines = []
     for line in s.splitlines():
+        # Fast path (performance): no strings/comments to strip.
+        if "--" not in line and "'" not in line and '"' not in line:
+            out_lines.append(line)
+            continue
         res = []
+        append = res.append
         in_sq = False
         in_dq = False
         esc = False
-        i = 0
-        while i < len(line):
-            ch = line[i]
+        for i, ch in enumerate(line):
             if esc:
                 esc = False
-                i += 1
                 continue
             if ch == "\\":
                 esc = True
-                i += 1
                 continue
-            if not in_sq and not in_dq and ch == "-" and i + 1 < len(line) and line[i + 1] == "-":
+            if (not in_sq and not in_dq and ch == "-"
+                    and line[i + 1:i + 2] == "-"):
                 break
             if ch == "'" and not in_dq:
                 in_sq = not in_sq
-                res.append(" ")
+                append(" ")
             elif ch == '"' and not in_sq:
                 in_dq = not in_dq
-                res.append(" ")
+                append(" ")
             elif in_sq or in_dq:
-                res.append(" ")
+                append(" ")
             else:
-                res.append(ch)
-            i += 1
+                append(ch)
         out_lines.append("".join(res))
     return "\n".join(out_lines)
 
@@ -160,11 +162,7 @@ def _load_gvid_index_locked() -> Dict[str, Any]:
     if _GVID_CACHE is not None:
         return _GVID_CACHE
 
-    candidates = [
-        GVID_INDEX_PATH,
-        Path(__file__).resolve().parent.parent / "index" / "game_graph_gvids.json",
-        Path("/workspace/game_graph_gvids.json"),
-    ]
+    candidates = [GVID_INDEX_PATH]
     raw_data: Dict[str, Any] = {"by_level": {}, "vertices": []}
     for cand in candidates:
         if cand.is_file():
@@ -963,6 +961,20 @@ def run_xray_mod_typechecker(
     and returns `{"ok": bool, "checks": [...], "errors": [...], "warnings": [...]}`.
     """
     gd_dir = _resolve_gamedata_dir(gamedata_dir)
+    try:
+        # The OGF check copies meshes into gamedata: a payload-chosen
+        # directory is a write target and must be allowlisted.
+        gd_dir = validate_write_target(
+            gd_dir, allowed_roots=[ROOT_DIR], purpose="typechecker gamedata_dir")
+    except WriteTargetError as exc:
+        return {
+            "ok": False, "code": "WRITE_TARGET_REJECTED", "error": str(exc),
+            "level_name": level_name, "gamedata_dir": str(gd_dir),
+            "checks": [], "errors": [str(exc)], "warnings": [],
+            "summary": {"total_checks": 0, "passed_checks": 0,
+                        "failed_checks": 0, "error_count": 1,
+                        "warning_count": 0},
+        }
 
     # A missing or empty gamedata must FAIL, not vacuously pass all
     # seven checks because there was nothing to check (B11).
@@ -1051,3 +1063,14 @@ if __name__ == "__main__":
     target_lvl = sys.argv[2] if len(sys.argv) > 2 else "l01_escape"
     res = run_xray_mod_typechecker(target_dir, target_lvl)
     print(json.dumps(res, indent=2, ensure_ascii=False))
+
+
+def invalidate_typechecker_caches() -> None:
+    global _GVID_CACHE, _VANILLA_ENG_STRINGS_CACHE
+    with _CACHE_LOCK:
+        _GVID_CACHE = None
+        _VANILLA_ENG_STRINGS_CACHE = None
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("xray_typechecker", invalidate_typechecker_caches)

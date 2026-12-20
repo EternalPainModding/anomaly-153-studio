@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from path_security import escape_lua_string, safe_join  # noqa: E402
 
 import settings_service
@@ -40,11 +41,7 @@ logger = logging.getLogger(__name__)
 # re-enters via load_manifest.
 _MANIFEST_LOCK = threading.RLock()
 
-STUDIO_ROOT = (
-    Path(os.environ["ANOMALY_STUDIO_ROOT"]).resolve()
-    if os.environ.get("ANOMALY_STUDIO_ROOT")
-    else (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent)
-)
+STUDIO_ROOT = get_studio_root()
 PROJECTS_DIR = STUDIO_ROOT / "projects"
 
 
@@ -453,6 +450,7 @@ def list_projects() -> Dict[str, Any]:
     return {
         "ok": True,
         "active_project": active_pid,
+        "project_generation": v010_core_service.get_project_generation(),
         "active_summary": active_summary,
         "projects": items,
         "lua_spawn_script": lua_preview,
@@ -570,6 +568,9 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     v010_core_service._persist_autosave("Pre-switch autosave", "Автосохранение перед переключением")
 
     settings_service.save_settings({"active_project": target_pid})
+    # Invalidate any in-flight mutating request composed for the
+    # previous project (generation token, Phase 1.6).
+    v010_core_service.bump_project_generation()
     _project_dir(target_pid, create=True)
     manifest = load_manifest(target_pid)
 
@@ -595,6 +596,10 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
         v010_core_service.CURRENT_STATE["project"] = target_pid
         placed_count = len(v010_core_service.CURRENT_STATE.get("placed_objects", []))
     v010_core_service._persist_autosave()
+    # Project switch: project-scoped caches must not leak the previous
+    # project's data into the new one (B17).
+    from cache_registry import invalidate_caches
+    invalidate_caches("project_switch")
     lua_res = generate_lua_spawn_script(target_pid, write_to_disk=True)
 
     v010_core_service.append_log(

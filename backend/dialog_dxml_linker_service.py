@@ -18,7 +18,7 @@ Implements `build_safe_dialog_bundle(payload: dict) -> dict` for S.T.A.L.K.E.R. 
        `disable_info`, `precondition`, `action`, `init_func`, and `script_text`.
 
 2. Patched Level Dialog XML (`gamedata/configs/gameplay/dialogs_<level_short>.xml`):
-   - Loads `tools/_unpacked/configs/gameplay/dialogs_<level_short>.xml` (or synthesizes a clean
+   - Loads `.studio_cache/vfs_mount/configs/gameplay/dialogs_<level_short>.xml` (or synthesizes a clean
      `<game_dialogs>` base if the unpacked file is not present in a minimal test environment)
      and injects `#include "gameplay\\dialogs_<mod_slug>.xml"` immediately before `</game_dialogs>`.
    - Guarantees `CXML_IdToIndex<CPhraseDialog>::GetById` resolves every custom dialog ID in
@@ -41,12 +41,13 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_write_bytes  # noqa: E402
-from path_security import escape_lua_string, safe_join  # noqa: E402
+from path_security import WriteTargetError, escape_lua_string, safe_join, validate_write_target  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_ROOT = get_studio_root()
 
 # Canonical mapping from Anomaly 1.5.3 level directory names to `dialogs_<level_short>.xml` stems
 LEVEL_TO_SHORT_MAP: Dict[str, str] = {
@@ -789,8 +790,7 @@ def build_safe_dialog_bundle(payload: dict) -> dict:
 
     # Locate unpacked gameplay directory if present
     unpacked_gp_candidates = [
-        root_dir / "tools" / "_unpacked" / "configs" / "gameplay",
-        root_dir / "anomaly_studio" / "tools" / "_unpacked" / "configs" / "gameplay",
+        root_dir / ".studio_cache" / "vfs_mount" / "configs" / "gameplay",
         root_dir / "gamedata" / "configs" / "gameplay",
     ]
     unpacked_gp_dir = next((d for d in unpacked_gp_candidates if d.is_dir()), unpacked_gp_candidates[0])
@@ -1013,7 +1013,13 @@ def build_safe_dialog_bundle(payload: dict) -> dict:
     output_dir = payload.get("output_dir")
     write_files = payload.get("write_files", bool(output_dir))
     if write_files:
-        target_root = Path(output_dir) if output_dir else root_dir
+        try:
+            target_root = validate_write_target(
+                output_dir or root_dir, allowed_roots=[DEFAULT_ROOT],
+                purpose="dialog bundle output_dir")
+        except WriteTargetError as exc:
+            return {"ok": False, "verified": False, "code": "WRITE_TARGET_REJECTED",
+                    "error": str(exc), "written_files": []}
         for rel_path, content in files_map.items():
             # rel_path is built from sanitized slugs, but contain it
             # anyway: a symlink inside target_root must not redirect

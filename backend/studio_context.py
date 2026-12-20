@@ -19,6 +19,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 import db0_vfs  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
@@ -26,7 +27,7 @@ from path_security import (  # noqa: E402
     sanitize_component,
 )
 
-ROOT = Path(os.environ["ANOMALY_STUDIO_ROOT"]).resolve() if os.environ.get("ANOMALY_STUDIO_ROOT") else (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent)
+ROOT = get_studio_root()
 INDEX_DIR = ROOT / "index"
 UNPACKED_DIR = ROOT / ".studio_cache" / "vfs_mount"
 ADDONS_DIR = ROOT / "addons"
@@ -180,3 +181,48 @@ def get_addons_status():
             "ltx_count": len(LTX_FILES),
         }
     ]
+
+
+def refresh_file_indexes() -> None:
+    """Rebuild OGF/LTX lists + spawn/level summaries in place (B17).
+
+    In-place mutation matters: server.py imported these objects by
+    reference, so rebinding here would leave the server serving the
+    stale lists.  Reads only the already-built VFS TOC dict and the
+    index JSON files -- no archive rescan (performance: invalidation
+    must stay cheap; the expensive VFS rebuild happens once in
+    reload_global_vfs, not per cache)."""
+    vfs = db0_vfs.get_global_vfs()
+    ogf = sorted(
+        k[len("meshes/"):]
+        for k in vfs.entries.keys()
+        if k.startswith("meshes/") and k.endswith(".ogf")
+    )
+    ltx = sorted(
+        k[len("configs/"):]
+        for k in vfs.entries.keys()
+        if k.startswith("configs/") and k.endswith(".ltx")
+    )
+    OGF_FILES[:] = ogf
+    LTX_FILES[:] = ltx
+    summary = _load_spawns_summary()
+    SPAWNS_SUMMARY.clear()
+    SPAWNS_SUMMARY.update(summary)
+    try:
+        levels_file = INDEX_DIR / "levels_index_anomaly153.json"
+        if not levels_file.is_file():
+            levels_file = INDEX_DIR / "levels_index.json"
+        levels = json.loads(levels_file.read_text())
+        if isinstance(levels, (dict, list)):
+            LEVELS_BY_ADDON["anomaly153"] = levels
+            if isinstance(LEVELS_SUMMARY, list) and isinstance(levels, list):
+                LEVELS_SUMMARY[:] = levels
+            elif isinstance(LEVELS_SUMMARY, dict) and isinstance(levels, dict):
+                LEVELS_SUMMARY.clear()
+                LEVELS_SUMMARY.update(levels)
+    except Exception:
+        pass  # keep previous levels rather than emptying the UI
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("studio_file_indexes", refresh_file_indexes)
