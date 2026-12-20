@@ -1489,13 +1489,130 @@ def perform_hot_reload() -> Dict[str, Any]:
     }
 
 
+# Paket G: reference extraction + bound-object integrity + simulation order.
+# Functors whose first/second argument names a world object the quest
+# depends on (NPC story_id, smart terrain, item section, level, squad).
+_REF_FUNCTORS = {
+    "actor_has_item": ("item", 0), "remove_item": ("item", 0),
+    "give_item": ("item", 0), "has_item": ("item", 0),
+    "talking_to_actor": ("npc", 0), "is_alive": ("npc", 0),
+    "dist_to_smart_terrain_le": ("smart_terrain", 0),
+    "dist_to_smart_terrain_ge": ("smart_terrain", 0),
+    "squad_exist": ("smart_terrain", 0),
+    "actor_on_level": ("level", 0),
+    "create_squad": ("squad", 0),
+}
+_CONDLIST_FIELDS = ("target_functor", "target", "cond_0", "cond",
+                    "condlist_0", "on_init", "on_complete",
+                    "precondition", "action")
+_REF_TOKEN = re.compile(r"^[A-Za-z0-9_.\-]+$")
+_FUNCTOR_CALL = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\(([^()]*)\)")
+
+
+def extract_quest_references(node: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """World references a quest node depends on (Paket G).
+
+    Sources: condlist functor calls in target/cond/on_* fields, plain
+    target tokens (``{=actor_has_item(x)} giver, smart`` -> giver/smart)
+    and the explicit guided/bound fields. Deduped, order-stable.
+    """
+    refs: List[Dict[str, Any]] = []
+    seen = set()
+
+    def add(ref, kind, field):
+        ref = str(ref or "").strip()
+        if not ref or ref in ("complete", "fail", "reversed", "nil",
+                               "true", "false") or not _REF_TOKEN.match(ref):
+            return
+        key = (ref, kind)
+        if key in seen:
+            return
+        seen.add(key)
+        refs.append({"ref": ref, "kind": kind, "field": field})
+
+    for field in _CONDLIST_FIELDS:
+        val = str(node.get(field) or "")
+        if not val:
+            continue
+        for fname, args in _FUNCTOR_CALL.findall(val):
+            spec = _REF_FUNCTORS.get(fname)
+            if not spec:
+                continue
+            kind, arg_idx = spec
+            parts = [p.strip() for p in args.split(":")]
+            if arg_idx < len(parts):
+                add(parts[arg_idx], kind, field)
+            if fname == "create_squad" and len(parts) > 1:
+                add(parts[1], "smart_terrain", field)
+        if field in ("target_functor", "target"):
+            plain = re.sub(r"\{[^}]*\}", " ", val)
+            plain = re.sub(r"%[^%]*%", " ", plain)
+            for tok in re.split(r"[,\s]+", plain):
+                add(tok, "target", field)
+    for field, kind in (("target_smart", "smart_terrain"),
+                        ("giver_id", "npc"), ("giver", "npc"),
+                        ("item_section", "item")):
+        if node.get(field):
+            add(node[field], kind, field)
+    return refs
+
+
+def _known_reference_ids(payload: Dict[str, Any]) -> set:
+    known = set()
+    raw = payload.get("known_refs")
+    if isinstance(raw, dict):
+        for vals in raw.values():
+            if isinstance(vals, (list, tuple, set)):
+                known.update(str(v) for v in vals if v)
+    elif isinstance(raw, (list, tuple, set)):
+        known.update(str(v) for v in raw if v)
+    for key in ("placed_objects", "spawn_refs"):
+        for obj in payload.get(key) or []:
+            if isinstance(obj, dict):
+                for f in ("id", "name", "entity_name", "section",
+                          "section_name", "story_id"):
+                    if obj.get(f):
+                        known.add(str(obj[f]))
+            elif obj:
+                known.add(str(obj))
+    return known
+
+
 def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
-    nodes = payload.get("nodes") or []
-    edges = payload.get("edges") or []
+    if not isinstance(payload, dict):
+        payload = {}
+    nodes = [n for n in (payload.get("nodes") or []) if isinstance(n, dict)]
+    edges = [e for e in (payload.get("edges") or []) if isinstance(e, dict)]
     graph_id = payload.get("id") or payload.get("campaign") or "graph"
     issues: List[Dict[str, Any]] = []
 
-    node_ids = {str(n.get("id")) for n in nodes if n.get("id") is not None}
+    def issue(severity, code, en, ru, node_id=None, **extra):
+        entry = {"severity": severity, "code": code,
+                 "message_en": en, "message_ru": ru}
+        if node_id is not None:
+            entry["node_id"] = node_id
+        entry.update(extra)
+        issues.append(entry)
+
+    # Duplicate / missing ids make every edge and save ambiguous.
+    id_counts: Dict[str, int] = {}
+    for n in nodes:
+        nid = str(n.get("id") or "")
+        if not nid:
+            issue("ERROR", "MISSING_NODE_ID",
+                  "A node has no id; it cannot be linked or saved.",
+                  "У узла нет id; его нельзя связать или сохранить.")
+        else:
+            id_counts[nid] = id_counts.get(nid, 0) + 1
+    for nid in sorted(id_counts):
+        if id_counts[nid] > 1:
+            issue("ERROR", "DUPLICATE_NODE_ID",
+                  f"Node id '{nid}' exists {id_counts[nid]} times; "
+                  "links and saves are ambiguous.",
+                  f"Id узла '{nid}' встречается {id_counts[nid]} раз.",
+                  node_id=nid)
+
+    node_ids = set(id_counts)
     adj: Dict[str, List[str]] = {nid: [] for nid in node_ids}
     in_deg: Dict[str, int] = {nid: 0 for nid in node_ids}
 
@@ -1503,27 +1620,28 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
         u = str(e.get("from", ""))
         v = str(e.get("to", ""))
         if u not in node_ids or v not in node_ids:
-            issues.append({
-                "severity": "ERROR",
-                "code": "DANGLING_EDGE",
-                "message_en": f"Edge '{u} -> {v}' references a non-existent node ID.",
-                "message_ru": f"Связь '{u} -> {v}' ссылается на несуществующий узел.",
-            })
+            issue("ERROR", "DANGLING_EDGE",
+                  f"Edge '{u} -> {v}' references a non-existent node ID.",
+                  f"Связь '{u} -> {v}' ссылается на несуществующий узел.")
             continue
+        if u == v:
+            issue("WARN", "SELF_LOOP",
+                  f"Node '{u}' links to itself; check this is a deliberate "
+                  "repeatable stage, not a wiring mistake.",
+                  f"Узел '{u}' ссылается на самого себя.", node_id=u)
         adj[u].append(v)
         in_deg[v] = in_deg.get(v, 0) + 1
 
-    # 1. Entry root detection & orphan detection (for multi-node dialog/quest chains)
-    entry_ids = [nid for nid in node_ids if nid in ("phr_0", "0") or in_deg.get(nid, 0) == 0]
+    # 1. Entry root detection & orphan detection
+    entry_ids = [nid for nid in node_ids
+                 if nid in ("phr_0", "0") or in_deg.get(nid, 0) == 0]
     if nodes and not entry_ids:
-        issues.append({
-            "severity": "ERROR",
-            "code": "SOFTLOCK_NO_ENTRY",
-            "message_en": f"Graph '{graph_id}' has no entry node (every node has incoming prerequisites -> unreachable cyclic deadlock).",
-            "message_ru": f"Граф '{graph_id}' не имеет входного узла (циклическая блокировка старта).",
-        })
+        issue("ERROR", "SOFTLOCK_NO_ENTRY",
+              f"Graph '{graph_id}' has no entry node (every node has "
+              "incoming prerequisites -> unreachable cyclic deadlock).",
+              f"Граф '{graph_id}' не имеет входного узла "
+              "(циклическая блокировка старта).")
 
-    # If dialog graph (has phr_0), any other node with in_deg == 0 is an unreachable orphan phrase
     if "phr_0" in node_ids:
         visited = set()
         stack = ["phr_0"]
@@ -1532,20 +1650,33 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
             if cur in visited:
                 continue
             visited.add(cur)
-            for nxt in adj.get(cur, []):
-                if nxt not in visited:
-                    stack.append(nxt)
+            stack.extend(nxt for nxt in adj.get(cur, [])
+                         if nxt not in visited)
         for nid in sorted(node_ids):
             if nid not in visited:
-                issues.append({
-                    "severity": "WARN",
-                    "code": "ORPHAN_UNREACHABLE_NODE",
-                    "node_id": nid,
-                    "message_en": f"Node '{nid}' is unreachable from entry 'phr_0' (orphan phrase).",
-                    "message_ru": f"Узел '{nid}' недостижим из начальной фразы 'phr_0' (осиротевший узел).",
-                })
+                issue("WARN", "ORPHAN_UNREACHABLE_NODE",
+                      f"Node '{nid}' is unreachable from entry 'phr_0' "
+                      "(orphan phrase).",
+                      f"Узел '{nid}' недостижим из начальной фразы "
+                      "'phr_0' (осиротевший узел).", node_id=nid)
+    elif len(node_ids) > 1:
+        # Quest campaigns legitimately contain standalone side tasks, so
+        # isolation is INFO for base nodes but WARN for custom nodes the
+        # author just created and probably meant to wire into a chain.
+        by_id = {str(n.get("id")): n for n in nodes if n.get("id")}
+        for nid in sorted(node_ids):
+            if in_deg.get(nid, 0) == 0 and not adj.get(nid):
+                node = by_id.get(nid, {})
+                custom = bool(node.get("custom")) or \
+                    nid.startswith("custom_")
+                issue("WARN" if custom else "INFO",
+                      "ORPHAN_ISOLATED_NODE",
+                      f"Node '{nid}' is not connected to any other node "
+                      "(standalone quest / orphan).",
+                      f"Узел '{nid}' не связан с другими узлами.",
+                      node_id=nid)
 
-    # 2. Cycle without exit (Softlock trap detection): check if any node cannot reach a terminal node (out_deg == 0)
+    # 2. Cycle without exit (softlock trap)
     terminals = {nid for nid, outs in adj.items() if len(outs) == 0}
     rev_adj: Dict[str, List[str]] = {nid: [] for nid in node_ids}
     for u, outs in adj.items():
@@ -1561,34 +1692,112 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                 q.append(prev)
     for nid in sorted(node_ids):
         if nid not in can_exit:
-            issues.append({
-                "severity": "ERROR",
-                "code": "SOFTLOCK_INFINITE_LOOP",
-                "node_id": nid,
-                "message_en": f"Node '{nid}' is trapped in a cycle with no exit path to a terminal state (player softlock).",
-                "message_ru": f"Узел '{nid}' заблокирован в бесконечном цикле без выхода (софтлок игрока).",
-            })
+            issue("ERROR", "SOFTLOCK_INFINITE_LOOP",
+                  f"Node '{nid}' is trapped in a cycle with no exit path "
+                  "to a terminal state (player softlock).",
+                  f"Узел '{nid}' заблокирован в бесконечном цикле без "
+                  "выхода (софтлок игрока).", node_id=nid)
 
-    # 3. Condlist syntax & String table checks
+    # 3. Condlist syntax (all fields the frontend actually sends:
+    # campaign nodes carry target/cond, inspector nodes target_functor/
+    # cond_0 -- checking only one spelling missed half the graph).
     for n in nodes:
         nid = str(n.get("id", ""))
-        for field in ("target_functor", "cond_0", "on_complete", "precondition", "action"):
+        for field in _CONDLIST_FIELDS:
             val = str(n.get(field) or "")
-            if val.count("{") != val.count("}") or (val.count("%") % 2 != 0):
-                issues.append({
-                    "severity": "ERROR",
-                    "code": "INVALID_CONDLIST_SYNTAX",
-                    "node_id": nid,
-                    "message_en": f"Node '{nid}' has unbalanced '{{}}' or '%%' in '{field}': {val}",
-                    "message_ru": f"В узле '{nid}' несбалансированные скобки '{{}}' или '%%' в поле '{field}': {val}",
-                })
+            if (val.count("{") != val.count("}")
+                    or val.count("(") != val.count(")")
+                    or (val.count("%") % 2 != 0)):
+                issue("ERROR", "INVALID_CONDLIST_SYNTAX",
+                      f"Node '{nid}' has unbalanced '{{}}', '()' or '%%' "
+                      f"in '{field}': {val}",
+                      f"В узле '{nid}' несбалансированные скобки в поле "
+                      f"'{field}': {val}", node_id=nid)
+
+    # 4. World references (Paket G): bound objects must still exist;
+    # functor/target refs are reported with a resolved flag and only
+    # become errors when the caller declares its registry complete
+    # (refs_complete) -- a partial placed-object list must not flag
+    # every vanilla NPC the base game provides.
+    known = _known_reference_ids(payload)
+    registry_given = any(k in payload for k in
+                         ("known_refs", "placed_objects", "spawn_refs"))
+    refs_complete = bool(payload.get("refs_complete"))
+    references: List[Dict[str, Any]] = []
+    for n in nodes:
+        nid = str(n.get("id", ""))
+        bound_ids = []
+        if n.get("bound_object_id"):
+            bound_ids.append(str(n["bound_object_id"]))
+        bound_ref = n.get("bound_ref")
+        if isinstance(bound_ref, dict) and bound_ref.get("id"):
+            bound_ids.append(str(bound_ref["id"]))
+        for bid in dict.fromkeys(bound_ids):
+            resolved = bid in known
+            references.append({"node_id": nid, "ref": bid,
+                               "kind": "bound_object",
+                               "field": "bound_object_id",
+                               "resolved": resolved})
+            if registry_given and not resolved:
+                issue("ERROR", "MISSING_BOUND_REFERENCE",
+                      f"Node '{nid}' is bound to placed object '{bid}', "
+                      "which no longer exists (deleted or other project).",
+                      f"Узел '{nid}' привязан к отсутствующему объекту "
+                      f"'{bid}'.", node_id=nid, ref=bid)
+        for r in extract_quest_references(n):
+            resolved = r["ref"] in known
+            references.append({"node_id": nid, **r, "resolved": resolved})
+            if refs_complete and not resolved:
+                issue("ERROR", "MISSING_REFERENCE",
+                      f"Node '{nid}' references {r['kind']} '{r['ref']}' "
+                      f"({r['field']}), which is not in the known "
+                      "object/NPC/place registry.",
+                      f"Узел '{nid}' ссылается на отсутствующий "
+                      f"{r['kind']} '{r['ref']}'.",
+                      node_id=nid, ref=r["ref"])
+
+    # 5. Simulation preview: deterministic play order (Kahn from roots,
+    # declaration order as tiebreak); cycle leftovers are appended and
+    # flagged instead of silently dropped.
+    order_index = {str(n.get("id")): i for i, n in enumerate(nodes)
+                   if n.get("id")}
+    remaining_in = dict(in_deg)
+    ready = sorted((nid for nid in node_ids if remaining_in[nid] == 0),
+                   key=lambda x: order_index.get(x, 0))
+    sim_order: List[str] = []
+    while ready:
+        cur = ready.pop(0)
+        sim_order.append(cur)
+        for nxt in adj.get(cur, []):
+            remaining_in[nxt] -= 1
+            if remaining_in[nxt] == 0:
+                ready.append(nxt)
+        ready.sort(key=lambda x: order_index.get(x, 0))
+    sim_cycle = sorted(node_ids - set(sim_order),
+                       key=lambda x: order_index.get(x, 0))
+    refs_by_node: Dict[str, List[Dict[str, Any]]] = {}
+    for r in references:
+        refs_by_node.setdefault(r["node_id"], []).append(r)
+    simulation = {
+        "order": sim_order + sim_cycle,
+        "roots": [nid for nid in sim_order if in_deg.get(nid, 0) == 0],
+        "terminals": sorted(terminals,
+                            key=lambda x: order_index.get(x, 0)),
+        "cycle_nodes": sim_cycle,
+        "steps": [{"node_id": nid,
+                   "references": refs_by_node.get(nid, [])}
+                  for nid in sim_order + sim_cycle],
+    }
 
     err_cnt = sum(1 for i in issues if i["severity"] == "ERROR")
     warn_cnt = sum(1 for i in issues if i["severity"] == "WARN")
+    info_cnt = sum(1 for i in issues if i["severity"] == "INFO")
     append_log(
         "INFO" if err_cnt == 0 else "WARN",
-        f"Graph Validation [{graph_id}]: {len(nodes)} nodes, {len(edges)} edges -> {err_cnt} ERROR, {warn_cnt} WARN.",
-        f"Проверка графа [{graph_id}]: {len(nodes)} узлов, {len(edges)} связей -> {err_cnt} ОШИБОК, {warn_cnt} ПРЕДУПР.",
+        f"Graph Validation [{graph_id}]: {len(nodes)} nodes, "
+        f"{len(edges)} edges -> {err_cnt} ERROR, {warn_cnt} WARN.",
+        f"Проверка графа [{graph_id}]: {len(nodes)} узлов, "
+        f"{len(edges)} связей -> {err_cnt} ОШИБОК, {warn_cnt} ПРЕДУПР.",
         category="quest_validator",
     )
     return {
@@ -1598,7 +1807,13 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
         "edge_count": len(edges),
         "error_count": err_cnt,
         "warn_count": warn_cnt,
+        "info_count": info_cnt,
         "issues": issues,
+        "references": references,
+        "reference_count": len(references),
+        "unresolved_reference_count":
+            sum(1 for r in references if not r["resolved"]),
+        "simulation": simulation,
     }
 
 
