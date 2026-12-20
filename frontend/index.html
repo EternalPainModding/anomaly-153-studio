@@ -1048,10 +1048,42 @@ async function initApp() {
       } catch (e) { console.error(e); }
     }
   }
-  await searchOgfList();
-  await loadOgfModel('dynamics/weapons/wpn_ak74/wpn_ak74.ogf', null, { silent: true });
-  await searchLtxList();
-  await loadLtxFile('weapons/w_ak74.ltx', { silent: true });
+  // Paket D (B-01/B-02 rest): only auto-load the default model/config
+  // when it is actually in the mounted data.  Fetching a base-game
+  // file that cannot exist in addon-only data produced a start-up
+  // 404 + console error even though the toast was already silent.
+  const ogfMatches = await searchOgfList();
+  const defaultOgf = 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf';
+  if (ogfMatches.includes(defaultOgf)) {
+    await loadOgfModel(defaultOgf, null, { silent: true });
+  } else {
+    const ogfTitle = document.getElementById('ogfTitle');
+    if (ogfTitle) ogfTitle.textContent = 'No model loaded';
+    const insp = document.getElementById('ogfInspector');
+    if (insp) {
+      insp.innerHTML = `<div class="stat-card">
+        <div style="font-weight:700;margin-bottom:4px;">No model loaded yet</div>
+        <div style="color:var(--text-muted);font-size:11px;line-height:1.55;">
+          The default model <code>${escapeHtml(defaultOgf)}</code> was not found in the
+          mounted model list (base-game file? set the Anomaly path in Settings).
+          Pick a model from the list on the left.
+        </div>
+      </div>`;
+    }
+  }
+  const ltxMatches = await searchLtxList();
+  const defaultLtx = 'weapons/w_ak74.ltx';
+  if (ltxMatches.includes(defaultLtx)) {
+    await loadLtxFile(defaultLtx, { silent: true });
+  } else {
+    const statusEl = document.getElementById('ltxSaveStatus');
+    if (statusEl) {
+      statusEl.style.color = '#f87171';
+      statusEl.textContent = `No LTX loaded yet: ${defaultLtx} was not found in the mounted config list (base-game file? set the Anomaly path in Settings). Pick a file from the list.`;
+    }
+    const ltxTitle = document.getElementById('currentLtxPath');
+    if (ltxTitle) ltxTitle.textContent = 'No LTX loaded';
+  }
   if (new URLSearchParams(window.location.search).get('qa_auto') && typeof window.runFullMultiTabBrowserQA === 'function') {
     await window.runFullMultiTabBrowserQA();
   }
@@ -1528,6 +1560,17 @@ async function loadLevel3DInner(levelName, loadToken) {
     fetch(`/api/level_spawns/${lvlEnc}`)
   ]);
   if (loadToken !== levelLoadToken) return; // spaete Response eines alten Loads
+  // Atlas-Cap ehrlich anzeigen (Paket D): Texturen ueber dem
+  // 256-Tile-Atlas fehlen samt Geometrie in der Ansicht.
+  try {
+    const texHdr = geomRes && geomRes.headers.get('X-Studio-Geom-Textures');
+    const m = texHdr && texHdr.match(/kept=(\d+);total=(\d+);dropped=(\d+);dropped_indices=(\d+)/);
+    if (m && Number(m[3]) > 0) {
+      const msg = `Atlas cap: ${m[1]} of ${m[2]} level textures shown; ${m[3]} textures (${m[4]} indices) dropped with their geometry.`;
+      console.warn(msg);
+      window.showStudioToast?.(msg, true);
+    }
+  } catch (e) { /* header is advisory only */ }
   // Fehler-JSON darf nie als Binaerdaten/Leerliste durchgehen.
   if (!cformRes.ok) throw new Error(`CFORM request failed (HTTP ${cformRes.status})`);
   if (!spRes.ok) throw new Error(`Spawn request failed (HTTP ${spRes.status})`);
@@ -3338,15 +3381,17 @@ async function searchOgfList() {
   const q = document.getElementById('ogfSearch').value;
   const res = await fetch(`/api/ogf_list?q=${encodeURIComponent(q)}&limit=250`);
   const data = await res.json();
+  const matches = (data && Array.isArray(data.matches)) ? data.matches : [];
   const container = document.getElementById('ogfList');
   container.innerHTML = '';
-  data.matches.forEach(rel => {
+  matches.forEach(rel => {
     const div = document.createElement('div');
     div.className = 'list-item';
     div.innerHTML = `<div style="word-break:break-all;">${escapeHtml(rel)}</div>`;
     div.onclick = () => loadOgfModel(rel);
     container.appendChild(div);
   });
+  return matches;
 }
 
 function reloadCurrentOgf() {
@@ -3476,15 +3521,17 @@ async function searchLtxList() {
   const q = document.getElementById('ltxSearch').value;
   const res = await fetch(`/api/ltx_list?q=${encodeURIComponent(q)}&limit=250`);
   const data = await res.json();
+  const matches = (data && Array.isArray(data.matches)) ? data.matches : [];
   const container = document.getElementById('ltxList');
   container.innerHTML = '';
-  data.matches.forEach(rel => {
+  matches.forEach(rel => {
     const div = document.createElement('div');
     div.className = 'list-item';
     div.innerHTML = `<div style="word-break:break-all;">${escapeHtml(rel)}</div>`;
     div.onclick = () => loadLtxFile(rel);
     container.appendChild(div);
   });
+  return matches;
 }
 
 async function loadLtxFile(rel, opts = null) {
