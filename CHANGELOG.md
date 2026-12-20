@@ -29,9 +29,15 @@ All notable changes to this project are documented in this file.
 - Security audit of the graph/config-index/group/export APIs:
   graph count and nesting caps, config-id length cap, export
   field caps, and honest HTTP status on zip-export failure.
-- Test suite grown to 500+ unit tests (stdlib `unittest`, no game
+- Test suite grown to 600+ unit tests (stdlib `unittest`, no game
   files needed); CI runs Linux/Windows × Python 3.10–3.12 plus
   frontend syntax checks, narrow Ruff, and the static release gate.
+- Final QA acceptance (Paket S): all QA-01–QA-18 browser/API cases
+  re-run and passing, including honest OGF empty states and the
+  spawn-check result in the pack-tab log; the Promzone station
+  base export now also packages as a deterministic MO2 zip
+  (`tools/build_promzone_base.py --zip`, gate-passed trees only,
+  no game data).
 
 ### Quest/dialog graph
 - Typed pins (event/condition/action), Condition/Action node kinds

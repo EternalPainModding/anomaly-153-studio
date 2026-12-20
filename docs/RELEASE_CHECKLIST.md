@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket R, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket S, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–R).
+(Pakete A–S).
 
 ## Offene Blocker
 
@@ -48,7 +48,11 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
 
 Erledigt seit Paket M: Scope-Entscheidung Preview-Panels
 (Paket N, ehrlich als Preview gekennzeichnet), Geom-Payload
-GEO5 und Batch-Mounts (Paket Q).
+GEO5 und Batch-Mounts (Paket Q), zlib verworfen + DLL-Build-
+Skript + Security-Audit (Paket R), Gesamt-QA-Endabnahme
+QA-01–QA-18 alle PASS (zwei kleine Funde S-01/S-02 gefixt)
+und Promzone-Basis-Endabnahme inkl. MO2-Zip (Paket S,
+Tabelle in `docs/AUDIT.md`).
 
 Nicht blocker für eine Alpha: flache Gruppen, Functor-Gates nur
 markiert statt evaluiert, RU experimentell, Kaltstart-Rest
@@ -128,3 +132,27 @@ Branch starten, Server nur lokal.
 - [ ] Tag `v0.2.0-alpha` erst nach Nils' Abnahme, Release-Notes
       aus CHANGELOG, Archive anhängen, Download-Links prüfen.
 - [ ] Backup des Release-Stands (Git-Bundle + Archive) ablegen.
+
+## Abschluss-Backup aktualisieren (Paket S, vorbereitet)
+
+Das Nacht-Backup `~/workspace/backups/anomaly-studio-20261220-012654/`
+ist der Stand von 01:26 Uhr (vor Paketen B–S). Nach dem letzten
+Commit der Nacht ein neues Backup daneben legen (altes nicht
+überschreiben, nichts löschen):
+
+- [ ] Neues Verzeichnis `~/workspace/backups/anomaly-studio-<Zeitstempel>/`.
+- [ ] Git-Bundle aller lokalen Branches:
+      `git bundle create <backup>/anomaly-studio-all-branches.bundle --all`
+      (kein Push/Tag; `experimental`/`dev`/Cursor werden nur
+      mitgebündelt, nicht übernommen).
+- [ ] Dokumente kopieren: `docs/AUDIT.md`,
+      `docs/RELEASE_CHECKLIST.md`, `docs/promzone-base.md`,
+      QA-Bericht und Nachtplan aus `~/workspace/your_files/`.
+- [ ] Branch-/HEAD-Stand notieren (`git branch -vv`, HEAD-Hash
+      muss der Nacht-Endstand sein) in `branches-head.txt`.
+- [ ] `SHA256SUMS` über alle Backup-Dateien erzeugen.
+- [ ] Verifizieren: `git bundle verify` gegen das Repo und
+      Restore-Probe (`git clone <bundle> <wegwerf-ziel>`,
+      HEAD + Testlauf-Smoke), Original unverändert.
+- [ ] Keine Spieldaten/Testdaten im Backup (nur Bundle + Doku);
+      Größen und Prüfsummen im Abschlussbericht nennen.

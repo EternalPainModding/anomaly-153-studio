@@ -8,8 +8,16 @@ nicht von Hand in Configs. Reproduzierbar:
 ```bash
 python3 tools/build_promzone_base.py \
     --output /tmp/promzone-base-export \
-    --all-spawn <New-Levels>/gamedata/spawns/all.spawn   # optional, read-only
+    --all-spawn <New-Levels>/gamedata/spawns/all.spawn \  # optional, read-only
+    --zip /tmp/prom_station_base_mo2.zip                   # optional, MO2-Paket
 ```
+
+Paket S (Endabnahme): `--zip` verpackt den gate-geprüften
+Export-Baum als MO2-installierbares Archiv (`meta.ini` +
+`gamedata/…`, deterministisch, Game-Data-Endungen werden
+abgelehnt). Endabnahme-Lauf: 17 Dateien, Zip 18 Einträge /
+13.844 B / sha256 `0b455fe9…53bbc`, Referenz-Gate 5/5,
+Quest-Graph 22/30 ohne Fehler (Details `docs/AUDIT.md` Paket S).
 
 Der Export liegt außerhalb des Repos (`/tmp/promzone-base-export/`,
 17 Dateien, nur `gamedata/`-Textdateien, keine Spieldaten). Im Repo

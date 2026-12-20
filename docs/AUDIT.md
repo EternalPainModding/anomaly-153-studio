@@ -11,7 +11,7 @@
 **Stand:** Branch `refactor/phase1-5-audit` (Basis `refactor/phase1-stability`,
 davor Phase 0 Sicherheit + Phase 1 Stabilität). Kein Push. Tab-Layout
 unverändert, keine neuen Features, keine Spieldaten im Repo.
-Fortsetzung: Phase 1.6 und die Nacht-Pakete A–R stehen weiter unten
+Fortsetzung: Phase 1.6 und die Nacht-Pakete A–S stehen weiter unten
 in diesem Dokument (Branch `refactor/phase1-6-hardening`); die
 historischen Abschnitte bleiben unverändert.
 
@@ -3142,3 +3142,112 @@ Smoke-Test (Blocker 2, jetzt ausführbar dokumentiert),
 danach Release-Paket (Bump, Archive, CI). zlib ist bis zu
 einem echten Netz-Transport erledigt/verworfen, kein
 offener Payload-Kandidat mehr vor v0.2.
+
+## Paket S: Gesamt-QA-Endabnahme QA-01–QA-18 + Promzone-Endabnahme + Backup-Update-Vorbereitung (20.12.2026, Nacht)
+
+Methode: alle Testfälle QA-01 bis QA-18 aus dem QA-Bericht
+(`qa-bericht-2026-12-20.md`) erneut geprüft, Headless Chromium
+(Playwright, SwiftShader) + API, isolierte Studio-Kopie außerhalb
+des Repos, Testdaten-Mount `new-levels-053`, Server nur 127.0.0.1,
+danach beendet. Screenshots + `qa-results-merged.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-s/`.
+Ehrliche Lauf-Grenzen: drei Läufe hingen unter SwiftShader
+(Wireframe-Screenshot 3,7 Mio. Tris, Kamera-Drag bei laufender
+Render-Schleife) und wurden verworfen; die Endabnahme lief in
+Teilen (QA-01–08, QA-09 + Fix-Retest, QA-10–18 mit Render-Pause
+wie Paket Q, QA-10 zusätzlich mit echter Maus). Keine FPS-Aussage
+für die 5600G-APU, Basis-Texturen fehlen im Test-Mount weiter.
+
+### Endabnahme-Tabelle
+
+| ID | Ergebnis | Beleg (Kurz) |
+|---|---|---|
+| QA-01 Start/Smoke | PASS | UI lädt, Map-Tab aktiv, Start-Level `bunker_a1` (verfügbar statt blind `l01_escape`, B-01), 183,1k Tris/96 Spawns, kein Fehler-Toast, 0 Page-Errors (`01`) |
+| QA-02 Tabs | PASS | Alle 8 Tabs rendern (Original-QA hatte 5; Particles/SDK07 ehrlich als Preview/nicht im Build gekennzeichnet) (`02`) |
+| QA-03 Quest-Logik | PASS | Dialogs-Subtab: ehrlich „0 Quests \| 0 Dialogs \| 1 Tips“, „No dialogs found.“ mit Erklärung, Campaign-Select mit Custom-Graph + „No campaigns — base-game configs not mounted“ (B-03); + New Node 1→2 Knoten, Inspector zeigt Felder, Validation OK/2 Warnungen; Pre-Flight-Typecheck API 0/7 ehrlich FAIL ohne Export-Gamedata (`03`–`03c`) |
+| QA-04 Dialog-Save | PASS | Ungültig: 400 `BAD_REQUEST` mit klarer Meldung; gültig: 200, Strings gespeichert |
+| QA-05 Asset/OGF | PASS nach Fix S-01 | Viewer-Leerzustand ehrlich (B-05), aber Liste leer ohne Erklärung + Fehler-Toast beim Tab-Öffnen → gefixt, Retest `05b`: Leerzustand-Text, kein Toast, API `total: 0` im Addon-Mount |
+| QA-06 Export + Spawn-Check | PASS nach Fix S-02 | Spawn-Check ehrlich 2 PASS/2 WARN/1 FAIL auf `bunker_a1` (HTTP 400), 3/2/0 auf Promzone; Pack-Log blieb auf „Ready…“ → gefixt, Retest `06c` zeigt alle Check-Zeilen im Log |
+| QA-07 Settings | PASS | „Valid (6 packed .db0 archives detected)“, kein `[MO2]_tex_cache` in der Import-Liste (B-06); angeboten wird nur der echte mod-förmige Ordner `projects` im Scratch-Input (`07`) |
+| QA-08 Promzone laden | PASS | Suche + Klick lädt Promzone: 3736,0k Tris, 893.360 AI, 975 Spawns, 4 Transitions, GEO5 79.247.169 B / CFR4 49.524.154 B, Decode 197/147 ms (`08`, `08b`) |
+| QA-09 Textur/Grass/Wireframe | PASS | Grass-Label OFF→ON („3D Grass (level.details): ON“, B-07), Texturen sichtbar (`09`); Wireframe-Flag schaltet synchron an/aus, Screenshot timeoutet unter SwiftShader (Headless-Grenze, kein Produktfehler belegt) |
+| QA-10 Kamera | PASS | Echte Maus: Drag-Orbit (0,153,240)→(−153,231,8,52,6), Wheel-Zoom →(−126,1,236,2,−5,4) (`10`) |
+| QA-11 Platzieren Default | PASS | B-08 bleibt behoben: Preset „Inspector (right)“, Quest Box platziert (−153,5/−22,374/23), Liste sofort „Placed Objects (1)“, Inspector aktuell (`11`) |
+| QA-12 Medkit platzieren | PASS | Medkit sofort in Liste (2) + Inspector, schon nach 600 ms (B-09) (`12`) |
+| QA-13 Move/Rotate/Snap | PASS | Move →(−151,5/−22,374/25), Rotate 45°/Scale 1,15, Snap Y −22,368; Inspector folgt jedem Schritt (B-10) (`13`) |
+| QA-14 Undo/Redo | PASS | Undo nimmt genau den Snap-Schritt zurück, Redo stellt ihn wieder her; Console-Log-API: je genau 1× „Undo applied“/„Redo applied“ (B-11) (`14`) |
+| QA-15 Save | PASS | „975 Spawns saved for promzona!“; API: 1 Spawn speichern → Reload 1, leere Liste → count 0, Reload leer (B01-Regression) |
+| QA-16 Export-Gate | PASS | `POST /api/export_db0` ehrlich blockiert: 400 `EXPORT_VALIDATION_FAILED`, Warnungen mit Gründen (u. a. fehlendes Medkit-Mesh im Mount), kein Archiv geschrieben (Exports-Ordner leer) |
+| QA-17 Layout 1024×700 | PASS | Kein Horizontal-Overflow (scrollWidth 1024), Canvas 599×274, Toolbar wrappt ohne Überlagerung (B-12) (`17`); bedienbar, nicht komfortabel |
+| QA-18 Konsole/Netzwerk | PASS | 0 Page-Errors in allen Läufen; Responses ≥400 nur erwartete Proben: QA-Hold 404, SDK07-Overview 503 (ehrlich „not in this build“), absichtliche 400er (QA-04/06/16) |
+
+Neue Funde, beide klein und in Paket S gefixt (mit Tests):
+**S-01 (QA-05, niedrig):** OGF-Liste ohne Leerzustand-Erklärung
+und Fehler-Toast für das Default-Modell beim bloßen Tab-Öffnen
+(B-05-Rest) — jetzt stiller Default-Load + ehrlicher
+Listen-Leerzustand, Suche läuft beim Tab-Wiederöffnen erneut.
+**S-02 (QA-06, niedrig):** Spawn & Load Check schrieb sein
+Ergebnis nicht ins Pack-Tab-Log — jetzt stehen Summary +
+Check-Zeilen (`code`/`msg_en`) auch dort. Keine weiteren neuen
+Bugs; B-01 bis B-12 bleiben behoben (B-04 war kein Paket-A-Punkt).
+
+### Promzone-Basis Endabnahme
+
+Reproduzierbar in der isolierten Kopie gebaut
+(`tools/build_promzone_base.py --all-spawn <New-Levels>/gamedata/spawns/all.spawn --zip …`,
+Export + Zip außerhalb des Repos): Standort-Analyse bestätigt
+prom_9 (−154,1/−28,5/22,1, GVID 5401, 759 Level-Entities,
+32 im 90-m-Radius, 3 Campfires, 5 Animpoints); 15 Platzierungen
+(7 Objekte, 8 NPCs: Händler, Mechaniker, 3 Camp-Stalker,
+2 Wachen, Patrouille) über die Placement-API, Spawn-Lua mit
+15 stabilen story_ids; Definition 4 wiederholbare Quests +
+1 Mainquest, Quest-/Dialog-Graph 22 Knoten/30 Kanten/0 Fehler
+(Softlock-Validator), 4 verifizierte Dialoge, Smart-Design
+3 Jobs/4 Chains. Export-Gate bestanden: 17 Dateien nur
+`gamedata/`-Text, Referenz-Gate 5/5 Checks, Config-Referenzen
+92 (66 eigene + 10 externe aufgelöst; Rest ehrliche Warnungen
+für Basis-Sections, die im Addon-Mount nicht beweisbar sind,
+plus GVID-Warnung 5396/5397/5402/5403 gegen all.spawn geprüft
+und Smart-Terrain-GVID 0). Neu in Paket S: **MO2-Zip** als
+reproduzierbarer Schritt (`write_mo2_zip`, `--zip` im Build-Tool,
+nur nach bestandenem Gate): 18 Einträge (`meta.ini` +
+17 `gamedata/`-Dateien), 13.844 B, sha256
+`0b455fe9…53bbc`, CRC ok, Rebuild mit gleichem Dateinamen
+byteidentisch; Game-Data-Endungen (`.ogf`/`.spawn`/`.db0`/…)
+werden ehrlich abgelehnt statt verpackt. Weiter offen und
+unverändert: kein In-Engine-Test (DLTX-Registrierung, tm-Scan,
+Simulation-Merge, `beh`-Routinen, Händler-Inventar,
+Mechaniker-Reparatur-Dialog) — Playtest an Nils' Installation.
+
+### Backup-Update-Vorbereitung
+
+Das Nacht-Backup `~/workspace/backups/anomaly-studio-20261220-012654/`
+ist der Stand von 01:26 Uhr (vor Paketen B–S) und damit veraltet.
+Vorbereitung für das Abschluss-Backup (Schritte in
+`docs/RELEASE_CHECKLIST.md`): neues Verzeichnis mit Zeitstempel
+(altes nicht überschreiben), Git-Bundle aller lokalen Branches,
+Doku (AUDIT, QA-Bericht, Nachtplan, Release-Checkliste),
+`SHA256SUMS`, Bundle-Verifikation + Restore-Probe in ein
+Wegwerf-Ziel, keine Spieldaten/Testdaten. Auszuführen nach dem
+letzten Commit der Nacht, damit der HEAD des Bundles der
+Endstand ist; kein Push/Tag.
+
+### Tests
+
+`tests/test_paket_s_qa.py` (6 Tests): OGF-Leerzustand +
+stiller Default-Load + Re-Search beim Tab-Wiederöffnen,
+Spawn-Check-Pack-Log mit echten Backend-Feldern, MO2-Zip
+Layout/meta.ini/Determinismus und Ablehnung von Game-Data/
+fehlendem Baum (nichts geschrieben). Gesamtsuite:
+610 → **616 grün** (1 env-gated Skip).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, inkl.
+Promzone-Basis + MO2-Zip in-game, FPS auf der 5600G-APU) und
+Blocker 2 (DLL-Neubau Windows/MinGW), danach Release-Paket
+(Bump, Archive, CI) — siehe `docs/RELEASE_CHECKLIST.md`
+(Stand Paket S). Go/No-Go: **GO für Alpha-Vorbereitung**,
+weiterhin **No-Go für Tag/Release**, bis die Blocker abgehakt
+sind. Nächster Schritt: Abschluss-Backup nach Checkliste,
+dann Nils' Playtest.
