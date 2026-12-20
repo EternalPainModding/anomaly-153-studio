@@ -1863,9 +1863,9 @@
           </div>
           <div style="display:grid;grid-template-columns:auto 1fr 1fr 1fr auto;gap:5px;align-items:center;" title="Move all selected placed objects by this delta in metres (atomic, one undo step; locked groups refuse). Rotation/scale stay single-object.">
             <span style="font-size:10.5px;color:#94a3b8;">Move Δ</span>
-            <input type="number" id="inpPlacedMoveDx" class="search-box" value="0" step="0.5" title="Delta X (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
-            <input type="number" id="inpPlacedMoveDy" class="search-box" value="0" step="0.5" title="Delta Y / height (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
-            <input type="number" id="inpPlacedMoveDz" class="search-box" value="0" step="0.5" title="Delta Z (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <input type="text" inputmode="decimal" id="inpPlacedMoveDx" class="search-box" value="0" step="0.5" title="Delta X (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <input type="text" inputmode="decimal" id="inpPlacedMoveDy" class="search-box" value="0" step="0.5" title="Delta Y / height (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <input type="text" inputmode="decimal" id="inpPlacedMoveDz" class="search-box" value="0" step="0.5" title="Delta Z (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
             <button class="btn" id="btnMovePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a78bfa;color:#c4b5fd;">Move Selected</button>
           </div>
           <div id="placedGroupStateBox" style="border:1px solid #1e3a5f;background:#0b1322;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
