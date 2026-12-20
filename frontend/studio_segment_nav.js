@@ -224,8 +224,8 @@ window.showStudioToast = function(msg, isError) {
     banner.style.borderColor = isError ? '#e54848' : '#42c87a';
     banner.style.borderLeftColor = isError ? '#e54848' : '#42c87a';
     banner.innerHTML = `
-      <div style="font-weight:700;margin-bottom:4px;color:${isError ? '#e54848' : '#42c87a'};">${title}</div>
-      <div style="color:#b8c2cc;white-space:pre-wrap;font-family:monospace;font-size:11px;">${details || ''}</div>
+      <div style="font-weight:700;margin-bottom:4px;color:${isError ? '#e54848' : '#42c87a'};">${escapeHtml(title)}</div>
+      <div style="color:#b8c2cc;white-space:pre-wrap;font-family:monospace;font-size:11px;">${escapeHtml(details || '')}</div>
     `;
     banner.style.display = 'block';
     clearTimeout(banner._hideTimer);
@@ -376,12 +376,64 @@ window.showStudioToast = function(msg, isError) {
   // 2. Core Extensions in #tab-quests and #tab-map (#landscapeDrawer)
   // -------------------------------------------------------------------------
 
+  // Valid quest-item template_ids (mirror of the backend catalog; used
+  // as fallback when GET /api/quests/item_templates is unreachable).
+  // Arbitrary item sections like pda/detector_elite/wpn_pm are NOT valid
+  // template_ids and the cloner rejects them (B10).
+  const QUEST_ITEM_TEMPLATE_FALLBACK = [
+    { template_id: 'safe_container', label_en: 'Armored Military / Transceiver Case' },
+    { template_id: 'box_black', label_en: 'Flight Recorder / Blackbox' },
+    { template_id: 'box_toolkit_3', label_en: 'Heavy Technical / Toolkit Package' },
+    { template_id: 'notes_writing_book_2', label_en: 'Classified Field Journal / Documents' },
+    { template_id: 'item_merger', label_en: 'Encrypted Main-Story Special Briefcase' },
+  ];
+
+  async function loadQuestItemTemplates() {
+    try {
+      const resp = await fetch('/api/quests/item_templates');
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.ok === false) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+      const templates = (Array.isArray(data.templates) ? data.templates : [])
+        .map(t => ({
+          template_id: t.template_id || t.id,
+          label_en: t.label_en || t.label_de || t.template_id || t.id,
+        }))
+        .filter(t => t.template_id);
+      if (!templates.length) throw new Error('No quest item templates returned');
+      return templates;
+    } catch (err) {
+      showStudioToast(
+        'Quest Item Templates',
+        `Could not load templates (${err.message || err}); using built-in list.`,
+        true
+      );
+      return QUEST_ITEM_TEMPLATE_FALLBACK;
+    }
+  }
+
   async function triggerQuestItemCloner() {
-    const baseSection = window.prompt(
-      'Enter base item section to clone (e.g. pda, detector_elite, af_medusa, wpn_pm):',
-      'detector_elite'
+    const templates = await loadQuestItemTemplates();
+    const menu = templates
+      .map((t, i) => `${i + 1}. ${t.label_en} [${t.template_id}]`)
+      .join('\n');
+    const choice = window.prompt(
+      `Choose a quest item template (enter number or template_id):\n${menu}`,
+      '1'
     );
-    if (!baseSection) return;
+    if (!choice) return;
+    const picked = templates[Number(choice.trim()) - 1]
+      || templates.find(t => t.template_id === choice.trim());
+    if (!picked) {
+      showStudioToast(
+        'Quest Item Clone Error',
+        `Unknown template "${choice.trim()}". Valid: ${templates.map(t => t.template_id).join(', ')}`,
+        true
+      );
+      return;
+    }
+    const baseSection = picked.template_id;
 
     const newSection = window.prompt(
       'New quest item section ID (created automatically as DLTX):',
@@ -401,7 +453,8 @@ window.showStudioToast = function(msg, isError) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          base_section: baseSection.trim(),
+          template_id: baseSection,
+          base_section: baseSection,
           new_section: newSection.trim(),
           inv_name: invName.trim(),
           quest_item: true,
@@ -409,7 +462,7 @@ window.showStudioToast = function(msg, isError) {
           auto_start_test_mode: autoStart
         })
       });
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({}));
       if (!resp.ok || data.ok === false) {
         throw new Error(data.error || `HTTP ${resp.status}`);
       }
@@ -779,12 +832,10 @@ window.showStudioToast = function(msg, isError) {
   window._grass3DGroup = null;
   window._grassLoadedForLevel = null;
 
-  window.toggleRealTexturesAndGrass = async function(forceState) {
-    window._realTexturesEnabled = (typeof forceState === "boolean") ? forceState : !window._realTexturesEnabled;
+  window._grassToggleSeq = 0;
+  function syncRealTexToggleUI() {
     const btn = document.getElementById("btnToggleRealGrassTex");
     const chk = document.getElementById("chkRealGrassDetails");
-    const lvl = (typeof currentLevel !== "undefined" && currentLevel) ? currentLevel : "l01_escape";
-
     if (btn) {
       btn.style.background = window._realTexturesEnabled ? "#16a34a" : "#334155";
       btn.style.borderColor = window._realTexturesEnabled ? "#4ade80" : "#64748b";
@@ -793,6 +844,15 @@ window.showStudioToast = function(msg, isError) {
         : "Texture Mode: Satellite (Click for Original Grass & Detail DDS)";
     }
     if (chk) chk.checked = window._realTexturesEnabled;
+  }
+
+  window.toggleRealTexturesAndGrass = async function(forceState) {
+    window._realTexturesEnabled = (typeof forceState === "boolean") ? forceState : !window._realTexturesEnabled;
+    // Sequence token: a slow fetch must not resurrect grass after the
+    // user toggled OFF again or switched levels mid-load.
+    const seq = ++window._grassToggleSeq;
+    const lvl = (typeof currentLevel !== "undefined" && currentLevel) ? currentLevel : "l01_escape";
+    syncRealTexToggleUI();
 
     // 1. Keep authentic 5-group building DDS textures (briks_br2, wood_walls8, roof_schiffer_01, mtl_rja_01, crete_beton_lom)
     // and toggle between the full-level shaders.xr terrain_splat map (Satellite) and close-up ground_grass_02 detail map!
@@ -822,16 +882,35 @@ window.showStudioToast = function(msg, isError) {
       return;
     }
 
-    if (typeof mapScene === "undefined" || !mapScene || typeof THREE === "undefined") return;
+    if (typeof mapScene === "undefined" || !mapScene || typeof THREE === "undefined") {
+      console.warn("Real textures/grass: 3D map not initialized yet");
+      window._realTexturesEnabled = false;
+      syncRealTexToggleUI();
+      return;
+    }
     if (window._grass3DGroup) {
       mapScene.remove(window._grass3DGroup);
       window._grass3DGroup = null;
     }
 
+    const revertOnFailure = (why) => {
+      // Honest state: if grass cannot load, the toggle goes back OFF
+      // instead of showing ON while nothing changed (next click retries
+      // instead of toggling off a mode that never turned on).
+      if (seq !== window._grassToggleSeq) return;
+      console.warn("Real textures/grass not enabled:", why);
+      window._realTexturesEnabled = false;
+      syncRealTexToggleUI();
+    };
     try {
       const resp = await fetch(`/api/level_details/${encodeURIComponent(lvl)}?max_instances=22000`);
       const data = await resp.json();
-      if (!data || !data.ok || !data.positions || !data.positions.length) return;
+      if (seq !== window._grassToggleSeq || !window._realTexturesEnabled) return;
+      if ((typeof currentLevel !== "undefined" && currentLevel) && currentLevel !== lvl) return;
+      if (!data || !data.ok || !data.positions || !data.positions.length) {
+        revertOnFailure((data && data.message) || "no level.details data for " + lvl);
+        return;
+      }
 
       const atlasTex = (typeof getThreeTexture === "function")
         ? getThreeTexture(data.atlas_texture || "build_details", lvl)
@@ -851,10 +930,12 @@ window.showStudioToast = function(msg, isError) {
       }
 
       const tuftGeom = new THREE.BufferGeometry();
-      // Authentic X-Ray 2-crossed vertical grass blades with DirectX V-coordinate flip (1.0 - v) for Three.js flipY=true:
+      // getThreeTexture sets flipY=false (DirectX v=0 = image top), so
+      // UVs are used as-is: bottom vertex -> vMax, top vertex -> vMin.
+      // The old 1.0-v pre-flip sampled the mirrored atlas region.
       const hw = 0.85, hh = 1.05;
-      const glVBottom = 1.0 - vMax;
-      const glVTop    = 1.0 - vMin;
+      const glVBottom = vMax;
+      const glVTop    = vMin;
       const verts = new Float32Array([
         // Plane 1 (X)
         -hw, 0,  0,   hw, 0,  0,   hw, hh,  0,  -hw, hh,  0,
@@ -878,7 +959,9 @@ window.showStudioToast = function(msg, isError) {
         map: atlasTex,
         color: atlasTex ? 0xffffff : 0x5c8a3c,
         alphaTest: 0.28,
-        transparent: true,
+        // Cutout only: transparent+alphaTest double-blends edges and
+        // breaks instanced depth sorting (halos / see-through tufts).
+        transparent: false,
         side: THREE.DoubleSide
       });
 
@@ -919,7 +1002,7 @@ window.showStudioToast = function(msg, isError) {
       window._grass3DGroup = grp;
       window._grassLoadedForLevel = lvl;
     } catch (e) {
-      console.warn("Failed to load 3D grass details:", e);
+      revertOnFailure(e && e.message ? e.message : String(e));
     }
   };
 

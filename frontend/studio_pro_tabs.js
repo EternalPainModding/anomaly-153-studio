@@ -405,7 +405,7 @@
         const sel = document.getElementById("qCampaignSelect");
         if (sel && questsOverview.campaigns) {
           sel.innerHTML = questsOverview.campaigns
-            .map((c) => `<option value="${c.file}">${c.label} (${c.count})</option>`)
+            .map((c) => `<option value="${escapeHtml(c.file)}">${escapeHtml(c.label)} (${escapeHtml(c.count)})</option>`)
             .join("");
           if (questsOverview.campaigns.length && (!currentGraph || !currentGraph.nodes || !currentGraph.nodes.length)) {
             await loadCampaignGraph(questsOverview.campaigns[0].file);
@@ -462,7 +462,7 @@
       listEl.innerHTML = nodes
         .map(
           (n) => `
-        <div class="list-item" data-nid="${n.id}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
+        <div class="list-item" data-nid="${escapeHtml(n.id)}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
           <div style="font-weight:700;font-size:12px;color:#e2e8f0;">${escapeHtml(n.title_en || n.id)}</div>
           <div style="font-size:11px;color:#38bdf8;">[${escapeHtml(n.id)}] · ${escapeHtml(n.giver || "task")}</div>
           <div style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(n.descr_en || "")}</div>
@@ -483,7 +483,7 @@
       listEl.innerHTML = dlgs
         .map(
           (d) => `
-        <div class="list-item" data-did="${d.id}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
+        <div class="list-item" data-did="${escapeHtml(d.id)}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
           <div style="font-weight:700;font-size:12px;color:#c084fc;">${escapeHtml(d.id)} (${d.phrase_count} phrases)</div>
           <div style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(d.sample_en || d.file)}</div>
         </div>`
@@ -513,7 +513,7 @@
       listEl.innerHTML = tips
         .map(
           (t) => `
-        <div class="list-item" data-tid="${t.id}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
+        <div class="list-item" data-tid="${escapeHtml(t.id)}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
           <div style="font-weight:700;font-size:12px;color:#4ade80;">${escapeHtml(t.id)}</div>
           <div style="font-size:11px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(t.eng)}</div>
         </div>`
@@ -1508,13 +1508,29 @@
         n.cond = document.getElementById("qiCond0")?.value || "";
         n.on_complete = document.getElementById("qiOnComplete")?.value || "";
         renderBlueprintGraph();
-        const res = await fetch("/api/quests/save", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(n),
-        }).then((r) => r.json());
         const msgEl = document.getElementById("qiSaveMsg");
-        if (msgEl && res.ok) msgEl.textContent = "Saved dialog phrase & string table.";
+        try {
+          const res = await fetch("/api/quests/save", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(n),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || data.ok === false) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+          }
+          if (msgEl) {
+            msgEl.style.color = "#4ade80";
+            msgEl.textContent = "Saved dialog phrase & string table.";
+          }
+        } catch (err) {
+          const message = `Save failed: ${err.message || err}`;
+          if (msgEl) {
+            msgEl.style.color = "#f87171";
+            msgEl.textContent = message;
+          }
+          (window.showStudioToast || console.error)(message, true);
+        }
       });
       return;
     }
@@ -1969,7 +1985,7 @@
     grid.innerHTML = filtered
       .map(
         (t) => `
-      <div class="tip-card" data-tid="${t.id}" style="background:#111826;border:1px solid #1f2a3c;border-radius:6px;padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+      <div class="tip-card" data-tid="${escapeHtml(t.id)}" style="background:#111826;border:1px solid #1f2a3c;border-radius:6px;padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;">
         <div style="flex:1;">
           <div style="font-weight:700;font-size:12px;color:#4ade80;margin-bottom:3px;">${escapeHtml(t.id)}</div>
           <div style="font-size:13px;color:#e2e8f0;">${escapeHtml(t.eng)}</div>
@@ -2548,7 +2564,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         catSel.innerHTML =
           `<option value="">All ${particlesData.categories.length} Categories (${particlesData.total} Effects)</option>` +
           particlesData.categories
-            .map((c) => `<option value="${c.name}">${c.name} (${c.count})</option>`)
+            .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)} (${escapeHtml(c.count)})</option>`)
             .join("");
       }
       renderParticlesSidebar();
@@ -3554,7 +3570,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       const out = await res.json();
       const st = document.getElementById("lsStatusMsg");
       if (out.ok && st) {
-        st.innerHTML = `Compiled!<br>• <code>${out.cform_path}</code> (${(out.cform_bytes / 1024).toFixed(1)} KB)<br>• 16-Bit PNG: <code>${out.heightmap_png}</code>`;
+        st.innerHTML = `Compiled!<br>• <code>${escapeHtml(out.cform_path)}</code> (${(out.cform_bytes / 1024).toFixed(1)} KB)<br>• 16-Bit PNG: <code>${escapeHtml(out.heightmap_png)}</code>`;
       }
     });
   }
@@ -3635,13 +3651,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     lsMesh3D.geometry.computeVertexNormals();
   }
 
-  function escapeHtml(s) {
-    return String(s || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  // escapeHtml is provided globally by studio_utils.js (loaded in <head>).
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initProStudioExtensions);
@@ -3883,7 +3893,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           </div>
         </div>
         <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;font-size:12px;color:#cbd5e1;">
-          ${d.issues_count === 0 ? "All validated Lua scripts and LTX sections are syntactically clean!" : JSON.stringify(d.issues, null, 2)}
+          ${d.issues_count === 0 ? "All validated Lua scripts and LTX sections are syntactically clean!" : escapeHtml(JSON.stringify(d.issues, null, 2))}
         </div>
       `;
     } catch (e) {

@@ -45,6 +45,7 @@
       console_copy: "Copy",
       autosave_ready: "Autosave: ON",
       autosave_saved: "Autosaved",
+      autosave_error: "Autosave: ERROR",
       autosave_off: "Autosave: OFF",
       place_bar_title: "3D Object Placement (CFORM + AI Node):",
       btn_place_obj: "Place on Terrain",
@@ -76,6 +77,7 @@
       console_copy: "Копировать",
       autosave_ready: "Автосохр.: ВКЛ",
       autosave_saved: "Сохранено",
+      autosave_error: "Автосохр.: ОШИБКА",
       autosave_off: "Автосохр.: ВЫКЛ",
       place_bar_title: "3D Размещение Объектов (CFORM + ИИ-Нода):",
       btn_place_obj: "Разместить",
@@ -529,9 +531,9 @@
         else if (l.level === "INFO") color = "#38bdf8";
         const msg = isRu ? l.msg_ru || l.msg_en : l.msg_en;
         return `<div style="padding:2px 0;border-bottom:1px solid rgba(30,41,59,0.45);">
-          <span style="color:#64748b;">[${l.ts}]</span>
-          <span style="color:${color};font-weight:700;">[${l.level}]</span>
-          <span style="color:#e2e8f0;">${ String(msg).replace(/</g, "&lt;").replace(/>/g, "&gt;") }</span>
+          <span style="color:#64748b;">[${escapeHtml(l.ts)}]</span>
+          <span style="color:${color};font-weight:700;">[${escapeHtml(l.level)}]</span>
+          <span style="color:#e2e8f0;">${escapeHtml(msg)}</span>
         </div>`;
       })
       .join("");
@@ -630,7 +632,7 @@
       picker.innerHTML = `
         <div style="width:680px;max-width:95vw;max-height:85vh;background:#090d16;border:1px solid #38bdf8;border-radius:10px;padding:16px;color:#e2e8f0;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 50px rgba(0,0,0,0.9);">
           <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:8px;">
-            <strong style="color:#38bdf8;font-size:14px;">${titleText || "Select Folder (Native Linux & Windows Navigator)"}</strong>
+            <strong style="color:#38bdf8;font-size:14px;">${escapeHtml(titleText || "Select Folder (Native Linux & Windows Navigator)")}</strong>
             <button class="btn" id="btnCloseDirPicker">Cancel</button>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -638,13 +640,13 @@
             ${roots
               .map(
                 (rt) =>
-                  `<button class="btn btn-dir-root" data-root="${rt.replace(/"/g, "&quot;")}" style="padding:2px 8px;font-size:11px;">${rt}</button>`
+                  `<button class="btn btn-dir-root" data-root="${escapeHtml(rt)}" style="padding:2px 8px;font-size:11px;">${escapeHtml(rt)}</button>`
               )
               .join("")}
             <button class="btn" id="btnDirUp" style="padding:2px 8px;font-size:11px;margin-left:auto;">Up One Level (..)</button>
           </div>
           <div style="display:flex;gap:6px;align-items:center;">
-            <input id="inpDirPickerCurrent" type="text" class="search-box" style="flex:1;margin:0;font-family:monospace;font-size:12px;" value="${currentDir.replace(/"/g, "&quot;")}">
+            <input id="inpDirPickerCurrent" type="text" class="search-box" style="flex:1;margin:0;font-family:monospace;font-size:12px;" value="${escapeHtml(currentDir)}">
             <button class="btn" id="btnDirGo" style="padding:4px 10px;font-size:11px;">Go</button>
           </div>
           <div style="flex:1;min-height:240px;max-height:360px;overflow-y:auto;background:#050811;border:1px solid #1e293b;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:3px;">
@@ -654,8 +656,8 @@
                 : subdirs
                     .map(
                       (sd) => `
-                  <div class="dir-row-item" data-path="${sd.path.replace(/"/g, "&quot;")}" style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;border-radius:4px;cursor:pointer;background:#0f172a;border:1px solid #1e293b;font-size:12px;">
-                    <span style="font-family:monospace;color:#e2e8f0;">[DIR] ${sd.name}</span>
+                  <div class="dir-row-item" data-path="${escapeHtml(sd.path)}" style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;border-radius:4px;cursor:pointer;background:#0f172a;border:1px solid #1e293b;font-size:12px;">
+                    <span style="font-family:monospace;color:#e2e8f0;">[DIR] ${escapeHtml(sd.name)}</span>
                     <span style="font-size:10px;color:#34d399;">
                       ${sd.is_anomaly_candidate ? "[db/*.db0 detected]" : sd.is_mo2_candidate ? "[MO2 detected]" : ""}
                     </span>
@@ -749,7 +751,7 @@
             1. ${isRu ? "Путь к S.T.A.L.K.E.R. Anomaly 1.5.3 (обязательно):" : "S.T.A.L.K.E.R. Anomaly 1.5.3 Installation Path (Required):"}
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
-            <input id="inpSettingAnomalyPath" type="text" class="search-box" style="flex:1;margin:0;" placeholder="C:\Games\Anomaly-1.5.3 or /path/to/Anomaly" value="${(st.anomaly_path || "").replace(/"/g, "&quot;")}">
+            <input id="inpSettingAnomalyPath" type="text" class="search-box" style="flex:1;margin:0;" placeholder="C:\Games\Anomaly-1.5.3 or /path/to/Anomaly" value="${escapeHtml(st.anomaly_path || "")}">
             <button class="btn btn-os-browse" data-target="inpSettingAnomalyPath" data-title="Select S.T.A.L.K.E.R. Anomaly 1.5.3 Directory" style="font-size:11px;">Browse (OS)</button>
             <button class="btn btn-tree-browse" data-target="inpSettingAnomalyPath" data-title="Select S.T.A.L.K.E.R. Anomaly 1.5.3 Directory" style="font-size:11px;">Navigator</button>
           </div>
@@ -764,12 +766,12 @@
             2. ${isRu ? "Путь к Mod Organizer 2 / MO2 (для импорта и деплоя модов):" : "Mod Organizer 2 (MO2) Path (Optional, for MO2 mod import & direct deployment):"}
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
-            <input id="inpSettingMo2Path" type="text" class="search-box" style="flex:1;margin:0;" placeholder="C:\Modding\MO2 or /path/to/MO2" value="${(st.mo2_path || "").replace(/"/g, "&quot;")}">
+            <input id="inpSettingMo2Path" type="text" class="search-box" style="flex:1;margin:0;" placeholder="C:\Modding\MO2 or /path/to/MO2" value="${escapeHtml(st.mo2_path || "")}">
             <button class="btn btn-os-browse" data-target="inpSettingMo2Path" data-title="Select Mod Organizer 2 (MO2) Directory" style="font-size:11px;">Browse (OS)</button>
             <button class="btn btn-tree-browse" data-target="inpSettingMo2Path" data-title="Select Mod Organizer 2 (MO2) Directory" style="font-size:11px;">Navigator</button>
           </div>
           <div style="font-size:11px;margin-top:4px;color:${val.mo2_valid ? "#34d399" : "#fbbf24"};">
-            ${val.mo2_valid ? `Valid MO2 directory (${val.mo2_mods_Count || 0} mods found in ${val.mo2_mods_dir})` : "Optional MO2 root or instance folder"}
+            ${val.mo2_valid ? `Valid MO2 directory (${val.mo2_mods_Count || 0} mods found in ${escapeHtml(val.mo2_mods_dir)})` : "Optional MO2 root or instance folder"}
           </div>
         </div>
 
@@ -779,7 +781,7 @@
             3. ${isRu ? "Входная Папка Аддонов / Модов (Addons / Mods Input Folder):" : "Addons / Mods Input Folder (Source folder for external addons & unpacked mods):"}
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
-            <input id="inpSettingAddonsInputPath" type="text" class="search-box" style="flex:1;margin:0;" placeholder="Folder containing unpacked addons/mods to edit or merge" value="${(st.addons_input_path || "").replace(/"/g, "&quot;")}">
+            <input id="inpSettingAddonsInputPath" type="text" class="search-box" style="flex:1;margin:0;" placeholder="Folder containing unpacked addons/mods to edit or merge" value="${escapeHtml(st.addons_input_path || "")}">
             <button class="btn btn-os-browse" data-target="inpSettingAddonsInputPath" data-title="Select Addons / Mods Input Folder" style="font-size:11px;">Browse (OS)</button>
             <button class="btn btn-tree-browse" data-target="inpSettingAddonsInputPath" data-title="Select Addons / Mods Input Folder" style="font-size:11px;">Navigator</button>
           </div>
@@ -794,12 +796,12 @@
             4. ${isRu ? "Выходная Папка Готовых Модов (Mods Output Folder):" : "Mods Output Folder (Target directory for built .db0 archives & mod packages):"}
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
-            <input id="inpSettingModsOutputPath" type="text" class="search-box" style="flex:1;margin:0;" placeholder="Folder where exported .db0 / mod packages are written" value="${(st.mods_output_path || "").replace(/"/g, "&quot;")}">
+            <input id="inpSettingModsOutputPath" type="text" class="search-box" style="flex:1;margin:0;" placeholder="Folder where exported .db0 / mod packages are written" value="${escapeHtml(st.mods_output_path || "")}">
             <button class="btn btn-os-browse" data-target="inpSettingModsOutputPath" data-title="Select Mods Output Folder" style="font-size:11px;">Browse (OS)</button>
             <button class="btn btn-tree-browse" data-target="inpSettingModsOutputPath" data-title="Select Mods Output Folder" style="font-size:11px;">Navigator</button>
           </div>
           <div style="font-size:11px;margin-top:4px;color:${val.mods_output_valid ? "#34d399" : "#94a3b8"};">
-            ${val.mods_output_valid ? `Ready (${st.mods_output_path})` : "Will be created automatically on save if it does not exist"}
+            ${val.mods_output_valid ? `Ready (${escapeHtml(st.mods_output_path)})` : "Will be created automatically on save if it does not exist"}
           </div>
         </div>
 
@@ -819,7 +821,7 @@
                   : importableMods
                       .map(
                         (m) =>
-                          `<option value="${m.path.replace(/"/g, "&quot;")}" data-name="${m.name.replace(/"/g, "&quot;")}">[${m.source}] ${m.name} (${m.has_gamedata ? "gamedata" : "root"}${m.db0_count ? ", " + m.db0_count + " .db0" : ""})</option>`
+                          `<option value="${escapeHtml(m.path)}" data-name="${escapeHtml(m.name)}">[${escapeHtml(m.source)}] ${escapeHtml(m.name)} (${m.has_gamedata ? "gamedata" : "root"}${m.db0_count ? ", " + m.db0_count + " .db0" : ""})</option>`
                       )
                       .join("")
               }
@@ -1019,16 +1021,16 @@
             <div style="font-size:12px;font-weight:700;color:#38bdf8;">${isRu ? "Активный Проект (project.anomaly)" : "Active Project Manifest (project.anomaly)"}</div>
             <div style="display:grid;grid-template-columns:110px 1fr;gap:6px;align-items:center;font-size:11.5px;">
               <span style="color:#94a3b8;">Project ID:</span>
-              <code style="color:#34d399;font-weight:700;">projects/${act.project_id || "default"}/project.anomaly</code>
+              <code style="color:#34d399;font-weight:700;">projects/${escapeHtml(act.project_id || "default")}/project.anomaly</code>
               <span style="color:#94a3b8;">Title:</span>
-              <input id="inpProjTitle" class="search-box" style="margin:0;" value="${(mf.title || "").replace(/"/g, "&quot;")}">
+              <input id="inpProjTitle" class="search-box" style="margin:0;" value="${escapeHtml(mf.title || "")}">
               <span style="color:#94a3b8;">Version:</span>
-              <input id="inpProjVersion" class="search-box" style="margin:0;" value="${(mf.version || "0.1.0").replace(/"/g, "&quot;")}">
+              <input id="inpProjVersion" class="search-box" style="margin:0;" value="${escapeHtml(mf.version || "0.1.0")}">
               <span style="color:#94a3b8;">Output .db0:</span>
-              <input id="inpProjArchive" class="search-box" style="margin:0;" value="${(mf.archive_name || "zzz_default.db0").replace(/"/g, "&quot;")}">
+              <input id="inpProjArchive" class="search-box" style="margin:0;" value="${escapeHtml(mf.archive_name || "zzz_default.db0")}">
             </div>
             <label style="font-size:11px;color:#94a3b8;">${isRu ? "Описание мода:" : "Mod Description:"}</label>
-            <textarea id="inpProjDesc" class="search-box" style="width:100%;min-height:52px;resize:both;margin:0;font-family:sans-serif;">${(mf.description || "").replace(/</g, "&lt;")}</textarea>
+            <textarea id="inpProjDesc" class="search-box" style="width:100%;min-height:52px;resize:both;margin:0;font-family:sans-serif;">${escapeHtml(mf.description || "")}</textarea>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
               <button class="btn primary" id="btnSaveProjManifest" style="font-size:11px;">${isRu ? "Сохранить project.anomaly + Lua" : "Save project.anomaly + Generate Lua"}</button>
               <button class="btn" id="btnSnapProjManifest" style="font-size:11px;border-color:#38bdf8;color:#38bdf8;">${isRu ? "Создать Снапшот" : "Save Snapshot"}</button>
@@ -1043,14 +1045,14 @@
                     (p) => `
                   <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:${p.is_active ? "#1e1b4b" : "#0f172a"};border:1px solid ${p.is_active ? "#818cf8" : "#1e293b"};border-radius:6px;font-size:11px;">
                     <div>
-                      <strong style="color:${p.is_active ? "#34d399" : "#f8fafc"};">${p.manifest?.title || p.project_id}</strong>
-                      <span style="color:#94a3b8;"> (${p.project_id} v${p.manifest?.version || "0.1.0"})</span>
+                      <strong style="color:${p.is_active ? "#34d399" : "#f8fafc"};">${escapeHtml(p.manifest?.title || p.project_id)}</strong>
+                      <span style="color:#94a3b8;"> (${escapeHtml(p.project_id)} v${escapeHtml(p.manifest?.version || "0.1.0")})</span>
                       <div style="font-size:10px;color:#64748b;">3D Objects: ${p.stats?.placed_objects_count || 0} | Quests: ${p.stats?.quest_edits_count || 0} | Snapshots: ${p.stats?.snapshots_count || 0}</div>
                     </div>
                     ${
                       p.is_active
                         ? `<span style="font-size:10px;background:#065f46;color:#34d399;padding:2px 6px;border-radius:4px;font-weight:700;">ACTIVE</span>`
-                        : `<button class="btn btn-switch-proj" data-pid="${p.project_id}" style="padding:3px 8px;font-size:10.5px;">Switch</button>`
+                        : `<button class="btn btn-switch-proj" data-pid="${escapeHtml(p.project_id)}" style="padding:3px 8px;font-size:10.5px;">Switch</button>`
                     }
                   </div>`
                   )
@@ -1074,7 +1076,7 @@
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <div>
                 <div style="font-size:12px;font-weight:700;color:#34d399;">${isRu ? "Генератор Lua-Скрипта Спавна в Игре" : "In-Game ALife Lua Spawn Script Generator"}</div>
-                <code id="lblLuaScriptRelPath" style="font-size:10.5px;color:#94a3b8;">${luaInfo.script_rel || "gamedata/scripts/mod_studio_spawns_default.script"} (${luaInfo.entity_count || 0} entities)</code>
+                <code id="lblLuaScriptRelPath" style="font-size:10.5px;color:#94a3b8;">${escapeHtml(luaInfo.script_rel || "gamedata/scripts/mod_studio_spawns_default.script")} (${luaInfo.entity_count || 0} entities)</code>
               </div>
               <div style="display:flex;gap:6px;">
                 <button class="btn" id="btnRegenLuaSpawn" style="padding:3px 8px;font-size:10.5px;">Refresh Lua</button>
@@ -1082,7 +1084,7 @@
                 <button class="btn primary" id="btnCopyLuaSpawn" style="padding:3px 8px;font-size:10.5px;">Copy .script</button>
               </div>
             </div>
-            <textarea id="txtLuaSpawnPreview" spellcheck="false" style="flex:1;width:100%;min-height:330px;resize:both;background:#050811;color:#a7f3d0;border:1px solid #334155;border-radius:6px;padding:10px;font-family:monospace;font-size:11px;line-height:1.45;">${(luaInfo.lua_code || "").replace(/</g, "&lt;")}</textarea>
+            <textarea id="txtLuaSpawnPreview" spellcheck="false" style="flex:1;width:100%;min-height:330px;resize:both;background:#050811;color:#a7f3d0;border:1px solid #334155;border-radius:6px;padding:10px;font-family:monospace;font-size:11px;line-height:1.45;">${escapeHtml(luaInfo.lua_code || "")}</textarea>
             <div style="font-size:10.5px;color:#94a3b8;">
               ${isRu ? "Этот скрипт автоматически упаковывается в .db0 и спавнит все размещённые в 3D-редакторе объекты один раз на сохранение через alife_create(section, pos, lvid, gvid)." : "Automatically packed into your .db0 build. Spawns all placed 3D objects once per savegame via alife_create(section, pos, lvid, gvid) with exact rotation and story_id."}
             </div>
@@ -1287,10 +1289,15 @@
   // Toggleable Autosave (persisted in localStorage, default ON)
   window.studioAutosaveEnabled = localStorage.getItem("anomaly_studio_autosave_enabled") !== "false";
 
-  window.syncAutosaveBadgeUI = function (lastTimeStr) {
+  window.syncAutosaveBadgeUI = function (lastTimeStr, isError) {
     const badge = document.getElementById("v010AutosaveBadge");
     if (!badge) return;
-    if (window.studioAutosaveEnabled) {
+    if (isError && window.studioAutosaveEnabled) {
+      badge.style.color = "#fca5a5";
+      badge.style.background = "#450a0a";
+      badge.style.borderColor = "#b91c1c";
+      badge.textContent = tr("autosave_error");
+    } else if (window.studioAutosaveEnabled) {
       badge.style.color = "#34d399";
       badge.style.background = "#064e3b";
       badge.style.borderColor = "#059669";
@@ -1311,14 +1318,20 @@
         active_campaign: document.getElementById("qCampaignSelect")?.value || "tm_escape.ltx",
       };
       localStorage.setItem("anomaly_studio_autosave_backup", JSON.stringify(payload));
-      await fetch("/api/autosave", {
+      const res = await fetch("/api/autosave", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
       const nowStr = new Date().toLocaleTimeString();
       window.syncAutosaveBadgeUI(nowStr);
-    } catch (e) {}
+    } catch (e) {
+      window.syncAutosaveBadgeUI(null, true);
+    }
   };
 
   window.toggleStudioAutosave = function (forceState) {
@@ -1504,7 +1517,7 @@
       tip.innerHTML =
         `<div style="border-left:3px solid #10b981;padding-left:6px;">` +
         `<strong style="color:#10b981;">${isQuestPick ? "SDK 3D QUEST TARGET PICK" : "SDK 3D PLACEMENT PREVIEW (LMB TO PLACE)"}</strong><br/>` +
-        `Section: <code>${spec.section}</code> | Mesh: <code>${spec.mesh.split(/[\\/]/).pop()}</code><br/>` +
+        `Section: <code>${escapeHtml(spec.section)}</code> | Mesh: <code>${escapeHtml(spec.mesh.split(/[\\/]/).pop())}</code><br/>` +
         `World XYZ: <code>${sx.toFixed(2)}, ${sy.toFixed(2)}, ${sz.toFixed(2)}</code> | Yaw: <code>${window.studioGhostRotY || 0} deg</code> <span style="color:#94a3b8;">(Q/E rotate, Shift=Multi, Esc=Exit)</span>` +
         `</div>`;
     }
@@ -2021,7 +2034,7 @@
         window.placedStudioObjects
           .map(
             (o) =>
-              `<option value="${o.id}" ${o.id === window.selectedStudioObjectId ? "selected" : ""}>${o.name} [${o.section}] (${o.x}, ${o.y}, ${o.z})</option>`
+              `<option value="${escapeHtml(o.id)}" ${o.id === window.selectedStudioObjectId ? "selected" : ""}>${escapeHtml(o.name)} [${escapeHtml(o.section)}] (${escapeHtml(o.x)}, ${escapeHtml(o.y)}, ${escapeHtml(o.z)})</option>`
           )
           .join("");
     }

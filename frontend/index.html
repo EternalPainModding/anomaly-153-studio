@@ -6,9 +6,10 @@
   <meta name="color-scheme" content="dark" />
   <link rel="icon" type="image/png" href="assets/favicon.png" />
   <title>S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (v0.1.1-alpha)</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
+  <script src="vendor/three.min.js"></script>
+  <script src="vendor/OrbitControls.js"></script>
+  <script src="vendor/TransformControls.js"></script>
+  <script src="studio_utils.js"></script>
   <style>
     :root {
       --bg-dark: #0f1114;
@@ -774,10 +775,45 @@ function getThreeTexture(texPath, levelName) {
   const key = (levelName || '') + ':' + texPath;
   if (loadedTexCache[key]) return loadedTexCache[key];
   const url = `/api/texture/${encodeURIComponent(texPath)}` + (levelName ? `?level=${encodeURIComponent(levelName)}` : '');
-  const tex = texLoader.load(url, () => { if (ogfRenderer && ogfScene && ogfCamera) ogfRenderer.render(ogfScene, ogfCamera); });
+  const tex = texLoader.load(url,
+    () => {
+      // NPOT + RepeatWrapping + mipmaps is an incomplete (black)
+      // texture on WebGL1; WebGL2 (r128 default) handles it fine.
+      const img = tex.image;
+      const isPOT = img && (img.width & (img.width - 1)) === 0 && (img.height & (img.height - 1)) === 0;
+      const webgl2 = !window.mapRenderer || !window.mapRenderer.capabilities || window.mapRenderer.capabilities.isWebGL2;
+      if (!isPOT && !webgl2) {
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.LinearFilter;
+        tex.needsUpdate = true;
+      }
+      if (ogfRenderer && ogfScene && ogfCamera) ogfRenderer.render(ogfScene, ogfCamera);
+    },
+    undefined,
+    () => {
+      // 404/500 JSON is not an image: without this the material kept an
+      // empty texture (black model) and the broken entry stayed cached
+      // forever.  Show an obvious placeholder and allow a later retry.
+      console.warn('Texture failed to load, using placeholder:', texPath);
+      delete loadedTexCache[key];
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      g.fillStyle = '#8a8f98'; g.fillRect(0, 0, 64, 64);
+      g.fillStyle = '#5c6169'; g.fillRect(0, 0, 32, 32); g.fillRect(32, 32, 32, 32);
+      tex.image = c;
+      tex.needsUpdate = true;
+    });
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  // DirectX UVs (v=0 = top of DDS) + PNG top row first: flipY must be
+  // false here.  (Level-geom atlas tiles use flipY=true because the
+  // native extractor already emits v' = 1 - v; grass UVs must NOT be
+  // pre-flipped for this loader.)
   tex.flipY = false;
+  tex.anisotropy = 8;
   loadedTexCache[key] = tex;
   return tex;
 }
@@ -968,8 +1004,8 @@ function renderAddonsPanel(addons) {
     row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:10px;background:#12171d;border:1px solid var(--border);border-radius:4px;';
     row.innerHTML = `
       <div>
-        <strong style="color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">${a.name}</strong>
-        <div style="font-size:11px;color:var(--text-muted);">Path: <code>${a.path}</code> ${a.source_path ? ' | Source: <code>' + a.source_path + '</code>' : ''}</div>
+        <strong style="color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">${escapeHtml(a.name)}</strong>
+        <div style="font-size:11px;color:var(--text-muted);">Path: <code>${escapeHtml(a.path)}</code> ${a.source_path ? ' | Source: <code>' + escapeHtml(a.source_path) + '</code>' : ''}</div>
       </div>
       <span style="font-size:11px;padding:3px 8px;border-radius:4px;background:${a.ready ? 'rgba(66,200,122,0.18)' : 'rgba(229,154,46,0.18)'};color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">
         ${a.ready ? 'READY (' + a.levels_count + ' Levels)' : 'SEPARATED / MODULAR'}
@@ -1004,7 +1040,7 @@ function renderLevelList(levels) {
     const aiCnt = l.ai?.vertex_count ? (l.ai.vertex_count / 1000).toFixed(0) + 'k AI' : '0k AI';
     div.innerHTML = `
       <div>
-        <strong>${l.level}</strong>
+        <strong>${escapeHtml(l.level)}</strong>
         <div class="sub">${tris} · ${aiCnt}</div>
       </div>
       <span class="sub">${spCount} Spawns</span>
@@ -1540,7 +1576,9 @@ async function loadLevel3D(levelName) {
                 cformMeshes[0].material.vertexColors = false;
                 cformMeshes[0].material.needsUpdate = true;
               }
-            }
+            },
+            undefined,
+            () => console.warn('Terrain splat texture failed to load for', levelName, '-- terrain stays plain/vertex-coloured')
           );
         } else if (c === 1 && geomBuf && geomBuf.byteLength > 16) {
           // Build exact static building/wall/roof/prop meshes directly from level + level.geom (all 196+ original DDS textures & exact UVs!)
@@ -1594,7 +1632,8 @@ async function loadLevel3D(levelName) {
                   const tileTex = new THREE.CanvasTexture(tileCanvas);
                   tileTex.wrapS = THREE.RepeatWrapping;
                   tileTex.wrapT = THREE.RepeatWrapping;
-                  tileTex.flipY = true;
+                  tileTex.flipY = true; // native extractor emits v'=1-v
+                  tileTex.anisotropy = 8;
                   tileTex.generateMipmaps = true;
                   tileTex.minFilter = THREE.LinearMipmapLinearFilter;
                   tileTex.magFilter = THREE.LinearFilter;
@@ -1615,7 +1654,9 @@ async function loadLevel3D(levelName) {
                   side: THREE.DoubleSide
                 });
               }
-            });
+            }, undefined, () => console.warn('Level geom atlas failed to load for', levelName, '-- buildings stay plain grey'));
+            // NOTE: no onError here used to fail silently (e.g. backend
+            // 500 JSON), leaving the plain grey material with no hint.
           } else {
             subGeom.setIndex(new THREE.BufferAttribute(subIdx, 1));
             cformMeshes[c] = new THREE.Mesh(subGeom, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
@@ -1947,8 +1988,8 @@ function renderSpawnList(spawns) {
     const visBadge = sp.visual ? `<span style="color:var(--accent);font-size:10px;">[3D OGF]</span>` : '';
     div.innerHTML = `
       <div>
-        <strong>${sp.entity_name || sp.name || '(unnamed)'}</strong> ${visBadge}
-        <div class="sub">${sp.section_name || sp.section || ''} ${sp.visual ? '· ' + sp.visual : ''}</div>
+        <strong>${escapeHtml(sp.entity_name || sp.name || '(unnamed)')}</strong> ${visBadge}
+        <div class="sub">${escapeHtml(sp.section_name || sp.section || '')} ${sp.visual ? '· ' + escapeHtml(sp.visual) : ''}</div>
       </div>
       <span class="sub">#${sp.idx ?? sp.spawn_id ?? realIndex}</span>
     `;
@@ -2491,16 +2532,28 @@ function deleteSelectedSpawn() {
 
 async function saveCurrentSpawns() {
   currentSpawns.forEach((sp, i) => normalizeSpawnObject(sp, i));
-  const res = await fetch('/api/save_spawns', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ level: currentLevel, spawns: currentSpawns })
-  });
-  const data = await res.json();
-  if (data.ok) {
+  const statusEl = document.getElementById('saveSpawnStatus');
+  try {
+    const res = await fetch('/api/save_spawns', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level: currentLevel, spawns: currentSpawns })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
     const cnt = data.count ?? currentSpawns.length;
-    document.getElementById('saveSpawnStatus').textContent = `${cnt} Spawns saved for ${currentLevel || 'level'}!`;
-    setTimeout(() => document.getElementById('saveSpawnStatus').textContent = '', 4000);
+    if (statusEl) {
+      statusEl.style.color = '';
+      statusEl.textContent = `${cnt} Spawns saved for ${currentLevel || 'level'}!`;
+      setTimeout(() => statusEl.textContent = '', 4000);
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.style.color = '#f87171';
+      statusEl.textContent = `Spawn save failed: ${err.message || err}`;
+    }
   }
 }
 
@@ -2778,7 +2831,7 @@ function onMapPointerMove(e) {
         tip.style.display = 'block';
         tip.style.left = (e.clientX + 14) + 'px';
         tip.style.top = (e.clientY + 14) + 'px';
-        tip.innerHTML = `<strong style="color:var(--accent);">${sp.entity_name || sp.name || '(unnamed)'}</strong><br/>Section: <code>${sp.section_name || sp.section || ''}</code>${sp.visual ? '<br/>3D: <code>' + sp.visual + '</code>' : ''}`;
+        tip.innerHTML = `<strong style="color:var(--accent);">${escapeHtml(sp.entity_name || sp.name || '(unnamed)')}</strong><br/>Section: <code>${escapeHtml(sp.section_name || sp.section || '')}</code>${sp.visual ? '<br/>3D: <code>' + escapeHtml(sp.visual) + '</code>' : ''}`;
         return;
       }
     } else if (obj && obj.userData?.patrolIndex !== undefined) {
@@ -2786,7 +2839,7 @@ function onMapPointerMove(e) {
       tip.style.display = 'block';
       tip.style.left = (e.clientX + 14) + 'px';
       tip.style.top = (e.clientY + 14) + 'px';
-      tip.innerHTML = `<strong style="color:var(--accent-blue);">Patrol Path: ${obj.userData.patrolName}</strong><br/>Waypoints: ${obj.userData.pointCount}`;
+      tip.innerHTML = `<strong style="color:var(--accent-blue);">Patrol Path: ${escapeHtml(obj.userData.patrolName)}</strong><br/>Waypoints: ${escapeHtml(obj.userData.pointCount)}`;
       return;
     }
   }
@@ -3000,7 +3053,7 @@ async function searchOgfList() {
   data.matches.forEach(rel => {
     const div = document.createElement('div');
     div.className = 'list-item';
-    div.innerHTML = `<div style="word-break:break-all;">${rel}</div>`;
+    div.innerHTML = `<div style="word-break:break-all;">${escapeHtml(rel)}</div>`;
     div.onclick = () => loadOgfModel(rel);
     container.appendChild(div);
   });
@@ -3081,12 +3134,12 @@ async function loadOgfModel(rel, levelHint = null) {
     </div>
     <div class="stat-card">
       <div style="color:var(--text-muted);font-size:11px;margin-bottom:6px;">Textures (.dds) & Shaders (${data.textures.length})</div>
-      ${data.textures.map(t => `<div style="margin-bottom:5px;"><code>${t.texture}</code> <span style="color:var(--accent)">[${t.shader}]</span></div>`).join('') || '<div>—</div>'}
+      ${data.textures.map(t => `<div style="margin-bottom:5px;"><code>${escapeHtml(t.texture)}</code> <span style="color:var(--accent)">[${escapeHtml(t.shader)}]</span></div>`).join('') || '<div>—</div>'}
     </div>
     <div class="stat-card">
       <div style="color:var(--text-muted);font-size:11px;margin-bottom:6px;">Skeleton Bones (${data.bones.length})</div>
       <div style="max-height:240px;overflow-y:auto;">
-        ${data.bones.map(b => `<div>• <strong>${b.name}</strong> <span style="color:var(--text-muted)">← ${b.parent || 'root'}</span></div>`).join('') || '<div>Static Mesh</div>'}
+        ${data.bones.map(b => `<div>• <strong>${escapeHtml(b.name)}</strong> <span style="color:var(--text-muted)">← ${escapeHtml(b.parent || 'root')}</span></div>`).join('') || '<div>Static Mesh</div>'}
       </div>
     </div>
   `;
@@ -3111,7 +3164,7 @@ async function searchLtxList() {
   data.matches.forEach(rel => {
     const div = document.createElement('div');
     div.className = 'list-item';
-    div.innerHTML = `<div style="word-break:break-all;">${rel}</div>`;
+    div.innerHTML = `<div style="word-break:break-all;">${escapeHtml(rel)}</div>`;
     div.onclick = () => loadLtxFile(rel);
     container.appendChild(div);
   });

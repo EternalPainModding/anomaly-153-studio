@@ -756,12 +756,12 @@
  <div>
  <label style="display:block;font-size:11px;color:#8b97a8;font-weight:700;margin-bottom:4px;">MO2 Profile (<span id="pieMo2StatusBadge" style="color:#42c87a;">Detected</span>):</label>
  <select id="pieMo2ProfileSelect" style="width:100%;background:#151c24;border:1px solid #354354;color:#dce3ec;border-radius:4px;padding:5px 8px;font-size:12px;">
- <option value="${savedProf}">${savedProf}</option>
+ <option value="${escapeHtml(savedProf)}">${escapeHtml(savedProf)}</option>
  </select>
  </div>
  <div style="grid-column:1 / -1;">
  <label style="display:block;font-size:11px;color:#8b97a8;font-weight:700;margin-bottom:4px;">Mod Organizer 2 Directory (Live Teleport Mod: <code>+ZZZ_Anomaly_Studio_Live_PIE</code>):</label>
- <input id="pieMo2PathInput" type="text" value="${savedPath}" style="width:100%;box-sizing:border-box;background:#151c24;border:1px solid #354354;color:#a8c5e6;border-radius:4px;padding:5px 8px;font-size:11.5px;font-family:'JetBrains Mono',monospace;" />
+ <input id="pieMo2PathInput" type="text" value="${escapeHtml(savedPath)}" style="width:100%;box-sizing:border-box;background:#151c24;border:1px solid #354354;color:#a8c5e6;border-radius:4px;padding:5px 8px;font-size:11.5px;font-family:'JetBrains Mono',monospace;" />
  </div>
  </div>
 
@@ -1453,7 +1453,7 @@
  if (pathEl && data.mo2_dir && !pathEl.value) pathEl.value = data.mo2_dir;
  if (profEl && Array.isArray(data.mo2_profiles) && data.mo2_profiles.length) {
  const curP = data.mo2_profile || 'Default';
- profEl.innerHTML = data.mo2_profiles.map(p => `<option value="${p}" ${p === curP ? 'selected' : ''}>${p}</option>`).join('');
+ profEl.innerHTML = data.mo2_profiles.map(p => `<option value="${escapeHtml(p)}" ${p === curP ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('');
  }
  const badgeEl = document.getElementById('pieMo2StatusBadge');
  if (badgeEl) {
