@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket Q, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket R, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–Q).
+(Pakete A–R).
 
 ## Offene Blocker
 
@@ -18,14 +18,24 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Packer. Windows serviert damit aktuell die Legacy-Payloads
    GEO2/CFRM (Promzone-Größenordnung 239 + 111 MB statt GEO5/CFR4
    79 + 50 MB). Die Fallbacks sind getestet, aber die Ersparnis
-   kommt erst mit neuer DLL. Bauen aus `backend/fast_cform.c`
-   (MSVC oder MinGW, x64), danach Export-Liste prüfen:
+   kommt erst mit neuer DLL. Build-Skript seit Paket R:
+   `python tools/build_fast_cform.py --target windows`
+   (MSVC x64 Native Tools oder MinGW `x86_64-w64-mingw32-gcc`,
+   auch als Cross-Compile von Linux). Das Skript baut in eine
+   Temp-Datei, pinnt die Exporte per generierter `.def` auf
+   exakt die neun Einstiegspunkte (`build_cform_multilayer`,
+   `extract_level_geom_draws`, `find_nearest_ai_node` +
    `pack_f32_s8`, `pack_f32_u8`, `pack_f32_s16`,
    `pack_indices_local_u16`, `pack_positions_u16_blocks`,
-   `pack_indices_delta_varint` müssen vorhanden sein (gleiche
-   Liste wie `backend/libfast_cform.so`). Es gibt noch kein
-   dokumentiertes DLL-Build-Skript im Repo — Befehl beim ersten
-   Bau hier eintragen.
+   `pack_indices_delta_varint`) und ersetzt die DLL erst nach
+   bestandener Export-/x64-Verifikation (pure Python, kein
+   objdump nötig; `--verify backend/fast_cform.dll` prüft eine
+   vorhandene DLL — die eingecheckte fällt ehrlich durch).
+   Auf der Paket-R-Maschine war keine Windows-Toolchain
+   vorhanden (kein MinGW/MSVC, Clang ohne Windows-Headers), die
+   DLL ist also **noch nicht neu gebaut**; nach dem Bau auf
+   Windows Smoke-Test: Level laden, Payload-Stats müssen
+   GEO5/CFR4 zeigen.
 3. **Versions-Bump** an allen Stellen (Liste unten), erst zum
    Release-Zeitpunkt, damit README-Downloads nicht auf
    nicht existierende Assets zeigen.

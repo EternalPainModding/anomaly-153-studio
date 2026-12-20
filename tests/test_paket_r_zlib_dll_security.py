@@ -143,5 +143,99 @@ class ExportFieldCapTest(unittest.TestCase):
             self.assertIn(field, res["error"])
 
 
+class DllBuildPrepTest(unittest.TestCase):
+    """tools/build_fast_cform.py: export list, PE/ELF verification,
+    command construction.  No Windows toolchain exists on this
+    machine, so the DLL itself is not rebuilt here -- the script
+    must say so honestly instead of faking a build."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import build_fast_cform
+        cls.build = build_fast_cform
+
+    def test_expected_exports_match_c_source(self):
+        import re
+        source = (ROOT / "backend" / "fast_cform.c").read_text()
+        defined = set(re.findall(
+            r"^uint32_t\s+(\w+)\s*\(", source, re.MULTILINE))
+        self.assertEqual(set(self.build.EXPECTED_EXPORTS), defined)
+        # And every export is bound by the backend via ctypes.
+        backend = (ROOT / "backend" / "cform_service.py").read_text()
+        for name in self.build.EXPECTED_EXPORTS:
+            self.assertIn(name, backend)
+
+    def test_checked_in_dll_fails_verify_honestly(self):
+        result = self.build.verify_library(
+            ROOT / "backend" / "fast_cform.dll")
+        self.assertEqual(result["format"], "pe")
+        self.assertEqual(result["machine"],
+                         self.build.PE_MACHINE_AMD64)
+        self.assertFalse(result["ok"])
+        self.assertEqual(
+            sorted(result["missing"]),
+            sorted(n for n in self.build.EXPECTED_EXPORTS
+                   if n.startswith("pack_")))
+
+    def test_checked_in_so_passes_verify(self):
+        result = self.build.verify_library(
+            ROOT / "backend" / "libfast_cform.so")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["missing"], [])
+
+    def test_verify_rejects_garbage(self):
+        with tempfile.TemporaryDirectory() as td:
+            bad = pathlib.Path(td) / "bad.dll"
+            bad.write_bytes(b"not a library at all")
+            with self.assertRaises(ValueError):
+                self.build.verify_library(bad)
+            truncated = pathlib.Path(td) / "trunc.dll"
+            truncated.write_bytes(
+                (ROOT / "backend" / "fast_cform.dll")
+                .read_bytes()[:512])
+            with self.assertRaises(ValueError):
+                self.build.verify_library(truncated)
+
+    def test_def_file_pins_exactly_the_exports(self):
+        text = self.build.def_file_text()
+        for name in self.build.EXPECTED_EXPORTS:
+            self.assertIn(f"    {name}\n", text)
+
+    def test_build_commands(self):
+        src = pathlib.Path("fast_cform.c")
+        out = pathlib.Path("fast_cform.dll")
+        deff = pathlib.Path("fast_cform.def")
+        mingw = self.build.build_command(
+            "x86_64-w64-mingw32-gcc", "windows", src, out, deff)
+        self.assertIn("-shared", mingw)
+        self.assertIn("-static-libgcc", mingw)
+        self.assertIn("fast_cform.def", mingw)
+        msvc = self.build.build_command("cl", "windows", src, out, deff)
+        self.assertIn("/LD", msvc)
+        self.assertTrue(any(a.startswith("/DEF:") for a in msvc))
+        linux = self.build.build_command(
+            "gcc", "linux", src, pathlib.Path("libfast_cform.so"),
+            deff)
+        self.assertIn("-fPIC", linux)
+        self.assertIn("-shared", linux)
+
+    def test_missing_windows_toolchain_is_honest(self):
+        # Whatever this machine has: a missing compiler must exit
+        # 2 and build nothing; a present one only dry-runs here.
+        compiler = self.build.find_compiler(
+            "windows", "definitely-not-a-compiler-xyz")
+        self.assertIsNone(compiler)
+        rc = self.build.main(
+            ["--target", "windows",
+             "--compiler", "definitely-not-a-compiler-xyz"])
+        self.assertEqual(rc, 2)
+
+    def test_release_checklist_documents_build(self):
+        checklist = (ROOT / "docs" / "RELEASE_CHECKLIST.md").read_text()
+        self.assertIn("tools/build_fast_cform.py", checklist)
+        self.assertIn("--verify", checklist)
+
+
 if __name__ == "__main__":
     unittest.main()
