@@ -1332,53 +1332,126 @@
   };
 
   // -------------------------------------------------------------------------
-  // 7. UNDO / REDO (Ctrl+Z / Ctrl+Y) + AUTOSAVE
+  // 7. ONE UNDO / REDO HISTORY (Ctrl+Z / Ctrl+Y) + AUTOSAVE
+  // Spawns, quest/dialog graph, static visuals and placed objects all
+  // record into window.studioHistory (studio_history.js) in action order.
+  // Placed objects keep their state on the backend stack; the history
+  // entry below only pops it when its turn comes, exactly once - no
+  // tab-based guessing, no double-undo fallback chain.
   // -------------------------------------------------------------------------
-  window.triggerStudioUndo = async function () {
-    const questsTabActive = document.getElementById("tab-quests")?.classList.contains("active");
-    if (questsTabActive && typeof window.undoQuestOrDialogGraph === "function") {
-      if (window.undoQuestOrDialogGraph()) return { ok: true };
+  async function backendHistorySteps(direction, entry) {
+    const wanted = Math.max(1, Math.floor(entry.steps || 1));
+    let done = 0;
+    let last = null;
+    for (let i = 0; i < wanted; i += 1) {
+      const res = await fetch(direction === "undo" ? "/api/undo" : "/api/redo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      })
+        .then(async (x) => {
+          const d = await x.json().catch(() => ({}));
+          if (!x.ok && !d.message_en && !d.error) d.message_en = window.studioBackendError(d, x.status);
+          return d;
+        })
+        .catch((err) => ({ ok: false, message_en: String(err.message || err) }));
+      if (!res.ok) {
+        last = res;
+        break;
+      }
+      done += 1;
+      last = res;
+      if (res.state) {
+        window.placedStudioObjects = (res.state.placed_objects || []).filter(
+          (o) => !o.level || o.level === (window.currentLevel || o.level)
+        );
+      }
     }
-    const res = await fetch("/api/undo", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
-      .then(async (x) => { const d = await x.json().catch(() => ({})); if (!x.ok && !d.message_en && !d.error) d.message_en = window.studioBackendError(d, x.status); return d; })
-      .catch((err) => ({ ok: false, message_en: String(err.message || err) }));
     await pollConsoleLogs();
-    if (res.ok && res.state) {
-      window.placedStudioObjects = res.state.placed_objects || [];
-      renderPlaced3DObjectsOnMap();
-      window.showStudioToast?.(`Undo: ${res.action_en}`, false);
-    } else if (typeof window.undoQuestOrDialogGraph === "function" && window.undoQuestOrDialogGraph()) {
-      return { ok: true };
-    } else {
-      window.showStudioToast?.(res.message_en || "Nothing to undo", true);
+    if (done > 0 && typeof window.renderPlaced3DObjectsOnMap === "function") {
+      window.renderPlaced3DObjectsOnMap();
     }
-    return res;
+    if (done === 0) {
+      return { ok: false, message: (last && last.message_en) || `Nothing to ${direction}` };
+    }
+    // Redo/undo of this entry must replay exactly the steps that were
+    // actually applied, even if the backend stack ran dry mid-burst.
+    entry.steps = done;
+    return {
+      ok: true,
+      partial: done < wanted,
+      message: done < wanted ? `Only ${done}/${wanted} placed-object steps could be ${direction === "undo" ? "undone" : "redone"}` : null,
+    };
+  }
+
+  // Record one already-applied placed-object action. Callers pass the
+  // backend step count (1 per placement op) and, for inspector typing, a
+  // coalesceKey so a burst becomes a single undo step.
+  window.recordPlacedObjectHistory = function (label, opts) {
+    if (!window.studioHistory) return false;
+    const o = opts || {};
+    return window.studioHistory.recordCommand({
+      kind: "placed",
+      label: label || "Placed object edit",
+      steps: o.steps || 1,
+      coalesceKey: o.coalesceKey || null,
+      coalesceWindowMs: o.coalesceWindowMs,
+      undo: (entry) => backendHistorySteps("undo", entry),
+      redo: (entry) => backendHistorySteps("redo", entry),
+    });
   };
 
-  window.triggerStudioRedo = async function () {
-    const questsTabActive = document.getElementById("tab-quests")?.classList.contains("active");
-    if (questsTabActive && typeof window.redoQuestOrDialogGraph === "function") {
-      if (window.redoQuestOrDialogGraph()) return { ok: true };
+  // After a page reload the backend still holds placed-object undo state.
+  // Seed it into the unified history (labels included) instead of keeping
+  // a shadow fallback that Ctrl+Z would hit unpredictably. Seeding only
+  // happens into an empty history, so it can never reorder fresh edits.
+  window.seedPlacedObjectHistory = async function () {
+    if (!window.studioHistory || window.studioHistory.state().undoCount > 0) return false;
+    try {
+      const res = await fetch("/api/undo_state");
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || !data.ok) return false;
+      const mk = (cmd) => ({
+        kind: "placed",
+        label: cmd.action_en || "Placed object edit",
+        steps: 1,
+        undo: (entry) => backendHistorySteps("undo", entry),
+        redo: (entry) => backendHistorySteps("redo", entry),
+      });
+      return window.studioHistory.seed({
+        undo: (data.undo_commands || []).map(mk),
+        redo: (data.redo_commands || []).map(mk),
+      });
+    } catch (e) {
+      return false;
     }
-    const res = await fetch("/api/redo", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
-      .then(async (x) => { const d = await x.json().catch(() => ({})); if (!x.ok && !d.message_en && !d.error) d.message_en = window.studioBackendError(d, x.status); return d; })
-      .catch((err) => ({ ok: false, message_en: String(err.message || err) }));
-    await pollConsoleLogs();
-    if (res.ok && res.state) {
-      window.placedStudioObjects = res.state.placed_objects || [];
-      renderPlaced3DObjectsOnMap();
-      window.showStudioToast?.(`Redo: ${res.action_en}`, false);
-    } else if (typeof window.redoQuestOrDialogGraph === "function" && window.redoQuestOrDialogGraph()) {
-      return { ok: true };
-    } else {
-      window.showStudioToast?.(res.message_en || "Nothing to redo", true);
-    }
-    return res;
   };
+
+  async function triggerHistoryDirection(direction) {
+    if (!window.studioHistory) return { ok: false, message_en: "History unavailable" };
+    const res = direction === "undo" ? await window.studioHistory.undo() : await window.studioHistory.redo();
+    if (res.ok) {
+      window.showStudioToast?.(
+        `${direction === "undo" ? "Undo" : "Redo"}: ${res.label}${res.partial ? ` (${res.message})` : ""}`,
+        Boolean(res.partial)
+      );
+    } else if (res.reason === "busy") {
+      // Rapid Ctrl+Z during an async placed-object undo: ignored on
+      // purpose, that is what prevents double-undo.
+      return { ok: false, message_en: "Undo already in progress" };
+    } else if (res.reason === "empty") {
+      window.showStudioToast?.(direction === "undo" ? "Nothing to undo" : "Nothing to redo", true);
+    } else {
+      window.showStudioToast?.(res.message || `Could not ${direction}: ${res.label || ""}`, true);
+    }
+    return { ok: res.ok, label: res.label, kind: res.kind, message_en: res.message || undefined };
+  }
+
+  window.triggerStudioUndo = () => triggerHistoryDirection("undo");
+  window.triggerStudioRedo = () => triggerHistoryDirection("redo");
 
   // Kein eigener Ctrl+Z/Y-Handler hier: der zentrale Handler in index.html
-  // entscheidet per Tab (Map = Spawn-Undo, sonst Studio-Undo). Zwei Handler
-  // wuerden sonst beide Systeme gleichzeitig ausloesen (Doppel-Undo).
+  // ruft triggerStudioUndo/Redo tab-unabhaengig auf die eine History.
 
   // Toggleable Autosave (persisted in localStorage, default ON)
   window.studioAutosaveEnabled = localStorage.getItem("anomaly_studio_autosave_enabled") !== "false";
@@ -1948,7 +2021,10 @@
       if (g) {
         g.position.set(obj.x, obj.y, obj.z);
         g.rotation.y = rotYRad;
-        window.commitStudioObjectGizmoTransform(g);
+        window.commitStudioObjectGizmoTransform(g, {
+          label: `Edit placed object '${obj.name || obj.id}'`,
+          coalesceKey: `placed-inspector:${obj.id}`,
+        });
       }
     }
   };
@@ -1965,35 +2041,37 @@
     syncInspectorToStudioObject(obj);
   };
 
-  window.commitStudioObjectGizmoTransform = async function (threeGroup) {
+  window.commitStudioObjectGizmoTransform = async function (threeGroup, opts) {
     const id = threeGroup?.userData?.studioObjectId;
     const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
-    if (!obj) return;
+    if (!obj) return { ok: false };
     window.syncStudioObjectGizmoLive(threeGroup);
-    await fetch("/api/placement/action", {
+    const o = opts || {};
+    const res = await fetch("/api/placement/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        op: "move",
+        op: "update",
         id: obj.id,
         level: obj.level || window.currentLevel || "l01_escape",
+        name: obj.name,
+        section: obj.section,
         x: obj.x,
         y: obj.y,
         z: obj.z,
-      }),
-    });
-    await fetch("/api/placement/action", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        op: "rotate_scale",
-        id: obj.id,
-        level: obj.level || window.currentLevel || "l01_escape",
         rot_y: obj.rot_y || 0,
         scale: obj.scale || 1.0,
       }),
-    });
+    }).then((r) => r.json().catch(() => ({ ok: false })));
+    if (res && res.ok && res.changed) {
+      window.recordPlacedObjectHistory?.(o.label || `Transform placed object '${obj.name || obj.id}'`, {
+        coalesceKey: o.coalesceKey || null,
+      });
+    } else if (res && !res.ok) {
+      window.showStudioToast?.(`Transform failed: ${window.studioBackendError(res)}`, true);
+    }
     await pollConsoleLogs();
+    return res;
   };
 
   window.placeStudio3DObject = async function (customParams) {
@@ -2037,6 +2115,7 @@
     if (res.ok) {
       window.placedStudioObjects = res.objects || [];
       window.selectedStudioObjectId = res.object?.id || null;
+      window.recordPlacedObjectHistory?.(`Place 3D object '${res.object?.name || section}' (${customParams?.section || section})`);
       if (res.object) syncInspectorToStudioObject(res.object);
       renderPlaced3DObjectsOnMap();
       window.refreshActiveProjectBadge?.();
@@ -2065,6 +2144,7 @@
     }).then((r) => r.json());
     if (res.ok) {
       window.placedStudioObjects = res.objects || [];
+      if (res.changed) window.recordPlacedObjectHistory?.(`Move placed object '${obj.name || obj.id}'`);
       if (res.object) syncInspectorToStudioObject(res.object);
       renderPlaced3DObjectsOnMap();
       window.refreshActiveProjectBadge?.();
@@ -2090,6 +2170,7 @@
     }).then((r) => r.json());
     if (res.ok) {
       window.placedStudioObjects = res.objects || [];
+      if (res.changed) window.recordPlacedObjectHistory?.(`Rotate/scale placed object '${obj.name || obj.id}'`);
       if (res.object) syncInspectorToStudioObject(res.object);
       renderPlaced3DObjectsOnMap();
       window.refreshActiveProjectBadge?.();
@@ -2112,6 +2193,7 @@
     }).then((r) => r.json());
     if (res.ok) {
       window.placedStudioObjects = res.objects || [];
+      window.recordPlacedObjectHistory?.(`Delete placed object '${id}'`);
       window.selectedStudioObjectId = window.placedStudioObjects[0]?.id || null;
       renderPlaced3DObjectsOnMap();
       window.refreshActiveProjectBadge?.();
@@ -2136,6 +2218,7 @@
       .catch(() => {});
   };
 
+  window.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;
   function renderPlaced3DObjectsOnMap() {
     const sel = document.getElementById("selPlacedEntityList");
     if (sel) {
@@ -2385,6 +2468,8 @@
         window.switchTab(reqTab);
       }
       pollConsoleLogs();
+      window.seedPlacedObjectHistory?.();
+      window.syncStudioHistoryButtons?.();
       // First-Launch Path Setup Wizard check (skipped during automated headless QA runs)
       if (!new URLSearchParams(window.location.search).get("qa_auto")) {
         fetch("/api/settings")

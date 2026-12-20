@@ -10,6 +10,7 @@
   <script src="vendor/OrbitControls.js"></script>
   <script src="vendor/TransformControls.js"></script>
   <script src="studio_utils.js"></script>
+  <script src="studio_history.js"></script>
   <style>
     :root {
       --bg-dark: #0f1114;
@@ -1140,7 +1141,7 @@ function initMap3D() {
       return;
     }
     if (event.value) {
-      pushUndoSnapshot();
+      pushUndoSnapshot(`Transform (${transformControl.getMode()})`);
     } else {
       triggerAutoSaveSpawns();
     }
@@ -1253,9 +1254,9 @@ function initMap3D() {
       if (k === 'z' || k === 'y') {
         e.preventDefault();
         const redo = k === 'y' || e.shiftKey;
-        if (mapTabActive) {
-          if (redo) redoSpawnEdit(); else undoSpawnEdit();
-        } else if (redo && typeof window.triggerStudioRedo === 'function') {
+        // ONE history for spawns/placed objects/graph/visuals: Ctrl+Z
+        // always undoes the last recorded action, whatever tab it was in.
+        if (redo && typeof window.triggerStudioRedo === 'function') {
           window.triggerStudioRedo();
         } else if (!redo && typeof window.triggerStudioUndo === 'function') {
           window.triggerStudioUndo();
@@ -1773,8 +1774,7 @@ async function loadLevel3DInner(levelName, loadToken) {
   // 3. Build Spawns + 3D OGF Group
   currentSpawns = (spData.spawns || []).map((sp, idx) => normalizeSpawnObject(sp, idx));
   currentPatrols = Array.isArray(spData.patrols) ? spData.patrols : Object.values(spData.patrols || {});
-  undoStack = [];
-  redoStack = [];
+  window.studioHistory?.clearKinds(['spawn', 'placed', 'visual']);
   updateUndoRedoButtons();
   document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
   spawnOgfGroup = new THREE.Group();
@@ -2286,6 +2286,7 @@ function snapSelectedSpawnToGround() {
     let sz = gridStep > 0 ? Math.round(pg.position.z / gridStep) * gridStep : pg.position.z;
     const hit = raycastGroundAt(sx, pg.position.y - halfH, sz);
     if (hit) {
+      pushUndoSnapshot('Snap static visual to ground');
       pg.position.set(Number(sx.toFixed(3)), Number((hit.point.y + halfH).toFixed(3)), Number(sz.toFixed(3)));
       if (normalAlign && hit.face) {
         alignThreeObjectToNormal(pg, hit.face.normal, pg.rotation.y);
@@ -2310,7 +2311,7 @@ function snapSelectedSpawnToGround() {
   if (vertexSnap) { sx = Number((Math.round(sx / 0.7) * 0.7).toFixed(3)); sz = Number((Math.round(sz / 0.7) * 0.7).toFixed(3)); }
   const hit = raycastGroundAt(sx, sp.position[1], sz);
   if (hit) {
-    pushUndoSnapshot();
+    pushUndoSnapshot('Snap spawn to ground');
     sp.position[0] = Number(sx.toFixed(3));
     sp.position[1] = Number(hit.point.y.toFixed(3));
     sp.position[2] = Number(sz.toFixed(3));
@@ -2445,24 +2446,89 @@ function openSelectedSpawnInOgfViewer() {
   loadOgfModel(vis, currentLevel);
 }
 
-let undoStack = [];
-let redoStack = [];
 let autoSaveTimer = null;
 
 function updateUndoRedoButtons() {
-  const btnU = document.getElementById('btnUndo');
-  const btnR = document.getElementById('btnRedo');
-  if (btnU) btnU.textContent = `↶ (${undoStack.length})`;
-  if (btnR) btnR.textContent = `↷ (${redoStack.length})`;
+  window.syncStudioHistoryButtons?.();
 }
 
-function pushUndoSnapshot() {
-  const snap = JSON.stringify(currentSpawns);
-  if (undoStack.length > 0 && undoStack[undoStack.length - 1] === snap) return;
-  undoStack.push(snap);
-  if (undoStack.length > 200) undoStack.shift();
-  redoStack = [];
-  updateUndoRedoButtons();
+function captureStaticVisualTransform() {
+  const sv = window._selectedStaticVisual;
+  if (!sv || !sv.proxyGroup) return null;
+  const pg = sv.proxyGroup;
+  return {
+    name: sv.name,
+    position: [pg.position.x, pg.position.y, pg.position.z],
+    rotation: [pg.rotation.x, pg.rotation.y, pg.rotation.z],
+    scale: [pg.scale.x, pg.scale.y, pg.scale.z],
+  };
+}
+
+function restoreStaticVisualTransform(snap) {
+  const sv = window._selectedStaticVisual;
+  // The proxy is rebuilt on every pick; if the user picked something else
+  // since, restoring into the wrong visual would corrupt it. Refuse
+  // honestly (entry stays) instead of guessing.
+  if (!sv || !sv.proxyGroup || !snap || sv.name !== snap.name) {
+    throw new Error('Static visual is no longer selected; re-select it to undo this transform.');
+  }
+  const pg = sv.proxyGroup;
+  pg.position.set(snap.position[0], snap.position[1], snap.position[2]);
+  pg.rotation.set(snap.rotation[0], snap.rotation[1], snap.rotation[2]);
+  pg.scale.set(snap.scale[0], snap.scale[1], snap.scale[2]);
+  document.getElementById('inspPosX').value = Number(pg.position.x.toFixed(2));
+  document.getElementById('inspPosY').value = Number(pg.position.y.toFixed(2));
+  document.getElementById('inspPosZ').value = Number(pg.position.z.toFixed(2));
+  if (selectionRingMesh && selectionRingMesh.visible) {
+    selectionRingMesh.position.set(pg.position.x, pg.position.y, pg.position.z);
+  }
+}
+
+function applySpawnSnapshot(snap) {
+  currentSpawns = JSON.parse(snap).map((sp, i) => normalizeSpawnObject(sp, i));
+  if (transformControl) transformControl.detach();
+  document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
+  rebuildSpawnMarkers();
+  refreshSpawn3DOgfSceneAfterHistory();
+  filterSpawns();
+  if (currentSpawns.length > 0) {
+    selectedSpawnIndex = Math.min(Math.max(0, selectedSpawnIndex), currentSpawns.length - 1);
+    syncSpawn3DAndMarkerPositions(selectedSpawnIndex);
+    selectSpawn(selectedSpawnIndex, false);
+  } else {
+    selectedSpawnIndex = -1;
+  }
+  triggerAutoSaveSpawns();
+}
+
+// Records the pre-edit state in the ONE studio history. Dispatches by
+// what is actually selected: a placed object records via its backend
+// commit (coalesced there), a static visual snapshots its transform,
+// otherwise the spawn list is snapshotted. Previously inspector focus
+// always pushed a spawn snapshot, even for placed/visual edits.
+function pushUndoSnapshot(label = 'Spawn edit') {
+  if (!window.studioHistory) return;
+  if (window.selectedStudioObjectId) return;
+  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) {
+    const before = captureStaticVisualTransform();
+    if (before) {
+      window.studioHistory.recordSnapshot({
+        kind: 'visual',
+        label: label === 'Spawn edit' ? `Edit static visual ${before.name}` : label,
+        before,
+        capture: captureStaticVisualTransform,
+        restore: restoreStaticVisualTransform,
+      });
+    }
+    return;
+  }
+  window.studioHistory.recordSnapshot({
+    kind: 'spawn',
+    label,
+    before: JSON.stringify(currentSpawns),
+    capture: () => JSON.stringify(currentSpawns),
+    restore: applySpawnSnapshot,
+  });
 }
 
 function refreshSpawn3DOgfSceneAfterHistory() {
@@ -2481,46 +2547,14 @@ function refreshSpawn3DOgfSceneAfterHistory() {
   toRemove.forEach(c => spawnOgfGroup.remove(c));
 }
 
+// Map-tab buttons undo/redo the unified history (last action overall),
+// exactly like Ctrl+Z/Y and the quest/top-bar buttons.
 function undoSpawnEdit() {
-  if (!undoStack.length) return;
-  redoStack.push(JSON.stringify(currentSpawns));
-  if (redoStack.length > 200) redoStack.shift();
-  currentSpawns = JSON.parse(undoStack.pop()).map((s, i) => normalizeSpawnObject(s, i));
-  updateUndoRedoButtons();
-  if (transformControl) transformControl.detach();
-  document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
-  rebuildSpawnMarkers();
-  refreshSpawn3DOgfSceneAfterHistory();
-  filterSpawns();
-  if (currentSpawns.length > 0) {
-    selectedSpawnIndex = Math.min(Math.max(0, selectedSpawnIndex), currentSpawns.length - 1);
-    syncSpawn3DAndMarkerPositions(selectedSpawnIndex);
-    selectSpawn(selectedSpawnIndex, false);
-  } else {
-    selectedSpawnIndex = -1;
-  }
-  triggerAutoSaveSpawns();
+  return window.triggerStudioUndo?.();
 }
 
 function redoSpawnEdit() {
-  if (!redoStack.length) return;
-  undoStack.push(JSON.stringify(currentSpawns));
-  if (undoStack.length > 200) undoStack.shift();
-  currentSpawns = JSON.parse(redoStack.pop()).map((s, i) => normalizeSpawnObject(s, i));
-  updateUndoRedoButtons();
-  if (transformControl) transformControl.detach();
-  document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
-  rebuildSpawnMarkers();
-  refreshSpawn3DOgfSceneAfterHistory();
-  filterSpawns();
-  if (currentSpawns.length > 0) {
-    selectedSpawnIndex = Math.min(Math.max(0, selectedSpawnIndex), currentSpawns.length - 1);
-    syncSpawn3DAndMarkerPositions(selectedSpawnIndex);
-    selectSpawn(selectedSpawnIndex, false);
-  } else {
-    selectedSpawnIndex = -1;
-  }
-  triggerAutoSaveSpawns();
+  return window.triggerStudioRedo?.();
 }
 
 function triggerAutoSaveSpawns() {
@@ -2617,7 +2651,7 @@ function duplicateSelectedSpawn() {
     }
   }
   if (selectedSpawnIndex < 0 || !currentSpawns[selectedSpawnIndex]) return;
-  pushUndoSnapshot();
+  pushUndoSnapshot('Duplicate spawn');
   const orig = normalizeSpawnObject(currentSpawns[selectedSpawnIndex], selectedSpawnIndex);
   const copy = JSON.parse(JSON.stringify(orig));
   copy.idx = copy.spawn_id = currentSpawns.length;
@@ -2639,7 +2673,7 @@ function deleteSelectedSpawn() {
     return;
   }
   if (selectedSpawnIndex < 0 || !currentSpawns[selectedSpawnIndex]) return;
-  pushUndoSnapshot();
+  pushUndoSnapshot('Delete spawn');
   const delIdx = selectedSpawnIndex;
   if (transformControl) transformControl.detach();
   if (spawnOgfGroup) {
