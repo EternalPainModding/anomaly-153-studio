@@ -14,6 +14,22 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Array placement + copy AI rebind (Paket AD): **Array
+  Selected** creates N additional copies (1-100) of every
+  selected placed object, each one Move-delta step further
+  along -- rows of fence posts/lamps/crates in one atomic
+  undo step (locked groups refuse, zero step / overspan /
+  bad counts refuse honestly, `story_id` cleared on copies,
+  copies become the selection).  Duplicate and array copies
+  now rebind their LVID/GVID at the copy position instead
+  of inheriting the source object's AI ids (the Lua export
+  spawned offset copies with the source's AI ids); the
+  rebound count is reported honestly.  The spawn list
+  (350) and patrol lines (400) no longer truncate silently
+  -- exact counts are shown.  The map camera near plane
+  follows the orbit distance (overview ~1 m, close-up
+  0.05 m) instead of clipping close inspection at a fixed
+  1 m.
 - Align/distribute + hover highlight (Paket AC): a
   multi-selection can now be aligned to the same X/Y/Z
   coordinate (selection min/mean/max, at least 2 objects) or

@@ -151,7 +151,15 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    **Distribute Selected** (X) → gleichmäßige Abstände,
    Endpunkte bleiben. Maus über ein Objekt/einen Spawn:
    Tooltip + bernsteinfarbener Ring; `F` rahmt die ganze
-   Auswahl, ohne die Selektion zu verlieren. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
+   Auswahl, ohne die Selektion zu verlieren.
+   **Array (Paket AD):** ein Objekt selektieren, Move Δ als
+   Schritt (z. B. 2/0/0), „Array copies“ 3, **Array
+   Selected** → drei Kopien in Reihe, Kopien selektiert,
+   Toast nennt die AI-Rebind-Zahl; Schritt 0/0/0 wird
+   ehrlich verweigert. Spawn-Liste links an Promzone muss
+   unten „Showing first 350 of … spawns“ sagen statt still
+   zu enden; Kamera ganz nah ans Objekt zoomen (kein
+   Clipping) und wieder Übersicht (kein Flackern). **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
    hinterher, Undo nimmt mehr/weniger als einen Schritt zurück.
 
 ## 5. FPS messen (Editor)

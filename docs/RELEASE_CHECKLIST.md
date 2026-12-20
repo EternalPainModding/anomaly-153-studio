@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AC, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AD, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AC).
+(Pakete A–AD).
 
 ## Offene Blocker
 
@@ -47,6 +47,17 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AD: Array-Platzierung (N zusätzliche
+Kopien pro selektiertem Objekt, je einen Move-Δ-Schritt
+weiter, atomar, ein Undo-Schritt, Lock verweigert ganz,
+Null-Schritt/Spanne/Count ehrlich verweigert, story_id auf
+Kopien geleert) + Duplicate-/Array-Kopien binden LVID/GVID
+an ihrer Position neu (vorher erbten sie die AI-IDs der
+Quelle, auch bei großem Offset; Rebind-Zahl ehrlich in
+Toast/Log) + Spawn-Liste (350) und Patrouillen (400)
+trunkieren nicht mehr still (Fußnote/Meta mit exakten
+Zahlen) + dynamische Kamera-Near-Plane (Übersicht ~1 m,
+Nahinspektion 0,05 m statt Clipping).
 Erledigt seit Paket AC: Align/Distribute für Multi-Select
 (Align ≥ 2 auf Min/Mean/Max der Achse, Distribute ≥ 3
 gleichmäßig zwischen den Extremen, Endpunkte bleiben;
@@ -163,6 +174,13 @@ nur lokal.
       (Endpunkte bleiben), Undo; Hover über Objekt/Spawn
       zeigt Tooltip + bernsteinfarbenen Ring; F rahmt die
       ganze Auswahl, Selektion bleibt bestehen.
+      Array: Objekt selektieren, Move Δ als Schritt (z. B.
+      2/0/0), Array copies 3, **Array Selected** → 3 Kopien
+      in Reihe, Kopien selektiert, Toast nennt AI-Rebind-
+      Zahl; Schritt 0/0/0 verweigert ehrlich. Spawn-Liste
+      an Promzone: Fußnote „Showing first 350 of …“ statt
+      stillem Ende; Kamera ganz nah ans Objekt (kein
+      Clipping) und Übersicht (kein Z-Fighting).
 - [ ] Config-Index gegen echte Configs (Treffer für bekannte
       Sections/Items), Quest-Blueprint-Validierung ohne Softlock.
 - [ ] LTX-Tab an echten Basis-Configs: Datei editieren + Save

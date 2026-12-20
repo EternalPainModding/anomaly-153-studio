@@ -4379,3 +4379,127 @@ Bounding-Boxes im Backend). Go/No-Go unverändert: **GO für
 Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster
 Schritt: Abschluss-Backup aktualisieren, dann Nils' Playtest
 nach `docs/PLAYTEST.md`.
+
+## Paket AD: Array-Platzierung + Duplicate-AI-Rebind + ehrliche Trunkierung + dynamische Near-Plane (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie ist ein Konzeptthema, Dialog-Editor-Tiefe +
+Spawn-Katalog brauchen Basis-Configs, Trash-Rotation ist Nils'
+Lösch-Entscheidung, globale Stores eine Migration,
+Mesh-Kanten-Align bräuchte Bounding-Boxes im Backend.
+Größter lösbarer Editor-Kandidat aus der Audit-Usability-
+Tabelle („Platzieren: kein Array/Copy-Paste“): Array-
+Platzierung für Reihen (Zaunpfosten, Lampen, Kisten) statt
+N Duplicate+Move-Runden. Beim Verdrahten kam ein echter Bug
+ans Licht (Duplicate-AI-IDs, unten); dazu zwei stille
+Trunkierungen und die fixe 1-m-Near-Plane aus derselben
+Tabelle („Near-Plane 1 m clippt Nahinspektion“).
+
+### Umgesetzt
+
+- **Array (Backend `group_array`, atomar wie Move/Rotate/
+  Align):** N zusätzliche Kopien (1–100) pro selektiertem
+  Objekt, jede einen Move-Δ-Schritt weiter; Kopien behalten
+  Gruppe/Rotation/Scale, frische IDs/Namen (`_array<i>_`),
+  `story_id` geleert und gezählt, Kopien werden die
+  Auswahl, ein Undo-Schritt. Alle IDs/Positionen/Lock/
+  Count/Schritt werden vor Mutation/Undo validiert;
+  Count muss eine echte ganze Zahl sein (kein `"3"`, kein
+  2,5, kein Bool), Schritt 0/0/0 wird verweigert (Kopien
+  würden auf den Originalen stapeln), Gesamtspanne pro
+  Achse ≤ 10.000 m (Tippfehler-Schutz wie `group_move`),
+  Placed-Object-Limit verweigert das ganze Array.
+- **Duplicate-Bug gefixt:** Duplicate-Kopien erbten LVID/GVID
+  der Quelle, auch bei 50 m Offset — der Lua-Export
+  (`alife_create(section, pos, lvid, gvid)`) spawnte sie mit
+  AI-IDs der Quellposition. Duplicate und Array binden die
+  AI-IDs jetzt pro Kopie an deren Position neu
+  (`_rebind_placed_ai`, Callback nie unter dem State-Lock)
+  und melden `ai_rebound` ehrlich in API, Toast und Log;
+  ohne `level.ai` bleiben die geerbten IDs und die Zahl
+  sagt 0 statt Erfolg zu behaupten.
+- **UI:** „Array copies“-Feld + „Array Selected (N)“ im
+  Placement-Panel (Schritt = Move-Δ-Felder), ehrliche
+  Toasts/Verweigerungen (leere Felder sind keine stille 0),
+  Auswahl-Label, Listen-Tooltip und Handbuch aktualisiert.
+  Kein optimistisches lokales Kopieren.
+- **Ehrliche Trunkierung:** Die Spawn-Liste renderte still
+  nur die ersten 350 Einträge (Promzone: 975 Spawns, Liste
+  endete kommentarlos bei 350) und Patrouillen still nur
+  400 Linien. Jetzt Fußnote „Showing first 350 of N spawns
+  — filter … all spawns are in the 3D view“, ehrlicher
+  Leerzustand („No spawns match“) und Meta-Zeile
+  „Patrols shown 400/N“, wenn gekappt.
+- **Dynamische Near-Plane:** fixe 1 m Near-Plane clippte
+  Nahinspektion; fixe 0,05 m würde über ein ganzes Level
+  z-fighten. Near folgt jetzt der Orbit-Distanz
+  (`clamp(dist/200, 0,05, 1,0)`, Update nur bei >20 %
+  Abweichung): Übersicht ~1 m wie bisher, nah 0,05 m.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien außerhalb des Repos, kein Mount
+(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8793,
+danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-ad/`.
+Ehrlich: erster QA-Lauf scheiterte am First-Launch-Setup-
+Modal (blockierte die Felder) und am falschen Tab-Klick;
+zweiter Lauf sauber, dritter nur für einen ehrlichen
+Trunkierungs-Screenshot.
+
+- 2 Objekte per API platziert (`paket_ad_post` x=0,
+  `paket_ad_lamp` x=10, Gruppe „Paket AD“, mit story_id),
+  echte Multi-Selektion, Label + „Array Selected (2)“
+  (`01`). Schritt Δ=(2,0,1), Copies=3, echter Array-Klick →
+  6 Kopien exakt bei x/z 2/1, 4/2, 6/3 und 12/1, 14/2,
+  16/3, story_ids geleert (6), Kopien selektiert, Toast +
+  Log nennen `ai_rebound 0` ehrlich (kein Mount) (`02`).
+- Schritt auf 0/0/0, echter Klick → rote Verweigerung
+  „copies would stack on the originals“, Objektzahl bleibt
+  8 (`03`).
+- Spawn-Liste mit 400 synthetischen Einträgen: 350 Items +
+  Fußnote „Showing first 350 of 400 spawns“ sichtbar
+  (`04`, DOM + Screenshot).
+- Near-Plane gemessen: Übersicht 1,0 → Kamera 3 m vor
+  Ziel 0,05 → Übersicht wieder 1,0.
+- 0 Page-Errors; Responses ≥400 nur die Mount-404s ohne
+  Spieldaten (Geom/CFORM/AI/Terrain-Splat).
+
+### Tests
+
+`tests/test_paket_ad_array_honesty.py` (7 Tests): Array
+2 Quellen × 3 Schritte (Positionen, Gruppe/Rotation
+erhalten, story_id geleert+gezählt, ein Undo/Redo),
+AI-Rebind pro Kopie + ehrliche 0 bei Callback-Fehler,
+Duplicate-Rebind-Regression (50-m-Kopie bekommt frische
+LVID/GVID statt geerbter), 13 Verweigerungsfälle ohne
+Mutation/Undo (Count 0/101/2,5/"3"/Bool/fehlend, Null-
+Schritt, Spanne, Lock, fehlend, falsches Level), Placed-
+Limit + korrupte Position, Frontend-/Handbuch-Wiring inkl.
+Trunkierungs- und Near-Plane-Tokens. Gesamtsuite:
+704 → **711 grün** (1 env-gated Skip), Node-Syntaxchecks
+(alle `frontend/*.js` + Inline-Skripte) sauber. Ruff hier
+nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Array-Reihe an einer echten Basis, Duplicate/Array-
+AI-Rebind mit gemountetem `level.ai`, Spawn-Listen-Fußnote
+an Promzone mit 975 Spawns, Nahinspektion ohne Clipping/
+Z-Fighting), Blocker 2 (DLL-Neubau), Blocker 3
+(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen,
+bewusst: Gruppen-Hierarchie, Dialog-Editor-Tiefe +
+Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
+Rotation (Nils' Entscheidung), globale Stores (Migration),
+Mesh-Kanten-Align (bräuchte Bounding-Boxes im Backend),
+Drag aus der Liste / Copy-Paste über Levels (Array deckt
+den Reihen-Fall; Level-übergreifendes Paste wäre ein
+eigenes Konzept mit GVID/LVID-Frage). Go/No-Go unverändert:
+**GO für Alpha-Vorbereitung, No-Go für Tag/Release.**
+Nächster Schritt: Abschluss-Backup aktualisieren, dann
+Nils' Playtest nach `docs/PLAYTEST.md`.
