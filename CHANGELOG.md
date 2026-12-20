@@ -14,6 +14,19 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Honest Play-in-Engine MO2 sync / model failures (Paket AR):
+  the MO2 live-mod sync no longer swallows write failures or a
+  missing `modlist.txt` (`except: pass`) while the UI claimed
+  "Teleport hook synchronized" -- the payload reports
+  `mo2_synced`/`mo2_sync_error`, the modal says "NOT
+  synchronized" with the reason, and launching after a failed
+  sync is refused instead of starting into a stale teleport
+  hook; failed placed-object/placement-ghost models toast once
+  instead of silently staying wireframe cage/ring placeholders;
+  a refused pointer lock in Play mode names the drag-look
+  fallback; the gizmo world/local preference goes through the
+  shared storage helper (session-only toast instead of silent
+  forgetting).
 - Storage-proof preferences / logged silent failures (Paket
   AQ): blocked/full browser storage no longer aborts the UI
   (language init, inspector width and Play-in-Engine launch

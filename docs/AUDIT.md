@@ -5988,3 +5988,111 @@ Restore-Konzept). Go/No-Go unverändert: **GO für
 Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
 Abschluss-Backup aktualisieren, dann Nils' Playtest nach
 `docs/PLAYTEST.md`.
+
+## Paket AR: Ehrlicher MO2-PIE-Sync, Modell-/Pointer-Lock-Fehler (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
+Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
+Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
+bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
+größerer Interaktions-Umbau, History-Persistenz ein eigenes
+Restore-Konzept. Der Scan der verbliebenen `except: pass`- und
+leeren Catch-Stellen fand nach Paket AQ die nächste Schicht —
+und die größte war ein Fake-Erfolg mit Spielwirkung:
+
+### Umgesetzt
+
+- **Play-in-Engine log „synchronized“:** Der MO2-Live-Mod-Sync
+  in `backend/play_in_engine.py` (Teleport-LTX/Lua/meta.ini
+  schreiben + `+ZZZ_Anomaly_Studio_Live_PIE` in die
+  `modlist.txt`) endete in `except Exception: pass`; fehlte die
+  `modlist.txt`, wurde der Mod still nicht aktiviert. Payload
+  und UI behaupteten trotzdem „Teleport hook synchronized“ —
+  das Spiel wäre mit veraltetem/fehlendem Teleport-Hook
+  gestartet. Jetzt trägt die Payload `mo2_synced`/
+  `mo2_sync_error` (inkl. „modlist.txt not found … mod is not
+  enabled“), der Fehler wird geloggt, die Modal-Meta sagt
+  „teleport hook NOT synchronized“ + Toast, und ein Launch bei
+  fehlgeschlagenem Sync wird verweigert („Not launched …
+  launching would use a stale teleport hook“) statt falsch zu
+  teleportieren.
+- **Placed-/Ghost-Modelle blieben stumm Platzhalter:**
+  Fehlgeschlagene OGFs platzierter Objekte ließen nur den
+  Wireframe-Käfig stehen, der Placement-Ghost nur Ring/Pfeil
+  (Spawn-Modelle toasten seit Paket AO). Jetzt ein Toast pro
+  Level (Placed) bzw. pro Mesh (Ghost, Name genannt); ein
+  Throw beim Modellbau ist ebenfalls gefangen statt
+  unbehandelte Rejection.
+- **Pointer-Lock-Fehler geschluckt:** Play-Mode schluckte
+  Sync-Throw und (Chrome) Promise-Rejection von
+  `requestPointerLock` — kein Mouse-Look, keine Erklärung.
+  Neuer Helper `requestStudioPointerLock`: ein Toast pro
+  Session („hold and drag the mouse to look around“), der
+  Drag-Look-Fallback bleibt.
+- **Gizmo-Space umging den Storage-Helfer:** World/Local-Pref
+  in `index.html` nutzte noch rohes `localStorage` mit stillem
+  Session-only-Fallback (in AQ übersehen). Jetzt über
+  `studioStorageGet/Set` inkl. Session-only-Toast; der alte
+  AG-Test wurde auf die neue Routing-Wahrheit aktualisiert.
+  Handbuch-Ehrlichkeits-Absatz erweitert.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien (`git archive`) außerhalb des Repos,
+kein Mount (First-Run-Wizard erwartet), Fake-MO2 im Scratch,
+Server nur 127.0.0.1:8811, danach beendet. Screenshots +
+`qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-ar/`.
+Ehrlich: Das PIE-Modal lag hinter dem Wizard; Meta-Text per
+DOM geprüft, Toasts in den Screenshots sichtbar.
+
+- Fake-MO2 ohne `modlist.txt`, echte `triggerPlayInEngine` →
+  `mo2_synced=false`, Meta „MO2 live-mod sync failed …
+  teleport hook NOT synchronized“, Toast sichtbar (`02`).
+- `modlist.txt` angelegt, erneut → `mo2_synced=true`, Meta
+  „Teleport hook synchronized“, `+ZZZ_Anomaly_Studio_Live_PIE`
+  steht in der modlist (`03`).
+- Pointer-Lock-Rejection + Sync-Throw → genau ein Toast mit
+  Drag-Fallback (`04`); injiziertes Placed Object bei
+  abgebrochener OGF-Route → Käfig-Toast, Gate pro Level (`05`).
+- Gizmo `local` persistiert (Storage + Select); blockiertes
+  Storage → UI lädt, Gizmo fällt auf `world`, Session-only-
+  Toast (`06`).
+- 0 Page-Errors, 0 Responses ≥400 in beiden Läufen.
+
+### Tests
+
+Neu `tests/test_paket_ar_honest_pie_models.py` (5 Tests):
+MO2-Sync gegen echtes Backend in Temp-Dirs (Erfolg inkl.
+modlist-Eintrag + Live-Dateien, fehlende modlist benannt,
+Schreibfehler geloggt + Launch verweigert), Pointer-Lock-
+Helper echt unter Node (Rejection + Sync-Throw → genau ein
+Toast), Wiring-Pins für Modal-Meta, Placed-/Ghost-Toasts,
+Gizmo-Storage-Routing und Handbuch. Gesamtsuite: 817 →
+**822 grün** (1 env-gated Skip, `unittest discover`,
+`TMPDIR` im Workspace), Node-Syntaxchecks aller
+`frontend/*.js` sauber. Ruff hier nicht installiert
+(CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. PIE gegen echtes MO2: Sync-Erfolg, fehlende
+`modlist.txt`/schreibgeschützter MO2-Ordner → benannter
+Fehler + Launch-Verweigerung; Placed-/Ghost-Modellfehler;
+Pointer-Lock-Verweigerung im Play-Mode), Blocker 2
+(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
+Trash-/Originals-Rotation (Nils' Entscheidung), globale
+Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
+Backend), Drag aus der Liste, History-Persistenz über
+Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
+unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup
+aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.

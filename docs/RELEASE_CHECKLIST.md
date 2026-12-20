@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AQ, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AR, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AQ).
+(Pakete A–AR).
 
 ## Offene Blocker
 
@@ -47,6 +47,7 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AR: ehrlicher MO2-PIE-Sync — der Live-Mod-Sync schluckt Schreibfehler/fehlende `modlist.txt` nicht mehr per `except: pass`, während die UI „Teleport hook synchronized“ behauptete (Payload `mo2_synced`/`mo2_sync_error`, Meta „NOT synchronized“ + Toast, Launch bei Sync-Fehler verweigert statt stale Teleport-Hook); fehlgeschlagene Placed-/Ghost-Modelle toasten einmal statt still Wireframe-Käfig/Ring zu bleiben; Pointer-Lock-Verweigerung im Play-Mode nennt den Drag-Look-Fallback; Gizmo-World/Local-Pref läuft über den Storage-Helfer (Session-only-Toast statt stillem Vergessen). Suite 822 grün.
 Erledigt seit Paket AQ: Storage-feste Prefs + geloggte Stille — blockiertes/volles Browser-Storage tötet die UI nicht mehr (Sprach-Init, Inspector-Breite, Play-in-Engine-Prefs über gemeinsamen `studioStorageGet/Set`-Helfer, ein „session only“-Toast pro Session, auch wenn der erste Fehler vor dem Toast-System anfällt), OGF-Texturliste nennt ihren 30er-Cap (`textures_total`/`textures_truncated`), korrupte Spawn-Summary-Dateien loggen statt still 0 zu zählen, sechs `except: pass`-Stellen (VFS-Textur-Lookup/-Dekodierung, Textur-/Atlas-Cache-Schreiben, Terrain-Maske, Export-Gate-Templates, Hot-Reload-Config-Clear, OGF-VFS-Ensure) loggen jetzt den Grund. Suite 817 grün.
 Erledigt seit Paket AP: ehrliche Teil-Loads/Caps/Storage — `level.geom`/`level.ai`-Fehler beim Level-Load werden klassifiziert (404 = wirklich fehlend, nur Meta-Notiz; Netzwerk/5xx/invalid = Meta-Notiz + „Level partially loaded“-Toast, AI-Sampling gezählt) statt als „plain/0 AI“ durchzugehen, korrupte Partikel-Preset-Datei wird benannt (`custom_overrides_warning`) statt still zu verschwinden, Meta-Autosave speichert trotz werfendem Browser-Backup ins Backend (Toast einmal, Toggle „session only“), Quest-Bind-Dropdown nennt seinen 400-Spawn-Cap und behält den gebundenen Spawn, Typecheck-Toast zählt Fehlerzeilen über dem 5er-Cap. Suite 812 grün.
 Erledigt seit Paket AO: ehrliche Placed-/Pick-/Grass-/Modell-Fehler — Placed-Objects-Refresh toastet „may be stale“ statt Objekte des vorigen Levels stehen zu lassen, Gizmo-Commit rollt bei Netzwerk-/Non-JSON-Fehler auf die alte Position zurück, Delete/Quest-3D-Pick nennen Netzwerkfehler (Pick bleibt aktiv), Grass-Toggle nennt den Revert-Grund, fehlende Spawn-Modelle/Texturen toasten einmal statt nur Konsole, Wire-/QA-Logs laufen über den ehrlichen Append. Suite 801 grün.
@@ -280,6 +281,15 @@ nur lokal.
       lädt komplett, ein Toast „Browser storage unavailable …
       session only“, Sprache/Inspector-Breite/PIE-Prefs gelten
       nur für die Session.
+      Ehrlicher PIE-Sync (Paket AR): Play-in-Engine gegen echtes
+      MO2 → „Teleport hook synchronized“ nur bei echtem Sync;
+      `modlist.txt` des Profils umbenennen (nicht löschen) bzw.
+      MO2-Ordner schreibschützen → Meta „NOT synchronized“ +
+      Toast mit Grund, **Launch** verweigert statt stale Hook;
+      danach zurückbenennen → Sync geht wieder. Objekt mit
+      fehlendem Mesh platzieren → Käfig-Toast einmal pro Level;
+      Pointer-Lock im Play-Mode verweigern (Esc + sofort wieder
+      Play) → Toast nennt Drag-Look.
       Ehrliche Loads/Saves (Paket AL): Backend stoppen,
       Kampagne wechseln → Toast „could not be loaded …
       previous graph kept“, alter Graph bleibt und speichert
