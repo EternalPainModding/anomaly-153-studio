@@ -6,7 +6,9 @@ SERVER_BOOT_ID = str(int(_boot_time.time() * 1000))
 Anomaly 1.5.3 Studio — Fast Local Backend API & Web Server
 Serves:
 - Static Web Editor UI (Three.js 3D Map Viewport, 3D OGF Model Viewer, AI Graph Inspector, LTX/Spawn Editor, Addon Manager, Builder)
-- REST API for all 34 unpacked S.T.A.L.K.E.R. Anomaly 1.5.3 levels, 4,093 spawns with resolved .ogf visuals, patrol paths, 1,148 LTX configs, 12,186 OGF 3D models, and real .dds textures
+- REST API for the S.T.A.L.K.E.R. Anomaly 1.5.3 levels found in the
+  mounted installation (base + addon levels), spawns with resolved .ogf
+  visuals, patrol paths, LTX configs, OGF 3D models, and real .dds textures
 """
 import hmac
 import logging

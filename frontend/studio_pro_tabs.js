@@ -190,7 +190,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
             <div>
               <h3 style="font-size:16px;color:#38bdf8;margin:0;">Ladebildschirm-Texte & Tipps Editor (ui_st_loadscreen.xml)</h3>
-              <p style="font-size:12px;color:#94a3b8;margin:4px 0 0;">Search, edit, or add all 103 loadscreen tips (<code>ls_header</code>, <code>ls_tip_1</code> .. <code>ls_tip_100+</code>) directly.</p>
+              <p style="font-size:12px;color:#94a3b8;margin:4px 0 0;">Search, edit, or add the loadscreen tips from the mounted configs (<code>ls_header</code>, <code>ls_tip_number</code>, <code>ls_tip_1</code> ..) directly; the badge above shows the real count.</p>
             </div>
             <button class="btn primary" id="btnNewLoadscreenTip">+ New Loadscreen Tip</button>
           </div>
@@ -308,7 +308,7 @@
                 <li>Open Tab <b>1. Story, Dialog & Quest Builder</b>.</li>
                 <li>Select a campaign at the top left, or <b>Custom graph</b> for your own nodes without a campaign. Your saved graph per campaign/dialog/custom canvas is restored on load; <b>Reset Graph…</b> returns it to the fresh config state (asks first, keeps a backup, Ctrl+Z undoes).</li>
                 <li>Click any node in the <b>visual node graph</b>: The right inspector shows the live <b>Quest Title & Description (EN / RU)</b>, preconditions (<code>condlist</code>), rewards (<code>on_complete</code>), and linked dialogs.</li>
-                <li>Under <b>Loadscreen Tips</b> you can edit all 103 loadscreen strings (<code>ls_tip_1</code> to <code>ls_tip_100</code>) or add custom tips.</li>
+                <li>Under <b>Loadscreen Tips</b> you can edit the loadscreen strings from the mounted configs (<code>ls_header</code>, <code>ls_tip_1</code> ..) or add custom tips; the badge shows the real count.</li>
               </ul>
             </div>
 

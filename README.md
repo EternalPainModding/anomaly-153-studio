@@ -67,7 +67,10 @@ The download above is `v0.1.1-alpha`. Work since then (security
 hardening, typed quest-graph pins with Condition/Action nodes, live
 validation + simulation, whole-graph persistence per project with
 **Reset Graph…** back to the fresh config state and a selectable
-**Custom graph**, config-reference index, placed-object groups with persisted hide/lock, Promzone base showcase) is
+**Custom graph**, config-reference index, placed-object groups with
+persisted hide/lock, Promzone base showcase, and much smaller level
+payloads — packed geometry/CFORM formats with block-quantised
+positions, multi-page texture atlas, byte-budget caches) is
 **not in a release yet** — see the `Unreleased` section of
 [`CHANGELOG.md`](CHANGELOG.md) and the honest audit/blocker list in
 [`docs/AUDIT.md`](docs/AUDIT.md). Running from source (above) gets

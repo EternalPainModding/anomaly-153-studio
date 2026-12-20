@@ -57,6 +57,21 @@ All notable changes to this project are documented in this file.
 - Three.js vendored locally (offline UI, no CDN), hashes documented
   in `frontend/vendor/README.md`.
 
+### Performance & level loading
+- Packed binary level payloads with format versioning and legacy
+  fallback (old native library keeps serving the old layout):
+  geometry/CFORM attributes quantised (normals, UVs, colours,
+  per-draw local indices), then positions block-quantised per
+  64-vertex block with raw float32 fallback blocks — decode error
+  <= 1 mm per axis, so picking/terrain-snap surfaces stay put.
+  Measured on Promzone (New Levels test data): geometry + CFORM
+  payload 350.8 MB -> 216.6 MB -> 181.5 MB.
+- Multi-page texture atlas (no more dropped geometry past 256
+  textures), byte-budget LRU caches for geometry/CFORM payloads,
+  spawn/AI response caches, and a mount-version marker for
+  addon-only installations (no more re-extracting materialised
+  files on every access).
+
 ---
 
 ## [v0.1.1-alpha] — 2026-10-26 (Hotfix & Standalone Packaging Update)
