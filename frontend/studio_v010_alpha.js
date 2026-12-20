@@ -1300,6 +1300,7 @@
         return;
       }
       try {
+        await window.flushQuestGraphPersistence?.();
         await window.studioFetchJson("/api/projects/create", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1309,6 +1310,7 @@
         window.showStudioToast?.(`Project create failed: ${err.message || err}`, true);
         return;
       }
+      window.resetQuestGraphForProjectSwitch?.();
       await pollConsoleLogs();
       await window.refreshActiveProjectBadge();
       window.refreshPlacedObjectsForLevel?.(window.currentLevel || "l01_escape");
@@ -1320,6 +1322,7 @@
       btn.onclick = async () => {
         const pid = btn.getAttribute("data-pid");
         try {
+          await window.flushQuestGraphPersistence?.();
           await window.studioFetchJson("/api/projects/switch", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1329,6 +1332,7 @@
           window.showStudioToast?.(`Project switch failed: ${err.message || err}`, true);
           return;
         }
+        window.resetQuestGraphForProjectSwitch?.();
         await pollConsoleLogs();
         await window.refreshActiveProjectBadge();
         window.refreshPlacedObjectsForLevel?.(window.currentLevel || "l01_escape");
@@ -1361,7 +1365,7 @@
         false
       );
     } else {
-      window.showStudioToast?.(res.message_en || "Export failed", true);
+      window.showStudioToast?.(res.error || res.message_en || "Export failed", true);
     }
     return res;
   };

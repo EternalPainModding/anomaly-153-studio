@@ -6,6 +6,20 @@
 
   let questsOverview = null;
   let currentGraph = { nodes: [], edges: [], campaign: "" };
+  // Paket L: whole-graph persistence.  Identity = which persisted
+  // graph the canvas currently shows (quest:<campaign file|custom>
+  // or dialog:<dialog id>) in the active project.  Persistence is
+  // armed only after a load/restore baseline is set, so opening a
+  // campaign/dialog never overwrites its saved graph with the fresh
+  // one; every later edit (render, drag end, undo/redo restore)
+  // re-saves debounced, signature-guarded.
+  let _graphIdentity = { kind: "quest", graph_id: "custom" };
+  let _graphPersistReady = false;
+  let _graphPersistDisabled = false; // QA harness: never persist
+  let _graphPersistSignature = "";
+  let _graphPersistTimer = null;
+  let _graphPersistChain = Promise.resolve();
+  let _graphPersistErrorSignature = "";
   let selectedQuestNode = null;
   let loadscreenTips = [];
   let selectedTip = null;
@@ -446,6 +460,17 @@
             sel.disabled = true;
             sel.innerHTML =
               `<option value="">No campaigns — base-game configs not mounted (set Anomaly path in Settings)</option>`;
+            // Paket L: no campaign to load, but a persisted custom
+            // graph (built with + New Node in this mount) must come
+            // back after a reload instead of an empty canvas.
+            if (!currentGraph.nodes || !currentGraph.nodes.length) {
+              const restored = await restorePersistedGraph(
+                "quest", "custom");
+              if (!restored) {
+                _graphIdentity = { kind: "quest", graph_id: "custom" };
+                armGraphPersistenceBaseline();
+              }
+            }
             renderQuestSidebarList();
           }
         }
@@ -468,7 +493,15 @@
   }
 
   async function loadCampaignGraph(fileName) {
+    await window.flushQuestGraphPersistence?.(); // save old graph first
+    beginGraphLoad("quest", fileName);
     try {
+      // Paket L: a persisted author graph for this campaign in the
+      // active project wins over the fresh config graph (kinds,
+      // positions, wires, provenance exactly as left).  Corrupt
+      // persisted data is reported and left untouched; the fresh
+      // graph below only replaces it after a real edit.
+      if (await restorePersistedGraph("quest", fileName)) return;
       const res = await fetch("/api/quests/campaign/" + encodeURIComponent(fileName));
       window.studioHistory?.clearKinds(["graph"]);
       currentLayoutMode = "serpentine";
@@ -488,6 +521,7 @@
       ) {
         await selectBlueprintNode(currentGraph.nodes[0]);
       }
+      armGraphPersistenceBaseline();
     } catch (e) {
       console.error("Failed to load campaign graph:", e);
     }
@@ -571,14 +605,19 @@
           : "");
       listEl.querySelectorAll(".list-item").forEach((el) => {
         el.addEventListener("click", async () => {
+          await window.flushQuestGraphPersistence?.();
+          beginGraphLoad("dialog", el.dataset.did);
+          if (await restorePersistedGraph("dialog", el.dataset.did)) return;
           const res = await fetch("/api/quests/dialog/" + encodeURIComponent(el.dataset.did));
           window.studioHistory?.clearKinds(["graph"]);
           currentLayoutMode = "serpentine";
           currentGraph = await res.json();
+          currentGraph.is_dialog = true;
           computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
           selectedQuestNode = (currentGraph.nodes && currentGraph.nodes[0]) || null;
           renderBlueprintGraph();
           if (currentGraph.nodes && currentGraph.nodes[0]) selectBlueprintNode(currentGraph.nodes[0]);
+          armGraphPersistenceBaseline();
         });
       });
     } else if (activeSubTab === "tips") {
@@ -645,6 +684,9 @@
     selectedQuestNode = (currentGraph.nodes || []).find((x) => x.id === snap.selectedId) || currentGraph.nodes[0] || null;
     renderBlueprintGraph();
     if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
+    // Paket L: undo/redo is a graph edit like any other -- the
+    // restored state is what a reload must show.
+    scheduleGraphPersistence();
   }
 
   function pushGraphUndoState(actionLabel = "Graph edit") {
@@ -661,6 +703,224 @@
     });
   }
 
+
+
+  // ---- Paket L: whole-graph persistence ---------------------------
+  function graphPersistPayload() {
+    return {
+      kind: _graphIdentity.kind,
+      graph_id: _graphIdentity.graph_id,
+      label: currentGraph.label || "",
+      layout_mode: currentLayoutMode,
+      selected_id: selectedQuestNode ? selectedQuestNode.id : null,
+      nodes: (currentGraph.nodes || []).map((n) => {
+        const copy = { ...n };
+        delete copy.pins; // derived on load, would go stale
+        return copy;
+      }),
+      edges: (currentGraph.edges || []).map((e) => ({ ...e })),
+    };
+  }
+
+  function graphPersistSignature() {
+    return JSON.stringify(graphPersistPayload());
+  }
+
+  function beginGraphLoad(kind, graphId) {
+    _graphIdentity = { kind, graph_id: graphId };
+    _graphPersistReady = false;
+    clearTimeout(_graphPersistTimer);
+  }
+
+  function armGraphPersistenceBaseline() {
+    // The just-loaded/restored graph is the baseline: rendering it
+    // must not re-save (and never overwrite a corrupt entry or the
+    // fresh config graph) until the author actually edits.
+    _graphPersistSignature = graphPersistSignature();
+    _graphPersistReady = !_graphPersistDisabled;
+  }
+
+  function scheduleGraphPersistence() {
+    if (!_graphPersistReady || _graphPersistDisabled) return;
+    if (graphPersistSignature() === _graphPersistSignature) return;
+    clearTimeout(_graphPersistTimer);
+    _graphPersistTimer = setTimeout(() => {
+      persistGraphNow().catch(() => {});
+    }, 500);
+  }
+  window.scheduleQuestGraphPersistence = scheduleGraphPersistence;
+
+  function persistGraphNow() {
+    // Serialize saves: a slow earlier save must never land after a
+    // newer one and resurrect an older graph.
+    _graphPersistChain = _graphPersistChain.then(async () => {
+      if (!_graphPersistReady || _graphPersistDisabled) return null;
+      const payload = graphPersistPayload();
+      const signature = JSON.stringify(payload);
+      if (signature === _graphPersistSignature) return null;
+      const res = await fetch("/api/quests/graph", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || out.ok === false) {
+        const msg = `Graph not saved (${payload.kind}:${payload.graph_id}): ` +
+          (out.error || `HTTP ${res.status}`);
+        console.error(msg, out);
+        if (_graphPersistErrorSignature !== signature) {
+          _graphPersistErrorSignature = signature;
+          (window.showStudioToast || console.error)(msg, true);
+        }
+        return out;
+      }
+      _graphPersistSignature = signature;
+      (out.warnings || []).forEach((w) =>
+        (window.showStudioToast || console.log)(w, true));
+      return out;
+    });
+    return _graphPersistChain;
+  }
+
+  // Last edit inside the debounce window still leaves on tab close.
+  window.addEventListener("beforeunload", () => {
+    if (!_graphPersistReady || _graphPersistDisabled) return;
+    const payload = graphPersistPayload();
+    if (JSON.stringify(payload) === _graphPersistSignature) return;
+    try {
+      navigator.sendBeacon(
+        "/api/quests/graph",
+        new Blob([JSON.stringify(payload)],
+                 { type: "application/json" }));
+    } catch (e) { /* debounced save already covers the normal path */ }
+  });
+
+  // Immediate save for project switch / QA / tests.
+  window.flushQuestGraphPersistence = async function () {
+    clearTimeout(_graphPersistTimer);
+    return persistGraphNow();
+  };
+  window.getQuestGraphPersistenceState = function () {
+    return {
+      identity: { ..._graphIdentity },
+      ready: _graphPersistReady,
+      disabled: _graphPersistDisabled,
+      dirty: graphPersistSignature() !== _graphPersistSignature,
+      node_count: (currentGraph.nodes || []).length,
+      edge_count: (currentGraph.edges || []).length,
+    };
+  };
+
+  // Project switch: the canvas graph belongs to the old project.
+  // Callers flush first; then drop it so no edit can persist the
+  // old project's graph into the new one.  Next quest-tab open
+  // reloads overview + the new project's persisted graph.
+  window.resetQuestGraphForProjectSwitch = function () {
+    clearTimeout(_graphPersistTimer);
+    _graphPersistReady = false;
+    _graphIdentity = { kind: "quest", graph_id: "custom" };
+    _graphPersistSignature = "";
+    currentGraph = { nodes: [], edges: [], campaign: "" };
+    selectedQuestNode = null;
+    questsOverview = null;
+    _questsOverviewPromise = null;
+    window.studioHistory?.clearKinds(["graph"]);
+    renderBlueprintGraph();
+    renderQuestSidebarList();
+  };
+
+  async function restorePersistedGraph(kind, graphId) {
+    let out;
+    try {
+      const res = await fetch(
+        "/api/quests/graph?kind=" + encodeURIComponent(kind) +
+        "&graph_id=" + encodeURIComponent(graphId));
+      out = await res.json().catch(() => ({}));
+      if (!res.ok || out.ok === false) {
+        // Corrupt persisted graph: say so, keep the file untouched,
+        // fall back to the fresh graph (caller).  Only a real edit
+        // replaces it, and the backend keeps the .bak backup.
+        const msg = out.error ||
+          `Persisted ${kind} graph '${graphId}' could not be loaded ` +
+          `(HTTP ${res.status})`;
+        console.error(msg, out);
+        (window.showStudioToast || console.error)(msg, true);
+        return false;
+      }
+    } catch (e) {
+      console.error("Persisted graph load failed:", e);
+      return false;
+    }
+    if (!out.found || !out.graph) return false;
+    const entry = out.graph;
+    window.studioHistory?.clearKinds(["graph"]);
+    currentLayoutMode = entry.layout_mode || "serpentine";
+    currentGraph = {
+      nodes: entry.nodes || [],
+      edges: entry.edges || [],
+      label: entry.label || "",
+      file: kind === "quest" ? graphId : undefined,
+      campaign: kind === "quest" ? graphId : "",
+      is_dialog: kind === "dialog",
+      persisted_graph: true,
+      persisted_updated_at: entry.updated_at || "",
+    };
+    (currentGraph.nodes || []).forEach((n) => {
+      n.title_en = n.title_en || n.title_text || n.title || n.id;
+      n.descr_en = n.descr_en || n.descr_text || n.subtitle || "";
+      n.target_functor = n.target_functor || n.target || "";
+    });
+    // Positions are persisted; only nodes without one get layout.
+    if ((currentGraph.nodes || []).some(
+        (n) => typeof n.x !== "number" || typeof n.y !== "number")) {
+      computeHierarchicalGraphLayout(
+        currentGraph.nodes || [], currentGraph.edges || [],
+        currentLayoutMode);
+    }
+    selectedQuestNode =
+      (currentGraph.nodes || []).find((x) => x.id === entry.selected_id) ||
+      (currentGraph.nodes && currentGraph.nodes[0]) || null;
+    renderQuestSidebarList();
+    renderBlueprintGraph();
+    if (selectedQuestNode) await selectBlueprintNode(selectedQuestNode);
+    armGraphPersistenceBaseline();
+    const kinds = (out.summary && out.summary.node_kinds) || {};
+    (window.showStudioToast || console.log)(
+      `Restored saved ${kind} graph '${graphId}' from project ` +
+      `'${out.project}': ${(currentGraph.nodes || []).length} nodes ` +
+      `(${kinds.quest || 0} quest, ${kinds.condition || 0} condition, ` +
+      `${kinds.action || 0} action), ` +
+      `${(currentGraph.edges || []).length} wires` +
+      (entry.updated_at ? ` (saved ${entry.updated_at})` : ""), false);
+    return true;
+  }
+
+  // Rename keeps wires + provenance pointing at the node (Paket L:
+  // a dangling wire would make the whole graph unpersistable).
+  // Returns false (and toasts) on a duplicate/empty id.
+  function renameGraphNode(node, newId) {
+    newId = String(newId || "").trim();
+    if (!newId || newId === node.id) return true;
+    if ((currentGraph.nodes || []).some(
+        (x) => x !== node && x.id === newId)) {
+      (window.showStudioToast || console.error)(
+        `Node id '${newId}' already exists in this graph; rename refused`,
+        true);
+      return false;
+    }
+    const oldId = node.id;
+    (currentGraph.edges || []).forEach((e) => {
+      if (e.from === oldId) e.from = newId;
+      if (e.to === oldId) e.to = newId;
+    });
+    (currentGraph.nodes || []).forEach((x) => {
+      (x.compiled_into || []).forEach((rec) => {
+        if (rec.node_id === oldId) rec.node_id = newId;
+      });
+    });
+    node.id = newId;
+    return true;
+  }
 
   // Paket G: live validation. The backend validator used to run only
   // from the debug console/selftest, so softlocks/orphans/broken
@@ -1841,6 +2101,7 @@
           dragging = false;
           window.removeEventListener("mousemove", onMove);
           window.removeEventListener("mouseup", onUp);
+          scheduleGraphPersistence(); // Paket L: persist position
         };
         window.addEventListener("mousemove", onMove);
         window.addEventListener("mouseup", onUp);
@@ -1855,6 +2116,9 @@
     if (lastGraphValidation) renderGraphValidation(lastGraphValidation);
     scheduleLiveGraphValidation();
     if (nodes.length && !selectedQuestNode) selectBlueprintNode(nodes[0]);
+    // Paket L: every graph mutation path renders; the signature
+    // guard keeps pure re-renders/selection from re-saving.
+    scheduleGraphPersistence();
   }
 
   function computeBezierPathBetweenCoords(x1, y1, x2, y2, srcNode, dstNode) {
@@ -2135,7 +2399,10 @@
         return;
       }
       pushGraphUndoState(`Save ${n.id}`);
-      n.id = document.getElementById("qiNodeId").value.trim() || n.id;
+      if (!renameGraphNode(
+          n, document.getElementById("qiNodeId").value.trim() || n.id)) {
+        return;
+      }
       n.title_en = document.getElementById("qiTitleEn").value;
       n.title = n.title_en;
       n[exprField] = check.canonical || exprEl.value;
@@ -2178,6 +2445,7 @@
 
   async function selectBlueprintNode(n) {
     selectedQuestNode = n;
+    scheduleGraphPersistence(); // Paket L: selection survives reload
     document.querySelectorAll("#bpNodesContainer .bp-node").forEach((el) => {
       const isSel = el.dataset.nid === n.id;
       el.classList.toggle("selected", isSel);
@@ -2549,6 +2817,7 @@
         if (oEl) oEl.value = n.on_complete;
       }
       scheduleLiveGraphValidation();
+      scheduleGraphPersistence();
     }
 
     if (!n.cond_0) rebuildXrayExpressionsFromGuided();
@@ -2769,11 +3038,15 @@
         n.cond_0 = document.getElementById("qiCond0")?.value || "";
         n.on_complete = document.getElementById("qiOnComplete")?.value || "";
         scheduleLiveGraphValidation();
+        scheduleGraphPersistence();
       });
     });
 
     document.getElementById("btnSaveQuestNode")?.addEventListener("click", async () => {
-      n.id = document.getElementById("qiNodeId").value.trim();
+      if (!renameGraphNode(
+          n, document.getElementById("qiNodeId").value.trim())) {
+        return;
+      }
       n.title_en = document.getElementById("qiTitleEn").value;
       n.title_ru = document.getElementById("qiTitleRu").value;
       n.descr_en = document.getElementById("qiDescrEn").value;
@@ -4881,11 +5154,14 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       document.body.appendChild(holdImg);
       if (params.get("qa_auto") !== "1") return;
       setTimeout(async () => {
+        _graphPersistDisabled = true; // QA mutations are not author work
+        _graphPersistReady = false;
         await loadQuestsAndTipsOverview();
         try {
           // Switch to Dialogs sub-tab and load dm_encrypted_pda (6 phrases)
           document.getElementById("qSubTabDialogs")?.click();
           const res = await fetch("/api/quests/dialog/dm_encrypted_pda");
+          _graphIdentity = { kind: "dialog", graph_id: "dm_encrypted_pda" };
           window.studioHistory?.clearKinds(["graph"]);
           currentLayoutMode = "serpentine";
           currentGraph = await res.json();
