@@ -744,9 +744,9 @@
  if (!document.getElementById('pieEngineModal')) {
  const modal = document.createElement('div');
  modal.id = 'pieEngineModal';
- const savedMode = localStorage.getItem('studio_pie_launch_mode') || 'mo2';
- const savedProf = localStorage.getItem('studio_pie_mo2_profile') || 'Default';
- const savedPath = localStorage.getItem('studio_pie_mo2_path') || '';
+ const savedMode = window.studioStorageGet('studio_pie_launch_mode', 'mo2') || 'mo2'; // Paket AQ
+ const savedProf = window.studioStorageGet('studio_pie_mo2_profile', 'Default') || 'Default';
+ const savedPath = window.studioStorageGet('studio_pie_mo2_path', '') || '';
  modal.innerHTML = `
  <div class="pie-modal-card" style="width:740px;">
  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -808,9 +808,9 @@
  const modeEl = document.getElementById('pieLaunchModeSelect');
  const profEl = document.getElementById('pieMo2ProfileSelect');
  const pathEl = document.getElementById('pieMo2PathInput');
- if (modeEl) localStorage.setItem('studio_pie_launch_mode', modeEl.value);
- if (profEl) localStorage.setItem('studio_pie_mo2_profile', profEl.value);
- if (pathEl) localStorage.setItem('studio_pie_mo2_path', pathEl.value);
+ if (modeEl) window.studioStorageSet('studio_pie_launch_mode', modeEl.value); // Paket AQ
+ if (profEl) window.studioStorageSet('studio_pie_mo2_profile', profEl.value);
+ if (pathEl) window.studioStorageSet('studio_pie_mo2_path', pathEl.value);
  triggerPlayInEngine(false, modeEl ? modeEl.value : 'mo2');
  };
  document.getElementById('pieLaunchModeSelect').onchange = refreshPreviewFromSelectors;
@@ -837,13 +837,13 @@
  document.getElementById('pieModalLaunchMo2Btn').onclick = () => {
  const modeEl = document.getElementById('pieLaunchModeSelect');
  if (modeEl) modeEl.value = 'mo2';
- localStorage.setItem('studio_pie_launch_mode', 'mo2');
+ window.studioStorageSet('studio_pie_launch_mode', 'mo2'); // Paket AQ
  triggerPlayInEngine(true, 'mo2');
  };
  document.getElementById('pieModalLaunchDirectBtn').onclick = () => {
  const modeEl = document.getElementById('pieLaunchModeSelect');
  if (modeEl) modeEl.value = 'direct';
- localStorage.setItem('studio_pie_launch_mode', 'direct');
+ window.studioStorageSet('studio_pie_launch_mode', 'direct'); // Paket AQ
  triggerPlayInEngine(true, 'direct');
  };
  }
@@ -1458,9 +1458,9 @@
  const modeEl = document.getElementById('pieLaunchModeSelect');
  const profEl = document.getElementById('pieMo2ProfileSelect');
  const pathEl = document.getElementById('pieMo2PathInput');
- const launchMode = explicitMode || (modeEl ? modeEl.value : (localStorage.getItem('studio_pie_launch_mode') || 'mo2'));
- const mo2Profile = profEl ? profEl.value : (localStorage.getItem('studio_pie_mo2_profile') || 'Default');
- const mo2Path = pathEl ? pathEl.value : (localStorage.getItem('studio_pie_mo2_path') || '');
+ const launchMode = explicitMode || (modeEl ? modeEl.value : (window.studioStorageGet('studio_pie_launch_mode', 'mo2') || 'mo2'));
+ const mo2Profile = profEl ? profEl.value : (window.studioStorageGet('studio_pie_mo2_profile', 'Default') || 'Default');
+ const mo2Path = pathEl ? pathEl.value : (window.studioStorageGet('studio_pie_mo2_path', '') || '');
 
  try {
  const res = await fetch('/api/play_in_engine', {

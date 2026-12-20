@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  window.currentLang = localStorage.getItem("anomaly_studio_lang") || "en";
+  window.currentLang = window.studioStorageGet("anomaly_studio_lang", "en") || "en"; // Paket AQ
   if (window.currentLang !== "en" && window.currentLang !== "ru") {
     window.currentLang = "en";
   }
@@ -226,7 +226,7 @@
     const rightSidebar = qTab.querySelector(".sidebar-right");
     if (!rightSidebar || document.getElementById("qInspectorSplitter")) return;
 
-    const savedW = parseInt(localStorage.getItem("anomaly_qinspector_width") || "420", 10);
+    const savedW = parseInt(window.studioStorageGet("anomaly_qinspector_width", "420") || "420", 10); // Paket AQ
     rightSidebar.style.width = Math.min(780, Math.max(280, savedW)) + "px";
     rightSidebar.style.minWidth = "280px";
     rightSidebar.style.maxWidth = "780px";
@@ -251,7 +251,7 @@
         if (!dragging) return;
         const newW = Math.min(780, Math.max(280, startW - (me.clientX - startX)));
         rightSidebar.style.width = newW + "px";
-        localStorage.setItem("anomaly_qinspector_width", String(Math.round(newW)));
+        window.studioStorageSet("anomaly_qinspector_width", String(Math.round(newW))); // Paket AQ
       };
       const onUp = () => {
         dragging = false;
@@ -336,7 +336,7 @@
       langSel.addEventListener("change", (e) => {
         const newLang = e.target.value === "ru" ? "ru" : "en";
         window.currentLang = newLang;
-        localStorage.setItem("anomaly_studio_lang", newLang);
+        window.studioStorageSet("anomaly_studio_lang", newLang); // Paket AQ
         // Paket AM: was silent -- the UI switched language but
         // the backend kept the old one, so the next start (or a
         // settings save) silently reverted it.

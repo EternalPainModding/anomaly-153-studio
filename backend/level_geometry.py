@@ -757,7 +757,10 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
             TEXTURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
             _atomic_write(disk_cache, png_bytes)
         except Exception:
-            pass
+            # Paket AQ: was silent; atlas still served from RAM
+            # but rebuilds (seconds) on every cold load.
+            logger.warning("Atlas disk-cache write failed for %s",
+                           disk_cache, exc_info=True)
         res = (png_bytes, "image/png")
         if len(MEM_TEX_CACHE) < 256:
             MEM_TEX_CACHE[cache_key] = res

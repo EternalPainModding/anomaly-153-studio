@@ -175,7 +175,10 @@ def load_ogf_mesh(rel_path: str, level_name: str = None) -> dict:
     try:
         db0_vfs.ensure_vfs_file(f"meshes/{clean}")
     except Exception:
-        pass
+        # Paket AQ: was silent -- a VFS failure then read as
+        # "model missing" with no trace of the real cause.
+        logger.warning("ensure_vfs_file failed for meshes/%s",
+                       clean, exc_info=True)
 
     candidates = [
         _contained(ROOT / "meshes", clean),
@@ -286,7 +289,11 @@ def load_ogf_mesh(rel_path: str, level_name: str = None) -> dict:
         "path": rel_path,
         "vertex_count": len(all_positions) // 3,
         "face_count": len(all_indices) // 3,
+        # Paket AQ: cap was silent -- name the total so a model
+        # with >30 submesh textures does not look complete.
         "textures": textures[:30],
+        "textures_total": len(textures),
+        "textures_truncated": len(textures) > 30,
         "bones": bones,
         "children": children,
         "positions": all_positions,

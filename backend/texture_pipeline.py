@@ -204,7 +204,10 @@ def resolve_dds_path(tex_rel: str, level_name: str = None) -> Path | None:
             if hit is not None and Path(hit).is_file():
                 return hit
     except Exception:
-        pass
+        # Paket AQ: was silent -- a broken VFS read exactly like
+        # a missing texture.
+        logger.warning("VFS texture lookup failed for %s",
+                       clean, exc_info=True)
     return None
 
 
@@ -310,12 +313,19 @@ def load_texture_bytes(tex_rel: str, level_name: str = None) -> tuple[bytes, str
             TEXTURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
             _atomic_write(disk_cache, data)
         except Exception:
-            pass
+            # Paket AQ: cache-write failure was silent; the PNG
+            # is still served, but every load re-decodes.
+            logger.warning("Texture disk-cache write failed for %s",
+                           disk_cache, exc_info=True)
         res = (data, "image/png")
         if len(MEM_TEX_CACHE) < 256:
             MEM_TEX_CACHE[cache_key] = res
         return res
     except Exception:
+        # Paket AQ: decode failure was silent (plain/missing
+        # texture with no reason anywhere).
+        logger.warning("Texture decode failed for %s",
+                       dds_path, exc_info=True)
         return None
 
 
@@ -456,7 +466,10 @@ def build_level_terrain_splat_png(level_name: str) -> tuple[bytes, str] | None:
             from db0_vfs import ensure_vfs_file
             ensure_vfs_file(f"textures/terrain/{stem}_mask.dds")
         except Exception:
-            pass
+            # Paket AQ: was silent -- splat then builds without
+            # the mask and nobody can tell why.
+            logger.warning("Terrain mask ensure failed for %s",
+                           stem, exc_info=True)
         mask_cands = [
             UNPACKED_DIR / "textures" / "terrain" / f"{stem}_mask.dds",
             terrain_dir / f"{stem}_mask.dds",

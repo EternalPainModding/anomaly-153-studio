@@ -789,12 +789,12 @@ const I18N = {
   }
 };
 
-let currentLang = localStorage.getItem('anomaly_studio_lang') === 'ru' ? 'ru' : 'en';
+let currentLang = window.studioStorageGet('anomaly_studio_lang', 'en') === 'ru' ? 'ru' : 'en'; // Paket AQ: throwing storage must not abort the inline script
 function setLanguage(lang) {
   lang = lang === 'ru' ? 'ru' : 'en';
   currentLang = lang;
   window.currentLang = lang;
-  localStorage.setItem('anomaly_studio_lang', lang);
+  window.studioStorageSet('anomaly_studio_lang', lang); // Paket AQ: session-only + toast if storage blocked
   ['en','ru'].forEach(l => {
     const btn = document.getElementById('lang' + l.toUpperCase());
     if (btn) btn.classList.toggle('active', l === lang);

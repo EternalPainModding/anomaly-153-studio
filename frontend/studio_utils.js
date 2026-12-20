@@ -140,6 +140,59 @@
   if (global) global.studioCopyText = studioCopyText;
 
   /**
+   * Browser-storage access that cannot kill the UI (Paket AQ).
+   * localStorage throws in blocked/private contexts and when the
+   * quota is full; several top-level reads (language init) and
+   * preference writes (inspector width, PIE launch prefs) were
+   * unguarded, so a throwing storage aborted whole scripts or
+   * silently lost the preference.  Get returns the fallback, set
+   * returns false; the first failure per session toasts once that
+   * preferences are session-only.  Storage is injectable for tests.
+   */
+  let _storageWarned = false;
+  function _storageWarn(what, e) {
+    if (_storageWarned) return;
+    _storageWarned = true;
+    const msg = "Browser storage unavailable (" + what + ": "
+      + String((e && e.message) || e)
+      + ") — preferences apply to this session only and will not "
+      + "survive a browser restart.";
+    if (global && typeof global.showStudioToast === "function") {
+      global.showStudioToast(msg, true);
+    } else if (typeof console !== "undefined") {
+      console.warn(msg);
+    }
+  }
+  function studioStorageGet(key, fallback, storage) {
+    try {
+      const store = storage !== undefined ? storage
+        : (typeof localStorage !== "undefined" ? localStorage : null);
+      if (!store) throw new Error("localStorage not available");
+      const value = store.getItem(key);
+      return value === null || value === undefined ? fallback : value;
+    } catch (e) {
+      _storageWarn("read " + key, e);
+      return fallback;
+    }
+  }
+  function studioStorageSet(key, value, storage) {
+    try {
+      const store = storage !== undefined ? storage
+        : (typeof localStorage !== "undefined" ? localStorage : null);
+      if (!store) throw new Error("localStorage not available");
+      store.setItem(key, String(value));
+      return true;
+    } catch (e) {
+      _storageWarn("write " + key, e);
+      return false;
+    }
+  }
+  if (global) {
+    global.studioStorageGet = studioStorageGet;
+    global.studioStorageSet = studioStorageSet;
+  }
+
+  /**
    * In-app confirmation for destructive actions (Paket AK):
    * replaces the last native confirm dialogs so the
    * wording, focus and keyboard behaviour match the rest of
@@ -233,6 +286,7 @@
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = { escapeHtml, studioBackendError, studioFetchJson,
-                       createLruCache, studioCopyText, studioConfirm };
+                       createLruCache, studioCopyText, studioConfirm,
+                       studioStorageGet, studioStorageSet };
   }
 })(typeof window !== "undefined" ? window : null);

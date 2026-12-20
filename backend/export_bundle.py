@@ -935,7 +935,12 @@ def reference_validation(gd_dir: Path, level: str = "l01_escape",
                         t["mesh_rel_posix"]
                         for t in _cloner.VANILLA_QUEST_ITEM_TEMPLATES}
                 except Exception:
-                    pass
+                    # Paket AQ: was silent -- vanilla-template
+                    # visuals then blocked the export as missing
+                    # with no hint the template list failed.
+                    logger.warning(
+                        "Quest-item template list unavailable in "
+                        "export gate", exc_info=True)
                 if m and m.group(1) in vanilla_visuals:
                     warnings.append(_warn(
                         "OGF_VISUAL_VANILLA_TEMPLATE",

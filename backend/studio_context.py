@@ -124,8 +124,19 @@ def _load_spawns_summary() -> dict:
                 if lvl_key not in levels_map:
                     try:
                         arr = json.loads(fp.read_text(encoding="utf-8"))
-                        cnt = len(arr) if isinstance(arr, list) else 0
+                        if isinstance(arr, list):
+                            cnt = len(arr)
+                        else:
+                            # Paket AQ: non-list read as 0 spawns
+                            # silently; name it in the log.
+                            logger.warning(
+                                "Spawns file %s is not a list; "
+                                "counted as 0", fp)
+                            cnt = 0
                     except Exception:
+                        logger.warning(
+                            "Spawns file %s unreadable; counted as 0",
+                            fp, exc_info=True)
                         cnt = 0
                     levels_map[lvl_key] = {"spawns": cnt}
                     total_sp += cnt

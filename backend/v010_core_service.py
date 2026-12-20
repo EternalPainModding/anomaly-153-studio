@@ -3586,7 +3586,10 @@ def perform_hot_reload() -> Dict[str, Any]:
         import config_index_service
         config_index_service.clear_cache()
     except Exception:
-        pass
+        # Paket AQ: was silent -- hot-reload claimed success
+        # while the config index stayed stale.
+        logger.warning("Config-index clear failed during "
+                       "hot-reload", exc_info=True)
     db0_vfs.ensure_core_configs_mounted(vfs)
     from cache_registry import invalidate_caches
     cache_report = invalidate_caches("hot_reload")
