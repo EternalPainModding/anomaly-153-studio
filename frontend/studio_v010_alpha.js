@@ -1849,7 +1849,7 @@
               <option value="">All groups</option>
             </select>
           </div>
-          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group applies to all selected; move/rotate/delete need a single selection).">
+          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group and Move Selected apply to all selected; rotate/delete need a single selection).">
             <option value="">-- Placed Objects (0) --</option>
           </select>
           <div id="lblPlacedSelection" style="font-size:10.5px;color:#94a3b8;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
@@ -1860,6 +1860,13 @@
             <input type="text" id="inpPlacedGroup" class="search-box" list="dlPlacedGroups" placeholder="Group / layer for selected (e.g. Promzone Base)..." maxlength="64" style="padding:4px 6px;font-size:11px;">
             <datalist id="dlPlacedGroups"></datalist>
             <button class="btn" id="btnSetPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#38bdf8;" title="Assign all selected placed objects to this group (persisted, atomic; empty = ungrouped). New placements also use it.">Set Group</button>
+          </div>
+          <div style="display:grid;grid-template-columns:auto 1fr 1fr 1fr auto;gap:5px;align-items:center;" title="Move all selected placed objects by this delta in metres (atomic, one undo step; locked groups refuse). Rotation/scale stay single-object.">
+            <span style="font-size:10.5px;color:#94a3b8;">Move Δ</span>
+            <input type="number" id="inpPlacedMoveDx" class="search-box" value="0" step="0.5" title="Delta X (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <input type="number" id="inpPlacedMoveDy" class="search-box" value="0" step="0.5" title="Delta Y / height (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <input type="number" id="inpPlacedMoveDz" class="search-box" value="0" step="0.5" title="Delta Z (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <button class="btn" id="btnMovePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a78bfa;color:#c4b5fd;">Move Selected</button>
           </div>
           <div id="placedGroupStateBox" style="border:1px solid #1e3a5f;background:#0b1322;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
             <div style="font-size:11px;font-weight:700;color:#38bdf8;">Group visibility / lock (editor only)</div>
@@ -1962,6 +1969,9 @@
         });
         document.getElementById("btnSetPlacedGroup")?.addEventListener("click", () => {
           window.setSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnMovePlacedGroup")?.addEventListener("click", () => {
+          window.moveSelectedPlacedGroup?.();
         });
         document.getElementById("inpPlacedGroup")?.addEventListener("keydown", (ev) => {
           if (ev.key === "Enter") window.setSelectedPlacedGroup?.();
@@ -2584,7 +2594,8 @@
     if (ids.length > 1) {
       window.showStudioToast?.(
         `${action}: ${ids.length} objects are selected — ` +
-        "multi-select only applies to Set Group. Select a single " +
+        "multi-select applies to Set Group and Move Selected only. " +
+        "Select a single " +
         "object first (click without Ctrl/Shift).", true);
       return false;
     }
@@ -2649,12 +2660,17 @@
         ? "No placed object selected. Ctrl/Cmd+click in the list for multi-select."
         : ids.length === 1
           ? "1 placed object selected."
-          : `${ids.length} placed objects selected — Set Group applies to all; move/rotate/delete need a single selection.`;
+          : `${ids.length} placed objects selected — Set Group and Move Selected apply to all; rotate/delete need a single selection.`;
     }
     const btn = document.getElementById("btnSetPlacedGroup");
     if (btn) {
       btn.textContent = ids.length > 1
         ? `Set Group (${ids.length})` : "Set Group";
+    }
+    const moveBtn = document.getElementById("btnMovePlacedGroup");
+    if (moveBtn) {
+      moveBtn.textContent = ids.length > 1
+        ? `Move Selected (${ids.length})` : "Move Selected";
     }
   }
 
@@ -2794,6 +2810,68 @@
       renderPlaced3DObjectsOnMap();
       window.showStudioToast?.(
         `Set group failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  window.moveSelectedPlacedGroup = async function () {
+    // Paket X: atomic multi-move by delta.  The backend validates
+    // every id (exists, same level, not locked) before mutating;
+    // the whole move is one undo step.  No optimistic local move:
+    // on refusal the viewport must show the unmoved truth.
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Move Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const num = (id) => {
+      const v = Number(document.getElementById(id)?.value);
+      return Number.isFinite(v) ? v : NaN;
+    };
+    const dx = num("inpPlacedMoveDx");
+    const dy = num("inpPlacedMoveDy");
+    const dz = num("inpPlacedMoveDz");
+    if (![dx, dy, dz].every(Number.isFinite)) {
+      window.showStudioToast?.(
+        "Move Selected: ΔX/ΔY/ΔZ must be numbers (metres).", true);
+      return { ok: false };
+    }
+    if (!dx && !dy && !dz) {
+      window.showStudioToast?.(
+        "Move Selected: delta is 0/0/0 — nothing to move.", true);
+      return { ok: false };
+    }
+    const level = window.currentLevel || "l01_escape";
+    let res;
+    try {
+      res = await fetch("/api/placement/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op: "group_move", ids, level, dx, dy, dz }),
+      }).then((r) => r.json());
+    } catch (e) {
+      res = { ok: false, error: String((e && e.message) || e) };
+    }
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          `Move ${res.changed_count} placed object(s) by (${dx}, ${dy}, ${dz})`);
+      }
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Moved ${res.changed_count} object(s) by (${dx}, ${dy}, ${dz})`
+        + (res.ai_rebound !== undefined
+          ? ` — AI ids rebound for ${res.ai_rebound}.` : "."),
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Move selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
         true);
     }
     return res;

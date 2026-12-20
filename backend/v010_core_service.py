@@ -189,6 +189,9 @@ CURRENT_STATE: Dict[str, Any] = {
 # objects, not thousands).
 MAX_PLACED_OBJECTS = 10_000
 MAX_GROUP_ASSIGN_IDS = 1_000
+# Paket X: group_move delta cap per axis (metres).  Levels are a
+# few km across; a bigger delta is a typo, not authoring.
+MAX_GROUP_MOVE_DELTA = 10_000.0
 MAX_GROUP_STATE_LEVELS = 256
 MAX_GROUPS_PER_LEVEL = 512
 GROUP_NAME_MAX = 64
@@ -705,8 +708,15 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         # The VFS mount memo is installation-scoped (keyed by mount
         # version) and survives: clearing it forced an archive
         # rescan on the next resolve of any level (Paket D).
+        # Config index and parsed spawn data are likewise not
+        # level-scoped (Paket X registered them centrally; a level
+        # switch must not force a full config rescan / all.spawn
+        # re-parse -- project/path switches still drop them).
         from cache_registry import invalidate_caches
-        invalidate_caches("level_change", exclude=("vfs_ensured_levels",))
+        invalidate_caches(
+            "level_change",
+            exclude=("vfs_ensured_levels", "config_index",
+                     "spawn_data"))
     return result
 
 
@@ -1015,7 +1025,8 @@ def reset_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
 # 3. 3D PLACEMENT CRUD (Place, Select, Move, Rotate/Scale, Delete)
 # ---------------------------------------------------------------------------
 _PLACEMENT_OPS = ("list", "place", "move", "update", "rotate_scale",
-                  "delete", "clear", "group_assign", "group_state")
+                  "delete", "clear", "group_assign", "group_move",
+                  "group_state")
 
 
 def _group_locked_error(level: str, group: str, what: str) -> Dict[str, Any]:
@@ -1554,6 +1565,201 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             f"Назначено объектов в группу "
             f"'{group or '(без группы)'}': "
             f"{result['changed_count']}.",
+            category="placement",
+        )
+        return result
+
+    if op == "group_move":
+        # Paket X: multi-select/group translation, atomic.  A delta
+        # (dx/dy/dz in metres) is applied to every id or to none:
+        # every id is validated (exists, same level, numeric
+        # position, not in a locked group) before any mutation or
+        # undo snapshot, and the whole move is one undo step.
+        # Rotation/scale stay single-object (no pivot concept yet).
+        problems = []
+        delta = {}
+        for key in ("dx", "dy", "dz"):
+            delta[key] = round(
+                _placement_number(body, key, 0.0, problems), 3)
+            if abs(delta[key]) > MAX_GROUP_MOVE_DELTA:
+                problems.append(
+                    f"'{key}' must be within "
+                    f"+/-{MAX_GROUP_MOVE_DELTA:g} metres")
+        if problems:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                "Invalid group_move payload: "
+                + "; ".join(problems)
+                + "; nothing was changed.",
+                "Некорректные данные group_move; ничего не изменено.")
+        raw_ids = body.get("ids")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                "group_move needs a non-empty 'ids' list.",
+                "Для group_move нужен непустой список 'ids'.")
+        if len(raw_ids) > MAX_GROUP_ASSIGN_IDS:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                f"group_move accepts at most "
+                f"{MAX_GROUP_ASSIGN_IDS} ids per call "
+                f"(got {len(raw_ids)}); nothing was changed.",
+                "Слишком много id для group_move; "
+                "ничего не изменено.")
+        ids: List[str] = []
+        seen_ids = set()
+        for raw_id in raw_ids:
+            if not isinstance(raw_id, str) or not raw_id \
+                    or len(raw_id) > 256:
+                return make_error_response(
+                    "INVALID_PLACEMENT_PAYLOAD",
+                    "group_move 'ids' must be non-empty strings; "
+                    "nothing was changed.",
+                    "Все 'ids' должны быть непустыми строками; "
+                    "ничего не изменено.")
+            if raw_id not in seen_ids:
+                seen_ids.add(raw_id)
+                ids.append(raw_id)
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            by_id = {o.get("id"): o for o in objs
+                     if isinstance(o, dict)}
+            missing = [i for i in ids if i not in by_id]
+            if missing:
+                return make_error_response(
+                    "OBJ_NOT_FOUND",
+                    f"group_move refused: {len(missing)} object(s) "
+                    f"not found ({', '.join(missing[:10])}); "
+                    "nothing was changed.",
+                    "group_move отклонён: объекты не найдены; "
+                    "ничего не изменено.")
+            targets = [by_id[i] for i in ids]
+            wrong_level = [o for o in targets
+                           if (o.get("level") or level) != level]
+            if wrong_level:
+                return make_error_response(
+                    "INVALID_PLACEMENT_PAYLOAD",
+                    f"group_move refused: {len(wrong_level)} "
+                    f"object(s) are not on level {level}; "
+                    "nothing was changed.",
+                    "group_move отклонён: объекты другого "
+                    "уровня; ничего не изменено.")
+            bad_pos = []
+            for obj in targets:
+                for axis in ("x", "y", "z"):
+                    val = obj.get(axis)
+                    if isinstance(val, bool) \
+                            or not isinstance(val, (int, float)) \
+                            or not math.isfinite(val):
+                        bad_pos.append(obj)
+                        break
+            if bad_pos:
+                names = ", ".join(
+                    str(o.get("name") or o.get("id"))
+                    for o in bad_pos[:10])
+                return make_error_response(
+                    "INVALID_PLACEMENT_PAYLOAD",
+                    f"group_move refused: {len(bad_pos)} object(s) "
+                    f"have a non-numeric position ({names}); "
+                    "nothing was changed.",
+                    "group_move отклонён: некорректные позиции; "
+                    "ничего не изменено.")
+            if not any(delta.values()):
+                return {
+                    "ok": True, "changed": False, "changed_count": 0,
+                    "delta": delta, "level": level,
+                    "objects": [o for o in objs
+                                if isinstance(o, dict)
+                                and o.get("level") == level],
+                    "group_state": _placement_group_state_copy(),
+                    "undo_count": len(UNDO_STACK),
+                    "redo_count": len(REDO_STACK),
+                }
+            locked_targets = [
+                o for o in targets
+                if _group_entry(level, _obj_group(o))["locked"]]
+            if locked_targets:
+                names = ", ".join(
+                    str(o.get("name") or o.get("id"))
+                    for o in locked_targets[:10])
+                return make_error_response(
+                    "GROUP_LOCKED",
+                    f"group_move refused: {len(locked_targets)} "
+                    f"object(s) are in a locked group ({names}); "
+                    "nothing was changed. Unlock the group first. "
+                    "Locked/hidden is editor-only: the objects "
+                    "still export.",
+                    "group_move отклонён: объекты в "
+                    "заблокированной группе; ничего не изменено.")
+            CURRENT_STATE["active_level"] = level
+            push_undo_snapshot(
+                f"Move {len(targets)} placed object(s) by "
+                f"({delta['dx']}, {delta['dy']}, {delta['dz']})",
+                f"Перемещение {len(targets)} объектов на "
+                f"({delta['dx']}, {delta['dy']}, {delta['dz']})")
+            for obj in targets:
+                obj["x"] = round(obj["x"] + delta["dx"], 3)
+                obj["y"] = round(obj["y"] + delta["dy"], 3)
+                obj["z"] = round(obj["z"] + delta["dz"], 3)
+            moved = [(o.get("id"), o["x"], o["y"], o["z"])
+                     for o in targets]
+        # Foreign callback: never call it under _STATE_LOCK (same
+        # pattern as single move).  Best-effort LVID/GVID rebind;
+        # failures keep the old ids and are counted honestly.
+        ai_rebound = 0
+        if find_nearest_ai_fn:
+            ai_updates: Dict[str, Dict[str, int]] = {}
+            for obj_id, mx, my, mz in moved:
+                try:
+                    ai_res = find_nearest_ai_fn(level, mx, my, mz)
+                    upd: Dict[str, int] = {}
+                    if isinstance(ai_res, dict):
+                        if "level_vertex_id" in ai_res:
+                            upd["lvid"] = int(
+                                ai_res["level_vertex_id"])
+                        elif "vertex_id" in ai_res:
+                            upd["lvid"] = int(ai_res["vertex_id"])
+                        if "game_vertex_id" in ai_res:
+                            upd["gvid"] = int(
+                                ai_res["game_vertex_id"])
+                    if upd:
+                        ai_updates[obj_id] = upd
+                except Exception:
+                    logger.debug(
+                        "find_nearest_ai_fn failed for group_move "
+                        "of %s", obj_id, exc_info=True)
+            if ai_updates:
+                with _STATE_LOCK:
+                    for obj in CURRENT_STATE.get(
+                            "placed_objects") or []:
+                        if isinstance(obj, dict) \
+                                and obj.get("id") in ai_updates:
+                            obj.update(ai_updates[obj["id"]])
+                            ai_rebound += 1
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            result = {
+                "ok": True, "changed": True,
+                "changed_count": len(moved),
+                "moved_ids": [m[0] for m in moved],
+                "delta": delta, "level": level,
+                "ai_rebound": ai_rebound,
+                "objects": [o for o in objs
+                            if isinstance(o, dict)
+                            and o.get("level") == level],
+                "group_state": _placement_group_state_copy(),
+                "undo_count": len(UNDO_STACK),
+                "redo_count": len(REDO_STACK),
+            }
+        _persist_autosave()
+        append_log(
+            "INFO",
+            f"Moved {result['changed_count']} placed object(s) "
+            f"on {level} by ({delta['dx']}, {delta['dy']}, "
+            f"{delta['dz']}) (AI ids rebound for {ai_rebound}).",
+            f"Перемещено объектов на {level}: "
+            f"{result['changed_count']} на ({delta['dx']}, "
+            f"{delta['dy']}, {delta['dz']}).",
             category="placement",
         )
         return result

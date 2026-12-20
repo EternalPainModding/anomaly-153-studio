@@ -315,7 +315,7 @@
             <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
               <h3 style="color:#38bdf8;font-size:15px;margin-top:0;">Placed-Object Groups (Tab 2)</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li><b>Multi-select:</b> Ctrl/Cmd+click (or Shift+click) in the placed-objects list, then <b>Set Group</b> assigns all selected at once. Move/rotate/delete need a single selection.</li>
+                <li><b>Multi-select:</b> Ctrl/Cmd+click (or Shift+click) in the placed-objects list, then <b>Set Group</b> assigns all selected at once and <b>Move Selected</b> shifts all by a ΔX/ΔY/ΔZ delta (one undo step). Rotate/delete need a single selection.</li>
                 <li><b>Hide / Lock:</b> pick a group in the group filter, then use <b>Hide group in 3D</b> / <b>Lock group</b>. Both persist per level+group and are editor-only: hidden/locked objects still export. Locked objects cannot be moved, renamed, reassigned or deleted until unlocked.</li>
                 <li><b>Preview panels:</b> particle, shader/engine-asset and landscape panels are previews without a working backend in this build; their controls are disabled or labelled preview-only. The LTX editor (lab) reads/saves real files.</li>
               </ul>

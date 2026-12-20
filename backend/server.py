@@ -1173,6 +1173,10 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             "/api/save_loadscreen_tip", "/api/save_ltx", "/api/save_spawns",
             "/api/ltx_overrides/delete", "/api/ltx_overrides/restore",
             "/api/pack_db",
+            # Paket X: these write into / export the active project
+            # too; a request composed before a switch must not
+            # import into or export the newly active project.
+            "/api/settings/import_mod", "/api/export_db0",
         }
         if path in _GUARDED_POST_PATHS:
             guard_error = v010_core_service.check_payload_project_guard(body)
@@ -1564,7 +1568,8 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             # Paket U: the durable copy is the project override
             # (projects/<id>/ltx_overrides/configs/<rel>) -- that is
             # what the .db0/MO2 export ships.  The mount-cache copy
-            # stays so the config index/editor see the edit at once,
+            # stays for the editor; the config index reads the
+            # override directly (Paket X) and is cleared below,
             # but a save that only reached the cache used to vanish
             # from the export silently.  Project first, honest error
             # if either write fails.
@@ -1599,6 +1604,10 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                     {"ok": False, "code": "LTX_SAVE_FAILED",
                      "error": f"LTX save failed: {exc}"}, 500)
                 return
+            # Paket X: the config index now reads overrides, so a
+            # save must drop the cached index (reference validation
+            # would otherwise keep judging the pre-edit configs).
+            config_index_service.clear_cache()
             self.send_json({
                 "ok": True, "path": rel, "bytes": saved["bytes"],
                 "project": active_project,
@@ -1702,6 +1711,9 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                      "error": f"LTX override operation failed: {exc}"},
                     500)
                 return
+            # Paket X: delete/restore changes what the config
+            # index must see (override gone/back) -- drop it.
+            config_index_service.clear_cache()
             result["ok"] = True
             self.send_json(result)
             return

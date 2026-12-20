@@ -659,3 +659,10 @@ def enrich_validation_payload(body: Any) -> Any:
             enriched["external_info_producers"] = \
                 combined["external_info_producers"]
     return enriched
+
+
+# Paket X: join the central invalidation registry (B17).  The
+# caches are keyed by file signature, but a path/project switch
+# must still drop parsed spawns/registry from the old mount.
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("spawn_data", clear_cache)

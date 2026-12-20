@@ -6,9 +6,13 @@ character ids, item/squad sections, dialog ids and string ids live in
 configs.  This module indexes them from the *mounted* data the game
 itself would load, in game priority order:
 
-1. active studio project ``gamedata/configs/**`` (what export packs),
-2. loose ``<anomaly_path>/gamedata/configs/**``,
-3. packed ``.db0`` VFS entries ``configs/**``.
+1. active project LTX-editor overrides
+   ``ltx_overrides/configs/**`` (Paket X: these ship in the export
+   and win over generated files, so the index must see them --
+   before, an LTX edit was invisible to reference validation),
+2. active studio project ``gamedata/configs/**`` (what export packs),
+3. loose ``<anomaly_path>/gamedata/configs/**``,
+4. packed ``.db0`` VFS entries ``configs/**``.
 
 A higher-priority file shadows the same relative path below it (the
 game never sees the shadowed copy, so neither does the index).
@@ -355,7 +359,7 @@ def build_index_from_texts(
         skipped_total: Optional[int] = None) -> Dict[str, Any]:
     """Pure index build over {configs-relative path: text}.
 
-    ``origins`` maps relpath -> project/loose/vfs for reporting;
+    ``origins`` maps relpath -> project_override/project/loose/vfs;
     ``skipped`` lists candidate files that could not be read within
     caps (they downgrade completeness, honestly).
     """
@@ -432,7 +436,7 @@ def build_index_from_texts(
     return {
         "ok": True,
         "available": builder.files_read > 0,
-        "source": "mounted configs (project > loose gamedata > .db0 VFS)",
+        "source": "mounted configs (LTX overrides > project > loose gamedata > .db0 VFS)",
         "files_read": builder.files_read,
         "bytes_read": builder.bytes_read,
         "origins": builder.origins,
@@ -466,7 +470,7 @@ def index_summary(index: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Mounted-data collection (project > loose > VFS), cached
+# Mounted-data collection (LTX overrides > project > loose > VFS), cached
 # ---------------------------------------------------------------------------
 
 _CACHE: Dict[str, Any] = {}
@@ -581,19 +585,38 @@ def _collect_vfs(vfs: Any, texts: Dict[str, str],
         origins[rel] = "vfs"
 
 
-def _project_gamedata() -> Optional[Path]:
+def _active_project_dir() -> Optional[Path]:
     try:
         import settings_service
         from studio_root import get_studio_root
         active = settings_service.load_settings().get(
             "active_project") or "default"
-        root = safe_join(get_studio_root() / "projects", active,
-                         "gamedata")
-        return root if root.is_dir() else None
+        return safe_join(get_studio_root() / "projects", active)
     except Exception:
-        logger.warning("config index: project gamedata unresolved",
+        logger.warning("config index: project dir unresolved",
                        exc_info=True)
         return None
+
+
+def _project_gamedata() -> Optional[Path]:
+    base = _active_project_dir()
+    if base is None:
+        return None
+    root = base / "gamedata"
+    return root if root.is_dir() else None
+
+
+def _project_ltx_overrides() -> Optional[Path]:
+    """LTX-editor overrides root (gamedata-shaped: configs/ inside).
+
+    Paket X: highest index priority, mirroring the export bundle
+    where an explicit LTX edit wins over generated/existing files.
+    """
+    base = _active_project_dir()
+    if base is None:
+        return None
+    root = base / "ltx_overrides"
+    return root if root.is_dir() else None
 
 
 def config_index(force: bool = False,
@@ -609,9 +632,11 @@ def config_index(force: bool = False,
     import db0_vfs
     vfs = db0_vfs.get_global_vfs()
     project = _project_gamedata() if include_project else None
+    overrides = _project_ltx_overrides() if include_project else None
     key = (vfs.anomaly_path, getattr(vfs, "_generation", 0),
            len(getattr(vfs, "entries", {}) or {}),
-           str(project) if project else "", include_project)
+           str(project) if project else "",
+           str(overrides) if overrides else "", include_project)
     with _CACHE_LOCK:
         if not force and _CACHE.get("key") == key and \
                 _CACHE.get("index") is not None:
@@ -622,6 +647,9 @@ def config_index(force: bool = False,
     skipped: List[str] = []
     skipped_counter = [0]
     budget = [MAX_TOTAL_BYTES]
+    if overrides is not None:
+        _collect_loose(overrides, "project_override", texts,
+                       origins, skipped, budget, skipped_counter)
     if project is not None:
         _collect_loose(project, "project", texts, origins, skipped,
                        budget, skipped_counter)
@@ -640,3 +668,11 @@ def config_index(force: bool = False,
         _CACHE["key"] = key
         _CACHE["index"] = index
     return index
+
+
+# Paket X: join the central invalidation registry (B17).  Before,
+# only hot reload cleared this cache, so a project switch to a
+# project without gamedata/ (same cache key) or an LTX-override
+# save/delete kept serving the stale index until restart.
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("config_index", clear_cache)
