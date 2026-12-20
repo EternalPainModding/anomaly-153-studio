@@ -14,6 +14,22 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Align/distribute + hover highlight (Paket AC): a
+  multi-selection can now be aligned to the same X/Y/Z
+  coordinate (selection min/mean/max, at least 2 objects) or
+  distributed evenly along an axis between its current
+  extremes (at least 3, endpoints stay) -- atomically, one
+  undo step, locked groups refuse, already-aligned is an
+  honest no-op.  Alignment is by object origin, not mesh
+  edge (the backend has no mesh bounding boxes), and the UI
+  says so.  Hovering a placed object or spawn in 3D now
+  shows a tooltip and an amber ring (placed objects were
+  raycast but never resolved, and blocked the spawn behind
+  them; the patrol tooltip was dead code and works now);
+  hover clears on leave, place mode and gizmo drag.
+  Non-primary multi-selected objects are violet instead of
+  looking unselected, and F frames the whole selection
+  instead of collapsing it to the primary object.
 - Real AI-node snap (Paket AB): the old "Vertex/AI-Snap"
   checkbox only rounded X/Z to a 0.7m grid (two different
   formulas, no AI data) while claiming to snap to the

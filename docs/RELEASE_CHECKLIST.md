@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AB, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AC, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AB).
+(Pakete A–AC).
 
 ## Offene Blocker
 
@@ -47,6 +47,18 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AC: Align/Distribute für Multi-Select
+(Align ≥ 2 auf Min/Mean/Max der Achse, Distribute ≥ 3
+gleichmäßig zwischen den Extremen, Endpunkte bleiben;
+Objekt-Ursprung, keine Mesh-Kanten-Behauptung; atomar, ein
+Undo-Schritt, Lock verweigert ganz, No-op ohne Undo) +
+Hover-Highlight im 3D-Editor (platzierte Objekte/Spawns:
+Tooltip + bernsteinfarbener Ring, erster auflösbarer Hit
+gewinnt, Patrol-Tooltip war toter Code und geht jetzt;
+Hover löscht bei Leave/Place-Modus/Gizmo-Drag) +
+Multi-Selektierte violett statt unsichtbar-selektiert und
+F rahmt die ganze Auswahl statt sie auf den Primary zu
+reduzieren.
 Erledigt seit Paket AB: echter AI-Node-Snap (die alte
 „Vertex/AI-Snap“-Checkbox war ein 0,7-m-Raster-Fake ohne
 AI-Daten; jetzt bewegt Ground (G) die Auswahl auf den
@@ -146,6 +158,11 @@ nur lokal.
       AI-Node Snap (G) an echtem Level: Objekt nahe am
       Navmesh snappt auf den Node (Toast: ID/Distanz),
       weit off-navmesh ehrliche Verweigerung.
+      Align/Distribute: 4+ Objekte selektieren (violette
+      Ringe, Primary grün), Align X/Centre + Distribute X
+      (Endpunkte bleiben), Undo; Hover über Objekt/Spawn
+      zeigt Tooltip + bernsteinfarbenen Ring; F rahmt die
+      ganze Auswahl, Selektion bleibt bestehen.
 - [ ] Config-Index gegen echte Configs (Treffer für bekannte
       Sections/Items), Quest-Blueprint-Validierung ohne Softlock.
 - [ ] LTX-Tab an echten Basis-Configs: Datei editieren + Save

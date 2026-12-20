@@ -4254,3 +4254,128 @@ Multi-Select (nächste lösbare Editor-Kandidaten). Go/No-Go
 unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup
 aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AC: Align/Distribute + Hover-Highlight + Härtung (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie ist ein Konzeptthema, Dialog-Editor-Tiefe +
+Spawn-Katalog brauchen Basis-Configs, Trash-Rotation ist Nils'
+Lösch-Entscheidung, globale Stores eine Migration. Größte
+lösbare Editor-Kandidaten aus Paket AB: Align/Distribute für
+Multi-Select und Hover-Highlight. Beide gebaut, plus zwei
+Härtungsfunde aus derselben Ecke (unten).
+
+### Umgesetzt
+
+- **Align/Distribute (Backend `group_align`/`group_distribute`,
+  atomar wie Move/Rotate):** Align (≥ 2 Objekte) setzt die
+  Achsen-Koordinate (X/Y/Z) aller Selektierten auf Minimum,
+  Mittelwert oder Maximum der Auswahl; Distribute (≥ 3) verteilt
+  gleichmäßig zwischen den aktuellen Extremen (Endpunkte
+  bleiben, Reihenfolge entlang der Achse bleibt, Ties per ID
+  deterministisch). Ehrlich: ausgerichtet wird der
+  **Objekt-Ursprung**, nicht die Mesh-Kante — das Backend hat
+  keine Mesh-Bounding-Boxes, also verspricht die UI auch keine
+  Kanten-Ausrichtung („object origin“ in Tooltip/Toast/
+  Handbuch). Alle IDs werden vor Mutation/Undo validiert
+  (existiert, gleiches Level, numerische Position, nicht in
+  gesperrter Gruppe); ein Undo-Schritt; bereits
+  ausgerichtet/gleichmäßig bzw. Spanne 0 ist ein ehrlicher
+  No-op ohne Undo-Verbrauch (auch gesperrt, wie Rotates volle
+  Drehung); `changed_count` zählt nur wirklich Bewegte;
+  AI-IDs werden nur für Bewegte neu gebunden und ehrlich
+  gezählt. Zu wenige Objekte, falsche Achse/Modus, fehlende/
+  fremde/gesperrte Objekte und korrupte Positionen verweigern
+  ganz, ohne Mutation.
+- **UI:** Achsen- (X/Y/Z) und Modus-Auswahl (Min/Centre/Max)
+  plus „Align Selected (N)“/„Distribute Selected (N)“ im
+  Placement-Panel, ehrliche Toasts („Aligned 4 of 4 object(s)
+  to X=5 (mean, object origin)“, „step 3.333m, endpoints
+  stayed“, No-op- und Mindestanzahl-Ansagen), Auswahl-Label,
+  Listen-Tooltip und Handbuch aktualisiert. Kein optimistisches
+  lokales Verschieben: bei Verweigerung zeigt der Viewport die
+  unbewegte Wahrheit.
+- **Hover-Highlight:** `onMapPointerMove` raycastete platzierte
+  Objekte schon immer, löste aber nur Spawn-/Patrol-Hits auf —
+  platzierte Objekte hatten weder Tooltip noch Cursor noch
+  Highlight und verdeckten den Spawn dahinter (nur `hits[0]`
+  wurde geprüft). Jetzt gewinnt der erste auflösbare Hit
+  (nächster zuerst); platzierte Objekte und Spawns zeigen
+  Tooltip (Name/Section/Gruppe/Position bzw. Auswahl-Status)
+  plus bernsteinfarbenen Hover-Ring (getrennt vom grünen
+  Auswahl-Ring, ohne Pick-IDs, kann sich nicht selbst
+  selektieren); Patrol-Linien sind jetzt wirklich in den
+  Raycast-Targets (ihr Tooltip war toter Code). Hover wird
+  zentral gelöscht (`clearStudioHover`): kein Hit,
+  Pointer-Leave, Place-/Quest-Pick-Modus und Gizmo-Drag (dort
+  würde der Ring dem gezogenen Objekt hinterherjagen).
+  `window.studioHover` macht den Zustand prüfbar.
+- **Härtungsfunde:** (1) Nicht-primäre Multi-Selektierte sahen
+  im 3D unselektiert aus (nur Primary grün) — jetzt violette
+  Ringe/Käfige, Primary bleibt grün mit Gizmo. (2) `F` (Focus)
+  zerstörte die Multi-Selektion (Reset auf `[primary]`) und
+  flog nur zum Primary — jetzt bleibt die Selektion bestehen
+  und die Kamera rahmt die ganze Auswahl (Distanz wächst mit
+  der Spanne, gedeckelt).
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+aus `git archive HEAD` außerhalb des Repos, kein Mount
+(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8792,
+danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-ac/`.
+Ehrlich: erster QA-Lauf scheiterte an `networkidle` (Polling
+erreicht das nie), zweiter Lauf sauber; in der Konsole steht
+ein vorbestehender `QA_AUTO_ERROR` aus dem `qa_auto`-Pfad
+(`studio_pro_tabs.js`), 0 Page-Errors.
+
+- 4 Objekte per API platziert (X 0/1/9/10), echte
+  Multi-Selektion in der Liste, Label + Buttons zeigen
+  „Align/Distribute Selected (4)“, violette + grüne Ringe
+  (`01`). Echter Align-Klick (X, Centre) → alle X=5, Undo
+  stellt 0/1/9/10 wieder her (`02`). Echter Distribute-Klick
+  → 0 / 3,333 / 6,667 / 10, Toast „Distributed 2 of 4 …
+  step 3.333m, endpoints stayed“ (`03`).
+- Maus auf die projizierte Position von `paket_ac_b`: Tooltip
+  „paket_ac_b / Section: quest_case_01 / Pos: 3.333, 2, 0 /
+  In multi-selection“, bernsteinfarbener Ring sichtbar,
+  `studioHover = {kind: "placed", id: …}` (`04`); Maus weg →
+  Hover `null`.
+- Responses ≥400 nur Mount-/QA-404s ohne Spieldaten.
+
+### Tests
+
+`tests/test_paket_ac_align_distribute_hover.py` (11 Tests):
+Align-Mean inkl. ID-Dedupe (kein doppeltes Mean-Gewicht),
+ein Undo + Redo, andere Achsen unberührt; Min/Max/Y-Achse
+mit ehrlichem `changed_count`/`moved_ids`; No-op auch
+gesperrt; 11 Verweigerungsfälle ohne Mutation/Undo (zu
+wenig, fehlend, falsches Level, Lock, Dedupe < 2, ID-Cap,
+falsche/fehlende Achse, falscher Modus); korrupte Position;
+Distribute gleichmäßig mit Endpunkten/Reihenfolge, Z-Achse +
+Ties, No-ops (Spanne 0, schon gleichmäßig) und
+Verweigerungen; AI-Rebind nur für Bewegte (1 von 3) und 0
+beim No-op; Frontend-/Handbuch-Wiring inkl. Hover- und
+F-`keepMulti`. Gesamtsuite: 693 → **704 grün**
+(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js`
++ Inline-Skripte) sauber. Ruff hier nicht installiert
+(CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Align/Distribute an einer echten Basis, Hover-Ring/
+Tooltip und F-Rahmung der Multi-Selektion), Blocker 2
+(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
+Trash-/Originals-Rotation (Nils' Entscheidung), globale
+Stores (Migration), Mesh-Kanten-Align (bräuchte
+Bounding-Boxes im Backend). Go/No-Go unverändert: **GO für
+Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster
+Schritt: Abschluss-Backup aktualisieren, dann Nils' Playtest
+nach `docs/PLAYTEST.md`.

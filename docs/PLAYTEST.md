@@ -144,7 +144,14 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    + Distanz, max. 10 m; weit off-navmesh ehrliche
    Verweigerung statt Teleport),
    verschieben, `Strg+Z` / `Strg+Y` (Undo/Redo), Objekt wieder
-   löschen. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
+   löschen. **Align/Distribute/Hover (Paket AC):** 4 Objekte
+   platzieren, alle in der Liste selektieren (Primary grün,
+   Rest violett), **Align Selected** (Achse X, Centre) →
+   alle gleiche X-Koordinate (Objekt-Ursprung), `Strg+Z`,
+   **Distribute Selected** (X) → gleichmäßige Abstände,
+   Endpunkte bleiben. Maus über ein Objekt/einen Spawn:
+   Tooltip + bernsteinfarbener Ring; `F` rahmt die ganze
+   Auswahl, ohne die Selektion zu verlieren. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
    hinterher, Undo nimmt mehr/weniger als einen Schritt zurück.
 
 ## 5. FPS messen (Editor)
