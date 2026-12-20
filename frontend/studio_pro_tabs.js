@@ -3661,6 +3661,15 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       try {
         const r = await fetch("/api/sdk07/overview");
         sdk07Data = await r.json();
+        if (sdk07Data && sdk07Data.code === "FEATURE_UNAVAILABLE") {
+          const main = document.getElementById("sdk07MainContent");
+          if (main) {
+            main.textContent = "This tab is not available in this build: " +
+              "its backend module (sdk07_parity_service) is not part of the repository.";
+          }
+          sdk07Data = null;
+          return;
+        }
       } catch (e) {
         console.error("Failed to load SDK 0.7 index:", e);
       }
