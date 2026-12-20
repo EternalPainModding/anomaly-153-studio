@@ -3,7 +3,7 @@
    Loaded in <head> before every other studio script (and before the
    inline script in index.html) so all modules share one implementation.
    ========================================================================= */
-(function () {
+(function (global) {
   "use strict";
 
   /**
@@ -29,7 +29,7 @@
       .replace(/'/g, "&#39;");
   }
 
-  window.escapeHtml = escapeHtml;
+  if (global) global.escapeHtml = escapeHtml;
 
   /** Backend-Fehlermeldung aus einer JSON-Response ziehen (nie "undefined"). */
   function studioBackendError(data, status) {
@@ -39,7 +39,7 @@
     }
     return status ? `HTTP ${status}` : "Request failed";
   }
-  window.studioBackendError = studioBackendError;
+  if (global) global.studioBackendError = studioBackendError;
 
   /**
    * fetch + JSON + ok-Pruefung in einem Schritt. Wirft mit der
@@ -54,5 +54,47 @@
     }
     return data;
   }
-  window.studioFetchJson = studioFetchJson;
-})();
+  if (global) global.studioFetchJson = studioFetchJson;
+
+  /**
+   * Bounded LRU cache (Phase 1.6 performance): texture/OGF caches used
+   * to grow without limit over a long session (every level/model ever
+   * touched stayed in RAM/GPU). get() refreshes recency; set() evicts
+   * least-recently-used entries past maxEntries via onEvict(key, value)
+   * so callers can dispose GPU resources.
+   */
+  function createLruCache(maxEntries, onEvict) {
+    const max = Math.max(1, Math.floor(maxEntries || 128));
+    const map = new Map();
+    return {
+      get(key) {
+        if (!map.has(key)) return undefined;
+        const value = map.get(key);
+        map.delete(key);
+        map.set(key, value);
+        return value;
+      },
+      has(key) { return map.has(key); },
+      set(key, value) {
+        if (map.has(key)) map.delete(key);
+        map.set(key, value);
+        while (map.size > max) {
+          const oldest = map.keys().next().value;
+          const evicted = map.get(oldest);
+          map.delete(oldest);
+          if (typeof onEvict === "function") {
+            try { onEvict(oldest, evicted); } catch (e) { /* eviction must not break loading */ }
+          }
+        }
+        return value;
+      },
+      delete(key) { return map.delete(key); },
+      clear() { map.clear(); },
+      get size() { return map.size; },
+    };
+  }
+  if (global) global.createLruCache = createLruCache;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { escapeHtml, studioBackendError, studioFetchJson, createLruCache };
+  }
+})(typeof window !== "undefined" ? window : null);

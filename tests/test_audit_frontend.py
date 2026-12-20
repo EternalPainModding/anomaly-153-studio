@@ -50,7 +50,7 @@ class TestLevelLoadRace(unittest.TestCase):
         self.assertRegex(INDEX, r"spawnSingle3DOgfInMap\(sp, index, loadToken")
 
     def test_ogf_errors_not_cached_forever(self):
-        self.assertRegex(INDEX, r"delete loadedOgfPromiseCache\[key\]")
+        self.assertRegex(INDEX, r"loadedOgfPromiseCache\.delete\(key\)")
 
 
 class TestLtxEditor(unittest.TestCase):

@@ -10,6 +10,7 @@
   <script src="vendor/OrbitControls.js"></script>
   <script src="vendor/TransformControls.js"></script>
   <script src="studio_utils.js"></script>
+  <script src="studio_history.js"></script>
   <style>
     :root {
       --bg-dark: #0f1114;
@@ -780,8 +781,31 @@ let aiPoints = null, lastAiData = null, spawnGroup = null, spawnOgfGroup = null,
 let editorMode = 'translate'; // 'translate' | 'rotate' | 'place'
 let pointerDownPos = { x: 0, y: 0 };
 const texLoader = new THREE.TextureLoader();
-const loadedTexCache = {};
-const loadedOgfPromiseCache = {};
+// Bounded LRU caches (Phase 1.6 performance): unbounded caches pinned
+// every texture/model of every visited level for the whole session.
+const loadedTexCache = window.createLruCache(256, (key, tex) => {
+  if (tex && typeof tex.dispose === 'function') tex.dispose();
+});
+const loadedOgfPromiseCache = window.createLruCache(128);
+
+// Dispose GPU resources of a removed subtree. Shared geometries/
+// materials (marker/placed caches, flagged userData.shared) and cached
+// textures (material.map from loadedTexCache) are NOT disposed - they
+// are still in use elsewhere. Pass disposeTextures for per-level
+// textures (CFORM satellite/atlas) that nobody else references.
+function disposeStudioObject3D(root, disposeTextures = false) {
+  if (!root || typeof root.traverse !== 'function') return;
+  root.traverse((node) => {
+    if (node.geometry && !node.geometry.userData?.shared) node.geometry.dispose();
+    const mats = Array.isArray(node.material) ? node.material : (node.material ? [node.material] : []);
+    mats.forEach((mat) => {
+      if (mat.userData?.shared) return;
+      if (disposeTextures && mat.map && typeof mat.map.dispose === 'function') mat.map.dispose();
+      mat.dispose();
+    });
+  });
+}
+window.disposeStudioObject3D = disposeStudioObject3D;
 let spawnOgfLoadedCount = 0;
 
 // Three.js OGF Viewer Scene
@@ -791,7 +815,8 @@ let currentOgfPath = 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf';
 function getThreeTexture(texPath, levelName) {
   if (!texPath) return null;
   const key = (levelName || '') + ':' + texPath;
-  if (loadedTexCache[key]) return loadedTexCache[key];
+  const cachedTex = loadedTexCache.get(key);
+  if (cachedTex) return cachedTex;
   const url = `/api/texture/${encodeURIComponent(texPath)}` + (levelName ? `?level=${encodeURIComponent(levelName)}` : '');
   const tex = texLoader.load(url,
     () => {
@@ -815,7 +840,7 @@ function getThreeTexture(texPath, levelName) {
       // empty texture (black model) and the broken entry stayed cached
       // forever.  Show an obvious placeholder and allow a later retry.
       console.warn('Texture failed to load, using placeholder:', texPath);
-      delete loadedTexCache[key];
+      loadedTexCache.delete(key);
       const c = document.createElement('canvas');
       c.width = c.height = 64;
       const g = c.getContext('2d');
@@ -832,7 +857,7 @@ function getThreeTexture(texPath, levelName) {
   // pre-flipped for this loader.)
   tex.flipY = false;
   tex.anisotropy = 8;
-  loadedTexCache[key] = tex;
+  loadedTexCache.set(key, tex);
   return tex;
 }
 
@@ -1140,7 +1165,7 @@ function initMap3D() {
       return;
     }
     if (event.value) {
-      pushUndoSnapshot();
+      pushUndoSnapshot(`Transform (${transformControl.getMode()})`);
     } else {
       triggerAutoSaveSpawns();
     }
@@ -1253,9 +1278,9 @@ function initMap3D() {
       if (k === 'z' || k === 'y') {
         e.preventDefault();
         const redo = k === 'y' || e.shiftKey;
-        if (mapTabActive) {
-          if (redo) redoSpawnEdit(); else undoSpawnEdit();
-        } else if (redo && typeof window.triggerStudioRedo === 'function') {
+        // ONE history for spawns/placed objects/graph/visuals: Ctrl+Z
+        // always undoes the last recorded action, whatever tab it was in.
+        if (redo && typeof window.triggerStudioRedo === 'function') {
           window.triggerStudioRedo();
         } else if (!redo && typeof window.triggerStudioUndo === 'function') {
           window.triggerStudioUndo();
@@ -1461,14 +1486,14 @@ async function loadLevel3DInner(levelName, loadToken) {
   for (let i = 0; i < 6; i++) {
     if (cformMeshes[i]) {
       mapScene.remove(cformMeshes[i]);
-      cformMeshes[i].geometry.dispose();
+      disposeStudioObject3D(cformMeshes[i], true);
       cformMeshes[i] = null;
     }
   }
-  if (aiPoints) { mapScene.remove(aiPoints); aiPoints.geometry.dispose(); aiPoints = null; }
-  if (spawnGroup) { mapScene.remove(spawnGroup); spawnGroup = null; }
-  if (spawnOgfGroup) { mapScene.remove(spawnOgfGroup); spawnOgfGroup = null; }
-  if (patrolGroup) { mapScene.remove(patrolGroup); patrolGroup = null; }
+  if (aiPoints) { mapScene.remove(aiPoints); disposeStudioObject3D(aiPoints); aiPoints = null; }
+  if (spawnGroup) { mapScene.remove(spawnGroup); disposeStudioObject3D(spawnGroup); spawnGroup = null; }
+  if (spawnOgfGroup) { mapScene.remove(spawnOgfGroup); disposeStudioObject3D(spawnOgfGroup); spawnOgfGroup = null; }
+  if (patrolGroup) { mapScene.remove(patrolGroup); disposeStudioObject3D(patrolGroup); patrolGroup = null; }
 
   document.getElementById('infoLevelMeta').textContent = `Loading 100% full-resolution multi-layer CFORM + satellite DDS texture for ${levelName}...`;
 
@@ -1773,8 +1798,7 @@ async function loadLevel3DInner(levelName, loadToken) {
   // 3. Build Spawns + 3D OGF Group
   currentSpawns = (spData.spawns || []).map((sp, idx) => normalizeSpawnObject(sp, idx));
   currentPatrols = Array.isArray(spData.patrols) ? spData.patrols : Object.values(spData.patrols || {});
-  undoStack = [];
-  redoStack = [];
+  window.studioHistory?.clearKinds(['spawn', 'placed', 'visual']);
   updateUndoRedoButtons();
   document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
   spawnOgfGroup = new THREE.Group();
@@ -1825,7 +1849,7 @@ async function loadLevel3DInner(levelName, loadToken) {
 
 async function fetchOgfCached(ogfPath, levelName) {
   const key = (levelName || '') + ':' + ogfPath;
-  if (!loadedOgfPromiseCache[key]) {
+  if (!loadedOgfPromiseCache.has(key)) {
     const url = `/api/ogf/${encodeURIComponent(ogfPath)}` + (levelName ? `?level=${encodeURIComponent(levelName)}` : '');
     const promise = fetch(url)
       .then(async (r) => {
@@ -1837,12 +1861,12 @@ async function fetchOgfCached(ogfPath, levelName) {
       })
       .catch(() => {
         // Fehler nicht dauerhaft cachen: naechster Versuch darf neu laden.
-        if (loadedOgfPromiseCache[key] === promise) delete loadedOgfPromiseCache[key];
+        if (loadedOgfPromiseCache.get(key) === promise) loadedOgfPromiseCache.delete(key);
         return null;
       });
-    loadedOgfPromiseCache[key] = promise;
+    loadedOgfPromiseCache.set(key, promise);
   }
-  return loadedOgfPromiseCache[key];
+  return loadedOgfPromiseCache.get(key);
 }
 
 function createThreeObjectFromOgfData(data, levelName, useTextures = true, wireframe = false) {
@@ -2023,44 +2047,65 @@ function getSpawnMarkerBaseColor(sp) {
   return 0x42c87a;
 }
 
+const _markerShared = { geom: null, mats: new Map() };
+function spawnMarkerMaterial(color, selected) {
+  const key = `${color}:${selected ? 1 : 0}`;
+  let mat = _markerShared.mats.get(key);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color: selected ? 0xffffff : color,
+      emissive: selected ? 0xe59a2e : 0x000000,
+      roughness: 0.3
+    });
+    mat.userData.shared = true;
+    _markerShared.mats.set(key, mat);
+  }
+  return mat;
+}
+
+function loadedSpawnOgfIndexSet() {
+  const set = new Set();
+  if (spawnOgfGroup) spawnOgfGroup.children.forEach(c => set.add(c.userData.spawnIndex));
+  return set;
+}
+
 function updateSpawnMarkerHighlight() {
   if (!spawnGroup) return;
   const showLogic = Boolean(document.getElementById('chkLogicZones')?.checked);
+  const loadedOgf = loadedSpawnOgfIndexSet();
   spawnGroup.children.forEach(mesh => {
     const idx = mesh.userData.spawnIndex;
     const sp = currentSpawns[idx];
     if (!sp) return;
-    const hasLoadedOgf = Boolean(spawnOgfGroup && spawnOgfGroup.children.some(c => c.userData.spawnIndex === idx));
+    const hasLoadedOgf = loadedOgf.has(idx);
     const isLogic = isInvisibleLogicSpawn(sp);
     mesh.visible = (idx === selectedSpawnIndex && !hasLoadedOgf) || (!hasLoadedOgf && (!isLogic || showLogic));
-    if (mesh.material) {
-      const inMulti = idx === selectedSpawnIndex || multiSelectedSpawnIndices.has(idx);
-      mesh.material.color.setHex(inMulti ? 0xffffff : getSpawnMarkerBaseColor(sp));
-      mesh.material.emissive.setHex(inMulti ? 0xe59a2e : 0x000000);
-    }
+    const inMulti = idx === selectedSpawnIndex || multiSelectedSpawnIndices.has(idx);
+    mesh.material = spawnMarkerMaterial(getSpawnMarkerBaseColor(sp), inMulti);
   });
 }
 
 function rebuildSpawnMarkers() {
   if (transformControl) transformControl.detach();
-  if (spawnGroup) mapScene.remove(spawnGroup);
+  if (spawnGroup) { mapScene.remove(spawnGroup); disposeStudioObject3D(spawnGroup); }
   spawnGroup = new THREE.Group();
-  const sphereGeom = new THREE.OctahedronGeometry(0.45, 1);
+  if (!_markerShared.geom) {
+    _markerShared.geom = new THREE.OctahedronGeometry(0.45, 1);
+    _markerShared.geom.userData.shared = true;
+  }
   const showLogic = Boolean(document.getElementById('chkLogicZones')?.checked);
+  const loadedOgf = loadedSpawnOgfIndexSet();
 
   currentSpawns.forEach((sp, i) => {
     normalizeSpawnObject(sp, i);
-    const color = getSpawnMarkerBaseColor(sp);
-    const mat = new THREE.MeshStandardMaterial({
-      color: i === selectedSpawnIndex ? 0xffffff : color,
-      emissive: i === selectedSpawnIndex ? 0xe59a2e : 0x000000,
-      roughness: 0.3
-    });
-    const mesh = new THREE.Mesh(sphereGeom, mat);
+    const mesh = new THREE.Mesh(
+      _markerShared.geom,
+      spawnMarkerMaterial(getSpawnMarkerBaseColor(sp), i === selectedSpawnIndex)
+    );
     mesh.position.set(sp.position[0], sp.position[1] + 1.2, sp.position[2]);
     const isLogic = isInvisibleLogicSpawn(sp);
     mesh.userData = { spawnIndex: i, isMarkerSphere: true, isLogicZone: isLogic };
-    const hasLoadedOgf = Boolean(spawnOgfGroup && spawnOgfGroup.children.some(c => c.userData.spawnIndex === i));
+    const hasLoadedOgf = loadedOgf.has(i);
     mesh.visible = (i === selectedSpawnIndex && !hasLoadedOgf) || (!hasLoadedOgf && (!isLogic || showLogic));
     spawnGroup.add(mesh);
   });
@@ -2286,6 +2331,7 @@ function snapSelectedSpawnToGround() {
     let sz = gridStep > 0 ? Math.round(pg.position.z / gridStep) * gridStep : pg.position.z;
     const hit = raycastGroundAt(sx, pg.position.y - halfH, sz);
     if (hit) {
+      pushUndoSnapshot('Snap static visual to ground');
       pg.position.set(Number(sx.toFixed(3)), Number((hit.point.y + halfH).toFixed(3)), Number(sz.toFixed(3)));
       if (normalAlign && hit.face) {
         alignThreeObjectToNormal(pg, hit.face.normal, pg.rotation.y);
@@ -2310,7 +2356,7 @@ function snapSelectedSpawnToGround() {
   if (vertexSnap) { sx = Number((Math.round(sx / 0.7) * 0.7).toFixed(3)); sz = Number((Math.round(sz / 0.7) * 0.7).toFixed(3)); }
   const hit = raycastGroundAt(sx, sp.position[1], sz);
   if (hit) {
-    pushUndoSnapshot();
+    pushUndoSnapshot('Snap spawn to ground');
     sp.position[0] = Number(sx.toFixed(3));
     sp.position[1] = Number(hit.point.y.toFixed(3));
     sp.position[2] = Number(sz.toFixed(3));
@@ -2339,7 +2385,7 @@ function updateUniversalPickCard(typeLabel, coordsText, title, subtitle, deepObj
 function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   if (index < 0 || index >= currentSpawns.length) return;
   if (!keepMultiSelection) multiSelectedSpawnIndices = new Set([index]);
-  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) { mapScene.remove(window._selectedStaticVisual.proxyGroup); window._selectedStaticVisual = null; }
+  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) { mapScene.remove(window._selectedStaticVisual.proxyGroup); disposeStudioObject3D(window._selectedStaticVisual.proxyGroup); window._selectedStaticVisual = null; }
   window.selectedStudioObjectId = null;
   const selPl = document.getElementById('selPlacedEntityList');
   if (selPl) selPl.value = '';
@@ -2445,24 +2491,89 @@ function openSelectedSpawnInOgfViewer() {
   loadOgfModel(vis, currentLevel);
 }
 
-let undoStack = [];
-let redoStack = [];
 let autoSaveTimer = null;
 
 function updateUndoRedoButtons() {
-  const btnU = document.getElementById('btnUndo');
-  const btnR = document.getElementById('btnRedo');
-  if (btnU) btnU.textContent = `↶ (${undoStack.length})`;
-  if (btnR) btnR.textContent = `↷ (${redoStack.length})`;
+  window.syncStudioHistoryButtons?.();
 }
 
-function pushUndoSnapshot() {
-  const snap = JSON.stringify(currentSpawns);
-  if (undoStack.length > 0 && undoStack[undoStack.length - 1] === snap) return;
-  undoStack.push(snap);
-  if (undoStack.length > 200) undoStack.shift();
-  redoStack = [];
-  updateUndoRedoButtons();
+function captureStaticVisualTransform() {
+  const sv = window._selectedStaticVisual;
+  if (!sv || !sv.proxyGroup) return null;
+  const pg = sv.proxyGroup;
+  return {
+    name: sv.name,
+    position: [pg.position.x, pg.position.y, pg.position.z],
+    rotation: [pg.rotation.x, pg.rotation.y, pg.rotation.z],
+    scale: [pg.scale.x, pg.scale.y, pg.scale.z],
+  };
+}
+
+function restoreStaticVisualTransform(snap) {
+  const sv = window._selectedStaticVisual;
+  // The proxy is rebuilt on every pick; if the user picked something else
+  // since, restoring into the wrong visual would corrupt it. Refuse
+  // honestly (entry stays) instead of guessing.
+  if (!sv || !sv.proxyGroup || !snap || sv.name !== snap.name) {
+    throw new Error('Static visual is no longer selected; re-select it to undo this transform.');
+  }
+  const pg = sv.proxyGroup;
+  pg.position.set(snap.position[0], snap.position[1], snap.position[2]);
+  pg.rotation.set(snap.rotation[0], snap.rotation[1], snap.rotation[2]);
+  pg.scale.set(snap.scale[0], snap.scale[1], snap.scale[2]);
+  document.getElementById('inspPosX').value = Number(pg.position.x.toFixed(2));
+  document.getElementById('inspPosY').value = Number(pg.position.y.toFixed(2));
+  document.getElementById('inspPosZ').value = Number(pg.position.z.toFixed(2));
+  if (selectionRingMesh && selectionRingMesh.visible) {
+    selectionRingMesh.position.set(pg.position.x, pg.position.y, pg.position.z);
+  }
+}
+
+function applySpawnSnapshot(snap) {
+  currentSpawns = JSON.parse(snap).map((sp, i) => normalizeSpawnObject(sp, i));
+  if (transformControl) transformControl.detach();
+  document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
+  rebuildSpawnMarkers();
+  refreshSpawn3DOgfSceneAfterHistory();
+  filterSpawns();
+  if (currentSpawns.length > 0) {
+    selectedSpawnIndex = Math.min(Math.max(0, selectedSpawnIndex), currentSpawns.length - 1);
+    syncSpawn3DAndMarkerPositions(selectedSpawnIndex);
+    selectSpawn(selectedSpawnIndex, false);
+  } else {
+    selectedSpawnIndex = -1;
+  }
+  triggerAutoSaveSpawns();
+}
+
+// Records the pre-edit state in the ONE studio history. Dispatches by
+// what is actually selected: a placed object records via its backend
+// commit (coalesced there), a static visual snapshots its transform,
+// otherwise the spawn list is snapshotted. Previously inspector focus
+// always pushed a spawn snapshot, even for placed/visual edits.
+function pushUndoSnapshot(label = 'Spawn edit') {
+  if (!window.studioHistory) return;
+  if (window.selectedStudioObjectId) return;
+  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) {
+    const before = captureStaticVisualTransform();
+    if (before) {
+      window.studioHistory.recordSnapshot({
+        kind: 'visual',
+        label: label === 'Spawn edit' ? `Edit static visual ${before.name}` : label,
+        before,
+        capture: captureStaticVisualTransform,
+        restore: restoreStaticVisualTransform,
+      });
+    }
+    return;
+  }
+  window.studioHistory.recordSnapshot({
+    kind: 'spawn',
+    label,
+    before: JSON.stringify(currentSpawns),
+    capture: () => JSON.stringify(currentSpawns),
+    restore: applySpawnSnapshot,
+  });
 }
 
 function refreshSpawn3DOgfSceneAfterHistory() {
@@ -2478,49 +2589,17 @@ function refreshSpawn3DOgfSceneAfterHistory() {
       c.rotation.set(sp.rotation[0], sp.rotation[1], sp.rotation[2], 'YXZ');
     }
   });
-  toRemove.forEach(c => spawnOgfGroup.remove(c));
+  toRemove.forEach(c => { spawnOgfGroup.remove(c); disposeStudioObject3D(c); });
 }
 
+// Map-tab buttons undo/redo the unified history (last action overall),
+// exactly like Ctrl+Z/Y and the quest/top-bar buttons.
 function undoSpawnEdit() {
-  if (!undoStack.length) return;
-  redoStack.push(JSON.stringify(currentSpawns));
-  if (redoStack.length > 200) redoStack.shift();
-  currentSpawns = JSON.parse(undoStack.pop()).map((s, i) => normalizeSpawnObject(s, i));
-  updateUndoRedoButtons();
-  if (transformControl) transformControl.detach();
-  document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
-  rebuildSpawnMarkers();
-  refreshSpawn3DOgfSceneAfterHistory();
-  filterSpawns();
-  if (currentSpawns.length > 0) {
-    selectedSpawnIndex = Math.min(Math.max(0, selectedSpawnIndex), currentSpawns.length - 1);
-    syncSpawn3DAndMarkerPositions(selectedSpawnIndex);
-    selectSpawn(selectedSpawnIndex, false);
-  } else {
-    selectedSpawnIndex = -1;
-  }
-  triggerAutoSaveSpawns();
+  return window.triggerStudioUndo?.();
 }
 
 function redoSpawnEdit() {
-  if (!redoStack.length) return;
-  undoStack.push(JSON.stringify(currentSpawns));
-  if (undoStack.length > 200) undoStack.shift();
-  currentSpawns = JSON.parse(redoStack.pop()).map((s, i) => normalizeSpawnObject(s, i));
-  updateUndoRedoButtons();
-  if (transformControl) transformControl.detach();
-  document.getElementById('spawnCountBadge').textContent = currentSpawns.length;
-  rebuildSpawnMarkers();
-  refreshSpawn3DOgfSceneAfterHistory();
-  filterSpawns();
-  if (currentSpawns.length > 0) {
-    selectedSpawnIndex = Math.min(Math.max(0, selectedSpawnIndex), currentSpawns.length - 1);
-    syncSpawn3DAndMarkerPositions(selectedSpawnIndex);
-    selectSpawn(selectedSpawnIndex, false);
-  } else {
-    selectedSpawnIndex = -1;
-  }
-  triggerAutoSaveSpawns();
+  return window.triggerStudioRedo?.();
 }
 
 function triggerAutoSaveSpawns() {
@@ -2617,7 +2696,7 @@ function duplicateSelectedSpawn() {
     }
   }
   if (selectedSpawnIndex < 0 || !currentSpawns[selectedSpawnIndex]) return;
-  pushUndoSnapshot();
+  pushUndoSnapshot('Duplicate spawn');
   const orig = normalizeSpawnObject(currentSpawns[selectedSpawnIndex], selectedSpawnIndex);
   const copy = JSON.parse(JSON.stringify(orig));
   copy.idx = copy.spawn_id = currentSpawns.length;
@@ -2639,12 +2718,12 @@ function deleteSelectedSpawn() {
     return;
   }
   if (selectedSpawnIndex < 0 || !currentSpawns[selectedSpawnIndex]) return;
-  pushUndoSnapshot();
+  pushUndoSnapshot('Delete spawn');
   const delIdx = selectedSpawnIndex;
   if (transformControl) transformControl.detach();
   if (spawnOgfGroup) {
     const toRemove = spawnOgfGroup.children.filter(c => c.userData.spawnIndex === delIdx);
-    toRemove.forEach(c => spawnOgfGroup.remove(c));
+    toRemove.forEach(c => { spawnOgfGroup.remove(c); disposeStudioObject3D(c); });
     spawnOgfGroup.children.forEach(c => {
       if (c.userData.spawnIndex > delIdx) {
         c.userData.spawnIndex -= 1;
@@ -2863,6 +2942,7 @@ function selectStaticLevelVisualFromHit(hit) {
       transformControl.detach();
     }
     mapScene.remove(window._selectedStaticVisual.proxyGroup);
+    disposeStudioObject3D(window._selectedStaticVisual.proxyGroup);
   }
 
   // Deselect any active Studio placed object or spawn so only this clicked 3D object is selected
@@ -3239,6 +3319,7 @@ async function loadOgfModel(rel, levelHint = null) {
   const data = await res.json();
   if (ogfGroup) {
     ogfScene.remove(ogfGroup);
+    disposeStudioObject3D(ogfGroup);
     ogfGroup = null;
   }
   if (!data.positions || data.positions.length === 0) return;

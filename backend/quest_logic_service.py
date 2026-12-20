@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_output_path, atomic_write_bytes, atomic_write_text  # noqa: E402
 import project_scope  # noqa: E402
+from parser_caps import glob_capped, read_text_capped  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
     escape_xml_attr,
@@ -141,10 +142,12 @@ def _load_string_tables_locked(lang="eng"):
     out = {}
     if not st_dir.is_dir():
         return out
-    rx = re.compile(r'<string\s+id="([^"]+)"\s*>\s*<text>(.*?)</text>\s*</string>', re.S)
-    for xml_file in sorted(st_dir.glob("*.xml")):
+    rx = re.compile(r'<string\s+id="([^"]{1,256})"\s*>\s*<text>(.{0,65536}?)</text>\s*</string>', re.S)
+    for xml_file in glob_capped(st_dir, "*.xml"):
         try:
-            raw = xml_file.read_bytes().decode("cp1251", "ignore")
+            raw = read_text_capped(xml_file)
+            if raw is None:
+                continue
             for sid, txt in rx.findall(raw):
                 out[sid.strip()] = txt.strip()
         except Exception:
@@ -205,9 +208,11 @@ def _parse_all_tm_tasks_locked():
     if not task_dir.is_dir():
         return {"campaigns": {}, "tasks": {}}
 
-    for ltx_file in sorted(task_dir.glob("tm_*.ltx")):
+    for ltx_file in glob_capped(task_dir, "tm_*.ltx"):
         fname = ltx_file.name
-        raw = ltx_file.read_bytes().decode("cp1251", "ignore")
+        raw = read_text_capped(ltx_file)
+        if raw is None:
+            continue
         current_sec = None
         sec_data = {}
         file_tasks = []
@@ -388,11 +393,13 @@ def list_all_dialogs():
     dialogs = []
     if not gp_dir.is_dir():
         return dialogs
-    rx_dlg = re.compile(r'<dialog\s+id="([^"]+)"[^>]*>(.*?)</dialog>', re.S)
-    rx_phr = re.compile(r'<phrase\s+id="([^"]+)"[^>]*>(.*?)</phrase>', re.S)
-    rx_txt = re.compile(r'<text>([^<]+)</text>')
-    for xf in sorted(gp_dir.glob("dialogs*.xml")):
-        raw = xf.read_bytes().decode("cp1251", "ignore")
+    rx_dlg = re.compile(r'<dialog\s+id="([^"]{1,256})"[^>]*>(.{0,1048576}?)</dialog>', re.S)
+    rx_phr = re.compile(r'<phrase\s+id="([^"]{1,256})"[^>]*>(.{0,262144}?)</phrase>', re.S)
+    rx_txt = re.compile(r'<text>([^<]{1,4096})</text>')
+    for xf in glob_capped(gp_dir, "dialogs*.xml"):
+        raw = read_text_capped(xf)
+        if raw is None:
+            continue
         for did, body in rx_dlg.findall(raw):
             phrases = rx_phr.findall(body)
             first_txt_id = ""
@@ -420,10 +427,10 @@ def get_dialog_graph(dialog_id: str):
     en_st = load_string_tables("eng")
     ru_st = load_string_tables("rus")
     gp_dir = CONFIGS / "gameplay"
-    rx_dlg = re.compile(r'<dialog\s+id="' + re.escape(dialog_id) + r'"[^>]*>(.*?)</dialog>', re.S)
-    rx_phr = re.compile(r'<phrase\s+id="([^"]+)"[^>]*>(.*?)</phrase>', re.S)
-    rx_any_dlg = re.compile(r'<dialog\s+id="([^"]+)"[^>]*>(.*?)</dialog>', re.S)
-    xml_files = sorted(gp_dir.glob("dialogs*.xml"))
+    rx_dlg = re.compile(r'<dialog\s+id="' + re.escape(dialog_id) + r'"[^>]*>(.{0,1048576}?)</dialog>', re.S)
+    rx_phr = re.compile(r'<phrase\s+id="([^"]{1,256})"[^>]*>(.{0,262144}?)</phrase>', re.S)
+    rx_any_dlg = re.compile(r'<dialog\s+id="([^"]{1,256})"[^>]*>(.{0,1048576}?)</dialog>', re.S)
+    xml_files = glob_capped(gp_dir, "dialogs*.xml")
     try:
         cand_file = safe_join(
             gp_dir, dialog_id if dialog_id.endswith(".xml") else f"{dialog_id}.xml"
@@ -434,13 +441,15 @@ def get_dialog_graph(dialog_id: str):
     if cand_file.is_file():
         xml_files = [cand_file] + [f for f in xml_files if f != cand_file]
     for xf in xml_files:
-        raw = xf.read_bytes().decode("cp1251", "ignore")
+        raw = read_text_capped(xf)
+        if raw is None:
+            continue
         m = rx_dlg.search(raw)
         if not m and xf == cand_file:
             m_any = rx_any_dlg.search(raw)
             if m_any:
                 dialog_id = m_any.group(1)
-                rx_dlg = re.compile(r'<dialog\s+id="' + re.escape(dialog_id) + r'"[^>]*>(.*?)</dialog>', re.S)
+                rx_dlg = re.compile(r'<dialog\s+id="' + re.escape(dialog_id) + r'"[^>]*>(.{0,1048576}?)</dialog>', re.S)
                 m = rx_dlg.search(raw)
         if not m:
             continue
@@ -742,14 +751,16 @@ def get_loadscreen_tips():
     """Returns all loading screen header + tips (ls_header, ls_tip_number, ls_tip_1..100+) in ENG and RUS."""
     en_file = CONFIGS / "text" / "eng" / "ui_st_loadscreen.xml"
     ru_file = CONFIGS / "text" / "rus" / "ui_st_loadscreen.xml"
-    rx = re.compile(r'<string\s+id="([^"]+)"\s*>\s*<text>(.*?)</text>\s*</string>', re.S)
+    rx = re.compile(r'<string\s+id="([^"]{1,256})"\s*>\s*<text>(.{0,65536}?)</text>\s*</string>', re.S)
     en_map = {}
     ru_map = {}
-    if en_file.is_file():
-        for sid, stxt in rx.findall(en_file.read_bytes().decode("cp1251", "ignore")):
+    en_raw = read_text_capped(en_file) if en_file.is_file() else None
+    if en_raw is not None:
+        for sid, stxt in rx.findall(en_raw):
             en_map[sid.strip()] = stxt.strip()
-    if ru_file.is_file():
-        for sid, stxt in rx.findall(ru_file.read_bytes().decode("cp1251", "ignore")):
+    ru_raw = read_text_capped(ru_file) if ru_file.is_file() else None
+    if ru_raw is not None:
+        for sid, stxt in rx.findall(ru_raw):
             ru_map[sid.strip()] = stxt.strip()
 
     # Check custom overrides

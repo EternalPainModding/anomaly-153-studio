@@ -3,17 +3,21 @@
 Deterministic Standalone Release Builder & Archive Verifier
 for S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (Author: EternalPain).
 
-Never uses raw `git archive`! Always compiles/packages complete standalone
-Linux (.tar.gz) and Windows (.zip) distributions and verifies them by
-extracting into a temporary clean sandbox and running full integrity +
-self-test checks before allowing any release.
+Hardening (Phase 1.6): the package content is an ALLOWLIST of git-tracked
+files plus the explicitly named launcher/runtime binaries. Untracked
+working-tree data (index/spawns_parsed/, local settings, caches, user
+projects) is never packed. Archives are written deterministically
+(normalised mtimes/owners, SOURCE_DATE_EPOCH honoured) to temp files and
+atomically renamed over the previous release only after both built.
+Nothing outside the releases directory is deleted or overwritten - the
+old "sync to ~/Desktop by rmtree" step is gone.
 """
 from __future__ import annotations
 from pathlib import Path
+import gzip
 import json
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import tarfile
@@ -60,44 +64,128 @@ CLEAN_DEFAULT_SETTINGS = {
 }
 
 
-def compile_linux_launcher() -> Path:
-    c_src = ROOT / "tools" / "native_launcher_linux64.c"
-    out_bin = ROOT / "AnomalyStudio"
+def compile_linux_launcher(out_bin: Path, root: Path = ROOT) -> Path:
+    c_src = root / "tools" / "native_launcher_linux64.c"
+    if c_src.is_symlink() or not c_src.is_file():
+        raise RuntimeError(f"Missing Linux launcher source: {c_src}")
+    out_bin.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["gcc", "-O2", "-s", str(c_src), "-o", str(out_bin)], check=True)
-    out_bin.chmod(out_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    out_bin.chmod(0o755)
     return out_bin
 
 
-def populate_common_tree(stage_root: Path) -> None:
+def _source_date_epoch() -> int:
+    raw = os.environ.get("SOURCE_DATE_EPOCH", "")
+    try:
+        return max(0, int(raw)) if raw else 0
+    except ValueError:
+        return 0
+
+
+def _reject_symlinks(tree: Path, what: str) -> None:
+    for item in tree.rglob("*"):
+        if item.is_symlink():
+            raise RuntimeError(f"Refusing to package symlink in {what}: {item}")
+
+
+def write_tar_gz_deterministic(stage_root: Path, out_path: Path) -> None:
+    """tar.gz with normalised metadata: same stage -> same bytes."""
+    epoch = _source_date_epoch()
+    with out_path.open("wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw,
+                           compresslevel=6, mtime=epoch) as gz:
+            with tarfile.open(fileobj=gz, mode="w") as tf:
+                for item in sorted(stage_root.rglob("*")):
+                    arc = "AnomalyStudio/" + item.relative_to(stage_root).as_posix()
+                    info = tf.gettarinfo(str(item), arcname=arc)
+                    info.mtime = epoch
+                    info.uid = info.gid = 0
+                    info.uname = info.gname = ""
+                    info.mode = 0o755 if (item.is_dir() or os.access(item, os.X_OK)) else 0o644
+                    if item.is_dir():
+                        tf.addfile(info)
+                    elif item.is_file() and not item.is_symlink():
+                        with item.open("rb") as fh:
+                            tf.addfile(info, fh)
+                    else:
+                        raise RuntimeError(f"Refusing to package non-regular file: {item}")
+
+
+def write_zip_deterministic(stage_root: Path, out_path: Path) -> None:
+    epoch = _source_date_epoch()
+    # ZIP timestamps cannot predate 1980; clamp instead of crashing.
+    import time as _time
+    date_time = _time.gmtime(max(epoch, 315532800))[:6]
+    with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED,
+                         compresslevel=6) as zf:
+        for item in sorted(stage_root.rglob("*")):
+            if item.is_dir():
+                continue
+            if item.is_symlink() or not item.is_file():
+                raise RuntimeError(f"Refusing to package non-regular file: {item}")
+            arc = "AnomalyStudio/" + item.relative_to(stage_root).as_posix()
+            info = zipfile.ZipInfo(arc, date_time=date_time)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = (0o755 if os.access(item, os.X_OK) else 0o644) << 16
+            zf.writestr(info, item.read_bytes())
+
+
+def _safe_extract_tar(archive: Path, dest: Path) -> None:
+    dest_resolved = dest.resolve()
+    with tarfile.open(archive, "r:gz") as tf:
+        for member in tf.getmembers():
+            target = (dest_resolved / member.name).resolve()
+            if target != dest_resolved and dest_resolved not in target.parents:
+                raise RuntimeError(f"Archive member escapes destination: {member.name}")
+            if member.islnk() or member.issym():
+                raise RuntimeError(f"Archive contains a link member: {member.name}")
+        tf.extractall(dest_resolved)  # members validated above
+
+
+def _safe_extract_zip(archive: Path, dest: Path) -> None:
+    dest_resolved = dest.resolve()
+    with zipfile.ZipFile(archive, "r") as zf:
+        for info in zf.infolist():
+            target = (dest_resolved / info.filename).resolve()
+            if target != dest_resolved and dest_resolved not in target.parents:
+                raise RuntimeError(f"Archive member escapes destination: {info.filename}")
+            mode = (info.external_attr >> 16) & 0o170000
+            if mode == 0o120000:
+                raise RuntimeError(f"Archive contains a symlink member: {info.filename}")
+        zf.extractall(dest_resolved)  # members validated above
+
+
+def populate_common_tree(stage_root: Path, root: Path = ROOT) -> None:
+    """Stage ONLY git-tracked files (allowlist) + clean default settings.
+
+    Untracked data is never copied: no index/spawns_parsed/ (derived
+    from game data), no local settings, no caches, no user projects.
+    Tracked symlinks are refused - copy2 would follow them and pack
+    whatever they point at.
+    """
     stage_root.mkdir(parents=True, exist_ok=True)
-    # 1. Copy tracked git files first (except dev-only or local files)
-    tracked = subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True).splitlines()
+    tracked = subprocess.check_output(
+        ["git", "ls-files"], cwd=root, text=True).splitlines()
+    root_resolved = root.resolve()
     for rel in tracked:
         if rel in (".gitignore",):
             continue
-        src = ROOT / rel
+        rel_path = Path(rel)
+        if rel_path.is_absolute() or ".." in rel_path.parts:
+            raise RuntimeError(f"Refusing tracked path escaping repo: {rel}")
+        src = root / rel
+        if src.is_symlink():
+            raise RuntimeError(f"Refusing to package tracked symlink: {rel}")
         if not src.is_file():
             continue
+        if root_resolved not in src.resolve().parents:
+            raise RuntimeError(f"Refusing tracked file outside repo: {rel}")
         dst = stage_root / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
 
-    # 2. Ensure all index/*.json and subdirectories are included
-    idx_src = ROOT / "index"
-    idx_dst = stage_root / "index"
-    idx_dst.mkdir(parents=True, exist_ok=True)
-    for item in idx_src.iterdir():
-        if item.name.startswith("."):
-            continue
-        target = idx_dst / item.name
-        if item.is_dir():
-            if target.exists():
-                shutil.rmtree(target)
-            shutil.copytree(item, target)
-        elif item.is_file():
-            shutil.copy2(item, target)
-
-    # 3. Write clean default studio_settings.json (never bundle studio_settings.local.json)
+    # Clean default settings; a tracked/local settings file must never
+    # leak machine paths into the release.
     cfg_dir = stage_root / "config"
     cfg_dir.mkdir(parents=True, exist_ok=True)
     (cfg_dir / "studio_settings.json").write_text(
@@ -108,57 +196,59 @@ def populate_common_tree(stage_root: Path) -> None:
     if local_cfg.exists():
         local_cfg.unlink()
 
-    # 4. Create empty runtime directories expected by standalone install
+    # Empty runtime directories expected by the standalone install.
     for empty_dir in ("exports", "addons_input", ".studio_cache", "_tex_cache", "projects/default/gamedata"):
         (stage_root / empty_dir).mkdir(parents=True, exist_ok=True)
 
 
-def build_archives() -> tuple[Path, Path]:
-    RELEASES_DIR.mkdir(parents=True, exist_ok=True)
-    linux_bin = compile_linux_launcher()
-    win_exe = ROOT / "AnomalyStudio.exe"
-    win_bat = ROOT / "launch_anomaly_studio.bat"
-    win_py = ROOT / "tools" / "win_runtime" / "python"
+def build_archives(root: Path = ROOT, releases_dir: Path = RELEASES_DIR) -> tuple[Path, Path]:
+    releases_dir.mkdir(parents=True, exist_ok=True)
+    win_exe = root / "AnomalyStudio.exe"
+    win_bat = root / "launch_anomaly_studio.bat"
+    win_py = root / "tools" / "win_runtime" / "python"
 
-    if not win_exe.is_file():
+    if win_exe.is_symlink() or not win_exe.is_file():
         raise RuntimeError(f"Missing Windows launcher binary: {win_exe}")
     if not win_py.is_dir() or not (win_py / "pythonw.exe").is_file():
         raise RuntimeError(f"Missing Windows embedded Python runtime: {win_py}")
+    _reject_symlinks(win_py, "Windows embedded Python runtime")
 
-    with tempfile.TemporaryDirectory(prefix="anomaly_studio_pkg_") as tmp:
-        tmp_p = Path(tmp)
+    linux_tar_path = releases_dir / LINUX_TAR_NAME
+    win_zip_path = releases_dir / WINDOWS_ZIP_NAME
+    # Build into temp files in the releases dir, then atomically rename
+    # BOTH over the previous release. A failed build never leaves a
+    # half-written archive where a good one used to be.
+    tmp_linux = releases_dir / (LINUX_TAR_NAME + ".tmp")
+    tmp_win = releases_dir / (WINDOWS_ZIP_NAME + ".tmp")
+    try:
+        with tempfile.TemporaryDirectory(prefix="anomaly_studio_pkg_") as tmp:
+            tmp_p = Path(tmp)
 
-        # --- Build Linux Archive ---
-        lin_stage = tmp_p / "linux" / "AnomalyStudio"
-        populate_common_tree(lin_stage)
-        shutil.copy2(linux_bin, lin_stage / "AnomalyStudio")
-        (lin_stage / "AnomalyStudio").chmod(0o755)
-        (lin_stage / "launch_anomaly_studio.sh").chmod(0o755)
-        # Create start_studio.sh alias for users who run ./start_studio.sh
-        shutil.copy2(lin_stage / "launch_anomaly_studio.sh", lin_stage / "start_studio.sh")
-        (lin_stage / "start_studio.sh").chmod(0o755)
+            lin_stage = tmp_p / "linux" / "AnomalyStudio"
+            populate_common_tree(lin_stage, root=root)
+            compile_linux_launcher(lin_stage / "AnomalyStudio", root=root)
+            (lin_stage / "launch_anomaly_studio.sh").chmod(0o755)
+            shutil.copy2(lin_stage / "launch_anomaly_studio.sh", lin_stage / "start_studio.sh")
+            (lin_stage / "start_studio.sh").chmod(0o755)
+            write_tar_gz_deterministic(lin_stage, tmp_linux)
 
-        linux_tar_path = RELEASES_DIR / LINUX_TAR_NAME
-        with tarfile.open(linux_tar_path, "w:gz", compresslevel=6) as tf:
-            tf.add(lin_stage, arcname="AnomalyStudio")
-
-        # --- Build Windows Archive ---
-        win_stage = tmp_p / "windows" / "AnomalyStudio"
-        populate_common_tree(win_stage)
-        shutil.copy2(win_exe, win_stage / "AnomalyStudio.exe")
-        if win_bat.is_file():
-            shutil.copy2(win_bat, win_stage / "launch_anomaly_studio.bat")
-            shutil.copy2(win_bat, win_stage / "AnomalyStudio.bat")
-        shutil.copytree(win_py, win_stage / "python")
-
-        win_zip_path = RELEASES_DIR / WINDOWS_ZIP_NAME
-        with zipfile.ZipFile(win_zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-            for item in sorted(win_stage.rglob("*")):
-                rel = item.relative_to(win_stage.parent)
-                if item.is_dir():
-                    continue
-                zf.write(item, rel.as_posix())
-
+            win_stage = tmp_p / "windows" / "AnomalyStudio"
+            populate_common_tree(win_stage, root=root)
+            shutil.copy2(win_exe, win_stage / "AnomalyStudio.exe")
+            if win_bat.is_file() and not win_bat.is_symlink():
+                shutil.copy2(win_bat, win_stage / "launch_anomaly_studio.bat")
+                shutil.copy2(win_bat, win_stage / "AnomalyStudio.bat")
+            shutil.copytree(win_py, win_stage / "python")
+            write_zip_deterministic(win_stage, tmp_win)
+        os.replace(tmp_linux, linux_tar_path)
+        os.replace(tmp_win, win_zip_path)
+    except BaseException:
+        for tmp_file in (tmp_linux, tmp_win):
+            try:
+                tmp_file.unlink()
+            except OSError:
+                pass
+        raise
     return linux_tar_path, win_zip_path
 
 
@@ -191,10 +281,8 @@ def verify_release_archives(linux_tar_path: Path | None = None, win_zip_path: Pa
         lin_extract.mkdir()
         win_extract.mkdir()
 
-        with tarfile.open(linux_tar_path, "r:gz") as tf:
-            tf.extractall(lin_extract)
-        with zipfile.ZipFile(win_zip_path, "r") as zf:
-            zf.extractall(win_extract)
+        _safe_extract_tar(linux_tar_path, lin_extract)
+        _safe_extract_zip(win_zip_path, win_extract)
 
         lin_root = lin_extract / "AnomalyStudio"
         win_root = win_extract / "AnomalyStudio"
@@ -209,6 +297,7 @@ def verify_release_archives(linux_tar_path: Path | None = None, win_zip_path: Pa
             "backend/native/libxr_unpack.so",
             "frontend/index.html",
             "frontend/studio_utils.js",
+            "frontend/studio_history.js",
             "frontend/studio_pro_tabs.js",
             "frontend/studio_v010_alpha.js",
             "frontend/studio_play_mode.js",
@@ -224,8 +313,6 @@ def verify_release_archives(linux_tar_path: Path | None = None, win_zip_path: Pa
             "backend/ai_graph.py",
             "backend/play_in_engine.py",
             "index/verified_spawn_catalog.json",
-            "index/spawns_parsed/_summary.json",
-            "index/spawns_parsed/l01_escape_spawns.json",
             "index/ltx_sections_index.json",
             "index/game_graph_gvids.json",
             "config/studio_settings.json",
@@ -251,6 +338,7 @@ def verify_release_archives(linux_tar_path: Path | None = None, win_zip_path: Pa
             "backend/fast_cform.dll",
             "frontend/index.html",
             "frontend/studio_utils.js",
+            "frontend/studio_history.js",
             "frontend/studio_pro_tabs.js",
             "frontend/studio_v010_alpha.js",
             "frontend/studio_play_mode.js",
@@ -266,8 +354,6 @@ def verify_release_archives(linux_tar_path: Path | None = None, win_zip_path: Pa
             "backend/ai_graph.py",
             "backend/play_in_engine.py",
             "index/verified_spawn_catalog.json",
-            "index/spawns_parsed/_summary.json",
-            "index/spawns_parsed/l01_escape_spawns.json",
             "config/studio_settings.json",
             "README.md",
         ]
@@ -280,6 +366,8 @@ def verify_release_archives(linux_tar_path: Path | None = None, win_zip_path: Pa
         for label, rdir in (("LINUX", lin_root), ("WINDOWS", win_root)):
             if (rdir / "config" / "studio_settings.local.json").exists():
                 errors.append(f"[{label} ARCHIVE] Must NOT bundle studio_settings.local.json!")
+            if (rdir / "index" / "spawns_parsed").exists():
+                errors.append(f"[{label} ARCHIVE] Must NOT bundle untracked index/spawns_parsed/ (derived game data)!")
             cfg_p = rdir / "config" / "studio_settings.json"
             if cfg_p.is_file():
                 cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
@@ -333,14 +421,9 @@ if __name__ == "__main__":
     lin_p, win_p = build_archives()
     rc = verify_release_archives(lin_p, win_p)
     if rc == 0:
-        # Sync verified extracted copy to local Desktop and Downloads
-        desktop_dir = Path.home() / "Desktop" / "AnomalyStudio"
-        if desktop_dir.parent.is_dir():
-            if desktop_dir.exists():
-                shutil.rmtree(desktop_dir)
-            with tarfile.open(lin_p, "r:gz") as tf:
-                tf.extractall(desktop_dir.parent)
-        dl_dir = Path.home() / "Downloads"
-        if dl_dir.is_dir():
-            shutil.copy2(lin_p, dl_dir / LINUX_TAR_NAME)
+        # Deliberately no Desktop/Downloads sync: recursively deleting
+        # ~/Desktop/AnomalyStudio (a path the user may have repurposed)
+        # is exactly the kind of foreign-path destruction a release
+        # builder must never do. Copy manually if wanted.
+        print(f"Release archives ready:\n  {lin_p}\n  {win_p}")
     sys.exit(rc)

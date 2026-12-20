@@ -434,8 +434,7 @@
   async function loadCampaignGraph(fileName) {
     try {
       const res = await fetch("/api/quests/campaign/" + encodeURIComponent(fileName));
-      graphUndoStack = [];
-      graphRedoStack = [];
+      window.studioHistory?.clearKinds(["graph"]);
       currentLayoutMode = "serpentine";
       currentGraph = await res.json();
       (currentGraph.nodes || []).forEach((n) => {
@@ -504,8 +503,7 @@
       listEl.querySelectorAll(".list-item").forEach((el) => {
         el.addEventListener("click", async () => {
           const res = await fetch("/api/quests/dialog/" + encodeURIComponent(el.dataset.did));
-          graphUndoStack = [];
-          graphRedoStack = [];
+          window.studioHistory?.clearKinds(["graph"]);
           currentLayoutMode = "serpentine";
           currentGraph = await res.json();
           computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
@@ -541,8 +539,6 @@
   }
 
 
-  let graphUndoStack = [];
-  let graphRedoStack = [];
   let currentLayoutMode = "serpentine"; // "serpentine" (screen-fit S-curve) | "tree" (full L->R tree)
   const GRAPH_GRID_SIZE = 24;
 
@@ -552,54 +548,42 @@
     return Math.max(GRAPH_GRID_SIZE, Math.round(val / GRAPH_GRID_SIZE) * GRAPH_GRID_SIZE);
   }
 
+  // Graph edits record into the ONE studio history (kind "graph"), in
+  // order with spawn/placed/visual edits. No parallel graph stacks.
   function syncGraphUndoButtons() {
-    const uBtn = document.getElementById("btnGraphUndo");
-    const rBtn = document.getElementById("btnGraphRedo");
-    if (uBtn) {
-      uBtn.textContent = `Undo (${graphUndoStack.length})`;
-      uBtn.style.borderColor = graphUndoStack.length ? "#38bdf8" : "#334155";
-      uBtn.style.color = graphUndoStack.length ? "#38bdf8" : "#94a3b8";
-    }
-    if (rBtn) {
-      rBtn.textContent = `Redo (${graphRedoStack.length})`;
-      rBtn.style.borderColor = graphRedoStack.length ? "#38bdf8" : "#334155";
-      rBtn.style.color = graphRedoStack.length ? "#38bdf8" : "#94a3b8";
-    }
-    const topU = document.getElementById("btnV010Undo");
-    const topR = document.getElementById("btnV010Redo");
-    if (topU && document.getElementById("tab-quests")?.classList.contains("active")) {
-      topU.textContent = graphUndoStack.length ? `Undo (${graphUndoStack.length})` : "Undo (Ctrl+Z)";
-    }
-    if (topR && document.getElementById("tab-quests")?.classList.contains("active")) {
-      topR.textContent = graphRedoStack.length ? `Redo (${graphRedoStack.length})` : "Redo (Ctrl+Y)";
-    }
+    window.syncStudioHistoryButtons?.();
   }
 
-  function snapshotCurrentGraph(actionLabel) {
-    return JSON.stringify({
-      action: actionLabel || "Graph edit",
+  function snapshotCurrentGraph() {
+    return {
       layoutMode: currentLayoutMode,
       nodes: (currentGraph.nodes || []).map((n) => ({ ...n })),
       edges: (currentGraph.edges || []).map((e) => ({ ...e })),
       selectedId: selectedQuestNode ? selectedQuestNode.id : null,
-    });
+    };
+  }
+
+  function restoreGraphSnapshot(snap) {
+    currentLayoutMode = snap.layoutMode || currentLayoutMode;
+    currentGraph.nodes = snap.nodes || [];
+    currentGraph.edges = snap.edges || [];
+    selectedQuestNode = (currentGraph.nodes || []).find((x) => x.id === snap.selectedId) || currentGraph.nodes[0] || null;
+    renderBlueprintGraph();
+    if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
   }
 
   function pushGraphUndoState(actionLabel = "Graph edit") {
-    try {
-      const snap = snapshotCurrentGraph(actionLabel);
-      if (graphUndoStack.length > 0) {
-        const prevObj = JSON.parse(graphUndoStack[graphUndoStack.length - 1]);
-        const curObj = JSON.parse(snap);
-        if (JSON.stringify(prevObj.nodes) === JSON.stringify(curObj.nodes) && JSON.stringify(prevObj.edges) === JSON.stringify(curObj.edges)) {
-          return;
-        }
-      }
-      graphUndoStack.push(snap);
-      if (graphUndoStack.length > 100) graphUndoStack.shift();
-      graphRedoStack = [];
-      syncGraphUndoButtons();
-    } catch (e) {}
+    if (!window.studioHistory || !currentGraph) return;
+    const before = snapshotCurrentGraph();
+    window.studioHistory.recordSnapshot({
+      kind: "graph",
+      label: actionLabel,
+      before,
+      // Dedupe on graph content only (selection/layout churn is not an edit).
+      dedupeKey: JSON.stringify([before.nodes, before.edges]),
+      capture: snapshotCurrentGraph,
+      restore: restoreGraphSnapshot,
+    });
   }
 
 
@@ -616,43 +600,15 @@
     return await res.json();
   };
 
+  // Kept for the QA suite / older callers: undoes/redoes the unified
+  // history top entry. Snapshot restores apply synchronously, so the
+  // graph is already restored when this returns the promise.
   window.undoQuestOrDialogGraph = function () {
-    if (!graphUndoStack.length) return false;
-    try {
-      graphRedoStack.push(snapshotCurrentGraph("Redo step"));
-      const prev = JSON.parse(graphUndoStack.pop());
-      currentLayoutMode = prev.layoutMode || currentLayoutMode;
-      currentGraph.nodes = prev.nodes || [];
-      currentGraph.edges = prev.edges || [];
-      selectedQuestNode = (currentGraph.nodes || []).find((x) => x.id === prev.selectedId) || currentGraph.nodes[0] || null;
-      renderBlueprintGraph();
-      if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
-      syncGraphUndoButtons();
-      (window.showStudioToast || console.log)(`Undo: ${prev.action || "Graph step"} (${graphUndoStack.length} left)`, false);
-      fetch("/api/console/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ level: "info", category: "graph", msg_en: `Undo Graph: ${prev.action || "step"} (${graphUndoStack.length} remaining)`, msg_ru: `Отмена (Граф): ${prev.action || "шаг"}` }) }).catch(() => {});
-      return true;
-    } catch (e) {
-      return false;
-    }
+    return window.triggerStudioUndo ? window.triggerStudioUndo() : Promise.resolve({ ok: false });
   };
 
   window.redoQuestOrDialogGraph = function () {
-    if (!graphRedoStack.length) return false;
-    try {
-      graphUndoStack.push(snapshotCurrentGraph("Undo step"));
-      const nxt = JSON.parse(graphRedoStack.pop());
-      currentLayoutMode = nxt.layoutMode || currentLayoutMode;
-      currentGraph.nodes = nxt.nodes || [];
-      currentGraph.edges = nxt.edges || [];
-      selectedQuestNode = (currentGraph.nodes || []).find((x) => x.id === nxt.selectedId) || currentGraph.nodes[0] || null;
-      renderBlueprintGraph();
-      if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
-      syncGraphUndoButtons();
-      (window.showStudioToast || console.log)(`Redo: ${nxt.action || "Graph step"}`, false);
-      return true;
-    } catch (e) {
-      return false;
-    }
+    return window.triggerStudioRedo ? window.triggerStudioRedo() : Promise.resolve({ ok: false });
   };
 
   function computeHierarchicalGraphLayout(nodes, edges, mode = "serpentine") {
@@ -1936,6 +1892,7 @@
         if (bEl) bEl.textContent = `LVID ${d.object.lvid} | GVID ${d.object.gvid}`;
         window.placedStudioObjects = d.objects || [];
         window.selectedStudioObjectId = d.object.id;
+        window.recordPlacedObjectHistory?.(`Place quest item '${itemSec}'`);
         if (typeof window.renderPlaced3DObjectsOnMap === "function") window.renderPlaced3DObjectsOnMap();
         const notice = `Spawned "${itemSec}" on ${d.object.level} at (${d.object.x}, ${d.object.y}, ${d.object.z}) [LVID ${d.object.lvid}, GVID ${d.object.gvid}]!`;
         if (msgEl) msgEl.textContent = notice;
@@ -2218,14 +2175,10 @@
     });
 
     document.getElementById("btnGraphUndo")?.addEventListener("click", () => {
-      if (!window.undoQuestOrDialogGraph()) {
-        window.triggerStudioUndo?.();
-      }
+      window.triggerStudioUndo?.();
     });
     document.getElementById("btnGraphRedo")?.addEventListener("click", () => {
-      if (!window.redoQuestOrDialogGraph()) {
-        window.triggerStudioRedo?.();
-      }
+      window.triggerStudioRedo?.();
     });
 
     window.exportSingleQuestMo2Zip = async function (questNode) {
@@ -2368,6 +2321,7 @@
         st.questNode.spawn_level = d.object.level;
         window.placedStudioObjects = d.objects || [];
         window.selectedStudioObjectId = d.object.id;
+        window.recordPlacedObjectHistory?.(`Place quest item '${st.itemSection}'`);
         if (typeof window.renderPlaced3DObjectsOnMap === "function") window.renderPlaced3DObjectsOnMap();
       }
       const banner = document.getElementById("quest3DPickBanner");
@@ -4025,8 +3979,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           // Switch to Dialogs sub-tab and load dm_encrypted_pda (6 phrases)
           document.getElementById("qSubTabDialogs")?.click();
           const res = await fetch("/api/quests/dialog/dm_encrypted_pda");
-          graphUndoStack = [];
-          graphRedoStack = [];
+          window.studioHistory?.clearKinds(["graph"]);
           currentLayoutMode = "serpentine";
           currentGraph = await res.json();
           computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
@@ -4293,11 +4246,8 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
             statusBadge3D.includes("0 reload duplicates")
           );
           if (placedRes?.ok && placedRes?.object?.id && params.get("keep_lua_demo") !== "1") {
-            await fetch("/api/placement/action", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ op: "delete", id: placedRes.object.id, level: window.currentLevel || "l01_escape" }),
-            });
+            window.selectedStudioObjectId = placedRes.object.id;
+            await window.deleteSelectedStudio3DObject?.();
             window.refreshPlacedObjectsForLevel?.(window.currentLevel || "l01_escape");
           }
           results.test14_lua_placer_3d_to_alife_vm = luaPlacerPassed;

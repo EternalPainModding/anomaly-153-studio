@@ -33,6 +33,13 @@ from typing import Any, Dict, List, Optional, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_write_text  # noqa: E402
+from parser_caps import (  # noqa: E402
+    MAX_INCLUDE_DEPTH,
+    MAX_INCLUDE_MATCHES,
+    MAX_PARENT_DEPTH,
+    glob_capped,
+    read_text_capped,
+)
 from path_security import PathTraversalError, is_within, safe_join  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -268,15 +275,17 @@ def verify_mesh_exists(raw_visual: str, meshes_dir: Path = MESHES_DIR) -> Tuple[
 
 def _load_string_tables(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, str], Dict[str, str]]:
     """Loads English and Russian string tables from `configs/text/{eng,rus}/*.xml`."""
-    rx = re.compile(r'<string\s+id="([^"]+)"\s*>\s*<text>(.*?)</text>\s*</string>', re.S)
+    rx = re.compile(r'<string\s+id="([^"]{1,256})"\s*>\s*<text>(.{0,65536}?)</text>\s*</string>', re.S)
     tables: Dict[str, Dict[str, str]] = {"eng": {}, "rus": {}}
     for lang in ("eng", "rus"):
         st_dir = configs_dir / "text" / lang
         if not st_dir.is_dir():
             continue
-        for xf in sorted(st_dir.glob("*.xml")):
+        for xf in glob_capped(st_dir, "*.xml"):
             try:
-                raw = xf.read_bytes().decode("cp1251", "ignore")
+                raw = read_text_capped(xf)
+                if raw is None:
+                    continue
                 for sid, txt in rx.findall(raw):
                     tables[lang][sid.strip()] = re.sub(r"\s+", " ", txt.strip())
             except Exception:
@@ -298,7 +307,13 @@ def _parse_all_ltx_configs(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, D
 
     configs_root = configs_dir.resolve()
 
-    def _load_file(fpath: Path) -> None:
+    def _load_file(fpath: Path, depth: int = 0) -> None:
+        if depth > MAX_INCLUDE_DEPTH:
+            logger.warning(
+                "Skipping LTX #include chain deeper than %d at %s",
+                MAX_INCLUDE_DEPTH, fpath,
+            )
+            return
         try:
             resolved_path = fpath.resolve()
         except Exception:
@@ -315,10 +330,8 @@ def _parse_all_ltx_configs(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, D
             return
         visited.add(resolved_path)
 
-        try:
-            raw_text = resolved_path.read_bytes().decode("cp1251", "ignore")
-        except Exception:
-            logger.debug("Could not read LTX file %s", resolved_path, exc_info=True)
+        raw_text = read_text_capped(resolved_path)
+        if raw_text is None:
             return
 
         try:
@@ -335,18 +348,34 @@ def _parse_all_ltx_configs(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, D
                 m = re.search(r'"([^"]+)"', s)
                 if m:
                     inc_rel = m.group(1).replace("\\", "/")
-                    if any(ch in inc_rel for ch in "*?["):
+                    if "\x00" in inc_rel:
+                        # Corrupt/mutated config: a NUL byte makes path
+                        # resolution raise ValueError. Skip, never crash.
+                        logger.warning(
+                            "Skipping LTX #include with NUL byte in %s",
+                            resolved_path,
+                        )
+                    elif any(ch in inc_rel for ch in "*?["):
                         # Glob include (e.g. "items\\*.ltx"): the pattern
                         # itself must stay relative and inside configs/;
                         # _load_file re-checks every match.
-                        if inc_rel.startswith("/") or re.match(r"^[A-Za-z]:", inc_rel):
+                        if (
+                            inc_rel.startswith("/")
+                            or re.match(r"^[A-Za-z]:", inc_rel)
+                            or ".." in inc_rel.split("/")
+                        ):
+                            # A glob must never even *scan* outside the
+                            # including file's tree, let alone load from it.
                             logger.warning(
-                                "Skipping absolute LTX #include %r in %s",
+                                "Skipping escaping LTX glob #include %r in %s",
                                 inc_rel, resolved_path,
                             )
                         else:
-                            for g in sorted(resolved_path.parent.glob(inc_rel)):
-                                _load_file(g)
+                            for g in glob_capped(
+                                resolved_path.parent, inc_rel,
+                                limit=MAX_INCLUDE_MATCHES,
+                            ):
+                                _load_file(g, depth + 1)
                     else:
                         try:
                             inc_target = safe_join(resolved_path.parent, inc_rel)
@@ -361,7 +390,7 @@ def _parse_all_ltx_configs(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, D
                                 )
                                 continue
                         if inc_target.is_file():
-                            _load_file(inc_target)
+                            _load_file(inc_target, depth + 1)
                 continue
             if s.startswith("[") and "]" in s:
                 rb = s.index("]")
@@ -385,7 +414,7 @@ def _parse_all_ltx_configs(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, D
     sys_ltx = configs_dir / "system.ltx"
     if sys_ltx.is_file():
         _load_file(sys_ltx)
-    for extra_ltx in sorted(configs_dir.rglob("*.ltx")):
+    for extra_ltx in glob_capped(configs_dir, "*.ltx", recursive=True):
         if extra_ltx.resolve() not in visited:
             _load_file(extra_ltx)
 
@@ -396,12 +425,15 @@ def _parse_all_ltx_configs(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, D
             return resolved_memo[sec]
         if stack is None:
             stack = set()
-        if sec in stack:
+        if sec in stack or len(stack) >= MAX_PARENT_DEPTH:
             return dict(raw_sections.get(sec, {}))
         stack.add(sec)
-        merged: Dict[str, str] = {}
-        for parent in parents_map.get(sec, []):
-            merged.update(_resolve_section(parent, stack))
+        try:
+            merged: Dict[str, str] = {}
+            for parent in parents_map.get(sec, []):
+                merged.update(_resolve_section(parent, stack))
+        finally:
+            stack.discard(sec)
         merged.update(raw_sections.get(sec, {}))
         resolved_memo[sec] = merged
         return merged
@@ -422,9 +454,9 @@ def _parse_character_profile_visuals(
     """
     profile_to_class: Dict[str, str] = {}
     npc_prof_path = configs_dir / "gameplay" / "npc_profile.xml"
-    if npc_prof_path.is_file():
-        raw = npc_prof_path.read_bytes().decode("cp1251", "ignore")
-        for m in re.finditer(r'<character\s+id="([^"]+)"\s*>(.*?)</character>', raw, re.S):
+    raw = read_text_capped(npc_prof_path) if npc_prof_path.is_file() else None
+    if raw is not None:
+        for m in re.finditer(r'<character\s+id="([^"]{1,256})"\s*>(.{0,262144}?)</character>', raw, re.S):
             cid = m.group(1).strip()
             body = m.group(2)
             cls_m = re.search(r"<class>\s*([^<\s]+)\s*</class>", body)
@@ -437,8 +469,10 @@ def _parse_character_profile_visuals(
     include_to_class: Dict[str, str] = {}
     profiles_dir = configs_dir / "gameplay" / "profiles"
     if profiles_dir.is_dir():
-        for pf in sorted(profiles_dir.glob("*.xml")):
-            raw = pf.read_bytes().decode("cp1251", "ignore")
+        for pf in glob_capped(profiles_dir, "*.xml"):
+            raw = read_text_capped(pf)
+            if raw is None:
+                continue
             cls_m = re.search(r"<class>\s*([^<\s]+)\s*</class>", raw)
             if cls_m:
                 include_to_class[pf.name] = cls_m.group(1).strip()
@@ -447,10 +481,12 @@ def _parse_character_profile_visuals(
     class_to_xml: Dict[str, str] = {}
     gameplay_dir = configs_dir / "gameplay"
     if gameplay_dir.is_dir():
-        for xf in sorted(gameplay_dir.glob("character_desc*.xml")):
-            raw = xf.read_bytes().decode("cp1251", "ignore")
+        for xf in glob_capped(gameplay_dir, "character_desc*.xml"):
+            raw = read_text_capped(xf)
+            if raw is None:
+                continue
             rel_xml = f"gameplay/{xf.name}"
-            for m in re.finditer(r'<specific_character\s+id="([^"]+)"[^>]*>(.*?)</specific_character>', raw, re.S):
+            for m in re.finditer(r'<specific_character\s+id="([^"]{1,256})"[^>]*>(.{0,262144}?)</specific_character>', raw, re.S):
                 sc_id = m.group(1).strip()
                 body = m.group(2)
                 vis_m = re.search(r"<visual>\s*([^<\s]+)\s*</visual>", body)
