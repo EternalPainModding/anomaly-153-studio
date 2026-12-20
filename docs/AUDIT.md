@@ -2602,3 +2602,197 @@ jede weitere Format-Kompression. Nächster Schritt unverändert:
 Playtest an Nils' Installation (Blocker 1 aus Paket M —
 dort auch Ladezeit/FPS auf der 5600G und Bild mit
 Basis-Texturen), danach Release-Paket (Bump + Build + DLL).
+
+## Paket P: CFORM-Index-Varint (CFR4) + Kaltstart + Gesamt-Regression (20.12.2026, Nacht)
+
+### Entscheidung: Tri-Delta-Varint gebaut (verlustfrei)
+
+Offen aus Paket O: CFORM-Indizes 44,8 MB (Promzone, Uint32),
+Varint-Schätzung ~13,7 MB. Vor dem Bau auf allen fünf
+New-Levels-Leveln vermessen (echte CFR3-Payloads) und die
+JS-Decode-Kosten in Node auf dem echten Promzone-Indexstrom
+gebencht (Best-of-5, inkl. Bereichsvalidierung jedes Index):
+
+| Schema | Promzone-Indizes | Decode (Node) |
+|---|---:|---:|
+| Uint32 roh (CFR3) | 44,83 MB | View, ~0 ms (Kopie 20–23 ms) |
+| Stream-Delta zigzag/LEB128 | 13,67 MB | ~127 ms |
+| **Tri-Delta (gebaut)** | **13,48 MB** | **~104 ms** |
+| Block-lokal Uint16 (512 Tris) | 23,76 MB | — (verworfen) |
+| zlib-6 auf Rohindizes (Referenz) | 13,96 MB | — (kein HTTP-gzip im Server) |
+
+Tri-Delta: pro Kategorie (Prädiktor-Reset an jeder der 6
+Kategoriegrenzen) `d0 = i0 − prev_i0`, `d1 = i1 − i0`,
+`d2 = i2 − i0`, zigzag + unsigned LEB128. Verlustfrei — der
+Decoder stellt die exakten Uint32-Indizes wieder her (am echten
+Promzone-Strom bytegenau verifiziert), Sichtprüfung/Picking/Snap
+sehen also dieselben Oberflächen; der Preis ist ~104 ms Decode
+statt Zero-Copy-View, der Gewinn 31,4 MB weniger Payload und
+Cache-RAM pro Level.
+
+**CFR4** (Magic `0x34524643`) = CFR3-Layout, aber statt
+Uint32-Indizes: Uint32-Sektionslänge + Varint-Strom + Padding
+auf 2-Byte-Grenze vor Materialien/Sektoren. Neuer C-Packer
+`pack_indices_delta_varint` in `fast_cform.c` (`.so` neu gebaut
+und committet wie Paket F/O; Windows-DLL weiter nicht neu
+gebaut). Generationen: CFR4 (alle Packer), CFR3 (kein
+Varint-Packer, z. B. alte DLL), CFR2, CFRM — `payload_decode.js`
+dekodiert alle per Magic, validiert Sektionslänge
+(3–15 B/Index), Varint-Länge (≤ 5 B), jeden Index in
+`[0, verts)` und exaktes Stromende; Korruption wirft einen
+klaren Fehler statt Müll zu rendern. Lehnt der Packer ab
+(Index ≥ Verts, Kategorie-Summe ≠ Faces), serviert der Encoder
+ehrlich CFR3 mit Warnung statt eines Streams, den der Decoder
+ablehnen würde.
+
+| CFORM-Payload | CFR3 | CFR4 |
+|---|---:|---:|
+| promzona | 80,88 MB | **49,52 MB** (−39 %) |
+| poselok_ug | ~109,1 MB | **66,75 MB** |
+| collaider | ~27,3 MB | **16,45 MB** |
+| grimwood | ~26,6 MB | **16,37 MB** |
+| bunker_a1 | ~4,0 MB | **2,39 MB** |
+| alle 5 (Cache-Fußabdruck) | ~248 MB | **~151 MB** |
+
+Geom+CFORM Promzone damit 181,5 → ~150,1 MB (vor Paket F:
+350,8 MB). Voller CFR4-Decode in Node (Positionen + Varint):
+~124 ms.
+
+### Kaltstart: Atlas/Splat/Materialisierung vermessen + gefixt
+
+Methode wie Paket O (isolierte Kopie, frische Caches, Requests
+wie das Frontend parallel: CFORM/Geom/AI/Spawns, danach
+Splat+Atlas-Seiten parallel; Server nur 127.0.0.1):
+
+| Kalt | vorher | nachher |
+|---|---:|---:|
+| collaider Texturen (Splat+2 Atlas-Seiten) | 13,93 s | **7,46 s** |
+| promzona Texturen (Splat+3 Atlas-Seiten) | 5,38 s | **3,28 s** |
+| promzona Splat allein | 1,83 s | 1,08–1,13 s |
+| Atlas-Seite materialisiert, kein Disk-Cache | 1,85–1,95 s | 1,0–1,25 s |
+| Splat-Build materialisiert | 1,99 s | 0,96 s |
+| Warm (gleicher Server) | 0,2–0,3 s Main | unverändert |
+
+Vier Ursachen, vier Fixes:
+
+1. **Materialisierung war global serialisiert.** Der
+   `_MOUNT_LOCK` hielt auch die Archiv-Extraktion
+   *verschiedener* Dateien — der eigentliche Kalt-Engpass
+   (parallele Tile-Vorbereitung allein änderte collaider kalt
+   gar nichts: 13,9 → 14,0 s). Extraktion ist thread-sicher
+   (eigene File-Handles/Puffer), also serialisiert
+   `_materialize_entry` jetzt pro Ziel über 64 gestreifte
+   Locks: gleiche Datei = gleicher Stripe (kein
+   Doppel-Extract/Backup-Rennen, per Test gezählt),
+   verschiedene Dateien extrahieren parallel. Mount-Repair und
+   Batch-Mounts (Core-Configs/ganzes Level) bleiben unter dem
+   globalen Lock; Lock-Ordnung Mount → Stripe, nie umgekehrt.
+2. **Atlas-Tiles sequenziell.** Vorbereitung (Resolve +
+   Materialisieren + DDS-Decode + Resize) jetzt parallel mit
+   hartem Cap `min(4, CPUs)`, globalem Semaphor über parallele
+   Seiten-Requests hinweg; Paste bleibt sequenziell in
+   Tile-Reihenfolge — Atlas-PNGs byteidentisch zum sequenziellen
+   Bau (Größen/Hash geprüft). Ein Tile-Fehler lässt jetzt nur
+   sein Tile grau statt die ganze Seite zu killen.
+3. **`resolve_dds_path` verwarf die Ensure-Rückgaben** und
+   leitete jeden Kandidaten neu über `_contained()`/
+   `Path.resolve()` her (~0,47 s einer 1,9-s-Atlas-Seite im
+   Profil). Fast-Path über die bereits materialisierten Ziele
+   in gleicher Prioritätsordnung — nur für Kleinschreib-Namen,
+   damit eine Original-Case-Loose-Datei weiter gewinnt;
+   Miss fällt unverändert in den vollen Scan.
+4. **Splat-PNG mit Default-`compress_level=6`** war 1,08 s der
+   1,99 s Splat-Build (2048², profiliert; Paket O hatte nur
+   Atlas/Splat pauschal ~0,1 s geschätzt). Jetzt Level 2 wie
+   der Atlas: 0,25 s Encode, +18 % Bytes (3,69 → 4,35 MB),
+   einmalig kalt, danach Disk-Cache, Pixel identisch.
+
+Frontend: Splat-Fetch/-Build startet jetzt parallel zu den
+Haupt-Payloads statt nach CFORM-Decode+Normalen+UV-Loop;
+Geom-Decode + Atlas-Seiten-Loads starten vor Winding-Fix/
+`computeVertexNormals`/UV-Loop statt erst in der
+Kategorie-Schleife — die Server-Build-Latenz überlappt jetzt
+die Main-Thread-Arbeit statt sich seriell anzuhängen.
+**Ehrliche Fortschrittsanzeige:** Die Meta-Zeile nennt Phase
+(Level-Daten → Meshes bauen), verstrichene Sekunden und die
+Zahl ausstehender Texturen („loading textures (N pending,
+Xs)…“ an der finalen Meta), bis die letzte Atlas-/Splat-
+Textur da ist oder ehrlich fehlschlug; kein Fake-Prozentwert
+mehr („Loading 100 % …“ entfernt). Timer stoppt im Erfolgs-
+und Fehlerpfad.
+
+Ehrlich bleibt: Kalt dominiert weiter die Erst-Materialisierung
+aus den `.db0` (collaider-Atlas-Seite kalt ~7,5 s); Main-Wall
+kalt (Level-Dateien + Payload-Builds) schwankt messbedingt
+(promzona 5,6–7,4 s) und wurde nicht angefasst.
+
+### Gesamt-Regression (Stichprobe)
+
+Volle Suite: **570 grün** (1 env-gated Skip), vorher 555.
+Stichprobe explizit: QA-Fälle (`test_qa_fixes_20261220`),
+Basis-Export-Gate (`test_promzone_base` + `test_export_security`),
+Graph-Persistenz/-Reset (Paket L/M), Gruppen (Paket N),
+typisierte Pins (Paket H), Quest-Blueprint (Paket G):
+119 Tests grün.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte
+Studio-Kopie außerhalb des Repos, Testdaten-Mount
+`new-levels-053`, Server nur 127.0.0.1, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-p/`.
+
+- collaider kalt: Fortschritts-Meta sichtbar („Loading
+  collaider: level data (CFORM, geometry, AI, spawns) (0.5s,
+  1 texture(s) pending)…“, `01`), danach texturiert mit
+  finaler Meta ohne Pending-Note (`02`).
+- promzona CFR4: Overview texturiert, keine Löcher/Risse/
+  Farbverschiebung gegenüber Paket O (`03`); Objekt am Bahnhof
+  platziert → Konsole „Placed … at (-154.0, -13.587, 22.0)“ —
+  exakt die Paket-O-Snap-Höhe, Picking/Snap auf den
+  Varint-Indizes also identisch (`04`).
+- Ehrliche Grenzen: Ein erster QA-Lauf mit Python ohne Pillow
+  (Atlas 404, grau) wurde verworfen; Platzieren/Snap brauchte
+  pausierte Render-Schleife, sonst hungerte SwiftShader die
+  Evaluates aus; das abschließende Cleanup-Delete lief in ein
+  SwiftShader-Timeout und ist **nicht** bestätigt (nur
+  Scratch-Kopie betroffen, Repo unberührt). Keine FPS-Aussage
+  für die 5600G-APU.
+
+### Tests
+
+`tests/test_paket_p_cform_varint_coldstart.py` (15 Tests):
+Varint-Roundtrip exakt inkl. Kategorie-Reset (Python-
+Referenzdecoder), Ablehnung bei Index ≥ Verts/falscher
+Kategorie-Summe/0-Faces, Packer-fehlt → None, CFR4-Magic +
+kleiner als CFR3, Fallback-Generationen CFR3/CFR2/CFRM,
+Out-of-Range → CFR3-Fallback, Python-Encode → Node-Decode-
+Roundtrip inkl. Korruption (absurde Sektionslänge, Trailing-
+Byte, Out-of-Range-Delta, 6-Byte-Varint, Trunkierung;
+`payload_decode_node_test.js` erweitert), Frontend-Wiring
+(Index-Stats, Splat-Prefetch vor Haupt-Fetch, Atlas-Start vor
+`computeVertexNormals`, Pending-Anzeige, kein Fake-100 %),
+Atlas-Worker-Cap, parallele Tiles in Reihenfolge (dominante
+Farbe pro Slot, Missing-Tile grau), Resolve-Fast-Path ohne
+Kandidaten-Scan, Mixed-Case behält Voll-Scan,
+Parallel-Materialisierung (24 Dateien × 2 gleichzeitig =
+24 Extracts, Inhalte exakt), Splat-PNG-Level.
+`tests/fast_cform_test.c`: NULL/Zero/Kategorie-Summe/OOB/
+Kapazität-Guards + Zigzag-Bytes des neuen Packers unter
+ASan/UBSan. Paket-O-Tests pinnen jetzt explizit die
+CFR3-Generation. Gesamtsuite: 555 → **570 grün**
+(1 env-gated Skip).
+
+### Offene Punkte / nächster Schritt
+
+`fast_cform.dll` (Windows) neu bauen, damit auch dort
+GEO4/CFR4 statt GEO3/CFR2 serviert wird (Release-Paket) —
+die Fallbacks sind getestet, aber Windows bekommt die
+Ersparnis erst mit neuer DLL. Kaltstart-Rest: Batch-Mounts
+(Core-Configs/ganzes Level) laufen weiter seriell unter dem
+Mount-Lock; Geom-Payload (100,6 MB Promzone) ist jetzt der
+größte Einzelposten. Nächster Schritt unverändert: Playtest
+an Nils' Installation (Blocker 1 aus Paket M — dort auch
+Ladezeit/FPS auf der 5600G und Bild mit Basis-Texturen),
+danach Release-Paket (Bump + Build + DLL).

@@ -70,7 +70,9 @@ validation + simulation, whole-graph persistence per project with
 **Custom graph**, config-reference index, placed-object groups with
 persisted hide/lock, Promzone base showcase, and much smaller level
 payloads — packed geometry/CFORM formats with block-quantised
-positions, multi-page texture atlas, byte-budget caches) is
+positions and delta/varint CFORM indices, multi-page texture
+atlas, byte-budget caches, faster cold level loads with honest
+load progress) is
 **not in a release yet** — see the `Unreleased` section of
 [`CHANGELOG.md`](CHANGELOG.md) and the honest audit/blocker list in
 [`docs/AUDIT.md`](docs/AUDIT.md). Running from source (above) gets

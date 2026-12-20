@@ -308,7 +308,9 @@ class FrontendWiringTests(unittest.TestCase):
     def test_pos_packed_stats_and_decoder_constants(self):
         index = (ROOT / "frontend" / "index.html").read_text(
             encoding="utf-8")
-        self.assertIn("geomPosPacked: geom.posPacked", index)
+        # Paket P moved geom decode earlier (_geomEarly); the
+        # reported stat is unchanged.
+        self.assertIn("geomPosPacked: _geomEarly.posPacked", index)
         self.assertIn("cformPosPacked: cform.posPacked", index)
         decoder = (ROOT / "frontend" / "payload_decode.js").read_text(
             encoding="utf-8")

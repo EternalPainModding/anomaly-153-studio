@@ -66,11 +66,21 @@ All notable changes to this project are documented in this file.
   <= 1 mm per axis, so picking/terrain-snap surfaces stay put.
   Measured on Promzone (New Levels test data): geometry + CFORM
   payload 350.8 MB -> 216.6 MB -> 181.5 MB.
+- CFORM indices delta/varint-coded (CFR4, lossless, decoded back
+  to the exact uint32 indices with per-index range validation):
+  Promzone CFORM 80.9 MB -> 49.5 MB, geometry + CFORM ~150 MB.
 - Multi-page texture atlas (no more dropped geometry past 256
   textures), byte-budget LRU caches for geometry/CFORM payloads,
   spawn/AI response caches, and a mount-version marker for
   addon-only installations (no more re-extracting materialised
   files on every access).
+- Cold level load: atlas tiles prepared in parallel (capped),
+  texture materialisation serialises per file instead of
+  globally, splat/atlas builds overlap the main payload load,
+  and the level header honestly shows load phase, elapsed time
+  and pending textures instead of a static "Loading..." line.
+  Measured cold (New Levels test data): collaider textures
+  13.9 s -> 7.5 s, promzona textures 5.4 s -> 3.3 s.
 
 ---
 
