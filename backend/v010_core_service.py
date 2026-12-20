@@ -468,6 +468,13 @@ def load_autosave_state(project: str = "default", apply_to_current: bool = False
                     grp = obj.get("group")
                     obj["group"] = grp.strip()[:GROUP_NAME_MAX] \
                         if isinstance(grp, str) else ""
+                # Paket AH: per-object editor visibility is stored
+                # only as hidden=true; anything else (false, a
+                # hand-edited string) degrades to visible instead
+                # of hiding an object the user cannot find.
+                if isinstance(obj, dict) and "hidden" in obj \
+                        and obj.get("hidden") is not True:
+                    obj.pop("hidden", None)
     if apply_to_current:
         if loaded is not None:
             with _STATE_LOCK:
@@ -635,6 +642,12 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
                     problems.append(
                         "placed object 'group' must be a string of "
                         f"at most {GROUP_NAME_MAX} characters")
+                    break
+                if "hidden" in obj \
+                        and not isinstance(obj.get("hidden"), bool):
+                    problems.append(
+                        "placed object 'hidden' must be a boolean "
+                        "(editor-only visibility)")
                     break
     group_state_payload = payload.get("placed_group_state")
     if group_state_payload is not None:
@@ -1044,7 +1057,7 @@ _PLACEMENT_OPS = ("list", "place", "move", "update", "rotate_scale",
                   "delete", "clear", "group_assign", "group_move",
                   "group_delete", "group_duplicate", "group_rotate",
                   "group_align", "group_distribute", "group_array",
-                  "group_paste", "group_state")
+                  "group_paste", "group_state", "object_visibility")
 
 
 def _group_locked_error(level: str, group: str, what: str) -> Dict[str, Any]:
@@ -2374,6 +2387,10 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                         if dup.get("story_id"):
                             dup["story_id"] = ""
                             story_cleared += 1
+                        # Paket AH: copies start visible -- a copy
+                        # the user just made must not be invisible
+                        # because its source was hidden in 3D.
+                        dup.pop("hidden", None)
                         copies.append(dup)
                 objs.extend(copies)
                 result = {
@@ -2621,6 +2638,102 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             f"{result['ai_ids_missing']} without fresh AI ids.",
             f"Вставлено объектов на {level}: {len(copies)}.",
             category="placement")
+        return result
+
+    if op == "object_visibility":
+        # Paket AH: per-object editor visibility (hide/show/solo/
+        # show_all).  Editor-only like group hide: hidden objects
+        # stay in the list and in every export; the flag is stored
+        # on the object as hidden=true (absent = visible) so it
+        # persists with the autosave and one undo step restores
+        # the previous visibility of the whole level.  Visibility
+        # is a view setting, so locked groups do not refuse it
+        # (group hide can already hide a locked group); nothing
+        # about the object itself changes.  Atomic: every id is
+        # validated before mutation/undo, a no-op consumes no
+        # undo step and reports changed_count 0 honestly.
+        mode = body.get("mode")
+        if mode not in ("hide", "show", "solo", "show_all"):
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                "object_visibility 'mode' must be 'hide', 'show', "
+                "'solo' or 'show_all'; nothing was changed.",
+                "Для object_visibility нужен mode hide/show/solo/"
+                "show_all; ничего не изменено.")
+        ids = []
+        if mode != "show_all":
+            ids, ids_error = _placement_ids(body, op)
+            if ids_error is not None:
+                return ids_error
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            targets = []
+            if mode != "show_all":
+                targets, targets_error = _placement_targets(
+                    objs, ids, level, op)
+                if targets_error is not None:
+                    return targets_error
+            on_level = [o for o in objs if isinstance(o, dict)
+                        and (o.get("level") or level) == level]
+            if mode == "hide":
+                want = {o["id"]: True for o in targets}
+            elif mode == "show":
+                want = {o["id"]: False for o in targets}
+            elif mode == "solo":
+                keep = set(ids)
+                want = {o["id"]: o["id"] not in keep
+                        for o in on_level}
+            else:  # show_all
+                want = {o["id"]: False for o in on_level}
+            changed = [o for o in on_level
+                       if o["id"] in want
+                       and (o.get("hidden") is True) != want[o["id"]]]
+            hidden_count = sum(
+                1 for o in on_level
+                if want.get(o["id"], o.get("hidden") is True))
+            if not changed:
+                return {
+                    "ok": True, "changed": False, "changed_count": 0,
+                    "mode": mode, "level": level,
+                    "hidden_count": hidden_count,
+                    "objects": on_level,
+                    "group_state": _placement_group_state_copy(),
+                    "undo_count": len(UNDO_STACK),
+                    "redo_count": len(REDO_STACK),
+                }
+            CURRENT_STATE["active_level"] = level
+            push_undo_snapshot(
+                f"Object visibility ({mode}) on {level}: "
+                f"{len(changed)} object(s) changed, "
+                f"{hidden_count} hidden in 3D",
+                f"Видимость объектов ({mode}) на {level}: "
+                f"изменено {len(changed)}")
+            for obj in changed:
+                if want[obj["id"]]:
+                    obj["hidden"] = True
+                else:
+                    obj.pop("hidden", None)
+            result = {
+                "ok": True, "changed": True,
+                "changed_count": len(changed),
+                "mode": mode, "level": level,
+                "hidden_count": hidden_count,
+                "objects": on_level,
+                "group_state": _placement_group_state_copy(),
+                "undo_count": len(UNDO_STACK),
+                "redo_count": len(REDO_STACK),
+            }
+        _persist_autosave()
+        append_log(
+            "INFO",
+            f"Object visibility ({mode}) on {level}: "
+            f"{result['changed_count']} object(s) changed, "
+            f"{result['hidden_count']} hidden in 3D "
+            "(editor-only, still exported).",
+            f"Видимость объектов ({mode}) на {level} обновлена "
+            "(только редактор, экспорт не затронут).",
+            category="placement",
+        )
         return result
 
     if op == "group_state":

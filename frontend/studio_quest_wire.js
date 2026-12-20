@@ -590,6 +590,10 @@
 
   function isPlacedObjectHidden(obj, groupState) {
     if (!obj) return false;
+    // Paket AH: per-object hide (obj.hidden === true) on top of
+    // the group hide.  Both are editor-only; the object stays
+    // in the list and in exports.
+    if (obj.hidden === true) return true;
     return !placedGroupEntry(
       groupState, obj.level || "", obj.group || "").visible;
   }
@@ -600,8 +604,9 @@
       groupState, obj.level || "", obj.group || "").locked;
   }
 
-  // Objects shown in the 3D viewport: hidden groups are excluded
-  // (they stay in the list and in exports).
+  // Objects shown in the 3D viewport: hidden groups and
+  // per-object-hidden objects are excluded (they stay in the
+  // list and in exports).
   function placedObjectsShownIn3D(objects, groupState) {
     return (objects || []).filter(
       (o) => o && !isPlacedObjectHidden(o, groupState));

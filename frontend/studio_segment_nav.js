@@ -419,70 +419,214 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     }
   }
 
-  async function triggerQuestItemCloner() {
-    const templates = await loadQuestItemTemplates();
-    const menu = templates
-      .map((t, i) => `${i + 1}. ${t.label_en} [${t.template_id}]`)
-      .join('\n');
-    const choice = window.prompt(
-      `Choose a quest item template (enter number or template_id):\n${menu}`,
-      '1'
-    );
-    if (!choice) return;
-    const picked = templates[Number(choice.trim()) - 1]
-      || templates.find(t => t.template_id === choice.trim());
-    if (!picked) {
-      showStudioToast(
-        'Quest Item Clone Error',
-        `Unknown template "${choice.trim()}". Valid: ${templates.map(t => t.template_id).join(', ')}`,
-        true
-      );
-      return;
+  // Paket AH: quest-item cloner panel instead of three stacked
+  // window.prompt dialogs (audit P1: cloner UI was
+  // prompt dialogs).  The panel shows the exact
+  // section id and string id that will be written before
+  // anything is cloned, and refuses an empty section instead
+  // of letting the backend silently substitute a default.
+  function clonerSanitizeSectionId(raw) {
+    // Mirror of backend _sanitize_section_id
+    // (quest_item_cloner_service.py), minus its empty-string
+    // default: the panel validates emptiness itself.
+    let cleaned = String(raw || '').trim()
+      .replace(/[^a-zA-Z0-9_]/g, '_').replace(/^_+|_+$/g, '')
+      .toLowerCase();
+    if (cleaned && /^[0-9]/.test(cleaned)) cleaned = 'q_' + cleaned;
+    return cleaned;
+  }
+
+  function clonerValidateInput(templateId, sectionRaw, nameRaw) {
+    const section = clonerSanitizeSectionId(sectionRaw);
+    if (!templateId) {
+      return { ok: false, error: 'Pick a quest item template first.' };
     }
-    const baseSection = picked.template_id;
+    if (!section) {
+      return { ok: false,
+        error: 'Section ID is empty -- enter one (letters, digits, underscore). Nothing was cloned.' };
+    }
+    const name = String(nameRaw || '').trim()
+      || `Quest-Item (${section})`;
+    return {
+      ok: true, templateId, section, name,
+      // inv_name is a string-table id, not the display name.
+      // The old prompt flow sent the display text as inv_name,
+      // which landed verbatim in the LTX and as the XML string
+      // id; the backend default st_<section>_name is correct.
+      invName: `st_${section}_name`,
+      sanitized: section !== String(sectionRaw || '').trim(),
+    };
+  }
 
-    const newSection = window.prompt(
-      'New quest item section ID (stored in the custom quest items index):',
-      `quest_${baseSection}_custom`
-    );
-    if (!newSection) return;
+  function ensureQuestItemClonerPanel() {
+    let panel = document.getElementById('questItemClonerPanel');
+    if (panel) return panel;
+    panel = document.createElement('div');
+    panel.id = 'questItemClonerPanel';
+    panel.style.cssText = 'display:none;position:fixed;inset:0;z-index:100000;'
+      + 'background:rgba(2,6,16,0.72);align-items:center;justify-content:center;';
+    panel.innerHTML = `
+      <div style="background:#0f172a;border:1px solid #38bdf8;border-radius:10px;
+                  padding:16px 18px;width:min(480px,92vw);color:#e2e8f0;
+                  display:flex;flex-direction:column;gap:8px;">
+        <div style="font-weight:700;font-size:14px;color:#38bdf8;">Quest Item Cloner</div>
+        <div style="font-size:11px;color:#94a3b8;">
+          Clones a verified quest-item template into the custom quest
+          items index (LTX/DLTX + string table, bundled on export).
+          An existing item with the same section ID is replaced --
+          the result line says so.
+        </div>
+        <label style="font-size:11px;color:#cbd5e1;">Template
+          <select id="selClonerTemplate" class="search-box" style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;"></select>
+        </label>
+        <label style="font-size:11px;color:#cbd5e1;">New section ID
+          <input type="text" id="inpClonerSection" class="search-box" maxlength="128"
+                 style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
+        </label>
+        <label style="font-size:11px;color:#cbd5e1;">Inventory display name
+          <input type="text" id="inpClonerName" class="search-box" maxlength="256"
+                 style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
+        </label>
+        <div id="lblClonerPreview" style="font-size:11px;color:#94a3b8;font-family:monospace;"></div>
+        <div id="lblClonerStatus" style="font-size:11px;color:#cbd5e1;"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" class="btn" id="btnClonerClose" style="padding:5px 10px;font-size:12px;">Close</button>
+          <button type="button" class="btn primary" id="btnClonerClone" style="padding:5px 10px;font-size:12px;">Clone quest item</button>
+        </div>
+      </div>`;
+    document.body.appendChild(panel);
 
-    const invName = window.prompt(
-      'Inventory display name (inv_name):',
-      `Quest-Item (${newSection})`
-    ) || `Quest-Item (${newSection})`;
-
-    const autoStart = Boolean(document.getElementById('chkQuestAutoStart')?.checked);
-
-    try {
-      const resp = await fetch('/api/quests/clone_item', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          template_id: baseSection,
-          section_id: newSection.trim(),
-          name_en: invName.trim(),
-          inv_name: invName.trim(),
-          quest_item: true,
-          can_trade: false,
-          auto_start_test_mode: autoStart
-        })
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || data.ok === false) {
-        throw new Error(data.error || `HTTP ${resp.status}`);
+    const sel = panel.querySelector('#selClonerTemplate');
+    const inpSection = panel.querySelector('#inpClonerSection');
+    const inpName = panel.querySelector('#inpClonerName');
+    const preview = panel.querySelector('#lblClonerPreview');
+    const status = panel.querySelector('#lblClonerStatus');
+    const refreshPreview = () => {
+      const v = clonerValidateInput(sel.value, inpSection.value, inpName.value);
+      preview.textContent = v.ok
+        ? `Will write [${v.section}] from template ${v.templateId}, `
+          + `inv_name = ${v.invName}`
+          + (v.sanitized ? ' (section ID was sanitized to this form)' : '')
+        : v.error;
+    };
+    panel._refreshClonerPreview = refreshPreview;
+    sel.addEventListener('change', () => {
+      // Follow the template with the defaults until the user
+      // typed their own section/name.
+      if (!inpSection.dataset.touched) {
+        inpSection.value = `quest_${sel.value}_custom`;
       }
-      showStudioToast(
-        'Quest Item Cloned Successfully',
-        `Section: [${data.section_id || newSection}]\nTemplate: [${data.template_id || baseSection}]` +
-          (data.index_path ? `\nIndex: ${data.index_path}` : '') +
-          (data.bundle ? `\nBundled into gamedata: ${JSON.stringify(data.bundle)}` : '\nDLTX/LTX blocks generated (bundled on export).'),
-        false
-      );
-      window.dispatchEvent(new CustomEvent('questItemCloned', { detail: data }));
-    } catch (err) {
-      showStudioToast('Quest Item Clone Error', String(err.message || err), true);
+      if (!inpName.dataset.touched) {
+        inpName.value = `Quest-Item (${inpSection.value})`;
+      }
+      refreshPreview();
+    });
+    inpSection.addEventListener('input', () => {
+      inpSection.dataset.touched = '1';
+      refreshPreview();
+    });
+    inpName.addEventListener('input', () => {
+      inpName.dataset.touched = '1';
+      refreshPreview();
+    });
+    const close = () => { panel.style.display = 'none'; };
+    panel.querySelector('#btnClonerClose')
+      .addEventListener('click', close);
+    panel.addEventListener('click', (ev) => {
+      if (ev.target === panel) close();
+    });
+    panel.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') close();
+    });
+    panel.querySelector('#btnClonerClone')
+      .addEventListener('click', async () => {
+        const v = clonerValidateInput(
+          sel.value, inpSection.value, inpName.value);
+        if (!v.ok) {
+          status.textContent = v.error;
+          status.style.color = '#f87171';
+          return;
+        }
+        const autoStart = Boolean(
+          document.getElementById('chkQuestAutoStart')?.checked);
+        status.textContent = 'Cloning…';
+        status.style.color = '#cbd5e1';
+        try {
+          const resp = await fetch('/api/quests/clone_item', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              template_id: v.templateId,
+              section_id: v.section,
+              name_en: v.name,
+              quest_item: true,
+              can_trade: false,
+              auto_start_test_mode: autoStart
+            })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || data.ok === false) {
+            throw new Error(data.error || `HTTP ${resp.status}`);
+          }
+          const replacedNote = data.replaced
+            ? ' Replaced the existing custom item with this section ID.'
+            : '';
+          status.textContent =
+            `Cloned [${data.section_id || v.section}] from template `
+            + `${data.template_id || v.templateId}; inv_name = `
+            + `${(data.item && data.item.inv_name) || v.invName}.`
+            + replacedNote
+            + (data.bundle
+              ? ' Bundled into gamedata.'
+              : ' DLTX/LTX blocks generated (bundled on export).');
+          status.style.color = '#7ee787';
+          showStudioToast(
+            'Quest Item Cloned Successfully',
+            `Section: [${data.section_id || v.section}]\n`
+              + `Template: [${data.template_id || v.templateId}]`
+              + replacedNote
+              + (data.index_path ? `\nIndex: ${data.index_path}` : ''),
+            false
+          );
+          window.dispatchEvent(
+            new CustomEvent('questItemCloned', { detail: data }));
+        } catch (err) {
+          status.textContent =
+            `Clone failed: ${err.message || err}`;
+          status.style.color = '#f87171';
+          showStudioToast(
+            'Quest Item Clone Error', String(err.message || err), true);
+        }
+      });
+    return panel;
+  }
+
+  async function triggerQuestItemCloner() {
+    const panel = ensureQuestItemClonerPanel();
+    panel.style.display = 'flex';
+    const sel = panel.querySelector('#selClonerTemplate');
+    const inpSection = panel.querySelector('#inpClonerSection');
+    const inpName = panel.querySelector('#inpClonerName');
+    const status = panel.querySelector('#lblClonerStatus');
+    status.textContent = 'Loading templates…';
+    status.style.color = '#cbd5e1';
+    const templates = await loadQuestItemTemplates();
+    const prev = sel.value;
+    sel.innerHTML = templates.map((t) =>
+      `<option value="${escapeHtml(t.template_id)}">`
+      + `${escapeHtml(t.label_en)} [${escapeHtml(t.template_id)}]</option>`
+    ).join('');
+    if (templates.some((t) => t.template_id === prev)) sel.value = prev;
+    if (!inpSection.dataset.touched) {
+      inpSection.value = `quest_${sel.value}_custom`;
     }
+    if (!inpName.dataset.touched) {
+      inpName.value = `Quest-Item (${inpSection.value})`;
+    }
+    status.textContent = '';
+    panel._refreshClonerPreview?.();
+    inpSection.focus();
+    inpSection.select();
   }
 
   async function triggerXrayPreFlightTypecheck() {

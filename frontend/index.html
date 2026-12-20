@@ -480,6 +480,7 @@
         <div style="color:var(--text-muted); font-size:11px;" data-i18n="active_level_lbl">Active Level</div>
         <div class="val" id="infoLevelName">l01_escape</div>
         <div id="infoLevelMeta" style="margin-top:4px; color:var(--text-muted); font-size:11px;"></div>
+        <button class="btn" id="btnCancelLevelLoad" onclick="cancelLevelLoad()" style="display:none;margin-top:6px;padding:3px 8px;font-size:11px;border-color:#ef4444;color:#f87171;" title="Cancel this level load: stops the level-data download (CFORM/geometry/AI/spawns). Texture builds already started on the server may finish in the background and are discarded. The viewport was already cleared for the new level, and Save stays blocked until a level loads successfully.">Cancel load</button>
       </div>
 
       <div class="stat-card" id="universalPickCard" style="border-left:3px solid var(--accent-green); background:#141b22;">
@@ -1720,26 +1721,67 @@ function initMap3D() {
   animate();
 }
 
+// Paket AH: cancel a running level load (audit P1 "Lade-Pipeline
+// mit Progress/Abbrechen" -- progress existed since Paket P,
+// cancelling did not).  The AbortController stops the level-data
+// fetches; texture loads already started (TextureLoader has no
+// abort) are discarded by the load-token guard when they arrive.
+window.__levelLoadAbort = null;
+function cancelLevelLoad() {
+  const ref = window.__levelLoadAbort;
+  if (!ref || !levelLoading) return false;
+  ref.cancelled = true;
+  const btn = document.getElementById('btnCancelLevelLoad');
+  if (btn) { btn.disabled = true; btn.textContent = 'Cancelling…'; }
+  ref.controller.abort();
+  return true;
+}
+window.cancelLevelLoad = cancelLevelLoad;
+
 async function loadLevel3D(levelName) {
   const loadToken = ++levelLoadToken;
   levelLoading = true;
   window.__levelLoading = true;
   if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
   updateSpawnSaveButtonState();
+  const abortRef = {
+    token: loadToken, level: levelName, cancelled: false,
+    controller: new AbortController(),
+  };
+  window.__levelLoadAbort = abortRef;
+  const cancelBtn = document.getElementById('btnCancelLevelLoad');
+  if (cancelBtn) {
+    cancelBtn.style.display = '';
+    cancelBtn.disabled = false;
+    cancelBtn.textContent = 'Cancel load';
+  }
   try {
-    await loadLevel3DInner(levelName, loadToken);
+    await loadLevel3DInner(levelName, loadToken, abortRef.controller.signal);
   } catch (err) {
     if (loadToken === levelLoadToken) {
-      // Ehrlicher Fehlerzustand: alte Spawns bleiben sichtbar, aber Save
-      // bleibt gesperrt (loadedLevelName !== currentLevel).
       const meta = document.getElementById('infoLevelMeta');
-      if (meta) meta.textContent = `Level load failed for ${levelName}: ${err.message || err} — Save is blocked until a level loads successfully.`;
-      window.showStudioToast?.(`Level load failed (${levelName}): ${err.message || err}`, true);
+      if (abortRef.cancelled || (err && err.name === 'AbortError')) {
+        // Ehrlicher Abbruch-Zustand: der Viewport wurde für das
+        // neue Level schon geleert, es gibt kein halb geladenes
+        // Level zu retten -- Save bleibt gesperrt, bis ein Level
+        // erfolgreich lädt.
+        if (meta) meta.textContent = `Level load cancelled (${levelName}) — viewport cleared, Save is blocked until a level loads successfully. Pick a level to load again.`;
+        window.showStudioToast?.(`Level load cancelled (${levelName}). Save stays blocked until a level loads successfully.`, false);
+      } else {
+        // Ehrlicher Fehlerzustand: alte Spawns bleiben sichtbar, aber Save
+        // bleibt gesperrt (loadedLevelName !== currentLevel).
+        if (meta) meta.textContent = `Level load failed for ${levelName}: ${err.message || err} — Save is blocked until a level loads successfully.`;
+        window.showStudioToast?.(`Level load failed (${levelName}): ${err.message || err}`, true);
+      }
     }
   } finally {
+    if (window.__levelLoadAbort === abortRef) {
+      window.__levelLoadAbort = null;
+    }
     if (loadToken === levelLoadToken) {
       levelLoading = false;
       window.__levelLoading = false;
+      if (cancelBtn) cancelBtn.style.display = 'none';
       // Stop the Paket-P load-progress ticker (error path; the
       // success path clears it when the final meta is set).
       if (window.__levelLoadTimer) {
@@ -1751,7 +1793,14 @@ async function loadLevel3D(levelName) {
   }
 }
 
-async function loadLevel3DInner(levelName, loadToken) {
+async function loadLevel3DInner(levelName, loadToken, loadSignal) {
+  const _throwIfCancelled = () => {
+    if (loadSignal && loadSignal.aborted) {
+      const e = new Error('cancelled');
+      e.name = 'AbortError';
+      throw e;
+    }
+  };
   window.__level3DLoadedOnce = true;
   window.currentLevel = currentLevel = levelName;
   if (typeof window.syncEdenCampaignForLevel === 'function') window.syncEdenCampaignForLevel(levelName);
@@ -1834,11 +1883,12 @@ async function loadLevel3DInner(levelName, loadToken) {
   });
   _splatTexPromise.then(() => _textureDone());
   const [cformRes, geomRes, aiRes, spRes] = await Promise.all([
-    fetch(`/api/level_cform_bin/${lvlEnc}`),
-    fetch(`/api/level_geom/${lvlEnc}`).catch(() => null),
-    fetch(`/api/level_ai/${lvlEnc}?max_nodes=25000`).catch(() => null),
-    fetch(`/api/level_spawns/${lvlEnc}`)
+    fetch(`/api/level_cform_bin/${lvlEnc}`, { signal: loadSignal }),
+    fetch(`/api/level_geom/${lvlEnc}`, { signal: loadSignal }).catch(() => null),
+    fetch(`/api/level_ai/${lvlEnc}?max_nodes=25000`, { signal: loadSignal }).catch(() => null),
+    fetch(`/api/level_spawns/${lvlEnc}`, { signal: loadSignal })
   ]);
+  _throwIfCancelled();
   if (loadToken !== levelLoadToken) return; // spaete Response eines alten Loads
   // Atlas-Cap ehrlich anzeigen (Paket D): Texturen ueber dem
   // 256-Tile-Atlas fehlen samt Geometrie in der Ansicht.
@@ -1860,6 +1910,10 @@ async function loadLevel3DInner(levelName, loadToken) {
     (aiRes && aiRes.ok) ? aiRes.json().catch(() => null) : Promise.resolve(null),
     spRes.json().catch(() => null)
   ]);
+  // A cancel during the body download surfaces as a rejected
+  // arrayBuffer() or a swallowed json() error above; report it
+  // as cancelled, not as a corrupt spawn list.
+  _throwIfCancelled();
   if (loadToken !== levelLoadToken) return;
   if (!spData || !Array.isArray(spData.spawns)) {
     throw new Error('Spawn response is not a valid spawn list');

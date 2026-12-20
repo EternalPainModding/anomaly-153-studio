@@ -1882,7 +1882,7 @@
               <option value="">All groups</option>
             </select>
           </div>
-          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Rotate, Align, Distribute, Duplicate, Array, Copy and Delete Selected apply to all selected; scale needs a single selection).">
+          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Rotate, Align, Distribute, Duplicate, Array, Copy, Hide, Solo and Delete Selected apply to all selected; scale needs a single selection).">
             <option value="">-- Placed Objects (0) --</option>
           </select>
           <div id="lblPlacedSelection" style="font-size:10.5px;color:#94a3b8;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
@@ -1938,6 +1938,12 @@
             <button class="btn" id="btnPastePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Paste the clipboard into this level, offset by the Move Δ values above (Ctrl+V). Pasted objects get fresh ids/names, story_id stays cleared, AI ids are rebound at the paste position. Atomic, one undo step; locked target groups refuse. The pasted objects become the selection.">Paste</button>
             <button class="btn" id="btnSelectAllPlaced" style="padding:4px 8px;font-size:11px;" title="Select all placed objects matching the current search/group filter on this level (Ctrl+A). Clear the filter to select everything on the level.">Select All</button>
           </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
+            <button class="btn" id="btnHidePlacedGroup" style="padding:4px 8px;font-size:11px;" title="Hide the selected placed objects in the 3D viewport (editor only, persisted, one undo step). They stay in the list -- marked [hidden] -- and in exports. Show them again with Solo/Show All or Undo.">Hide Selected</button>
+            <button class="btn" id="btnSoloPlacedGroup" style="padding:4px 8px;font-size:11px;" title="Solo: show only the selected placed objects in 3D, hide every other placed object on this level (editor only, persisted, one undo step). Hidden objects stay in the list and in exports.">Solo Selected</button>
+            <button class="btn" id="btnShowAllPlaced" style="padding:4px 8px;font-size:11px;" title="Show all placed objects on this level in 3D again (clears per-object hide; group hide below is separate). Editor only, one undo step.">Show All</button>
+          </div>
+          <div id="lblPlacedHiddenCount" style="display:none;font-size:10.5px;color:#94a3b8;"></div>
           <div id="placedGroupStateBox" style="border:1px solid #1e3a5f;background:#0b1322;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
             <div style="font-size:11px;font-weight:700;color:#38bdf8;">Group visibility / lock (editor only)</div>
             <div id="lblPlacedGroupStateTarget" style="font-size:10.5px;color:#94a3b8;">Pick a group in the group filter above to hide or lock it. Hidden/locked objects still export.</div>
@@ -2069,6 +2075,15 @@
         });
         document.getElementById("btnSelectAllPlaced")?.addEventListener("click", () => {
           window.selectAllPlacedObjects?.();
+        });
+        document.getElementById("btnHidePlacedGroup")?.addEventListener("click", () => {
+          window.setPlacedObjectVisibility?.("hide");
+        });
+        document.getElementById("btnSoloPlacedGroup")?.addEventListener("click", () => {
+          window.setPlacedObjectVisibility?.("solo");
+        });
+        document.getElementById("btnShowAllPlaced")?.addEventListener("click", () => {
+          window.setPlacedObjectVisibility?.("show_all");
         });
         document.getElementById("inpPlacedGroup")?.addEventListener("keydown", (ev) => {
           if (ev.key === "Enter") window.setSelectedPlacedGroup?.();
@@ -2727,7 +2742,7 @@
     if (ids.length > 1) {
       window.showStudioToast?.(
         `${action}: ${ids.length} objects are selected — ` +
-        "multi-select applies to Set Group and Move/Rotate/Align/Distribute/Duplicate/Array/Copy/Delete Selected. " +
+        "multi-select applies to Set Group and Move/Rotate/Align/Distribute/Duplicate/Array/Copy/Hide/Solo/Delete Selected. " +
         "Select a single " +
         "object first (click without Ctrl/Shift).", true);
       return false;
@@ -2793,7 +2808,7 @@
         ? "No placed object selected. Ctrl/Cmd+click in the list for multi-select."
         : ids.length === 1
           ? "1 placed object selected."
-          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Align, Distribute, Duplicate, Array, Copy and Delete Selected apply to all; scale needs a single selection and is editor-only (spawns at scale 1 in-game).`;
+          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Align, Distribute, Duplicate, Array, Copy, Hide, Solo and Delete Selected apply to all; scale needs a single selection and is editor-only (spawns at scale 1 in-game).`;
     }
     // Paket AA: scale != 1 never reaches the engine spawn
     // (alife_create has position/angle only).  Say so where the
@@ -2861,6 +2876,27 @@
       const clip = window.studioPlacedClipboard;
       pasteBtn.textContent = clip && clip.objects.length
         ? `Paste (${clip.objects.length})` : "Paste";
+    }
+    // Paket AH: hide/solo counts + honest hidden total, so a
+    // hidden object is never just "gone" without a trace.
+    const hideBtn = document.getElementById("btnHidePlacedGroup");
+    if (hideBtn) {
+      hideBtn.textContent = ids.length > 1
+        ? `Hide Selected (${ids.length})` : "Hide Selected";
+    }
+    const soloBtn = document.getElementById("btnSoloPlacedGroup");
+    if (soloBtn) {
+      soloBtn.textContent = ids.length > 1
+        ? `Solo Selected (${ids.length})` : "Solo Selected";
+    }
+    const hiddenLbl = document.getElementById("lblPlacedHiddenCount");
+    if (hiddenLbl) {
+      const hiddenCount = (window.placedStudioObjects || [])
+        .filter((o) => o.hidden === true).length;
+      hiddenLbl.style.display = hiddenCount ? "block" : "none";
+      hiddenLbl.textContent = hiddenCount
+        ? `${hiddenCount} placed object(s) hidden in 3D on this level (marked [hidden] in the list, still exported). Show All brings them back.`
+        : "";
     }
   }
 
@@ -2939,6 +2975,57 @@
       renderPlaced3DObjectsOnMap();
       window.showStudioToast?.(
         `Group state failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  // Paket AH: per-object hide/solo/show-all.  The backend op is
+  // atomic and editor-only (hidden objects still export); the
+  // viewport only changes after the backend confirms, so a
+  // refusal never leaves the 3D view lying about the state.
+  window.setPlacedObjectVisibility = async function (mode) {
+    const ids = effectiveSelectedPlacedIds();
+    if (mode !== "show_all" && !ids.length) {
+      window.showStudioToast?.(
+        `${mode === "solo" ? "Solo" : "Hide"} Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).`, true);
+      return { ok: false };
+    }
+    const level = window.currentLevel || "l01_escape";
+    let res;
+    try {
+      res = await fetch("/api/placement/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: "object_visibility", mode, level,
+          ...(mode === "show_all" ? {} : { ids }),
+        }),
+      }).then((r) => r.json());
+    } catch (e) {
+      res = { ok: false, error: String((e && e.message) || e) };
+    }
+    if (res && res.ok) {
+      if (Array.isArray(res.objects)) {
+        window.placedStudioObjects = res.objects;
+      }
+      syncPlacedGroupState(res);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          `Object visibility (${mode}) on ${level}: `
+          + `${res.changed_count} changed, `
+          + `${res.hidden_count} hidden in 3D`);
+      }
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        res.changed
+          ? `Visibility (${mode}): ${res.changed_count} object(s) changed, ${res.hidden_count} hidden in 3D on ${level} — editor only, still exported.`
+          : `Visibility (${mode}): nothing changed (${res.hidden_count} hidden in 3D on ${level}).`,
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Visibility failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
         true);
     }
     return res;
@@ -3612,7 +3699,7 @@
       const selectedIds = new Set(effectiveSelectedPlacedIds());
       const level = window.currentLevel || "l01_escape";
       const opt = (o) =>
-        `<option value="${escapeHtml(o.id)}" ${selectedIds.has(o.id) ? "selected" : ""}>${escapeHtml(o.name)} [${escapeHtml(o.section)}${o.category ? " - " + escapeHtml(o.category) : ""}] (${escapeHtml(o.x)}, ${escapeHtml(o.y)}, ${escapeHtml(o.z)})${groupStateSuffix(o.level || level, o.group || "")}</option>`;
+        `<option value="${escapeHtml(o.id)}" ${selectedIds.has(o.id) ? "selected" : ""}>${escapeHtml(o.name)} [${escapeHtml(o.section)}${o.category ? " - " + escapeHtml(o.category) : ""}] (${escapeHtml(o.x)}, ${escapeHtml(o.y)}, ${escapeHtml(o.z)})${o.hidden === true ? " [hidden]" : ""}${groupStateSuffix(o.level || level, o.group || "")}</option>`;
       sel.innerHTML =
         `<option value="">-- Placed Objects (${filtered.length}${filtered.length !== total ? " of " + total : ""}) --</option>` +
         Object.keys(byGroup).sort((a, b) =>
