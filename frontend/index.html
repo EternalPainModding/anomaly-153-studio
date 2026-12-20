@@ -1842,8 +1842,12 @@ async function loadLevel3DInner(levelName, loadToken) {
   });
   mapScene.add(patrolGroup);
 
+  const transitionCount = Array.isArray(spData.level_changers) ? spData.level_changers.length : 0;
+  const spawnSourceNote = spData.spawns_source === 'parsed_spawn_files'
+    ? ' (parsed all.spawn/level.spawn, read-only)'
+    : (spData.warning ? ` (${spData.warning})` : '');
   document.getElementById('infoLevelMeta').textContent =
-    `${(totalTriangles/1000).toFixed(1)}k Tris (Terrain ${(catCounts[0]/1000).toFixed(1)}k, Props ${((cformMeshes[1]?.geometry?.index ? cformMeshes[1].geometry.index.count / 3 : catCounts[1])/1000).toFixed(1)}k, Bushes ${(catCounts[4]/1000).toFixed(1)}k hidden) · ${(aiData.total_nodes || 0).toLocaleString('en-US')} AI · ${currentSpawns.length} Spawns`;
+    `${(totalTriangles/1000).toFixed(1)}k Tris (Terrain ${(catCounts[0]/1000).toFixed(1)}k, Props ${((cformMeshes[1]?.geometry?.index ? cformMeshes[1].geometry.index.count / 3 : catCounts[1])/1000).toFixed(1)}k, Bushes ${(catCounts[4]/1000).toFixed(1)}k hidden) · ${(aiData.total_nodes || 0).toLocaleString('en-US')} AI · ${currentSpawns.length} Spawns${transitionCount ? ` · ${transitionCount} Transitions` : ''}${spawnSourceNote}`;
 
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
@@ -1997,7 +2001,10 @@ const QUICK_SPAWN_PRESETS = {
 function normalizeSpawnObject(sp, fallbackIdx = 0) {
   if (!sp) return sp;
   const idx = sp.idx ?? sp.spawn_id ?? fallbackIdx;
-  sp.idx = sp.spawn_id = idx;
+  sp.idx = idx;
+  // Parsed all.spawn entities carry a real ALife spawn_id that is
+  // not the list index; only fall back to idx when none is present.
+  if (sp.spawn_id === undefined || sp.spawn_id === null) sp.spawn_id = idx;
   const ename = sp.entity_name || sp.name || `spawn_${idx}`;
   sp.entity_name = sp.name = ename;
   const sname = sp.section_name || sp.section || 'stalker';
@@ -2011,10 +2018,13 @@ function normalizeSpawnObject(sp, fallbackIdx = 0) {
     ? [Number(rawRot[0]) || 0, Number(rawRot[1]) || 0, Number(rawRot[2]) || 0]
     : [0, 0, 0];
   sp.rotation = sp.angle = rot;
-  const gvid = sp.game_vertex_id ?? sp.graph_id ?? 0;
-  sp.game_vertex_id = sp.graph_id = Number(gvid) || 0;
-  const lvid = sp.level_vertex_id ?? sp.node_id ?? 0;
-  sp.level_vertex_id = sp.node_id = Number(lvid) || 0;
+  // Preserve null GVID/LVID (level.spawn graph_points and other
+  // non-ALife entities genuinely have none); coercing to 0 would
+  // claim vertex 0 of another level.
+  const gvid = sp.game_vertex_id ?? sp.graph_id ?? null;
+  sp.game_vertex_id = sp.graph_id = (gvid === null ? null : Number(gvid));
+  const lvid = sp.level_vertex_id ?? sp.node_id ?? null;
+  sp.level_vertex_id = sp.node_id = (lvid === null ? null : Number(lvid));
   if (sp.visual === undefined || sp.visual === null) sp.visual = '';
   return sp;
 }
@@ -2145,10 +2155,15 @@ function renderSpawnList(spawns) {
     div.className = 'list-item' + ((realIndex === selectedSpawnIndex || multiSelectedSpawnIndices.has(realIndex)) ? ' selected' : '');
     div.dataset.spawnIndex = String(realIndex);
     const visBadge = sp.visual ? `<span style="color:var(--accent);font-size:10px;">[3D OGF]</span>` : '';
+    const navBits = [];
+    if (sp.game_vertex_id !== null && sp.game_vertex_id !== undefined) navBits.push(`GVID ${sp.game_vertex_id}`);
+    if (sp.level_vertex_id !== null && sp.level_vertex_id !== undefined) navBits.push(`LVID ${sp.level_vertex_id}`);
+    if (sp.level_changer && sp.level_changer.dest_level) navBits.push(`→ ${sp.level_changer.dest_level}`);
+    if (sp.source) navBits.push(sp.source);
     div.innerHTML = `
       <div>
         <strong>${escapeHtml(sp.entity_name || sp.name || '(unnamed)')}</strong> ${visBadge}
-        <div class="sub">${escapeHtml(sp.section_name || sp.section || '')} ${sp.visual ? '· ' + escapeHtml(sp.visual) : ''}</div>
+        <div class="sub">${escapeHtml(sp.section_name || sp.section || '')} ${sp.visual ? '· ' + escapeHtml(sp.visual) : ''}${navBits.length ? ' · ' + escapeHtml(navBits.join(' · ')) : ''}</div>
       </div>
       <span class="sub">#${sp.idx ?? sp.spawn_id ?? realIndex}</span>
     `;
@@ -2423,14 +2438,20 @@ function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   document.getElementById('inspRotX').value = Number((sp.rotation[0] * RAD2DEG).toFixed(1));
   document.getElementById('inspRotY').value = Number((sp.rotation[1] * RAD2DEG).toFixed(1));
   document.getElementById('inspRotZ').value = Number((sp.rotation[2] * RAD2DEG).toFixed(1));
-  document.getElementById('inspGvid').value = sp.game_vertex_id ?? sp.graph_id ?? 0;
-  document.getElementById('inspLvid').value = sp.level_vertex_id ?? sp.node_id ?? 0;
+  document.getElementById('inspGvid').value = sp.game_vertex_id ?? sp.graph_id ?? '—';
+  document.getElementById('inspLvid').value = sp.level_vertex_id ?? sp.node_id ?? '—';
 
   updateUniversalPickCard(
     'SPAWN / 3D-ENTITY',
     `${sp.position[0].toFixed(1)}, ${sp.position[1].toFixed(1)}, ${sp.position[2].toFixed(1)}`,
     `${sp.entity_name || sp.name || '(unnamed)'} [${sp.section_name || sp.section}]`,
-    sp.visual ? `3D OGF: ${sp.visual}` : 'Logic / Smart-Terrain / Zone Object',
+    sp.level_changer && sp.level_changer.dest_level
+      ? `Transition → ${sp.level_changer.dest_level}` +
+        (sp.level_changer.dest_graph_point ? ` (${sp.level_changer.dest_graph_point})` : '') +
+        ` · GVID ${sp.game_vertex_id ?? '—'} · LVID ${sp.level_vertex_id ?? '—'}`
+      : (sp.visual ? `3D OGF: ${sp.visual}` : 'Logic / Smart-Terrain / Zone Object') +
+        (sp.game_vertex_id !== null && sp.game_vertex_id !== undefined
+          ? ` · GVID ${sp.game_vertex_id} · LVID ${sp.level_vertex_id ?? '—'}` : ''),
     sp
   );
 

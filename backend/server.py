@@ -37,6 +37,7 @@ import settings_service
 import db0_vfs
 import v010_core_service
 import project_service
+import spawn_data_service
 try:
     import level_details_grass_service
 except Exception as _exc:  # present in repo: surface real errors
@@ -579,7 +580,26 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/all_spawn/inspect":
-            self._unavailable("all_spawn_compiler")
+            # Read-only all.spawn inspection (Paket B).  Compiling /
+            # writing all.spawn stays unavailable (all_spawn_compiler).
+            patrol_limit = self.parse_int(qs, "patrol_limit", 50,
+                                          min_value=1, max_value=500)
+            if patrol_limit is None:
+                return
+            self.send_service_json(spawn_data_service.inspect_all_spawn(
+                patrol_query=qs.get("patrol_query", [""])[0],
+                patrol_limit=patrol_limit))
+            return
+
+        if path.startswith("/api/level_transitions/"):
+            lvl = unquote(path.split("/api/level_transitions/")[1])
+            self.send_service_json(
+                spawn_data_service.level_transitions(lvl))
+            return
+
+        if path.startswith("/api/parsed_spawns/"):
+            lvl = unquote(path.split("/api/parsed_spawns/")[1])
+            self.send_service_json(spawn_data_service.level_spawns(lvl))
             return
 
         if path == "/api/quests/item_templates":
@@ -789,12 +809,39 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if isinstance(patrols, dict):
                 patrols = list(patrols.values())
             payload = {"level": lvl, "spawns": spawns, "patrols": patrols}
-            if not sp_cache.is_file() and not sp_base.is_file():
+            has_cache_file = any(cand.is_file()
+                                 for cand in spawn_candidates)
+            if not has_cache_file or qs.get("source", [""])[0] == "parsed":
+                # No user/project spawn cache: serve the real parsed
+                # all.spawn/level.spawn entities (read-only, Paket B)
+                # instead of an empty list.  A cache file -- including
+                # an intentionally empty one (B01) -- always wins
+                # unless ?source=parsed explicitly asks for the
+                # parsed view.  Parse failures stay honest errors in
+                # the payload warning, never a fake empty success.
+                parsed = spawn_data_service.level_spawns(lvl)
+                if parsed.get("ok"):
+                    payload["spawns"] = parsed["spawns"]
+                    if not patrols:
+                        payload["patrols"] = parsed["patrols"]
+                    payload["spawns_source"] = "parsed_spawn_files"
+                    payload["parsed_sources"] = parsed["sources"]
+                    payload["level_changers"] = parsed["level_changers"]
+                    payload["section_counts"] = parsed["section_counts"]
+                    payload["read_only"] = True
+                    if parsed["warnings"]:
+                        payload["warning"] = "; ".join(parsed["warnings"])
+                    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                    self.send_json_bytes(body)
+                    return
                 payload["spawns_source"] = "none"
                 payload["warning"] = (
-                    f"No parsed spawn data for {lvl}; "
-                    "all.spawn/level.spawn are not parsed by this endpoint yet"
+                    f"No spawn data for {lvl}: "
+                    f"{parsed.get('error', 'unknown error')}"
                 )
+                if parsed.get("level_spawn_error"):
+                    payload["warning"] += (
+                        f" (level.spawn: {parsed['level_spawn_error']})")
             else:
                 payload["spawns_source"] = "parsed_cache"
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
