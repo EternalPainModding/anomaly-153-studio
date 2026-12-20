@@ -23,6 +23,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from path_security import escape_lua_string, safe_join  # noqa: E402
+
 import settings_service
 import v010_core_service
 
@@ -41,7 +44,7 @@ def sanitize_project_id(raw: str) -> str:
 
 def _project_dir(project_id: str) -> Path:
     pid = sanitize_project_id(project_id)
-    d = PROJECTS_DIR / pid
+    d = safe_join(PROJECTS_DIR, pid)
     for sub in ("gamedata/configs/misc/task", "gamedata/configs/text/eng", "gamedata/configs/text/rus", "gamedata/scripts", "autosave", "snapshots", "builds"):
         (d / sub).mkdir(parents=True, exist_ok=True)
     return d
@@ -168,7 +171,11 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
     lines: List[str] = [
         "-- ============================================================================",
         "-- S.T.A.L.K.E.R. Anomaly 1.5.3 Studio — Generated ALife 3D Spawn Script",
-        f"-- Project: {manifest.get('title', pid)} ({pid} v{manifest.get('version', '0.1.0')})",
+        "-- Project: {} ({} v{})".format(
+            str(manifest.get('title', pid)).replace("\n", " ").replace("\r", " "),
+            pid,
+            str(manifest.get('version', '0.1.0')).replace("\n", " ").replace("\r", " "),
+        ),
         "-- Author / Credits: EternalPain",
         f"-- File: gamedata/{script_rel}",
         f"-- Total Placed 3D Entities: {len(placed)}",
@@ -179,22 +186,34 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
         "local SPAWN_TABLE = {",
     ]
 
+    def _num(value: Any, default: float = 0.0) -> float:
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            return default
+        return v if math.isfinite(v) else default
+
     for idx, o in enumerate(placed, 1):
-        obj_id = str(o.get("id") or f"obj_{idx}").replace("'", "")
-        name = str(o.get("name") or obj_id).replace("'", "")
-        sec = str(o.get("section") or "stalker_sim_ecolog").replace("'", "")
-        lvl = str(o.get("level") or "l01_escape").replace("'", "")
-        x = round(float(o.get("x", 0.0)), 3)
-        y = round(float(o.get("y", 0.0)), 3)
-        z = round(float(o.get("z", 0.0)), 3)
-        rot_deg = round(float(o.get("rot_y", 0.0)), 2)
+        if not isinstance(o, dict):
+            continue
+        # All strings go through escape_lua_string inside double quotes;
+        # stripping single quotes (the old approach) allowed breakout via
+        # backslashes and newlines.
+        obj_id = escape_lua_string(o.get("id") or f"obj_{idx}")
+        name = escape_lua_string(o.get("name") or o.get("id") or f"obj_{idx}")
+        sec = escape_lua_string(o.get("section") or "stalker_sim_ecolog")
+        lvl = escape_lua_string(o.get("level") or "l01_escape")
+        x = round(_num(o.get("x")), 3)
+        y = round(_num(o.get("y")), 3)
+        z = round(_num(o.get("z")), 3)
+        rot_deg = round(_num(o.get("rot_y")), 2)
         rot_rad = round(math.radians(rot_deg), 4)
-        lvid = int(o.get("lvid", 0))
-        gvid = int(o.get("gvid", 0))
-        story_id = str(o.get("story_id") or "").replace("'", "").strip()
+        lvid = int(_num(o.get("lvid")))
+        gvid = int(_num(o.get("gvid")))
+        story_id = escape_lua_string(str(o.get("story_id") or "").strip())
         lines.append(
-            f"    [{idx}] = {{ id = '{obj_id}', name = '{name}', section = '{sec}', level = '{lvl}', "
-            f"x = {x}, y = {y}, z = {z}, lvid = {lvid}, gvid = {gvid}, yaw_rad = {rot_rad}, story_id = '{story_id}' }},"
+            f'    [{idx}] = {{ id = "{obj_id}", name = "{name}", section = "{sec}", level = "{lvl}", '
+            f'x = {x}, y = {y}, z = {z}, lvid = {lvid}, gvid = {gvid}, yaw_rad = {rot_rad}, story_id = "{story_id}" }},'
         )
 
     lines.extend([
@@ -411,12 +430,17 @@ def simulate_lua_spawn_script(project_id: Optional[str] = None) -> Dict[str, Any
     lua_code = gen["lua_code"]
     pid = gen["project_id"]
 
-    # Ensure studio_venv site-packages is available if running under system python3
-    venv_sp = Path.home() / ".local" / "studio_venv" / "lib" / "python3.12" / "site-packages"
-    if venv_sp.is_dir() and str(venv_sp) not in sys.path:
-        sys.path.insert(0, str(venv_sp))
-
-    import lupa
+    try:
+        import lupa
+    except ImportError:
+        return {
+            "ok": False,
+            "code": "LUPA_MISSING",
+            "error": "Lua simulation needs the optional 'lupa' package "
+                     "(pip install 'anomaly-153-studio[lua-sim]').",
+            "project_id": pid,
+            "entity_count": gen.get("entity_count", 0),
+        }
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
 
     sandbox_harness = """
