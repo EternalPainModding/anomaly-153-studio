@@ -2084,3 +2084,165 @@ flach, Index-Vollständigkeit + Texturen brauchen Nils' echte
 Installation. Nächster Schritt: Playtest an Nils' Installation
 (Graph-Persistenz in echter Kampagne + Basis + Texturen) oder
 Graph-Reset/Custom-Auswahl-UI.
+
+## Paket M: Graph-Reset/Custom-Auswahl + Release-Readiness v0.2.0-alpha (20.12.2026, Nacht)
+
+### Graph-Reset + Custom-Auswahl (offene Punkte aus Paket L)
+
+**Reset Graph…** (Quest-Toolbar) setzt einen persistierten Graphen
+ehrlich auf den frischen Config-Stand zurück, statt Hand-Editieren
+von `state_latest.json` zu verlangen. Ablauf: ausstehende Edits
+werden zuerst geflusht (sie gehören zum Reset und ins Backup), das
+Backend meldet den Ist-Stand (gespeichert mit Knoten/Wires/Zeit,
+korrupt mit Problemen, oder keiner), und genau das steht in der
+Bestätigung — inkl. ehrlicher Grenze, dass nur dieser eine Graph
+entfernt wird und individuell gespeicherte Quest-/Dialog-Edits
+(Overrides-Store) unberührt bleiben. Erst `confirm: true` an
+`POST /api/quests/graph/reset` (projekt-generations-geschützt wie
+andere Mutationen) entfernt den Eintrag der aktiven Identität
+(`quest:<Kampagne>`, `quest:custom`, `dialog:<ID>`) im aktiven
+Projekt. Sicherheitsnetz doppelt: vorheriger Autosave-Stand bleibt
+als `state_latest.bak`, Backend-Undo-Snapshot wird gepusht, und
+Ctrl+Z direkt nach dem Reset stellt die Canvas wieder her und
+persistiert sie erneut (Graph-History-Eintrag). Vor dem Entfernen
+wird die Persistenz entwaffnet, damit kein debounced Save die alte
+Canvas über den Reset resurrectet; geladen wird danach frisch aus
+den Configs (Kampagne/Dialog) bzw. leer (Custom hat keinen
+Config-Stand). Korrupte Einträge sind der Recovery-Fall: Reset
+entfernt sie mit Warnung statt zu blockieren, die Korrupt-Meldung
+beim Laden zeigt jetzt auf den Reset-Button. Ein Eintrag, der nur
+auf Platte existiert (State-Datei nach Prozessstart geändert), wird
+ebenfalls gefunden; eine als Ganzes unlesbare State-Datei wird
+ehrlich verweigert und unberührt gelassen (`.bak` hält den
+Vorstand). Kein gespeicherter Graph = ehrliches No-op
+(`reset: false`, nichts geschrieben), die UI lädt nur frisch.
+Ohne Bestätigung (`CONFIRM_REQUIRED`), mit ungültiger Identität
+oder fremdem Projekt wird nichts angefasst.
+
+**Custom-Graph-Auswahl:** `quest:custom` ist jetzt ein echter
+Eintrag („Custom graph (your own nodes, no campaign)“) in der
+Kampagnen-Auswahl — mit gemounteter Basis war er gespeichert, aber
+unerreichbar, weil nur Kampagnen gelistet waren und die erste
+auto-lud. Auswahl lädt/restored den Custom-Graphen (oder leere
+Canvas), Kampagnenwechsel flusht vorher wie bisher, die Auswahl
+zeigt immer die geladene Identität. Ohne Kampagnen steht der
+Custom-Eintrag aktiv daneben statt deaktivierter Leer-Auswahl,
+plus deaktiviertem Hinweis, warum keine Kampagnen da sind; leerer
+Custom-Graph hat einen eigenen Leerzustand statt „No campaign
+loaded“.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte
+Studio-Kopie in `/tmp` (Repo-Zustand unberührt), Testdaten-Mount
+`new-levels-053` (0 Kampagnen/Dialoge), Server nur
+127.0.0.1:8797, danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-m/`.
+
+- Auswahl zeigt Custom aktiv + deaktivierten Keine-Kampagnen-
+  Hinweis, ehrlicher Leerzustand, Reset-Button in der Toolbar
+  (`01`). Quest+Condition gebaut, debounced gespeichert
+  (API-Summary 1 quest/1 condition, `dirty: false`, `02`), nach
+  Reload identisch restored, Auswahl weiter `custom` (`03`).
+- Reset-Modal nennt Ist-Stand (2 Knoten, 0 Wires, Speicherzeit,
+  Projekt), Umfang und Sicherheitsnetz (`04`); Cancel lässt alles
+  unberührt. Confirm → Canvas leer, API `found: false`, `.bak`
+  enthält den entfernten Graphen (`05`). Ctrl+Z stellt beide
+  Knoten wieder her und re-persistiert (API `found: true`, `06`).
+  Zweiter Reset + Reload bleibt leer — kein Resurrect (`07`).
+  Handbook mit korrigierten Tab-Labels (`08`).
+- 0 Page-Errors, 0 Responses ≥400. Grenze ehrlich: ohne
+  Basis-Configs ist hier nur der Custom-Pfad im Browser prüfbar;
+  Kampagnen-/Dialog-Reset ist unit-getestet und braucht den
+  Playtest an Nils' Installation (siehe Blocker).
+
+### Tests
+
+`tests/test_paket_m_graph_reset.py` (12 Tests): Confirm-Pflicht
+(fehlend/false/String, nichts entfernt, kein Undo verbraucht),
+Reset entfernt nur das Ziel (Custom-Graph + `quest_edits` bleiben,
+`.bak` mit entferntem Graphen, Backend-Undo stellt wieder her),
+No-op ohne Eintrag (keine Datei erfunden), korrupter Eintrag als
+Recovery (Warnung, danach sauber `found: false`), Disk-only-
+Eintrag, korrupte State-Datei verweigert + unberührt, ungültige
+Identität/Projekt-Guard, Custom+Kampagne koexistieren, Dialog-
+Reset, Frontend-Verdrahtung (Button/Modal/Endpoint/`confirm: true`,
+Custom-Option, Persistenz-Entwaffnung vor POST + Fresh- statt
+Restore-Laden). Gesamtsuite: 516 → **528 grün** (1 env-gated Skip).
+
+### Release-Readiness-Audit v0.2.0-alpha
+
+Geprüft gegen Ist-Stand (95 Commits seit Tag `v0.1.1-alpha`, kein
+Push/Tag in diesem Paket, Versions-Strings bewusst **nicht**
+gebumpet — das ist Release-Zeit, sonst zeigen README-Downloads auf
+nicht existierende Assets):
+
+- **README/INSTALL/Handbook:** Sichtbare Tab-Leiste ist
+  1 Story/Quest, 2 3D World, 3 OGF, 4 db0 Export, 5 Handbook
+  (Segment-Nav benennt interne IDs um — interne Nummerierung in
+  Doku wäre falsch). README nennt jetzt diese Labels, trennt
+  ehrlich „Download = v0.1.1-alpha“ von „Unreleased-Entwicklung“
+  und kennzeichnet Particle/Shader/LTX-Panels als Previews mit
+  teils fehlenden Backends. Handbook: falsche Tab-Verweise,
+  unbelegte „120 Maps“/„< 2 ms“ und F5-Verwechslung (Play Here
+  vs. Play-in-Engine) korrigiert, Reset/Custom dokumentiert.
+  INSTALL war bereits ehrlich (zeigt auf README).
+- **CHANGELOG:** hatte keinen Unreleased-Stand; neue Sektion
+  `[Unreleased]` fasst Sicherheit, Graph (Pins/Kind-Knoten/
+  Validierung/Simulation/Index/Persistenz/Reset/Custom), Export-
+  Gate, Shared History, Promzone-Showcase und Offline-Vendor
+  zusammen, ohne Release zu behaupten.
+- **Version-Strings:** konsistent `v0.1.1-alpha` (UI, Backend,
+  `sdk_version`, Builder, Release-Gate, pyproject `0.1.1a0`);
+  einziger Ausreißer `launch_anomaly_studio.sh` (`v0.1.0-alpha`)
+  korrigiert. Bump-Liste für v0.2.0-alpha steht unten.
+- **CI:** Linux/Windows × Python 3.10–3.12, Compile, Pillow für
+  Textur-Tests, Frontend-Syntax inkl. Inline-Script, schmale Ruff
+  — solide. Neu: statisches Release-Gate in CI. Es war lokal
+  **rot** (Emoji/Symbole im Frontend gegen die eigene Gate-Regel);
+  durch Text-Marker ersetzt, Gate jetzt grün (132 getrackte
+  Dateien). Kein Release-Workflow: Archivbau bleibt manuell.
+- **LICENSE/NOTICE/CREDITS:** MIT vorhanden und konsistent,
+  NOTICE mit Fan-Tool-/Nicht-Affiliation, Credits für Three.js
+  (vendored, MIT-Text + Hashes), lupa, PyGObject, Pillow. Keine
+  Spieldaten im Repo (Gate prüft Asset-Endungen/Symlinks).
+- **Release-Builder:** packt nur Git-getrackte Dateien +
+  Launcher/Runtime, saubere Default-Settings, deterministisch.
+  Verify-Pflichtlisten kannten neue Module nicht; ergänzt um
+  `graph_persistence`, `quest_pin_schema`, `config_index_service`,
+  `studio_quest_wire.js`, `payload_decode.js`, Vendor-LICENSE,
+  `LICENSE`, `NOTICE` (sonst wäre ein nicht startfähiges Archiv
+  „verifiziert“ durchgegangen).
+
+### Offene Blocker für v0.2.0-alpha (ehrlich, Go/No-Go)
+
+**No-Go für Tag/Release heute; Go für Release-Vorbereitung nach
+Playtest.** Code, Tests und Doku sind bereit, aber:
+
+1. **Playtest an Nils' echter Anomaly-Installation** (hier nur
+   Addon-Testdaten, 0 Kampagnen/Dialoge): Kampagnen-Graph
+   persistieren + Reset auf frischen Config-Stand, Dialog-Reset,
+   Custom neben echter Kampagne, Texturen mit Pillow,
+   Index-Vollständigkeit gegen echte Configs, Promzone-Basis
+   in-game, Export in MO2/Spiel installieren und laden.
+2. **Versions-Bump an allen Stellen** (UI-Titel/Badge/Handbook,
+   Backend-Strings + `sdk_version`, `cli/build_releases.py`
+   VERSION + Asset-Namen, Release-Gate-Assert, pyproject
+   `0.2.0a0`, README-Titel/Download-Links, DISCLAIMER, CHANGELOG
+   Unreleased → `[v0.2.0-alpha]` mit Datum).
+3. **Archive bauen + verifizieren:** Windows braucht
+   `AnomalyStudio.exe` + `tools/win_runtime/` (gitignored, nur auf
+   Nils' Maschine), Linux den gcc-Launcher; danach
+   `cli/build_releases.py` (inkl. Verify) und
+   `cli/release_gate_check.py --full-qa` gegen eine isolierte
+   Instanz. Hier nicht baubar/prüfbar.
+4. **CI auf GitHub grün** (Branch pushen/PR): lokal nur
+   Python 3.12/Linux verifiziert, Windows-/3.10/3.11-Matrix nicht.
+5. **Scope-Entscheidung für Release-Notes:** Particle-/Shader-/
+   Landscape-Previews (`FEATURE_UNAVAILABLE`) entweder verstecken
+   oder — wie jetzt in README — ehrlich als Preview kennzeichnen.
+
+Nicht blocker für eine Alpha: flache Gruppen, Functor-Gates nur
+markiert statt evaluiert, RU experimentell. Nächster Schritt:
+Playtest an Nils' Installation (Blocker 1), danach Bump + Build
+(Blocker 2–4) in einem Release-Paket.
