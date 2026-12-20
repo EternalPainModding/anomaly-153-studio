@@ -1026,6 +1026,7 @@ def reset_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 _PLACEMENT_OPS = ("list", "place", "move", "update", "rotate_scale",
                   "delete", "clear", "group_assign", "group_move",
+                  "group_delete", "group_duplicate",
                   "group_state")
 
 
@@ -1087,6 +1088,81 @@ def _placement_str(body: Dict[str, Any], key: str, default: str,
         problems.append(f"'{key}' must be a string")
         return default
     return raw.strip() or default
+
+
+
+def _placement_ids(body, op):
+    """Validate/dedupe an 'ids' list for multi-object ops (Paket Y).
+    Returns (ids, error_response_or_None)."""
+    raw_ids = body.get("ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        return None, make_error_response(
+            "INVALID_PLACEMENT_PAYLOAD",
+            f"{op} needs a non-empty 'ids' list.",
+            f"Для {op} нужен непустой список 'ids'.")
+    if len(raw_ids) > MAX_GROUP_ASSIGN_IDS:
+        return None, make_error_response(
+            "INVALID_PLACEMENT_PAYLOAD",
+            f"{op} accepts at most {MAX_GROUP_ASSIGN_IDS} ids per "
+            f"call (got {len(raw_ids)}); nothing was changed.",
+            f"Слишком много id для {op}; ничего не изменено.")
+    ids, seen = [], set()
+    for raw_id in raw_ids:
+        if not isinstance(raw_id, str) or not raw_id \
+                or len(raw_id) > 256:
+            return None, make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                f"{op} 'ids' must be non-empty strings; "
+                "nothing was changed.",
+                "Все 'ids' должны быть непустыми строками; "
+                "ничего не изменено.")
+        if raw_id not in seen:
+            seen.add(raw_id)
+            ids.append(raw_id)
+    return ids, None
+
+
+def _placement_targets(objs, ids, level, op):
+    """Resolve ids to objects on `level` (caller holds _STATE_LOCK).
+    Returns (targets, error_response_or_None); atomic: any missing
+    or wrong-level id refuses the whole op."""
+    by_id = {o.get("id"): o for o in objs if isinstance(o, dict)}
+    missing = [i for i in ids if i not in by_id]
+    if missing:
+        return None, make_error_response(
+            "OBJ_NOT_FOUND",
+            f"{op} refused: {len(missing)} object(s) not found "
+            f"({', '.join(missing[:10])}); nothing was changed.",
+            f"{op} отклонён: объекты не найдены; "
+            "ничего не изменено.")
+    targets = [by_id[i] for i in ids]
+    wrong = [o for o in targets if (o.get("level") or level) != level]
+    if wrong:
+        return None, make_error_response(
+            "INVALID_PLACEMENT_PAYLOAD",
+            f"{op} refused: {len(wrong)} object(s) are not on "
+            f"level {level}; nothing was changed.",
+            f"{op} отклонён: объекты другого уровня; "
+            "ничего не изменено.")
+    return targets, None
+
+
+def _placement_locked(targets, level, op):
+    """Error response if any target sits in a locked group."""
+    locked = [o for o in targets
+              if _group_entry(level, _obj_group(o))["locked"]]
+    if not locked:
+        return None
+    names = ", ".join(str(o.get("name") or o.get("id"))
+                      for o in locked[:10])
+    return make_error_response(
+        "GROUP_LOCKED",
+        f"{op} refused: {len(locked)} object(s) are in a locked "
+        f"group ({names}); nothing was changed. Unlock the group "
+        "first. Locked/hidden is editor-only: the objects still "
+        "export.",
+        f"{op} отклонён: объекты в заблокированной группе; "
+        "ничего не изменено.")
 
 
 def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Dict[str, Any]:
@@ -1760,6 +1836,152 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             f"Перемещено объектов на {level}: "
             f"{result['changed_count']} на ({delta['dx']}, "
             f"{delta['dy']}, {delta['dz']}).",
+            category="placement",
+        )
+        return result
+
+
+    if op in ("group_delete", "group_duplicate"):
+        # Paket Y: multi-select delete/duplicate, atomic like
+        # group_move.  Every id is validated before any mutation
+        # or undo snapshot; one locked/missing/wrong-level object
+        # refuses the whole op.  Duplicate copies every field but
+        # gets a fresh UUID id + unique name, and story_id is
+        # cleared (it must stay unique -- copying it would create
+        # two objects claiming one story identity in the export).
+        delta = {}
+        if op == "group_duplicate":
+            problems = []
+            for key in ("dx", "dy", "dz"):
+                delta[key] = round(
+                    _placement_number(body, key, 0.0, problems), 3)
+                if abs(delta[key]) > MAX_GROUP_MOVE_DELTA:
+                    problems.append(
+                        f"'{key}' must be within "
+                        f"+/-{MAX_GROUP_MOVE_DELTA:g} metres")
+            if problems:
+                return make_error_response(
+                    "INVALID_PLACEMENT_PAYLOAD",
+                    f"Invalid {op} payload: "
+                    + "; ".join(problems)
+                    + "; nothing was changed.",
+                    f"Некорректные данные {op}; "
+                    "ничего не изменено.")
+        ids, err = _placement_ids(body, op)
+        if err is not None:
+            return err
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            targets, err = _placement_targets(objs, ids, level, op)
+            if err is not None:
+                return err
+            err = _placement_locked(targets, level, op)
+            if err is not None:
+                return err
+            if op == "group_duplicate":
+                bad_pos = [
+                    o for o in targets
+                    if any(isinstance(o.get(a), bool)
+                           or not isinstance(o.get(a), (int, float))
+                           or not math.isfinite(o.get(a))
+                           for a in ("x", "y", "z"))]
+                if bad_pos:
+                    names = ", ".join(
+                        str(o.get("name") or o.get("id"))
+                        for o in bad_pos[:10])
+                    return make_error_response(
+                        "INVALID_PLACEMENT_PAYLOAD",
+                        f"{op} refused: {len(bad_pos)} object(s) "
+                        "have a non-numeric position "
+                        f"({names}); nothing was changed.",
+                        f"{op} отклонён: некорректные позиции; "
+                        "ничего не изменено.")
+                if len(objs) + len(targets) > MAX_PLACED_OBJECTS:
+                    return make_error_response(
+                        "PLACED_OBJECTS_LIMIT",
+                        f"{op} refused: duplicating "
+                        f"{len(targets)} object(s) would exceed "
+                        f"the placed-object limit "
+                        f"({MAX_PLACED_OBJECTS}); nothing was "
+                        "changed.",
+                        "Достигнут лимит размещённых объектов; "
+                        "ничего не изменено.")
+            CURRENT_STATE["active_level"] = level
+            if op == "group_delete":
+                push_undo_snapshot(
+                    f"Delete {len(targets)} placed object(s)",
+                    f"Удаление {len(targets)} объектов")
+                doomed = set(ids)
+                CURRENT_STATE["placed_objects"] = [
+                    o for o in objs
+                    if not (isinstance(o, dict)
+                            and o.get("id") in doomed)]
+                _prune_empty_group_state()
+                result = {
+                    "ok": True, "changed": True,
+                    "changed_count": len(targets),
+                    "deleted_ids": ids, "level": level,
+                    "objects": [
+                        o for o in CURRENT_STATE["placed_objects"]
+                        if isinstance(o, dict)
+                        and o.get("level") == level],
+                    "group_state": _placement_group_state_copy(),
+                    "undo_count": len(UNDO_STACK),
+                    "redo_count": len(REDO_STACK),
+                }
+            else:
+                push_undo_snapshot(
+                    f"Duplicate {len(targets)} placed object(s) "
+                    f"by ({delta['dx']}, {delta['dy']}, "
+                    f"{delta['dz']})",
+                    f"Дублирование {len(targets)} объектов")
+                copies = []
+                story_cleared = 0
+                for src in targets:
+                    uid = uuid.uuid4().hex
+                    dup = copy.deepcopy(src)
+                    dup["id"] = f"obj_{uid}"
+                    base = str(src.get("name") or src.get("id")
+                               or "object")
+                    dup["name"] = f"{base}_copy_{uid[:8]}"
+                    dup["x"] = round(src["x"] + delta["dx"], 3)
+                    dup["y"] = round(src["y"] + delta["dy"], 3)
+                    dup["z"] = round(src["z"] + delta["dz"], 3)
+                    if dup.get("story_id"):
+                        dup["story_id"] = ""
+                        story_cleared += 1
+                    copies.append(dup)
+                objs.extend(copies)
+                result = {
+                    "ok": True, "changed": True,
+                    "changed_count": len(copies),
+                    "duplicated_ids": [c["id"] for c in copies],
+                    "source_ids": ids, "delta": delta,
+                    "story_ids_cleared": story_cleared,
+                    "level": level,
+                    "objects": [o for o in objs
+                                if isinstance(o, dict)
+                                and o.get("level") == level],
+                    "group_state": _placement_group_state_copy(),
+                    "undo_count": len(UNDO_STACK),
+                    "redo_count": len(REDO_STACK),
+                }
+        _persist_autosave()
+        append_log(
+            "INFO",
+            (f"Deleted {result['changed_count']} placed "
+             f"object(s) on {level}."
+             if op == "group_delete" else
+             f"Duplicated {result['changed_count']} placed "
+             f"object(s) on {level} by ({delta['dx']}, "
+             f"{delta['dy']}, {delta['dz']}); "
+             f"{result['story_ids_cleared']} story_id(s) cleared "
+             "on the copies."),
+            (f"Удалено объектов на {level}: "
+             f"{result['changed_count']}."
+             if op == "group_delete" else
+             f"Продублировано объектов на {level}: "
+             f"{result['changed_count']}."),
             category="placement",
         )
         return result

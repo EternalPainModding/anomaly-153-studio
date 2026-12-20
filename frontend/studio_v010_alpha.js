@@ -1849,7 +1849,7 @@
               <option value="">All groups</option>
             </select>
           </div>
-          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group and Move Selected apply to all selected; rotate/delete need a single selection).">
+          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Duplicate and Delete Selected apply to all selected; rotate/scale need a single selection).">
             <option value="">-- Placed Objects (0) --</option>
           </select>
           <div id="lblPlacedSelection" style="font-size:10.5px;color:#94a3b8;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
@@ -1867,6 +1867,10 @@
             <input type="text" inputmode="decimal" id="inpPlacedMoveDy" class="search-box" value="0" step="0.5" title="Delta Y / height (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
             <input type="text" inputmode="decimal" id="inpPlacedMoveDz" class="search-box" value="0" step="0.5" title="Delta Z (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
             <button class="btn" id="btnMovePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a78bfa;color:#c4b5fd;">Move Selected</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+            <button class="btn" id="btnDuplicatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#34d399;color:#6ee7b7;" title="Duplicate all selected placed objects, offset by the Move Δ values above (0/0/0 = copies on top, then Move Selected). Copies get fresh ids/names; story_id is cleared on copies so it stays unique. Atomic, one undo step; locked groups refuse. The copies become the selection.">Duplicate Selected</button>
+            <button class="btn" id="btnDeletePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#ef4444;color:#f87171;" title="Delete all selected placed objects (atomic, one undo step; locked groups refuse the whole delete).">Delete Selected</button>
           </div>
           <div id="placedGroupStateBox" style="border:1px solid #1e3a5f;background:#0b1322;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
             <div style="font-size:11px;font-weight:700;color:#38bdf8;">Group visibility / lock (editor only)</div>
@@ -1972,6 +1976,12 @@
         });
         document.getElementById("btnMovePlacedGroup")?.addEventListener("click", () => {
           window.moveSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnDuplicatePlacedGroup")?.addEventListener("click", () => {
+          window.duplicateSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnDeletePlacedGroup")?.addEventListener("click", () => {
+          window.deleteSelectedPlacedGroup?.();
         });
         document.getElementById("inpPlacedGroup")?.addEventListener("keydown", (ev) => {
           if (ev.key === "Enter") window.setSelectedPlacedGroup?.();
@@ -2660,7 +2670,7 @@
         ? "No placed object selected. Ctrl/Cmd+click in the list for multi-select."
         : ids.length === 1
           ? "1 placed object selected."
-          : `${ids.length} placed objects selected — Set Group and Move Selected apply to all; rotate/delete need a single selection.`;
+          : `${ids.length} placed objects selected — Set Group, Move, Duplicate and Delete Selected apply to all; rotate/scale need a single selection.`;
     }
     const btn = document.getElementById("btnSetPlacedGroup");
     if (btn) {
@@ -2671,6 +2681,16 @@
     if (moveBtn) {
       moveBtn.textContent = ids.length > 1
         ? `Move Selected (${ids.length})` : "Move Selected";
+    }
+    const dupBtn = document.getElementById("btnDuplicatePlacedGroup");
+    if (dupBtn) {
+      dupBtn.textContent = ids.length > 1
+        ? `Duplicate Selected (${ids.length})` : "Duplicate Selected";
+    }
+    const delBtn = document.getElementById("btnDeletePlacedGroup");
+    if (delBtn) {
+      delBtn.textContent = ids.length > 1
+        ? `Delete Selected (${ids.length})` : "Delete Selected";
     }
   }
 
@@ -2872,6 +2892,112 @@
       renderPlaced3DObjectsOnMap();
       window.showStudioToast?.(
         `Move selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+
+  async function placedGroupOp(op, extra) {
+    const level = window.currentLevel || "l01_escape";
+    try {
+      return await fetch("/api/placement/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op, level, ...extra }),
+      }).then((r) => r.json());
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+
+  window.duplicateSelectedPlacedGroup = async function () {
+    // Paket Y: atomic multi-duplicate; the Move Δ fields are the
+    // copy offset (0/0/0 copies in place, copies become the
+    // selection so Move Selected can shift them).  No optimistic
+    // local copies: on refusal nothing appears.
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Duplicate Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const num = (id) => {
+      const v = Number(document.getElementById(id)?.value);
+      return Number.isFinite(v) ? v : NaN;
+    };
+    const dx = num("inpPlacedMoveDx");
+    const dy = num("inpPlacedMoveDy");
+    const dz = num("inpPlacedMoveDz");
+    if (![dx, dy, dz].every(Number.isFinite)) {
+      window.showStudioToast?.(
+        "Duplicate Selected: ΔX/ΔY/ΔZ (copy offset) must be numbers (metres).", true);
+      return { ok: false };
+    }
+    const res = await placedGroupOp("group_duplicate",
+      { ids, dx, dy, dz });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      window.selectedStudioObjectIds = res.duplicated_ids || [];
+      window.selectedStudioObjectId =
+        window.selectedStudioObjectIds[0] || null;
+      window.recordPlacedObjectHistory?.(
+        `Duplicate ${res.changed_count} placed object(s) by (${dx}, ${dy}, ${dz})`);
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Duplicated ${res.changed_count} object(s) by (${dx}, ${dy}, ${dz}) — copies are now selected`
+        + (res.story_ids_cleared
+          ? `; story_id cleared on ${res.story_ids_cleared} copy/copies (must stay unique).`
+          : "."),
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Duplicate selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  window.deleteSelectedPlacedGroup = async function () {
+    // Paket Y: atomic multi-delete, one undo step.  Confirm first
+    // (names capped); backend refuses the whole delete if any
+    // object sits in a locked group.
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Delete Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const names = (window.placedStudioObjects || [])
+      .filter((o) => ids.includes(o.id))
+      .map((o) => o.name || o.id);
+    const shown = names.slice(0, 10).join(", ")
+      + (names.length > 10 ? `, … (+${names.length - 10} more)` : "");
+    if (!window.confirm(
+        `Delete ${ids.length} placed object(s)?\n${shown}\n`
+        + "One undo step (Ctrl+Z) restores them.")) {
+      return { ok: false, cancelled: true };
+    }
+    const res = await placedGroupOp("group_delete", { ids });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      window.selectedStudioObjectIds = [];
+      window.selectedStudioObjectId = null;
+      window.recordPlacedObjectHistory?.(
+        `Delete ${res.changed_count} placed object(s)`);
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Deleted ${res.changed_count} object(s) — Ctrl+Z undoes.`,
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Delete selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
         true);
     }
     return res;
