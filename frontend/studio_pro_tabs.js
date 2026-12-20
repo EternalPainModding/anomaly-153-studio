@@ -168,6 +168,7 @@
             <button class="btn" id="btnSnapAllNodesToGrid" title="Align all current node bubbles to the 24px grid" style="padding:4px 8px;font-size:11px;border-color:#334155;color:#cbd5e1;">Align to Grid</button>
             <button class="btn" id="btnGraphUndo" title="Undo Graph / Layout Change (Ctrl+Z)" style="padding:4px 8px;font-size:11px;border-color:#334155;color:#cbd5e1;">Undo (0)</button>
             <button class="btn" id="btnGraphRedo" title="Redo Graph / Layout Change (Ctrl+Y)" style="padding:4px 8px;font-size:11px;border-color:#334155;color:#cbd5e1;">Redo (0)</button>
+            <button class="btn" id="btnResetGraph" title="Reset the saved graph of this campaign/dialog/custom canvas back to the fresh config state (asks first, keeps a .bak backup, Ctrl+Z undoes)" style="padding:4px 8px;font-size:11px;border-color:#7f1d1d;color:#fca5a5;">Reset Graph…</button>
           </div>
           <div id="qToolbarRightCluster" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <button class="btn" id="btnOpenQuestLogicGuide" title="Open searchable X-Ray & Anomaly 1.5.3 Quest Logic, Section Fields & Condlist Command Reference" style="padding:4px 9px;font-size:11px;border-color:#a855f7;color:#c084fc;background:rgba(168,85,247,0.12);font-weight:700;">? Quest Logic & Command Guide</button>
@@ -201,6 +202,21 @@
         <div class="panel-header" id="qInspectorTitle">Quest, Logic & String Inspector</div>
         <div class="inspector-body" id="qInspectorBody" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
           <div style="color:var(--muted);font-size:12px;">Select a storyline/quest, dialog, or loadscreen tip on the left to edit nodes, transitions, and strings (EN / RU).</div>
+        </div>
+      </div>
+
+      <!-- Paket M: graph reset confirmation. Reset removes only the
+           saved graph of the current identity; the text is filled in
+           from the backend state (found / corrupt / none) so the
+           author confirms what actually happens. -->
+      <div id="qGraphResetModal" style="display:none;position:fixed;inset:0;background:rgba(5,8,15,0.82);z-index:9999;align-items:center;justify-content:center;padding:20px;">
+        <div style="background:#0f172a;border:1.5px solid #f87171;border-radius:10px;max-width:560px;width:100%;padding:20px 24px;color:#e2e8f0;box-shadow:0 20px 50px rgba(0,0,0,0.85);">
+          <h3 style="margin:0 0 10px 0;color:#fca5a5;font-size:16px;">Reset saved graph?</h3>
+          <div id="qGraphResetText" style="font-size:12.5px;line-height:1.6;color:#cbd5e1;"></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:18px;">
+            <button class="btn" id="btnGraphResetCancel" style="padding:6px 14px;font-size:12px;">Cancel</button>
+            <button class="btn" id="btnGraphResetConfirm" style="padding:6px 14px;font-size:12px;background:#7f1d1d;border-color:#991b1b;color:#fecaca;font-weight:700;">Reset to fresh config</button>
+          </div>
         </div>
       </div>
     `;
@@ -447,19 +463,27 @@
         const sel = document.getElementById("qCampaignSelect");
         const campaigns = questsOverview.campaigns || [];
         if (sel) {
-          if (campaigns.length) {
-            sel.disabled = false;
-            sel.innerHTML = campaigns
+          // Paket M: the custom graph (quest:custom) is a real,
+          // selectable entry -- with a mounted base it used to be
+          // saved but unreachable, because only campaigns were
+          // listed and the first one auto-loaded.
+          sel.disabled = false;
+          sel.innerHTML =
+            `<option value="custom">Custom graph (your own nodes, no campaign)</option>` +
+            campaigns
               .map((c) => `<option value="${escapeHtml(c.file)}">${escapeHtml(c.label)} (${escapeHtml(c.count)})</option>`)
-              .join("");
+              .join("") +
+            (campaigns.length ? "" :
+              `<option value="" disabled>No campaigns — base-game configs not mounted (set Anomaly path in Settings)</option>`);
+          if (campaigns.length) {
             if (!currentGraph || !currentGraph.nodes || !currentGraph.nodes.length) {
+              sel.value = campaigns[0].file;
               await loadCampaignGraph(campaigns[0].file);
+            } else if (_graphIdentity.kind === "quest") {
+              sel.value = _graphIdentity.graph_id;
             }
           } else {
-            // Honest empty state instead of a blank select.
-            sel.disabled = true;
-            sel.innerHTML =
-              `<option value="">No campaigns — base-game configs not mounted (set Anomaly path in Settings)</option>`;
+            sel.value = "custom";
             // Paket L: no campaign to load, but a persisted custom
             // graph (built with + New Node in this mount) must come
             // back after a reload instead of an empty canvas.
@@ -492,9 +516,40 @@
     return _questsOverviewPromise;
   }
 
+  // Fresh config graph for a campaign, ignoring any persisted entry.
+  // Callers own flush/identity: loadCampaignGraph (normal open) and
+  // the Paket M reset (entry already removed, persistence disarmed
+  // so the old canvas can never re-save over the reset).
+  async function loadFreshCampaignGraph(fileName) {
+    const res = await fetch("/api/quests/campaign/" + encodeURIComponent(fileName));
+    window.studioHistory?.clearKinds(["graph"]);
+    currentLayoutMode = "serpentine";
+    currentGraph = await res.json();
+    (currentGraph.nodes || []).forEach((n) => {
+      n.title_en = n.title_en || n.title_text || n.title || n.id;
+      n.descr_en = n.descr_en || n.descr_text || n.subtitle || "";
+      n.target_functor = n.target_functor || n.target || "";
+    });
+    computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
+    renderQuestSidebarList();
+    renderBlueprintGraph();
+    if (
+      currentGraph.nodes &&
+      currentGraph.nodes.length &&
+      (!selectedQuestNode || !currentGraph.nodes.some((n) => n.id === selectedQuestNode.id))
+    ) {
+      await selectBlueprintNode(currentGraph.nodes[0]);
+    }
+    armGraphPersistenceBaseline();
+  }
+
   async function loadCampaignGraph(fileName) {
     await window.flushQuestGraphPersistence?.(); // save old graph first
     beginGraphLoad("quest", fileName);
+    const sel = document.getElementById("qCampaignSelect");
+    if (sel && [...sel.options].some((o) => o.value === fileName)) {
+      sel.value = fileName;
+    }
     try {
       // Paket L: a persisted author graph for this campaign in the
       // active project wins over the fresh config graph (kinds,
@@ -502,29 +557,44 @@
       // persisted data is reported and left untouched; the fresh
       // graph below only replaces it after a real edit.
       if (await restorePersistedGraph("quest", fileName)) return;
-      const res = await fetch("/api/quests/campaign/" + encodeURIComponent(fileName));
-      window.studioHistory?.clearKinds(["graph"]);
-      currentLayoutMode = "serpentine";
-      currentGraph = await res.json();
-      (currentGraph.nodes || []).forEach((n) => {
-        n.title_en = n.title_en || n.title_text || n.title || n.id;
-        n.descr_en = n.descr_en || n.descr_text || n.subtitle || "";
-        n.target_functor = n.target_functor || n.target || "";
-      });
-      computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
-      renderQuestSidebarList();
-      renderBlueprintGraph();
-      if (
-        currentGraph.nodes &&
-        currentGraph.nodes.length &&
-        (!selectedQuestNode || !currentGraph.nodes.some((n) => n.id === selectedQuestNode.id))
-      ) {
-        await selectBlueprintNode(currentGraph.nodes[0]);
-      }
-      armGraphPersistenceBaseline();
+      await loadFreshCampaignGraph(fileName);
     } catch (e) {
       console.error("Failed to load campaign graph:", e);
     }
+  }
+
+  // Paket M: the custom graph as a first-class selection.  Restores
+  // the persisted quest:custom entry when there is one, otherwise an
+  // empty canvas the author builds on with + New Node.
+  async function loadCustomGraph() {
+    await window.flushQuestGraphPersistence?.(); // save old graph first
+    beginGraphLoad("quest", "custom");
+    const sel = document.getElementById("qCampaignSelect");
+    if (sel) sel.value = "custom";
+    if (await restorePersistedGraph("quest", "custom")) return;
+    window.studioHistory?.clearKinds(["graph"]);
+    currentLayoutMode = "serpentine";
+    currentGraph = { nodes: [], edges: [], campaign: "custom" };
+    selectedQuestNode = null;
+    renderQuestSidebarList();
+    renderBlueprintGraph();
+    armGraphPersistenceBaseline();
+  }
+  window.loadCustomQuestGraph = loadCustomGraph;
+
+  // Fresh dialog graph, ignoring any persisted entry (reset path).
+  async function loadFreshDialogGraph(dialogId) {
+    const res = await fetch("/api/quests/dialog/" + encodeURIComponent(dialogId));
+    window.studioHistory?.clearKinds(["graph"]);
+    currentLayoutMode = "serpentine";
+    currentGraph = await res.json();
+    currentGraph.is_dialog = true;
+    computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
+    selectedQuestNode = (currentGraph.nodes && currentGraph.nodes[0]) || null;
+    renderQuestSidebarList();
+    renderBlueprintGraph();
+    if (currentGraph.nodes && currentGraph.nodes[0]) selectBlueprintNode(currentGraph.nodes[0]);
+    armGraphPersistenceBaseline();
   }
 
   // B-03: honest empty states. Without a mounted base installation
@@ -557,7 +627,12 @@
       if (!nodes.length) {
         listEl.innerHTML = q
           ? questEmptyStateHtml("No quests match your search.", "Clear the search to see all quests of this campaign.")
-          : questEmptyStateHtml("No campaign loaded.", NO_BASE_HINT);
+          : (_graphIdentity.kind === "quest" && _graphIdentity.graph_id === "custom"
+            ? questEmptyStateHtml("Custom graph is empty.",
+              "Build your own quest graph with + New Node / + Condition / + Action. " +
+              "It is saved per project and selectable above as 'Custom graph', " +
+              "with or without a mounted base installation.")
+            : questEmptyStateHtml("No campaign loaded.", NO_BASE_HINT));
         return;
       }
       listEl.innerHTML = nodes
@@ -608,16 +683,7 @@
           await window.flushQuestGraphPersistence?.();
           beginGraphLoad("dialog", el.dataset.did);
           if (await restorePersistedGraph("dialog", el.dataset.did)) return;
-          const res = await fetch("/api/quests/dialog/" + encodeURIComponent(el.dataset.did));
-          window.studioHistory?.clearKinds(["graph"]);
-          currentLayoutMode = "serpentine";
-          currentGraph = await res.json();
-          currentGraph.is_dialog = true;
-          computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
-          selectedQuestNode = (currentGraph.nodes && currentGraph.nodes[0]) || null;
-          renderBlueprintGraph();
-          if (currentGraph.nodes && currentGraph.nodes[0]) selectBlueprintNode(currentGraph.nodes[0]);
-          armGraphPersistenceBaseline();
+          await loadFreshDialogGraph(el.dataset.did);
         });
       });
     } else if (activeSubTab === "tips") {
@@ -894,6 +960,163 @@
       (entry.updated_at ? ` (saved ${entry.updated_at})` : ""), false);
     return true;
   }
+
+  // ---- Paket M: reset a persisted graph to the fresh config state --
+  // The saved graph always wins on load (Paket L), so without this
+  // there was no way back to the config state short of hand-editing
+  // state_latest.json.  Flow: flush pending edits (they become part
+  // of what is reset, and of the backup), ask the backend what is
+  // actually saved (found / corrupt / none) and show exactly that in
+  // the confirmation, then remove only this identity's entry
+  // (confirm:true, .bak backup + backend undo) and load fresh with
+  // persistence disarmed, so the old canvas cannot re-save itself.
+  // Ctrl+Z afterwards restores the pre-reset canvas and re-persists
+  // it -- reset is undoable, not destructive.  Individually saved
+  // quest/dialog edits (overrides store) are NOT touched and the
+  // confirmation says so.
+  let _graphResetPending = null; // {kind, graph_id} while modal open
+
+  function graphResetLabel(kind, graphId) {
+    if (kind === "dialog") return `dialog '${graphId}'`;
+    if (graphId === "custom") return "custom graph";
+    return `campaign '${graphId}'`;
+  }
+
+  async function openGraphResetConfirm() {
+    if (_graphPersistDisabled) {
+      (window.showStudioToast || console.error)(
+        "Graph reset is disabled in QA mode (nothing is persisted).", true);
+      return;
+    }
+    await window.flushQuestGraphPersistence?.();
+    const { kind, graph_id: graphId } = _graphIdentity;
+    let statusText;
+    try {
+      const res = await fetch(
+        "/api/quests/graph?kind=" + encodeURIComponent(kind) +
+        "&graph_id=" + encodeURIComponent(graphId));
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || out.ok === false) {
+        statusText = `The saved graph is <b>corrupt</b> and cannot be ` +
+          `loaded: ${escapeHtml(out.error || `HTTP ${res.status}`)} ` +
+          `Resetting removes that corrupt entry.`;
+      } else if (out.found && out.summary) {
+        const s = out.summary;
+        statusText = `A saved graph for the ${escapeHtml(graphResetLabel(kind, graphId))} ` +
+          `exists in project '${escapeHtml(out.project || "")}': ` +
+          `${s.node_count} nodes, ${s.edge_count} wires` +
+          (s.updated_at ? `, saved ${escapeHtml(s.updated_at)}` : "") +
+          `. It currently wins over the fresh config graph on every load.`;
+      } else {
+        statusText = `No saved graph for the ${escapeHtml(graphResetLabel(kind, graphId))} ` +
+          `exists in this project — the fresh config graph already ` +
+          `loads. Resetting only reloads it.`;
+      }
+    } catch (e) {
+      (window.showStudioToast || console.error)(
+        `Graph reset check failed: ${e.message || e}`, true);
+      return;
+    }
+    const freshText = kind === "quest" && graphId === "custom"
+      ? "The canvas becomes empty (a custom graph has no config state to fall back to)."
+      : "The canvas then shows the fresh graph built from the mounted configs.";
+    const textEl = document.getElementById("qGraphResetText");
+    if (textEl) {
+      textEl.innerHTML =
+        `<p style="margin:0 0 8px 0;">${statusText}</p>` +
+        `<p style="margin:0 0 8px 0;">Reset removes <b>only this saved graph</b>. ` +
+        `${freshText} Other graphs and individually saved quest/dialog ` +
+        `edits stay untouched.</p>` +
+        `<p style="margin:0;">Safety net: the previous autosave state is kept as ` +
+        `<code>state_latest.bak</code>, and <b>Ctrl+Z</b> right after the reset ` +
+        `restores this canvas (and re-saves it).</p>`;
+    }
+    _graphResetPending = { kind, graph_id: graphId };
+    const modal = document.getElementById("qGraphResetModal");
+    if (modal) modal.style.display = "flex";
+  }
+  window.openGraphResetConfirm = openGraphResetConfirm;
+
+  function closeGraphResetConfirm() {
+    _graphResetPending = null;
+    const modal = document.getElementById("qGraphResetModal");
+    if (modal) modal.style.display = "none";
+  }
+
+  async function confirmGraphReset() {
+    const pending = _graphResetPending;
+    closeGraphResetConfirm();
+    if (!pending) return null;
+    const { kind, graph_id: graphId } = pending;
+    // Disarm persistence before the entry disappears: a debounced
+    // save of the old canvas must never resurrect it after reset.
+    clearTimeout(_graphPersistTimer);
+    _graphPersistReady = false;
+    const beforeReset = snapshotCurrentGraph();
+    let out;
+    try {
+      const res = await fetch("/api/quests/graph/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, graph_id: graphId, confirm: true }),
+      });
+      out = await res.json().catch(() => ({}));
+      if (!res.ok || out.ok === false) {
+        throw new Error(out.error || `HTTP ${res.status}`);
+      }
+    } catch (e) {
+      // Nothing was removed; re-arm on the unchanged canvas.
+      armGraphPersistenceBaseline();
+      (window.showStudioToast || console.error)(
+        `Graph reset failed, nothing changed: ${e.message || e}`, true);
+      return null;
+    }
+    beginGraphLoad(kind, graphId);
+    try {
+      if (kind === "dialog") {
+        await loadFreshDialogGraph(graphId);
+      } else if (graphId === "custom") {
+        window.studioHistory?.clearKinds(["graph"]);
+        currentLayoutMode = "serpentine";
+        currentGraph = { nodes: [], edges: [], campaign: "custom" };
+        selectedQuestNode = null;
+        renderQuestSidebarList();
+        renderBlueprintGraph();
+        armGraphPersistenceBaseline();
+      } else {
+        await loadFreshCampaignGraph(graphId);
+      }
+    } catch (e) {
+      console.error("Fresh graph load after reset failed:", e);
+      (window.showStudioToast || console.error)(
+        `Saved graph was reset, but loading the fresh graph failed: ` +
+        `${e.message || e}`, true);
+      return out;
+    }
+    // Undoable: record the pre-reset canvas as one graph-history
+    // entry (fresh load cleared older graph entries).  Undoing
+    // restores it and re-persists it through the normal save path.
+    window.studioHistory?.recordSnapshot({
+      kind: "graph",
+      label: `Reset ${graphResetLabel(kind, graphId)}`,
+      before: beforeReset,
+      dedupeKey: "graph-reset:" + kind + ":" + graphId + ":" +
+        JSON.stringify([beforeReset.nodes, beforeReset.edges]),
+      capture: snapshotCurrentGraph,
+      restore: restoreGraphSnapshot,
+    });
+    syncGraphUndoButtons();
+    (out.warnings || []).forEach((w) =>
+      (window.showStudioToast || console.log)(w, true));
+    (window.showStudioToast || console.log)(
+      out.reset
+        ? `Reset ${graphResetLabel(kind, graphId)} to the fresh config ` +
+          `state (backup: state_latest.bak, Ctrl+Z undoes).`
+        : `No saved graph to reset; fresh config graph reloaded.`,
+      false);
+    return out;
+  }
+  window.confirmGraphReset = confirmGraphReset;
 
   // Rename keeps wires + provenance pointing at the node (Paket L:
   // a dangling wire would make the whole graph unpersistable).
@@ -3184,8 +3407,9 @@
       if (mode === "tips") renderLoadscreenTipsList();
       if (mode === "story") {
         if (currentGraph && currentGraph.is_dialog) {
-          const cVal = document.getElementById("qCampaignSelect")?.value || "tm_escape.ltx";
-          loadCampaignGraph(cVal);
+          const cVal = document.getElementById("qCampaignSelect")?.value || "custom";
+          if (cVal === "custom") loadCustomGraph();
+          else loadCampaignGraph(cVal);
         } else if (selectedQuestNode) {
           selectBlueprintNode(selectedQuestNode);
         } else if (currentGraph && Array.isArray(currentGraph.nodes) && currentGraph.nodes.length) {
@@ -3199,7 +3423,22 @@
     subTips?.addEventListener("click", () => setSubMode("tips"));
 
     document.getElementById("qCampaignSelect")?.addEventListener("change", (e) => {
-      loadCampaignGraph(e.target.value);
+      // Paket M: "custom" is the author's own graph, not a campaign file.
+      if (e.target.value === "custom") loadCustomGraph();
+      else if (e.target.value) loadCampaignGraph(e.target.value);
+    });
+
+    document.getElementById("btnResetGraph")?.addEventListener("click", () => {
+      openGraphResetConfirm();
+    });
+    document.getElementById("btnGraphResetCancel")?.addEventListener("click", () => {
+      closeGraphResetConfirm();
+    });
+    document.getElementById("btnGraphResetConfirm")?.addEventListener("click", () => {
+      confirmGraphReset();
+    });
+    document.getElementById("qGraphResetModal")?.addEventListener("click", (e) => {
+      if (e.target.id === "qGraphResetModal") closeGraphResetConfirm();
     });
 
     document.getElementById("qSearchInput")?.addEventListener("input", () => {

@@ -637,9 +637,11 @@ def load_graph_payload(kind: Any, graph_id: Any,
             "error": f"Persisted {kind} graph '{graph_id}' of project "
                      f"'{active_project}' is corrupt: "
                      + "; ".join(problems)
-                     + ". It was not loaded or overwritten; fix or "
-                       "remove it in state_latest.json (the .bak "
-                       "backup holds the previous state).",
+                     + ". It was not loaded or overwritten; use "
+                       "Reset Graph in the Quests tab to remove it "
+                       "(the previous state is kept as "
+                       "state_latest.bak), or fix it in "
+                       "state_latest.json.",
             "problems": problems,
             "project": active_project,
             "kind": kind, "graph_id": graph_id,
@@ -652,6 +654,144 @@ def load_graph_payload(kind: Any, graph_id: Any,
         "project_generation": generation,
         "kind": kind, "graph_id": graph_id,
     }
+
+
+def reset_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove one persisted graph so the fresh config graph loads again.
+
+    Paket M: until now a persisted campaign/dialog graph always won
+    over the fresh config graph and the only way back was hand-editing
+    ``state_latest.json``.  Reset is explicit and guarded:
+
+    * ``confirm`` must be literally ``True`` (the UI asks first);
+      anything else is refused and nothing is touched.
+    * Only the one ``kind:graph_id`` entry of the *active* project is
+      removed; other graphs/projects and ``quest_edits``/
+      ``dialog_edits`` (individually saved nodes) stay untouched --
+      the caller/UI must say so, reset is not a project wipe.
+    * A backend undo snapshot is pushed before removal and the
+      autosave write keeps the previous state as ``state_latest.bak``,
+      so the removed graph is recoverable twice over.
+    * A structurally corrupt entry can be reset too (that is the
+      recovery path the corrupt-load error now points at); its
+      problems are reported in the result instead of blocking.
+    * No persisted entry is an honest no-op (``reset: False``,
+      nothing written), so the UI can still reload the fresh graph.
+    """
+    if not isinstance(payload, dict):
+        return {"ok": False, "code": "BAD_REQUEST", "http_status": 400,
+                "error": "Graph reset payload must be an object"}
+    guard_error = check_payload_project_guard(payload)
+    if guard_error is not None:
+        guard_error.setdefault("http_status", 409)
+        return guard_error
+    kind, graph_id = payload.get("kind"), payload.get("graph_id")
+    problems = graph_persistence.validate_graph_identity(kind, graph_id)
+    if problems:
+        return {"ok": False, "code": "BAD_REQUEST", "http_status": 400,
+                "error": "; ".join(problems), "problems": problems}
+    if payload.get("confirm") is not True:
+        return {
+            "ok": False, "code": "CONFIRM_REQUIRED", "http_status": 400,
+            "error": f"Resetting the saved {kind} graph '{graph_id}' "
+                     "needs explicit confirmation (confirm: true); "
+                     "nothing was changed",
+        }
+    key = graph_persistence.graph_key(kind, graph_id)
+    with _STATE_LOCK:
+        project = str(CURRENT_STATE.get("project") or "default")
+        generation = _PROJECT_GENERATION
+        graphs = CURRENT_STATE.get("graphs")
+        if not isinstance(graphs, dict):
+            graphs = {}
+        previous = graphs.get(key)
+        if previous is None:
+            # The entry may exist only on disk (state file edited or
+            # written after this process loaded it).  load_graph reads
+            # disk, so reset must see the same entry -- otherwise it
+            # would claim "nothing to reset" while the corrupt/saved
+            # graph keeps winning on every load.  Adopt the on-disk
+            # graphs (only that key) and remove from there; a wholly
+            # unreadable state file cannot lose a single entry and is
+            # reported untouched instead.
+            state_file = _autosave_dir(project, create=False) / \
+                "state_latest.json"
+            if state_file.is_file():
+                try:
+                    disk_state = json.loads(
+                        state_file.read_text(encoding="utf-8"))
+                except Exception as exc:
+                    return {
+                        "ok": False, "code": "CORRUPT_GRAPH_STATE",
+                        "http_status": 409,
+                        "error": f"Autosave state of project "
+                                 f"'{project}' is corrupt "
+                                 f"({type(exc).__name__}: {exc}); a "
+                                 "single graph cannot be reset from "
+                                 "it and the file was left untouched "
+                                 "(state_latest.bak holds the "
+                                 "previous state)",
+                        "problems": [f"{type(exc).__name__}: {exc}"],
+                        "project": project,
+                        "kind": kind, "graph_id": graph_id,
+                    }
+                disk_graphs = (disk_state.get("graphs")
+                               if isinstance(disk_state, dict) else None)
+                if isinstance(disk_graphs, dict) \
+                        and disk_graphs.get(key) is not None:
+                    graphs = copy.deepcopy(disk_graphs)
+                    CURRENT_STATE["graphs"] = graphs
+                    previous = graphs.get(key)
+        if previous is None:
+            return {
+                "ok": True, "reset": False, "found": False,
+                "project": project, "project_generation": generation,
+                "kind": kind, "graph_id": graph_id,
+                "message": f"No saved {kind} graph '{graph_id}' in "
+                           f"project '{project}'; nothing to reset, "
+                           "the fresh config graph already loads",
+            }
+        previous_problems = graph_persistence.validate_graph_entry(previous)
+        summary = (graph_persistence.entry_summary(previous)
+                   if not previous_problems else None)
+        # Undo first (snapshot of the state *with* the graph), then
+        # remove exactly this entry.
+        push_undo_snapshot(
+            f"Reset saved {kind} graph '{graph_id}'",
+            f"Сброс сохранённого графа '{graph_id}'")
+        graphs = dict(graphs)
+        del graphs[key]
+        CURRENT_STATE["graphs"] = graphs
+        undo_count = len(UNDO_STACK)
+    _persist_autosave(
+        f"Reset saved {kind} graph '{graph_id}'",
+        f"Сброс сохранённого графа '{graph_id}'")
+    result = {
+        "ok": True, "reset": True, "found": True,
+        "project": project, "project_generation": generation,
+        "kind": kind, "graph_id": graph_id,
+        "summary": summary,
+        "backup": "state_latest.bak",
+        "undo_count": undo_count,
+        "message": f"Saved {kind} graph '{graph_id}' removed from "
+                   f"project '{project}'; the previous autosave state "
+                   "is kept as state_latest.bak and backend Undo "
+                   "restores it",
+    }
+    if previous_problems:
+        result["warnings"] = [
+            "The removed graph was corrupt ("
+            + "; ".join(previous_problems)
+            + "); its previous state is kept as state_latest.bak"]
+    append_log(
+        "INFO",
+        f"Reset saved {kind} graph '{graph_id}' in project "
+        f"'{project}' (backup: state_latest.bak)",
+        f"Сброшен сохранённый граф '{graph_id}' в проекте "
+        f"'{project}' (резервная копия: state_latest.bak)",
+        category="graph",
+    )
+    return result
 
 
 # ---------------------------------------------------------------------------

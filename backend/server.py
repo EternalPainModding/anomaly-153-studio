@@ -1094,7 +1094,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             "/api/quests/instantiate_template", "/api/quests/save_template",
             "/api/quest_templates/save_custom", "/api/quests/save_node",
             "/api/quests/save", "/api/quests/export_mod", "/api/eden/save",
-            "/api/quests/graph",
+            "/api/quests/graph", "/api/quests/graph/reset",
             "/api/save_loadscreen_tip", "/api/save_ltx", "/api/save_spawns",
             "/api/pack_db",
         }
@@ -1113,6 +1113,14 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             # positions, typed wires, provenance) per project.
             self.send_service_json(
                 v010_core_service.save_graph_payload(body))
+            return
+
+        if path == "/api/quests/graph/reset":
+            # Paket M: explicitly remove one persisted graph (confirm
+            # required, .bak + backend undo) so the fresh config
+            # graph loads again instead of the saved author graph.
+            self.send_service_json(
+                v010_core_service.reset_graph_payload(body))
             return
 
         if path == "/api/quests/validate_graph":
