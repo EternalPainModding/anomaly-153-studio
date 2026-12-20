@@ -14,6 +14,14 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- LTX overrides are manageable in the editor (Paket V): the LTX
+  tab lists the active project's overrides with their export
+  paths; deleting one is a soft-delete into the project trash
+  with Undo (never an unlink, Undo refuses to clobber a newer
+  override), and the mount cache is restored from the pre-edit
+  snapshot taken on the first save. Atomic-write backups now
+  append `.bak` (`state_latest.json.bak`) instead of replacing
+  the suffix, so same-stem files no longer share one backup.
 - LTX editor export path (Paket U): saves are now project
   overrides (`projects/<id>/ltx_overrides/`) bundled into both
   the .db0 and MO2-zip exports at `gamedata/configs/<rel>` with

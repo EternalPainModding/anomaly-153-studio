@@ -3475,3 +3475,105 @@ LTX-Override an echten Configs), Blocker 2 (DLL-Neubau), Blocker 3
 weiter Nils' Maschine (wird dann ebenfalls schlank). Neu offen,
 klein: Override-Liste/-Löschen in der UI. Go/No-Go unverändert:
 **GO für Alpha-Vorbereitung, No-Go für Tag/Release.**
+
+## Paket V: LTX-Override-UI (Liste/Löschen/Undo) + .bak-Härtung (20.12.2026, Nacht)
+
+### LTX-Overrides verwalten statt Ordner-Handarbeit
+
+Paket U ließ als offenen Kleinpunkt: Overrides waren per
+`GET /api/ltx_overrides` listbar, aber in der UI weder sichtbar
+noch entfernbar — wer einen Edit zurücknehmen wollte, musste
+Dateien im Projektordner von Hand löschen. Jetzt im LTX-Tab
+(Sidebar unten, Tab-Layout unverändert):
+
+- **Liste** „Project Overrides (N) — <Projekt>“ mit Pfad, Bytes,
+  Export-Pfad und Delete-Button pro Eintrag; Klick öffnet die
+  Datei im Editor. Refresh beim Tab-Öffnen, nach Save/Delete/Undo
+  und per Button, damit ein Projektwechsel keine stale Liste (mit
+  stale Delete-Buttons) stehen lässt. Export-blockierende Fehler
+  aus der API werden in der Liste gezeigt statt versteckt.
+- **Löschen ist Soft-Delete**: `POST /api/ltx_overrides/delete`
+  verschiebt Override + `.bak` nach
+  `projects/<id>/ltx_overrides_trash/<token>/configs/<rel>`
+  (nichts wird unlinkt) und gibt den Token als Undo-Handle zurück.
+  `POST /api/ltx_overrides/restore` (Undo-Button in der
+  Statuszeile) verschiebt zurück und **verweigert ehrlich (409)**,
+  wenn inzwischen ein neuerer Override gleichen Pfads gespeichert
+  wurde — Undo überschreibt nie still. Fehlender Override → 404
+  `LTX_OVERRIDE_NOT_FOUND`, kaputter Token/Traversal → 400.
+  Beide Routen stehen im Projekt-Generations-Guard.
+- **Ehrliche Bestätigung** vor dem Löschen: Export-Wirkung,
+  Trash statt Erase, Cache-Verhalten und (falls die Datei offen
+  ist) Editor-Reload inkl. Verlust ungespeicherter Änderungen.
+- **Mount-Cache-Kohärenz**: Beim ersten Save eines Pfads
+  snapshottet der Server den Pre-Edit-Inhalt des Mount-Caches nach
+  `projects/<id>/ltx_override_originals/configs/<rel>` (erster
+  Snapshot gewinnt, außerhalb des Export-Baums). Löschen stellt
+  den Cache exakt auf dieses Original zurück, Undo schreibt den
+  Override-Inhalt wieder in den Cache. Legacy-Overrides aus Paket
+  U ohne Snapshot werden als „no pre-edit snapshot (legacy)“
+  markiert; die Delete-Antwort sagt dann ehrlich, dass der Cache
+  den Edit bis zum nächsten Remount weiter zeigt, statt ein
+  Verschwinden vorzutäuschen.
+- **Fund im eigenen Test**: `safe_join` löst Symlinks auf, die im
+  Base-Verzeichnis bleiben — ein handgesetztes `link.ltx -> x.ltx`
+  hätte Delete/Restore auf `x.ltx` wirken lassen. Neuer
+  `_ltx_file_path`-Helper verweigert jede Symlink-Komponente unter
+  dem Base-Verzeichnis (auch in `load_ltx_override/original`).
+
+### Härtung: .bak-Namenskollision (Audit-Kleinigkeit 15)
+
+`atomic_io.backup_path_for` ersetzte das Suffix: `state.json` und
+`state.txt` teilten sich `state.bak` und überschrieben gegenseitig
+ihr Backup. Jetzt wird `.bak` angehängt (`state.json.bak`);
+einzige Ausnahme bleiben Spiel-Archive (`mod.db0` → `mod.bak`),
+weil `mod.db0.bak` weiter auf das `*.db*`-Glob des Spiels passen
+würde. Sichtbare Folge: Autosave-Backup heißt jetzt
+`state_latest.json.bak` (Backend-Meldungen, Frontend-Hinweise und
+Tests angepasst; ein altes `state_latest.bak` bleibt liegen und
+wird nicht gelöscht). Bewusst nicht angefasst: die übrigen
+offenen Audit-Punkte brauchen Konzept/Migration (Cache-
+Invalidierung, globale Stores, Projekt-Lock) oder Nils' Maschine
+(Playtest, DLL, CI) — siehe Release-Checkliste.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Studio-
+Kopie außerhalb des Repos, eine echte Testdaten-LTX
+(`environment/ambients/bunker_a1.ltx` aus `new-levels-053`) in den
+Mount-Cache der Kopie gelegt (kein Core-Mount), Server nur
+127.0.0.1:8796, danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-v/`.
+
+- Leerzustand mit ehrlichem Hinweis (`01`), Edit + echter
+  Save-Button → Override gelistet mit Export-Pfad (`02`),
+  Delete über echten Button inkl. Bestätigungsdialog (Wortlaut im
+  `qa-results.json`) → Liste leer, Editor zeigt wieder das
+  Original ohne Edit, Undo-Button sichtbar (`03`), Undo → Override
+  zurück, Editor zeigt Edit mit Quelle „Project override“ (`04`).
+- API: `has_original: true` nach Save; Delete eines fehlenden
+  Overrides → ehrlicher 404. 0 Page-Errors, 0 unerwartete
+  Responses ≥ 400. Ehrlich: LTX-Liste weiter leer (kein
+  Core-Mount in der Kopie) — echte Basis-Configs bleiben Playtest.
+  Ein erster QA-Lauf scheiterte ehrlich daran (Datei nicht im
+  Mount, Save blockiert) und ist im Paket-V-Bericht vermerkt.
+
+### Tests
+
+`tests/test_paket_v_ltx_overrides_ui.py` (7 Tests): Soft-Delete +
+Undo-Roundtrip inkl. Snapshot-„erster gewinnt“, ehrliche
+404/400-Fälle, Undo-Konflikt ohne Clobber, Projekt-Isolation +
+Symlink-Verweigerung, Server-/Frontend-Wiring, .bak-Kollision
+und .db0-Glob-Ausnahme. Gesamtsuite: 636 → **643 grün**
+(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js` +
+Inline-Skripte) sauber, Release-Gate PASS.
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Override-Liste/-Löschen an echten Configs), Blocker 2
+(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5 (GitHub-CI).
+Klein offen: Trash-/Originals-Ordner wachsen ohne Rotation
+(bewusst: nichts löschen ohne Nils' Entscheidung); Diff-Ansicht
+Override vs. Original fehlt weiter. Go/No-Go unverändert:
+**GO für Alpha-Vorbereitung, No-Go für Tag/Release.**

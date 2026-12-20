@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket U, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket V, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–U).
+(Pakete A–V).
 
 ## Offene Blocker
 
@@ -47,6 +47,11 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket V: LTX-Override-Liste/-Löschen/-Undo in der
+UI (Soft-Delete in Projekt-Trash, Pre-Edit-Snapshot stellt den
+Mount-Cache exakt zurück, Legacy-Overrides ehrlich markiert);
+`.bak`-Backups hängen das Suffix an statt es zu ersetzen (keine
+Kollision mehr, Autosave-Backup jetzt `state_latest.json.bak`).
 Erledigt seit Paket U: LTX-Editor-Edits sind Projekt-Overrides
 und landen im .db0-/MO2-Export (vorher still nur im Mount-Cache);
 Endnutzer-Archiv schlank (keine tests/.github/AUDIT/Builder,
