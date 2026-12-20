@@ -1,0 +1,427 @@
+# Anomaly Studio — Gesamt-Audit (Phase 1.5, 20.12.2026)
+
+> Grundsatz des Projekts (Nils): „Scheiße auf Scheiße stapeln funktioniert
+> nicht.“ Deshalb wurde vor jeder neuen Funktion alles gründlich geprüft
+> und gefixt, was ohne Nils' Installation seriös fixbar ist. Dieses
+> Dokument ist das vollständige Ergebnis: geprüfte Bereiche, alle Funde
+> nach Schweregrad mit Datei:Zeile, Status gefixt/offen, Fix-Commits,
+> Testergebnisse, offene Prüfliste für Nils' Installation und Restrisiken.
+> Nichts steht nur im Chat.
+
+**Stand:** Branch `refactor/phase1-5-audit` (Basis `refactor/phase1-stability`,
+davor Phase 0 Sicherheit + Phase 1 Stabilität). Kein Push. Tab-Layout
+unverändert, keine neuen Features, keine Spieldaten im Repo.
+
+**Methode:** Fünf parallele Prüfungsteams (Backend-Korrektheit, Frontend/
+API-Abgleich, Sicherheit + Parser-Härtung, statische Analyse/Testabdeckung,
+3D-Editor-Usability), danach vier Fix-Teams mit disjunkten Dateibereichen,
+zentrale Integration mit Regressionstests. „Verifiziert“ = im Code belegt
+und/oder per Snippet/Test reproduziert; „Verdacht“ = plausibel, aber von
+Laufzeit/Hardware abhängig. Zeilennummern beziehen sich auf den Stand
+**vor** den Fixes (Audit-Beginn), sofern nicht anders angegeben.
+
+## Ergebnis in Zahlen
+
+| | |
+|---|---|
+| Tests vorher | 109 grün |
+| Tests nachher | **226 grün** (117 neue Regressionstests), 0,75 s |
+| Ruff (Projekt-Config) | vorher 5 Fehler (CI komplett rot) → **alle Checks bestanden** |
+| compileall / node --check (inkl. Inline-Skript) | OK |
+| Server-Smoke-Test 127.0.0.1 | Index 200, API ohne Token 401, mit Cookie 200, fremder Origin 403, QA 404, CSP/X-Frame-Options gesetzt; Server danach beendet |
+
+### Fix-Commits (lokal, kein Push)
+
+| Commit | Inhalt |
+|---|---|
+| `a4723cc` | Backend: Datenverlust Import/Switch/Quest/Placement gestoppt |
+| `58d914c` | Sicherheit/Parser: Caps, CLI-Zip-Slip, Native-Scheme, toter Geom-Pfad |
+| `a439647` | Frontend: Level-/LTX-Races, Doppel-Undo, Fake-Erfolge, ehrliche 503-UI, 3D-Bugs |
+| `25e99bb` | Server/CI: atomare Writes, CSP, QA-Gate in-process, CI repariert |
+| (dieser) | Audit-Dokumentation |
+
+## Geprüfte Bereiche
+
+1. **Backend-Korrektheit** — alle 26 Module in `backend/` + `cli/`
+   (~14.200 Zeilen): Datenverlust, stille Fehler, falsche Erfolge,
+   Races/Locks, Caches, Import-Seiteneffekte, GET-Schreiber, Root-Pfade,
+   doppelte IDs, Payload-Mismatches.
+2. **Frontend** — alle eigenen JS-Dateien + Inline-Skript in
+   `frontend/index.html` (~2.630 Zeilen), CSS, Vendor-Hashes; 74
+   Frontend-Routen-Templates gegen Backend-Routen abgeglichen (keine
+   fehlende Route; Probleme waren 503/QA-404/Payload/Response/ok-Prüfung).
+3. **Sicherheit + Parser** — Auth/Token/Cookie/Host/Origin/CORS, Pfade,
+   Injection (Lua/XML/LTX/PowerShell), ZIP/DB0-Import, VFS, XSS, Secrets
+   (keine gefunden), native Binaries; Parser DB0/LZO/LZHUF/OGF/CFORM/
+   level.geom/level.ai/level.details/DDS/LTX/XML gegen kaputte Eingaben.
+4. **Statische Analyse** — Ruff 0.17.8 (Projekt-Config + breiter Satz
+   E,F,W,B,SIM,UP: 690 Befunde, davon 5 echte Bugs, Rest Stil/Hygiene),
+   Grep-Checks, Testabdeckung (Line-Coverage pro Modul), CI, .gitignore,
+   LICENSE/Doku/pyproject.
+5. **3D-Editor-Usability** — gegen Eden-Capabilities (nicht Layout):
+   Kamera, Auswahl, Gizmo, Snap, Texturmodi, Performance, Layer, Suche,
+   Attribute, Undo/Redo, Shortcuts, Lade-Feedback, Platzieren; plus
+   Quest-Items und nicht-destruktive Level-Änderungen (siehe eigener
+   Abschnitt unten).
+
+Offene Phase-1-Bugs B06/B17/B09/B19/B08/B20/B22/B23/B24/B25: alle
+bestätigt und in diesem Audit adressiert (siehe Funde; Reste stehen bei
+„Offen“).
+
+---
+
+## Funde: Kritisch
+
+### K1. Mod-Import überschrieb bestehendes Projekt, Teilimport ohne Rollback — GEFIXT
+`backend/settings_service.py:453-523` (vorher). `create_project()`-Ergebnis
+wurde ignoriert; bei existierendem Projekt (409) wurde trotzdem
+hineinimportiert und ohne Backup überschrieben. Formatfehler nach
+Projektanlage + Aktiv-Wechsel. **Fix:** Format vor Anlage validieren,
+`switch_to=False`, Ergebnis prüfen/abbrechen, Staging-Verzeichnis +
+Commit mit Backup/Rollback, ZIP gestreamt mit Budget auf echte Bytes.
+Tests: `ImportSafetyTests` (7).
+
+### K2. Levelwechsel-Race konnte Spawns des falschen Levels speichern — GEFIXT
+`frontend/index.html:1406,1806,2391` (vorher). Kein Load-Token: langsamer
+Load A überschrieb nach B Szene/`currentSpawns`, Save schrieb A-Spawns als
+Level B. **Fix:** monotoner `levelLoadToken`, Checks nach jedem Await,
+Response-Validierung, Save-Sperre bis Ladeabschluss, Autosave an
+Level+Snapshot gebunden, OGF-Batch an Token gebunden.
+
+### K3. LTX-Ladefehler konnte anschließend die Datei leeren — GEFIXT
+`frontend/index.html:3173-3195` (vorher). Ladefehler → leerer Editor auf
+echter Datei → Save überschrieb mit leerem Inhalt. **Fix:** Pfad/Editor
+erst nach erfolgreicher Response, Request-Token, Save-Fehler sichtbar.
+
+## Funde: Hoch (alle GEFIXT, sofern nicht anders vermerkt)
+
+### Backend / State
+- **Projektwechsel zerstörte korruptes Autosave** (`project_service.py:497`,
+  `v010_core_service.py:165`): korruptes `state_latest.json` wurde still
+  durch leeren Default ersetzt. Fix: Quarantäne-Kopie
+  `state_latest.json.corrupt-<ts>`, Warnung, Abbruch wenn Backup scheitert.
+- **Kein Projekt-Lock / Undo-Rebinding / Autosave-Projekt-Mismatch**
+  (`project_service.py:481`, `v010_core_service.py:224-527`): Races
+  Switch/Placement/Undo. Fix (Teil): Undo in-place statt Rebinding,
+  Autosave-`project` gegen aktives Projekt geprüft, Validierung vor
+  Mutation. **Offen:** übergreifendes Projekt-Lock/Generations-Token als
+  bewusster Eingriff ins Locking-Modell (Phase 2, siehe Offen).
+- **Quest-Zip-Export überschrieb guten Export bei Fehler**
+  (`quest_logic_service.py:758`): Early-Return im `atomic_output_path`.
+  Fix: Validierung vor Öffnen, Fehler werfen, Warnungen ehrlich.
+- **Quest-Save löschte `compiled_ltx`, Strings nicht leerbar, Cache stale**
+  (`quest_logic_service.py:549-654`). Fix: Merge statt Replace, leere
+  Strings löschen, Cache nach Disk-Write, `TASKS_CACHE`-Invalidierung.
+- **Placement-Teilmutation + Undo-Verschmutzung + ID-Kollisionen**
+  (`v010_core_service.py:298-527`): `x` mutiert bevor `y` validiert,
+  IDs `obj_<ms>_<len+1>`. Fix: erst validieren, UUID-IDs, Autosave ohne
+  Änderung verbraucht kein Undo.
+- **Spawn-Katalog: leer = „100 % verifiziert“, für immer gecacht**
+  (`spawn_catalog_service.py:1040`). Fix: leer → `ok:false`, kein Cache,
+  Source-Signatur, `invalidate/rebuild/force_rebuild`.
+- **Lua-Generierung: falsche `entity_count`, Löcher, doppelte IDs**
+  (`project_service.py:243-377`). Fix: nur Valide kompakt indiziert,
+  doppelte IDs unique + Warnung, Snapshot-Namen mit ms+UUID.
+- **Export ohne Validierungs-Gate, Deploy-Fake-ok**
+  (`v010_core_service.py:740-880`). Fix: Graph-Validierung vor Export,
+  Fehler blockieren (außer `force=true`), Deploy ohne gültigen Pfad →
+  `ok:false` vor dem Export. **Offen:** Export enthält weiterhin keine
+  Spawn-Overrides/geklonten Quest-Items (siehe 3D-Abschnitt P0).
+- **`save_spawns` nicht atomar; korrupter Cache → Spawns auferstehen**
+  (`server.py:647,1163`). Fix: atomar + Lock + Backup, korrupter Cache =
+  ehrlicher 500 statt Base-Fallback, Patrol-Cache-Priorität korrigiert.
+  Ebenso `save_ltx`/`save_particle`/OGF-Import atomar mit Backup;
+  korrupter Particle-Store wird nicht überschrieben.
+
+### Sicherheit / Parser
+- **DB0-CLI-Extract Zip-Slip** (`cli/anomaly_db_tool.py:27`,
+  `db0_vfs.py:284`): einziger Extract-Pfad ohne Containment. Fix:
+  `safe_join`, Überspringen+Loggen, Budgets (200k Einträge/4 GiB).
+- **OGF-Parser-DoS** (`ogf_geometry.py:22,55`): `vcnt=0xFFFFFFFF` →
+  OOM/Hang. Fix: vcnt gegen Chunk-Länge + Cap 2 Mio., Dateigrößen-Cap
+  256 MiB, Indizes geprüft, ehrliche Fehler.
+- **level.ai nativer OOB-Read** (`ai_graph.py:131`,
+  `smart_terrain_waypoint_service.py:195`, `fast_cform.c:377`): Fix
+  Python-seitig (Count gegen Pufferlänge, cell_size/AABB/row_length
+  validiert). C-seitig bleibt die fehlende Längenübergabe als Restrisiko.
+- **level.geom `uv_off`-OOB + Amplifikation + toter Pfad**
+  (`level_geometry.py:87-228`, `_GeomDrawSpec` undefiniert →
+  Level-Geometrie lieferte immer `None`). Fix: Klasse auf Modulebene +
+  Import, `uv_off+8<=stride`, Caps total_v/total_i/Draws, Logging statt
+  print, mtype-7/11-Baumcode erreichbar.
+- **LZO-Match-OOM** (`db0_vfs.py:152`): Länge erst nach Kopieren geprüft.
+  Fix: vor Kopieren ablehnen; Truncation ehrlicher Fehler; Mount-Budgets;
+  Null-Byte-Dateien ehrlich.
+- **Native-App-Scheme ungehärtet** (`native_desktop_app.py:64-161`):
+  CORS-enabled, kein Host-Check, keine Navigations-Policy, DevTools an,
+  Worker-Fehler → hängender Request. Fix: CORS raus, Host `studio`,
+  decide-policy, DevTools nur per Env, `finish_error`. QA-Gate gilt jetzt
+  auch in-process (`server.py`).
+- **Stored XSS Eden-Inspector** (`studio_pro_tabs.js:3231`): numerische
+  Felder unescapt in innerHTML. Fix: `Number()`-Koersion.
+
+### Frontend / 3D
+- **Placed Objects/Eden levelübergreifend inkonsistent**
+  (`studio_v010_alpha.js:1244`, `studio_pro_tabs.js:3134`): Fix über
+  Level-Token/Filter (Details im Frontend-Commit).
+- **Settings-Ladefehler → Pfade mit Leerstrings überschrieben**
+  (`studio_v010_alpha.js:708,872`): Fix Fehlerzustand + Save-Sperre.
+- **Projekt-Fake-Erfolge** (`studio_v010_alpha.js:999,1107`): Fix ok/Status
+  prüfen, Backend-Meldung zeigen.
+- **Drei POSTs 415 + Doppel-Undo** (`studio_v010_alpha.js:463,1244`,
+  `index.html:1222`): Fix JSON-Header, ein zentraler Shortcut-Handler mit
+  Tab-/Fokus-Scope, Q/E-Konflikt gelöst, S = Scale.
+- **Quest-Presets-Race → TypeError; 3D-Pick Fake-Erfolg**
+  (`studio_pro_tabs.js:1419,2298`): Fix Promise-Cache, Erfolg nur bei ok.
+- **B22: aktive Buttons für 503-Features mit Fake-Zahlen**
+  (`studio_pro_tabs.js:3434ff`, `studio_segment_nav.js:639ff`): Fix
+  deaktiviert/gekennzeichnet, keine erfundenen Zahlen, Fehler ehrlich.
+- **Payload-Mismatches** Typecheck/Item-Cloner/Console-Log
+  (`studio_segment_nav.js:452,488`, `studio_pro_tabs.js:620`): Fix.
+- **Play-Mode falsche Kollision + ignorierter Launch-Fehler**
+  (`studio_play_mode.js:166,1409`): Fix getrennte Arrays, `launch_error`
+  sichtbar.
+- **3D-Bugs**: Toolbar-Presets platzierten Default statt Auswahl (jetzt
+  gemappt inkl. Clone Selected), Marquee war nur Overlay (jetzt echte
+  Mehrfachauswahl-Markierung; Gruppen-Move/Delete bewusst nicht),
+  Wireframe nur CFORM + Verlust bei Atlas-Load (jetzt erhalten),
+  Textur-Toggle-Fake (jetzt ehrliches Label), `resetCamera` auf
+  Level-Zentrum, Spawn-Liste synchron, Rotation in Grad, Snap-Defaults
+  einig, Export-Deploy-Default `exports` statt `both`.
+
+### Statik / CI
+- **Python-Versionsversprechen falsch** (`smart_terrain…:637,883`):
+  3.12-Syntax bei „3.10+“, CI 3.11 rot, Windows-Release mit Python 3.11
+  hätte Smart-Terrain dauerhaft 503. Fix: f-Strings 3.10-kompatibel,
+  CI-Matrix 3.10/3.11/3.12.
+- **CI komplett rot**: Ruff ungepinnt, Pillow fehlte (14 Tests still
+  übersprungen), Inline-JS ungeprüft. Fix: `ruff==0.17.8`, Pillow-Step,
+  Inline-Skript-Check, Timeout/Concurrency.
+- **Server-Robustheit**: daemon_threads + Timeout, Broken-Pipe-sicheres
+  `send_json`, Token-Vergleich auf Bytes (Nicht-ASCII → 401 statt 500),
+  CSP + `frame-ancestors 'none'`, Service-Status auf mehr POST-Routen,
+  Settings-Warnungen durchgereicht.
+
+## Funde: Mittel (gefixt)
+
+- **DDS-Decompression-Bomb / Atlas-Traversal** (`texture_pipeline.py:140`,
+  `level_geometry.py:300`): Dimensionen/Produkt/Pitch vor Pillow-`load()`
+  begrenzt (max. 4096² Pixel), `MAX_IMAGE_PIXELS`, Atlas-Fallback
+  contained, Temp-Dateien per `mkstemp`, Terrain-Cache nicht mehr in
+  vorhersagbarem `/tmp`.
+- **CFORM-RAM-Vervielfachung** (`cform_service.py:98`): Datei-/Vertex-/
+  Face-Caps, `rc<=facecount` validiert. C-NULL/NaN offen (siehe unten).
+- **level.details Div0/Exceptions** (`level_details_grass_service.py:44`):
+  Längen-/Grid-/Slot-Caps, ehrliche Fehler, kein `[1e9,-1e9]` mehr.
+- **ZIP-Import RAM vor Budget** (`settings_service.py:466`): gestreamt
+  (siehe K1). Windows-ADS/reservierte Namen bleiben Restrisiko.
+- **DB0-VFS-Quotas/Truncation** (`db0_vfs.py:40,321`): Eintrags-/Mount-
+  Budgets, Truncation-Fehler. CRC-Prüfung und Cache-Signatur (ns-mtime/
+  TOC-Hash) offen.
+- **`.gitignore`-Lücken**: `addons_input/` (Nutzer-Mods/Spieldateien!),
+  `.ruff_cache/`, `.venv/`, `dist/`, `build/`, `*.egg-info/`, `.env`,
+  `*.log`, `.DS_Store`, `Thumbs.db`, `node_modules/` ergänzt.
+- **Doku-Konsistenz**: DISCLAIMER-Version, CREDITS (lupa/PyGObject),
+  pyproject-Kommentare (Pillow-Ort, `packages=[]` erklärt).
+- **Autosave-Badge ehrlich** („Meta-Autosave (Level/Campaign)“),
+  Camera-Bookmarks defensiv, OGF-Fehler nicht dauerhaft gecacht.
+
+## Funde: Mittel/Niedrig (offen, priorisiert für Phase 2)
+
+Diese Punkte sind bewusst **nicht** geraten gefixt, weil sie ein Konzept,
+eine Migration oder Nils' Umgebung brauchen:
+
+1. **Cache-/Mount-Invalidierung als Konzept (B17-Kern)**
+   (`db0_vfs.py:718-850`, `studio_context.py:59-129`): VFS-Mount-Marker
+   und Materialisierungen überleben Pfadwechsel; `OGF_FILES`/`LTX_FILES`/
+   Summaries werden nie aktualisiert; Nutzer-Edits im Mount schatten
+   Vanilla dauerhaft. Gebraucht: Mount-Versionierung pro Installation +
+   zentrale `invalidate_caches()` bei Settings-Save/Hot-Reload.
+   Spawn-Katalog ist als Einzelpunkt bereits gefixt (Signatur).
+2. **Globale Stores statt Projekt-Scope**
+   (`quest_logic_service.py:586,672,985`, `server.py:955`,
+   `quest_item_cloner_service.py:37`): Quest-Overrides, Loadscreen,
+   Zone-Kampagnen, Partikel, Custom-Items liegen global in `index/` und
+   landen in jedem Projekt-Export. Gebraucht: Migration nach
+   `projects/<id>/` oder Projekt-ID-Filter beim Export.
+3. **Projekt-Lock/Generations-Token** (Rest von B06/B19): Switch ist
+   mehrstufig ohne übergreifendes Lock; Snapshots ohne Projektbindung.
+   Gebraucht: ein State-Lock oder Token-Prüfung in jedem mutierenden
+   Request.
+4. **Export-Vollständigkeit**: Spawn-Overrides (Cache-JSON) und geklonte
+   Quest-Items (DLTX/Strings/Mesh) fehlen im .db0; Quest verweist dann
+   auf nicht existierende Section. Plus Diff-Vorschau (fehlt komplett).
+5. **LTX/XML-Parser-Caps** (`spawn_catalog_service.py:286`,
+   `xray_typechecker_service.py:341`, `quest_logic_service.py:121`):
+   Glob-Include-Scan außerhalb, Rekursion ohne Tiefenlimit,
+   Regex-Backtracking, keine Datei-Caps. Schrittweise härten.
+6. **Authentifizierte API als Schreib-/Start-Primitiv**
+   (`smart_terrain…:914`, `quest_item_cloner…:422`, `play_in_engine.py:54`):
+   Zielverzeichnisse aus Payload ohne Allowlist. Designentscheidung:
+   Roots validieren/Systemverzeichnisse sperren. Token-Modell: jeder
+   lokale Prozess bekommt per `GET /` den Token (schützt gegen Websites,
+   nicht gegen lokale Prozesse) — Token-Ausgabe per 0600-Datei wäre die
+   Härtung, ändert aber den Start-Flow.
+7. **Import-Seiteneffekte (B09)** (`studio_context.py:33,59`,
+   `v010_core_service.py:883`, doppelte native Lib): Lazy-Init ist ein
+   größerer Umbau; mindestens Index-Laden fehlertolerant machen.
+8. **Root-Pfad-Split-Brain (B23)** (`db0_vfs.py:34`,
+   `quest_item_cloner…:31`, `smart_terrain…:41`, `spawn_catalog…:37`,
+   `story_campaign…:28`, `xray…:44`, `dialog…:49`, `cli/`): 7 Module
+   ignorieren `ANOMALY_STUDIO_ROOT`/Frozen. Gebraucht: eine
+   `get_studio_root()`-Quelle. Phantom-Pfade (`tools/_unpacked` u. a.)
+   aufräumen.
+9. **Toter Code**: `dialog_dxml_linker_service.py` (1.066 Zeilen, nirgends
+   importiert, 0 % Coverage), `load_level_terrain_dds` immer `None`,
+   Mirror=Originalpfad, QA-Automatik im Produktions-Frontend.
+   Entscheiden: verdrahten oder entfernen.
+10. **Release-Builder** (`cli/build_releases.py:68`): packt kompletten
+    `index/`-Baum inkl. untracked Nutzerdaten, löscht `~/Desktop/
+    AnomalyStudio` rekursiv, nicht atomar, „deterministic“ stimmt nicht.
+    Release-Gate (`cli/release_gate_check.py:87`) ohne Token → 401,
+    mutiert Live-Daten. Vor erstem Release fixen.
+11. **LICENSE ist kein MIT** (Zusatzbedingungen Credits/AI-Disclosure/
+    Free-of-Charge; geforderte Disclosure existiert nirgends). Nicht
+    angefasst — Nils' Entscheidung: echtes MIT + NOTICE/CREDITS oder
+    Lizenz ehrlich umbenennen.
+12. **Native Binaries ohne Herkunft** (`fast_cform.dll/.so`,
+    `libxr_unpack.so` ohne Quelle, kein Build-Rezept/Hash-Doku wie bei
+    `frontend/vendor/`). Hash-Doku + Build-Skript nötig; Quelle für
+    `xr_unpack` vom Autor.
+13. **Testabdeckung**: Kern gut (path_security 97 %, project 78 %), aber
+    `dialog_dxml` 0 %, `cli/` 0 %, `play_in_engine` 5 %, `ogf_geometry`
+    7 %, nur 20/83 Routen in Tests erwähnt. Frontend-Tests sind
+    String-Assertions. Empfehlung: Routen-Smoke-Test (jede Route mit
+    ungültigen Parametern → kein 500/Fake-ok), Release-Builder-Test.
+    Flaky: fester Port 18780 in `test_api_security.py`, DEVNULL-Diagnose,
+    mtime-Sleep im Texture-Test.
+14. **Breites Exception-Schlucken**: 81× `except Exception`, 14× `pass`.
+    An Modulgrenzen `logger.exception` ergänzen (teilweise geschehen).
+    Ruff-Config schrittweise um F401/F811/F841/F541/B erweitern (23
+    kleine Befunde), UP/E501 bewusst nicht (416+193 Zeilen Churn).
+15. **Kleinigkeiten**: `atomic_io` Backup-Suffix-Kollision
+    (`file.json`/`file.txt` → gleiches `file.bak`), Symlink-/TOCTOU-Reste,
+    Launcher `system()`/Port-Env/`fuser -k`, Lua-Simulation ohne
+    Sandbox-Limits, GET-Seiteneffekte (Cache-Materialisierung ist ok,
+    aber dokumentieren), Fehlerantworten mit Pfad-Leaks.
+
+---
+
+## 3D-Editor-Usability (eigener Abschnitt)
+
+Bewertung gegen Eden-Capabilities, Tab-Ansicht bleibt. Kurzfazit: Der
+Editor ist funktional weit (Orbit, Gizmo, Ghost-Platzierung, Snap, Layer,
+Undo, Quest-Pick), aber drei systemische Schwächen trafen Nils' Ziel
+(„richtig useable“, „ohne dass alles zersprengt wird“): nicht verdrahtete
+UI-Versprechen, drei parallele Editier-Welten ohne gemeinsame Wahrheit
+(Level-Spawns / platzierte Objekte / statische Visuals), Validierung ohne
+Export-Gate. Die klaren Bugs sind gefixt (siehe Hoch/Frontend); die
+Lücken unten sind die priorisierte Phase-2-Liste.
+
+| Kriterium | Status nach Audit |
+|---|---|
+| Kamera Orbit/Pan/Zoom/Fly | vorhanden; kein WASD-Fly, Near-Plane 1 m clippt Nahinspektion, Fokus fixer Offset statt BBox, Reset jetzt Level-Zentrum |
+| Auswahl/Hover | Klick ok; Marquee jetzt echte Mehrfach-Markierung, Gruppen-Transform fehlt; kein Hover-Highlight für Objekte/Gebäude |
+| Transform-Gizmo | Move/Rotate/Scale + Achsen; Spawn-Scale wird nicht persistiert, Rotation jetzt Grad, kein Local/World-Toggle |
+| Snap Ground/Grid/Winkel | echt; „Vertex/AI-Snap“ ist 0,7-m-Raster-Fake (Nearest-Node-API existiert bereits), Defaults jetzt einig |
+| Texturmodi plain/Textur/Wireframe | kein Plain-Modus; Toggle ändert nur Gras+Tint (jetzt ehrlich beschriftet); Wireframe jetzt breiter + state-erhaltend |
+| Performance | Binär-Geometrie gut; kein LOD/Chunking, bis ~256 Draw Calls Gebäude, Spawn-OGFs ohne Distanz-Culling, Caches unbegrenzt, Dispose-Lücken |
+| Layer/Sichtbarkeit | Kategorie-Toggles; keine User-Layer/Gruppen/Solo/Per-Objekt-Hide |
+| Suche/Filter | Substring; Cap 350 ohne Hinweis, keine Typ-Filter/Baumansicht |
+| Attribut-Panel | Spawn/Objekt-Basics; GVID/LVID nach Move stale, Scale/Kategorie/Story-ID fehlen, statische Visuals nicht persistiert |
+| Undo/Redo | Doppel-Undo gefixt; drei getrennte Historien, kein History-Panel, nicht persistiert |
+| Tastenkürzel | dokumentiert; Konflikte gefixt, Scope jetzt Map-Tab/Fokus |
+| Ladezeiten/Feedback | Race/Fehler jetzt ehrlich; Progress/Abbrechen fehlt |
+| Platzieren | Ghost/Q/E/Shift/Esc; Presets jetzt verdrahtet; kein Drag aus Liste, kein Array/Copy-Paste |
+
+### Quest-Items & nicht-destruktive Level-Änderungen (Nils' Akzeptanzkriterien)
+
+| Kriterium | Ist-Stand |
+|---|---|
+| Quest-Items per Klick/Drag platzieren + Quest/Dialog-Verknüpfung | teilweise: Pick-Modus + Cloner vorhanden, aber Cloner-UI sind `window.prompt()`-Dialoge, geklontes Item taucht nirgends auf (Event ohne Listener), keine `quest_id` am Objekt, kein Badge/Linie in 3D |
+| Nicht-destruktive Overrides statt Originale | teilweise: Spawn-Cache-Override ja; LTX/OGF schreiben in Cache-Mount (nicht Projekt, nicht Export); kein einheitliches Override-Konzept; statische Edits gar nicht persistiert |
+| Validierung vor Export, blockierend | **jetzt**: Graph-Validierung als Gate (force-Override); Spawn-Check/Typechecker noch nicht ans Gate gekoppelt |
+| Backup/Undo | Snapshots/Autosave/atomare Writes teilweise; Spawn-/LTX-Pfade jetzt atomar+Backup; Autosave ohne Rotation, Undo nur im Speicher |
+| Diff-Vorschau | fehlt komplett |
+| Isolierte Mod (.db0/MO2) | vorhanden, aber unvollständig (Spawn-Overrides + Quest-Items fehlen); Deploy-Default jetzt `exports` |
+| Schutz vor kaputten Referenzen | teilweise: Identifier/Lua-Escaping ja; Referenz-Integrität als Gate nur Graph, Löschen referenzierter Objekte warnt nicht |
+| Ohne Config-Handarbeit | Guided Builder gut; Cloner-Prompts, rohe Condlist-Felder, LTX-Tab raw bleiben |
+| Quest-Logik wie UE5-Blueprints (Nils) | Graph-Editor vorhanden; Blueprint-Capabilities (typisierte Pins, Live-Validierung, Verknüpfung zu 3D-Objekten) als Phase-2-Ziel aufnehmen |
+
+### Phase-2-Prioritäten (3D/Editor)
+
+- **P0:** Export vollständig (Spawn-Overrides + Quest-Items) + Gate um
+  Spawn-Check/Typechecker erweitern; ein Undo-System mit Historie;
+  Gruppen-Transform für Marquee-Auswahl (Basis-Bau Promzone).
+- **P1:** Lade-Pipeline mit Progress/Abbrechen; echte Texturmodi
+  (Plain/Textur/Wireframe für alle Klassen); Quest-Item-Flow ohne
+  Prompts mit `quest_id`/Badge; GVID/LVID-Neuberechnung, Scale
+  persistieren; echter AI-Snap; Kamera (Near-Plane, BBox-Fokus,
+  WASD-Fly mit RMB-Hold wie Eden).
+- **P2:** Performance (Chunking/LOD/Distanz-Culling/Instancing/
+  OGF-Binär/Dispose); User-Layer/Gruppen/Filter/Baum; Diff-Vorschau +
+  Override-Übersicht pro Level; Backup-Rotation; Attribut-Panel-Ausbau;
+  UE5-Blueprint-Quest-Logik.
+
+---
+
+## Offene Prüfliste für Nils' Installation
+
+Hier nicht verifizierbar (keine Spieldaten/Windows/GTK, Nils in Reha) —
+bitte bei Gelegenheit zu Hause prüfen, Ergebnisse hier nachtragen:
+
+1. **Serverstart auf Nobara** ohne liblzo2: läuft durch, Warnung unter
+   Settings/VFS sichtbar? `curl http://127.0.0.1:8780/api/projects`
+   muss ohne Cookie 401 geben.
+2. **Textur-Toggle mit echten Karten** (New Levels/Promzone): Gebäude-
+   Atlas frisch ohne Disk-Cache, Gras-Toggle, Terrain-Orientierung,
+   Alpha-Heuristik-Stichproben (Rinde/Zäune), „komisch aussehen“ A/B:
+   Farb-LUT/sRGB, CFORM-Normalen-Bias, Kamera near/far, Fog/Hintergrund.
+3. **mtype 7/11 Baum-Geometrie** erstmals aktiv: Optik/Performance/Dedup
+   mit echten Levels (Jupiter = Stresstest).
+4. **Native GTK-App**: Start, Navigation nur `anomaly://studio`,
+   DevTools nur mit `ANOMALY_STUDIO_DEVTOOLS=1`, kein hängender Request
+   bei Fehlern.
+5. **Windows**: PowerShell-Ordnerdialog, `fast_cform.dll`-Ladepfad,
+   LZHUF-Archive (auf Windows/macOS ohne native Lib weiterhin unlesbar —
+   Pure-Python-LZHUF braucht Fixture von Nils' Installation oder
+   Windows-DLL-Build, Aufwand 0,5–1 Tag).
+6. **Echte Anomaly-Installation**: Level laden (Kordon/Promzone),
+   Spawn-Edit → Save → Reload, Quest-Item klonen/platzieren/exportieren,
+   Export in MO2-Profil testen, Play-in-Engine-Launch.
+7. **Cap-Grenzen**: legitime Mod-Assets über DDS 4096² Pixel / OGF
+   256 MiB / CFORM 4 Mio. Verts würden abgelehnt — melden, dann Caps
+   gezielt anheben.
+8. **CI auf GitHub** nach erstem Push: alle Jobs (3.10/3.11/3.12 ×
+   Linux/Windows) grün? Ruff gepinnt, Pillow installiert.
+
+## Restrisiken (ehrlich)
+
+- **Bedrohungsmodell:** Token schützt gegen fremde Websites/CSRF/DNS-
+  Rebinding, nicht gegen lokale Prozesse/Nutzer. Authentifizierte API
+  kann in beliebige Verzeichnisse schreiben und das Spiel starten —
+  gewollt für einen lokalen Editor, aber ohne Allowlist.
+- **Native Binaries** ohne Quelle/Hash-Doku (`libxr_unpack.so`) und
+  C-Code ohne NULL/NaN-Härtung (`fast_cform.c`); Python-Validierung
+  davor ersetzt kein C-Audit.
+- **Drei Editier-Welten** ohne gemeinsame Wahrheit bleiben das größte
+  Architekturrisiko für „alles zersprengt“: Spawn-Overrides, platzierte
+  Objekte und statische Visuals haben getrennte Undo-/Export-/Validie-
+  rungspfade. Phase 2 muss das zusammenführen, bevor neue Features
+  darauf stapeln.
+- **Nicht getestet:** GTK, Windows-Dialog, echte Spieldaten, 3D-Visuals/
+  FPS auf Nils' PC, LZHUF.
+- **Fuzz-Repros** der Parser-DoS-Pfade sind statisch verifiziert und per
+  synthetischer Fixtures regressiongetestet; Last-/Grenzwert-Messungen
+  mit echten Archiven stehen aus.
+
+## Empfehlung: Fundament tragfähig für Phase 2?
+
+**Ja, mit klarer Reihenfolge.** Datenverlust-Pfade, Parser-DoS,
+Fake-Erfolge und die kaputte CI sind gefixt und durch 226 Tests
+abgesichert; das Fundament trägt. Phase 2 sollte aber nicht mit neuen
+Features beginnen, sondern mit den P0-Punkten oben: Export-Vollständig-
+keit + Gate, ein Undo-System, Cache-/Mount-Invalidierung und
+Projekt-Scope der globalen Stores. Erst dann Eden-Capabilities und
+UE5-Blueprint-Quest-Logik darauf bauen — sonst stapeln wir wieder
+Scheiße auf Scheiße.

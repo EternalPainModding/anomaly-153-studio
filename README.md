@@ -72,12 +72,15 @@ python3 backend/server.py
 
 - **Tests:** `python3 -m unittest discover -s tests` (standard library only,
   no game files needed). CI runs the suite plus syntax checks on Linux and
-  Windows for Python 3.11/3.12.
+  Windows for Python 3.10/3.11/3.12.
 - **Local API:** the web mode binds to `127.0.0.1` only and requires a
   per-start session token; foreign websites cannot call the API. Do not
   expose the port to your network.
 - **Offline UI:** Three.js is vendored under `frontend/vendor/` (MIT,
   hashes documented there) — the editor needs no CDN at runtime.
+- **Audit:** the full Phase 1.5 audit (findings, fixes, open risks,
+  3D-editor usability, checklist for testing on a real installation)
+  lives in [`docs/AUDIT.md`](docs/AUDIT.md).
 - **Honest status:** this is an early alpha. Some advertised modules are
   not part of the repository yet; those endpoints answer
   `FEATURE_UNAVAILABLE` instead of pretending to work. Treat foreign mods
