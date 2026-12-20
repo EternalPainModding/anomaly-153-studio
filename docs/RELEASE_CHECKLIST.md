@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AE, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AF, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AE).
+(Pakete A–AF).
 
 ## Offene Blocker
 
@@ -47,6 +47,14 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AF: History-Panel im Map-Inspector (eine
+History sichtbar: Kind + Label, Undo neueste/Redo nächste
+zuerst, Klick springt dorthin, erste Verweigerung stoppt den
+Jump und der Toast nennt applied/requested ehrlich; max. 30
+Zeilen pro Richtung mit Fußnote) + Eden-RMB-Fly (RMB halten =
+Mouse-Look, WASD/QE fliegen, Shift schnell; ohne RMB behalten
+W/E/S/Q ihre Gizmo-Bedeutung; RMB ist jetzt Fly statt Pan,
+Pan bleibt Ctrl/Cmd+LMB — HUD/Handbuch sagen es).
 Erledigt seit Paket AE: Copy/Paste platzierter Objekte
 (Ctrl+C/Ctrl+V + Buttons; Clipboard überlebt den
 Level-Wechsel, Paste ins aktuelle Level mit Move-Δ-Offset,
@@ -199,6 +207,12 @@ nur lokal.
       AI-Rebind-Zahl, `story_id` auf Kopien leer; Level
       wechseln und erneut Ctrl+V → Basis im anderen Level,
       Toast nennt Quell-Level.
+      History-Panel (rechter Inspector, aufklappen): Einträge
+      mit Kind/Label, Klick auf älteren Eintrag springt
+      dorthin (Toast nennt Schrittzahl), Redo-Zeile springt
+      zurück. Kamera: RMB halten + Maus = Look, WASD/QE
+      fliegen (Shift schnell), Loslassen stoppt; W ohne RMB
+      bleibt Gizmo-Move; Pan per Ctrl+LMB-Drag.
 - [ ] Config-Index gegen echte Configs (Treffer für bekannte
       Sections/Items), Quest-Blueprint-Validierung ohne Softlock.
 - [ ] LTX-Tab an echten Basis-Configs: Datei editieren + Save

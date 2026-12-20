@@ -4627,3 +4627,114 @@ Projekt-/Level-Bezug). Go/No-Go unverändert: **GO für
 Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster
 Schritt: Abschluss-Backup aktualisieren, dann Nils'
 Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AF: History-Panel mit Jump + Eden-RMB-WASD-Fly (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie ist ein Konzeptthema, Dialog-Editor-Tiefe +
+Spawn-Katalog brauchen Basis-Configs, Trash-Rotation ist Nils'
+Lösch-Entscheidung, globale Stores eine Migration,
+Mesh-Kanten-Align bräuchte Bounding-Boxes im Backend. Die
+größten lösbaren Punkte aus der Audit-Usability-Tabelle waren
+zwei P1-Zeilen: „kein History-Panel“ (die eine History existierte
+seit Phase 1.6, war aber unsichtbar — man musste blind Ctrl+Z
+drücken) und „kein WASD-Fly“ (nur Pfeiltasten; Audit forderte
+ausdrücklich „WASD-Fly mit RMB-Hold wie Eden“).
+
+### Umgesetzt
+
+- **History-Panel** (rechter Inspector im Map-Tab, einklappbar,
+  Tab-Layout unverändert): listet die eine History mit Kind
+  (placed/spawn/graph/visual) + Label, Undo neueste zuerst,
+  Redo nächste zuerst, Summary nennt Counts + nächsten Undo.
+  Klick auf einen Eintrag springt dorthin (Undo/Redo aller
+  Schritte bis einschließlich dieses Eintrags). Rendering nur
+  per `textContent` (Labels enthalten Nutzer-Objektnamen, kein
+  `innerHTML` im History-Modul), max. 30 Zeilen pro Richtung
+  mit ehrlicher Fußnote („Ctrl+Z/Y reaches all of them“),
+  ehrlicher Leerzustand, Buttons während laufendem Undo
+  deaktiviert.
+- **Jump im History-Kern** (`jump(direction, steps)` in
+  `studio_history.js`, DOM-frei und per Node echt getestet):
+  Schritte laufen strikt nacheinander über denselben
+  `applyDirection`-Pfad wie Ctrl+Z/Y (gleiche Reihenfolge,
+  Busy-Guard, Ablehnung pro Eintrag). Die erste Verweigerung
+  stoppt den Jump — spätere Einträge werden nicht übersprungen —
+  und Toast/Ergebnis nennen ehrlich `applied/requested` statt
+  Fake-Erfolg. Falsche Richtung/Schrittzahl (0, negativ, 1,5,
+  String) wird ohne Mutation abgelehnt.
+- **Eden-RMB-Fly:** Rechte Maustaste auf dem Map-Canvas halten
+  = Mouse-Look (Yaw/Pitch, Pitch auf ±89° geklemmt, kein
+  Kamera-Flip), WASD fliegt, Q/E sinken/steigen, Shift schnell
+  (gleiche Geschwindigkeiten wie Pfeiltasten). Nur während des
+  Holds: ohne RMB behalten W/E/S/Q ihre Gizmo-/Director-
+  Bedeutung. Loslassen oder Fenster-Blur löscht die Fly-Tasten
+  (kein Drift durch hängende Taste), Kontextmenü unterdrückt,
+  Play-Mode unberührt. Ehrlicher Tradeoff: RMB ist jetzt Fly
+  statt OrbitControls-Pan; Pan bleibt per Ctrl/Cmd+LMB-Drag —
+  HUD, Handbuch und Shortcut-Fenster sagen das ausdrücklich
+  (vorher stand dort „right-click pan“).
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+aus `git archive HEAD` außerhalb des Repos, kein Mount
+(Level-404 ehrlich), Server nur 127.0.0.1:8795, danach
+beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-af/`.
+Ehrlich: zwei QA-Läufe scheiterten an Testfehlern (falscher
+Start-Tab bzw. First-Launch-Settings-Modal blockierte den
+Klick), dritter Lauf sauber.
+
+- 3 Objekte über die echte UI-Funktion platziert, History-Panel
+  zeigt „3 undo / 0 redo“ + 3 `placed`-Zeilen neueste zuerst
+  (`01`). Echter Klick auf die älteste Zeile → Jump-Undo
+  3 Schritte, 0 Objekte, Toast „Undo: 3 steps“, Panel zeigt
+  0/3 mit Redo-Zeilen in Next-first-Reihenfolge (`02`).
+  Klick auf die letzte Redo-Zeile → Jump-Redo 3 Schritte,
+  3 Objekte zurück, Toast „Redo: 3 steps“ (`03`).
+- RMB auf dem Canvas gehalten (`studioRmbFlyActive() === true`),
+  Maus bewegt + W 0,9 s gehalten → Kamera exakt 28,8 m bewegt
+  (Position + Ziel gemessen), nach Loslassen `false` (`04`).
+  Danach E → Gizmo „rotate“, W ohne RMB → Gizmo „translate“
+  und Kamera bewegt sich 0,0 m (W ist kein Fly ohne Hold).
+- 0 Page-Errors; Responses ≥400 nur die 4 Mount-404s ohne
+  Spieldaten (CFORM/Geom/AI/Terrain-Splat).
+
+### Tests
+
+`tests/history_node_test.js` um 3 echte Node-Checks erweitert
+(Jump Undo/Redo in Reihenfolge inkl. Label/Counts; Jump stoppt
+an erster Verweigerung, überspringt nichts, meldet partial
+1/3; falsche Richtung/Schrittzahlen ohne Mutation, Jump über
+das Stack-Ende ehrlich partial). Neu
+`tests/test_paket_af_history_fly.py` (10 Tests): Panel-Element,
+textContent-only-Rendering, ehrliche Cap-Fußnote, Jump-Toast,
+RMB=Fly statt Pan + Pan auf Ctrl+LMB, WASD nur während Hold,
+Release/Blur löscht Tasten, Pitch-Klemme/Kontextmenü,
+HUD-/Handbuch-Ehrlichkeit. Gesamtsuite: 719 → **729 grün**
+(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js`)
+sauber. Ruff hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. History-Panel-Jump an einer echten Basis und
+RMB-WASD-Fly-Gefühl: Look-Sensitivität 0,0035 rad/px und
+Pan-Wechsel auf Ctrl+LMB sind Nils' Abnahme), Blocker 2
+(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
+Trash-/Originals-Rotation (Nils' Entscheidung), globale
+Stores (Migration), Mesh-Kanten-Align (bräuchte
+Bounding-Boxes im Backend), Drag aus der Liste,
+Clipboard-Persistenz, Plain-Texturmodus für alle Klassen,
+History-Persistenz über Browser-Neustart (Panel zeigt die
+In-Memory-History; platzierte Objekte werden nach Reload aus
+dem Backend geseedet wie bisher). Go/No-Go unverändert:
+**GO für Alpha-Vorbereitung, No-Go für Tag/Release.**
+Nächster Schritt: Abschluss-Backup aktualisieren, dann Nils'
+Playtest nach `docs/PLAYTEST.md`.

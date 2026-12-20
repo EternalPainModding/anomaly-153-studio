@@ -14,6 +14,17 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- History panel + Eden fly (Paket AF): the one undo history
+  is now visible in the map inspector (kind + label per entry,
+  newest undo / next redo first); clicking an entry jumps
+  straight there, and if a step in between refuses, the toast
+  honestly reports how many of the requested steps were
+  applied.  Camera: hold the right mouse button to look
+  around Eden-style while WASD flies and Q/E sink/rise
+  (Shift = fast); without RMB held, W/E/S/Q keep their
+  gizmo/director meanings.  Right-drag is fly now instead of
+  pan -- pan stays on Ctrl/Cmd+left-drag, as HUD and handbook
+  state.
 - Copy/paste placed objects + select all (Paket AE):
   **Copy Selected** (Ctrl+C) snapshots the selection into a
   clipboard that survives a level switch; **Paste** (Ctrl+V)

@@ -168,7 +168,16 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    erneut `Strg+V`: die Basis landet im anderen Level, Toast
    nennt das Quell-Level, AI-IDs werden an der Paste-Position
    neu gebunden (ohne gemountetes `level.ai` warnt der Toast
-   ehrlich statt Fake-IDs). **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
+   ehrlich statt Fake-IDs).
+   **History + Fly (Paket AF):** rechts im Inspector
+   „History“ aufklappen → Einträge mit Kind/Label; Klick auf
+   einen älteren Eintrag springt dorthin (Toast: Schrittzahl),
+   Klick auf eine Redo-Zeile springt zurück. Kamera: rechte
+   Maustaste halten + Maus bewegen = umsehen, `WASD` fliegen,
+   `Q/E` sinken/steigen, `Shift` schnell; Loslassen stoppt.
+   `W` ohne RMB bleibt Gizmo-Move, Pan geht per
+   `Strg`+Links-Drag. **Melden, wenn:** Look zu schnell/langsam
+   oder Pan-Wechsel stört. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
    hinterher, Undo nimmt mehr/weniger als einen Schritt zurück.
 
 ## 5. FPS messen (Editor)
