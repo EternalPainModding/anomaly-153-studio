@@ -53,3 +53,16 @@ Screenshots unter `~/workspace/your_files/ui-modular-2026-12-20/`.
   automatisch.
 - Lange Inhalte scrollen im Panel, nie das Layout sprengen
   (`min-width:0`, `overflow-x:hidden` beachten).
+
+## Redesign 20.12.2026 (ruhiger Editor)
+
+Neue Schicht `frontend/studio_redesign.css` + `frontend/studio_redesign.js`
+(als letzte geladen, per Entfernen der zwei Zeilen in `index.html`
+rückrollbar). Graphit-Flächen, Gelb nur für aktive Auswahl, Fokus und
+Primäraktion. Einzeilige Kopfzeile mit Text-Tabs und gelber Unterlinie,
+gruppierte 3D-Toolbar (View/Tools/Snap/Camera/Play/More), Inspector in
+einklappbaren Abschnitten (Selection/Placement/Transform & Details/
+History/Landscape), Konsole standardmäßig als schlanke Statusleiste
+eingeklappt. Die JS-Schicht verschiebt nur bestehende Knoten, keine IDs,
+Handler oder APIs ändern sich. Plan und Quellen:
+`~/workspace/your_files/ui-layout-plan-2026-12-20.md`.

@@ -6400,3 +6400,16 @@ Skip, +5 neue Design-System-Tests), `node --check` sauber.
 Kein Push, kein Tag. Offen: einzelne Inline-Farben in seltenen
 JS-Dialogen sind per Token-Regeln überstimmt, aber nicht aus
 dem JS entfernt.
+
+## UI-Redesign (20.12.2026)
+
+Nach Nils' Kritik („sieht noch nicht gut aus“, Design-Vorgabe nicht zu
+streng) wurde zuerst ein Layout-Plan erstellt und dann umgesetzt:
+`frontend/studio_redesign.css`/`studio_redesign.js` als neue, rückrollbare
+Schicht. Ruhiges Graphit, Gelb sparsam, einzeilige Kopfzeile, gruppierte
+Toolbar, Inspector-Abschnitte, Konsole als Statusleiste. Tabs, Funktionen
+und APIs unverändert. Verifikation: Playwright-Screenshots aller Tabs bei
+1920×1080 und 1280×720 (`~/workspace/your_files/ui-redesign-2026-12-20/`),
+0 Page-Errors, volle Suite 851 Tests grün (1 Skip), `node --check` sauber.
+Offen: Quest-Toolbar ist noch nicht in Gruppen gegliedert, einzelne
+Inline-Farben in seltenen Dialogen bleiben überstimmt statt entfernt.
