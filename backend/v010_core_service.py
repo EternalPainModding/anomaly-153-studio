@@ -483,7 +483,7 @@ def _persist_autosave(label_en: str = "Autosave", label_ru: str = "Автосо�
         f = _autosave_dir(proj) / "state_latest.json"
         # Atomic + .bak backup (Paket L): the autosave now carries
         # whole authoring graphs, so the previous state must survive
-        # every write as state_latest.bak.
+        # every write as state_latest.json.bak.
         atomic_write_text(
             f, json.dumps(snapshot, indent=2, ensure_ascii=False),
             encoding="utf-8", backup=True,
@@ -790,12 +790,12 @@ def save_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
     if previous_problems:
         # The corrupt entry is replaced only now, explicitly, and
-        # the pre-write state survives as state_latest.bak.
+        # the pre-write state survives as state_latest.json.bak.
         result["warnings"] = [
             "Previously stored graph was corrupt ("
             + "; ".join(previous_problems)
             + "); it was replaced and the old autosave state is kept "
-              "as state_latest.bak"]
+              "as state_latest.json.bak"]
     return result
 
 
@@ -857,7 +857,7 @@ def load_graph_payload(kind: Any, graph_id: Any,
                      + ". It was not loaded or overwritten; use "
                        "Reset Graph in the Quests tab to remove it "
                        "(the previous state is kept as "
-                       "state_latest.bak), or fix it in "
+                       "state_latest.json.bak), or fix it in "
                        "state_latest.json.",
             "problems": problems,
             "project": active_project,
@@ -887,7 +887,7 @@ def reset_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
       ``dialog_edits`` (individually saved nodes) stay untouched --
       the caller/UI must say so, reset is not a project wipe.
     * A backend undo snapshot is pushed before removal and the
-      autosave write keeps the previous state as ``state_latest.bak``,
+      autosave write keeps the previous state as ``state_latest.json.bak``,
       so the removed graph is recoverable twice over.
     * A structurally corrupt entry can be reset too (that is the
       recovery path the corrupt-load error now points at); its
@@ -946,7 +946,7 @@ def reset_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
                                  f"({type(exc).__name__}: {exc}); a "
                                  "single graph cannot be reset from "
                                  "it and the file was left untouched "
-                                 "(state_latest.bak holds the "
+                                 "(state_latest.json.bak holds the "
                                  "previous state)",
                         "problems": [f"{type(exc).__name__}: {exc}"],
                         "project": project,
@@ -988,24 +988,24 @@ def reset_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         "project": project, "project_generation": generation,
         "kind": kind, "graph_id": graph_id,
         "summary": summary,
-        "backup": "state_latest.bak",
+        "backup": "state_latest.json.bak",
         "undo_count": undo_count,
         "message": f"Saved {kind} graph '{graph_id}' removed from "
                    f"project '{project}'; the previous autosave state "
-                   "is kept as state_latest.bak and backend Undo "
+                   "is kept as state_latest.json.bak and backend Undo "
                    "restores it",
     }
     if previous_problems:
         result["warnings"] = [
             "The removed graph was corrupt ("
             + "; ".join(previous_problems)
-            + "); its previous state is kept as state_latest.bak"]
+            + "); its previous state is kept as state_latest.json.bak"]
     append_log(
         "INFO",
         f"Reset saved {kind} graph '{graph_id}' in project "
-        f"'{project}' (backup: state_latest.bak)",
+        f"'{project}' (backup: state_latest.json.bak)",
         f"Сброшен сохранённый граф '{graph_id}' в проекте "
-        f"'{project}' (резервная копия: state_latest.bak)",
+        f"'{project}' (резервная копия: state_latest.json.bak)",
         category="graph",
     )
     return result

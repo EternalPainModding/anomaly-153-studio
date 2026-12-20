@@ -33,14 +33,21 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import re
 import sys
+import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import project_scope  # noqa: E402
-from atomic_io import atomic_copy_file, atomic_write_bytes  # noqa: E402
+from atomic_io import (
+    atomic_copy_file,
+    atomic_write_bytes,
+    backup_path_for,
+)  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
     escape_lua_string,
@@ -340,6 +347,22 @@ def ltx_override_dir(root: Path, project: str) -> Path:
                      "ltx_overrides", "configs")
 
 
+def _ltx_project_dir(root: Path, project: str, name: str) -> Path:
+    return safe_join(Path(root), "projects",
+                     sanitize_component(project), name, "configs")
+
+
+def ltx_original_dir(root: Path, project: str) -> Path:
+    """Pre-edit mount snapshots (Paket V), outside the export tree."""
+    return _ltx_project_dir(root, project, "ltx_override_originals")
+
+
+def ltx_trash_dir(root: Path, project: str) -> Path:
+    """Soft-deleted overrides (Paket V): moved, never unlinked."""
+    return safe_join(Path(root), "projects",
+                     sanitize_component(project), "ltx_overrides_trash")
+
+
 def _validate_ltx_rel(rel: str) -> str:
     rel = str(rel or "").replace("\\", "/").strip().lstrip("/")
     if not rel.lower().endswith(".ltx"):
@@ -350,20 +373,51 @@ def _validate_ltx_rel(rel: str) -> str:
 
 
 def save_ltx_override(root: Path, project: str, rel: str,
-                      data: bytes) -> Dict[str, Any]:
+                      data: bytes,
+                      original: Optional[bytes] = None) -> Dict[str, Any]:
     """Persist one LTX-editor save as a project override.
 
-    Returns {path, export_path, bytes, project}; raises ValueError
-    for a bad path/oversize and PathTraversalError for escapes."""
+    *original* is the pre-edit mount content, passed by the server
+    only when no override existed yet; the first snapshot wins and
+    lets a later delete restore the mount cache exactly (Paket V)
+    instead of leaving the edit behind as fake "mounted" content.
+
+    Returns {path, export_path, bytes, project, has_original};
+    raises ValueError for a bad path/oversize and
+    PathTraversalError for escapes."""
     rel = _validate_ltx_rel(rel)
     if len(data) > LTX_OVERRIDE_MAX_FILE_BYTES:
         raise ValueError(
             f"LTX content exceeds {LTX_OVERRIDE_MAX_FILE_BYTES} bytes")
+    if original is not None:
+        if len(original) > LTX_OVERRIDE_MAX_FILE_BYTES:
+            raise ValueError(
+                "Original LTX content exceeds "
+                f"{LTX_OVERRIDE_MAX_FILE_BYTES} bytes")
+        snap = safe_join(ltx_original_dir(root, project), rel)
+        if not snap.exists():
+            snap.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_bytes(snap, original)
     target = safe_join(ltx_override_dir(root, project), rel)
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(target, data, backup=True)
     return {"path": rel, "export_path": f"gamedata/configs/{rel}",
-            "bytes": len(data), "project": project}
+            "bytes": len(data), "project": project,
+            "has_original": load_ltx_original(root, project, rel)
+            is not None}
+
+
+def load_ltx_original(root: Path, project: str,
+                      rel: str) -> Optional[bytes]:
+    """Pre-edit snapshot bytes for *rel*, or None if none stored."""
+    try:
+        rel = _validate_ltx_rel(rel)
+        target = _ltx_file_path(ltx_original_dir(root, project), rel)
+    except (ValueError, PathTraversalError, LtxOverrideNotFound):
+        return None
+    if target.is_file():
+        return target.read_bytes()
+    return None
 
 
 def load_ltx_override(root: Path, project: str,
@@ -371,10 +425,10 @@ def load_ltx_override(root: Path, project: str,
     """Project override bytes for *rel*, or None if none saved."""
     try:
         rel = _validate_ltx_rel(rel)
-        target = safe_join(ltx_override_dir(root, project), rel)
-    except (ValueError, PathTraversalError):
+        target = _ltx_file_path(ltx_override_dir(root, project), rel)
+    except (ValueError, PathTraversalError, LtxOverrideNotFound):
         return None
-    if target.is_file() and not target.is_symlink():
+    if target.is_file():
         return target.read_bytes()
     return None
 
@@ -406,7 +460,9 @@ def collect_ltx_overrides(root: Path, project: str) -> Dict[str, Any]:
             total += size
             files.append({"path": rel,
                           "export_path": f"gamedata/configs/{rel}",
-                          "bytes": size, "_src": fp})
+                          "bytes": size, "_src": fp,
+                          "has_original": load_ltx_original(
+                              root, project, rel) is not None})
         if len(files) > LTX_OVERRIDE_MAX_FILES:
             errors.append(_error(
                 "LTX_OVERRIDE_TOO_MANY",
@@ -419,6 +475,96 @@ def collect_ltx_overrides(root: Path, project: str) -> Dict[str, Any]:
                 f"{LTX_OVERRIDE_MAX_TOTAL_BYTES}); export blocked"))
     return {"files": files, "warnings": warnings, "errors": errors}
 
+
+_LTX_TRASH_TOKEN_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{8}$")
+
+
+class LtxOverrideNotFound(FileNotFoundError):
+    """Delete/restore target does not exist (honest 404, no fake ok)."""
+
+
+class LtxOverrideConflict(FileExistsError):
+    """Restore would overwrite a newer override (honest 409)."""
+
+
+def delete_ltx_override(root: Path, project: str,
+                        rel: str) -> Dict[str, Any]:
+    """Soft-delete one override: move it (and its .bak) to the
+    project trash ``ltx_overrides_trash/<token>/configs/<rel>``.
+
+    Nothing is unlinked; the returned token is the Undo handle for
+    :func:`restore_ltx_override`.  Symlinks are refused instead of
+    followed.  Raises LtxOverrideNotFound if there is no override."""
+    rel = _validate_ltx_rel(rel)
+    src = _ltx_file_path(ltx_override_dir(root, project), rel)
+    if not src.is_file():
+        raise LtxOverrideNotFound(f"No LTX override saved for {rel}")
+    size = src.stat().st_size
+    token = (datetime.now().strftime("%Y%m%d-%H%M%S")
+             + "-" + uuid.uuid4().hex[:8])
+    dest = safe_join(ltx_trash_dir(root, project), token, "configs", rel)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(src, dest)
+    bak = backup_path_for(src)
+    if bak.is_file() and not bak.is_symlink():
+        os.replace(bak, backup_path_for(dest))
+    return {"path": rel, "export_path": f"gamedata/configs/{rel}",
+            "bytes": size, "project": project, "trash_token": token,
+            "has_original": load_ltx_original(root, project, rel)
+            is not None}
+
+
+def restore_ltx_override(root: Path, project: str, rel: str,
+                         trash_token: str) -> Dict[str, Any]:
+    """Undo a soft-delete: move the trashed override back.
+
+    Refuses (LtxOverrideConflict) when a newer override for the same
+    path was saved meanwhile -- Undo must never silently clobber it.
+    Raises ValueError for a malformed token and
+    LtxOverrideNotFound when the trash entry is gone."""
+    rel = _validate_ltx_rel(rel)
+    token = str(trash_token or "")
+    if not _LTX_TRASH_TOKEN_RE.match(token):
+        raise ValueError(f"Invalid trash token: {token!r}")
+    src = _ltx_file_path(
+        safe_join(ltx_trash_dir(root, project), token, "configs"), rel)
+    if not src.is_file():
+        raise LtxOverrideNotFound(
+            f"No trashed LTX override for {rel} (token {token})")
+    dest = _ltx_file_path(ltx_override_dir(root, project), rel)
+    if dest.exists() or dest.is_symlink():
+        raise LtxOverrideConflict(
+            f"A newer LTX override for {rel} already exists; "
+            "restore refused instead of overwriting it")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(src, dest)
+    bak = backup_path_for(src)
+    if bak.is_file() and not bak.is_symlink() \
+            and not backup_path_for(dest).exists():
+        os.replace(bak, backup_path_for(dest))
+    return {"path": rel, "export_path": f"gamedata/configs/{rel}",
+            "bytes": dest.stat().st_size, "project": project,
+            "trash_token": token}
+
+
+
+def _ltx_file_path(base: Path, rel: str) -> Path:
+    """*rel* under *base* without resolving a final symlink.
+
+    ``safe_join`` resolves symlinks that stay inside the base, so a
+    hand-planted ``link.ltx -> x.ltx`` would make delete/restore act
+    on ``x.ltx``.  Refuse any symlink component below the base."""
+    resolved_base = Path(base).resolve()
+    candidate = resolved_base / rel
+    node = resolved_base
+    for part in Path(rel).parts:
+        node = node / part
+        if node.is_symlink():
+            raise LtxOverrideNotFound(
+                f"LTX path '{rel}' contains a symlink; refused")
+    if resolved_base not in candidate.parents:
+        raise PathTraversalError(f"Path escapes {resolved_base}: {rel}")
+    return candidate
 
 def bundle_into_gamedata(root: Path, project: str,
                          gd_dir: Path) -> Dict[str, Any]:

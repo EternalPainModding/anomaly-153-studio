@@ -533,7 +533,13 @@
     <div class="search-box">
       <input type="text" id="ltxSearch" data-i18n-placeholder="search_ltx" placeholder="Search config (e.g. w_ak74, m_stalker)..." oninput="searchLtxList()" />
     </div>
-    <div id="ltxList" class="list-scroll"></div>
+    <div id="ltxList" class="list-scroll" style="flex:0 1 42%;"></div>
+    <div class="panel-header">
+      <span id="ltxOverridesHeader" data-i18n="ltx_overrides_header">Project Overrides</span>
+      <button class="btn" id="ltxOverridesRefresh" onclick="refreshLtxOverrides()" title="Reload override list" style="padding:2px 8px; font-size:11px;">Refresh</button>
+    </div>
+    <div id="ltxOverrideStatus" style="padding:6px 10px; font-size:11px; color:var(--text-muted); border-bottom:1px solid var(--border); display:none;"></div>
+    <div id="ltxOverrideList" class="list-scroll"></div>
   </div>
   <div class="viewport-container" style="background:#0b0e12;">
     <div style="padding:8px 14px; background:var(--bg-panel-alt); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
@@ -654,6 +660,7 @@ const I18N = {
     ltx_files_header: "LTX Configs",
     search_ltx: "Search config (e.g. w_ak74, m_stalker)...",
     btn_save_ltx: "Save LTX File",
+    ltx_overrides_header: "Project Overrides",
     addons_title: "Mounted .db0 VFS & Game Profile Status",
     addons_desc: "All additional games/mods remain strictly separated from base S.T.A.L.K.E.R. Anomaly 1.5.3 inside addons/<id>/ and can be toggled or combined on demand.",
     packer_title: "Direct .db0 Mod Archive Builder & TOC Verifier",
@@ -721,6 +728,7 @@ const I18N = {
     ltx_files_header: "Конфиги LTX",
     search_ltx: "Поиск конфига (напр. w_ak74, m_stalker)...",
     btn_save_ltx: "Сохранить файл LTX",
+    ltx_overrides_header: "Переопределения проекта",
     addons_title: "Модульный менеджер аддонов (Строго раздельно)",
     addons_desc: "Все дополнительные моды хранятся строго отдельно от базовой S.T.A.L.K.E.R. Anomaly 1.5.3 в папке addons/<id>/ и могут подключаться по выбору.",
     packer_title: "Сборщик архивов .db0 в один клик",
@@ -893,6 +901,11 @@ function switchTab(tab) {
       // already shows the honest empty state (B-05).
       loadOgfModel(currentOgfPath || 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf', null, { silent: true });
     }
+  } else if (tab === 'ltx') {
+    // Paket V: the override list is per active project; refresh it
+    // whenever the tab opens so a project switch cannot leave a
+    // stale list (and stale delete buttons) on screen.
+    if (typeof refreshLtxOverrides === 'function') refreshLtxOverrides();
   } else if (tab === 'map') {
     if (!window.__level3DLoadedOnce && overviewData && typeof loadLevel3D === 'function') {
       window.__level3DLoadedOnce = true;
@@ -3815,12 +3828,155 @@ async function saveCurrentLtx() {
         ? `Saved to project '${data.project || ''}' (${data.bytes} Bytes) — exports as ${data.export_path}`
         : `Saved (${data.bytes} Bytes)`;
     }
+    refreshLtxOverrides();
   } catch (err) {
     if (statusEl) {
       statusEl.style.color = '#f87171';
       statusEl.textContent = `Save failed (${relAtSave}): ${err.message || err}`;
     }
     window.showStudioToast?.(`LTX save failed: ${err.message || err}`, true);
+  }
+}
+
+// === TAB 3b: LTX PROJECT OVERRIDES (Paket V) ===
+// List/delete for the overrides Paket U introduced.  Delete is a
+// soft-delete into the project trash with an Undo token; the
+// confirmation says exactly what happens (export, mount cache,
+// editor reload) before anything moves.
+let ltxOverrideUndo = null; // {path, trash_token} of last delete
+
+function setLtxOverrideStatus(html) {
+  const el = document.getElementById('ltxOverrideStatus');
+  if (!el) return;
+  el.innerHTML = html || '';
+  el.style.display = html ? '' : 'none';
+}
+
+async function refreshLtxOverrides() {
+  const list = document.getElementById('ltxOverrideList');
+  const header = document.getElementById('ltxOverridesHeader');
+  if (!list) return;
+  try {
+    const res = await fetch('/api/ltx_overrides');
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !Array.isArray(data.files)) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    if (header) {
+      header.textContent =
+        `Project Overrides (${data.count}) — ${data.project || ''}`;
+    }
+    list.innerHTML = '';
+    if (!data.files.length) {
+      list.innerHTML = '<div class="list-item" style="color:#94a3b8;">'
+        + 'No LTX overrides in this project yet. Saving a file in '
+        + 'the editor creates one; it then ships in the export.</div>';
+    }
+    data.files.forEach(f => {
+      const div = document.createElement('div');
+      div.className = 'list-item';
+      div.style.alignItems = 'flex-start';
+      const info = document.createElement('div');
+      info.style.cssText = 'word-break:break-all; flex:1;';
+      info.innerHTML = `<div>${escapeHtml(f.path)}</div>`
+        + `<div style="color:#94a3b8; font-size:11px;">${f.bytes} Bytes`
+        + ` — exports as ${escapeHtml(f.export_path || '')}`
+        + (f.has_original ? '' : ' — no pre-edit snapshot (legacy)')
+        + '</div>';
+      info.title = 'Open in editor';
+      info.onclick = () => loadLtxFile(f.path);
+      const del = document.createElement('button');
+      del.className = 'btn';
+      del.textContent = 'Delete';
+      del.title = 'Move this override to the project trash (Undo available)';
+      del.style.cssText = 'padding:2px 8px; font-size:11px; color:#f87171;';
+      del.onclick = (ev) => { ev.stopPropagation(); deleteLtxOverride(f); };
+      div.appendChild(info);
+      div.appendChild(del);
+      list.appendChild(div);
+    });
+    if (Array.isArray(data.errors) && data.errors.length) {
+      setLtxOverrideStatus('<span style="color:#f87171;">Export blocked: '
+        + data.errors.map(e => escapeHtml(e.message_en || e.code || ''))
+            .join('; ') + '</span>');
+    }
+    return data;
+  } catch (err) {
+    if (header) header.textContent = 'Project Overrides (?)';
+    list.innerHTML = '<div class="list-item" style="color:#f87171;">'
+      + `Override list failed: ${escapeHtml(err.message || String(err))}</div>`;
+    return null;
+  }
+}
+
+async function deleteLtxOverride(f) {
+  const isOpen = currentLtxRel === f.path;
+  const cacheLine = f.has_original
+    ? 'The mount cache is restored to the pre-edit original.'
+    : 'No pre-edit snapshot exists for this legacy override, so the '
+      + 'mount cache still shows the edit until the next remount.';
+  const ok = window.confirm(
+    `Delete LTX override "${f.path}"?\n\n`
+    + `It will no longer be exported as ${f.export_path}. `
+    + 'The file is moved to the project trash (not erased) and '
+    + 'Undo can restore it.\n'
+    + cacheLine
+    + (isOpen ? '\nThe editor reloads this file; unsaved editor '
+      + 'changes are lost.' : ''));
+  if (!ok) return;
+  try {
+    const res = await fetch('/api/ltx_overrides/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: f.path })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    ltxOverrideUndo = { path: data.path, trash_token: data.trash_token };
+    setLtxOverrideStatus(
+      `<span>${escapeHtml(data.message || 'Override deleted.')}</span> `
+      + '<button class="btn" id="ltxOverrideUndoBtn" '
+      + 'style="padding:2px 8px; font-size:11px;">Undo</button>');
+    document.getElementById('ltxOverrideUndoBtn').onclick =
+      undoDeleteLtxOverride;
+    await refreshLtxOverrides();
+    if (isOpen) await loadLtxFile(f.path);
+  } catch (err) {
+    setLtxOverrideStatus('<span style="color:#f87171;">Delete failed '
+      + `(${escapeHtml(f.path)}): ${escapeHtml(err.message || String(err))}</span>`);
+    window.showStudioToast?.(`LTX override delete failed: ${err.message || err}`, true);
+  }
+}
+
+async function undoDeleteLtxOverride() {
+  if (!ltxOverrideUndo) return;
+  const undo = ltxOverrideUndo;
+  try {
+    const res = await fetch('/api/ltx_overrides/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(undo)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    ltxOverrideUndo = null;
+    setLtxOverrideStatus(escapeHtml(
+      data.message || `Override restored: ${data.path}`));
+    await refreshLtxOverrides();
+    if (currentLtxRel === data.path) await loadLtxFile(data.path);
+  } catch (err) {
+    // Keep the Undo handle: a conflict (newer override saved) is
+    // resolved by deleting that one first, then Undo works again.
+    setLtxOverrideStatus('<span style="color:#f87171;">Undo failed: '
+      + `${escapeHtml(err.message || String(err))}</span> `
+      + '<button class="btn" id="ltxOverrideUndoBtn" '
+      + 'style="padding:2px 8px; font-size:11px;">Undo</button>');
+    document.getElementById('ltxOverrideUndoBtn').onclick =
+      undoDeleteLtxOverride;
   }
 }
 

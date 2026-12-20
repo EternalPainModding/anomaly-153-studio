@@ -153,7 +153,8 @@ class GraphRoundTripTests(IsolatedGraphTestCase):
         moved["nodes"][1]["x"] = 384
         self.assertTrue(v010.save_graph_payload(moved)["ok"])
         # Previous autosave state survives as .bak (atomic + backup).
-        backup = self.state_file().with_suffix(".bak")
+        backup = self.state_file().with_name(
+            self.state_file().name + ".bak")
         self.assertTrue(backup.is_file())
         bak_entry = json.loads(
             backup.read_text(encoding="utf-8"))["graphs"]["quest:custom"]
@@ -266,7 +267,8 @@ class GraphCorruptionTests(IsolatedGraphTestCase):
         res = v010.save_graph_payload(chain_payload())
         self.assertTrue(res["ok"], res)
         self.assertTrue(any("corrupt" in w for w in res["warnings"]))
-        backup = self.state_file().with_suffix(".bak")
+        backup = self.state_file().with_name(
+            self.state_file().name + ".bak")
         self.assertIn("quest:custom",
                       json.loads(backup.read_text(encoding="utf-8"))
                       ["graphs"])

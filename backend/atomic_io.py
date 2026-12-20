@@ -8,15 +8,18 @@ manifest, settings file or export archive behind: readers either see
 the complete old file or the complete new one.
 
 ``backup=True`` additionally keeps the previous version as
-``<stem>.bak`` next to the target (written atomically itself, before
-the target is replaced).  The ``.bak`` suffix deliberately replaces the
-original suffix so backup archives such as ``mod.db0`` become
-``mod.bak`` and are not picked up by the game's ``*.db*`` glob.
+``<name>.bak`` next to the target (written atomically itself, before
+the target is replaced).  Appending (Paket V) instead of replacing
+the suffix: ``state.json``/``state.txt`` used to share ``state.bak``
+and clobber each other's backup.  Sole exception: game archives
+``mod.db0`` become ``mod.bak``, because ``mod.db0.bak`` would still
+match the game's ``*.db*`` glob.
 """
 from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import stat
 import tempfile
@@ -39,10 +42,13 @@ __all__ = [
 PathLike = Union[str, os.PathLike]
 
 
+_DB_ARCHIVE_SUFFIX = re.compile(r"^\.db\d+$", re.IGNORECASE)
+
+
 def backup_path_for(path: PathLike) -> Path:
     """Return the ``.bak`` sibling used for *path* backups."""
     target = Path(path)
-    if target.suffix:
+    if _DB_ARCHIVE_SUFFIX.match(target.suffix):
         return target.with_suffix(".bak")
     return target.with_name(target.name + ".bak")
 

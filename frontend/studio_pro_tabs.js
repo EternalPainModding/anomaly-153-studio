@@ -1039,7 +1039,7 @@
         `${freshText} Other graphs and individually saved quest/dialog ` +
         `edits stay untouched.</p>` +
         `<p style="margin:0;">Safety net: the previous autosave state is kept as ` +
-        `<code>state_latest.bak</code>, and <b>Ctrl+Z</b> right after the reset ` +
+        `<code>state_latest.json.bak</code>, and <b>Ctrl+Z</b> right after the reset ` +
         `restores this canvas (and re-saves it).</p>`;
     }
     _graphResetPending = { kind, graph_id: graphId };
@@ -1122,7 +1122,7 @@
     (window.showStudioToast || console.log)(
       out.reset
         ? `Reset ${graphResetLabel(kind, graphId)} to the fresh config ` +
-          `state (backup: state_latest.bak, Ctrl+Z undoes).`
+          `state (backup: state_latest.json.bak, Ctrl+Z undoes).`
         : `No saved graph to reset; fresh config graph reloaded.`,
       false);
     return out;

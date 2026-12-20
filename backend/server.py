@@ -1006,7 +1006,8 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 "project": active_project,
                 "count": len(collected["files"]),
                 "files": [{k: f[k] for k in
-                           ("path", "export_path", "bytes")}
+                           ("path", "export_path", "bytes",
+                            "has_original")}
                           for f in collected["files"]],
                 "errors": collected["errors"],
             })
@@ -1133,6 +1134,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             "/api/quests/save", "/api/quests/export_mod", "/api/eden/save",
             "/api/quests/graph", "/api/quests/graph/reset",
             "/api/save_loadscreen_tip", "/api/save_ltx", "/api/save_spawns",
+            "/api/ltx_overrides/delete", "/api/ltx_overrides/restore",
             "/api/pack_db",
         }
         if path in _GUARDED_POST_PATHS:
@@ -1534,8 +1536,20 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             data = content.encode("cp1251", "replace")
             try:
                 with _SPAWN_WRITE_LOCK:
+                    # Paket V: on the first save for this path the
+                    # mount cache still holds the pre-edit original;
+                    # snapshot it so deleting the override can
+                    # restore the cache exactly.  Later saves must
+                    # not pass it (cache then holds the edit).
+                    original = None
+                    if export_bundle.load_ltx_override(
+                            ROOT, active_project, rel) is None \
+                            and ltx_path.is_file() \
+                            and not ltx_path.is_symlink():
+                        original = ltx_path.read_bytes()
                     saved = export_bundle.save_ltx_override(
-                        ROOT, active_project, rel, data)
+                        ROOT, active_project, rel, data,
+                        original=original)
                     ltx_path.parent.mkdir(parents=True, exist_ok=True)
                     atomic_write_bytes(ltx_path, data, backup=True)
             except (ValueError, PathTraversalError) as exc:
@@ -1554,6 +1568,105 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 "export_path": saved["export_path"],
                 "stored_in_project": True,
             })
+            return
+
+        if path in ("/api/ltx_overrides/delete",
+                    "/api/ltx_overrides/restore"):
+            # Paket V: override list management.  Delete is a
+            # soft-delete into the project trash (Undo via token,
+            # nothing unlinked); the mount cache is restored from
+            # the pre-edit snapshot when one exists, and the
+            # response says honestly when it does not (legacy
+            # overrides from before Paket V) instead of pretending
+            # the edit vanished everywhere.
+            import export_bundle
+            rel = body.get("path", "")
+            if not isinstance(rel, str) or not rel.strip():
+                self.send_json(
+                    {"ok": False, "code": "BAD_REQUEST",
+                     "error": "'path' is required"}, 400)
+                return
+            rel = rel.strip()
+            try:
+                ltx_path = safe_join(UNPACKED_DIR / "configs", rel)
+            except PathTraversalError:
+                self.send_json(
+                    {"ok": False, "code": "INVALID_LTX_PATH",
+                     "error": "Invalid path"}, 400)
+                return
+            active_project = project_scope.active_project_id()
+            try:
+                with _SPAWN_WRITE_LOCK:
+                    if path.endswith("/delete"):
+                        result = export_bundle.delete_ltx_override(
+                            ROOT, active_project, rel)
+                        original = export_bundle.load_ltx_original(
+                            ROOT, active_project, rel)
+                        if original is not None:
+                            ltx_path.parent.mkdir(
+                                parents=True, exist_ok=True)
+                            atomic_write_bytes(
+                                ltx_path, original, backup=True)
+                            result["cache_restored"] = True
+                            result["message"] = (
+                                "Override moved to project trash; "
+                                "mount cache restored to the "
+                                "pre-edit original. Undo restores "
+                                "the override.")
+                        else:
+                            result["cache_restored"] = False
+                            result["message"] = (
+                                "Override moved to project trash "
+                                "and will no longer be exported. "
+                                "No pre-edit snapshot exists for "
+                                "this legacy override, so the mount "
+                                "cache still shows the edit until "
+                                "the next remount. Undo restores "
+                                "the override.")
+                    else:
+                        token = body.get("trash_token", "")
+                        if not isinstance(token, str):
+                            self.send_json(
+                                {"ok": False, "code": "BAD_REQUEST",
+                                 "error": "'trash_token' must be a "
+                                          "string"}, 400)
+                            return
+                        result = export_bundle.restore_ltx_override(
+                            ROOT, active_project, rel, token)
+                        content = export_bundle.load_ltx_override(
+                            ROOT, active_project, rel)
+                        if content is not None:
+                            ltx_path.parent.mkdir(
+                                parents=True, exist_ok=True)
+                            atomic_write_bytes(
+                                ltx_path, content, backup=True)
+                        result["cache_restored"] = content is not None
+                        result["message"] = (
+                            "Override restored from project trash; "
+                            "it will be exported again.")
+            except export_bundle.LtxOverrideNotFound as exc:
+                self.send_json(
+                    {"ok": False, "code": "LTX_OVERRIDE_NOT_FOUND",
+                     "error": str(exc)}, 404)
+                return
+            except export_bundle.LtxOverrideConflict as exc:
+                self.send_json(
+                    {"ok": False, "code": "LTX_OVERRIDE_CONFLICT",
+                     "error": str(exc)}, 409)
+                return
+            except (ValueError, PathTraversalError) as exc:
+                self.send_json(
+                    {"ok": False, "code": "INVALID_LTX_PATH",
+                     "error": str(exc)}, 400)
+                return
+            except OSError as exc:
+                self.send_json(
+                    {"ok": False, "code": "LTX_OVERRIDE_FAILED",
+                     "error": f"LTX override operation failed: {exc}"},
+                    500)
+                return
+            result["ok"] = True
+            self.send_json(result)
             return
 
         if path == "/api/save_spawns":

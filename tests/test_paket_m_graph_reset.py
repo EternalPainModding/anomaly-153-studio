@@ -87,7 +87,7 @@ class GraphResetTests(IsolatedResetTestCase):
         self.assertTrue(res["ok"], res)
         self.assertTrue(res["reset"])
         self.assertEqual(res["summary"]["node_count"], 1)
-        self.assertEqual(res["backup"], "state_latest.bak")
+        self.assertEqual(res["backup"], "state_latest.json.bak")
         # Target gone (fresh config loads next), custom + edits kept.
         self.assertFalse(v010.load_graph_payload(
             "quest", "tm_escape.ltx")["found"])
@@ -98,7 +98,8 @@ class GraphResetTests(IsolatedResetTestCase):
         self.assertIn("quest:custom", state["graphs"])
         self.assertIn("kept", state["quest_edits"])
         # Previous state survives as .bak, with the removed graph.
-        bak = self.state_file().with_suffix(".bak")
+        bak = self.state_file().with_name(
+            self.state_file().name + ".bak")
         self.assertTrue(bak.is_file())
         bak_state = json.loads(bak.read_text(encoding="utf-8"))
         self.assertIn("quest:tm_escape.ltx", bak_state["graphs"])
@@ -220,7 +221,7 @@ class FrontendWiringTests(unittest.TestCase):
                        'id="btnGraphResetCancel"',
                        "/api/quests/graph/reset", "confirm: true",
                        "openGraphResetConfirm", "confirmGraphReset",
-                       "state_latest.bak"):
+                       "state_latest.json.bak"):
             self.assertIn(needle, self.js)
         self.assertIn('"/api/quests/graph/reset"', self.server)
         # Guarded like other mutations (project-generation check).
