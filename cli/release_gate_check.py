@@ -86,6 +86,13 @@ def run_static_gate() -> int:
         elif "EternalPain" not in doc_p.read_text(encoding="utf-8", errors="ignore"):
             errors.append(f"[MISSING_CREDIT] {req_doc} does not credit 'EternalPain'")
 
+    # Paket T: the playtest guide is part of the release contract - a
+    # build without it must not pass the gate silently.
+    for req_doc in ("docs/PLAYTEST.md", "docs/RELEASE_CHECKLIST.md",
+                    "docs/promzone-base.md"):
+        if not (ROOT / req_doc).is_file():
+            errors.append(f"[MISSING_DOC] {req_doc} is missing")
+
     if errors:
         print("RELEASE GATE CHECK FAILED:")
         for e in errors:

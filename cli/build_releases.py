@@ -201,245 +201,372 @@ def populate_common_tree(stage_root: Path, root: Path = ROOT) -> None:
         (stage_root / empty_dir).mkdir(parents=True, exist_ok=True)
 
 
-def build_archives(root: Path = ROOT, releases_dir: Path = RELEASES_DIR) -> tuple[Path, Path]:
+
+GAME_ASSET_EXTS = {".db0", ".dds", ".ogf", ".cform", ".ai", ".geom",
+                   ".details", ".spawn"}
+
+_COMMON_REQUIRED = [
+    "backend/server.py",
+    "backend/native_desktop_app.py",
+    "frontend/index.html",
+    "frontend/studio_utils.js",
+    "frontend/studio_history.js",
+    "frontend/studio_pro_tabs.js",
+    "frontend/studio_v010_alpha.js",
+    "frontend/studio_play_mode.js",
+    "frontend/studio_segment_nav.js",
+    "frontend/vendor/three.min.js",
+    "frontend/vendor/OrbitControls.js",
+    "frontend/vendor/TransformControls.js",
+    "backend/studio_context.py",
+    "backend/texture_pipeline.py",
+    "backend/ogf_geometry.py",
+    "backend/cform_service.py",
+    "backend/level_geometry.py",
+    "backend/ai_graph.py",
+    "backend/play_in_engine.py",
+    "index/verified_spawn_catalog.json",
+    "config/studio_settings.json",
+    "README.md",
+    "docs/PLAYTEST.md",
+    "backend/graph_persistence.py",
+    "backend/quest_pin_schema.py",
+    "backend/config_index_service.py",
+    "frontend/studio_quest_wire.js",
+    "frontend/payload_decode.js",
+    "frontend/vendor/LICENSE",
+    "LICENSE",
+    "NOTICE",
+]
+
+REQUIRED_LINUX = [
+    "AnomalyStudio",
+    "launch_anomaly_studio.sh",
+    "start_studio.sh",
+    "backend/libfast_cform.so",
+    "backend/native/libxr_unpack.so",
+    "index/ltx_sections_index.json",
+    "index/game_graph_gvids.json",
+] + _COMMON_REQUIRED
+
+REQUIRED_WINDOWS = [
+    "AnomalyStudio.exe",
+    "launch_anomaly_studio.bat",
+    "AnomalyStudio.bat",
+    "python/python.exe",
+    "python/pythonw.exe",
+    "python/python311.dll",
+    "python/Lib/site-packages/PIL/_imaging.cp311-win_amd64.pyd",
+    "backend/fast_cform.dll",
+] + _COMMON_REQUIRED
+
+
+def _build_targets(targets, root: Path, releases_dir: Path) -> dict:
+    """Build the requested archives ("linux"/"windows") atomically.
+
+    Paket T: a Linux archive must be buildable on a machine without the
+    Windows launcher/embedded runtime (and vice versa).  All requested
+    archives are built into temp files first and only then renamed over
+    the previous ones, so a failed build never leaves a half-written
+    archive where a good one used to be.
+    """
     releases_dir.mkdir(parents=True, exist_ok=True)
+    names = {"linux": LINUX_TAR_NAME, "windows": WINDOWS_ZIP_NAME}
     win_exe = root / "AnomalyStudio.exe"
     win_bat = root / "launch_anomaly_studio.bat"
     win_py = root / "tools" / "win_runtime" / "python"
+    if "windows" in targets:
+        if win_exe.is_symlink() or not win_exe.is_file():
+            raise RuntimeError(f"Missing Windows launcher binary: {win_exe}")
+        if not win_py.is_dir() or not (win_py / "pythonw.exe").is_file():
+            raise RuntimeError(
+                f"Missing Windows embedded Python runtime: {win_py}")
+        _reject_symlinks(win_py, "Windows embedded Python runtime")
 
-    if win_exe.is_symlink() or not win_exe.is_file():
-        raise RuntimeError(f"Missing Windows launcher binary: {win_exe}")
-    if not win_py.is_dir() or not (win_py / "pythonw.exe").is_file():
-        raise RuntimeError(f"Missing Windows embedded Python runtime: {win_py}")
-    _reject_symlinks(win_py, "Windows embedded Python runtime")
-
-    linux_tar_path = releases_dir / LINUX_TAR_NAME
-    win_zip_path = releases_dir / WINDOWS_ZIP_NAME
-    # Build into temp files in the releases dir, then atomically rename
-    # BOTH over the previous release. A failed build never leaves a
-    # half-written archive where a good one used to be.
-    tmp_linux = releases_dir / (LINUX_TAR_NAME + ".tmp")
-    tmp_win = releases_dir / (WINDOWS_ZIP_NAME + ".tmp")
+    tmps = {t: releases_dir / (names[t] + ".tmp") for t in targets}
     try:
         with tempfile.TemporaryDirectory(prefix="anomaly_studio_pkg_") as tmp:
             tmp_p = Path(tmp)
-
-            lin_stage = tmp_p / "linux" / "AnomalyStudio"
-            populate_common_tree(lin_stage, root=root)
-            compile_linux_launcher(lin_stage / "AnomalyStudio", root=root)
-            (lin_stage / "launch_anomaly_studio.sh").chmod(0o755)
-            shutil.copy2(lin_stage / "launch_anomaly_studio.sh", lin_stage / "start_studio.sh")
-            (lin_stage / "start_studio.sh").chmod(0o755)
-            write_tar_gz_deterministic(lin_stage, tmp_linux)
-
-            win_stage = tmp_p / "windows" / "AnomalyStudio"
-            populate_common_tree(win_stage, root=root)
-            shutil.copy2(win_exe, win_stage / "AnomalyStudio.exe")
-            if win_bat.is_file() and not win_bat.is_symlink():
-                shutil.copy2(win_bat, win_stage / "launch_anomaly_studio.bat")
-                shutil.copy2(win_bat, win_stage / "AnomalyStudio.bat")
-            shutil.copytree(win_py, win_stage / "python")
-            write_zip_deterministic(win_stage, tmp_win)
-        os.replace(tmp_linux, linux_tar_path)
-        os.replace(tmp_win, win_zip_path)
+            if "linux" in targets:
+                lin_stage = tmp_p / "linux" / "AnomalyStudio"
+                populate_common_tree(lin_stage, root=root)
+                compile_linux_launcher(lin_stage / "AnomalyStudio", root=root)
+                (lin_stage / "launch_anomaly_studio.sh").chmod(0o755)
+                shutil.copy2(lin_stage / "launch_anomaly_studio.sh",
+                             lin_stage / "start_studio.sh")
+                (lin_stage / "start_studio.sh").chmod(0o755)
+                write_tar_gz_deterministic(lin_stage, tmps["linux"])
+            if "windows" in targets:
+                win_stage = tmp_p / "windows" / "AnomalyStudio"
+                populate_common_tree(win_stage, root=root)
+                shutil.copy2(win_exe, win_stage / "AnomalyStudio.exe")
+                if win_bat.is_file() and not win_bat.is_symlink():
+                    shutil.copy2(win_bat, win_stage / "launch_anomaly_studio.bat")
+                    shutil.copy2(win_bat, win_stage / "AnomalyStudio.bat")
+                shutil.copytree(win_py, win_stage / "python")
+                write_zip_deterministic(win_stage, tmps["windows"])
+        out = {}
+        for t in targets:
+            dest = releases_dir / names[t]
+            os.replace(tmps[t], dest)
+            out[t] = dest
+        return out
     except BaseException:
-        for tmp_file in (tmp_linux, tmp_win):
+        for tmp_file in tmps.values():
             try:
                 tmp_file.unlink()
             except OSError:
                 pass
         raise
-    return linux_tar_path, win_zip_path
 
 
-def verify_release_archives(linux_tar_path: Path | None = None, win_zip_path: Path | None = None) -> int:
+def build_archives(root: Path = ROOT, releases_dir: Path = RELEASES_DIR) -> tuple[Path, Path]:
+    out = _build_targets(("linux", "windows"), root, releases_dir)
+    return out["linux"], out["windows"]
+
+
+def build_linux_archive(root: Path = ROOT, releases_dir: Path = RELEASES_DIR) -> Path:
+    return _build_targets(("linux",), root, releases_dir)["linux"]
+
+
+def build_windows_archive(root: Path = ROOT, releases_dir: Path = RELEASES_DIR) -> Path:
+    return _build_targets(("windows",), root, releases_dir)["windows"]
+
+
+def _check_extracted_tree(label: str, rdir: Path, required, errors: list) -> None:
+    for rel in required:
+        if not (rdir / rel).is_file():
+            errors.append(f"[{label} ARCHIVE] Missing required file: {rel}")
+    if (rdir / "config" / "studio_settings.local.json").exists():
+        errors.append(f"[{label} ARCHIVE] Must NOT bundle studio_settings.local.json!")
+    if (rdir / "index" / "spawns_parsed").exists():
+        errors.append(
+            f"[{label} ARCHIVE] Must NOT bundle untracked "
+            "index/spawns_parsed/ (derived game data)!")
+    cfg_p = rdir / "config" / "studio_settings.json"
+    if cfg_p.is_file():
+        cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+        if cfg.get("anomaly_path") != "" or cfg.get("mo2_path") != "":
+            errors.append(
+                f"[{label} ARCHIVE] studio_settings.json contains "
+                f"non-empty machine paths: {cfg}")
+        if cfg.get("first_run_completed") is not False:
+            errors.append(
+                f"[{label} ARCHIVE] studio_settings.json must have "
+                "first_run_completed=false!")
+    for f in rdir.rglob("*"):
+        if not f.is_file():
+            continue
+        rel = f.relative_to(rdir).as_posix()
+        if f.suffix.lower() in GAME_ASSET_EXTS:
+            errors.append(f"[{label} ARCHIVE] Bundled game asset: {rel}")
+            continue
+        if f.name in ("release_gate_check.py", "build_releases.py"):
+            continue
+        if f.suffix.lower() in {".so", ".dll", ".exe", ".pyd", ".png",
+                                ".jpg", ".zip", ".cat"}:
+            continue
+        txt = f.read_text(encoding="utf-8", errors="ignore")
+        for sub in FORBIDDEN_SUBSTRINGS:
+            if sub in txt:
+                errors.append(
+                    f"[{label} ARCHIVE OPSEC] Forbidden string '{sub}' in {rel}")
+
+
+def _linux_web_smoke(lin_root: Path, errors: list) -> None:
+    """Start the extracted server on 127.0.0.1 and fetch the UI.
+
+    This is the honest headless smoke test: the native GTK self-test
+    needs a real display, so it only runs when DISPLAY/WAYLAND_DISPLAY
+    is actually set (never faked with a guessed :0).
+    """
+    import socket
+    import time as _time
+    import urllib.request
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = os.environ.copy()
+    env["ANOMALY_STUDIO_PORT"] = str(port)
+    proc = subprocess.Popen(
+        [sys.executable, str(lin_root / "backend" / "server.py"),
+         "--port", str(port)],
+        cwd=str(lin_root), env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        deadline = _time.time() + 20
+        body = None
+        while _time.time() < deadline:
+            if proc.poll() is not None:
+                break
+            try:
+                with urllib.request.urlopen(
+                        f"http://127.0.0.1:{port}/", timeout=3) as resp:
+                    body = resp.read().decode("utf-8", errors="ignore")
+                break
+            except Exception:
+                _time.sleep(0.3)
+        if body is None or "ANOMALY" not in body.upper():
+            out = ""
+            if proc.poll() is not None and proc.stdout:
+                out = proc.stdout.read()[-2000:]
+            errors.append(
+                "[LINUX ARCHIVE SMOKE] extracted server did not serve "
+                f"the UI on 127.0.0.1:{port}. {out}")
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+def verify_linux_archive(linux_tar_path: Path | None = None,
+                         smoke: bool = True) -> int:
     linux_tar_path = linux_tar_path or (RELEASES_DIR / LINUX_TAR_NAME)
-    win_zip_path = win_zip_path or (RELEASES_DIR / WINDOWS_ZIP_NAME)
     errors: list[str] = []
-
     if not linux_tar_path.is_file():
-        errors.append(f"Missing Linux release archive: {linux_tar_path}")
-    if not win_zip_path.is_file():
-        errors.append(f"Missing Windows release archive: {win_zip_path}")
-    if errors:
-        for e in errors:
-            print("RELEASE ARCHIVE CHECK FAILED:", e)
+        print("RELEASE ARCHIVE CHECK FAILED: Missing Linux release "
+              f"archive: {linux_tar_path}")
         return 1
-
-    # Size sanity checks
     lin_sz = linux_tar_path.stat().st_size
-    win_sz = win_zip_path.stat().st_size
     if lin_sz < 950_000:
-        errors.append(f"Linux archive too small ({lin_sz:,} bytes < 1.2 MB) — missing index or binary assets!")
-    if win_sz < 15_000_000:
-        errors.append(f"Windows archive too small ({win_sz:,} bytes < 15 MB) — embedded Python + Pillow runtime is missing!")
-
+        errors.append(
+            f"Linux archive too small ({lin_sz:,} bytes < 950,000) — "
+            "missing index or binary assets!")
     with tempfile.TemporaryDirectory(prefix="anomaly_studio_verify_") as tmp:
-        tmp_p = Path(tmp)
-        lin_extract = tmp_p / "lin_ext"
-        win_extract = tmp_p / "win_ext"
+        lin_extract = Path(tmp) / "lin_ext"
         lin_extract.mkdir()
-        win_extract.mkdir()
-
         _safe_extract_tar(linux_tar_path, lin_extract)
-        _safe_extract_zip(win_zip_path, win_extract)
-
         lin_root = lin_extract / "AnomalyStudio"
-        win_root = win_extract / "AnomalyStudio"
-
-        req_linux = [
-            "AnomalyStudio",
-            "launch_anomaly_studio.sh",
-            "start_studio.sh",
-            "backend/server.py",
-            "backend/native_desktop_app.py",
-            "backend/libfast_cform.so",
-            "backend/native/libxr_unpack.so",
-            "frontend/index.html",
-            "frontend/studio_utils.js",
-            "frontend/studio_history.js",
-            "frontend/studio_pro_tabs.js",
-            "frontend/studio_v010_alpha.js",
-            "frontend/studio_play_mode.js",
-            "frontend/studio_segment_nav.js",
-            "frontend/vendor/three.min.js",
-            "frontend/vendor/OrbitControls.js",
-            "frontend/vendor/TransformControls.js",
-            "backend/studio_context.py",
-            "backend/texture_pipeline.py",
-            "backend/ogf_geometry.py",
-            "backend/cform_service.py",
-            "backend/level_geometry.py",
-            "backend/ai_graph.py",
-            "backend/play_in_engine.py",
-            "index/verified_spawn_catalog.json",
-            "index/ltx_sections_index.json",
-            "index/game_graph_gvids.json",
-            "config/studio_settings.json",
-            "README.md",
-            "backend/graph_persistence.py",
-            "backend/quest_pin_schema.py",
-            "backend/config_index_service.py",
-            "frontend/studio_quest_wire.js",
-            "frontend/payload_decode.js",
-            "frontend/vendor/LICENSE",
-            "LICENSE",
-            "NOTICE",
-        ]
-        for rel in req_linux:
-            p = lin_root / rel
-            if not p.is_file():
-                errors.append(f"[LINUX ARCHIVE] Missing required file: {rel}")
-
-        if (lin_root / "AnomalyStudio").is_file() and not os.access(lin_root / "AnomalyStudio", os.X_OK):
-            errors.append("[LINUX ARCHIVE] ./AnomalyStudio binary is not executable (+x missing)")
-
-        req_win = [
-            "AnomalyStudio.exe",
-            "launch_anomaly_studio.bat",
-            "AnomalyStudio.bat",
-            "python/python.exe",
-            "python/pythonw.exe",
-            "python/python311.dll",
-            "python/Lib/site-packages/PIL/_imaging.cp311-win_amd64.pyd",
-            "backend/server.py",
-            "backend/fast_cform.dll",
-            "frontend/index.html",
-            "frontend/studio_utils.js",
-            "frontend/studio_history.js",
-            "frontend/studio_pro_tabs.js",
-            "frontend/studio_v010_alpha.js",
-            "frontend/studio_play_mode.js",
-            "frontend/studio_segment_nav.js",
-            "frontend/vendor/three.min.js",
-            "frontend/vendor/OrbitControls.js",
-            "frontend/vendor/TransformControls.js",
-            "backend/studio_context.py",
-            "backend/texture_pipeline.py",
-            "backend/ogf_geometry.py",
-            "backend/cform_service.py",
-            "backend/level_geometry.py",
-            "backend/ai_graph.py",
-            "backend/play_in_engine.py",
-            "index/verified_spawn_catalog.json",
-            "config/studio_settings.json",
-            "README.md",
-            "backend/graph_persistence.py",
-            "backend/quest_pin_schema.py",
-            "backend/config_index_service.py",
-            "frontend/studio_quest_wire.js",
-            "frontend/payload_decode.js",
-            "frontend/vendor/LICENSE",
-            "LICENSE",
-            "NOTICE",
-        ]
-        for rel in req_win:
-            p = win_root / rel
-            if not p.is_file():
-                errors.append(f"[WINDOWS ARCHIVE] Missing required file: {rel}")
-
-        # Verify clean config/studio_settings.json in both archives
-        for label, rdir in (("LINUX", lin_root), ("WINDOWS", win_root)):
-            if (rdir / "config" / "studio_settings.local.json").exists():
-                errors.append(f"[{label} ARCHIVE] Must NOT bundle studio_settings.local.json!")
-            if (rdir / "index" / "spawns_parsed").exists():
-                errors.append(f"[{label} ARCHIVE] Must NOT bundle untracked index/spawns_parsed/ (derived game data)!")
-            cfg_p = rdir / "config" / "studio_settings.json"
-            if cfg_p.is_file():
-                cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
-                if cfg.get("anomaly_path") != "" or cfg.get("mo2_path") != "":
-                    errors.append(f"[{label} ARCHIVE] studio_settings.json contains non-empty machine paths: {cfg}")
-                if cfg.get("first_run_completed") is not False:
-                    errors.append(f"[{label} ARCHIVE] studio_settings.json must have first_run_completed=false!")
-
-            # Scan text files in archive for forbidden OPSEC substrings
-            for f in rdir.rglob("*"):
-                if not f.is_file() or f.name == "release_gate_check.py":
-                    continue
-                if f.suffix.lower() in {".so", ".dll", ".exe", ".pyd", ".png", ".jpg", ".zip", ".cat"}:
-                    continue
-                txt = f.read_text(encoding="utf-8", errors="ignore")
-                for sub in FORBIDDEN_SUBSTRINGS:
-                    if sub in txt:
-                        errors.append(f"[{label} ARCHIVE OPSEC] Forbidden string '{sub}' in {f.relative_to(rdir)}")
-
-        # Execute live self-test of extracted Linux binary
-        if not errors and (lin_root / "AnomalyStudio").is_file():
-            env = os.environ.copy()
-            env.setdefault("DISPLAY", ":0")
-            proc = subprocess.run(
-                [str(lin_root / "AnomalyStudio"), "--self-test-ms=1400"],
-                cwd=str(lin_root),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=20,
-            )
-            if proc.returncode != 0:
-                errors.append(f"[LINUX ARCHIVE SELF-TEST] ./AnomalyStudio --self-test-ms=1400 exited {proc.returncode}: {proc.stderr}")
-
+        _check_extracted_tree("LINUX", lin_root, REQUIRED_LINUX, errors)
+        if (lin_root / "AnomalyStudio").is_file() and not os.access(
+                lin_root / "AnomalyStudio", os.X_OK):
+            errors.append(
+                "[LINUX ARCHIVE] ./AnomalyStudio binary is not "
+                "executable (+x missing)")
+        if not errors and smoke:
+            _linux_web_smoke(lin_root, errors)
+            if not errors and (os.environ.get("DISPLAY")
+                               or os.environ.get("WAYLAND_DISPLAY")):
+                proc = subprocess.run(
+                    [str(lin_root / "AnomalyStudio"), "--self-test-ms=1400"],
+                    cwd=str(lin_root), capture_output=True, text=True,
+                    timeout=20)
+                if proc.returncode != 0:
+                    errors.append(
+                        "[LINUX ARCHIVE SELF-TEST] ./AnomalyStudio "
+                        f"--self-test-ms=1400 exited {proc.returncode}: "
+                        f"{proc.stderr[-2000:]}")
+            elif not errors:
+                print("[LINUX ARCHIVE] Native GTK self-test skipped: "
+                      "no DISPLAY/WAYLAND_DISPLAY in this environment "
+                      "(web smoke test ran instead).")
     if errors:
         print("RELEASE PACKAGE VERIFICATION FAILED:")
         for e in errors:
             print("  -", e)
         return 1
-
-    print(
-        f"[RELEASE ARCHIVES PASS] Linux ({lin_sz / (1024*1024):.2f} MB) & Windows ({win_sz / (1024*1024):.2f} MB) "
-        "verified: standalone launchers, embedded Windows Python+Pillow, clean default settings, 0 OPSEC leaks, live binary self-test passed."
-    )
+    print(f"[LINUX ARCHIVE PASS] {linux_tar_path.name} "
+          f"({lin_sz / (1024 * 1024):.2f} MB) verified: launcher +x, "
+          "clean default settings, no game assets, 0 OPSEC leaks"
+          + (", extracted server smoke test passed." if smoke else "."))
     return 0
 
 
-if __name__ == "__main__":
-    if "--verify-only" in sys.argv:
-        sys.exit(verify_release_archives())
-    lin_p, win_p = build_archives()
-    rc = verify_release_archives(lin_p, win_p)
+def verify_windows_archive(win_zip_path: Path | None = None) -> int:
+    win_zip_path = win_zip_path or (RELEASES_DIR / WINDOWS_ZIP_NAME)
+    errors: list[str] = []
+    if not win_zip_path.is_file():
+        print("RELEASE ARCHIVE CHECK FAILED: Missing Windows release "
+              f"archive: {win_zip_path}")
+        return 1
+    win_sz = win_zip_path.stat().st_size
+    if win_sz < 15_000_000:
+        errors.append(
+            f"Windows archive too small ({win_sz:,} bytes < 15 MB) — "
+            "embedded Python + Pillow runtime is missing!")
+    with tempfile.TemporaryDirectory(prefix="anomaly_studio_verify_") as tmp:
+        win_extract = Path(tmp) / "win_ext"
+        win_extract.mkdir()
+        _safe_extract_zip(win_zip_path, win_extract)
+        _check_extracted_tree("WINDOWS", win_extract / "AnomalyStudio",
+                              REQUIRED_WINDOWS, errors)
+    if errors:
+        print("RELEASE PACKAGE VERIFICATION FAILED:")
+        for e in errors:
+            print("  -", e)
+        return 1
+    print(f"[WINDOWS ARCHIVE PASS] {win_zip_path.name} "
+          f"({win_sz / (1024 * 1024):.2f} MB) verified: embedded "
+          "Python+Pillow, clean default settings, no game assets, "
+          "0 OPSEC leaks.")
+    return 0
+
+
+def verify_release_archives(linux_tar_path: Path | None = None,
+                            win_zip_path: Path | None = None,
+                            smoke: bool = True) -> int:
+    rc_lin = verify_linux_archive(linux_tar_path, smoke=smoke)
+    rc_win = verify_windows_archive(win_zip_path)
+    if rc_lin == 0 and rc_win == 0:
+        print("[RELEASE ARCHIVES PASS] Linux & Windows archives verified.")
+    return 1 if (rc_lin or rc_win) else 0
+
+
+def main(argv=None) -> int:
+    import argparse
+    parser = argparse.ArgumentParser(
+        description="Build/verify Anomaly Studio release archives. "
+                    "Without flags both archives are built and verified "
+                    "(needs the Windows launcher + embedded runtime).")
+    parser.add_argument("--linux-only", action="store_true",
+                        help="build+verify only the Linux archive")
+    parser.add_argument("--windows-only", action="store_true",
+                        help="build+verify only the Windows archive")
+    parser.add_argument("--verify-only", action="store_true",
+                        help="verify existing archives, build nothing")
+    parser.add_argument("--out-dir", default="",
+                        help="output directory (default: exports/releases "
+                             "inside the repo)")
+    parser.add_argument("--no-smoke", action="store_true",
+                        help="skip the extracted-server smoke test")
+    args = parser.parse_args(argv)
+    if args.linux_only and args.windows_only:
+        parser.error("--linux-only and --windows-only are mutually exclusive")
+    out_dir = Path(args.out_dir).expanduser() if args.out_dir else RELEASES_DIR
+    smoke = not args.no_smoke
+    if args.verify_only:
+        if args.linux_only:
+            return verify_linux_archive(out_dir / LINUX_TAR_NAME, smoke=smoke)
+        if args.windows_only:
+            return verify_windows_archive(out_dir / WINDOWS_ZIP_NAME)
+        return verify_release_archives(out_dir / LINUX_TAR_NAME,
+                                       out_dir / WINDOWS_ZIP_NAME,
+                                       smoke=smoke)
+    if args.linux_only:
+        path = build_linux_archive(releases_dir=out_dir)
+        rc = verify_linux_archive(path, smoke=smoke)
+        built = [path]
+    elif args.windows_only:
+        path = build_windows_archive(releases_dir=out_dir)
+        rc = verify_windows_archive(path)
+        built = [path]
+    else:
+        lin_p, win_p = build_archives(releases_dir=out_dir)
+        rc = verify_release_archives(lin_p, win_p, smoke=smoke)
+        built = [lin_p, win_p]
     if rc == 0:
         # Deliberately no Desktop/Downloads sync: recursively deleting
         # ~/Desktop/AnomalyStudio (a path the user may have repurposed)
         # is exactly the kind of foreign-path destruction a release
         # builder must never do. Copy manually if wanted.
-        print(f"Release archives ready:\n  {lin_p}\n  {win_p}")
-    sys.exit(rc)
+        print("Release archive(s) ready:")
+        for p in built:
+            print(f"  {p}")
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())
