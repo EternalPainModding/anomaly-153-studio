@@ -808,4 +808,8 @@ def list_filesystem_dirs(current_path: str = "") -> Dict[str, Any]:
         "parent_path": parent,
         "roots": roots,
         "subdirs": subdirs[:250],
+        # Paket AM: the 250 cap was silent -- the picker looked
+        # complete in a folder with more subdirectories.
+        "total_subdirs": len(subdirs),
+        "truncated": len(subdirs) > 250,
     }

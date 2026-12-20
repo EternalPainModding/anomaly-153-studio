@@ -337,11 +337,18 @@
         const newLang = e.target.value === "ru" ? "ru" : "en";
         window.currentLang = newLang;
         localStorage.setItem("anomaly_studio_lang", newLang);
-        fetch("/api/settings", {
+        // Paket AM: was silent -- the UI switched language but
+        // the backend kept the old one, so the next start (or a
+        // settings save) silently reverted it.
+        window.studioFetchJson("/api/settings", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ language: newLang }),
-        }).catch(() => {});
+        }).catch((err) => {
+          window.showStudioToast?.(
+            `Language switched in this tab, but saving it failed (${err.message || err}) -- it may revert on restart.`,
+            true);
+        });
         refreshV010Labels();
         scrubGermanStrings();
         renderConsoleLogs();
@@ -637,7 +644,14 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ level, campaign, dialog }),
       });
-      const res = await r.json();
+      const res = await r.json().catch(() => null);
+      // Paket AM: an ok:false body used to toast "complete:
+      // undefined PASS, undefined WARN, undefined FAIL" as a
+      // success (fail_count undefined is not > 0).
+      if (!r.ok || !res || res.ok === false
+          || typeof res.pass_count !== "number") {
+        throw new Error(window.studioBackendError(res, r.status));
+      }
       await pollConsoleLogs();
       const panel = document.getElementById("studioConsolePanel");
       if (panel && consoleCollapsed) {
@@ -658,7 +672,12 @@
       }
       return res;
     } catch (e) {
-      window.showStudioToast?.("Spawn & Load Check error: " + e, true);
+      const packLog = document.getElementById("packResultLog");
+      if (packLog) {
+        packLog.textContent =
+          `Spawn & Load Check failed: ${(e && e.message) || e}. No result -- this is not a PASS.`;
+      }
+      window.showStudioToast?.("Spawn & Load Check error: " + ((e && e.message) || e), true);
     }
   };
 
@@ -678,11 +697,31 @@
     let currentDir = inp ? inp.value.trim() : "";
 
     async function renderDirView(dirPath) {
-      const res = await fetch("/api/settings/list_dirs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: dirPath || "" }),
-      }).then((r) => r.json());
+      let res;
+      try {
+        res = await window.studioFetchJson("/api/settings/list_dirs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: dirPath || "" }),
+        });
+      } catch (err) {
+        // Paket AM: was an unhandled rejection -- the picker
+        // silently never opened (or kept the previous folder
+        // looking current).
+        picker.style.display = "flex";
+        picker.innerHTML = `<div style="width:520px;max-width:95vw;background:#090d16;border:1px solid #b91c1c;border-radius:10px;padding:16px;color:#fca5a5;font-size:13px;">
+          <strong>Folder list could not be loaded:</strong> ${escapeHtml(err.message || String(err))}<br>
+          No folder was selected and nothing was changed.
+          <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
+            <button class="btn" id="btnRetryDirPicker">Retry</button>
+            <button class="btn" id="btnCloseDirPickerErr">Close</button>
+          </div></div>`;
+        document.getElementById("btnRetryDirPicker").onclick =
+          () => renderDirView(dirPath);
+        document.getElementById("btnCloseDirPickerErr").onclick =
+          () => (picker.style.display = "none");
+        return;
+      }
       currentDir = res.current_path || "";
       const roots = res.roots || [];
       const subdirs = res.subdirs || [];
@@ -724,6 +763,9 @@
                     )
                     .join("")
             }
+            ${res.truncated
+              ? `<div style="padding:8px;color:#94a3b8;font-size:11px;">Showing first ${subdirs.length} of ${res.total_subdirs} subdirectories — type the path above or open a parent folder to reach the rest.</div>`
+              : ""}
           </div>
           <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #1e293b;">
             <button class="btn primary" id="btnSelectThisFolder" style="font-weight:700;">Use This Folder</button>
@@ -780,11 +822,22 @@
           settingsLoadError = String(err.message || err);
           return {};
         }),
-      fetch("/api/settings/importable_mods").then((x) => x.json()).catch(() => ({ mods: [] })),
+      // Paket AM: a failed importable-mods load used to look
+      // exactly like "no mods found -- save a path first".
+      fetch("/api/settings/importable_mods")
+        .then(async (x) => {
+          const d = await x.json().catch(() => null);
+          if (!x.ok || !d || d.ok === false || !Array.isArray(d.mods)) {
+            throw new Error(window.studioBackendError(d, x.status));
+          }
+          return d;
+        })
+        .catch((err) => ({ mods: [], mods_error: String(err.message || err) })),
     ]);
     const st = r.settings || {};
     const val = r.validation || {};
     const importableMods = modsRes.mods || [];
+    const importableModsError = modsRes.mods_error || "";
     const isRu = window.currentLang === "ru";
     const showFirstRunBanner = isFirstRunPrompt || !st.first_run_completed || !val.anomaly_valid;
 
@@ -897,7 +950,9 @@
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <select id="selImportableMod" class="search-box" style="flex:1;min-width:240px;margin:0;">
               ${
-                importableMods.length === 0
+                importableModsError
+                  ? `<option value="">-- Mod list could not be loaded (${escapeHtml(importableModsError)}) -- close and reopen Settings to retry --</option>`
+                  : importableMods.length === 0
                   ? `<option value="">-- Save MO2 Path or Addons Input Path above to list mods --</option>`
                   : importableMods
                       .map(
@@ -929,11 +984,27 @@
         const targetId = btn.getAttribute("data-target");
         const title = btn.getAttribute("data-title") || "Select Folder";
         const inp = document.getElementById(targetId);
-        const res = await fetch("/api/settings/browse_dir", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title, initial_dir: inp ? inp.value.trim() : "" }),
-        }).then((x) => x.json());
+        let res;
+        try {
+          res = await fetch("/api/settings/browse_dir", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title, initial_dir: inp ? inp.value.trim() : "" }),
+          }).then(async (x) => {
+            const d = await x.json().catch(() => null);
+            if (!d) throw new Error(`HTTP ${x.status} (no JSON response)`);
+            return d;
+          });
+        } catch (err) {
+          // Paket AM: was an unhandled rejection; the click
+          // simply did nothing.  Fall back to the in-app picker
+          // and say why.
+          window.showStudioToast?.(
+            `Native folder dialog failed (${err.message || err}) -- opening the in-app folder picker instead.`,
+            true);
+          await window.openCrossPlatformDirPicker(targetId, title);
+          return;
+        }
         if (res.ok && res.path && inp) {
           inp.value = res.path;
         } else if (!res.cancelled) {
@@ -1043,7 +1114,20 @@
   window.refreshActiveProjectBadge = async function () {
     try {
       const r = await fetch("/api/projects");
-      const data = await r.json();
+      const data = await r.json().catch(() => null);
+      if (!r.ok || !data || !data.ok) {
+        // Paket AM: was silent -- the badge kept naming the
+        // previous project as if it were confirmed current.
+        const btn = document.getElementById("btnV010ProjectMgr");
+        if (btn) {
+          btn.textContent = (window.currentLang === "ru" ? "Проект: ?" : "Project: ?")
+            + " (backend error)";
+          btn.title = "Active project could not be loaded ("
+            + window.studioBackendError(data, r.status)
+            + "). The previous project name is not shown because it may be stale.";
+        }
+        return;
+      }
       if (data && data.ok) {
         window.activeStudioProjectId = data.active_project || "default";
         if (Number.isInteger(data.project_generation)) {
@@ -1053,9 +1137,19 @@
         const count = data.active_summary?.stats?.placed_objects_count ?? 0;
         if (btn) {
           btn.textContent = (window.currentLang === "ru" ? "Проект: " : "Project: ") + window.activeStudioProjectId + ` (${count})`;
+          btn.title = "";
         }
       }
-    } catch (e) {}
+    } catch (e) {
+      const btn = document.getElementById("btnV010ProjectMgr");
+      if (btn) {
+        btn.textContent = (window.currentLang === "ru" ? "Проект: ?" : "Project: ?")
+          + " (backend error)";
+        btn.title = "Active project could not be loaded ("
+          + String((e && e.message) || e)
+          + "). The previous project name is not shown because it may be stale.";
+      }
+    }
   };
 
   window.runLuaPlacerSimulation = async function (projectId) {
@@ -1064,9 +1158,17 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: projectId || window.activeStudioProjectId || "default" }),
-      }).then((r) => r.json());
+      }).then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (!r.ok || !d || d.ok === false) {
+          throw new Error(window.studioBackendError(d, r.status));
+        }
+        return d;
+      });
       await pollConsoleLogs();
       const badge = document.getElementById("lblLuaPlacerStatus3D");
+      // Paket AM: the badge used to print "PASS: undefined/
+      // undefined" for an ok:false body before the ok check.
       if (badge && res) {
         badge.style.display = "block";
         badge.textContent = `[${res.lua_vm || "Lua VM"}] PASS: ${res.spawned_first_update}/${res.expected_count} ALife entities spawned (0 reload duplicates) -> ${res.script_rel}`
@@ -1083,8 +1185,14 @@
       }
       return res;
     } catch (e) {
-      window.showStudioToast?.("Lua Placer error: " + e, true);
-      return { ok: false, error: String(e) };
+      const badge = document.getElementById("lblLuaPlacerStatus3D");
+      if (badge) {
+        badge.style.display = "block";
+        badge.textContent =
+          `Lua Placer simulation failed: ${(e && e.message) || e}. No PASS result.`;
+      }
+      window.showStudioToast?.("Lua Placer error: " + ((e && e.message) || e), true);
+      return { ok: false, error: String((e && e.message) || e) };
     }
   };
 
@@ -1288,18 +1396,27 @@
       }
     };
     document.getElementById("btnRegenLuaSpawn").onclick = async () => {
-      const res = await fetch("/api/projects/generate_lua_spawns", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project_id: act.project_id || "default" }),
-      }).then((r) => r.json());
-      if (res.ok) {
-        document.getElementById("txtLuaSpawnPreview").value = res.lua_code || "";
-        document.getElementById("lblLuaScriptRelPath").textContent = `${res.script_rel} (${res.entity_count} entities)`;
-        window.showStudioToast?.(`Generated ${res.script_rel} (${res.entity_count} entities)`
-          + ((res.warnings || []).length ? ` WARNING: ${res.warnings.join(" ")}` : ""),
-          Boolean((res.warnings || []).length));
+      // Paket AM: ok:false was silent and a network failure an
+      // unhandled rejection -- the old preview stayed looking
+      // freshly generated.
+      let res;
+      try {
+        res = await window.studioFetchJson("/api/projects/generate_lua_spawns", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ project_id: act.project_id || "default" }),
+        });
+      } catch (err) {
+        window.showStudioToast?.(
+          `Lua spawn script was NOT regenerated: ${err.message || err} -- the preview still shows the previous script.`,
+          true);
+        return;
       }
+      document.getElementById("txtLuaSpawnPreview").value = res.lua_code || "";
+      document.getElementById("lblLuaScriptRelPath").textContent = `${res.script_rel} (${res.entity_count} entities)`;
+      window.showStudioToast?.(`Generated ${res.script_rel} (${res.entity_count} entities)`
+        + ((res.warnings || []).length ? ` WARNING: ${res.warnings.join(" ")}` : ""),
+        Boolean((res.warnings || []).length));
     };
 
     document.getElementById("btnCopyLuaSpawn").onclick = async () => {
@@ -1365,16 +1482,29 @@
     const isRu = window.currentLang === "ru";
     const projId = customProjId || window.activeStudioProjectId || "default";
     const archName = customArchiveName || `zzz_${projId.toLowerCase()}.db0`;
-    const res = await fetch("/api/export_db0", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        project: projId,
-        mod_name: `Anomaly_Studio_${projId}`,
-        archive_name: archName,
-        deploy_target: "exports",
-      }),
-    }).then((x) => x.json());
+    let res;
+    try {
+      res = await fetch("/api/export_db0", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          project: projId,
+          mod_name: `Anomaly_Studio_${projId}`,
+          archive_name: archName,
+          deploy_target: "exports",
+        }),
+      }).then(async (x) => {
+        const d = await x.json().catch(() => null);
+        if (!d) throw new Error(`HTTP ${x.status} (no JSON response)`);
+        return d;
+      });
+    } catch (err) {
+      // Paket AM: was an unhandled rejection -- the export
+      // button simply did nothing visible.
+      window.showStudioToast?.(
+        `.db0 export failed: ${err.message || err}. Nothing was packed.`, true);
+      return { ok: false, error: String(err.message || err) };
+    }
     await pollConsoleLogs();
     if (res.ok) {
       window.showStudioToast?.(

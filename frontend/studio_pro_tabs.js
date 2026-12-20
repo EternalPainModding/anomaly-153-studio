@@ -600,7 +600,7 @@
                 <li>Click any node in the <b>visual node graph</b>: The right inspector shows the live <b>Quest Title & Description (EN / RU)</b>, preconditions (<code>condlist</code>), rewards (<code>on_complete</code>), and linked dialogs.</li>
                 <li><b>Export All Custom (.zip)</b> (quest toolbar) opens a panel -- set mod archive name, version and author and check the preview line (exact <code>exports/&lt;name&gt;_v&lt;version&gt;.zip</code> filename, sanitizing announced) before exporting; an existing archive with the same filename is replaced, warnings are shown in the panel, and a failed export says so instead of downloading nothing silently.</li>
                 <li><b>Item Cloner</b> (quest toolbar) opens a panel -- pick a verified quest-item template, set the new section ID and inventory display name, and check the preview line (exact section and <code>inv_name = st_&lt;section&gt;_name</code> string id) before cloning. Cloning an existing section ID replaces that custom item, and the result line says so.</li>
-                <li><b>Honest failures:</b> if graph autosave or live validation cannot reach the backend, the toast/badge say so (<b>Validation: unavailable</b> is not an OK) and both retry on the next edit -- a failed save never silently stops later saves. Copy buttons (console log, Lua script, quest snippets, launch command) only claim "copied" after the clipboard write really succeeded. Destructive actions ask in an in-app dialog (Cancel is focused, Esc cancels). If a campaign/dialog graph, quest-node/template/tip save, quest-item spawn, particle preset, Zone Director save or landscape step fails, the status line/toast names the backend error and nothing is claimed saved; a failed graph load keeps the previous graph (and its identity) instead of showing an empty canvas. Zone Director entities placed without a mounted <code>level.ai</code> get LVID/GVID 0 (no AI ids) -- never invented ids.</li>
+                <li><b>Honest failures:</b> if graph autosave or live validation cannot reach the backend, the toast/badge say so (<b>Validation: unavailable</b> is not an OK) and both retry on the next edit -- a failed save never silently stops later saves. Copy buttons (console log, Lua script, quest snippets, launch command) only claim "copied" after the clipboard write really succeeded. Destructive actions ask in an in-app dialog (Cancel is focused, Esc cancels). If a campaign/dialog graph, quest-node/template/tip save, quest-item spawn, particle preset, Zone Director save or landscape step fails, the status line/toast names the backend error and nothing is claimed saved; a failed graph load keeps the previous graph (and its identity) instead of showing an empty canvas. Zone Director entities placed without a mounted <code>level.ai</code> get LVID/GVID 0 (no AI ids) -- never invented ids. The same rule covers the level overview, OGF/LTX lists, quest overview/presets, particle catalog, settings folder/mod lists, Spawn &amp; Load Check, Lua placer simulation/regeneration and .db0 export: a backend error is named as one and never dressed up as an empty list, a zero count, a PASS or a stuck "Compiling..." -- and the project badge shows "Project: ?" instead of a possibly stale project name.</li>
                 <li>Under <b>Loadscreen Tips</b> you can edit the loadscreen strings from the mounted configs (<code>ls_header</code>, <code>ls_tip_1</code> ..) or add custom tips; the badge shows the real count.</li>
               </ul>
             </div>
@@ -752,8 +752,14 @@
     _questsOverviewPromise = (async () => {
       try {
         const res = await fetch("/api/quests/overview");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        questsOverview = await res.json();
+        const overview = await res.json().catch(() => null);
+        // Paket AM: an ok:false body used to render as
+        // "0 Quests | 0 Dialogs | 0 Tips" with no campaigns --
+        // indistinguishable from an unmounted base game.
+        if (!res.ok || !overview || overview.ok === false) {
+          throw new Error(window.studioBackendError(overview, res.status));
+        }
+        questsOverview = overview;
         loadscreenTips = questsOverview.loadscreen_tips || [];
 
         // B-03: badge shows the real counts from the backend, never
@@ -2916,9 +2922,16 @@
           };
           return cachedQuestPresets;
         })
-        .catch(() => {
+        .catch((err) => {
           // Fehler nicht cachen: naechster Aufruf darf es erneut versuchen.
+          // Paket AM: was silent -- the inspector showed empty
+          // template/NPC/item dropdowns as if none existed.
           _questPresetsPromise = null;
+          (window.showStudioToast || console.error)(
+            "Quest presets could not be loaded (" +
+            String((err && err.message) || err) +
+            ") -- template/NPC/location/item lists are empty for now; reopen the node to retry.",
+            true);
           return EMPTY_QUEST_PRESETS;
         });
     }
@@ -4435,7 +4448,15 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
   async function loadParticlesCatalog() {
     try {
       const res = await fetch("/api/particles");
-      particlesData = await res.json();
+      const data = await res.json().catch(() => null);
+      // Paket AM: an ok:false body (e.g. a corrupt
+      // particles_index.json -> backend 500) used to read as
+      // "no catalog in this build".
+      if (!res.ok || !data || data.ok === false
+          || !Array.isArray(data.particles)) {
+        throw new Error(window.studioBackendError(data, res.status));
+      }
+      particlesData = data;
       const catSel = document.getElementById("ptCategorySelect");
       if (catSel && particlesData.categories) {
         catSel.innerHTML =
@@ -4466,7 +4487,12 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       console.error("Failed to load particles:", e);
       const listEl = document.getElementById("ptItemList");
       if (listEl) listEl.innerHTML =
-        '<div class="list-item" style="color:#f87171;">Particle catalog failed to load (backend error). Nothing is previewed.</div>';
+        '<div class="list-item" style="color:#f87171;">Particle catalog failed to load ('
+        + escapeHtml(String((e && e.message) || e))
+        + '). Nothing is previewed; reopen the tab to retry.</div>';
+      const titleEl = document.getElementById("ptActiveTitle");
+      if (titleEl) titleEl.textContent =
+        "Particle Preview — catalog failed to load";
     }
   }
 

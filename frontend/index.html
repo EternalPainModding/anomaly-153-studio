@@ -982,14 +982,30 @@ async function initApp() {
   initMap3D();
   initOgf3D();
 
+  // Paket AM: an ok:false/network overview failure used to be
+  // console-only and then read as "No levels found -- set the
+  // Anomaly path", sending the user to Settings for a backend
+  // error.  Say which one it is; the empty state below only
+  // claims "no levels" when the overview really loaded empty.
+  let overviewError = '';
   try {
     const res = await fetch('/api/overview');
-    overviewData = await res.json();
-    allLevels = overviewData.levels || [];
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.ok === false
+        || !Array.isArray(data.levels)) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    overviewData = data;
+    allLevels = overviewData.levels;
     renderLevelList(allLevels);
     renderAddonsPanel(overviewData.addons || []);
   } catch (e) {
+    overviewError = String((e && e.message) || e);
     console.error('Overview load error:', e);
+    window.showStudioToast?.(
+      `Level overview could not be loaded (${overviewError}) -- ` +
+      'no levels are shown; this is a backend error, not an ' +
+      'empty installation. Reload to retry.', true);
   }
 
   setTimeout(() => {
@@ -1025,7 +1041,9 @@ async function initApp() {
     await loadLevel3D(initLvl);
   } else {
     const meta = document.getElementById('infoLevelMeta');
-    if (meta) meta.textContent = 'No levels found in the mounted data. Set the Anomaly / addon path in Settings, then pick a level on the left.';
+    if (meta) meta.textContent = overviewError
+      ? `Level overview failed to load (${overviewError}). Nothing is shown; reload to retry -- do not change paths for this.`
+      : 'No levels found in the mounted data. Set the Anomaly / addon path in Settings, then pick a level on the left.';
     const badge = document.getElementById('currentLevelBadge');
     if (badge) badge.textContent = 'no level';
   }
@@ -4042,10 +4060,28 @@ function initOgf3D() {
 
 async function searchOgfList() {
   const q = document.getElementById('ogfSearch').value;
-  const res = await fetch(`/api/ogf_list?q=${encodeURIComponent(q)}&limit=250`);
-  const data = await res.json();
-  const matches = (data && Array.isArray(data.matches)) ? data.matches : [];
   const container = document.getElementById('ogfList');
+  let data;
+  try {
+    const res = await fetch(`/api/ogf_list?q=${encodeURIComponent(q)}&limit=250`);
+    data = await res.json().catch(() => null);
+    // Paket AM: ok:false/network used to read as "no models in
+    // the mounted data" (or an unhandled rejection at startup).
+    if (!res.ok || !data || data.ok === false
+        || !Array.isArray(data.matches)) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+  } catch (err) {
+    container.innerHTML = '';
+    const div = document.createElement('div');
+    div.className = 'stat-card';
+    div.style.cssText = 'color:#f87171;font-size:11px;line-height:1.55;';
+    div.textContent = `OGF list could not be loaded (${(err && err.message) || err}). `
+      + 'Nothing is listed; this is a backend error, not an empty mount. Search again to retry.';
+    container.appendChild(div);
+    return [];
+  }
+  const matches = data.matches;
   container.innerHTML = '';
   if (matches.length === 0) {
     // Paket S QA-05: an empty list needs the same honest explanation
@@ -4195,16 +4231,31 @@ let ltxLoadedRel = '';
 let ltxLoadToken = 0;
 async function searchLtxList() {
   const q = document.getElementById('ltxSearch').value;
-  const res = await fetch(`/api/ltx_list?q=${encodeURIComponent(q)}&limit=250`);
-  const data = await res.json();
-  const matches = (data && Array.isArray(data.matches)) ? data.matches : [];
   const header = document.getElementById('ltxFilesHeader');
+  const container = document.getElementById('ltxList');
+  let data;
+  try {
+    const res = await fetch(`/api/ltx_list?q=${encodeURIComponent(q)}&limit=250`);
+    data = await res.json().catch(() => null);
+    // Paket AM: same honesty as the OGF list -- a backend error
+    // is not "no LTX files match".
+    if (!res.ok || !data || data.ok === false
+        || !Array.isArray(data.matches)) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+  } catch (err) {
+    if (header) header.textContent = 'LTX Configs (?)';
+    container.innerHTML = '<div class="list-item" style="color:#f87171;">'
+      + `LTX list could not be loaded (${escapeHtml((err && err.message) || String(err))}). `
+      + 'Nothing is listed; search again to retry.</div>';
+    return [];
+  }
+  const matches = data.matches;
   if (header) {
-    header.textContent = matches.length >= 250
-      ? 'LTX Configs (250 shown, refine search)'
+    header.textContent = data.truncated
+      ? `LTX Configs (${matches.length} of ${data.total} shown, refine search)`
       : `LTX Configs (${matches.length})`;
   }
-  const container = document.getElementById('ltxList');
   container.innerHTML = matches.length ? ''
     : '<div class="list-item" style="color:#94a3b8;">No LTX files in the mounted data match. Mount a full Anomaly installation in Settings for base-game configs.</div>';
   matches.forEach(rel => {
@@ -4554,12 +4605,22 @@ async function buildDbArchive() {
   const deployTarget = document.getElementById('packDeployTarget')?.value || 'exports';
   const log = document.getElementById('packResultLog');
   if (log) log.textContent = `Compiling & packing ${out} (Direct .db0 VFS)...`;
-  const res = await fetch('/api/export_db0', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ project: window.activeStudioProjectId || 'default', mod_name: modName, archive_name: out, deploy_target: deployTarget })
-  });
-  const data = await res.json();
+  let data;
+  try {
+    const res = await fetch('/api/export_db0', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project: window.activeStudioProjectId || 'default', mod_name: modName, archive_name: out, deploy_target: deployTarget })
+    });
+    data = await res.json().catch(() => null);
+    if (!data) throw new Error(`HTTP ${res.status} (no JSON response)`);
+  } catch (err) {
+    // Paket AM: was an unhandled rejection leaving "Compiling &
+    // packing..." standing forever -- reads as still working.
+    if (log) log.textContent = `ERROR: .db0 export failed (${(err && err.message) || err}). Nothing was packed.`;
+    window.showStudioToast?.(`.db0 export failed: ${(err && err.message) || err}`, true);
+    return;
+  }
   if (log) {
     log.textContent = data.ok
       ? `SUCCESS!\nArchive: ${data.output_db0} (${data.size_bytes.toLocaleString('en-US')} Bytes)\nVerified TOC Entries (${data.verified_toc_count}):\n  - ${(data.verified_files || []).join('\n  - ')}`
