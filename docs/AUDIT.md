@@ -905,3 +905,127 @@ Eskort-Quest ohne verifiziertes Muster bewusst weggelassen.
 Nächster Schritt: Playtest an Nils' Installation (New Levels +
 Basis-Export), dann Balancing und ggf. Simulation-Squads für
 Händler/Mechaniker statt Lua-Spawns.
+
+## Paket D: Browser-Retest, Performance, Export-Härtung (20.12.2026, Nacht)
+
+### Browser-Retest der Paket-A-Fixes (Headless Chromium, SwiftShader)
+
+Screenshots: `~/workspace/your_files/playtest-2026-12-20/retest/`
+(01-start-b01 … 09-layout-1024x700-b12). Server nur 127.0.0.1,
+danach beendet. SwiftShader ist langsam (Screenshots ~50 s,
+Promzone-Lade-Wartezeit im Browser 92 s inkl. Software-Rendering;
+nicht mit Nils' 5600G-APU vergleichbar).
+
+| Bug | Ergebnis |
+|---|---|
+| B-08 Default-Platzieren ohne Auswahl | **PASS**: „Place on Terrain“ mit Toolbar-Preset „Inspector (right)“ platziert Quest Box `quest_case_01_d419ea77` (05), kein Clone-Toast |
+| B-09 Liste nach Place/Move | **PASS mit neuem Fund N-01**: Liste sofort „Placed Objects (1)“, nach Move synchron (2/−22.928/−22). Aber: ein altes QA-Objekt (`medkit_31d23b23`, Backend-State aus Paket A) tauchte erst nach dem ersten Place in der Liste auf — beim Level-Laden zeigte sie (0), obwohl das Objekt serverseitig existierte. Nicht gefixt, dokumentiert |
+| B-10 Inspector nach Move/Rotate | **PASS**: Position sofort 2/−22.928/−22, Rotation sofort 0/45/0 (06/07) |
+| B-11 Undo genau 1× | **PASS**: Console-Log-API zeigt genau einen Eintrag „Undo applied: Transform 3D object …“ (id 5); UI-Lesung war nur durch SwiftShader-Asynchronität verzögert (08/09) |
+| B-03 Quest/Dialog-Leerzustände | **PASS**: „No campaigns — base-game configs not mounted“, „No dialogs found.“, ehrlich „0 Quests \| 0 Dialogs \| 1 Tips“ (02/03). Hinweis: QA-Lauf sah 611/1016, weil damals Basis-Configs gemountet waren; mit reinen New-Levels-Daten ist 0 ehrlich |
+| B-12 Layout 1024×700 | **PASS**: kein Horizontal-Overflow (scrollWidth=1024), Toolbar wrappt über dem Canvas (599×272), keine Überlagerung (09). Canvas bleibt klein — bedienbar, nicht komfortabel |
+| B-01 Start ohne 404-Toast | **PASS nach Rest-Fix**: vorher noch stiller 404 auf `weapons/w_ak74.ltx` + Console-Error beim Start; jetzt werden Default-OGF/LTX nur geladen, wenn sie in den gemounteten Listen stehen, sonst ehrlicher Leerzustand ohne Fetch. Retest: 0 Responses ≥400, 0 Page-Errors, kein Toast (01) |
+
+Cleanup: Testobjekt per Delete entfernt (Log id 6); das alte
+QA-Medkit wurde nicht angefasst.
+
+### Performance (gemessen, diese VM, New Levels 0.53, Promzone)
+
+Payloads eines Level-Ladens: Geometrie **230.059.740 B**
+(4.316.032 Verts, 14.229.843 Indizes, 4.743.281 Tris, 256 Gruppen),
+CFORM **111.345.164 B**, Atlas-PNG 2.508.927 B, Terrain-Splat
+3.685.848 B, AI (25k Nodes) 670.988 B — zusammen ≈ **348 MB** pro
+Level-Wechsel durch Browser+GPU-Upload. Das ist der eigentliche
+Ladezeit-Treiber, nicht die API-Latenz.
+
+| Endpunkt | kalt | warm vorher | warm nachher |
+|---|---:|---:|---:|
+| `/api/level_geom/promzona` | 11,8 s (HTTP) / 4,7 s (Build in-process) | 287 ms | 211 ms (Transfer) |
+| `/api/level_cform_bin/promzona` | 1,44 s | 1.044–1.320 ms | **111 ms** |
+| `/api/level_ai/promzona` | 787 ms | 602–891 ms | **62 ms** |
+| Atlas | 1,61 s Build, 30 ms Disk-Cache | 1–4 ms | 2–3 ms |
+| `/api/parsed_spawns/promzona` | 935 ms (inkl. all.spawn-Parse) | 63 ms | 67 ms |
+| `/api/level_transitions/promzona` | 57 ms | 55 ms | 58–66 ms |
+| `/api/overview`, Quests, Settings, Projekte | 3–23 ms | 0–2 ms | 1–2 ms |
+
+Speicher: Server-RSS 36 MB Start → 483 MB nach Geometrie+Spawns →
+**900 MB** mit Geometrie- (230 MB) + CFORM-Cache (111 MB) +
+all.spawn-Parse. Ehrlicher Trade-off der Caches; Budgets begrenzen ihn.
+
+Ursachen/Fixes (ohne Verhaltensänderung, mit Tests):
+
+1. **`resolve_level_dir` rescannte bei jedem Aufruf** (~0,57 s):
+   der Mount-Fast-Path verlangt ein `terrain/`-Verzeichnis, das
+   Addon-Level wie Promzone nicht haben (`terrain_*.dds`-Dateien).
+   Jeder Geometrie-/CFORM-/Textur-/AI-Request zahlte den Rescan.
+   Fix: In-Process-Memo gemounteter Level, Schlüssel inkl.
+   Mount-Version, Invalidierung bei VFS-Reload; Level-Wechsel
+   leert das Memo nicht mehr (`invalidate_caches(exclude=…)`).
+   Warm: 0,57 s → ~0 ms.
+2. **CFORM-Payload wurde nie gecacht** (111 MB, >1 s Rebuild pro
+   Request). Fix: LRU-Cache mit 256-MB-Byte-Budget, Schlüssel =
+   Datei-Identität (Pfad/mtime/Größe).
+3. **Geometrie-Cache**: „max 4 Einträge, dann alles leeren“ konnte
+   ~1 GB pinnen und warf warme Level weg. Fix: 512-MB-Byte-Budget
+   + LRU; übergroße Payloads werden uncached serviert + geloggt.
+4. **Atlas-Cap war still**: Promzone hat **575 Texturen, nur 256
+   passen in den 16×16-Atlas; 319 Texturen (398.100 Indizes,
+   ≈132.700 Tris) fehlen samt Geometrie** in der Ansicht. Jetzt
+   ehrlich: Server-Log, `MEM_LEVEL_GEOM_TEX_STATS`,
+   `X-Studio-Geom-Textures`-Header und Toast+Console-Warnung im UI.
+   Der Cap selbst bleibt (größerer Atlas = eigenes Paket).
+
+Nicht gemacht, als Plan dokumentiert:
+
+- **Draw Calls**: 1 Mesh mit 256 Material-Gruppen = 256 Draw Calls
+  + 256 einzelne 128-px-Canvas-Texturen. Das `aTile`-Attribut
+  (8 B/Vertex, 34,5 MB der Payload) wird bereits gesendet, aber
+  nicht genutzt: ein Atlas-Shader mit `aTile` ergäbe 1 Draw Call
+  und 1 Textur. Shader-Risiko → eigenes Paket mit Sichtprüfung.
+- **Payload-Reduktion**: Normalen (51,8 MB) als Snorm8, `aTile`
+  als Uint16-Paar, Index-Kompression oder binäres Streaming würden
+  das Format ändern (Magic-Versionierung nötig).
+- **`level_change`-Invalidierung** leert weiterhin Geometrie-/
+  Textur-/CFORM-Caches (B17-Schutz): Rückwechsel auf ein Level
+  baut neu (~5–12 s kalt). Die Caches sind level-gekeyt; sie vom
+  Level-Wechsel auszunehmen braucht vorher ein Audit aller
+  Textur-Cache-Schlüssel.
+- Transitions/Parsed-Spawn-Summaries bauen pro Request neu
+  (~60 ms warm) — Response-Cache mit Datei-Identität wäre der
+  nächste kleine Schritt.
+
+### Export-Härtung (MO2, Basis-Projekt `prom_station_base`)
+
+- Gated Export in Testordner außerhalb des Repos
+  (`~/workspace/your_files/promzone-base-mo2-test/`, mit
+  `--all-spawn` read-only): **ok, 17 Dateien, 84 KB**, Gate-Fehler
+  keine; Warnungen ehrlich (GVIDs 5396/5397/5402/5403 nicht gegen
+  gebündelten Graphen verifizierbar, Smart-Terrain-GVID 0 →
+  Parser-GVIDs). Graph-Validierung 22 Knoten/30 Kanten, 0 Fehler;
+  Referenz-Gate 5/5 Checks. Ergebnis byte-identisch zum
+  Paket-C-Export (`promzone-base-export/`).
+- MO2-Zip daraus (`promzone-station-base-mo2-test.zip`, 13.719 B,
+  18 Einträge): `gamedata/` im Zip-Root + `meta.ini`, `testzip`
+  ok, keine Spieldaten-Binaries (.ogf/.dds/.db0/.spawn/.geom).
+- Schreibziel-Gate ehrlich: `/etc/…`, `/` und `$HOME` werden mit
+  Begründung verweigert.
+- Nicht getestet: Import in echtes MO2 / Engine (Nils' Installation).
+
+### Tests
+
+`tests/test_level_geometry_cache.py`: 17 neue Tests (Byte-Budget/
+LRU, Oversized, Datei-Identität, Ensured-Memo inkl. Miss bei
+fehlenden Dateien, selektive Invalidierung, Atlas-Cap-Ehrlichkeit,
+Start ohne 404). Gesamtsuite: 359 → **376 grün** (1 env-gated Skip).
+Ein Parallel-Stress-Test flakte einmal unter Browser-Last, einzeln
+und im Wiederholungslauf grün.
+
+### Offene Punkte / nächster Schritt
+
+N-01 (stale Placed Objects erst nach erstem Place sichtbar),
+Atlas-Cap 256 (319 Promzone-Texturen fehlen), Payload 348 MB pro
+Level, Draw-Call-/Shader-Paket, `level_change`-Cache-Audit,
+Playtest an Nils' Installation (Basis-Texturen, FPS auf 5600G,
+MO2-Import, Engine). Nächster Schritt: N-01 fixen (Placed Objects
+beim Level-Laden vom Backend laden) oder Atlas/Draw-Call-Paket —
+Fundament ist nach Paket D ehrlich vermessen.
