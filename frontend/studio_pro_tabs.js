@@ -3970,6 +3970,9 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         a.click();
         a.remove();
         (window.showStudioToast || alert)(`Local mod archive created!\n\nFile: ${out.zip_path}\nSize: ${out.size_bytes} bytes\nIncluded files:\n- ${out.included_files.join("\n- ")}`);
+      } else {
+        // Paket R: honest failure instead of silent nothing.
+        (window.showStudioToast || alert)(`Mod archive export failed: ${out.error || ("HTTP " + res.status)}`, true);
       }
     });
   }

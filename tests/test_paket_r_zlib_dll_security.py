@@ -237,6 +237,17 @@ class DllBuildPrepTest(unittest.TestCase):
         self.assertIn("--verify", checklist)
 
 
+class ExportHttpStatusTest(unittest.TestCase):
+    def test_zip_export_failure_is_not_http_200(self):
+        # Route-level pin (found in Paket R browser QA: the zip
+        # export answered 200 with ok:false).
+        server = (ROOT / "backend" / "server.py").read_text()
+        block = server.split('if path == "/api/quests/export_mod":')[1][:400]
+        self.assertIn("200 if res.get", block)
+        frontend = (ROOT / "frontend" / "studio_pro_tabs.js").read_text()
+        self.assertIn("Mod archive export failed", frontend)
+
+
 class ZlibDecisionTest(unittest.TestCase):
     """Paket R measured zlib payload compression and discarded it:
     Promzone GEO5+CFR4 128.8 -> 59.2 MB (zlib1), but browser

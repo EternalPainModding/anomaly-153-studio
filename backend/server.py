@@ -1435,7 +1435,12 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/quests/export_mod":
-            self.send_json(quest_logic_service.build_moddb_addon_zip(body))
+            # Paket R audit: failures used to return HTTP 200 with
+            # ok:false; report the honest status like export_db0.
+            res = quest_logic_service.build_moddb_addon_zip(body)
+            self.send_json(
+                res, 200 if res.get("ok")
+                else int(res.get("http_status") or 400))
             return
 
         if path == "/api/landscape/fetch_opentopomap":
