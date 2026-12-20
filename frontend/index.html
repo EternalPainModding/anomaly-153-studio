@@ -402,6 +402,7 @@
           <label><input type="checkbox" id="chkSpawnModels" checked onchange="onToggleSpawnModels()" /> <span data-i18n="lbl_spawn_ogf">3D Spawn-OGFs</span></label>
           <label><input type="checkbox" id="chkPatrols" onchange="toggleMapLayers()" /> <span data-i18n="lbl_patrols">Patrol Paths</span></label>
           <label><input type="checkbox" id="chkWireframe" onchange="toggleMapLayers()" /> <span data-i18n="lbl_wireframe">Wireframe (Alt+W)</span></label>
+          <label><input type="checkbox" id="chkPlainTextures" onchange="toggleMapLayers()" title="Plain mode: hides textures on level geometry, spawn OGFs and placed objects (flat colours / terrain vertex colours) so shapes and placement stay readable. Editor-only view setting, nothing is exported differently. Markers, rings and the placement ghost keep their colours." /> <span>Plain (no textures)</span></label>
           <button class="btn btn-primary" onclick="loadSpawn3DModelsBatch(40)" style="grid-column:span 2;margin-top:4px;" data-i18n="btn_load_more_ogf">Load +40 3D OGF Models</button>
         </div>
       </div>
@@ -419,6 +420,10 @@
         <option value="X">SDK: X Only</option>
         <option value="Y">SDK: Y Only (Height)</option>
         <option value="Z">SDK: Z Only</option>
+      </select>
+      <select id="gizmoSpaceSelect" style="width:auto;padding:4px 6px;font-size:11px;" onchange="applyGizmoSpace(this.value)" title="Gizmo axes: World = fixed map axes, Local = the selected object's own rotated axes (move/rotate along its facing). Scale is always local in the gizmo. The choice is remembered in this browser.">
+        <option value="world" selected>Gizmo: World</option>
+        <option value="local">Gizmo: Local</option>
       </select>
       <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#141b24;padding:3px 7px;border:1px solid var(--border);border-radius:4px;" title="X-Ray SDK Normal Alignment: Automatically aligns the object to the surface normal when dragging/snapping (Key N)">
         <input type="checkbox" id="chkSdkNormalAlign" /> Normal-Snap (N)
@@ -1274,6 +1279,9 @@ function initMap3D() {
   // 3D Transform Gizmo (Move / Rotate selected spawn directly in 3D!)
   window.transformControl = transformControl = new THREE.TransformControls(mapCamera, mapRenderer.domElement);
   transformControl.setSize(0.85);
+  // Paket AG: remembered gizmo space (world/local); a blocked
+  // localStorage just means the world default, never a crash.
+  try { applyGizmoSpace(localStorage.getItem('anomaly_studio_gizmo_space') || 'world'); } catch (e) { applyGizmoSpace('world'); }
   window._transformDragging = false;
   window._lastTransformDragEnd = 0;
   transformControl.addEventListener('dragging-changed', (event) => {
@@ -2362,6 +2370,7 @@ async function spawnSingle3DOgfInMap(sp, index, loadToken = levelLoadToken) {
   obj.userData = { spawnIndex: index, visual: sp.visual };
   obj.traverse(m => { m.userData = { spawnIndex: index }; });
   spawnOgfGroup.add(obj);
+  toggleMapLayers(); // wireframe/plain state also for late-loaded OGFs
   if (spawnGroup && spawnGroup.children[index]) {
     spawnGroup.children[index].visible = false;
   }
@@ -3840,28 +3849,103 @@ function onMapPointerUp(e) {
   }
 }
 
+// Paket AG: plain (no-texture) mode + gizmo space.  Plain mode
+// stashes each textured material's map/colour/vertexColors and
+// restores exactly that on switch-off; materials without a map
+// (markers, rings, cages, already-plain fallbacks) are never
+// touched, so selection colours cannot be flattened by accident.
+// Late-arriving materials (atlas pages, terrain splat, spawn /
+// placed OGFs) re-run toggleMapLayers() after they are added, so
+// they join the current mode instead of popping in textured.
+const _plainMaterialStash = new WeakMap();
+function applyPlainToMaterial(mat, plain) {
+  if (!mat) return;
+  if (plain) {
+    if (mat.map && !_plainMaterialStash.has(mat)) {
+      _plainMaterialStash.set(mat, {
+        map: mat.map,
+        color: mat.color ? mat.color.getHex() : null,
+        vertexColors: Boolean(mat.vertexColors),
+      });
+      mat.map = null;
+      // Textured materials are tinted white; plain white would
+      // blow out, so fall back to the same grey the untextured
+      // fallbacks use.  Non-white tints stay as they are.
+      if (mat.color && mat.color.getHex() === 0xffffff) mat.color.setHex(0xb8c2cc);
+      mat.needsUpdate = true;
+    }
+  } else {
+    const stash = _plainMaterialStash.get(mat);
+    if (stash) {
+      mat.map = stash.map;
+      if (mat.color && stash.color !== null) mat.color.setHex(stash.color);
+      mat.vertexColors = stash.vertexColors;
+      _plainMaterialStash.delete(mat);
+      mat.needsUpdate = true;
+    }
+  }
+}
+window.studioPlainTexturesActive = function () {
+  return Boolean(document.getElementById('chkPlainTextures')?.checked);
+};
+
+// Gizmo axes: world (map) vs local (object facing).  Anything
+// that is not exactly 'local' means world, so a corrupt stored
+// value can never wedge the gizmo.  Scale stays local in
+// TransformControls itself; the select title says so.
+function applyGizmoSpace(value) {
+  const space = value === 'local' ? 'local' : 'world';
+  const sel = document.getElementById('gizmoSpaceSelect');
+  if (sel) sel.value = space;
+  if (typeof transformControl !== 'undefined' && transformControl) {
+    if (typeof transformControl.setSpace === 'function') transformControl.setSpace(space);
+    else transformControl.space = space;
+  }
+  try { localStorage.setItem('anomaly_studio_gizmo_space', space); } catch (e) { /* session-only then */ }
+  return space;
+}
+window.applyGizmoSpace = applyGizmoSpace;
+
 function toggleMapLayers() {
   const layerIds = ['chkTerrain', 'chkBuildings', 'chkWater', 'chkTrees', 'chkBushes', 'chkBorders'];
   const wire = document.getElementById('chkWireframe').checked;
+  const plain = window.studioPlainTexturesActive();
+  const applyViewMode = (mat) => {
+    if (!mat) return;
+    mat.wireframe = wire;
+    applyPlainToMaterial(mat, plain);
+  };
   for (let i = 0; i < 6; i++) {
     if (cformMeshes[i]) {
       cformMeshes[i].visible = document.getElementById(layerIds[i]).checked;
-      if (Array.isArray(cformMeshes[i].material)) cformMeshes[i].material.forEach(m => { if (m) m.wireframe = wire; }); else if (cformMeshes[i].material) cformMeshes[i].material.wireframe = wire;
+      if (Array.isArray(cformMeshes[i].material)) cformMeshes[i].material.forEach(applyViewMode); else applyViewMode(cformMeshes[i].material);
     }
   }
-  // Wireframe nicht nur CFORM: auch Spawn-OGFs und platzierte Objekte.
-  const applyWire = (root) => root?.traverse?.(m => {
+  // Terrain in plain mode shows its vertex colours again (the
+  // splat map replaced them); restoring puts vertexColors back
+  // to exactly what the stash recorded.
+  const terrainMat = cformMeshes[0] && !Array.isArray(cformMeshes[0].material)
+    ? cformMeshes[0].material : null;
+  if (plain && terrainMat && _plainMaterialStash.has(terrainMat)
+      && !terrainMat.vertexColors) {
+    terrainMat.vertexColors = true;
+    terrainMat.needsUpdate = true;
+  }
+  // Wireframe/plain nicht nur CFORM: auch Spawn-OGFs und
+  // platzierte Objekte.
+  const applyToRoot = (root) => root?.traverse?.(m => {
     if (m.isMesh && m.material) {
-      (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => { mat.wireframe = wire; });
+      (Array.isArray(m.material) ? m.material : [m.material]).forEach(applyViewMode);
     }
   });
-  applyWire(spawnOgfGroup);
-  applyWire(window.studioPlacementGroup3D);
+  applyToRoot(spawnOgfGroup);
+  applyToRoot(window.studioPlacementGroup3D);
   if (aiPoints) aiPoints.visible = document.getElementById('chkAI').checked;
   if (spawnGroup) spawnGroup.visible = document.getElementById('chkSpawns').checked;
   if (spawnOgfGroup) spawnOgfGroup.visible = document.getElementById('chkSpawnModels').checked;
   if (patrolGroup) patrolGroup.visible = document.getElementById('chkPatrols').checked;
 }
+window.toggleMapLayers = toggleMapLayers;
 
 function resetCamera() {
   const c = levelBoundsCenter || [0, 0, 0];

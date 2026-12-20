@@ -1934,7 +1934,7 @@
             <button class="btn" id="btnArrayPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#34d399;color:#6ee7b7;" title="Array all selected placed objects: N additional copies each, stepped by the Move Δ values above (step must not be 0/0/0). Atomic, one undo step; locked groups refuse.">Array Selected</button>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
-            <button class="btn" id="btnCopyPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Copy all selected placed objects to the studio clipboard (Ctrl+C). The clipboard survives a level switch, so a built base can be pasted into another level. story_id and AI ids are not copied.">Copy Selected</button>
+            <button class="btn" id="btnCopyPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Copy all selected placed objects to the studio clipboard (Ctrl+C). The clipboard survives a level switch and a browser restart (stored in this browser only), so a built base can be pasted into another level later. story_id and AI ids are not copied.">Copy Selected</button>
             <button class="btn" id="btnPastePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#7dd3fc;" title="Paste the clipboard into this level, offset by the Move Δ values above (Ctrl+V). Pasted objects get fresh ids/names, story_id stays cleared, AI ids are rebound at the paste position. Atomic, one undo step; locked target groups refuse. The pasted objects become the selection.">Paste</button>
             <button class="btn" id="btnSelectAllPlaced" style="padding:4px 8px;font-size:11px;" title="Select all placed objects matching the current search/group filter on this level (Ctrl+A). Clear the filter to select everything on the level.">Select All</button>
           </div>
@@ -3302,14 +3302,60 @@
     return res;
   };
 
-  // Paket AE: copy/paste placed objects.  The clipboard is an
-  // in-memory snapshot (window.studioPlacedClipboard) that
-  // survives a level switch, so a built base can be pasted into
-  // another level; the backend group_paste op validates every
-  // entry, clears story_id, never reads clipboard AI ids and
-  // rebinds LVID/GVID at the paste position (ai_ids_missing is
-  // reported honestly when no level.ai is mounted).
+  // Paket AE: copy/paste placed objects.  The clipboard is a
+  // snapshot (window.studioPlacedClipboard) that survives a
+  // level switch, so a built base can be pasted into another
+  // level; the backend group_paste op validates every entry,
+  // clears story_id, never reads clipboard AI ids and rebinds
+  // LVID/GVID at the paste position (ai_ids_missing is reported
+  // honestly when no level.ai is mounted).
+  // Paket AG: the clipboard also survives a browser restart via
+  // localStorage (this browser only, nothing leaves the machine).
+  // story_id is never persisted.  A stored value is restored
+  // only if it passes the same shape/caps the backend enforces
+  // (<=1000 objects, string caps, finite numbers, scale bounds);
+  // anything else is ignored, never half-restored.  If storage
+  // is blocked/full, copy still works for the session and the
+  // toast says it was not persisted.
+  const PLACED_CLIPBOARD_STORAGE_KEY =
+    "anomaly_studio_placed_clipboard_v1";
+  function validatedStoredClipboard(raw) {
+    let data;
+    try { data = JSON.parse(raw || "null"); } catch (e) { return null; }
+    if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+    if (typeof data.source_level !== "string"
+        || data.source_level.length > 128) return null;
+    if (!Array.isArray(data.objects) || !data.objects.length
+        || data.objects.length > 1000) return null;
+    const caps = { name: 256, section: 128, mesh: 512,
+                   category: 64, group: 64 };
+    const objects = [];
+    for (const o of data.objects) {
+      if (!o || typeof o !== "object" || Array.isArray(o)) return null;
+      const entry = { story_id: "" };
+      for (const [key, cap] of Object.entries(caps)) {
+        const val = o[key] ?? (key === "category" ? "npc" : "");
+        if (typeof val !== "string" || val.length > cap) return null;
+        entry[key] = val;
+      }
+      if (!entry.section.trim()) return null;
+      for (const key of ["x", "y", "z", "rot_y", "scale"]) {
+        const val = o[key] ?? (key === "scale" ? 1 : 0);
+        if (typeof val !== "number" || !Number.isFinite(val)) return null;
+        entry[key] = val;
+      }
+      if (entry.scale < 0.05 || entry.scale > 20) return null;
+      objects.push(entry);
+    }
+    return { source_level: data.source_level, objects };
+  }
   window.studioPlacedClipboard = null;
+  try {
+    window.studioPlacedClipboard = validatedStoredClipboard(
+      localStorage.getItem(PLACED_CLIPBOARD_STORAGE_KEY));
+  } catch (e) { window.studioPlacedClipboard = null; }
+  window.studioPlacedClipboardRestored =
+    Boolean(window.studioPlacedClipboard);
 
   window.copySelectedPlacedGroup = function () {
     const ids = effectiveSelectedPlacedIds();
@@ -3333,10 +3379,21 @@
       source_level: window.currentLevel || "l01_escape",
       objects,
     };
+    let persisted = false;
+    try {
+      localStorage.setItem(PLACED_CLIPBOARD_STORAGE_KEY, JSON.stringify({
+        source_level: window.studioPlacedClipboard.source_level,
+        objects: objects.map((o) => ({ ...o, story_id: "" })),
+      }));
+      persisted = true;
+    } catch (e) { persisted = false; }
     refreshPlacedGroupOptions();
     window.showStudioToast?.(
-      `Copied ${objects.length} placed object(s) from ${window.studioPlacedClipboard.source_level} — Paste (Ctrl+V) inserts them here or on another level, offset by Move Δ. story_id/AI ids are not copied.`,
-      false);
+      `Copied ${objects.length} placed object(s) from ${window.studioPlacedClipboard.source_level} — Paste (Ctrl+V) inserts them here or on another level, offset by Move Δ. story_id/AI ids are not copied.`
+      + (persisted
+        ? " Clipboard is stored in this browser and survives a restart."
+        : " Note: browser storage is blocked/full, so this clipboard only lives for this session."),
+      !persisted);
     return { ok: true, count: objects.length };
   };
 
@@ -3648,6 +3705,7 @@
             child.userData = { studioObjectId: o.id, placedObject: o };
           });
           g.add(ogfObj);
+          window.toggleMapLayers?.(); // wireframe/plain also for late OGFs
           // Adjust selection box to fit real OGF bounding box
           const box = new THREE.Box3().setFromObject(ogfObj);
           if (!box.isEmpty()) {

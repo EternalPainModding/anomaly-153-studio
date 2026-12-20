@@ -1,0 +1,183 @@
+"""Paket AG: plain (no-texture) mode, gizmo world/local,
+clipboard persistence across browser restarts.
+
+The three logic cores are extracted from the shipped frontend
+files and executed for real under Node (fake materials /
+localStorage stubs), so the tests prove behaviour, not just
+that strings exist.  Wiring that needs a browser (checkbox,
+select, late-OGF re-apply) is pinned by string checks, and the
+headless sight check is documented in docs/AUDIT.md (Paket AG).
+"""
+import pathlib
+import subprocess
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FE = ROOT / "frontend"
+
+
+def read(name):
+    return (FE / name).read_text(encoding="utf-8")
+
+
+def extract(text, start, end):
+    i = text.index(start)
+    j = text.index(end, i)
+    return text[i:j]
+
+
+def run_node(code):
+    proc = subprocess.run(
+        ["node", "-e", code], capture_output=True, text=True,
+        timeout=30)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return proc.stdout
+
+
+class TestPlainModeLogic(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.index = read("index.html")
+        cls.core = extract(
+            cls.index, "const _plainMaterialStash",
+            "window.studioPlainTexturesActive")
+
+    def test_plain_stash_and_exact_restore(self):
+        out = run_node(self.core + """
+const tex = {id: "atlas"};
+function mat(map, hex, vc) {
+  return {map, vertexColors: vc, needsUpdate: false,
+    color: {h: hex, getHex() { return this.h; },
+            setHex(v) { this.h = v; }}};
+}
+const atlas = mat(tex, 0xffffff, false);
+const tinted = mat(tex, 0x88aa66, false);
+const marker = mat(null, 0x42c87a, false);
+applyPlainToMaterial(atlas, true);
+applyPlainToMaterial(tinted, true);
+applyPlainToMaterial(marker, true);
+console.log(JSON.stringify({
+  atlasMap: atlas.map, atlasColor: atlas.color.h,
+  tintedColor: tinted.color.h, markerColor: marker.color.h,
+  markerTouched: _plainMaterialStash.has(marker)}));
+applyPlainToMaterial(atlas, true);  // idempotent, no re-stash
+applyPlainToMaterial(atlas, false);
+applyPlainToMaterial(tinted, false);
+applyPlainToMaterial(marker, false);
+console.log(JSON.stringify({
+  restored: atlas.map === tex, atlasColor: atlas.color.h,
+  tintedColor: tinted.color.h, vc: atlas.vertexColors}));
+""")
+        lines = out.strip().splitlines()
+        self.assertIn('"atlasMap":null', lines[0])
+        self.assertIn('"atlasColor":12108492', lines[0])  # 0xb8c2cc
+        self.assertIn('"tintedColor":8956518', lines[0])  # kept
+        self.assertIn('"markerTouched":false', lines[0])
+        self.assertIn('"restored":true', lines[1])
+        self.assertIn('"atlasColor":16777215', lines[1])  # white back
+
+    def test_wiring_checkbox_and_late_materials(self):
+        self.assertIn('id="chkPlainTextures"', self.index)
+        self.assertIn("Plain (no textures)", self.index)
+        # Late atlas/splat/spawn-OGF arrivals re-run the layer
+        # pass, so they join plain/wireframe instead of popping
+        # in textured.
+        self.assertGreaterEqual(
+            self.index.count("toggleMapLayers(); //"), 3)
+        v010 = read("studio_v010_alpha.js")
+        self.assertIn("window.toggleMapLayers?.(); // wireframe/plain",
+                      v010)
+        # Honest scope in the tooltip: markers/ghost excluded.
+        self.assertIn("Markers, rings and the placement ghost",
+                      self.index)
+
+
+class TestGizmoSpaceLogic(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.index = read("index.html")
+        cls.core = extract(
+            cls.index, "function applyGizmoSpace",
+            "window.applyGizmoSpace")
+
+    def test_world_local_and_corrupt_value(self):
+        out = run_node("""
+let transformControl = {space: "world",
+  setSpace(s) { this.space = s; }};
+let stored = {};
+global.localStorage = {setItem(k, v) { stored[k] = v; }};
+global.document = {getElementById: () => sel};
+let sel = {value: "world"};
+""" + self.core + """
+console.log(applyGizmoSpace("local"), transformControl.space,
+            sel.value, stored.anomaly_studio_gizmo_space);
+console.log(applyGizmoSpace("sideways"), transformControl.space);
+console.log(applyGizmoSpace(undefined), transformControl.space);
+""")
+        lines = out.strip().splitlines()
+        self.assertEqual(lines[0], "local local local local")
+        self.assertEqual(lines[1], "world world")
+        self.assertEqual(lines[2], "world world")
+
+    def test_wiring_select_persisted_and_honest_scale_note(self):
+        self.assertIn('id="gizmoSpaceSelect"', self.index)
+        self.assertIn("Gizmo: World", self.index)
+        self.assertIn("Gizmo: Local", self.index)
+        self.assertIn("Scale is always local", self.index)
+        self.assertIn("anomaly_studio_gizmo_space", self.index)
+
+
+class TestClipboardPersistenceLogic(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.v010 = read("studio_v010_alpha.js")
+        cls.core = extract(
+            cls.v010, "function validatedStoredClipboard",
+            "window.studioPlacedClipboard = null;")
+
+    def test_valid_restore_and_story_id_dropped(self):
+        out = run_node(self.core + """
+const good = JSON.stringify({source_level: "l03_agroprom",
+  objects: [{name: "crate", section: "box", mesh: "m.ogf",
+             category: "item", group: "base", x: 1, y: 2, z: 3,
+             rot_y: 90, scale: 1, story_id: "secret_unique"}]});
+const r = validatedStoredClipboard(good);
+console.log(r.source_level, r.objects.length,
+            JSON.stringify(r.objects[0].story_id));
+""")
+        self.assertEqual(out.strip(), 'l03_agroprom 1 ""')
+
+    def test_corrupt_or_oversized_never_half_restores(self):
+        out = run_node(self.core + """
+const cases = [
+  "not json", "null", "[]", "{}",
+  JSON.stringify({source_level: "x", objects: []}),
+  JSON.stringify({source_level: "x", objects: [{section: ""}]}),
+  JSON.stringify({source_level: "x",
+    objects: [{section: "s", x: "1", y: 0, z: 0}]}),
+  JSON.stringify({source_level: "x",
+    objects: [{section: "s", x: 0, y: 0, z: 0, scale: 99}]}),
+  JSON.stringify({source_level: "x",
+    objects: [{section: "s".repeat(129), x: 0, y: 0, z: 0}]}),
+  JSON.stringify({source_level: "x",
+    objects: Array.from({length: 1001},
+      () => ({section: "s", x: 0, y: 0, z: 0}))}),
+];
+console.log(cases.map(c => String(validatedStoredClipboard(c))).join(","));
+""")
+        self.assertEqual(out.strip(), ",".join(["null"] * 10))
+
+    def test_wiring_persist_and_honest_failure_toast(self):
+        self.assertIn("anomaly_studio_placed_clipboard_v1", self.v010)
+        self.assertIn("survives a restart", self.v010)
+        self.assertIn("only lives for this session", self.v010)
+        self.assertIn('story_id: ""', self.v010)
+        pro = read("studio_pro_tabs.js")
+        self.assertIn("survives a level switch and a browser restart",
+                      pro)
+        self.assertIn("<b>Plain (no textures)</b>", pro)
+        self.assertIn("<b>Gizmo: World/Local</b>", pro)
+
+
+if __name__ == "__main__":
+    unittest.main()

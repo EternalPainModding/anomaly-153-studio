@@ -179,7 +179,10 @@ class Test3dBugs(unittest.TestCase):
     def test_wireframe_state_reapplied_after_atlas(self):
         # Atlas-/Splat-Callbacks rufen toggleMapLayers() erneut auf.
         self.assertGreaterEqual(INDEX.count("toggleMapLayers();"), 3)
-        self.assertIn("spawnOgfGroup", INDEX[INDEX.index("function toggleMapLayers"):][:1200])
+        fn = INDEX[INDEX.index("function toggleMapLayers"):]
+        fn = fn[: fn.index("\n}\n")]
+        self.assertIn("spawnOgfGroup", fn)
+        self.assertIn("studioPlacementGroup3D", fn)
 
     def test_texture_toggle_honest_label(self):
         self.assertNotIn("Click for Original Grass & Detail DDS", SEG)
