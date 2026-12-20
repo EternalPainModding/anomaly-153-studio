@@ -14,6 +14,19 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Storage-proof preferences / logged silent failures (Paket
+  AQ): blocked/full browser storage no longer aborts the UI
+  (language init, inspector width and Play-in-Engine launch
+  preferences go through a shared `studioStorageGet/Set`
+  helper: fallback instead of a throw, one "session only"
+  toast per session); the OGF texture list names its
+  30-entry cap (`textures_total`/`textures_truncated`);
+  corrupt spawn-summary files log a warning instead of
+  silently counting as 0 spawns; formerly silent backend
+  failures (VFS texture lookup/decode, texture/atlas cache
+  writes, terrain mask, export-gate template list,
+  hot-reload config clear, OGF VFS ensure) now log their
+  reason.
 - Honest partial loads / caps / storage (Paket AP): a level
   whose `level.geom`/`level.ai` overlay fails to load now says
   so in the meta line (404 = genuinely missing, plain CFORM

@@ -5889,3 +5889,102 @@ Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
 unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup
 aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AQ: Storage-feste Prefs, gezählter OGF-Cap, geloggte Stille (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
+Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
+Trash-Rotation ist Nils' Lösch-Entscheidung. Der Scan der
+verbliebenen ungeschützten `localStorage`-Zugriffe und
+`except: pass`-Stellen fand nach Paket AP die nächste Schicht:
+Storage, das die UI töten kann, und Backend-Fehler ohne jede
+Spur.
+
+### Umgesetzt
+
+- **Blockiertes/volles Browser-Storage konnte die UI töten:**
+  `localStorage` wirft in blockierten/privaten Kontexten und
+  bei voller Quota. Ungeschützt waren die Sprach-Init im
+  Inline-Skript (`index.html`) und auf Top-Level in
+  `studio_v010_alpha.js` (ein Throw bricht das ganze Skript
+  ab), Inspector-Breite (lesen + Drag-Schreiben), Sprach-Save
+  und alle Play-in-Engine-Prefs (Launch-Modus/MO2-Profil/-Pfad,
+  Modal-Init + Change-Handler + Launch-Buttons + Fallback-
+  Reads). Neuer gemeinsamer Helfer `studioStorageGet/Set` in
+  `studio_utils.js` (lädt vor allem anderen): Fallback/`false`
+  statt Throw, genau ein Toast pro Session („preferences apply
+  to this session only“); fällt der erste Fehler vor dem
+  Toast-System an (Sprach-Init), wird der Toast kurz nach-
+  gereicht statt verloren. Bereits ehrlich abgesicherte
+  Stellen (Autosave AP, Bookmarks AI, Clipboard AG, Gizmo AG)
+  bleiben unverändert. Handbuch-Ehrlichkeits-Absatz erweitert.
+- **OGF-Texturliste kappte still bei 30:** Payload trägt jetzt
+  `textures_total`/`textures_truncated`, ein Modell mit mehr
+  Submesh-Texturen sieht nicht mehr komplett aus.
+- **Korrupte Spawn-Summary zählte still 0:** Nicht-Listen- und
+  unlesbare `*_spawns.json` in `_load_spawns_summary` loggen
+  jetzt eine Warnung mit Dateiname statt still als Level mit
+  0 Spawns durchzugehen.
+- **`except: pass` → Log an sechs Stellen:** VFS-Textur-Lookup,
+  Textur-Disk-Cache-Schreiben, Textur-Dekodierung (fehlende/
+  plain Textur ohne Grund), Terrain-Mask-Ensure (Splat ohne
+  Maske), Atlas-Disk-Cache-Schreiben (Sekunden-Rebuild bei
+  jedem Kaltload), Quest-Item-Template-Liste im Export-Gate
+  (Vanilla-Visuals blockierten als „fehlend“), Config-Index-
+  Clear im Hot-Reload (Erfolgsmeldung bei stale Index) und
+  `ensure_vfs_file` im OGF-Loader („Modell fehlt“ statt
+  VFS-Fehler). Verhalten sonst unverändert, nur die Spur ist
+  jetzt da.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien (`git archive`) außerhalb des Repos,
+kein Mount, Server nur 127.0.0.1:8810, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-aq/`.
+Ehrlich: `/tmp` war voll (Altlasten früherer Pakete, nichts
+gelöscht), Scratch lag deshalb im Workspace.
+
+- Normal: Helper-Roundtrip `set/get = true/"1"`, Sprache `en`
+  (`01`).
+- Storage wirft ab dem ersten Zugriff (`localStorage`-Getter
+  per Init-Skript ersetzt): UI lädt komplett (Wizard ohne
+  Mount ist erwartet), Sprache fällt auf `en` zurück,
+  Helper liefert Fallback/`false`, Session-only-Toast unten
+  rechts sichtbar (`02`).
+- 0 Page-Errors, 0 Responses ≥400 in beiden Läufen.
+
+### Tests
+
+Neu `tests/test_paket_aq_storage_honest_logs.py` (5 Tests):
+Storage-Helfer echt unter Node aus der ausgelieferten Datei
+(Roundtrip, werfendes Storage → Fallback/`false`, genau ein
+Toast), Wiring-Pins für alle umgestellten Stellen (Play-Mode
+ohne direkten `localStorage.`-Zugriff), OGF-Cap-Zähler,
+korrupte/nicht-listenförmige Spawn-Summary gegen echtes
+Backend in Temp-Dir (Log-Warnungen + ehrliche Zählung),
+Log-Pins der ehemaligen `except: pass`-Stellen. Gesamtsuite:
+812 → **817 grün** (1 env-gated Skip, `unittest discover`,
+`TMPDIR` im Workspace), Node-Syntaxchecks aller
+`frontend/*.js` sauber. Ruff hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. blockiertem Browser-Storage: UI muss laden, Toast
+„session only“), Blocker 2 (DLL-Neubau), Blocker 3
+(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen,
+bewusst: Gruppen-Hierarchie, Dialog-Editor-Tiefe +
+Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
+Rotation (Nils' Entscheidung), globale Stores (Migration),
+Mesh-Kanten-Align (Bounding-Boxes im Backend), Drag aus der
+Liste, History-Persistenz über Browser-Neustart (eigenes
+Restore-Konzept). Go/No-Go unverändert: **GO für
+Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
+Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+`docs/PLAYTEST.md`.

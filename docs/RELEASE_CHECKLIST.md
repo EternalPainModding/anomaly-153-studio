@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AP, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AQ, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AP).
+(Pakete A–AQ).
 
 ## Offene Blocker
 
@@ -47,6 +47,7 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AQ: Storage-feste Prefs + geloggte Stille — blockiertes/volles Browser-Storage tötet die UI nicht mehr (Sprach-Init, Inspector-Breite, Play-in-Engine-Prefs über gemeinsamen `studioStorageGet/Set`-Helfer, ein „session only“-Toast pro Session, auch wenn der erste Fehler vor dem Toast-System anfällt), OGF-Texturliste nennt ihren 30er-Cap (`textures_total`/`textures_truncated`), korrupte Spawn-Summary-Dateien loggen statt still 0 zu zählen, sechs `except: pass`-Stellen (VFS-Textur-Lookup/-Dekodierung, Textur-/Atlas-Cache-Schreiben, Terrain-Maske, Export-Gate-Templates, Hot-Reload-Config-Clear, OGF-VFS-Ensure) loggen jetzt den Grund. Suite 817 grün.
 Erledigt seit Paket AP: ehrliche Teil-Loads/Caps/Storage — `level.geom`/`level.ai`-Fehler beim Level-Load werden klassifiziert (404 = wirklich fehlend, nur Meta-Notiz; Netzwerk/5xx/invalid = Meta-Notiz + „Level partially loaded“-Toast, AI-Sampling gezählt) statt als „plain/0 AI“ durchzugehen, korrupte Partikel-Preset-Datei wird benannt (`custom_overrides_warning`) statt still zu verschwinden, Meta-Autosave speichert trotz werfendem Browser-Backup ins Backend (Toast einmal, Toggle „session only“), Quest-Bind-Dropdown nennt seinen 400-Spawn-Cap und behält den gebundenen Spawn, Typecheck-Toast zählt Fehlerzeilen über dem 5er-Cap. Suite 812 grün.
 Erledigt seit Paket AO: ehrliche Placed-/Pick-/Grass-/Modell-Fehler — Placed-Objects-Refresh toastet „may be stale“ statt Objekte des vorigen Levels stehen zu lassen, Gizmo-Commit rollt bei Netzwerk-/Non-JSON-Fehler auf die alte Position zurück, Delete/Quest-3D-Pick nennen Netzwerkfehler (Pick bleibt aktiv), Grass-Toggle nennt den Revert-Grund, fehlende Spawn-Modelle/Texturen toasten einmal statt nur Konsole, Wire-/QA-Logs laufen über den ehrlichen Append. Suite 801 grün.
 Erledigt seit Paket AN: ehrlicher Stale-/Silent-State — fehlgeschlagener Startup-Settings-Check öffnet den First-Run-Wizard nicht mehr als wäre nichts konfiguriert (Netzwerkfehler nicht mehr still), Custom-OGF-Import meldet Datei-/Netzwerk-/Non-JSON-Fehler („nothing was imported“, Button während Import deaktiviert) statt unbehandelter Rejection, SDK07-Inspect zeigt Ladezeile + Netzwerkfehler statt altem Item, Console-Poll toastet einmal pro Ausfall („may be stale“) + Recovery und nicht aufgezeichnete Log-Einträge werden benannt, Play-HUD löscht AI-Node bei Fehler/keinem Node statt stale ID (Race-Guard gegen alte Responses), Atlas-/Splat-Texturfehler toasten einmal pro Load statt nur Browser-Konsole, fehlgeschlagenes Undo-History-Seeding wird getoastet. Suite 795 grün.
@@ -274,6 +275,11 @@ nur lokal.
       „Level partially loaded“-Toast statt stillem Plain/0-AI.
       Quest-Node an Spawn >400 binden → Bind-Dropdown nennt
       den Cap und behält den gebundenen Spawn.
+      Storage-feste Prefs (Paket AQ): Browser-Storage
+      blockieren (privater Modus/Seiten-Einstellung) → Studio
+      lädt komplett, ein Toast „Browser storage unavailable …
+      session only“, Sprache/Inspector-Breite/PIE-Prefs gelten
+      nur für die Session.
       Ehrliche Loads/Saves (Paket AL): Backend stoppen,
       Kampagne wechseln → Toast „could not be loaded …
       previous graph kept“, alter Graph bleibt und speichert
