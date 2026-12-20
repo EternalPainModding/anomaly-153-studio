@@ -86,11 +86,13 @@ Prozess auf Port 8780 und schreibt das Log nach
 Dann im Browser: <http://127.0.0.1:8780> — der Server bindet nur
 `127.0.0.1`, nichts geht ins Netz.
 
-**Erwartet:** UI lädt ohne Fehler-Toast, Tab „2. 3D World & Eden
-Placement“ ist aktiv, links steht eine Level-Liste (oder eine ehrliche
-„keine Level / Pfad in Settings setzen“-Meldung, wenn noch kein Pfad
-gesetzt ist). **Melden, wenn:** weiße Seite, Dauer-Spinner, Toast mit
-Fehler, falsche/fake Zahlen in der Level-Liste.
+**Erwartet:** UI lädt ohne Fehler-Toast und startet im Tab
+„1. Story, Dialog & Quest Builder“. Für die Level-Liste auf Tab
+„2. 3D World & Eden Placement“ wechseln: links steht eine Level-Liste
+(oder eine ehrliche „keine Level / Pfad in Settings setzen“-Meldung,
+wenn noch kein Pfad gesetzt ist). **Melden, wenn:** weiße Seite,
+Dauer-Spinner, Toast mit Fehler, falsche/fake Zahlen in der
+Level-Liste.
 
 Stoppen: `Strg+C` im Terminal.
 
@@ -113,6 +115,8 @@ Stoppen: `Strg+C` im Terminal.
 irgendein Ordner wird ohne Rückfrage angelegt oder verändert.
 
 ## 4. Level laden: Basis + Promzone, Texturen prüfen
+
+Tab „2. 3D World & Eden Placement“ öffnen.
 
 1. Links in der Level-Liste ein **Basis-Level** wählen (z. B.
    `l01_escape`). Ladezeit mit Stoppuhr notieren (Klick → texturiertes

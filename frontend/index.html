@@ -1474,9 +1474,18 @@ function initMap3D() {
     requestAnimationFrame(animate);
     const dt = Math.min(0.05, Math.max(0.001, ((now || performance.now()) - lastEditorAnimTime) / 1000));
     lastEditorAnimTime = now || performance.now();
-    _fpsFrames += 1;
+    // Only count while the map tab actually renders; counting rAF on
+    // other tabs would report an inflated, meaningless frame rate.
+    const _fpsMapActive = Boolean(document.getElementById('tab-map')?.classList.contains('active'));
+    if (!_fpsMapActive) {
+      _fpsFrames = 0;
+      _fpsWindowStart = lastEditorAnimTime;
+      window.__editorFps = null;
+    } else {
+      _fpsFrames += 1;
+    }
     const _fpsElapsed = lastEditorAnimTime - _fpsWindowStart;
-    if (_fpsElapsed >= 500) {
+    if (_fpsMapActive && _fpsElapsed >= 500) {
       const fps = _fpsFrames * 1000 / _fpsElapsed;
       window.__editorFps = fps;
       const el = document.getElementById('fpsOverlay');
