@@ -611,3 +611,86 @@ uint32_t extract_level_geom_draws(
     if (out_idx_total)  *out_idx_total  = i_cur;
     return i_cur / 3;
 }
+
+/*
+ * Payload packing (Paket F): quantise float attribute arrays into the
+ * compact GEO3 / CFR2 wire formats.  Pure-Python packing of ~50M
+ * values would add many seconds to a cold level build and the backend
+ * is stdlib-only, so packing lives here next to the extractor.  These
+ * are NEW symbols: an older fast_cform.dll/.so without them keeps
+ * serving the legacy GEO2/CFRM payloads (the frontend decodes both),
+ * so no existing install breaks.
+ *
+ * Each packer returns the number of values that had to be clamped
+ * (non-finite inputs become 0 and also count as clamped), or
+ * UINT32_MAX on a NULL argument.  Rounding is round-half-away-from-
+ * zero via lroundf after clamping into the target range, so the
+ * decode error is at most half a quantisation step.
+ */
+uint32_t pack_f32_s8(const float* in, uint32_t n, float scale, int8_t* out) {
+    if (!in || !out || !isfinite(scale) || scale <= 0.0f) return UINT32_MAX;
+    uint32_t clamped = 0;
+    for (uint32_t k = 0; k < n; ++k) {
+        float v = in[k];
+        if (!isfinite(v)) { v = 0.0f; clamped++; }
+        float q = v * scale;
+        if (q > 127.0f) { q = 127.0f; clamped++; }
+        else if (q < -127.0f) { q = -127.0f; clamped++; }
+        out[k] = (int8_t)lroundf(q);
+    }
+    return clamped;
+}
+
+uint32_t pack_f32_u8(const float* in, uint32_t n, float scale, uint8_t* out) {
+    if (!in || !out || !isfinite(scale) || scale <= 0.0f) return UINT32_MAX;
+    uint32_t clamped = 0;
+    for (uint32_t k = 0; k < n; ++k) {
+        float v = in[k];
+        if (!isfinite(v)) { v = 0.0f; clamped++; }
+        float q = v * scale;
+        if (q > 255.0f) { q = 255.0f; clamped++; }
+        else if (q < 0.0f) { q = 0.0f; clamped++; }
+        out[k] = (uint8_t)lroundf(q);
+    }
+    return clamped;
+}
+
+uint32_t pack_f32_s16(const float* in, uint32_t n, float scale, int16_t* out) {
+    if (!in || !out || !isfinite(scale) || scale <= 0.0f) return UINT32_MAX;
+    uint32_t clamped = 0;
+    for (uint32_t k = 0; k < n; ++k) {
+        float v = in[k];
+        if (!isfinite(v)) { v = 0.0f; clamped++; }
+        float q = v * scale;
+        if (q > 32767.0f) { q = 32767.0f; clamped++; }
+        else if (q < -32768.0f) { q = -32768.0f; clamped++; }
+        out[k] = (int16_t)lroundf(q);
+    }
+    return clamped;
+}
+
+/*
+ * Convert global geometry indices to per-draw local uint16 indices.
+ * Draws partition the vertex range in order (draw d owns
+ * [draw_bases[d], draw_bases[d] + draw_vcounts[d])) and the extractor
+ * emits indices draw by draw, so a single advancing pointer finds the
+ * owning draw.  Returns 0 on success, 1 if any index falls outside
+ * its draw's vertex range or a draw owns more than 65536 vertices
+ * (caller then falls back to global uint32 indices).
+ */
+uint32_t pack_indices_local_u16(
+    const uint32_t* in, uint32_t total,
+    const uint32_t* draw_bases, const uint32_t* draw_vcounts,
+    uint32_t draw_count, uint16_t* out
+) {
+    if (!in || !out || !draw_bases || !draw_vcounts || draw_count == 0) return 1;
+    uint32_t d = 0;
+    for (uint32_t k = 0; k < total; ++k) {
+        uint32_t idx = in[k];
+        while (d + 1 < draw_count && idx >= draw_bases[d] + draw_vcounts[d]) d++;
+        if (draw_vcounts[d] > 65536U) return 1;
+        if (idx < draw_bases[d] || idx >= draw_bases[d] + draw_vcounts[d]) return 1;
+        out[k] = (uint16_t)(idx - draw_bases[d]);
+    }
+    return 0;
+}

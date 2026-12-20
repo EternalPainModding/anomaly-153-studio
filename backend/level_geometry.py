@@ -16,7 +16,16 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cform_service import FAST_CFORM_LIB, _GeomDrawSpec  # noqa: E402
+from cform_service import (  # noqa: E402
+    FAST_CFORM_LIB,
+    GEOM_FLAG_U16_LOCAL_INDICES,
+    GEOM_MAGIC_V2,
+    GEOM_MAGIC_V3,
+    GEOM_UV_SCALE,
+    _GeomDrawSpec,
+    pack_floats,
+    pack_indices_local_u16,
+)
 from path_security import sanitize_component  # noqa: E402
 from studio_context import (  # noqa: E402
     TEXTURE_CACHE_DIR,
@@ -97,6 +106,78 @@ MAX_GEOM_DRAWS = 200_000
 MAX_ATLAS_DDS_BYTES = 64 * 1024 * 1024
 MAX_ATLAS_DDS_DIM = 8192
 MAX_ATLAS_DDS_PIXELS = 16_777_216
+
+def encode_geom_payload(groups_meta, pos, norm, uv, tile, idx,
+                        vert_count, index_count, allow_u16_indices=True):
+    """Serialise a level-geometry payload (Paket F).
+
+    GEO3 (packed, when the native packers are available): 20-byte
+    header (magic, verts, indices, json_len, flags), groups JSON
+    (space-padded to 4), positions float32x3, UVs int16x2 at scale
+    GEOM_UV_SCALE, normals int8x3 normalised (scale 127), aTile
+    uint8x2 (exact 0..15), zero padding to 4, then indices: per-draw
+    local uint16 when flags & GEOM_FLAG_U16_LOCAL_INDICES (every draw
+    owns <=65536 vertices; Promzone max is 12,308), else global
+    uint32.  Positions stay float32 (picking precision).
+
+    GEO2 (legacy fallback, e.g. an older fast_cform.dll): 16-byte
+    header, then positions/normals/UVs/aTile all float32 and global
+    uint32 indices.  The frontend decodes both by magic; measured
+    Promzone sizes: GEO2 239.5 MB -> GEO3 ~124.6 MB."""
+    json_bytes = json.dumps(groups_meta).encode("utf-8")
+    json_bytes += b" " * ((4 - (len(json_bytes) & 3)) & 3)
+    packed_norm = pack_floats("s8", norm, vert_count * 3, 127.0)
+    packed_uv = pack_floats("s16", uv, vert_count * 2, GEOM_UV_SCALE)
+    packed_tile = pack_floats("u8", tile, vert_count * 2, 1.0)
+    if packed_norm is None or packed_uv is None or packed_tile is None:
+        hdr = struct.pack("<IIII", GEOM_MAGIC_V2, vert_count,
+                          index_count, len(json_bytes))
+        return (
+            hdr + json_bytes
+            + bytes(pos)[: vert_count * 12]
+            + bytes(norm)[: vert_count * 12]
+            + bytes(uv)[: vert_count * 8]
+            + bytes(tile)[: vert_count * 8]
+            + bytes(idx)[: index_count * 4]
+        )
+    for label, (_, clamped), total in (
+        ("normals", packed_norm, vert_count * 3),
+        ("UVs", packed_uv, vert_count * 2),
+        ("aTile", packed_tile, vert_count * 2),
+    ):
+        if clamped:
+            logger.warning(
+                "GEO3 %s clamped for %d of %d values", label, clamped, total)
+    flags = 0
+    index_bytes = None
+    if allow_u16_indices:
+        draw_vcounts = [d[3] for g in groups_meta for d in g["draws"]]
+        draw_bases = []
+        base = 0
+        for count in draw_vcounts:
+            draw_bases.append(base)
+            base += count
+        if base == vert_count:
+            index_bytes = pack_indices_local_u16(
+                idx, index_count, draw_bases, draw_vcounts)
+    if index_bytes is not None:
+        flags |= GEOM_FLAG_U16_LOCAL_INDICES
+    else:
+        index_bytes = bytes(idx)[: index_count * 4]
+    hdr = struct.pack("<IIIII", GEOM_MAGIC_V3, vert_count, index_count,
+                      len(json_bytes), flags)
+    body_len = 20 + len(json_bytes) + vert_count * (12 + 4 + 3 + 2)
+    pad = (4 - (body_len & 3)) & 3
+    return (
+        hdr + json_bytes
+        + bytes(pos)[: vert_count * 12]
+        + packed_uv[0]
+        + packed_norm[0]
+        + packed_tile[0]
+        + b"\x00" * pad
+        + index_bytes
+    )
+
 
 def load_level_geom_binary_payload(level_name: str) -> bytes | None:
     """Extract all static building/structure/prop visuals from level + level.geom with their exact UVs and textures."""
@@ -385,19 +466,14 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
                 v_tot.value, i_tot.value, total_v, total_i,
             )
             return None
-        json_bytes = json.dumps(groups_meta).encode("utf-8")
-        pad = (4 - (len(json_bytes) & 3)) & 3
-        if pad:
-            json_bytes += b" " * pad
-        hdr = struct.pack("<IIII", 0x324F4547, v_tot.value, i_tot.value, len(json_bytes))
-        payload = (
-            hdr
-            + json_bytes
-            + bytes(out_pos)[: v_tot.value * 12]
-            + bytes(out_norm)[: v_tot.value * 12]
-            + bytes(out_uv)[: v_tot.value * 8]
-            + bytes(out_tile)[: v_tot.value * 8]
-            + bytes(out_idx)[: i_tot.value * 4]
+        payload = encode_geom_payload(
+            groups_meta, out_pos, out_norm, out_uv, out_tile, out_idx,
+            v_tot.value, i_tot.value,
+            # Local uint16 indices are only exact when the extractor
+            # emitted every index the draw metadata promises; dropped
+            # degenerate triangles would shift the per-draw ranges.
+            allow_u16_indices=(i_tot.value == total_i
+                               and v_tot.value == total_v),
         )
         if not geom_cache_put(level_name, payload):
             logger.warning(

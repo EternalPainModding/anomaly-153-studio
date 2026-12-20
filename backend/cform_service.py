@@ -145,6 +145,148 @@ if FAST_CFORM_SO.is_file():
         logger.warning("Could not load %s", _CFORM_NAME, exc_info=True)
         FAST_CFORM_LIB = None
 
+# Paket F payload packing: optional new symbols in fast_cform.  An
+# older .dll/.so without them still loads and serves the legacy
+# GEO2/CFRM payloads; the frontend decodes both generations, so the
+# wire format can evolve without breaking existing installs.
+PACKERS_AVAILABLE = False
+if FAST_CFORM_LIB is not None:
+    try:
+        for _name, _out in (
+            ("pack_f32_s8", ctypes.c_int8),
+            ("pack_f32_u8", ctypes.c_uint8),
+            ("pack_f32_s16", ctypes.c_int16),
+        ):
+            _fn = getattr(FAST_CFORM_LIB, _name)
+            _fn.argtypes = [
+                ctypes.POINTER(ctypes.c_float),
+                ctypes.c_uint32,
+                ctypes.c_float,
+                ctypes.POINTER(_out),
+            ]
+            _fn.restype = ctypes.c_uint32
+        FAST_CFORM_LIB.pack_indices_local_u16.argtypes = [
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint16),
+        ]
+        FAST_CFORM_LIB.pack_indices_local_u16.restype = ctypes.c_uint32
+        PACKERS_AVAILABLE = True
+    except AttributeError:
+        logger.info(
+            "%s has no Paket-F packers; serving legacy GEO2/CFRM payloads",
+            _CFORM_NAME,
+        )
+
+# Wire-format magics (little-endian FourCCs).  GEO2/CFRM are the
+# legacy all-float layouts; GEO3/CFR2 are the packed Paket-F layouts
+# documented in docs/AUDIT.md (Paket F) and frontend/payload_decode.js.
+GEOM_MAGIC_V2 = 0x324F4547  # "GEO2"
+GEOM_MAGIC_V3 = 0x334F4547  # "GEO3"
+GEOM_FLAG_U16_LOCAL_INDICES = 1
+CFORM_MAGIC_V1 = 0x4D524643  # "CFRM"
+CFORM_MAGIC_V2 = 0x32524643  # "CFR2"
+# GEO3 UVs are int16 at this scale: source UVs are SHORT2/1024 (trees
+# /2048) in [-32, 33], so scale 512 covers [-64, 64] with a worst-case
+# decode error of 1/1024 (0.125 px in a 128px atlas tile).
+GEOM_UV_SCALE = 512.0
+
+
+def pack_floats(kind: str, float_array, count: int, scale: float):
+    """Quantise *count* floats from a ctypes c_float array.
+
+    kind is "s8" (normals, scale 127), "u8" (colours scale 255,
+    tile coords scale 1) or "s16" (UVs, scale GEOM_UV_SCALE).
+    Returns (bytes, clamped_count) or None when the native packers
+    are unavailable / reject the input -- callers then fall back to
+    the legacy payload instead of serving corrupt data."""
+    if not PACKERS_AVAILABLE or count < 0:
+        return None
+    out_type = {"s8": ctypes.c_int8, "u8": ctypes.c_uint8,
+                "s16": ctypes.c_int16}.get(kind)
+    if out_type is None:
+        return None
+    out = (out_type * count)()
+    clamped = getattr(FAST_CFORM_LIB, f"pack_f32_{kind}")(
+        float_array, count, scale, out)
+    if clamped == 0xFFFFFFFF:
+        return None
+    return bytes(out), clamped
+
+
+def pack_indices_local_u16(index_array, total: int,
+                           draw_bases, draw_vcounts):
+    """Global uint32 indices -> per-draw local uint16 bytes, or None
+    when any draw owns >65536 vertices / an index is out of range."""
+    if not PACKERS_AVAILABLE or not draw_bases:
+        return None
+    if any(c > 65536 for c in draw_vcounts):
+        return None
+    bases = (ctypes.c_uint32 * len(draw_bases))(*draw_bases)
+    vcounts = (ctypes.c_uint32 * len(draw_vcounts))(*draw_vcounts)
+    out = (ctypes.c_uint16 * total)()
+    rc = FAST_CFORM_LIB.pack_indices_local_u16(
+        index_array, total, bases, vcounts, len(draw_bases), out)
+    if rc != 0:
+        return None
+    return bytes(out)
+
+
+def encode_cform_payload(vertcount, facecount, bbox, cat_counts,
+                         verts, colors, indices, tri_mats, tri_sectors):
+    """Serialise a CFORM payload (Paket F).
+
+    CFR2 (packed, when the native packers are available): 60-byte
+    header (magic, verts, faces, bbox 6f, category counts 6I),
+    positions float32x3, colours uint8x3 (normalised; measured
+    Promzone range 0.10-0.94, decode error <= 1/510), zero padding
+    to a 4-byte boundary, indices uint32x3, tri materials uint16,
+    tri sectors uint16.  Positions/indices stay full width: picking
+    and terrain snap read them, and 2.1M verts cannot use uint16.
+
+    CFRM (legacy fallback): same header, colours float32x3, no
+    padding.  The frontend decodes both by magic."""
+    header = struct.pack(
+        "<IIIffffffIIIIII",
+        CFORM_MAGIC_V2 if PACKERS_AVAILABLE else CFORM_MAGIC_V1,
+        vertcount, facecount, *bbox, *cat_counts,
+    )
+    packed_colors = pack_floats("u8", colors, vertcount * 3, 255.0)
+    if packed_colors is None:
+        # Legacy layout; rebuild the header with the legacy magic in
+        # case packing failed despite the symbols being present.
+        header = struct.pack(
+            "<IIIffffffIIIIII", CFORM_MAGIC_V1,
+            vertcount, facecount, *bbox, *cat_counts,
+        )
+        return (
+            header
+            + bytes(verts)[: vertcount * 12]
+            + bytes(colors)[: vertcount * 12]
+            + bytes(indices)[: facecount * 12]
+            + bytes(tri_mats)[: facecount * 2]
+            + bytes(tri_sectors)[: facecount * 2]
+        )
+    color_bytes, clamped = packed_colors
+    if clamped:
+        logger.warning(
+            "CFORM colours clamped for %d of %d values (outside 0..1)",
+            clamped, vertcount * 3,
+        )
+    pad = (4 - ((60 + vertcount * 15) & 3)) & 3
+    return (
+        header
+        + bytes(verts)[: vertcount * 12]
+        + color_bytes
+        + b"\x00" * pad
+        + bytes(indices)[: facecount * 12]
+        + bytes(tri_mats)[: facecount * 2]
+        + bytes(tri_sectors)[: facecount * 2]
+    )
+
 
 def load_cform_binary_payload(level_name: str) -> bytes | None:
     cform_path = resolve_level_dir(level_name) / "level.cform"
@@ -233,26 +375,10 @@ def load_cform_binary_payload(level_name: str) -> bytes | None:
         logger.warning("build_cform_multilayer category counts exceed rc=%d, discarding", rc)
         return None
 
-    out_hdr = struct.pack(
-        "<IIIffffffIIIIII",
-        0x4D524643,
-        vertcount,
-        rc,
-        *bbox,
-        out_cat_counts[0],
-        out_cat_counts[1],
-        out_cat_counts[2],
-        out_cat_counts[3],
-        out_cat_counts[4],
-        out_cat_counts[5],
-    )
-    payload = (
-        out_hdr
-        + bytes(out_verts)
-        + bytes(out_colors)
-        + bytes(out_indices)[: rc * 12]
-        + bytes(out_tri_mats)[: rc * 2]
-        + bytes(out_tri_sectors)[: rc * 2]
+    payload = encode_cform_payload(
+        vertcount, rc, bbox,
+        [out_cat_counts[i] for i in range(6)],
+        out_verts, out_colors, out_indices, out_tri_mats, out_tri_sectors,
     )
     cform_cache_put(cache_key, payload)
     return payload
