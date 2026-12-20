@@ -1103,6 +1103,48 @@ def build_moddb_addon_zip(payload: dict) -> dict:
                 "gamedata/particles/particles_studio_overrides.json",
                 json.dumps(scoped_particles, indent=2,
                            ensure_ascii=False).encode("utf-8")))
+    # Export completeness (Phase 1.6): spawn overrides + cloned quest
+    # items, validated by the same reference gate as the .db0 export.
+    # Staged in a temp gamedata together with the quest LTX/strings so
+    # the typechecker sees the exact tree that ships.
+    import tempfile
+    import export_bundle
+    bundle_report = None
+    with tempfile.TemporaryDirectory() as staging_tmp:
+        staging_gd = Path(staging_tmp) / "gamedata"
+        staging_gd.mkdir(parents=True)
+        if custom_ltx_blocks:
+            tm_path = staging_gd / "configs/misc/task/tm_anomaly_studio_custom.ltx"
+            tm_path.parent.mkdir(parents=True, exist_ok=True)
+            tm_path.write_bytes(
+                ("\n\n".join(custom_ltx_blocks) + "\n").encode(
+                    "cp1251", "replace"))
+        for arc_name, data in generated_to_include:
+            if arc_name.startswith("gamedata/"):
+                staged = staging_gd / arc_name[len("gamedata/"):]
+                staged.parent.mkdir(parents=True, exist_ok=True)
+                staged.write_bytes(data)
+        bundle_report = export_bundle.bundle_into_gamedata(
+            ROOT, active_project, staging_gd)
+        reference = export_bundle.reference_validation(staging_gd)
+        gate_errors = bundle_report["errors"] + reference["errors"]
+        for issue in bundle_report["warnings"] + reference["warnings"]:
+            warnings.append(issue["message_en"])
+        if gate_errors and not payload.get("force"):
+            return {
+                "ok": False, "code": "EXPORT_VALIDATION_FAILED",
+                "error": "Export validation failed (spawn overrides / "
+                         "quest items / reference checks); export "
+                         "blocked (pass force=true to export anyway): "
+                         + "; ".join(e["message_en"] for e in gate_errors[:5]),
+                "validation_errors": gate_errors,
+                "warnings": warnings,
+            }
+        for rel in bundle_report["written_files"]:
+            staged = staging_gd / rel
+            if staged.is_file():
+                generated_to_include.append(
+                    (f"gamedata/{rel}", staged.read_bytes()))
     for src_file, _arc in files_to_include:
         try:
             with open(src_file, "rb") as fh:
@@ -1210,6 +1252,9 @@ Included Files ({len(included_files) + 1}):
         "size_bytes": zip_path.stat().st_size,
         "included_files": included_files,
         "quest_blocks_included": len(custom_ltx_blocks),
+        "spawn_override_count": bundle_report["spawn_override_count"] if bundle_report else 0,
+        "quest_item_count": bundle_report["quest_item_count"] if bundle_report else 0,
+        "bundle_files": bundle_report["written_files"] if bundle_report else [],
     }
     if warnings:
         result["warnings"] = warnings

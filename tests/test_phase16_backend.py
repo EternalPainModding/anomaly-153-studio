@@ -326,5 +326,192 @@ class ProjectScopeTests(unittest.TestCase):
                              "alpha's spawns must not leak into beta")
 
 
+class ExportCompletenessTests(unittest.TestCase):
+    def _isolated(self, root):
+        import project_service
+        import quest_logic_service as quest
+        import settings_service
+        import v010_core_service as v010
+        patches = [
+            mock.patch.object(project_service, "PROJECTS_DIR", root / "projects"),
+            mock.patch.object(v010, "PROJECTS_DIR", root / "projects"),
+            mock.patch.object(v010, "EXPORTS_DIR", root / "exports"),
+            mock.patch.object(quest, "ROOT", root),
+            mock.patch.object(quest, "INDEX_DIR", root / "index"),
+            mock.patch.object(quest, "CONFIGS", root / "configs"),
+            mock.patch.object(settings_service, "SETTINGS_FILE",
+                              root / "config/settings.json"),
+            mock.patch.object(settings_service, "SETTINGS_TEMPLATE_FILE",
+                              root / "config/template.json"),
+            mock.patch.object(settings_service, "PROJECTS_DIR", root / "projects"),
+            mock.patch.object(settings_service, "EXPORTS_DIR", root / "exports"),
+            mock.patch.object(settings_service, "ensure_dirs", lambda: None),
+            mock.patch.object(settings_service, "auto_detect_paths",
+                              lambda: {"anomaly_path": "", "mo2_path": "",
+                                       "addons_input_path": "",
+                                       "mods_output_path": str(root / "exports")}),
+            mock.patch.object(v010, "CURRENT_STATE", {
+                "project": "alpha", "active_level": "l01_escape",
+                "active_campaign": "tm_escape.ltx",
+                "active_dialog": "inf_trader_buy_transitions",
+                "placed_objects": [], "quest_edits": {
+                    "q1": {"title_text": "Hi",
+                           "on_complete": "%=give_task(vanilla)%"}},
+                "dialog_edits": {}, "updated_at": ""}),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        (root / "config").mkdir(parents=True, exist_ok=True)
+        (root / "config/settings.json").write_text(json.dumps(
+            {"active_project": "alpha",
+             "mods_output_path": str(root / "exports")}))
+        return v010, quest
+
+    def _seed_spawn_and_item(self, root):
+        base = root / "index/spawns_parsed"
+        base.mkdir(parents=True)
+        (base / "l01_escape_spawns.json").write_text(json.dumps([
+            {"entity_name": "vanilla_npc", "section_name": "stalker",
+             "position": [0, 0, 0], "level_vertex_id": 1,
+             "game_vertex_id": 362},
+            {"entity_name": "deleted_npc", "section_name": "stalker",
+             "position": [1, 0, 0], "level_vertex_id": 2,
+             "game_vertex_id": 363},
+        ]))
+        proj_spawns = root / "projects/alpha/spawns"
+        proj_spawns.mkdir(parents=True)
+        (proj_spawns / "l01_escape_spawns.json").write_text(json.dumps([
+            {"entity_name": "vanilla_npc", "section_name": "stalker",
+             "position": [0, 0, 0], "level_vertex_id": 1,
+             "game_vertex_id": 362},
+            {"entity_name": "my_quest_item_spawn",
+             "section_name": "my_quest_case", "position": [5, 1, 5],
+             "level_vertex_id": 10, "game_vertex_id": 400,
+             "story_id": "my_quest_case"},
+        ]))
+        mesh = root / ".studio_cache/vfs_mount/meshes/dynamics/quest/case.ogf"
+        mesh.parent.mkdir(parents=True)
+        mesh.write_bytes(b"OGF-DATA")
+        (root / "index/custom_quest_items.json").write_text(json.dumps({
+            "items": [{
+                "section_id": "my_quest_case", "template_id": "safe_container",
+                "parent_section": "tch_quest",
+                "visual": r"dynamics\quest\case.ogf",
+                "mesh_rel_posix": "dynamics/quest/case.ogf",
+                "kind": "i_quest", "story_id": "my_quest_case",
+                "quest_item": True, "can_trade": False, "weight": 1.0,
+                "cost": 0, "inv_grid_width": 2, "inv_grid_height": 2,
+                "inv_grid_x": 0, "inv_grid_y": 0,
+                "inv_name": "st_my_quest_case_name",
+                "inv_name_short": "st_my_quest_case_name",
+                "description": "st_my_quest_case_descr",
+                "name_en": "My Case", "name_ru": "My Case",
+                "descr_en": "A case", "descr_ru": "A case",
+                "_project": "alpha",
+            }, {
+                "section_id": "other_project_item",
+                "template_id": "safe_container", "parent_section": "tch_quest",
+                "visual": r"dynamics\quest\case.ogf",
+                "mesh_rel_posix": "dynamics/quest/case.ogf",
+                "kind": "i_quest", "story_id": "other", "weight": 1.0,
+                "cost": 0, "inv_grid_width": 1, "inv_grid_height": 1,
+                "inv_grid_x": 0, "inv_grid_y": 0,
+                "inv_name": "st_other_name", "inv_name_short": "st_other_name",
+                "description": "st_other_descr", "name_en": "Other",
+                "descr_en": "Other", "_project": "beta",
+            }]}))
+
+    def test_db0_export_contains_spawn_delta_and_quest_item(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            v010, _quest = self._isolated(root)
+            self._seed_spawn_and_item(root)
+            res = v010.export_project_to_db0(
+                {"project": "alpha", "mod_name": "AlphaMod"})
+            self.assertTrue(res["ok"], res)
+            self.assertEqual(res["spawn_override_count"], 1)
+            self.assertEqual(res["quest_item_count"], 1)
+            files = [f.replace("\\", "/") for f in res["verified_files"]]
+            self.assertTrue(any("spawn_overrides" in f for f in files), files)
+            self.assertTrue(any("items_studio_custom.ltx" in f for f in files))
+            self.assertTrue(any("mod_system_studio_quest_items.ltx" in f
+                                for f in files))
+            self.assertTrue(any(f.endswith("meshes/dynamics/quest/case.ogf")
+                                for f in files), files)
+            self.assertTrue(any("st_studio_quest_items.xml" in f
+                                for f in files))
+            gd = root / "projects/alpha/gamedata"
+            lua = next(gd.rglob("*spawn_overrides*.script")).read_text(
+                encoding="cp1251")
+            self.assertIn("my_quest_case", lua)
+            self.assertNotIn("deleted_npc", lua)
+            ltx = (gd / "configs/items/items/items_studio_custom.ltx").read_text(
+                encoding="cp1251")
+            self.assertIn("[my_quest_case]:tch_quest", ltx)
+            self.assertNotIn("other_project_item", ltx)
+            codes = [w["code"] for w in res["warnings"]]
+            self.assertIn("SPAWN_DELETIONS_NOT_EXPORTABLE", codes)
+
+    def test_zip_export_contains_spawn_delta_and_quest_item(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _v010, quest = self._isolated(root)
+            self._seed_spawn_and_item(root)
+            quest.save_quest_and_text({
+                "task_id": "q1", "title_id": "st_q1_title",
+                "title_text": "Hi", "compiled_ltx": "[q1]\ntitle = st_q1_title\n"})
+            res = quest.build_moddb_addon_zip({"mod_name": "AlphaMod"})
+            self.assertTrue(res["ok"], res)
+            self.assertEqual(res["spawn_override_count"], 1)
+            self.assertEqual(res["quest_item_count"], 1)
+            import zipfile
+            with zipfile.ZipFile(res["zip_path"]) as zf:
+                names = zf.namelist()
+            self.assertTrue(any("spawn_overrides" in n for n in names), names)
+            self.assertTrue(any("items_studio_custom.ltx" in n for n in names))
+            self.assertTrue(any(n.endswith("meshes/dynamics/quest/case.ogf")
+                                for n in names), names)
+
+    def test_corrupt_spawn_override_blocks_export(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            v010, _quest = self._isolated(root)
+            proj_spawns = root / "projects/alpha/spawns"
+            proj_spawns.mkdir(parents=True)
+            (proj_spawns / "l01_escape_spawns.json").write_text("{corrupt")
+            res = v010.export_project_to_db0(
+                {"project": "alpha", "mod_name": "AlphaMod"})
+            self.assertFalse(res["ok"], res)
+            self.assertEqual(res["code"], "EXPORT_VALIDATION_FAILED")
+            self.assertFalse(list((root / "exports").glob("*.db0"))
+                             if (root / "exports").exists() else False)
+            res = v010.export_project_to_db0(
+                {"project": "alpha", "mod_name": "AlphaMod", "force": True})
+            self.assertTrue(res["ok"], res)
+            self.assertTrue(any(
+                e["code"] == "SPAWN_OVERRIDE_CORRUPT"
+                for e in res["validation"]["errors"]))
+
+    def test_broken_reference_blocks_export_until_force(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            v010, _quest = self._isolated(root)
+            gd = root / "projects/alpha/gamedata/configs/misc/task"
+            gd.mkdir(parents=True)
+            (gd / "tm_broken.ltx").write_text(
+                "[broken_quest]\ntitle = st_missing_title_id\n",
+                encoding="cp1251")
+            res = v010.export_project_to_db0(
+                {"project": "alpha", "mod_name": "AlphaMod"})
+            self.assertFalse(res["ok"], res)
+            self.assertTrue(any(
+                e["code"].startswith("TYPECHECK_STRING")
+                for e in res["validation"]["errors"]), res["validation"])
+            res = v010.export_project_to_db0(
+                {"project": "alpha", "mod_name": "AlphaMod", "force": True})
+            self.assertTrue(res["ok"], res)
+
+
 if __name__ == "__main__":
     unittest.main()
