@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_output_path, atomic_write_bytes, atomic_write_text  # noqa: E402
 import project_scope  # noqa: E402
+import quest_pin_schema  # noqa: E402
 from parser_caps import glob_capped, read_text_capped  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
@@ -366,8 +367,14 @@ def build_campaign_graph(file_name: str):
             ltx_lines.append(f"on_complete = {sanitize_ltx_value(t['on_complete'])}")
 
     apply_hierarchical_dag_layout(nodes, edges, x_start=60, y_start=50, x_step=350, y_step=165)
+    # Paket H: serve schema-v2 typed pins (give_task -> action,
+    # story_flow -> event); original labels/keys are preserved.
+    _mig = quest_pin_schema.migrate_graph({"nodes": nodes, "edges": edges})
+    nodes, edges = _mig["nodes"], _mig["edges"]
     return {
         "ok": True,
+        "pin_schema_version": quest_pin_schema.PIN_SCHEMA_VERSION,
+        "pin_migration": _mig["pin_migration"],
         "file": file_name,
         "label": camp["label"],
         "nodes": nodes,
@@ -490,9 +497,14 @@ def get_dialog_graph(dialog_id: str):
             for nx in nexts:
                 edges.append({"from": nid, "to": f"phr_{nx}", "label": "next"})
         apply_hierarchical_dag_layout(nodes, edges, x_start=60, y_start=50, x_step=340, y_step=145)
+        _mig = quest_pin_schema.migrate_graph(
+            {"nodes": nodes, "edges": edges})
+        nodes, edges = _mig["nodes"], _mig["edges"]
         body_stripped = body.strip()
         return {
             "ok": True,
+            "pin_schema_version": quest_pin_schema.PIN_SCHEMA_VERSION,
+            "pin_migration": _mig["pin_migration"],
             "file": xf.name,
             "label": f"Dialog: {dialog_id}",
             "nodes": nodes,

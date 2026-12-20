@@ -41,6 +41,7 @@ from path_security import (  # noqa: E402
 
 import settings_service
 import db0_vfs
+import quest_pin_schema
 from atomic_io import atomic_copy_file, atomic_write_bytes, atomic_write_text, backup_existing_file  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -1033,7 +1034,8 @@ def _validate_quest_edits_for_export(quest_edits: Dict[str, Any]) -> Dict[str, A
         for field in ("on_complete", "on_init"):
             for target in re.findall(r"give_task\(([A-Za-z0-9_]+)\)", node[field]):
                 if target in valid_ids:
-                    edges.append({"from": node["id"], "to": target})
+                    edges.append({"from": node["id"], "to": target,
+                              "label": "give_task"})
     graph = validate_quest_or_dialog_graph(
         {"id": "export_quest_edits", "nodes": nodes, "edges": edges})
     issues.extend(graph.get("issues", []))
@@ -1582,7 +1584,14 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         payload = {}
     nodes = [n for n in (payload.get("nodes") or []) if isinstance(n, dict)]
-    edges = [e for e in (payload.get("edges") or []) if isinstance(e, dict)]
+    # Paket H: legacy untyped edges migrate to typed pins (event for
+    # plain flow, action for give_task) before any check runs, so
+    # old graphs validate exactly as before plus pin compatibility.
+    _migrated = quest_pin_schema.migrate_graph(
+        {"nodes": nodes, "edges": payload.get("edges") or [],
+         "pin_schema_version": payload.get("pin_schema_version", 1)})
+    edges = _migrated["edges"]
+    pin_migration = _migrated["pin_migration"]
     graph_id = payload.get("id") or payload.get("campaign") or "graph"
     issues: List[Dict[str, Any]] = []
 
@@ -1611,6 +1620,8 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                   "links and saves are ambiguous.",
                   f"Id узла '{nid}' встречается {id_counts[nid]} раз.",
                   node_id=nid)
+
+    issues.extend(quest_pin_schema.validate_pin_edges(nodes, edges))
 
     node_ids = set(id_counts)
     adj: Dict[str, List[str]] = {nid: [] for nid in node_ids}
@@ -1720,9 +1731,20 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
     # (refs_complete) -- a partial placed-object list must not flag
     # every vanilla NPC the base game provides.
     known = _known_reference_ids(payload)
-    registry_given = any(k in payload for k in
-                         ("known_refs", "placed_objects", "spawn_refs"))
+    # Bound-object existence is judged against the caller's own
+    # placed/spawn lists; a server-enriched all.spawn register
+    # (reference_registry + known_refs) only *resolves* bindings
+    # across levels, it must not declare placed objects deleted.
+    registry_given = any(k in payload
+                         for k in ("placed_objects", "spawn_refs")) or (
+        "known_refs" in payload and "reference_registry" not in payload)
     refs_complete = bool(payload.get("refs_complete"))
+    # Paket H: completeness can be per reference kind.  all.spawn
+    # proves smart_terrain/level names, but NPC character ids and
+    # item/squad sections live in configs, so a global refs_complete
+    # from all.spawn alone would false-error them.
+    refs_complete_kinds = {str(k) for k in
+                           (payload.get("refs_complete_kinds") or [])}
     references: List[Dict[str, Any]] = []
     for n in nodes:
         nid = str(n.get("id", ""))
@@ -1747,7 +1769,8 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
         for r in extract_quest_references(n):
             resolved = r["ref"] in known
             references.append({"node_id": nid, **r, "resolved": resolved})
-            if refs_complete and not resolved:
+            if (refs_complete or r["kind"] in refs_complete_kinds) \
+                    and not resolved:
                 issue("ERROR", "MISSING_REFERENCE",
                       f"Node '{nid}' references {r['kind']} '{r['ref']}' "
                       f"({r['field']}), which is not in the known "
@@ -1755,6 +1778,28 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                       f"Узел '{nid}' ссылается на отсутствующий "
                       f"{r['kind']} '{r['ref']}'.",
                       node_id=nid, ref=r["ref"])
+
+    # 4b. Info-portion producers (Paket H): {+info} consumed in this
+    # graph but granted by no node here.  WARN only for custom nodes
+    # (author probably forgot the producer wire); INFO for base
+    # nodes, whose infos legitimately come from dialogs/scripts
+    # outside the graph.
+    info_flow = quest_pin_schema.info_portion_flow(nodes)
+    _by_id = {str(n.get("id")): n for n in nodes if n.get("id")}
+    for info in info_flow["without_producer"]:
+        for nid in info_flow["consumed"][info]:
+            node = _by_id.get(nid, {})
+            custom = bool(node.get("custom")) or \
+                nid.startswith("custom_")
+            issue("WARN" if custom else "INFO",
+                  "INFO_WITHOUT_PRODUCER",
+                  f"Node '{nid}' waits for info-portion '{info}', "
+                  "which no node in this graph grants (+info); "
+                  "check a dialog/script outside the graph "
+                  "produces it.",
+                  f"Узел '{nid}' ждёт инфопорцию '{info}', которую "
+                  "не выдаёт ни один узел графа.",
+                  node_id=nid, ref=info)
 
     # 5. Simulation preview: deterministic play order (Kahn from roots,
     # declaration order as tiebreak); cycle leftovers are appended and
@@ -1814,6 +1859,16 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
         "unresolved_reference_count":
             sum(1 for r in references if not r["resolved"]),
         "simulation": simulation,
+        "pin_schema": quest_pin_schema.schema_document(),
+        "pin_migration": pin_migration,
+        "migrated_edges": edges,
+        "node_pins": {str(n.get("id")):
+                      quest_pin_schema.pins_for_node(n)
+                      for n in nodes if n.get("id")},
+        "info_portions": info_flow,
+        "refs_complete": refs_complete,
+        "refs_complete_kinds": sorted(refs_complete_kinds),
+        "reference_registry": payload.get("reference_registry"),
     }
 
 
