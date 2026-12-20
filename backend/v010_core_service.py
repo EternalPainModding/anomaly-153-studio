@@ -1523,7 +1523,10 @@ _REF_FUNCTORS = {
 }
 _CONDLIST_FIELDS = ("target_functor", "target", "cond_0", "cond",
                     "condlist_0", "on_init", "on_complete",
-                    "precondition", "action")
+                    "precondition", "action",
+                    # Paket K kind-node expressions carry the same
+                    # functor references as condlist/on_complete.
+                    "condition_expr", "action_expr")
 _REF_TOKEN = re.compile(r"^[A-Za-z0-9_.\-]+$")
 _FUNCTOR_CALL = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\(([^()]*)\)")
 # tm_*.ltx target_functor values are engine function names, not world
@@ -1694,6 +1697,9 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                   node_id=nid)
 
     issues.extend(quest_pin_schema.validate_pin_edges(nodes, edges))
+    # Paket K: real Condition/Action node kinds -- expression
+    # grammar, pins per kind, dead-end kind nodes, stale compiles.
+    issues.extend(quest_pin_schema.validate_node_kinds(nodes, edges))
 
     node_ids = set(id_counts)
     adj: Dict[str, List[str]] = {nid: [] for nid in node_ids}
@@ -1751,7 +1757,8 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
             if in_deg.get(nid, 0) == 0 and not adj.get(nid):
                 node = by_id.get(nid, {})
                 custom = bool(node.get("custom")) or \
-                    nid.startswith("custom_")
+                    nid.startswith("custom_") or \
+                    quest_pin_schema.is_kind_node(node)
                 issue("WARN" if custom else "INFO",
                       "ORPHAN_ISOLATED_NODE",
                       f"Node '{nid}' is not connected to any other node "
@@ -1868,7 +1875,8 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
         for nid in info_flow["consumed"][info]:
             node = _by_id.get(nid, {})
             custom = bool(node.get("custom")) or \
-                nid.startswith("custom_")
+                nid.startswith("custom_") or \
+                quest_pin_schema.is_kind_node(node)
             # Paket J: a mounted config/dialog grants this info --
             # proven external producer, so INFO even for custom
             # nodes instead of a "forgot the producer" warning.
@@ -1968,7 +1976,8 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
         nid = str(n.get("id") or "")
         if not nid:
             continue
-        for field in ("on_complete", "action", "on_init"):
+        for field in ("on_complete", "action", "on_init",
+                      "action_expr"):
             for fname, args in _FUNCTOR_CALL.findall(
                     str(n.get(field) or "")):
                 if fname == "give_task":
@@ -1990,9 +1999,13 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
             continue
         gates = []
         for field in ("cond_0", "cond", "condlist_0", "target",
-                      "target_functor", "precondition"):
-            for group in re.findall(r"\{([^}]*)\}",
-                                    str(n.get(field) or "")):
+                      "target_functor", "precondition",
+                      "condition_expr"):
+            _val = str(n.get(field) or "")
+            if field == "condition_expr":
+                _val = quest_pin_schema.normalize_condition_expr(
+                    _val)[0] or ""
+            for group in re.findall(r"\{([^}]*)\}", _val):
                 for fname, args in _FUNCTOR_CALL.findall(group):
                     label = f"{fname}({args})" if args else fname
                     if label not in gates:
@@ -2007,6 +2020,27 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                            or [])}
     external_with_producer = sorted(
         i for i in external_infos if i in external_producers)
+    # Paket K: event flow through Condition/Action nodes is a node
+    # dependency, not an info-portion (kind nodes grant no
+    # +<kind>_done -- no task exists to grant it).  A kind node fires
+    # only after its event predecessors fired; a quest wired from a
+    # kind node only after that kind node fired (its cond_0 also
+    # carries the compiled {+<quest>_done}/gate tokens).  Legacy
+    # quest->quest event wires keep pure info-portion semantics.
+    _kind_by_id = {str(n.get("id")): quest_pin_schema.node_kind(n)
+                   for n in nodes if n.get("id")}
+    kind_deps: Dict[str, List[str]] = {}
+    for e in edges:
+        u, v = str(e.get("from", "")), str(e.get("to", ""))
+        if u not in _kind_by_id or v not in _kind_by_id or u == v:
+            continue
+        if quest_pin_schema.edge_pin_type(e) != "event":
+            continue
+        if _kind_by_id[u] in quest_pin_schema.KIND_NODE_KINDS or \
+                _kind_by_id[v] in quest_pin_schema.KIND_NODE_KINDS:
+            deps = kind_deps.setdefault(v, [])
+            if u not in deps:
+                deps.append(u)
     granted = set(external_infos) if assume_external else set()
     declared = [str(n.get("id")) for n in nodes if n.get("id")]
     # {-info} gates only hold *before* the info is granted, so nodes
@@ -2028,7 +2062,9 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                     and not any(info in granted
                                 for info in forbids_by.get(nid, [])) \
                     and (not givers
-                         or any(g in fired_set for g in givers)):
+                         or any(g in fired_set for g in givers)) \
+                    and all(d in fired_set
+                            for d in kind_deps.get(nid, [])):
                 fired.append(nid)
                 fired_set.add(nid)
                 granted.update(produced_by.get(nid, []))
@@ -2045,6 +2081,8 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
             "produces": sorted(produced_by.get(nid, [])),
             "granted_before": sorted(granted_so_far),
             "task_started_by": sorted(task_givers.get(nid, [])),
+            "node_kind": _kind_by_id.get(nid, "quest"),
+            "after_nodes": sorted(kind_deps.get(nid, [])),
             "functor_gates": functor_gates.get(nid, []),
         })
         granted_so_far.update(produced_by.get(nid, []))
@@ -2067,6 +2105,8 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                        and not neg_blocked
                        and not [g for g in task_givers.get(nid, [])
                                 if g not in fired_set]
+                       and not [d for d in kind_deps.get(nid, [])
+                                if d not in fired_set]
                        else "blocked"),
             "waits_for": sorted(waits_by.get(nid, [])),
             "waiting_for": waiting,
@@ -2081,6 +2121,10 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
             "waiting_task_givers": sorted(
                 g for g in task_givers.get(nid, [])
                 if g not in fired_set),
+            "node_kind": _kind_by_id.get(nid, "quest"),
+            "waiting_for_nodes": sorted(
+                d for d in kind_deps.get(nid, [])
+                if d not in fired_set),
             "functor_gates": functor_gates.get(nid, []),
         })
     step_by_node = {s["node_id"]: s for s in playthrough}
@@ -2108,6 +2152,8 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                         for k, v in sorted(task_givers.items())},
         "external_task_starts": external_task_starts,
         "functor_gates": functor_gates,
+        "kind_deps": {k: sorted(v)
+                      for k, v in sorted(kind_deps.items())},
         "functor_truth": "not_evaluated",
         "proven_complete": bool(declared) and not blocked
         and not functor_gates and not external_infos,
@@ -2147,6 +2193,12 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                       quest_pin_schema.pins_for_node(n)
                       for n in nodes if n.get("id")},
         "info_portions": info_flow,
+        "node_kinds": {kind: sum(
+            1 for n in nodes
+            if quest_pin_schema.node_kind(n) == kind)
+            for kind in quest_pin_schema.NODE_KINDS},
+        "kind_compiles": quest_pin_schema.desired_kind_compiles(
+            nodes, edges),
         "refs_complete": refs_complete,
         "refs_complete_kinds": sorted(refs_complete_kinds),
         "reference_registry": payload.get("reference_registry"),

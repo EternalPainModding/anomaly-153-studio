@@ -571,6 +571,37 @@ def _save_quest_and_text_locked(payload: dict):
 
     task_id = str(payload.get("task_id") or payload.get("quest_id") or "").strip()
 
+    # Paket K: Condition/Action authoring nodes persist as
+    # node_kind + canonical expression in the overrides store, but
+    # never as a compiled_ltx task section -- their tokens already
+    # compiled into neighbouring quest cond_0/on_complete/on_init,
+    # and a task section would surface as a fake PDA quest.
+    node_kind = str(payload.get("node_kind") or "").strip()
+    kind_ltx_dropped = False
+    if node_kind and node_kind not in quest_pin_schema.NODE_KINDS:
+        return {"ok": False, "code": "BAD_REQUEST",
+                "error": f"Unknown node_kind {node_kind!r}; known: "
+                         f"{sorted(quest_pin_schema.NODE_KINDS)}"}
+    if node_kind in quest_pin_schema.KIND_NODE_KINDS:
+        if not task_id:
+            return {"ok": False, "code": "BAD_REQUEST",
+                    "error": f"{node_kind} node save needs a "
+                             f"quest_id to store it under"}
+        expr_field = quest_pin_schema.NODE_KINDS[node_kind]["expr_field"]
+        normalize = (quest_pin_schema.normalize_condition_expr
+                     if node_kind == "condition"
+                     else quest_pin_schema.normalize_action_expr)
+        canonical, expr_error = normalize(payload.get(expr_field))
+        if canonical is None:
+            return {"ok": False, "code": "INVALID_NODE_EXPR",
+                    "error": f"{node_kind} node '{task_id}': "
+                             f"{expr_error}"}
+        payload = dict(payload)
+        payload[expr_field] = canonical
+        kind_ltx_dropped = bool(compiled_ltx)
+        payload.pop("compiled_ltx", None)
+        compiled_ltx = None
+
     # Collect string updates AND deletions from both schemas before
     # touching disk.  Audit fix: an explicitly empty string means
     # "delete this text" -- previously empty strings were dropped on
@@ -608,6 +639,10 @@ def _save_quest_and_text_locked(payload: dict):
         _set_string(sid, "rus", txt)
 
     warnings = []
+    if kind_ltx_dropped:
+        warnings.append(
+            f"compiled_ltx dropped: {node_kind} nodes compile into "
+            f"neighbouring quest fields, not a task section")
     if compiled_ltx and not task_id:
         warnings.append("compiled_ltx dropped: no task_id/quest_id to store it under")
     if not task_id and not string_updates:
@@ -668,6 +703,10 @@ def _save_quest_and_text_locked(payload: dict):
             else:
                 stored[key] = value
         # Normalise both id spellings so every reader finds the entry.
+        if node_kind in quest_pin_schema.KIND_NODE_KINDS:
+            # Re-saving a former quest entry as a kind node must
+            # not leave its old task section behind.
+            stored.pop("compiled_ltx", None)
         stored["task_id"] = task_id
         stored["quest_id"] = task_id
         stored[project_scope.PROJECT_TAG] = active_project
@@ -745,6 +784,7 @@ def _save_quest_and_text_locked(payload: dict):
         "task_id": task_id,
         "quest_id": task_id,
         "compiled_ltx_saved": bool(task_id and compiled_ltx),
+        "node_kind": node_kind or "quest",
         "saved_string_ids": sorted(
             sid for sid in string_updates if sid not in deleted_string_ids),
         "deleted_string_ids": sorted(deleted_string_ids),
@@ -1003,7 +1043,9 @@ def build_moddb_addon_zip(payload: dict) -> dict:
                 block = str(qdata["compiled_ltx"]).strip()
                 if block and block not in custom_ltx_blocks:
                     custom_ltx_blocks.append(block)
-            elif isinstance(qdata, dict):
+            elif isinstance(qdata, dict) and \
+                    qdata.get("node_kind") not in \
+                    quest_pin_schema.KIND_NODE_KINDS:
                 warnings.append(
                     f"Quest '{qid}' has no compiled_ltx and is not "
                     "included in the export")

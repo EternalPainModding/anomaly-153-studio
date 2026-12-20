@@ -34,6 +34,21 @@ silently compiling to something the author did not mean.
 Migration is lossless: every original edge key is preserved, unknown
 labels are kept and flagged, and already-typed edges pass through
 unchanged.  ``migrate_graph`` never mutates its input.
+
+Paket K adds real Condition/Action *node kinds* on top of the pins:
+a node may carry ``node_kind`` = ``condition`` (with a
+``condition_expr`` condlist gate) or ``action`` (with an
+``action_expr`` effect list).  Absent ``node_kind`` means the legacy
+quest/task node, so every existing graph (campaigns, the 22-node
+Promzone base) keeps its meaning unchanged.  Kind nodes are
+authoring nodes, never tasks: they compile into neighbouring quest
+fields (condlist groups into ``cond_0``, effects into
+``on_complete``/``on_init``) instead of becoming LTX task sections
+that would show up in the PDA.  ``desired_kind_compiles`` is the
+single source of truth for those tokens; the frontend sync
+(``studio_quest_wire.js``) writes exactly them with provenance, and
+the validator flags a graph whose fields no longer contain them
+(stale compile) instead of pretending the wires still mean it.
 """
 from __future__ import annotations
 
@@ -80,6 +95,152 @@ _LEGACY_PINS = {"in": "event_in", "out": "event_out",
 _LABEL_PIN_TYPE = {"give_task": "action", "story_flow": "event",
                    "next": "event"}
 
+# Paket K node kinds.  ``quest`` is the legacy task node (also the
+# meaning of a missing ``node_kind``); ``dialog`` is the legacy
+# ``phr_*`` phrase node.  ``condition``/``action`` are authoring
+# nodes that compile into neighbouring quest fields (see module
+# docstring) and expose only the pins that mean something for them:
+# a condition node *is* a gate (condition_out + event flow through),
+# an action node *is* an effect (action in/out + event flow through).
+NODE_KINDS: Dict[str, Dict[str, Any]] = {
+    "quest": {
+        "label": "Quest",
+        "color": "#38bdf8",
+        "description": "Task node; compiles to an LTX task section.",
+        "pins": ("event_in", "condition_in", "action_in",
+                 "event_out", "condition_out", "action_out"),
+    },
+    "condition": {
+        "label": "Condition",
+        "color": "#4ade80",
+        "description": "Condlist gate (condition_expr); compiles its "
+                       "{...} group(s) into the wired quest cond_0. "
+                       "Never a task section.",
+        "pins": ("event_in", "event_out", "condition_out"),
+        "expr_field": "condition_expr",
+    },
+    "action": {
+        "label": "Action",
+        "color": "#c084fc",
+        "description": "Effect list (action_expr); compiles into the "
+                       "wired quest on_complete/on_init. Never a "
+                       "task section.",
+        "pins": ("event_in", "event_out", "action_in", "action_out"),
+        "expr_field": "action_expr",
+    },
+    "dialog": {
+        "label": "Dialog phrase",
+        "color": "#818cf8",
+        "description": "Legacy phr_* dialog phrase; Event pins only "
+                       "(dialog XML has no condlist/on_complete).",
+        "pins": ("event_in", "event_out"),
+    },
+}
+
+KIND_NODE_KINDS = ("condition", "action")
+
+
+def node_kind(node: Dict[str, Any]) -> str:
+    """Kind of a node; absent/empty ``node_kind`` is the legacy quest.
+
+    ``phr_*`` ids are dialog phrases everywhere in the studio, so
+    they report ``dialog`` unless an explicit kind says otherwise.
+    An unknown explicit kind is returned as-is so the validator can
+    flag it instead of silently treating it as a quest.
+    """
+    raw = str((node or {}).get("node_kind") or "").strip()
+    if raw:
+        return raw
+    if str((node or {}).get("id") or "").startswith("phr_"):
+        return "dialog"
+    return "quest"
+
+
+def is_kind_node(node: Dict[str, Any]) -> bool:
+    return node_kind(node) in KIND_NODE_KINDS
+
+
+# --- Condition/Action expression grammar ---------------------------
+# condition_expr: one or more condlist groups "{+info =functor(x)}",
+# or bare gate tokens ("+info", "-info", "=functor(x)", "!functor(x)")
+# which normalize into a single group.  Effects (%=...%) and bare
+# words are rejected: a condition that secretly grants something, or
+# a typo'd word the engine would ignore, must not compile quietly.
+_COND_TOKEN = re.compile(
+    r"^(?:[+\-][A-Za-z][A-Za-z0-9_]*"
+    r"|[=!][A-Za-z_][A-Za-z0-9_]*\([^(){}%]*\))$")
+# action_expr: effect tokens "%=functor(args)%", "+info"/"-info", or
+# a bare functor call "give_task(x)" which normalizes to the %=...%
+# spelling.  Condlist groups and bare words are rejected.
+_ACTION_TOKEN = re.compile(
+    r"^(?:%=[A-Za-z_][A-Za-z0-9_]*\([^(){}%]*\)%"
+    r"|[+\-][A-Za-z][A-Za-z0-9_]*"
+    r"|[A-Za-z_][A-Za-z0-9_]*\([^(){}%]*\))$")
+
+
+def normalize_condition_expr(expr: Any) -> Tuple[Optional[str], str]:
+    """(canonical condition_expr, error); canonical None on error."""
+    text = " ".join(str(expr or "").split())
+    if not text:
+        return None, "condition_expr is empty"
+    if "%" in text:
+        return None, ("condition_expr must not contain %=...% effects; "
+                      "effects belong on an Action node")
+    if "{" in text or "}" in text:
+        groups = re.findall(r"\{[^{}]*\}", text)
+        rest = re.sub(r"\{[^{}]*\}", " ", text).strip()
+        if rest or not groups:
+            return None, ("condition_expr groups must be complete "
+                          "{...} condlist groups with nothing outside")
+        canonical = []
+        for group in groups:
+            tokens = group[1:-1].split()
+            if not tokens or not all(_COND_TOKEN.match(t)
+                                     for t in tokens):
+                return None, (f"invalid condition token(s) in "
+                              f"{group!r}; expected +info, -info, "
+                              f"=functor(args) or !functor(args)")
+            canonical.append("{" + " ".join(tokens) + "}")
+        return " ".join(canonical), ""
+    tokens = text.split()
+    if not all(_COND_TOKEN.match(t) for t in tokens):
+        return None, ("invalid condition token(s); expected +info, "
+                      "-info, =functor(args) or !functor(args)")
+    return "{" + " ".join(tokens) + "}", ""
+
+
+def normalize_action_expr(expr: Any) -> Tuple[Optional[str], str]:
+    """(canonical action_expr, error); canonical None on error."""
+    text = " ".join(str(expr or "").split())
+    if not text:
+        return None, "action_expr is empty"
+    if "{" in text or "}" in text:
+        return None, ("action_expr must not contain {...} condlist "
+                      "groups; gates belong on a Condition node")
+    tokens = text.split()
+    canonical = []
+    for tok in tokens:
+        if not _ACTION_TOKEN.match(tok):
+            return None, (f"invalid action token {tok!r}; expected "
+                          f"%=functor(args)%, +info, -info or a bare "
+                          f"functor(args) call")
+        if tok[0].isalpha() or tok[0] == "_":
+            tok = f"%={tok}%"
+        canonical.append(tok)
+    return " ".join(canonical), ""
+
+
+def condition_groups(node: Dict[str, Any]) -> List[str]:
+    """Canonical {...} groups of a condition node ([] if invalid)."""
+    canonical, _ = normalize_condition_expr(node.get("condition_expr"))
+    return re.findall(r"\{[^{}]*\}", canonical or "")
+
+
+def action_tokens(node: Dict[str, Any]) -> List[str]:
+    """Canonical effect tokens of an action node ([] if invalid)."""
+    canonical, _ = normalize_action_expr(node.get("action_expr"))
+    return (canonical or "").split()
+
 
 def pins_for_node(node: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Typed pins a node exposes, with whether each carries content.
@@ -87,10 +248,13 @@ def pins_for_node(node: Dict[str, Any]) -> List[Dict[str, Any]]:
     ``active`` reports whether the underlying field already contains
     the signal (e.g. an ``event_out`` whose ``on_complete`` grants an
     info-portion); inactive pins still exist and can be wired, the
-    wiring then creates the content.  Dialog phrases expose the same
-    schema; the frontend only renders/compiles ``event`` pins for
-    them because dialog XML has no condlist/on_complete to write to.
+    wiring then creates the content.  Which pins exist depends on
+    the node kind (Paket K): quest nodes expose all six (unchanged),
+    condition nodes event flow + ``condition_out``, action nodes
+    event flow + ``action_in``/``action_out``, dialog phrases event
+    only.  An unknown kind exposes no pins; the validator flags it.
     """
+    kind = node_kind(node)
     cond = str(node.get("cond_0") or node.get("cond") or "")
     pre = str(node.get("precondition") or "")
     on_complete = str(node.get("on_complete") or "")
@@ -107,8 +271,18 @@ def pins_for_node(node: Dict[str, Any]) -> List[Dict[str, Any]]:
         "action_out": bool(re.search(r"%=", on_complete)
                            or "give_task(" in on_complete),
     }
+    if kind == "condition":
+        active["condition_out"] = bool(condition_groups(node))
+        active["event_in"] = active["event_out"] = True
+    elif kind == "action":
+        active["action_in"] = active["action_out"] = \
+            bool(action_tokens(node))
+        active["event_in"] = active["event_out"] = True
+    allowed = NODE_KINDS.get(kind, {}).get("pins", ())
     pins = []
     for pin_id, (direction, pin_type, label, field) in PIN_DEFS.items():
+        if pin_id not in allowed:
+            continue
         pins.append({
             "id": pin_id, "direction": direction, "type": pin_type,
             "label": label, "color": PIN_TYPES[pin_type]["color"],
@@ -301,28 +475,326 @@ _INFO_GROUP = re.compile(r"\{([^{}]*)\}")
 _INFO_IN_GROUP = re.compile(r"(?<![A-Za-z0-9_])([+\-])([A-Za-z][A-Za-z0-9_]*)")
 
 
+def edge_pin_type(edge: Dict[str, Any]) -> str:
+    declared = str(edge.get("pin_type") or "")
+    if declared in PIN_TYPES:
+        return declared
+    for key in ("from_pin", "to_pin"):
+        pin_type = pin_type_of(edge.get(key))
+        if pin_type:
+            return pin_type
+    if edge.get("label") == "give_task":
+        return "action"
+    return "event"
+
+
+def desired_kind_compiles(nodes: List[Dict[str, Any]],
+                          edges: List[Dict[str, Any]]
+                          ) -> List[Dict[str, Any]]:
+    """Tokens Condition/Action wiring must compile into quest fields.
+
+    Single source of truth (frontend ``syncKindCompiles`` mirrors
+    it): each entry is ``{node_id, field, token, source_ids}`` --
+    ``token`` must be present in that quest node's ``field`` for the
+    graph to mean what its wires say.  Rules:
+
+    * Event flow through kind nodes (quest A -> [kind chain] ->
+      quest B): B's ``cond_0`` waits ``{+A_done}`` plus every
+      condition group in the chain; action effects in the chain go
+      to A's ``on_complete`` (they run when A completes), or to B's
+      ``on_init`` when the chain has no quest predecessor.  A also
+      grants ``+A_done`` like any quest event-out wire.  Kind nodes
+      never grant ``+<kind>_done`` -- no task exists to grant it.
+    * Condition ``condition_out`` -> quest ``condition_in``: the
+      group(s) go into the quest ``cond_0``.
+    * Quest ``action_out`` -> Action ``action_in``: effects go into
+      the quest ``on_complete``.  Action ``action_out`` -> quest
+      ``action_in``: effects go into the quest ``on_init``.
+    * A terminal Action (quest predecessor, no event-out) compiles
+      its effects into the predecessor's ``on_complete`` -- the
+      same as wiring it with an action wire.
+
+    Invalid expressions contribute nothing (the validator errors on
+    them separately); quest<->quest wires are not kind compiles and
+    keep their Paket H/I provenance on the edge itself.
+    """
+    by_id = {str(n.get("id")): n for n in nodes if n.get("id")}
+    kinds = {nid: node_kind(n) for nid, n in by_id.items()}
+    event_in: Dict[str, List[str]] = {}
+    event_out: Dict[str, List[str]] = {}
+    for edge in edges:
+        u, v = str(edge.get("from", "")), str(edge.get("to", ""))
+        if u not in by_id or v not in by_id or u == v:
+            continue
+        if edge_pin_type(edge) == "event":
+            event_in.setdefault(v, []).append(u)
+            event_out.setdefault(u, []).append(v)
+
+    desired: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+
+    def want(node_id: str, field: str, token: str, source_id: str):
+        if not token or kinds.get(node_id) != "quest":
+            return
+        entry = desired.setdefault(
+            (node_id, field, token),
+            {"node_id": node_id, "field": field, "token": token,
+             "source_ids": []})
+        if source_id not in entry["source_ids"]:
+            entry["source_ids"].append(source_id)
+
+    def kind_ancestors(start_ids: List[str]):
+        """(quest predecessor ids, kind nodes) walking event wires
+        backwards through kind nodes only (cycle-safe)."""
+        quest_preds: List[str] = []
+        kind_nodes: List[Dict[str, Any]] = []
+        seen = set()
+        stack = list(start_ids)
+        while stack:
+            cur = stack.pop()
+            if cur in seen or cur not in by_id:
+                continue
+            seen.add(cur)
+            if kinds[cur] == "quest":
+                if cur not in quest_preds:
+                    quest_preds.append(cur)
+                continue
+            if kinds[cur] not in KIND_NODE_KINDS:
+                continue
+            kind_nodes.append(by_id[cur])
+            stack.extend(event_in.get(cur, []))
+        return quest_preds, kind_nodes
+
+    # Event flow into a quest through a kind chain.
+    for nid, node in by_id.items():
+        if kinds[nid] != "quest":
+            continue
+        kind_preds = [p for p in event_in.get(nid, [])
+                       if kinds.get(p) in KIND_NODE_KINDS]
+        if not kind_preds:
+            continue
+        quest_preds, chain = kind_ancestors(kind_preds)
+        for pred in sorted(quest_preds):
+            want(nid, "cond_0", "{+" + pred + "_done}", pred)
+        for knode in chain:
+            kid = str(knode.get("id"))
+            if kinds[kid] == "condition":
+                for group in condition_groups(knode):
+                    want(nid, "cond_0", group, kid)
+            else:
+                for tok in action_tokens(knode):
+                    if quest_preds:
+                        for pred in sorted(quest_preds):
+                            want(pred, "on_complete", tok, kid)
+                    else:
+                        want(nid, "on_init", tok, kid)
+
+    for nid, node in by_id.items():
+        if kinds[nid] not in KIND_NODE_KINDS:
+            continue
+        # Quest event-out into a kind node grants +<quest>_done,
+        # exactly like a quest->quest event wire.
+        for pred in event_in.get(nid, []):
+            if kinds.get(pred) == "quest":
+                want(pred, "on_complete", f"+{pred}_done", nid)
+        # Terminal action: effects run on predecessor completion.
+        if kinds[nid] == "action" and not event_out.get(nid):
+            quest_preds, _chain = kind_ancestors([nid])
+            for pred in sorted(quest_preds):
+                for tok in action_tokens(node):
+                    want(pred, "on_complete", tok, nid)
+
+    # Typed provider wires.
+    for edge in edges:
+        u, v = str(edge.get("from", "")), str(edge.get("to", ""))
+        if u not in by_id or v not in by_id:
+            continue
+        pin_type = edge_pin_type(edge)
+        if pin_type == "condition" and kinds[u] == "condition" \
+                and kinds[v] == "quest":
+            for group in condition_groups(by_id[u]):
+                want(v, "cond_0", group, u)
+        elif pin_type == "action" and kinds[u] == "quest" \
+                and kinds[v] == "action":
+            for tok in action_tokens(by_id[v]):
+                want(u, "on_complete", tok, v)
+        elif pin_type == "action" and kinds[u] == "action" \
+                and kinds[v] == "quest":
+            for tok in action_tokens(by_id[u]):
+                want(v, "on_init", tok, u)
+
+    return [desired[key] for key in sorted(desired)]
+
+
+def _token_present(field_value: str, token: str) -> bool:
+    if token.startswith("{"):
+        return token in field_value
+    return token in field_value.split()
+
+
+def validate_node_kinds(nodes: List[Dict[str, Any]],
+                        edges: List[Dict[str, Any]]
+                        ) -> List[Dict[str, Any]]:
+    """Node-kind issues: unknown kind, bad/empty expression, pins a
+    kind does not expose, kind nodes that gate/run nothing, and
+    stale compiles (desired token missing from the quest field)."""
+    issues: List[Dict[str, Any]] = []
+
+    def issue(severity, code, en, ru, node_id=None, **extra):
+        entry = {"severity": severity, "code": code,
+                 "message_en": en, "message_ru": ru}
+        if node_id is not None:
+            entry["node_id"] = node_id
+        entry.update(extra)
+        issues.append(entry)
+
+    by_id = {str(n.get("id")): n for n in nodes if n.get("id")}
+    kinds = {nid: node_kind(n) for nid, n in by_id.items()}
+    for nid, node in by_id.items():
+        kind = kinds[nid]
+        if kind not in NODE_KINDS:
+            issue("ERROR", "UNKNOWN_NODE_KIND",
+                  f"Node '{nid}' has unknown node_kind {kind!r}; "
+                  f"known kinds: {sorted(NODE_KINDS)} (absent = "
+                  f"quest).",
+                  f"Узел '{nid}' имеет неизвестный node_kind "
+                  f"{kind!r}.", node_id=nid)
+            continue
+        if kind in KIND_NODE_KINDS:
+            field = NODE_KINDS[kind]["expr_field"]
+            normalize = (normalize_condition_expr
+                         if kind == "condition"
+                         else normalize_action_expr)
+            canonical, error = normalize(node.get(field))
+            if canonical is None:
+                empty = not str(node.get(field) or "").strip()
+                issue("ERROR",
+                      f"{kind.upper()}_EXPR_"
+                      f"{'EMPTY' if empty else 'INVALID'}",
+                      f"{NODE_KINDS[kind]['label']} node '{nid}': "
+                      f"{error}; it compiles to nothing until fixed.",
+                      f"Узел '{nid}': {error}.", node_id=nid)
+            if node.get("bound_object_id") or node.get("bound_ref"):
+                issue("WARN", "KIND_NODE_BOUND_OBJECT",
+                      f"{NODE_KINDS[kind]['label']} node '{nid}' is "
+                      f"bound to a placed object; bindings belong "
+                      f"on quest nodes, the binding is ignored here.",
+                      f"Узел '{nid}' привязан к объекту; привязки "
+                      f"относятся к квестовым узлам.", node_id=nid)
+
+    # Pins must exist on the endpoint's kind.
+    for edge in edges:
+        u, v = str(edge.get("from", "")), str(edge.get("to", ""))
+        for nid, pin_key in ((u, "from_pin"), (v, "to_pin")):
+            pin = edge.get(pin_key)
+            if nid not in by_id or not pin or str(pin) not in PIN_DEFS:
+                continue
+            kind = kinds[nid]
+            if kind in NODE_KINDS and \
+                    str(pin) not in NODE_KINDS[kind]["pins"]:
+                issue("ERROR", "PIN_NOT_ON_NODE_KIND",
+                      f"Edge '{u} -> {v}' uses pin '{pin}', which a "
+                      f"{kind} node does not expose (pins: "
+                      f"{', '.join(NODE_KINDS[kind]['pins'])}).",
+                      f"Связь '{u} -> {v}' использует пин '{pin}', "
+                      f"которого нет у узла типа {kind}.",
+                      node_id=nid)
+
+    # Kind nodes that gate/run nothing downstream.
+    event_out: Dict[str, List[str]] = {}
+    typed_out: Dict[str, List[str]] = {}
+    typed_in: Dict[str, List[str]] = {}
+    for edge in edges:
+        u, v = str(edge.get("from", "")), str(edge.get("to", ""))
+        if u not in by_id or v not in by_id:
+            continue
+        if edge_pin_type(edge) == "event":
+            event_out.setdefault(u, []).append(v)
+        else:
+            typed_out.setdefault(u, []).append(v)
+            typed_in.setdefault(v, []).append(u)
+
+    def reaches_quest(start: str) -> bool:
+        seen, stack = set(), list(event_out.get(start, []))
+        while stack:
+            cur = stack.pop()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            if kinds.get(cur) == "quest":
+                return True
+            stack.extend(event_out.get(cur, []))
+        return False
+
+    for nid in by_id:
+        kind = kinds[nid]
+        if kind == "condition" and not reaches_quest(nid) \
+                and not typed_out.get(nid):
+            issue("WARN", "CONDITION_NODE_NO_CONSUMER",
+                  f"Condition node '{nid}' gates nothing: wire its "
+                  f"Condition OUT (or Event OUT) into a quest node "
+                  f"or its group never reaches a condlist.",
+                  f"Узел-условие '{nid}' ничего не ограничивает.",
+                  node_id=nid)
+        if kind == "action" and not reaches_quest(nid) \
+                and not typed_out.get(nid) and not typed_in.get(nid) \
+                and event_out.get(nid):
+            # Terminal actions (no event-out) compile into their
+            # predecessor; an action wired into a dead-end chain
+            # compiles nowhere.
+            issue("WARN", "ACTION_NODE_NO_TARGET",
+                  f"Action node '{nid}' runs nowhere: its event "
+                  f"chain reaches no quest node, so its effects "
+                  f"never compile into on_complete/on_init.",
+                  f"Узел-действие '{nid}' никуда не ведёт.",
+                  node_id=nid)
+
+    # Stale compile: wires promise tokens the quest fields lack.
+    for want in desired_kind_compiles(nodes, edges):
+        target = by_id.get(want["node_id"], {})
+        value = str(target.get(want["field"]) or "")
+        if not _token_present(value, want["token"]):
+            issue("ERROR", "KIND_NODE_COMPILE_STALE",
+                  f"Quest '{want['node_id']}' {want['field']} is "
+                  f"missing compiled token {want['token']!r} from "
+                  f"{'/'.join(want['source_ids'])}; the wire exists "
+                  f"but the field no longer carries it (hand edit?). "
+                  f"Rewire or edit the Condition/Action node to "
+                  f"resync before saving/exporting.",
+                  f"В поле {want['field']} узла "
+                  f"'{want['node_id']}' нет скомпилированного "
+                  f"токена {want['token']!r}.",
+                  node_id=want["node_id"], ref=want["token"])
+    return issues
+
+
 def info_portion_flow(nodes: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Info-portions produced/consumed inside this graph.
 
     Producers: ``+info`` in on_init/on_complete and ``give_info``
-    style fields.  Consumers: ``{+info}`` in cond/target/
-    precondition and ``has_info``.  A consumer without an in-graph
-    producer is *reported*, not automatically an error: base-game
-    dialogs/scripts outside the graph grant most info-portions.
+    style fields, plus an Action node's ``action_expr``.  Consumers:
+    ``{+info}`` in cond/target/precondition and ``has_info``, plus a
+    Condition node's ``condition_expr``.  A consumer without an
+    in-graph producer is *reported*, not automatically an error:
+    base-game dialogs/scripts outside the graph grant most
+    info-portions.
     """
     produced: Dict[str, List[str]] = {}
     consumed: Dict[str, List[str]] = {}
     consumed_negative: Dict[str, List[str]] = {}
     for node in nodes:
         nid = str(node.get("id") or "")
-        for field in ("on_init", "on_complete", "give_info"):
+        for field in ("on_init", "on_complete", "give_info",
+                      "action_expr"):
             for info in _INFO_PRODUCER.findall(str(node.get(field) or "")):
                 produced.setdefault(info, [])
                 if nid not in produced[info]:
                     produced[info].append(nid)
         for field in ("cond_0", "cond", "condlist_0", "target",
-                      "target_functor", "precondition", "has_info"):
+                      "target_functor", "precondition", "has_info",
+                      "condition_expr"):
             val = str(node.get(field) or "")
+            if field == "condition_expr":
+                val = normalize_condition_expr(val)[0] or ""
             hits = []
             for group in _INFO_GROUP.findall(val):
                 for sign, info in _INFO_IN_GROUP.findall(group):
@@ -363,4 +835,12 @@ def schema_document() -> Dict[str, Any]:
         ],
         "compatibility": "same-type only (event->event, "
                          "condition->condition, action->action)",
+        "node_kinds": {
+            kind: {"label": spec["label"], "color": spec["color"],
+                   "description": spec["description"],
+                   "pins": list(spec["pins"]),
+                   **({"expr_field": spec["expr_field"]}
+                      if "expr_field" in spec else {})}
+            for kind, spec in NODE_KINDS.items()
+        },
     }
