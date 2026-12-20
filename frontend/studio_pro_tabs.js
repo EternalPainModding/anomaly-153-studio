@@ -600,7 +600,7 @@
                 <li>Click any node in the <b>visual node graph</b>: The right inspector shows the live <b>Quest Title & Description (EN / RU)</b>, preconditions (<code>condlist</code>), rewards (<code>on_complete</code>), and linked dialogs.</li>
                 <li><b>Export All Custom (.zip)</b> (quest toolbar) opens a panel -- set mod archive name, version and author and check the preview line (exact <code>exports/&lt;name&gt;_v&lt;version&gt;.zip</code> filename, sanitizing announced) before exporting; an existing archive with the same filename is replaced, warnings are shown in the panel, and a failed export says so instead of downloading nothing silently.</li>
                 <li><b>Item Cloner</b> (quest toolbar) opens a panel -- pick a verified quest-item template, set the new section ID and inventory display name, and check the preview line (exact section and <code>inv_name = st_&lt;section&gt;_name</code> string id) before cloning. Cloning an existing section ID replaces that custom item, and the result line says so.</li>
-                <li><b>Honest failures:</b> if graph autosave or live validation cannot reach the backend, the toast/badge say so (<b>Validation: unavailable</b> is not an OK) and both retry on the next edit -- a failed save never silently stops later saves. Copy buttons (console log, Lua script, quest snippets, launch command) only claim "copied" after the clipboard write really succeeded. Destructive actions ask in an in-app dialog (Cancel is focused, Esc cancels).</li>
+                <li><b>Honest failures:</b> if graph autosave or live validation cannot reach the backend, the toast/badge say so (<b>Validation: unavailable</b> is not an OK) and both retry on the next edit -- a failed save never silently stops later saves. Copy buttons (console log, Lua script, quest snippets, launch command) only claim "copied" after the clipboard write really succeeded. Destructive actions ask in an in-app dialog (Cancel is focused, Esc cancels). If a campaign/dialog graph, quest-node/template/tip save, quest-item spawn, particle preset, Zone Director save or landscape step fails, the status line/toast names the backend error and nothing is claimed saved; a failed graph load keeps the previous graph (and its identity) instead of showing an empty canvas. Zone Director entities placed without a mounted <code>level.ai</code> get LVID/GVID 0 (no AI ids) -- never invented ids.</li>
                 <li>Under <b>Loadscreen Tips</b> you can edit the loadscreen strings from the mounted configs (<code>ls_header</code>, <code>ls_tip_1</code> ..) or add custom tips; the badge shows the real count.</li>
               </ul>
             </div>
@@ -827,10 +827,19 @@
   // the Paket M reset (entry already removed, persistence disarmed
   // so the old canvas can never re-save over the reset).
   async function loadFreshCampaignGraph(fileName) {
-    const res = await fetch("/api/quests/campaign/" + encodeURIComponent(fileName));
+    // Paket AL: ok:false (campaign not found) used to become an
+    // empty canvas that was then armed as the persistence
+    // baseline -- a reset claimed success and the next edit
+    // saved the empty graph over the real one.  Throw before
+    // touching history/canvas; callers keep the previous graph.
+    const graph = await window.studioFetchJson(
+      "/api/quests/campaign/" + encodeURIComponent(fileName));
+    if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+      throw new Error("Campaign graph response has no nodes/edges");
+    }
     window.studioHistory?.clearKinds(["graph"]);
     currentLayoutMode = "serpentine";
-    currentGraph = await res.json();
+    currentGraph = graph;
     (currentGraph.nodes || []).forEach((n) => {
       n.title_en = n.title_en || n.title_text || n.title || n.id;
       n.descr_en = n.descr_en || n.descr_text || n.subtitle || "";
@@ -851,6 +860,7 @@
 
   async function loadCampaignGraph(fileName) {
     await window.flushQuestGraphPersistence?.(); // save old graph first
+    const prevIdentity = { ..._graphIdentity };
     beginGraphLoad("quest", fileName);
     const sel = document.getElementById("qCampaignSelect");
     if (sel && [...sel.options].some((o) => o.value === fileName)) {
@@ -865,7 +875,23 @@
       if (await restorePersistedGraph("quest", fileName)) return;
       await loadFreshCampaignGraph(fileName);
     } catch (e) {
+      // Paket AL: was console-only -- the old graph stayed on
+      // screen under the new campaign's name with persistence
+      // disarmed, so edits silently never saved.  Restore the
+      // previous identity/baseline and say so.
       console.error("Failed to load campaign graph:", e);
+      _graphIdentity = prevIdentity;
+      armGraphPersistenceBaseline();
+      if (sel && [...sel.options].some(
+          (o) => o.value === prevIdentity.graph_id)) {
+        sel.value = prevIdentity.graph_id;
+      }
+      renderQuestSidebarList();
+      renderBlueprintGraph();
+      (window.showStudioToast || console.error)(
+        `Campaign '${fileName}' could not be loaded ` +
+        `(${(e && e.message) || e}) -- previous graph kept, ` +
+        "nothing was overwritten.", true);
     }
   }
 
@@ -890,10 +916,15 @@
 
   // Fresh dialog graph, ignoring any persisted entry (reset path).
   async function loadFreshDialogGraph(dialogId) {
-    const res = await fetch("/api/quests/dialog/" + encodeURIComponent(dialogId));
+    // Paket AL: same ok:false-as-empty-canvas bug as campaigns.
+    const graph = await window.studioFetchJson(
+      "/api/quests/dialog/" + encodeURIComponent(dialogId));
+    if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+      throw new Error("Dialog graph response has no nodes/edges");
+    }
     window.studioHistory?.clearKinds(["graph"]);
     currentLayoutMode = "serpentine";
-    currentGraph = await res.json();
+    currentGraph = graph;
     currentGraph.is_dialog = true;
     computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
     selectedQuestNode = (currentGraph.nodes && currentGraph.nodes[0]) || null;
@@ -987,9 +1018,24 @@
       listEl.querySelectorAll(".list-item").forEach((el) => {
         el.addEventListener("click", async () => {
           await window.flushQuestGraphPersistence?.();
+          const prevIdentity = { ..._graphIdentity };
           beginGraphLoad("dialog", el.dataset.did);
-          if (await restorePersistedGraph("dialog", el.dataset.did)) return;
-          await loadFreshDialogGraph(el.dataset.did);
+          try {
+            if (await restorePersistedGraph("dialog", el.dataset.did)) return;
+            await loadFreshDialogGraph(el.dataset.did);
+          } catch (e) {
+            // Paket AL: was an unhandled rejection with the old
+            // graph shown under the dialog identity, disarmed.
+            console.error("Failed to load dialog graph:", e);
+            _graphIdentity = prevIdentity;
+            armGraphPersistenceBaseline();
+            renderQuestSidebarList();
+            renderBlueprintGraph();
+            (window.showStudioToast || console.error)(
+              `Dialog '${el.dataset.did}' could not be loaded ` +
+              `(${(e && e.message) || e}) -- previous graph kept, ` +
+              "nothing was overwritten.", true);
+          }
         });
       });
     } else if (activeSubTab === "tips") {
@@ -3492,19 +3538,25 @@
         cond: document.getElementById("qiCond0")?.value || "",
         on_complete: document.getElementById("qiOnComplete")?.value || "",
       };
-      const r = await fetch("/api/quests/save_template", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const d = await r.json();
-      if (d && d.ok) {
-        cachedQuestPresets = null;
-        _questPresetsPromise = null;
-        await selectBlueprintNode(n);
-        const msgEl = document.getElementById("qiSaveMsg");
-        if (msgEl) msgEl.textContent = `Saved reusable template: "${customName}"!`;
+      const msgEl = document.getElementById("qiSaveMsg");
+      try {
+        await window.studioFetchJson("/api/quests/save_template", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } catch (e) {
+        // Paket AL: was silent on ok:false and an unhandled
+        // rejection on network failure.
+        if (msgEl) msgEl.textContent =
+          `Template NOT saved: ${(e && e.message) || e}`;
+        return;
       }
+      cachedQuestPresets = null;
+      _questPresetsPromise = null;
+      await selectBlueprintNode(n);
+      const msgEl2 = document.getElementById("qiSaveMsg");
+      if (msgEl2) msgEl2.textContent = `Saved reusable template: "${customName}"!`;
     });
 
     document.getElementById("btnPreviewQuestItemOgf")?.addEventListener("click", async () => {
@@ -3527,7 +3579,9 @@
       const sz = parseFloat(document.getElementById("qiSpawnZ")?.value ?? String(locInfo.coords[2]));
       const targetLevel = n.spawn_level || locInfo.level || window.currentLevel || "l01_escape";
 
-      const r = await fetch("/api/placement/action", {
+      let d;
+      try {
+        d = await window.studioFetchJson("/api/placement/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -3542,10 +3596,18 @@
           snap_to_ai_y: true,
           mesh: itemInfo.mesh,
         }),
-      });
-      const d = await r.json();
+        });
+      } catch (e) {
+        const msgEl = document.getElementById("qiSaveMsg");
+        if (msgEl) msgEl.textContent =
+          `Quest item NOT spawned: ${(e && e.message) || e}`;
+        (window.showStudioToast || console.error)(
+          `Quest item '${itemSec}' was not spawned: ` +
+          `${(e && e.message) || e}`, true);
+        return;
+      }
       const msgEl = document.getElementById("qiSaveMsg");
-      if (d && d.ok && d.object) {
+      if (d && d.object) {
         n.spawn_x = d.object.x;
         n.spawn_y = d.object.y;
         n.spawn_z = d.object.z;
@@ -3567,6 +3629,9 @@
         const notice = `Spawned "${itemSec}" on ${d.object.level} at (${d.object.x}, ${d.object.y}, ${d.object.z}) [LVID ${d.object.lvid}, GVID ${d.object.gvid}]!`;
         if (msgEl) msgEl.textContent = notice;
         (window.showStudioToast || console.log)(notice, false);
+      } else if (msgEl) {
+        msgEl.textContent =
+          "Quest item NOT spawned: backend returned no object.";
       }
     });
 
@@ -3646,7 +3711,9 @@
 
       const ltxBlock = `[${n.id}]\nicon = ${n.icon || "ui_inGame2_Put_v_pripyat"}\nstoryline = ${n.storyline ? "true" : "false"}\nprior = ${n.prior || 20}\ntitle = ${n.title_id || "st_" + n.id + "_title"}\ndescr = ${n.descr_id || "st_" + n.id + "_descr"}\ntarget = ${n.target_functor || "esc_smart_terrain_7_11"}\ncondlist_0 = ${n.cond_0 || "complete"}\non_complete = ${n.on_complete || "%=inc_faction_goodwill_to_actor(stalker:50)%"}\n`;
 
-      const res = await fetch("/api/quests/save_node", {
+      let out;
+      try {
+        out = await window.studioFetchJson("/api/quests/save_node", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -3667,10 +3734,18 @@
             [n.descr_id || "st_" + n.id + "_descr"]: n.descr_ru,
           },
         }),
-      });
-      const out = await res.json();
+        });
+      } catch (e) {
+        // Paket AL: was a bare "Error" (no reason) on ok:false
+        // and an unhandled rejection on network failure.
+        const msgEl = document.getElementById("qiSaveMsg");
+        if (msgEl) msgEl.textContent =
+          `Quest node NOT saved to LTX/XML: ${(e && e.message) || e} ` +
+          "(canvas edits stay; graph autosave is separate)";
+        return;
+      }
       const msgEl = document.getElementById("qiSaveMsg");
-      if (msgEl) msgEl.textContent = out.ok ? "Saved to LTX & String-Table XML!" : "Error";
+      if (msgEl) msgEl.textContent = "Saved to LTX & String-Table XML!";
       renderBlueprintGraph();
       renderQuestSidebarList();
     });
@@ -3732,13 +3807,23 @@
       const idVal = document.getElementById("lsTipId").value.trim();
       const engVal = document.getElementById("lsTipEng").value.trim();
       const rusVal = document.getElementById("lsTipRus").value.trim();
-      const res = await fetch("/api/save_loadscreen_tip", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: idVal, eng: engVal, rus: rusVal }),
-      });
-      const out = await res.json();
-      if (out.ok) {
+      try {
+        await window.studioFetchJson("/api/save_loadscreen_tip", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: idVal, eng: engVal, rus: rusVal }),
+        });
+      } catch (e) {
+        // Paket AL: silent on ok:false, unhandled on network.
+        const st = document.getElementById("lsSaveStatus");
+        if (st) {
+          st.style.color = "#f87171";
+          st.textContent =
+            `Tip NOT saved: ${(e && e.message) || e}`;
+        }
+        return;
+      }
+      {
         tip.id = idVal;
         tip.eng = engVal;
         tip.rus = rusVal;
@@ -4568,23 +4653,27 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           "Nothing to save: no particle effect selected (no catalog in this build).";
         return;
       }
-      const res = await fetch("/api/save_particle", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: selectedParticle.name,
-          max_particles: ptConfig.max,
-          rate: ptConfig.rate,
-          speed: ptConfig.speed,
-          size: ptConfig.size,
-          color: ptConfig.color,
-        }),
-      });
-      const out = await res.json();
       const st = document.getElementById("ptSaveStatus");
-      if (st) st.textContent = out.ok
-          ? `Preview preset stored locally for ${selectedParticle.name} (JSON note on export; particles.xr unchanged, no in-game effect).`
-          : `Save failed: ${window.studioBackendError ? window.studioBackendError(out, res.status) : "backend error"}`;
+      try {
+        await window.studioFetchJson("/api/save_particle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: selectedParticle.name,
+            max_particles: ptConfig.max,
+            rate: ptConfig.rate,
+            speed: ptConfig.speed,
+            size: ptConfig.size,
+            color: ptConfig.color,
+          }),
+        });
+      } catch (e) {
+        if (st) st.textContent =
+          `Save failed: ${(e && e.message) || e} (preset not stored)`;
+        return;
+      }
+      if (st) st.textContent =
+        `Preview preset stored locally for ${selectedParticle.name} (JSON note on export; particles.xr unchanged, no in-game effect).`;
     });
   }
 
@@ -4884,15 +4973,22 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     document.getElementById("btnEdenSaveCompile")?.addEventListener("click", async () => {
       const lvl = getCurrentLevel() || "l01_escape";
       edenCampaign.level = lvl;
-      const res = await fetch("/api/eden/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(edenCampaign),
-      });
-      const out = await res.json();
-      if (out.ok) {
-        (window.showStudioToast || alert)(`Zone 3D Director campaign for '${lvl}' compiled & saved!\n\n• 3D Objects: ${out.entities_count}\n• Sync Links: ${out.links_count}\n\nYou can now export it with 1 click as a .db0 / .zip mod archive!`);
+      let out;
+      try {
+        out = await window.studioFetchJson("/api/eden/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(edenCampaign),
+        });
+      } catch (e) {
+        // Paket AL: silent on ok:false/network; also the last
+        // native alert() fallback in the frontend.
+        (window.showStudioToast || console.error)(
+          `Zone 3D Director campaign for '${lvl}' was NOT saved: ` +
+          `${(e && e.message) || e}`, true);
+        return;
       }
+      (window.showStudioToast || console.log)(`Zone 3D Director campaign for '${lvl}' compiled & saved!\n\n• 3D Objects: ${out.entities_count}\n• Sync Links: ${out.links_count}\n\nYou can now export it with 1 click as a .db0 / .zip mod archive!`);
     });
 
     // Direct LMB Dragging for Zone 3D Director objects + Click handler for placing/linking
@@ -4991,16 +5087,24 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       const pt = hits[0].point;
       const lvl = getCurrentLevel() || "l01_escape";
 
-      // Query nearest AI node (< 2 ms C accelerator)
-      let lvid = 1, gvid = 1;
+      // Query nearest AI node (< 2 ms C accelerator).
+      // Paket AL: failure used to invent LVID/GVID 1 -- a real
+      // node somewhere else on the map.  0 = no AI ids (the
+      // placement convention), and the toast says so.
+      let lvid = 0, gvid = 0;
       try {
-        const nr = await fetch(`/api/nearest_ai_node/${encodeURIComponent(lvl)}?x=${pt.x.toFixed(2)}&y=${pt.y.toFixed(2)}&z=${pt.z.toFixed(2)}`);
-        const nd = await nr.json();
-        if (nd && typeof nd.level_vertex_id === "number") {
+        const nd = await window.studioFetchJson(
+          `/api/nearest_ai_node/${encodeURIComponent(lvl)}?x=${pt.x.toFixed(2)}&y=${pt.y.toFixed(2)}&z=${pt.z.toFixed(2)}`);
+        if (typeof nd.level_vertex_id === "number") {
           lvid = nd.level_vertex_id;
-          gvid = nd.game_vertex_id || 1;
+          gvid = typeof nd.game_vertex_id === "number"
+            ? nd.game_vertex_id : 0;
         }
-      } catch (e) {}
+      } catch (e) {
+        (window.showStudioToast || console.error)(
+          `No AI node for '${lvl}' (${(e && e.message) || e}) -- ` +
+          "entity placed with LVID/GVID 0 (no AI ids).", true);
+      }
 
       const idx = (edenCampaign.entities?.length || 0) + 1;
       const newEnt = {
@@ -5041,10 +5145,25 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       if (lvl && lvl !== lastCheckedLevel) {
         lastCheckedLevel = lvl;
         try {
-          const r = await fetch(`/api/eden/${encodeURIComponent(lvl)}`);
-          edenCampaign = await r.json();
+          const data = await window.studioFetchJson(
+            `/api/eden/${encodeURIComponent(lvl)}`);
+          if (!Array.isArray(data.entities)
+              || !Array.isArray(data.links)) {
+            throw new Error("Eden campaign response is malformed");
+          }
+          edenCampaign = data;
           rebuildEden3DObjects();
-        } catch (e) {}
+        } catch (e) {
+          // Paket AL: silent -- the previous level's entities
+          // stayed on screen as if they belonged to this level,
+          // and lastCheckedLevel blocked any retry.
+          lastCheckedLevel = "";
+          (window.showStudioToast || console.error)(
+            `Zone 3D Director campaign for '${lvl}' could not be ` +
+            `loaded (${(e && e.message) || e}) -- showing the ` +
+            "previous state; it will retry on the next level sync.",
+            true);
+        }
       }
     };
   }
@@ -5349,21 +5468,25 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         world_size: 400.0,
         exaggeration: 2.5,
       };
-      const res = await fetch("/api/landscape/fetch_opentopomap", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const out = await res.json().catch(() => null);
-      if (res.ok && out && out.ok) {
+      try {
+        const out = await window.studioFetchJson(
+          "/api/landscape/fetch_opentopomap", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
         lsGridRes = out.grid_res;
         lsWorldSize = out.world_size;
         lsHeights = out.heights;
         buildOrUpdateLandscapeMesh3D(out.opentopomap_texture_b64);
         if (st) st.textContent = `${out.label} loaded (${out.real_elevation_range_m[0]}m..${out.real_elevation_range_m[1]}m ASL)!`;
-      } else if (st) {
-        st.style.color = "#f87171";
-        st.textContent = `Landscape unavailable: ${window.studioBackendError(out, res.status)}`;
+      } catch (e) {
+        // Paket AL: network throw left "Loading..." forever.
+        if (st) {
+          st.style.color = "#f87171";
+          st.textContent =
+            `Landscape unavailable: ${(e && e.message) || e}`;
+        }
       }
     });
 
@@ -5373,29 +5496,40 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       if (!f) return;
       const reader = new FileReader();
       reader.onload = async () => {
-        const res = await fetch("/api/landscape/import_heightmap", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            filename: f.name,
-            data_b64: reader.result,
-            grid_res: 96,
-            world_size: 400.0,
-            min_height: 0.0,
-            max_height: 45.0,
-          }),
-        });
-        const out = await res.json().catch(() => null);
         const st = document.getElementById("lsStatusMsg");
-        if (res.ok && out && out.ok) {
+        try {
+          const out = await window.studioFetchJson(
+            "/api/landscape/import_heightmap", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                filename: f.name,
+                data_b64: reader.result,
+                grid_res: 96,
+                world_size: 400.0,
+                min_height: 0.0,
+                max_height: 45.0,
+              }),
+            });
           lsGridRes = out.grid_res;
           lsWorldSize = out.world_size;
           lsHeights = out.heights;
           buildOrUpdateLandscapeMesh3D("");
           if (st) st.textContent = `Heightmap '${f.name}' imported (${out.vertex_count} Vertices)!`;
-        } else if (st) {
+        } catch (e) {
+          if (st) {
+            st.style.color = "#f87171";
+            st.textContent =
+              `Heightmap import unavailable: ${(e && e.message) || e}`;
+          }
+        }
+      };
+      reader.onerror = () => {
+        const st = document.getElementById("lsStatusMsg");
+        if (st) {
           st.style.color = "#f87171";
-          st.textContent = `Heightmap import unavailable: ${window.studioBackendError(out, res.status)}`;
+          st.textContent =
+            `Heightmap '${f.name}' could not be read in the browser.`;
         }
       };
       reader.readAsDataURL(f);
@@ -5408,20 +5542,20 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       { id: "btnLsPresetHills", p: "hills" },
     ].forEach(({ id, p }) => {
       document.getElementById(id)?.addEventListener("click", async () => {
-        const res = await fetch("/api/landscape/preset", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ preset: p, grid_res: 96, world_size: 400.0 }),
-        });
-        const out = await res.json().catch(() => null);
-        if (res.ok && out && out.ok) {
+        try {
+          const out = await window.studioFetchJson(
+            "/api/landscape/preset", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ preset: p, grid_res: 96, world_size: 400.0 }),
+            });
           lsGridRes = out.grid_res;
           lsWorldSize = out.world_size;
           lsHeights = out.heights;
           buildOrUpdateLandscapeMesh3D("");
-        } else {
+        } catch (e) {
           const st = document.getElementById("lsStatusMsg");
-          if (st) { st.style.color = "#f87171"; st.textContent = `Landscape preset unavailable: ${window.studioBackendError(out, res.status)}`; }
+          if (st) { st.style.color = "#f87171"; st.textContent = `Landscape preset unavailable: ${(e && e.message) || e}`; }
         }
       });
     });
@@ -5482,25 +5616,35 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     });
 
     document.getElementById("btnCompileLandscapeCform")?.addEventListener("click", async () => {
-      if (!lsHeights.length) return;
-      const lvlName = (getCurrentLevel() || "l99_custom_terrain").replace(":", "_");
-      const res = await fetch("/api/landscape/compile_cform", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          level_name: lvlName,
-          grid_res: lsGridRes,
-          world_size: lsWorldSize,
-          heights: lsHeights,
-        }),
-      });
-      const out = await res.json().catch(() => null);
       const st = document.getElementById("lsStatusMsg");
-      if (res.ok && out && out.ok && st) {
-        st.innerHTML = `Compiled!<br>• <code>${escapeHtml(out.cform_path)}</code> (${(out.cform_bytes / 1024).toFixed(1)} KB)<br>• 16-Bit PNG: <code>${escapeHtml(out.heightmap_png)}</code>`;
-      } else if (st) {
-        st.style.color = "#f87171";
-        st.textContent = `Landscape compile unavailable: ${window.studioBackendError(out, res.status)}`;
+      if (!lsHeights.length) {
+        if (st) {
+          st.style.color = "#f87171";
+          st.textContent =
+            "Nothing to compile: load a DEM, heightmap or preset first.";
+        }
+        return;
+      }
+      const lvlName = (getCurrentLevel() || "l99_custom_terrain").replace(":", "_");
+      try {
+        const out = await window.studioFetchJson(
+          "/api/landscape/compile_cform", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              level_name: lvlName,
+              grid_res: lsGridRes,
+              world_size: lsWorldSize,
+              heights: lsHeights,
+            }),
+          });
+        if (st) st.innerHTML = `Compiled!<br>• <code>${escapeHtml(out.cform_path)}</code> (${(out.cform_bytes / 1024).toFixed(1)} KB)<br>• 16-Bit PNG: <code>${escapeHtml(out.heightmap_png)}</code>`;
+      } catch (e) {
+        if (st) {
+          st.style.color = "#f87171";
+          st.textContent =
+            `Landscape compile unavailable: ${(e && e.message) || e}`;
+        }
       }
     });
   }
@@ -5620,7 +5764,16 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           return;
         }
       } catch (e) {
+        // Paket AL: was console-only, then renderSdk07List ran
+        // on null data.  Say so and stop; reopening retries.
         console.error("Failed to load SDK 0.7 index:", e);
+        const main = document.getElementById("sdk07MainContent");
+        if (main) main.textContent =
+          "SDK 0.7 preview index could not be loaded (" +
+          ((e && e.message) || e) +
+          "). Nothing is shown; reopen the tab to retry.";
+        sdk07Data = null;
+        return;
       }
     }
     window.renderSdk07List();
