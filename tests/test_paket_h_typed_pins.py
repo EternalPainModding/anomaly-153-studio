@@ -9,6 +9,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 import quest_pin_schema as pins  # noqa: E402
+import config_index_service  # noqa: E402
 import spawn_data_service  # noqa: E402
 import v010_core_service as v010  # noqa: E402
 
@@ -244,10 +245,15 @@ class TestReferenceRegistry(unittest.TestCase):
             self.assertTrue(reg["incomplete_reasons"])
 
     def test_unavailable_registry_is_honest(self):
+        # Paket J: enrich also merges the config index, so "nothing
+        # available" now means all.spawn *and* configs unavailable.
+        empty_config = config_index_service.build_index_from_texts({})
         with mock.patch.object(
                 spawn_data_service, "get_all_spawn",
                 return_value=(None, {"code": "ALL_SPAWN_NOT_FOUND",
-                                     "error": "nope"})):
+                                     "error": "nope"})), \
+                mock.patch.object(config_index_service, "config_index",
+                                  return_value=empty_config):
             reg = spawn_data_service.reference_registry()
             body = spawn_data_service.enrich_validation_payload(
                 {"nodes": [], "edges": []})
