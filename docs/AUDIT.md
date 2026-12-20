@@ -1029,3 +1029,110 @@ Playtest an Nils' Installation (Basis-Texturen, FPS auf 5600G,
 MO2-Import, Engine). Nächster Schritt: N-01 fixen (Placed Objects
 beim Level-Laden vom Backend laden) oder Atlas/Draw-Call-Paket —
 Fundament ist nach Paket D ehrlich vermessen.
+
+## Paket E: N-01-Fix + Mehrseiten-Atlas/aTile-Shader (20.12.2026, Nacht)
+
+### N-01: Placed Objects beim Level-Laden
+
+Ursache: Der Init-Fetch der Placement-Liste lief mit dem Default-Level
+(`l01_escape`), und `loadLevel3DInner` hat die Liste für das geladene
+Level nie neu geholt — Backend-Objekte (z. B. das alte QA-Medkit auf
+Promzone) erschienen erst nach dem ersten Place, weil dessen Response
+die echte Liste mitbringt. Fix: Level-Load ruft
+`refreshPlacedObjectsForLevel(levelName)`; die Refresh-Funktion hat
+jetzt einen Stale-Guard (späte Response eines verlassenen Levels
+überschreibt die aktuelle Liste nicht) und räumt eine Selection weg,
+die es im neuen Level nicht gibt; Init nutzt denselben Pfad.
+Live verifiziert (Headless): Liste zeigt direkt nach Promzone-Load
+„Placed Objects (1)“ mit `medkit_31d23b23`, ohne Place.
+
+### Atlas: Optionen und Entscheidung
+
+Ausgangslage (Paket D): Promzone 575 Texturen, 256 im 16×16-Atlas
+(2048², 128-px-Tiles), 319 Texturen mit 398.100 Indizes
+(≈132.700 Tris) fehlten samt Geometrie; Frontend schnitt den Atlas
+in 256 Canvas-Texturen/Material-Gruppen = 256 Draw Calls.
+
+Abgewogen: (a) 32×32-Grid mit 64-px-Tiles in 2048² — vollständig,
+aber halbe Tile-Auflösung = sichtbarer Qualitätsverlust, verworfen.
+(b) Ein 4096²-Atlas (32×32×128 px) — gleiche Tile-Qualität, aber
+89 MB GPU-Textur, `aTile`-Grid im C-Extractor hart auf 16×16/8 Bit
+verdrahtet (C-Änderung + DLL-Rebuild nötig), schwächere GPU-
+Kompatibilität. (c) Texture-Array — three r128 hat kein
+`DataArrayTexture`. (d) **Gewählt: Mehrseiten-Atlas** — jede Seite
+ist der bisherige 2048²-Atlas (256 Texturen), Level mit mehr
+Texturen bekommen mehr Seiten (`?page=N`, Cap 8 Seiten = 2.048
+Texturen; darüber wird weiter ehrlich gedroppt/gemeldet). Der
+C-Extractor bleibt unverändert: Er bekommt den seitenlokalen
+Tile-Index und emittiert seitenlokales `aTile`. Frontend: ein
+`MeshLambertMaterial` pro Seite (Promzone: 3) statt pro Textur,
+Shader per `onBeforeCompile`: `fract(uv)` im Tile,
+`textureGrad` mit Ableitungen der ungefalteten UV (keine
+Naht-Explosion), Gradient auf ~LOD 5 geklemmt gegen
+Nachbar-Tile-Bleeding, Halb-Texel-Inset. Alpha-Flag der Gruppen
+auf dieselbe Heuristik vereinheitlicht, die im Atlas RGBA vs. RGB
+entscheidet — damit ist ein `alphaTest 0.35` pro Seite exakt
+(opake Tiles haben Alpha 255, Cutout-Tiles behalten ihre Maske).
+Picking (`faceIndex` → Gruppen-Meta) unverändert; Gruppen-Meta
+trägt jetzt zusätzlich `page`.
+
+### Zahlen vorher/nachher (Promzone, diese VM)
+
+| Größe | vorher | nachher |
+|---|---:|---:|
+| Texturen gehalten | 256/575 | **575/575** (3 Seiten) |
+| Fehlende Tris | ≈132.700 | **0** |
+| Geometrie-Payload | 230.059.740 B | 239.462.848 B (+4,1 %) |
+| Verts / Indizes | 4.316.032 / 14.229.843 | 4.507.812 / 14.627.943 |
+| Atlas-PNG gesamt | 2.508.927 B (1 Seite) | 5.598.072 B (2,51+2,48+0,61 MB) |
+| Draw Calls (Browser, Overview) | 261 | **8** |
+| GPU-Texturen (`renderer.info`) | 257 | **4** |
+| Gerenderte Tris (Overview) | 4.900.022 | 5.032.722 (+132.700) |
+| Geometrie-Build kalt (in-process) | 2,68 s | ≈3,8 s |
+| Server-RSS (Messprozess) | ≈1.041 MB | ≈1.069 MB |
+
+Alle fünf New-Levels-Level jetzt vollständig (0 gedroppt):
+grimwood 181 Texturen/1 Seite, poselok_ug 678/3, bunker_a1 105/1,
+collaider 469/2, promzona 575/3. Ehrliche Kosten: Payload +9,4 MB,
+Atlas-Transfer +3,1 MB, GPU-Texturspeicher geschätzt ~67 MB
+(3 Seiten mit Mips) statt ~44 MB (Atlas + 256 Tiles), kalter
+Geometrie-Build ~1,1 s langsamer (mehr Buckets/Gruppen-JSON),
+Atlas-Kaltbuild pro Seite ~0,3–4 s (danach Disk-Cache `v10`).
+Browser-Ladezeit Headless (SwiftShader, Einzelwerte, rauschig):
+12,5–19,4 s vorher, 24,8 s nachher — nicht als Regression
+behauptet, aber auch kein Ladezeit-Gewinn; der Gewinn ist
+Vollständigkeit + Draw Calls/Texturen. `aTile` (8 B/Vertex) wird
+jetzt genutzt statt nur mitgeschickt.
+
+### Sichtprüfung
+
+Screenshots: `~/workspace/your_files/playtest-2026-12-20/paket-e/`
+(before/after × overview/station/rookie, gleiche Kameras, Server
+nur 127.0.0.1, danach beendet; 0 Page-Errors, 0 Responses ≥400).
+Nachher sichtbar mehr Bäume/Strukturen (u. a. Radar-Bereich in der
+Overview, Baumgruppen am Bahnhof und im Rookie-Bereich), Bahnhof
+und Foliage ohne Löcher, keine erkennbare Bleeding-Verfärbung;
+Canvas-Pixel-Diff 6,4–8,3 % (neue Geometrie + LOD-Klemmung).
+Vorhandene Weiß-Rechtecke im Rookie-Bild waren schon vorher da
+(kein Paket-E-Artefakt). SwiftShader ≠ Nils' 5600G: FPS und
+Bleeding/Shimmering auf echter GPU bleiben Playtest-Punkte.
+
+### Tests
+
+`tests/test_paket_e_atlas.py`: 9 neue Tests (N-01-Verdrahtung +
+Backend-List-Verhalten, Page-Konstanten, seitenlokaler Tile-Index,
+Atlas-Seiten-Slicing/-Grenzen, Server-`?page=`/Header, Shader-
+Verdrahtung, kein Canvas-Slicing mehr); Paket-D-Cap-Test auf
+Seiten-Semantik aktualisiert. Gesamtsuite: 376 → **385 grün**
+(1 env-gated Skip).
+
+### Offene Punkte / nächster Schritt
+
+Payload bleibt der Ladezeit-Treiber (~348 MB pro Level-Wechsel
+sind jetzt eher ~360 MB): Normalen als Snorm8, `aTile` als
+Uint16-Paar oder Index-Kompression brauchen Format-Versionierung.
+LOD-Klemmung kann auf echter GPU aus der Distanz shimmern —
+ggf. Wert (aktuell ~5) am Playtest feinjustieren. Nächster Schritt:
+Playtest an Nils' Installation (FPS/Bild auf 5600G, Basis-Texturen
+mit ggf. >2.048 Texturen pro Level prüfen) oder Payload-Format-
+Paket.
