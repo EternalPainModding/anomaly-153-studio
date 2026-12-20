@@ -5415,3 +5415,133 @@ Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
 unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup
 aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AM: Ehrliche Overview-/Listen-/Check-/Export-/Settings-Fehler (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
+Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
+Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
+bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
+größerer Interaktions-Umbau, History-Persistenz ein eigenes
+Restore-Konzept. Der Scan nach den größten hier lösbaren
+Resten fand nach Paket AL die nächste Schicht derselben
+Fehlerklasse — Backend-Fehler, die als Leerstand, Null-Count
+oder PASS verkleidet waren:
+
+### Umgesetzt
+
+- **Level-Overview log „keine Installation“:** Scheiterte
+  `/api/overview` (Netzwerk/`ok:false`), war das nur Konsole,
+  und die UI sagte danach „No levels found — set the Anomaly
+  path in Settings“. Jetzt Toast + Meta-Zeile nennen den
+  Backend-Fehler („do not change paths for this“); der
+  Leerstand-Text erscheint nur bei wirklich leer geladener
+  Overview. OGF-/LTX-Listen-Suche genauso: `ok:false`/Netzwerk
+  war „no models/files in the mounted data“ bzw. eine
+  unbehandelte Rejection beim Start; jetzt ehrliche
+  Fehlerzeile mit Grund, LTX-Header nennt bei Trunkierung
+  exakt „N of M shown“ (Backend lieferte `total`/`truncated`
+  schon, die UI riet 250).
+- **Fake-PASS:** Spawn & Load Check toastete bei `ok:false`
+  „complete: undefined PASS, undefined WARN, undefined FAIL“
+  als Erfolg (`fail_count` undefined ist nicht > 0) und ließ
+  das Pack-Log auf „Ready…“ stehen. Lua-Placer-Simulation
+  schrieb „PASS: undefined/undefined“ ins Badge, bevor der
+  ok-Check lief. Lua-Regeneration war bei `ok:false` still
+  und bei Netzwerkfehler eine unbehandelte Rejection — die
+  alte Vorschau sah frisch generiert aus. Alle drei nennen
+  jetzt den Grund, Badge/Log sagen ausdrücklich „not a PASS“/
+  „NOT regenerated“.
+- **DB0-Export hing/stumm:** Der Pack-Tab-Export ließ bei
+  Netzwerkfehler „Compiling & packing…“ für immer stehen
+  (unbehandelte Rejection, liest sich als „arbeitet noch“),
+  der Topbar-/Projekt-Export tat sichtbar gar nichts. Beide
+  melden jetzt „export failed … Nothing was packed“ in
+  Log/Toast.
+- **Settings-Pfade still:** Ordner-Picker öffnete bei
+  `list_dirs`-Fehler einfach nicht (oder zeigte den vorigen
+  Ordner als aktuell) — jetzt Fehlerpanel mit Retry/Close;
+  nativer Browse-Dialog fiel stumm aus — jetzt Toast +
+  In-App-Picker als Fallback; Importable-Mods-Fehler sah aus
+  wie „keine Mods, erst Pfad speichern“ — jetzt steht der
+  Fehler in der Option; Sprach-Save war still (UI umgeschaltet,
+  Backend alt, nächster Start revertierte) — jetzt Toast;
+  Projekt-Badge behielt bei Backend-Fehler den alten
+  Projektnamen als vermeintlich aktuell — jetzt „Project: ?
+  (backend error)“ mit Tooltip. Dazu: Der Picker kappte
+  Unterordner still bei 250 — Backend meldet jetzt
+  `total_subdirs`/`truncated`, UI zeigt die Fußnote mit
+  exakten Zahlen.
+- **Quest-/Partikel-Loads:** Quest-Overview `ok:false`
+  renderte „0 Quests | 0 Dialogs | 0 Tips“ wie eine
+  ungemountete Basis; Quest-Presets scheiterten still (leere
+  Template-/NPC-/Item-Dropdowns wie „existiert nicht“);
+  Partikel-Katalog las einen `ok:false`-Body (z. B. korrupte
+  `particles_index.json` → Backend 500) als „no catalog in
+  this build“. Alles nennt jetzt den Backend-Grund und
+  retryt beim erneuten Öffnen. Handbuch-Ehrlichkeits-Absatz
+  entsprechend erweitert.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien plus Paket-AM-Änderungen außerhalb des
+Repos, kein Mount, Server nur 127.0.0.1:8803, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-am/`.
+Hinweis: `/tmp` war voll (512M tmpfs), die QA-Kopie lag im
+Workspace-Scratch.
+
+- `/api/overview` per Route abgebrochen → Toast „Level
+  overview could not be loaded (Failed to fetch) — no levels
+  are shown; this is a backend error, not an empty
+  installation“, Meta „…do not change paths for this“ (`01`,
+  Settings-First-Run-Modal liegt darüber, Toast sichtbar).
+- Spawn-Check abgebrochen → Pack-Log „Spawn & Load Check
+  failed: Failed to fetch. No result — this is not a PASS.“
+  (`02`); DB0-Export abgebrochen → „ERROR: .db0 export failed
+  (Failed to fetch). Nothing was packed.“ statt stehendem
+  „Compiling…“ (`03`).
+- Partikel abgebrochen → Titel „catalog failed to load“,
+  Liste nennt den Grund (`04`).
+- `list_dirs` abgebrochen → Fehlerpanel „Folder list could
+  not be loaded … No folder was selected“ mit Retry/Close
+  (`05`); `/api/projects` abgebrochen → Badge „Project: ?
+  (backend error)“.
+- 0 Page-Errors, 0 Responses ≥400 (alle Fehler per
+  Route-Abort injiziert).
+
+### Tests
+
+Neu `tests/test_paket_am_honest_loads_actions.py` (8 Tests):
+OGF-/LTX-Suche und DB0-Export aus der ausgelieferten
+`index.html` extrahiert und echt unter Node (`ok:false`-Body,
+Netzwerk-Throw und echter Leerstand/Trunkierung/SUCCESS als
+Gegenprobe); Backend-`list_filesystem_dirs` meldet Cap
+(260 Ordner → 250 + `total_subdirs` 260 + `truncated`);
+Wiring-Pins für Overview-Text, Fake-PASS-Reihenfolge
+(ok-Check vor PASS-Zeile), alle Settings-Texte, Quest-/
+Partikel-Loads und Handbuch. Gesamtsuite: 780 → **788 grün**
+(1 env-gated Skip, `unittest discover`, `TMPDIR` im
+Workspace), Node-Syntaxchecks aller `frontend/*.js` sauber.
+Ruff hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Overview-/Listen-/Check-/Export-/Settings-Fehlerbilder
+bei gestopptem Backend), Blocker 2 (DLL-Neubau), Blocker 3
+(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen,
+bewusst: Gruppen-Hierarchie, Dialog-Editor-Tiefe +
+Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
+Rotation (Nils' Entscheidung), globale Stores (Migration),
+Mesh-Kanten-Align (Bounding-Boxes im Backend), Drag aus der
+Liste, History-Persistenz über Browser-Neustart (eigenes
+Restore-Konzept). Go/No-Go unverändert: **GO für
+Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
+Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+`docs/PLAYTEST.md`.

@@ -14,6 +14,19 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Honest overview/list/check/export/settings failures
+  (Paket AM): a failed level overview no longer reads as
+  "no levels -- set the Anomaly path", OGF/LTX lists, quest
+  overview/presets and the particle catalog no longer dress
+  backend errors up as empty mounts, zero counts or "no
+  catalog in this build", Spawn & Load Check and the Lua
+  placer simulation no longer report "undefined PASS",
+  Lua regeneration and both .db0 export paths report
+  failures instead of staying silent or leaving
+  "Compiling..." standing, and the settings folder picker
+  (with an exact "first 250 of N" footnote), native browse
+  fallback, importable-mods list, language save and project
+  badge ("Project: ?" instead of a stale name) all speak up.
 - Honest loads/saves (Paket AL): a failed campaign/dialog
   graph load no longer becomes an empty canvas armed as the
   persistence baseline (a reset claimed success and the next

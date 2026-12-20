@@ -230,6 +230,16 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    (nicht 1). **Compile & Save Campaign** und Quest-Node-
    **Save** bei gestopptem Backend → Fehlermeldung mit
    Grund statt Stille.
+   **Ehrliche Fehlerbilder (Paket AM):** Backend stoppen,
+   Studio neu laden → Overview-Toast „backend error, not an
+   empty installation“ (nicht „Pfad setzen“), Projekt-Badge
+   „Project: ? (backend error)“. **Spawn & Load Check** und
+   **Export .db0** bei gestopptem Backend → Log nennt den
+   Fehler („not a PASS“/„Nothing was packed“), kein
+   „undefined PASS“, kein stehendes „Compiling…“. Settings →
+   **Navigator** bei gestopptem Backend → Fehlerpanel mit
+   Retry; Ordner mit >250 Unterordnern → Fußnote „Showing
+   first 250 of N“.
    **Melden, wenn:** ein Dialog wie ein Browser-`confirm`
    aussieht, „copied“/„Validation: OK“ behauptet wird,
    obwohl Backend/Clipboard nicht erreichbar waren, oder
