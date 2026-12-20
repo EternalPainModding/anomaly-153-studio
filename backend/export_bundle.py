@@ -513,9 +513,26 @@ def reference_validation(gd_dir: Path, level: str = "l01_escape",
                 "warnings": warnings, "typechecker": None}
     for check in result.get("checks", []):
         for message in check.get("errors", []):
-            if check.get("id") == "ogf_visual_check" and vfs is not None:
+            if check.get("id") == "ogf_visual_check":
                 m = re.search(r"OGF-Mesh '([^']+)'", str(message))
-                if m and vfs.exists(f"meshes/{m.group(1)}"):
+                # Curated quest-item templates use verified vanilla
+                # visuals: the game archives provide the mesh even
+                # when no installation is indexed here.
+                vanilla_visuals = set()
+                try:
+                    import quest_item_cloner_service as _cloner
+                    vanilla_visuals = {
+                        t["mesh_rel_posix"]
+                        for t in _cloner.VANILLA_QUEST_ITEM_TEMPLATES}
+                except Exception:
+                    pass
+                if m and m.group(1) in vanilla_visuals:
+                    warnings.append(_warn(
+                        "OGF_VISUAL_VANILLA_TEMPLATE",
+                        f"{message} (verified vanilla template visual; "
+                        "the game archives provide the mesh)"))
+                    continue
+                if m and vfs is not None and vfs.exists(f"meshes/{m.group(1)}"):
                     warnings.append(_warn(
                         "OGF_VISUAL_IN_VFS_ONLY",
                         f"{message} (mesh exists in the packed .db0 "
