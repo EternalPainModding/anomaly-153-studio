@@ -200,6 +200,54 @@ function snapshotWorld(history, kind, label, world) {
     await pending;
   });
 
+  await check("jump undoes/redoes several steps in order (Paket AF)", async () => {
+    const h = createStudioHistory({});
+    const w = { value: 0 };
+    for (let i = 1; i <= 4; i += 1) {
+      snapshotWorld(h, "spawn", `edit ${i}`, w);
+      w.value = i;
+    }
+    let r = await h.jump("undo", 3);
+    assert.deepStrictEqual([r.ok, r.applied, r.requested, w.value], [true, 3, 3, 1]);
+    assert.strictEqual(r.label, "edit 2");
+    r = await h.jump("redo", 2);
+    assert.deepStrictEqual([r.ok, r.applied, w.value], [true, 2, 3]);
+    assert.deepStrictEqual(
+      [h.state().undoCount, h.state().redoCount], [3, 1]);
+  });
+
+  await check("jump stops at first refusal, reports partial honestly", async () => {
+    const h = createStudioHistory({});
+    const order = [];
+    const mk = (label, ok) => h.recordCommand({
+      kind: "placed", label,
+      undo: () => { order.push(label); return ok; },
+      redo: () => {},
+    });
+    mk("a", true); mk("b", false); mk("c", true);
+    const r = await h.jump("undo", 3);
+    // c undone, b refuses, a is never touched/skipped over.
+    assert.deepStrictEqual(order, ["c", "b"]);
+    assert.deepStrictEqual([r.ok, r.partial, r.applied, r.requested, r.label],
+      [false, true, 1, 3, "b"]);
+    assert.deepStrictEqual(
+      [h.state().undoCount, h.state().redoCount], [2, 1]);
+  });
+
+  await check("jump rejects bad direction/steps without mutation", async () => {
+    const h = createStudioHistory({});
+    h.recordCommand({ kind: "placed", label: "x", undo: () => {}, redo: () => {} });
+    for (const [dir, steps] of [["sideways", 1], ["undo", 0], ["undo", -1],
+        ["undo", 1.5], ["undo", "2"], ["undo", null]]) {
+      const r = await h.jump(dir, steps);
+      assert.deepStrictEqual([r.ok, r.applied], [false, 0], `${dir}/${steps}`);
+    }
+    assert.strictEqual(h.state().undoCount, 1);
+    const r = await h.jump("undo", 5); // more than available: partial, honest
+    assert.deepStrictEqual([r.ok, r.applied, r.requested, r.reason],
+      [false, 1, 5, "empty"]);
+  });
+
   console.log(`HISTORY_NODE_TESTS_PASS ${passed}`);
 })().catch((err) => {
   console.error(err);

@@ -286,6 +286,42 @@
       }
     }
 
+    /**
+     * Paket AF: jump several steps at once (history panel click).
+     * Steps are applied strictly one after another through the same
+     * applyDirection path as Ctrl+Z/Y, so ordering, busy-guard and
+     * per-entry rejection behave identically. The first failure stops
+     * the jump: entries after it are NOT skipped, and the result says
+     * honestly how many of the requested steps were applied.
+     */
+    async function jump(direction, steps) {
+      if (direction !== "undo" && direction !== "redo") {
+        return { ok: false, reason: "bad-direction", applied: 0, requested: 0, label: null };
+      }
+      if (!Number.isInteger(steps) || steps < 1) {
+        return { ok: false, reason: "bad-steps", applied: 0, requested: 0, label: null };
+      }
+      let applied = 0;
+      let last = null;
+      for (let i = 0; i < steps; i += 1) {
+        last = await applyDirection(direction);
+        if (!last.ok) break;
+        applied += 1;
+      }
+      return {
+        ok: applied === steps,
+        partial: applied > 0 && applied < steps,
+        applied,
+        requested: steps,
+        reason: applied === steps ? null : (last && last.reason) || "rejected",
+        label: last ? last.label : null,
+        kind: last ? last.kind : null,
+        message: last ? last.message || null : null,
+        undoCount: undoStack.length,
+        redoCount: redoStack.length,
+      };
+    }
+
     return {
       recordSnapshot,
       recordCommand,
@@ -294,6 +330,7 @@
       clear,
       undo: () => applyDirection("undo"),
       redo: () => applyDirection("redo"),
+      jump,
       state,
       canUndo: () => undoStack.length > 0,
       canRedo: () => redoStack.length > 0,
@@ -324,6 +361,81 @@
       set("btnGraphRedo", `Redo (${s.redoCount})`, s.redoLabel, "Redo");
       set("btnV010Undo", s.undoCount ? `Undo (${s.undoCount})` : "Undo (Ctrl+Z)", s.undoLabel, "Undo");
       set("btnV010Redo", s.redoCount ? `Redo (${s.redoCount})` : "Redo (Ctrl+Y)", s.redoLabel, "Redo");
+      renderHistoryPanel(s);
+    };
+
+    // Paket AF: history panel (map inspector). Lists the unified
+    // history with kind + label; clicking an entry jumps straight
+    // there (undo/redo of every step up to and including it) via
+    // window.jumpStudioHistory, which reports partial jumps honestly.
+    // Labels can contain user object names, so rows are built with
+    // textContent only -- never innerHTML. At most 30 rows per
+    // direction are rendered, with an honest footnote (Ctrl+Z/Y
+    // still reaches every entry).
+    const HISTORY_PANEL_CAP = 30;
+    const renderHistoryPanel = (s) => {
+      const list = global.document.getElementById("historyList");
+      const summary = global.document.getElementById("historySummary");
+      if (!list) return;
+      if (summary) {
+        summary.textContent =
+          `History — ${s.undoCount} undo / ${s.redoCount} redo` +
+          (s.undoLabel ? ` · next undo: ${s.undoLabel}` : "");
+      }
+      list.textContent = "";
+      const doc = global.document;
+      const addSection = (title, entries, direction) => {
+        if (!entries.length) return;
+        const head = doc.createElement("div");
+        head.textContent = title;
+        head.style.cssText = "font-size:10px;color:#94a3b8;text-transform:uppercase;margin:6px 0 2px;";
+        list.appendChild(head);
+        entries.slice(0, HISTORY_PANEL_CAP).forEach((entry, i) => {
+          const steps = i + 1;
+          const row = doc.createElement("button");
+          row.type = "button";
+          row.className = "btn";
+          row.style.cssText =
+            "display:flex;gap:6px;width:100%;text-align:left;padding:3px 6px;" +
+            "font-size:11px;margin:1px 0;white-space:nowrap;overflow:hidden;";
+          row.title =
+            `${direction === "undo" ? "Undo" : "Redo"} ${steps} step${steps === 1 ? "" : "s"} ` +
+            `to ${direction === "undo" ? "before" : "after"}: ${entry.label}`;
+          const badge = doc.createElement("span");
+          badge.textContent = entry.kind;
+          badge.style.cssText = "color:#38bdf8;flex:0 0 auto;";
+          const text = doc.createElement("span");
+          text.textContent = entry.label;
+          text.style.cssText = "overflow:hidden;text-overflow:ellipsis;";
+          row.appendChild(badge);
+          row.appendChild(text);
+          row.disabled = Boolean(s.busy);
+          row.addEventListener("click", () => {
+            if (typeof global.jumpStudioHistory === "function") {
+              global.jumpStudioHistory(direction, steps);
+            }
+          });
+          list.appendChild(row);
+        });
+        if (entries.length > HISTORY_PANEL_CAP) {
+          const note = doc.createElement("div");
+          note.textContent =
+            `Showing ${direction === "undo" ? "newest" : "next"} ${HISTORY_PANEL_CAP} of ` +
+            `${entries.length} ${direction} entries — Ctrl+${direction === "undo" ? "Z" : "Y"} reaches all of them.`;
+          note.style.cssText = "font-size:10px;color:#94a3b8;margin:2px 0;";
+          list.appendChild(note);
+        }
+      };
+      // Undo: newest first (click = undo up to that entry).
+      // Redo stack top is the next redo, so reverse for next-first.
+      addSection("Undo (newest first, click to jump)", [...s.undoEntries].reverse(), "undo");
+      addSection("Redo (next first, click to jump)", [...s.redoEntries].reverse(), "redo");
+      if (!s.undoCount && !s.redoCount) {
+        const empty = doc.createElement("div");
+        empty.textContent = "No edits yet — placed objects, spawns, graph and visual edits will appear here.";
+        empty.style.cssText = "font-size:11px;color:#94a3b8;margin:4px 0;";
+        list.appendChild(empty);
+      }
     };
     global.StudioHistory = api;
     global.studioHistory = createStudioHistory({ limit: 200, onChange: syncButtons });

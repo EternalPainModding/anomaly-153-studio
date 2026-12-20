@@ -1515,6 +1515,35 @@
   window.triggerStudioUndo = () => triggerHistoryDirection("undo");
   window.triggerStudioRedo = () => triggerHistoryDirection("redo");
 
+  // Paket AF: history-panel jump. Applies the requested steps through
+  // the one history (same path as Ctrl+Z/Y) and reports honestly when
+  // a step in between refuses: applied/requested, never fake success.
+  window.jumpStudioHistory = async function (direction, steps) {
+    if (!window.studioHistory) return { ok: false, message_en: "History unavailable" };
+    const res = await window.studioHistory.jump(direction, steps);
+    const verb = direction === "undo" ? "Undo" : "Redo";
+    if (res.ok) {
+      window.showStudioToast?.(
+        `${verb}: ${res.applied} step${res.applied === 1 ? "" : "s"} (${res.label || ""})`
+      );
+    } else if (res.applied > 0) {
+      window.showStudioToast?.(
+        `${verb} stopped after ${res.applied}/${res.requested} steps` +
+          (res.label ? ` at: ${res.label}` : "") +
+          (res.message ? ` — ${res.message}` : ""),
+        true
+      );
+    } else if (res.reason === "busy") {
+      return { ok: false, message_en: "Undo already in progress" };
+    } else {
+      window.showStudioToast?.(
+        res.message || `Could not ${direction}: ${res.label || "nothing to " + direction}`,
+        true
+      );
+    }
+    return res;
+  };
+
   // Kein eigener Ctrl+Z/Y-Handler hier: der zentrale Handler in index.html
   // ruft triggerStudioUndo/Redo tab-unabhaengig auf die eine History.
 

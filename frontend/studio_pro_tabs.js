@@ -295,7 +295,7 @@
             <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
               <h3 style="color:#4ade80;font-size:15px;margin-top:0;">Tab 2 — 3D World & Eden Placement</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li><b>Camera Controls:</b> Left-click orbit, right-click pan, scroll wheel zoom, or <code>Arrow Keys + PgUp/PgDn</code> for free flight.</li>
+                <li><b>Camera Controls:</b> Left-click orbit, Ctrl/Cmd+left-drag pan, scroll wheel zoom, <code>Arrow Keys + PgUp/PgDn</code> for free flight, or Eden-style: <b>hold right mouse button</b> to look around with the mouse while <code>WASD</code> flies and <code>Q/E</code> sink/rise (Shift = fast). Without RMB held, W/E/S/Q keep their gizmo/director meanings. The <b>History</b> panel in the right inspector lists every undo/redo step (placed objects, spawns, graph, visuals) -- click an entry to jump straight there; if a step in between refuses, the toast says how many of the requested steps were applied.</li>
                 <li><b>Place Object:</b> Pick a <b>Quick-Spawn Preset</b> at the top, click <b>Place Object</b>, and click directly on the 3D terrain (automatic AI node lookup for LVID/GVID).</li>
                 <li><b>Multi-Select & Ruler:</b> <code>Shift + Left-Drag</code> draws a marquee selection box; <code>3D Ruler</code> measures distances in meters; <code>Ctrl+Z / Ctrl+Y</code> provides <b>200-step Undo/Redo</b>.</li>
                 <li><b>In-Editor Play Mode:</b> Click <b>Play Here (F5)</b> for first-person walkthrough with flashlight (<code>F</code>), Geiger counter & compass.</li>
@@ -402,6 +402,7 @@
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">↑</kbd> <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">↓</kbd> <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">←</kbd> <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">→</kbd> Move camera forward / backward / sideways</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">PgUp</kbd> / <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">PgDn</kbd> Raise / lower camera vertically</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Shift</kbd> + Arrow Keys — Fast camera movement (3x speed)</div>
+            <div><b>Hold Right Mouse + WASD/QE:</b> Eden fly (mouse looks, Q/E sink/rise, Shift fast); Ctrl/Cmd+LMB drag pans</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">F</kbd> Focus camera on selected 3D object</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Home</kbd> Reset camera to full level overview</div>
           </div>

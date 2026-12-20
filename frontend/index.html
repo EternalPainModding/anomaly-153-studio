@@ -449,7 +449,7 @@
     <div id="hoverTooltip" style="position:fixed;display:none;pointer-events:none;z-index:999;background:rgba(15,19,24,0.95);border:1px solid var(--accent);color:var(--text);padding:6px 10px;border-radius:5px;font-size:11px;box-shadow:0 4px 12px rgba(0,0,0,0.5);"></div>
     <div id="mapCanvas" style="flex:1; width:100%; height:100%; position:relative;"></div>
     <div class="hud-overlay" id="mapHud">
-      Arrow Keys: Camera | LMB on Object + Drag: Move on Terrain | W: Move | E: Rotate | S: Scale | R: Click-Spawn (Q/E rotate ghost) | G: Ground Snap | F: Focus | Ctrl+D: Clone | Ctrl+C/V: Copy/Paste Placed | Ctrl+A: Select All Placed | Shift+Drag: Multi-Select | ?: Shortcuts
+      Hold RMB + WASD/QE + Mouse: Fly | Arrow Keys: Camera | Ctrl+LMB: Pan | LMB on Object + Drag: Move on Terrain | W: Move | E: Rotate | S: Scale | R: Click-Spawn (Q/E rotate ghost) | G: Ground Snap | F: Focus | Ctrl+D: Clone | Ctrl+C/V: Copy/Paste Placed | Ctrl+A: Select All Placed | Shift+Drag: Multi-Select | ?: Shortcuts
     </div>
     <div class="hud-overlay" id="fpsOverlay" title="Measured editor frame rate (requestAnimationFrame, updated twice per second). Capped by your display refresh rate / vsync." style="left:auto;right:12px;">FPS: --</div>
   </div>
@@ -467,6 +467,10 @@
       </div>
     </div>
     <div class="inspector-body">
+      <details id="historyPanel" style="margin-bottom:8px;">
+        <summary id="historySummary" style="cursor:pointer;color:var(--accent);font-size:11px;font-weight:600;" title="One history for placed objects, spawns, quest/dialog graph and static visuals. Click an entry to undo/redo every step up to it.">History — 0 undo / 0 redo</summary>
+        <div id="historyList"></div>
+      </details>
       <div class="stat-card">
         <div style="color:var(--text-muted); font-size:11px;" data-i18n="active_level_lbl">Active Level</div>
         <div class="val" id="infoLevelName">l01_escape</div>
@@ -1246,6 +1250,10 @@ function initMap3D() {
   mapControls.enableDamping = true;
   mapControls.dampingFactor = 0.08;
   mapControls.screenSpacePanning = true;
+  // Paket AF: RMB is Eden-style fly-look (hold RMB + WASD/QE, mouse
+  // looks), not OrbitControls pan. Pan stays available via
+  // Ctrl/Cmd+LMB drag (OrbitControls modifier behaviour).
+  mapControls.mouseButtons.RIGHT = -1;
 
   const hemiLight = new THREE.HemisphereLight(0xddeeff, 0x2a3228, 0.9);
   mapScene.add(hemiLight);
@@ -1384,8 +1392,59 @@ function initMap3D() {
   mapRenderer.domElement.addEventListener('pointerleave', () => clearStudioHover());
 
   const flyKeys = {};
+  // Paket AF: Eden-style RMB-hold fly. While RMB is held on the map
+  // canvas, mouse movement looks (yaw/pitch, pitch clamped so the
+  // camera cannot flip) and WASD/QE fly (see animate + key handler);
+  // W/E/S/Q keep their gizmo/director meanings when RMB is NOT held.
+  // Releasing RMB (or window blur) clears the fly keys so the camera
+  // can never keep drifting on a stuck key.
+  let rmbFlyActive = false;
+  let rmbFlyLast = null;
+  window.studioRmbFlyActive = () => rmbFlyActive;
+  const FLY_CODES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'];
+  const endRmbFly = () => {
+    rmbFlyActive = false;
+    rmbFlyLast = null;
+    FLY_CODES.forEach(k => { flyKeys[k] = false; });
+  };
+  mapRenderer.domElement.addEventListener('pointerdown', (e) => {
+    if (e.button !== 2) return;
+    if (window.studioPlayMode && window.studioPlayMode.active) return;
+    rmbFlyActive = true;
+    rmbFlyLast = { x: e.clientX, y: e.clientY };
+    clearStudioHover();
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!rmbFlyActive || !rmbFlyLast) return;
+    const dx = e.clientX - rmbFlyLast.x;
+    const dy = e.clientY - rmbFlyLast.y;
+    rmbFlyLast = { x: e.clientX, y: e.clientY };
+    if (!dx && !dy) return;
+    const dir = new THREE.Vector3();
+    mapCamera.getWorldDirection(dir);
+    let yaw = Math.atan2(-dir.x, -dir.z);
+    let pitch = Math.asin(Math.max(-1, Math.min(1, dir.y)));
+    yaw -= dx * 0.0035;
+    pitch -= dy * 0.0035;
+    const maxPitch = 89 * Math.PI / 180;
+    pitch = Math.max(-maxPitch, Math.min(maxPitch, pitch));
+    const look = new THREE.Vector3(
+      -Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      -Math.cos(yaw) * Math.cos(pitch)
+    );
+    const pivotDist = Math.min(35.0, Math.max(12.0,
+      mapCamera.position.distanceTo(mapControls.target)));
+    mapControls.target.copy(mapCamera.position).addScaledVector(look, pivotDist);
+    mapCamera.lookAt(mapControls.target);
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (e.button === 2) endRmbFly();
+  });
+  mapRenderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('blur', () => {
     Object.keys(flyKeys).forEach(k => delete flyKeys[k]);
+    endRmbFly();
   });
 
   window.addEventListener('keyup', (e) => {
@@ -1461,6 +1520,14 @@ function initMap3D() {
       return;
     }
     if (e.key === 'Shift') flyKeys[e.code] = true;
+
+    // Paket AF: while RMB fly-look is held, WASD/QE fly the camera
+    // instead of switching gizmo modes / toggling the director.
+    if (rmbFlyActive && FLY_CODES.includes(e.code)) {
+      e.preventDefault();
+      flyKeys[e.code] = true;
+      return;
+    }
 
     const keyLower = e.key.toLowerCase();
     if (e.altKey && keyLower === 'w') {
@@ -1592,10 +1659,16 @@ function initMap3D() {
     if (!isPieActive &&
         !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) &&
         document.getElementById('tab-map')?.classList.contains('active')) {
-      // Frame-rate independent camera keyboard navigation via Arrow Keys + PageUp/PageDown
-      const fwd = (flyKeys['ArrowUp'] ? 1 : 0) - (flyKeys['ArrowDown'] ? 1 : 0);
-      const str = (flyKeys['ArrowRight'] ? 1 : 0) - (flyKeys['ArrowLeft'] ? 1 : 0);
-      const vrt = (flyKeys['PageUp'] ? 1 : 0) - (flyKeys['PageDown'] ? 1 : 0);
+      // Frame-rate independent camera keyboard navigation via Arrow
+      // Keys + PageUp/PageDown, plus WASD/QE while RMB fly-look is
+      // held (Paket AF; the WASD keys only count during the hold, so
+      // a stuck key can never drift the camera afterwards).
+      const fwd = (flyKeys['ArrowUp'] ? 1 : 0) - (flyKeys['ArrowDown'] ? 1 : 0)
+        + (rmbFlyActive ? (flyKeys['KeyW'] ? 1 : 0) - (flyKeys['KeyS'] ? 1 : 0) : 0);
+      const str = (flyKeys['ArrowRight'] ? 1 : 0) - (flyKeys['ArrowLeft'] ? 1 : 0)
+        + (rmbFlyActive ? (flyKeys['KeyD'] ? 1 : 0) - (flyKeys['KeyA'] ? 1 : 0) : 0);
+      const vrt = (flyKeys['PageUp'] ? 1 : 0) - (flyKeys['PageDown'] ? 1 : 0)
+        + (rmbFlyActive ? (flyKeys['KeyE'] ? 1 : 0) - (flyKeys['KeyQ'] ? 1 : 0) : 0);
       if (fwd !== 0 || str !== 0 || vrt !== 0) {
         const fast = flyKeys['ShiftLeft'] || flyKeys['ShiftRight'];
         const speed = (fast ? 95.0 : 32.0) * dt;
