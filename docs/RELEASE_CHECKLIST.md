@@ -257,6 +257,14 @@ nur lokal.
       Custom-OGF-Import + SDK07-Inspect bei gestopptem
       Backend → ehrliche Fehlermeldung statt Stille/altem
       Inhalt; Play-HUD-AI-Node „—“ ohne Node/Backend.
+      Ehrliche Placed-/Pick-/Grass-Fehler (Paket AO): Backend
+      stoppen, Level laden → „Placed objects … may be stale“;
+      Gizmo-Drag loslassen → „Transform failed … restored“,
+      Objekt zurück an alter Position; Delete → „Delete
+      failed“, Objekt bleibt; Quest-3D-Pick → Banner „nothing
+      was placed; click terrain to retry“; Grass-Toggle →
+      Toast mit Grund, Toggle OFF; fehlende Spawn-Modelle/
+      Texturen → ein Toast statt nur Konsole.
       Ehrliche Loads/Saves (Paket AL): Backend stoppen,
       Kampagne wechseln → Toast „could not be loaded …
       previous graph kept“, alter Graph bleibt und speichert

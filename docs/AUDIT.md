@@ -5660,3 +5660,117 @@ Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
 unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup
 aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AO: Ehrliche Placed-/Pick-/Grass-/Modell-Fehler (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
+Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
+Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
+bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
+größerer Interaktions-Umbau, History-Persistenz ein eigenes
+Restore-Konzept. Der Scan der verbliebenen rohen Fetch-Stellen
+fand nach Paket AN die nächste Schicht derselben Fehlerklasse —
+stale/divergierter Zustand und stille Tode bei Placed Objects,
+Quest-Pick, Grass-Toggle und Spawn-Modellen:
+
+### Umgesetzt
+
+- **Placed-Objects-Refresh still:** `refreshPlacedObjectsForLevel`
+  schluckte Netzwerkfehler (`.catch(() => {})`) und ignorierte
+  `ok:false`-Bodies — die Objekte des vorherigen Levels blieben
+  als vermeintlich aktuelle stehen. Jetzt Formprüfung
+  (`ok` + `objects`-Array), Toast „shown objects may be stale;
+  reload the level to retry“, Rückgabe `true`/`false`; ein
+  Fehler für ein bereits verlassenes Level toastet nicht über
+  das aktuelle (Stale-Guard gilt auch im Fehlerpfad).
+- **Gizmo-Commit divergierte:** `syncStudioObjectGizmoLive`
+  mutiert das lokale Objekt vor der Backend-Bestätigung; bei
+  Netzwerk-/Non-JSON-Fehler starb der Commit als unbehandelte
+  Rejection — Viewport/Liste zeigten die neue Position, das
+  Backend die alte. Jetzt Pre-Drag-Snapshot, Rollback +
+  Re-Render + Inspector-Sync + Toast „restored to its previous
+  position“.
+- **Delete/Quest-Pick stille Tode:** Placed-Object-Delete und
+  Quest-3D-Pick waren bei Netzwerkfehler unbehandelte
+  Rejections (Klick tat sichtbar nichts bzw. Banner sagte
+  weiter „click terrain“). Beide nennen jetzt den Grund;
+  der Pick bleibt aktiv, der nächste Terrain-Klick retryt
+  (wie im bisherigen `ok:false`-Pfad), nichts wird als
+  platziert behauptet.
+- **Grass-Toggle revertierte stumm:** Fehlte `level.details`
+  oder das Backend, ging der Toggle nur per `console.warn`
+  wieder auf OFF. Jetzt Toast mit Grund („toggle is OFF again;
+  click it to retry“, inkl. Map-nicht-initialisiert-Fall und
+  HTTP-Status bei Non-JSON).
+- **Spawn-Modelle/Texturen nur Konsole:** Fehlgeschlagene
+  Spawn-3D-Modelle verschwanden still (Batch-Zähler schon
+  weiter, kein Retry in diesem Load), Modell-Texturen zeigten
+  stumm den grauen Checker-Placeholder. Jetzt je ein Toast
+  pro Level bzw. pro Session statt Spam pro Modell/Textur.
+- **Wire-/QA-Logs umgingen den ehrlichen Append:** Blueprint-
+  Connect/Disconnect und die QA-Harness schrieben per stillem
+  Raw-Fetch in die Console-Logs, vorbei an Paket ANs
+  `appendStudioLog`. Alle vier Stellen laufen jetzt darüber;
+  ein verlorener Eintrag wird benannt. Der alte Audit-Pin
+  (`msg_en:` in `studio_pro_tabs.js`) wurde auf die neue
+  Routing-Wahrheit aktualisiert. Handbuch-Ehrlichkeits-Absatz
+  entsprechend erweitert.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien (`git archive`) plus Paket-AO-Änderungen
+außerhalb des Repos, kein Mount, Server nur 127.0.0.1:8807,
+danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-ao/`.
+
+- `/api/placement/action` per Route abgebrochen, Refresh →
+  Rückgabe `false`, Toast „Placed objects … may be stale“ (`01`).
+- Injiziertes Placed Object, Delete bei abgebrochener Route →
+  „Delete failed“-Toast, Objekt bleibt (Anzahl 1) (`02`);
+  Gizmo-Commit (Fake-Group auf 99/99/99) → Rückgabe
+  `[false, x=1]`, Toast „Transform failed: Failed to fetch --
+  object restored to its previous position“ (`03`, im
+  Screenshot sichtbar).
+- Quest-3D-Pick bei abgebrochener Route → Banner „Pick failed:
+  Failed to fetch — nothing was placed; click terrain to
+  retry“, Pick bleibt aktiv (`04`).
+- Grass-Toggle bei abgebrochenem `level_details` → Toggle
+  wieder `false`, „Not enabled“-Toast (`05`).
+- 0 Page-Errors, 0 Responses ≥400 (alle Fehler per
+  Route-Abort injiziert).
+
+### Tests
+
+Neu `tests/test_paket_ao_honest_placed_pick_grass.py` (6 Tests):
+Refresh-/Delete-/Gizmo-Kerne aus der ausgelieferten Datei
+extrahiert und echt unter Node (Netzwerk-Throw und `ok:false`/
+Non-JSON-500 → Rollback auf x=1/rot=10, Objekt bleibt, Liste
+unberührt + Stale-Toast, Erfolg ersetzt Liste, Stale-Level-
+Fehler toastet nicht); Wiring-Pins für Quest-Pick-Banner/Retry,
+kein Raw-Append-Fetch mehr in `studio_pro_tabs.js`,
+Grass-Revert-Texte, Ein-Toast-Gates für Spawn-Modelle/Texturen
+und Handbuch. Gesamtsuite: 795 → **801 grün** (1 env-gated
+Skip, `unittest discover`, `TMPDIR` im Workspace),
+Node-Syntaxchecks aller `frontend/*.js` sauber. Ruff hier
+nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Placed-Refresh-/Gizmo-Rollback-/Delete-/Quest-Pick-/
+Grass-Fehlerbildern bei gestopptem Backend), Blocker 2
+(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
+Trash-/Originals-Rotation (Nils' Entscheidung), globale
+Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
+Backend), Drag aus der Liste, History-Persistenz über
+Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
+unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup
+aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.

@@ -14,6 +14,19 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Honest placed-object/pick/grass/model failures (Paket AO):
+  a failed placed-object list refresh toasts "shown objects may
+  be stale" instead of silently keeping the previous level's
+  objects; a failed gizmo transform commit rolls the object back
+  to its previous position (network/non-JSON failures were
+  unhandled rejections leaving the viewport diverged from the
+  backend); placed-object delete and quest 3D pick name network
+  failures (pick stays active for retry) instead of dying
+  silently; the 3D-grass toggle names why it turned itself back
+  off; failed spawn 3D models and model textures toast once
+  instead of only logging to the browser console; blueprint
+  wire/QA console entries go through the honest append (Paket
+  AN) instead of a silent raw fetch.
 - Honest stale/silent state (Paket AN): a failed startup
   settings check no longer opens the first-run wizard as if
   nothing were configured (and is no longer silent on network

@@ -251,6 +251,16 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    unavailable … click it again to retry“ statt altem Inhalt.
    Play-Modus: HUD-AI-Node wird „—“, wenn kein Node/Backend
    da ist (keine alte ID).
+   **Ehrliche Placed-/Pick-/Grass-Fehler (Paket AO):** Backend
+   stoppen, Level laden → Toast „Placed objects … may be stale“.
+   Objekt per Gizmo ziehen + loslassen → Toast „Transform
+   failed … restored to its previous position“, Objekt springt
+   zurück. **Delete** bei gestopptem Backend → „Delete failed“,
+   Objekt bleibt. Quest-3D-Pick bei gestopptem Backend → Banner
+   „Pick failed … nothing was placed; click terrain to retry“.
+   3D-Grass-Toggle ohne `level.details`/Backend → Toast mit
+   Grund, Toggle wieder OFF. Fehlende Spawn-3D-Modelle/Texturen
+   → ein Toast pro Level/Session statt nur Browser-Konsole.
    **Melden, wenn:** ein Dialog wie ein Browser-`confirm`
    aussieht, „copied“/„Validation: OK“ behauptet wird,
    obwohl Backend/Clipboard nicht erreichbar waren, oder
