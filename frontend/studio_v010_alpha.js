@@ -2476,27 +2476,73 @@
   // Paket AC: frame the whole (multi-)selection, not just the
   // primary object -- F used to collapse a multi-selection to
   // [primary] and fly to that one object, losing the selection
-  // the user was about to align/move.  Distance grows with the
-  // selection span (capped), same viewing direction as before.
+  // the user was about to align/move.
+  // Tutorial-shot fix: distance now comes from the rendered
+  // object bounds (mesh/placeholder children, not ring/cage/label)
+  // and the camera FOV, so a single NPC/item frames at ~4 m
+  // instead of the old fixed ~20 m.  Viewing direction is kept,
+  // lifted to a minimum elevation so close shots are not at
+  // floor level; zoom (wheel) then dollies smoothly from there.
   window.framePlacedSelection = function (primaryObj) {
     if (!window.mapControls || !window.mapCamera) return;
+    const THREE = window.THREE;
     const ids = new Set(effectiveSelectedPlacedIds());
     const sel = (window.placedStudioObjects || [])
       .filter((o) => ids.has(o.id)
         && [o.x, o.y, o.z].every(Number.isFinite));
     const objs = sel.length ? sel : (primaryObj ? [primaryObj] : []);
     if (!objs.length) return;
-    const xs = objs.map((o) => o.x), ys = objs.map((o) => o.y),
-      zs = objs.map((o) => o.z);
-    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-    const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
-    const span = Math.max(Math.max(...xs) - Math.min(...xs),
-      Math.max(...zs) - Math.min(...zs));
-    const d = Math.min(500, Math.max(12, span * 0.9 + 10));
-    window.mapControls.target.set(cx, cy + 1.0, cz);
-    window.mapCamera.position.set(cx + d, cy + d * 0.83, cz + d);
+    let center = null;
+    let radius = 0;
+    if (THREE && window.studioPlacementGroup3D) {
+      const box = new THREE.Box3();
+      const tmp = new THREE.Box3();
+      objs.forEach((o) => {
+        const g = window.studioPlacementGroup3D.children
+          .find((c) => c.userData?.studioObjectId === o.id);
+        if (!g) return;
+        g.children.forEach((child) => {
+          // Direct Mesh children are ring/dir/cage helpers; the
+          // real mesh and the placeholder are Groups.  Sprites
+          // (role labels) would inflate the bounds.
+          if (!child.isGroup) return;
+          child.traverse((m) => {
+            if (!m.isMesh) return;
+            tmp.setFromObject(m);
+            if (!tmp.isEmpty()) box.union(tmp);
+          });
+        });
+      });
+      if (!box.isEmpty()) {
+        center = box.getCenter(new THREE.Vector3());
+        radius = box.getSize(new THREE.Vector3()).length() / 2;
+      }
+    }
+    if (!center) {
+      const xs = objs.map((o) => o.x), ys = objs.map((o) => o.y),
+        zs = objs.map((o) => o.z);
+      center = new THREE.Vector3(
+        (Math.min(...xs) + Math.max(...xs)) / 2,
+        (Math.min(...ys) + Math.max(...ys)) / 2 + 0.8,
+        (Math.min(...zs) + Math.max(...zs)) / 2);
+      radius = Math.max(0.6, Math.hypot(
+        Math.max(...xs) - Math.min(...xs),
+        Math.max(...zs) - Math.min(...zs)) / 2 + 0.6);
+    }
+    const cam = window.mapCamera;
+    const vFov = THREE.MathUtils.degToRad(cam.fov || 60);
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (cam.aspect || 1.6));
+    const fit = radius / Math.sin(Math.min(vFov, hFov) / 2);
+    const dist = Math.min(600, Math.max(4.2, fit * 1.35));
+    const dir = cam.position.clone()
+      .sub(window.mapControls.target);
+    if (dir.lengthSq() < 0.01) dir.set(1, 0.7, 1);
+    dir.normalize();
+    if (dir.y < 0.32) { dir.y = 0.32; dir.normalize(); }
+    window.mapControls.target.copy(center);
+    cam.position.copy(center).addScaledVector(dir, dist);
     window.mapControls.update();
+    return { center: center.toArray(), radius, distance: dist };
   };
 
   window.selectStudioPlaced3DObject = function (id, flyTo = false, opts) {
@@ -2944,35 +2990,36 @@
     const dirGeom = new THREE.ConeGeometry(0.14, 0.38, 8);
     dirGeom.rotateX(Math.PI / 2);
     const mk = (params) => {
-      const m = new THREE.MeshBasicMaterial(params);
+      const { line, ...rest } = params;
+      const m = line ? new THREE.LineBasicMaterial(rest) : new THREE.MeshBasicMaterial(rest);
       m.userData.shared = true;
       return m;
     };
     [ringGeom, dirGeom].forEach((g) => { g.userData.shared = true; });
-    const cageGeom = new THREE.BoxGeometry(0.75, 1.2, 0.75);
+    const cageGeom = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.75, 1.2, 0.75));
     cageGeom.userData.shared = true;
     _placedShared = {
       ringGeom,
       dirGeom,
       cageGeom,
       ringMat: mk({ color: 0x8ab8b8, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.7 }),
-      ringMatSel: mk({ color: 0x7d8a5f, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }),
+      ringMatSel: mk({ color: 0xc58a3a, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }),
       dirMat: mk({ color: 0x8ab8b8, depthTest: false }),
       dirMatSel: mk({ color: 0x7d8a5f, depthTest: false }),
-      cageMat: mk({ color: 0x8ab8b8, wireframe: true, transparent: true, opacity: 0.25 }),
-      cageMatSel: mk({ color: 0x7d8a5f, wireframe: true, transparent: true, opacity: 0.55 }),
-      cageMatHidden: mk({ color: 0x8ab8b8, wireframe: true, transparent: true, opacity: 0.0 }),
-      cageMatSelLoaded: mk({ color: 0x7d8a5f, wireframe: true, transparent: true, opacity: 0.65 }),
+      cageMat: mk({ line: true, color: 0x8ab8b8, transparent: true, opacity: 0.25 }),
+      cageMatSel: mk({ line: true, color: 0xc58a3a, transparent: true, opacity: 0.95, depthTest: false }),
+      cageMatHidden: mk({ line: true, color: 0x8ab8b8, transparent: true, opacity: 0.0 }),
+      cageMatSelLoaded: mk({ line: true, color: 0xc58a3a, transparent: true, opacity: 0.95, depthTest: false }),
       // Paket AC: non-primary multi-selected objects get their
       // own colour (violet) instead of looking unselected --
       // only the primary (green) carries the gizmo/inspector.
       ringMatMulti: mk({ color: 0xa9b287, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }),
       dirMatMulti: mk({ color: 0xa9b287, depthTest: false }),
-      cageMatMulti: mk({ color: 0xa9b287, wireframe: true, transparent: true, opacity: 0.5 }),
-      cageMatMultiLoaded: mk({ color: 0xa9b287, wireframe: true, transparent: true, opacity: 0.6 }),
+      cageMatMulti: mk({ line: true, color: 0xa9b287, transparent: true, opacity: 0.5 }),
+      cageMatMultiLoaded: mk({ line: true, color: 0xa9b287, transparent: true, opacity: 0.6 }),
       ringMatLocked: mk({ color: 0x777873, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.8 }),
       dirMatLocked: mk({ color: 0x777873, depthTest: false }),
-      cageMatLocked: mk({ color: 0x777873, wireframe: true, transparent: true, opacity: 0.35 }),
+      cageMatLocked: mk({ line: true, color: 0x777873, transparent: true, opacity: 0.35 }),
     };
     return _placedShared;
   }
@@ -4006,7 +4053,7 @@
     const tex = new THREE.CanvasTexture(canvas);
     const spr = new THREE.Sprite(new THREE.SpriteMaterial(
       { map: tex, depthTest: false, transparent: true }));
-    spr.scale.set(3.2, 0.6, 1);
+    spr.scale.set(1.7, 0.32, 1);
     spr.renderOrder = 995;
     return spr;
   }
@@ -4067,7 +4114,7 @@
       add(new THREE.BoxGeometry(0.92, 0.08, 0.18), amber, 0, 0.45, 0);
     }
     const spr = placedLabelSprite(THREE, label);
-    spr.position.y = label.startsWith("NPC") ? 2.35 : 1.55;
+    spr.position.y = label.startsWith("NPC") ? 2.2 : 1.15;
     spr.userData = { studioObjectId: o.id, placedObject: o };
     g.add(spr);
     g.traverse((c) => { c.userData = { studioObjectId: o.id, placedObject: o }; });
@@ -4164,7 +4211,7 @@
       g.add(dirMesh);
 
       // 2. Fallback wireframe cage (shown immediately and kept as subtle selection bounds)
-      const fallbackCage = new THREE.Mesh(
+      const fallbackCage = new THREE.LineSegments(
         shared.cageGeom,
         isSel ? shared.cageMatSel
           : isMulti ? shared.cageMatMulti
@@ -4197,13 +4244,22 @@
         window.fetchOgfCached(meshPath, placedLevel).then((data) => {
           if (!data || data.error) { placedModelFailed(); return; }
           const ogfObj = window.createThreeObjectFromOgfData(data, o.level || window.currentLevel || "l01_escape", true, false);
-          ogfObj.userData = { studioObjectId: o.id, placedObject: o };
+          ogfObj.userData = { ...ogfObj.userData, studioObjectId: o.id, placedObject: o };
           ogfObj.traverse((child) => {
-            child.userData = { studioObjectId: o.id, placedObject: o };
+            // traverse includes ogfObj itself: merge, never replace,
+            // or invisibleVisual is lost before the check below.
+            child.userData = { ...child.userData, studioObjectId: o.id, placedObject: o };
           });
-          g.add(ogfObj);
-          g.remove(placeholder);
-          window.disposeStudioObject3D?.(placeholder);
+          if (ogfObj.userData.invisibleVisual) {
+            // Engine-invisible visual (glow texture): keep the
+            // role placeholder so the placed object stays visible
+            // and selectable in the editor.
+            window.disposeStudioObject3D?.(ogfObj);
+          } else {
+            g.add(ogfObj);
+            g.remove(placeholder);
+            window.disposeStudioObject3D?.(placeholder);
+          }
           window.toggleMapLayers?.(); // wireframe/plain also for late OGFs
           // Adjust selection box to fit real OGF bounding box
           const box = new THREE.Box3().setFromObject(ogfObj);

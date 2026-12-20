@@ -6640,3 +6640,28 @@ Screenshots: `real-data-test-2026-12-20/` (11 Bilder).
   machbar per Three.js-Clipping-Plane (Y-Schnitt + Slider) bzw.
   Sichtbarkeit pro Draw-Gruppe (mtype Statik); Dach-only braucht
   Geometrie-Klassifikation, die es noch nicht gibt.
+
+## Tutorial-Shot-Fixes: Ghost-Mesh, F-Framing, Zoom (20.12.2026)
+
+- **Personal Box unsichtbar:** `equipment_box_01_case.ogf` ist ein
+  absichtlich unsichtbares Ghost-Mesh (`glow/glow_ghost`, Alpha 0
+  auf 100 % der Pixel, `models\model_aref`). Editor verwarf mit
+  pauschalem `alphaTest: 0.1` alle Fragmente und entfernte nach
+  "erfolgreichem" Load den Role-Placeholder. Fix: Ghost-Visuals
+  flaggen (`invisibleVisual`), Placeholder behalten, Spawn-Marker
+  nicht verstecken, OGF-Viewer/Ghost zeigen Amber-Wireframe,
+  `alphaTest` nur für aref-Shader. Engine-Mesh/Section unverändert
+  (im Spiel Interaktions-Proxy; sichtbares Prop ggf. zusätzlich).
+- **F-Framing:** Distanz aus gerenderten Objekt-Bounds + FOV statt
+  fix ~20 m; einzelnes NPC/Item rahmt jetzt bei ~4 m, Blickrichtung
+  bleibt, Mindest-Elevation gegen Boden-Level-Shots.
+- **Zoom:** Wheel-Dolly gedämpft (`zoomSpeed 0.9`), min 0.4 m /
+  max 2500 m, dynamische Near-Plane (Paket AD) hält Nahaufnahmen
+  unbeschnitten. Verifiziert: 288.4 m -> 275.4 m pro Wheel-Schritt.
+- **Auswahl:** Cage als saubere Amber-Edges (LineSegments) statt
+  Wireframe-Dreiecken, Ring Amber, Gizmo-Größe 0.85 -> 1.15,
+  OGF-Material ohne Metalness (NPCs weniger dunkel).
+- Tests: `tests/test_tutorial_shot_fixes.py` (5 neu).
+- Tutorial-Screenshots neu aufgenommen (Shot-Plan), PDF erst nach
+  Nils' Abnahme. Offen: NPC-T-Pose (kein Bone-Posing), Basis nie
+  in Engine gelaufen, FPS/APU unverifiziert.

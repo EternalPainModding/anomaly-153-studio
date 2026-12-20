@@ -1315,6 +1315,14 @@ function initMap3D() {
   window.mapControls = mapControls;
   mapControls.enableDamping = true;
   mapControls.dampingFactor = 0.08;
+  // Deliberate zoom for close inspection: wheel dolly is smooth
+  // (damped, slightly softened step) and may go to 0.4 m so a
+  // single item/NPC can fill the frame; the dynamic near plane
+  // (Paket AD) keeps close geometry unclipped.  Max distance
+  // covers a whole level overview.
+  mapControls.minDistance = 0.4;
+  mapControls.maxDistance = 2500;
+  mapControls.zoomSpeed = 0.9;
   mapControls.screenSpacePanning = true;
   // Paket AF: RMB is Eden-style fly-look (hold RMB + WASD/QE, mouse
   // looks), not OrbitControls pan. Pan stays available via
@@ -1339,7 +1347,7 @@ function initMap3D() {
 
   // 3D Transform Gizmo (Move / Rotate selected spawn directly in 3D!)
   window.transformControl = transformControl = new THREE.TransformControls(mapCamera, mapRenderer.domElement);
-  transformControl.setSize(0.85);
+  transformControl.setSize(1.15);
   // Paket AG/AR: remembered gizmo space (world/local) via the
   // shared storage helper -- blocked storage means the world
   // default plus the one session-only toast, never a crash and
@@ -2665,6 +2673,15 @@ function createThreeObjectFromOgfData(data, levelName, useTextures = true, wiref
     texture: (data.textures && data.textures[0]) ? data.textures[0].texture : ''
   }];
 
+  // Some engine visuals are intentionally invisible (inventory
+  // boxes use glow/glow_ghost, alpha 0 everywhere, model_aref):
+  // in-game they are interaction-only.  In the editor a placed
+  // object must stay visible, so flag such groups and let the
+  // caller keep its role placeholder instead of removing it.
+  const visibleChildren = children.filter(ch =>
+    ch.positions && ch.positions.length && ch.indices && ch.indices.length);
+  group.userData.invisibleVisual = visibleChildren.length > 0
+    && visibleChildren.every(ch => /^glow\/glow_ghost$/i.test(ch.texture || ''));
   children.forEach(ch => {
     if (!ch.positions || !ch.positions.length || !ch.indices || !ch.indices.length) return;
     const geom = new THREE.BufferGeometry();
@@ -2683,15 +2700,23 @@ function createThreeObjectFromOgfData(data, levelName, useTextures = true, wiref
     if (useTextures && ch.texture) {
       tex = getThreeTexture(ch.texture, levelName);
     }
-    const mat = new THREE.MeshStandardMaterial({
+    // Editor-only wireframe for engine-invisible ghost visuals so
+    // the OGF viewer / placement ghost / spawn proxy stay visible;
+    // placed objects keep their role placeholder instead.
+    const mat = group.userData.invisibleVisual
+      ? new THREE.MeshBasicMaterial({
+          color: 0xc58a3a, wireframe: true, transparent: true, opacity: 0.85 })
+      : new THREE.MeshStandardMaterial({
       color: tex ? 0xffffff : 0xbdbcb2,
       map: tex || null,
-      roughness: 0.65,
-      metalness: 0.15,
+      roughness: 0.85,
+      metalness: 0.0,
       wireframe: wireframe,
       side: THREE.DoubleSide,
-      alphaTest: 0.1
-    });
+      // Alpha cutout only for aref shaders; a blanket alphaTest
+      // discarded whole models whose texture alpha is 0/unused.
+      alphaTest: /aref/i.test(ch.shader || '') ? 0.5 : 0
+      });
     group.add(new THREE.Mesh(geom, mat));
   });
   return group;
@@ -2723,11 +2748,11 @@ async function spawnSingle3DOgfInMap(sp, index, loadToken = levelLoadToken) {
   if (rot) {
     obj.rotation.set(rot[0], rot[1], rot[2], 'YXZ');
   }
-  obj.userData = { spawnIndex: index, visual: sp.visual };
+  obj.userData = { ...obj.userData, spawnIndex: index, visual: sp.visual };
   obj.traverse(m => { m.userData = { spawnIndex: index }; });
   spawnOgfGroup.add(obj);
   toggleMapLayers(); // wireframe/plain state also for late-loaded OGFs
-  if (spawnGroup && spawnGroup.children[index]) {
+  if (!obj.userData.invisibleVisual && spawnGroup && spawnGroup.children[index]) {
     spawnGroup.children[index].visible = false;
   }
   if (index === selectedSpawnIndex && transformControl && editorMode !== 'place') {
