@@ -14,6 +14,19 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Honest loads/saves (Paket AL): a failed campaign/dialog
+  graph load no longer becomes an empty canvas armed as the
+  persistence baseline (a reset claimed success and the next
+  edit would have saved the empty graph over the real one);
+  the previous graph and its identity are kept and the toast
+  names the backend error.  Quest template/node/tip saves,
+  quest-item spawn, particle preset and Zone Director save
+  report failures with the backend reason instead of failing
+  silently (last native `alert()` fallback gone).  Zone
+  Director entities placed without a mounted `level.ai` get
+  LVID/GVID 0 -- they used to invent node 1.  Landscape
+  steps and the SDK07 preview no longer leave "Loading..."
+  or a null render standing after a network failure.
 - Honest failures (Paket AK): a network hiccup during graph
   autosave no longer kills every later autosave silently --
   the failure is toasted once and the save retries on the

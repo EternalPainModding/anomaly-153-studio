@@ -5292,3 +5292,126 @@ Restore-Konzept). Go/No-Go unverändert: **GO für
 Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
 Abschluss-Backup aktualisieren, dann Nils' Playtest nach
 `docs/PLAYTEST.md`.
+
+## Paket AL: Ehrliche Loads/Saves, keine erfundenen AI-IDs (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
+Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
+Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
+bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
+größerer Interaktions-Umbau, History-Persistenz ein eigenes
+Restore-Konzept. Der Scan nach den größten hier lösbaren
+Resten fand nach Paket AK die nächste Schicht derselben
+Fehlerklasse — stille Tode und ein Fake:
+
+### Umgesetzt
+
+- **Graph-Load behandelte `ok:false` als leeren Graphen:**
+  `loadFreshCampaignGraph`/`loadFreshDialogGraph` prüften
+  weder HTTP-Status noch `ok` — eine nicht gefundene
+  Kampagne/ein nicht gefundener Dialog wurde eine leere
+  Canvas, die als Persistenz-Baseline scharf geschaltet
+  wurde: Ein Reset behauptete Erfolg, und der nächste Edit
+  hätte den leeren Graphen über den echten gespeichert.
+  Jetzt wirft der Load (über das vorhandene
+  `studioFetchJson` + Nodes/Edges-Formprüfung), bevor
+  History/Canvas angefasst werden. Kampagnen-Load war bei
+  Netzwerkfehler nur Konsole: alter Graph unter neuem Namen,
+  Autosave entschärft, Edits speicherten still nie. Dialog-
+  Klick war eine unbehandelte Rejection. Beide stellen jetzt
+  die vorherige Identität/Baseline wieder her (Select
+  inklusive) und toasten „previous graph kept, nothing was
+  overwritten“.
+- **Stille Saves:** Quest-Template-Save, Quest-Item-Spawn,
+  Quest-Node-Save (nur nacktes „Error“ ohne Grund),
+  Loadscreen-Tip-Save, Partikel-Preset und Zone-Director-
+  Save waren bei `ok:false` still und bei Netzwerkfehler
+  unbehandelte Rejections. Alle laufen jetzt über
+  `studioFetchJson`, die Statuszeile/der Toast nennt den
+  Backend-Grund („Template NOT saved: …“ usw.), nichts wird
+  als gespeichert behauptet. Dabei fiel der letzte native
+  `alert()`-Fallback im Frontend (Eden-Save-Erfolg).
+- **Eden erfand AI-IDs:** Scheiterte die Nearest-AI-Node-
+  Abfrage (kein `level.ai` gemountet), bekam die neue
+  Director-Entity LVID/GVID **1** — ein echter Node irgendwo
+  anders auf der Karte. Jetzt 0/0 (Placement-Konvention
+  „keine AI-IDs“) plus Toast. Der Eden-Level-Sync schluckte
+  Fehler still: Entities des vorherigen Levels blieben als
+  vermeintlich aktuelle stehen und `lastCheckedLevel`
+  blockierte jeden Retry. Jetzt Formprüfung, Toast und
+  Retry beim nächsten Sync.
+- **Landscape/SDK07:** Die vier Landscape-Schritte ließen
+  bei Netzwerk-Throw „Loading…“ stehen (unbehandelte
+  Rejection), Compile ohne Höhen tat gar nichts, der
+  Heightmap-FileReader hatte kein `onerror`. Alles meldet
+  jetzt in der Statuszeile. Ehrlich dazu: Die Landscape-
+  Controls sind als Preview deaktiviert (Paket N), die
+  Handler sind aktuell unerreichbar — gehärtet für den Fall,
+  dass das Backend kommt. SDK07 rendete nach Netzwerkfehler
+  auf `null`-Daten weiter; jetzt ehrlicher Text + Retry
+  durch erneutes Öffnen. Handbuch um die neuen
+  Ehrlichkeits-Garantien ergänzt.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien (`git archive`) außerhalb des Repos,
+kein Mount, Server nur 127.0.0.1:8801, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-al/`.
+
+- Kampagnen-Select auf eine injizierte nicht existierende
+  Kampagne gewechselt (echter Change-Event, echtes Backend
+  antwortet 404/`ok:false`) → Toast „Campaign
+  'qa_missing_campaign.ltx' could not be loaded (Campaign
+  not found …) -- previous graph kept“, Identität bleibt
+  `quest:custom`, Persistenz `ready:true`, Select springt
+  auf „Custom graph“ zurück (`01`).
+- **Compile & Save Campaign** mit per Route abgebrochenem
+  `/api/eden/save` → Toast „was NOT saved: Failed to fetch“
+  statt Stille (`02`).
+- Landscape-Compile-Button ist ehrlich `disabled`
+  (Preview) — der neue Leer-Compile-Text ist damit im
+  Browser nicht erreichbar und nur per Test-Pin belegt.
+- SDK07-Tab mit abgebrochenem Overview-Request → „SDK 0.7
+  preview index could not be loaded (Failed to fetch).
+  Nothing is shown; reopen the tab to retry.“ (`03`).
+- 0 Page-Errors; Responses ≥400 nur die ehrliche
+  Kampagnen-404 plus die Mount-404s ohne Spieldaten
+  (CFORM/Geom/AI/Terrain-Splat).
+
+### Tests
+
+Neu `tests/test_paket_al_honest_saves_loads.py` (9 Tests):
+Graph-Load-Kerne aus der ausgelieferten Datei extrahiert
+und echt unter Node mit dem echten `studioFetchJson`
+(`ok:false`-Body, Netzwerk-Throw und malformierte Antwort
+werfen alle, Canvas/Layout/History/Baseline bleiben
+unberührt); Wiring-Pins für Identitäts-Restore, alle
+Save-Fehlermeldungen, kein `|| alert)` mehr im Frontend,
+keine erfundenen AI-IDs, Eden-Sync-Retry, Landscape-/SDK07-
+Texte und Handbuch. Gesamtsuite: 771 → **780 grün**
+(1 env-gated Skip, `unittest discover`, `TMPDIR` im
+Workspace), Node-Syntaxchecks aller `frontend/*.js` sauber.
+Ruff hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Kampagnen-Wechsel bei gestopptem Backend — alter Graph
+bleibt, Toast ehrlich —, Director-Entity ohne `level.ai`
+mit LVID/GVID 0 und Save-Fehlermeldungen), Blocker 2
+(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
+Trash-/Originals-Rotation (Nils' Entscheidung), globale
+Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
+Backend), Drag aus der Liste, History-Persistenz über
+Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
+unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup
+aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.

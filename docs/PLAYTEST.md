@@ -221,6 +221,15 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    Graph editieren → „Graph not saved … retry“-Toast +
    Badge „Validation: unavailable“; Backend starten,
    editieren → speichert und validiert wieder.
+   **Ehrliche Loads/Saves (Paket AL):** Backend stoppen,
+   Kampagne im Select wechseln → Toast „could not be
+   loaded … previous graph kept“, alter Graph bleibt
+   sichtbar; Backend starten, editieren → speichert weiter.
+   Zone Director auf einem Level ohne `level.ai`: Entity
+   setzen → Toast nennt fehlende AI-IDs, LVID/GVID 0
+   (nicht 1). **Compile & Save Campaign** und Quest-Node-
+   **Save** bei gestopptem Backend → Fehlermeldung mit
+   Grund statt Stille.
    **Melden, wenn:** ein Dialog wie ein Browser-`confirm`
    aussieht, „copied“/„Validation: OK“ behauptet wird,
    obwohl Backend/Clipboard nicht erreichbar waren, oder

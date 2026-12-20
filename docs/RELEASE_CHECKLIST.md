@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AK, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AL, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AK).
+(Pakete A–AL).
 
 ## Offene Blocker
 
@@ -47,6 +47,7 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AL: ehrliche Loads/Saves — ein fehlgeschlagener Kampagnen-/Dialog-Load (`ok:false`/Netzwerk) wird nicht mehr als leerer Graph scharf geschaltet (Reset behauptete Erfolg, nächster Edit hätte leer über echt gespeichert), sondern behält den vorherigen Graphen samt Identität und toastet den Grund; Quest-Template-/Node-/Tip-Saves, Quest-Item-Spawn, Partikel-Preset und Zone-Director-Save melden Fehler mit Backend-Grund statt still zu scheitern (letzter `alert()`-Fallback weg); Director-Entities ohne `level.ai` bekommen LVID/GVID 0 statt erfundener 1, Eden-Level-Sync meldet Fehler und retryt; Landscape-Schritte/SDK07 lassen kein „Loading…“/Null-Render stehen. Suite 780 grün.
 Erledigt seit Paket AK: ehrliche Fehler statt Fake-Erfolg — Graph-Autosave stirbt bei einem Netzwerkfehler nicht mehr still für immer (Toast + Retry beim nächsten Edit), Live-Validierung zeigt bei Backend-Ausfall „Validation: unavailable“ statt eines stale „OK“ und retryt, Copy-Buttons (Launch-Command, Snippets, Console-Log, Lua-Script) behaupten „copied“ erst nach erfolgreichem Clipboard-Write, die letzten nativen `confirm()`-Dialoge (Multi-Delete, LTX-Override-Delete) sind In-App-Dialoge (Cancel fokussiert, Esc = Cancel, Namen als Text). Fund dabei: Cache-Registry behält jetzt alle Invalidatoren (eine doppelt geladene Modulinstanz stahl sonst die Registrierung) und der AJ-Test schreibt nicht mehr ins echte Repo. Suite 771 grün.
 Erledigt seit Paket AJ: Single-Quest-Export nutzt dasselbe Mod-Archiv-Panel wie Export-All (Name/Version/Autor editierbar, Vorschau, Warnungen; vorher hartcodiert).
 Erledigt seit Paket AI: letzte `prompt()`-Flows weg — Mod-Archiv-Panel (Name/Version/Autor editierbar statt hartcodiert, Vorschau des exakten `exports/<name>_v<version>.zip` inkl. Sanitizing-Ansage, leerer Name verweigert, Button während Export deaktiviert, Netzwerkfehler + Backend-Warnungen ehrlich in der Statuszeile; Single-Quest-Export meldet Fehler jetzt statt still zu scheitern) + Kamera-Bookmarks per Namensfeld (Save/Delete view, Duplikate verweigert, Cap 100/80, Storage-Fehler ehrlich gemeldet; Löschen ging vorher gar nicht). Im Frontend kein `prompt(` mehr.
@@ -237,6 +238,14 @@ nur lokal.
       Autosave-Toast „Graph not saved … retry“, Badge
       „Validation: unavailable“ (kein stale OK); Backend
       wieder starten, editieren → speichert/validiert wieder.
+      Ehrliche Loads/Saves (Paket AL): Backend stoppen,
+      Kampagne wechseln → Toast „could not be loaded …
+      previous graph kept“, alter Graph bleibt und speichert
+      nach Backend-Start weiter. Zone Director: Entity auf
+      Level ohne `level.ai` setzen → Toast, LVID/GVID 0
+      (nicht 1); **Compile & Save Campaign** bei gestopptem
+      Backend → „was NOT saved“-Toast. Quest-Node-**Save**
+      bei gestopptem Backend → Statuszeile nennt den Grund.
       Mod-Archiv/Bookmarks: **Export All Custom (.zip)** →
       Panel, Name/Version ändern, Vorschau-Dateiname prüfen,
       exportieren (Warnungen in der Statuszeile?), Zip in MO2
