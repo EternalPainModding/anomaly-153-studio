@@ -13,9 +13,13 @@ Provides:
 import json
 import re
 import shutil
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from path_security import PathTraversalError, safe_join  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 UNPACKED_DIR = ROOT / ".studio_cache" / "vfs_mount"
@@ -466,8 +470,16 @@ def bundle_quest_items_into_gamedata(gamedata_dir, items: list = None) -> dict:
 
         mesh_rel = (item.get("mesh_rel_posix") or item.get("visual", "")).replace("\\", "/").lstrip("/")
         if mesh_rel:
-            src_mesh = UNPACKED_MESHES_DIR / mesh_rel
-            dst_mesh = gd_path / "meshes" / mesh_rel
+            try:
+                src_mesh = safe_join(UNPACKED_MESHES_DIR, mesh_rel)
+                dst_mesh = safe_join(gd_path / "meshes", mesh_rel)
+            except PathTraversalError:
+                missing_meshes.append({
+                    "section_id": item.get("section_id"),
+                    "mesh_rel": mesh_rel,
+                    "expected_source": "rejected: path traversal",
+                })
+                continue
             if src_mesh.is_file():
                 dst_mesh.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src_mesh, dst_mesh)

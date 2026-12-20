@@ -9,8 +9,12 @@ import ctypes
 import json
 import re
 import struct
+import sys
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from path_security import PathTraversalError, safe_join, sanitize_component  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 STUDIO_DIR = ROOT
@@ -469,8 +473,8 @@ def generate_smart_terrain_and_waypoints(payload: dict[str, Any]) -> dict[str, A
       b) configs/scripts/<level>/<smart_name>_logic.ltx ([logic@...], [walker@...], [camper@...], [animpoint@...])
       c) Waypoint definitions (SDK 0.7 / all.spawn patrol format + JSON patrol graph) and Lua registration script.
     """
-    level_name = (payload.get("level_name") or payload.get("level") or "l01_escape").strip()
-    smart_name = (payload.get("smart_name") or payload.get("name") or "esc_smart_terrain_convoy_outpost").strip()
+    level_name = sanitize_component(str(payload.get("level_name") or payload.get("level") or "l01_escape").strip(), fallback="l01_escape")
+    smart_name = sanitize_component(str(payload.get("smart_name") or payload.get("name") or "esc_smart_terrain_convoy_outpost").strip(), fallback="esc_smart_terrain")
     center_pos = payload.get("center_pos") or payload.get("position") or [-145.0, -12.0, -110.0]
     max_population = int(payload.get("max_population", 5))
     squad_id = int(payload.get("squad_id", 55))
@@ -859,14 +863,14 @@ end
             (waypoints_rel, waypoints_ltx_content, "cp1251"),
             (lua_rel, lua_script_content, "utf-8"),
         ):
-            target = export_root / rel_p
+            target = safe_join(export_root, rel_p)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(text_content.encode(enc, errors="replace"))
             written_files.append(str(target))
 
         # Also mirror into tools/_unpacked/configs/scripts/<level>/smart/ so list_level_smart_terrains sees it
-        unpacked_smart = UNPACKED_DIR / smart_rel
-        unpacked_logic = UNPACKED_DIR / logic_rel
+        unpacked_smart = safe_join(UNPACKED_DIR, smart_rel)
+        unpacked_logic = safe_join(UNPACKED_DIR, logic_rel)
         unpacked_smart.parent.mkdir(parents=True, exist_ok=True)
         unpacked_smart.write_bytes(smart_ltx_content.encode("cp1251", errors="replace"))
         unpacked_logic.parent.mkdir(parents=True, exist_ok=True)
