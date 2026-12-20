@@ -4007,15 +4007,18 @@ async function showLtxDiff(f) {
     }
     if (!data.diff_available) {
       title.textContent = `Diff unavailable: ${data.path}`;
+      body.style.whiteSpace = 'normal'; // prose wraps, diff lines don't
       body.textContent = data.reason
         || 'No original available to diff against.';
       return;
     }
+    body.style.whiteSpace = '';
     title.textContent = `Diff: ${data.path} — `
       + `+${data.added_lines} / -${data.removed_lines} line(s) `
       + 'vs. pre-edit original';
     body.textContent = '';
     if (!data.diff) {
+      body.style.whiteSpace = 'normal';
       body.textContent = 'No differences — this override is '
         + 'identical to the pre-edit original.';
     } else {
@@ -4045,6 +4048,7 @@ async function showLtxDiff(f) {
   } catch (err) {
     if (token !== ltxDiffToken) return;
     title.textContent = `Diff failed: ${f.path}`;
+    body.style.whiteSpace = 'normal';
     body.textContent = `Diff failed (${f.path}): `
       + `${err.message || String(err)}`;
   }
