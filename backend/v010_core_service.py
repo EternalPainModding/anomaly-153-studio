@@ -23,6 +23,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from path_security import (  # noqa: E402
+    escape_xml_attr,
+    escape_xml_text,
+    safe_join,
+    sanitize_component,
+    sanitize_ltx_value,
+    validate_identifier,
+)
+
 import settings_service
 import db0_vfs
 
@@ -109,7 +119,9 @@ CURRENT_STATE: Dict[str, Any] = {
 
 
 def _autosave_dir(project: str = "default") -> Path:
-    d = PROJECTS_DIR / project / "autosave"
+    # Project name comes from the request query/state: never let it
+    # traverse out of projects/ (e.g. project=../../etc).
+    d = safe_join(PROJECTS_DIR, sanitize_component(project), "autosave")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -559,13 +571,15 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
     - Verifies the packed `.db0` by reading back its TOC via `db0_vfs.read_db0_toc`!
     """
     st = settings_service.load_settings()
-    project = payload.get("project") or st.get("active_project") or "default"
-    mod_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", payload.get("mod_name", "Anomaly_Studio_Custom_Mod"))
-    archive_name = payload.get("archive_name") or f"zzz_{mod_name.lower()}.db0"
+    project = sanitize_component(payload.get("project") or st.get("active_project") or "default")
+    mod_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(payload.get("mod_name", "Anomaly_Studio_Custom_Mod")))
+    # archive_name is user input: reduce to a bare file name so it can
+    # never contain path separators or traversal segments.
+    archive_name = sanitize_component(payload.get("archive_name") or f"zzz_{mod_name.lower()}.db0")
     if not archive_name.endswith(".db0"):
         archive_name += ".db0"
 
-    gd_dir = PROJECTS_DIR / project / "gamedata"
+    gd_dir = safe_join(PROJECTS_DIR, project, "gamedata")
     (gd_dir / "configs" / "misc" / "task").mkdir(parents=True, exist_ok=True)
     (gd_dir / "configs" / "text" / "eng").mkdir(parents=True, exist_ok=True)
     (gd_dir / "configs" / "text" / "rus").mkdir(parents=True, exist_ok=True)
@@ -579,18 +593,28 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         "",
     ]
     for tid, tdata in CURRENT_STATE.get("quest_edits", {}).items():
+        try:
+            tid = validate_identifier(tid, "quest id")
+        except ValueError:
+            continue  # never emit a section header we cannot validate
+        if not isinstance(tdata, dict):
+            tdata = {}
+        try:
+            prior = int(tdata.get("prior", 100))
+        except (TypeError, ValueError):
+            prior = 100
         ltx_lines.append(f"[{tid}]")
-        ltx_lines.append(f"icon = {tdata.get('icon', 'ui_inGame2_Mesta_evakuatsii')}")
-        ltx_lines.append(f"prior = {tdata.get('prior', 100)}")
+        ltx_lines.append(f"icon = {sanitize_ltx_value(tdata.get('icon', 'ui_inGame2_Mesta_evakuatsii'))}")
+        ltx_lines.append(f"prior = {prior}")
         ltx_lines.append(f"storyline = {'true' if tdata.get('storyline') else 'false'}")
-        ltx_lines.append(f"title = {tdata.get('title_id', tid + '_title')}")
-        ltx_lines.append(f"descr = {tdata.get('descr_id', tid + '_descr')}")
+        ltx_lines.append(f"title = {sanitize_ltx_value(tdata.get('title_id', tid + '_title'))}")
+        ltx_lines.append(f"descr = {sanitize_ltx_value(tdata.get('descr_id', tid + '_descr'))}")
         if tdata.get("target"):
-            ltx_lines.append(f"target = {tdata['target']}")
+            ltx_lines.append(f"target = {sanitize_ltx_value(tdata['target'])}")
         if tdata.get("on_init"):
-            ltx_lines.append(f"on_init = {tdata['on_init']}")
+            ltx_lines.append(f"on_init = {sanitize_ltx_value(tdata['on_init'])}")
         if tdata.get("on_complete"):
-            ltx_lines.append(f"on_complete = {tdata['on_complete']}")
+            ltx_lines.append(f"on_complete = {sanitize_ltx_value(tdata['on_complete'])}")
         ltx_lines.append("")
     tasks_ltx.write_bytes("\r\n".join(ltx_lines).encode("cp1251", errors="replace"))
 
@@ -615,8 +639,9 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
             t_val = tdata.get("title_ru" if lang == "rus" else "title_text") or tdata.get("title_text") or tid
             d_val = tdata.get("descr_ru" if lang == "rus" else "descr_text") or tdata.get("descr_text") or ""
             for sid, sval in ((t_id, t_val), (d_id, d_val)):
-                esc = str(sval).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                xml_lines.append(f'  <string id="{sid}"><text>{esc}</text></string>')
+                xml_lines.append(
+                    f'  <string id="{escape_xml_attr(sid)}"><text>{escape_xml_text(sval)}</text></string>'
+                )
         xml_lines.append("</string_table>")
         st_xml.write_bytes("\r\n".join(xml_lines).encode("cp1251", errors="replace"))
 
@@ -626,10 +651,10 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         custom_out_dir.mkdir(parents=True, exist_ok=True)
     except Exception:
         custom_out_dir = EXPORTS_DIR
-    out_db0 = custom_out_dir / archive_name
+    out_db0 = safe_join(custom_out_dir, archive_name)
     pack_res = db0_vfs.pack_directory_to_db0(gd_dir, out_db0)
     if custom_out_dir.resolve() != EXPORTS_DIR.resolve():
-        (EXPORTS_DIR / archive_name).write_bytes(out_db0.read_bytes())
+        safe_join(EXPORTS_DIR, archive_name).write_bytes(out_db0.read_bytes())
 
     # Verify TOC readability immediately
     toc_entries = db0_vfs.read_db0_toc(str(out_db0))
@@ -640,16 +665,16 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
     if target_mode in ("anomaly_mods", "both") and st.get("anomaly_path"):
         anom_mods = Path(st["anomaly_path"]) / "mods"
         if anom_mods.is_dir():
-            dest = anom_mods / archive_name
+            dest = safe_join(anom_mods, archive_name)
             dest.write_bytes(out_db0.read_bytes())
             deployed_paths.append(str(dest))
     if target_mode in ("mo2_mod", "both") and st.get("mo2_path"):
         mo2_base = Path(st["mo2_path"])
         mo2_mods = mo2_base / "mods" if (mo2_base / "mods").is_dir() else mo2_base
         if mo2_mods.is_dir():
-            mod_dir = mo2_mods / mod_name / "db"
+            mod_dir = safe_join(mo2_mods, sanitize_component(mod_name), "db")
             mod_dir.mkdir(parents=True, exist_ok=True)
-            dest = mod_dir / archive_name
+            dest = safe_join(mod_dir, archive_name)
             dest.write_bytes(out_db0.read_bytes())
             deployed_paths.append(str(dest))
 
