@@ -1621,3 +1621,164 @@ Legacy-Wires ohne Provenienz behalten ihre Tokens beim Disconnect
 (bewusst). Nächster Schritt: Playtest an Nils' Installation
 (Gruppen/Bindung/Simulation im echten Projekt) oder Config-Index
 für NPC/Item/Squad-Referenzen (Paket H).
+
+## Paket J: Config-Index für NPC/Item/Squad + Basis-Quest-Feinschliff (20.12.2026, Nacht)
+
+### Config-Index (`backend/config_index_service.py`, neu)
+
+Indexiert die gemounteten Daten in Spiel-Priorität: aktives
+Studio-Projekt (`gamedata/configs/**`, was der Export packt) >
+lose `<anomaly_path>/gamedata/configs/**` > gepackte `.db0`-VFS
+(`configs/**`); höhere Priorität schattet denselben Relativpfad.
+Dazu `scripts/*.script` für `give_task(...)`-Ziele. Arten: LTX-
+`section` (alle), `npc` (Character-Sections mit
+`character_profile`/`community`+`spec_rank`/Vererbung auf
+`stalker`-Wurzeln + `specific_character`-IDs), `profile`
+(`character_profile`-Werte + `npc_profile`-Character-IDs), `item`
+(`items/`-/`weapons/`-Pfade, `inv_name`, `kind = i_*`, Item-
+Wurzeln), `squad` (`squad_descr`/`:online_offline_group`/
+`npc`+`target_smart`), `task` (`misc/task/tm_*.ltx`), `dialog`
+(`<dialog id>`), `string` (String-Tabellen), plus Info-Portion-
+Produzenten/Konsumenten (`%+info%`, bare `+info` im tm-Stil,
+`<give_info>` / `{+info}`, `<has_info>`) und Simulations-Squad-
+Referenzen (`simulation`/`mod_simulation_*`, aber nicht
+`simulation_objects*` — deren Faction-Keys sind keine Squads;
+`default_base`-Eltern machen ein Smart Terrain nicht zum Item).
+DLTX-`![...]`-Header sind keine Section-Definitionen, XML-/
+LTX-Kommentare werden nicht indexiert. Caps: 20.000 Dateien,
+8 MB/Datei, 256 MB gesamt, 500.000 IDs/Art; übersprungene Dateien
+stufen die Vollständigkeit herunter statt still zu truncieren.
+Cache pro Mount/VFS-Generation, Hot-Reload leert ihn.
+`GET /api/config_index` liefert die Zusammenfassung.
+
+Ehrliche Vollständigkeit pro Art: Eine Art ist nur `complete`,
+wenn der Mount die Core-Vanilla-Anker trägt (`system.ltx` +
+`game.ltx` plus art-spezifische Anker, z. B.
+`gameplay/character_desc_general.xml` für `npc`,
+`items/items.ltx` für `item`,
+`misc/squad_descr/squad_descr.ltx` für `squad`,
+`misc/task/tm_general.ltx` für `task`) und keine Datei
+übersprungen wurde. Der New-Levels-Test-Mount ist ein Addon-Baum
+(keine Core-Anker) und beweist daher weiterhin **nichts**
+vollständig — fehlende Vanilla-Referenzen bleiben „unresolved,
+kein Fehler", keine Vanilla-Flut. Erst eine echte
+Anomaly-Installation erweitert `refs_complete_kinds` um
+`npc/item/squad/task/dialog/string/profile/section` (synthetisch
+getestet).
+
+Gemessen (New Levels 0.53, lose): 198 Config-/Script-Dateien in
+~72 ms, 0 übersprungen; 277 Sections, 33 NPC, 33 Profile,
+19 Items, 33 Squads, 12 Tasks, 144 Dialoge, 649 Strings,
+90 Info-Produzenten, 165 Konsumenten, 6 `give_task`-Ziele
+(`redemption_task_1..6`, alle als Task-Sections vorhanden).
+Die `.db0`-Archive der Testdaten enthalten nur Level/Texturen —
+0 Config-Dateien aus der VFS (der VFS-Pfad ist synthetisch
+getestet, am echten Voll-Install ungetestet). 12 von 21
+Simulations-Squad-Referenzen sind Vanilla-Squads und im Addon
+korrekt unaufgelöst; alle `actor_dialog`-Referenzen lösen auf.
+Mit aktivem Default-Projekt: 206 Dateien (198 lose + 8 Projekt).
+
+### Validator nutzt den Index
+
+`combined_reference_registry()` merged all.spawn-Register
+(`smart_terrain`/`level` komplett) mit dem Config-Index;
+`enrich_validation_payload` hängt beides an `validate_graph`
+(Caller-Registry/Opt-out gewinnen weiter). Auflösung ist jetzt
+**pro Art** statt flach: Ein Item-Name löst keine
+`talking_to_actor(...)`-NPC-Referenz mehr auf und umgekehrt
+(`target` bleibt bewusst breit, `bound_object` darf jede Art
+treffen, platzierte Objekte/Spawn-Refs bleiben generisch).
+`give_task(x)` ist eine `task`-Referenz (Graph-Knoten-IDs lösen
+ebenfalls auf). Fund dabei: tm-`target_functor`-Werte wie
+`general_fetch_task` sind Funktionsnamen, keine Welt-Referenzen
+— sie werden nicht mehr als `target` gemeldet. Externe Infos mit
+Produzent im Config-Index sind jetzt `INFO_EXTERNAL_PRODUCER`
+(INFO) statt `INFO_WITHOUT_PRODUCER`-WARN. Panel zeigt
+Config-Index-Zähler + ehrlichen Addon-Hinweis.
+
+### Promzone-Basis gegen den Index validiert
+
+`promzone_base_service.validate_against_config_index()`: eigene
+IDs werden aus den gerenderten Basis-Dateien indexiert und müssen
+dort auflösen (Fehler = Definitions-Bug, blockiert den Export);
+externe Referenzen lösen gegen das kombinierte Register auf,
+unaufgelöste sind Warnungen, solange ihre Art nicht komplett
+bewiesen ist (dann Fehler). Ergebnis: 92 Referenzen, 66 eigene
+(8 NPC-Sections, 2 Profile, 5 Tasks, 4 Dialoge, 34 Strings),
+10 externe aufgelöst (u. a. `prom_9`, `dm_init_trader`,
+`dm_ordered_task_dialog`, `buy_route`, `actor_break_dialog`,
+`campfire`, `inventory_box`, `box_wood_01`), 16 unaufgelöst =
+11 eindeutige Vanilla-Referenzen (`sim_default_stalker_*`-Eltern,
+`itm_sleepbag`, `itm_gunsmith_toolkit`,
+`stalker_sim_squad_novice`, `stalker_terrain`, `wpn_fort`,
+`ammo_9x18_fmj`) — alle im gebündelten Vanilla-LTX-Index als
+echte Sections gegengeprüft (Gegenprobe, kein Mount-Beweis),
+kein Definitionsfehler, nichts zu fixen. Export-Gate enthält die
+Prüfung jetzt; erneuter gated Export nach
+`~/workspace/your_files/playtest-2026-12-20/paket-j/export/`
+(17 Dateien, Gate OK, byte-identisch zum Paket-C-Export,
+Graph 22 Knoten/30 Kanten ohne Fehler/Warnungen).
+
+### Simulation: give_task-Startbedingungen + Functor-Ehrlichkeit
+
+Ein Knoten, dessen Task per `give_task(...)` in
+`on_complete`/`action`/`on_init` oder Action-Wire gestartet wird,
+feuert erst, wenn mindestens ein Geber gefeuert hat (OR bei
+mehreren Gebern; im Spiel existiert der Task vorher nicht).
+Blockierte Ziele zeigen `waiting_task_givers`. `give_task`-Ziele
+außerhalb des Graphen stehen in `external_task_starts` mit
+`resolved`-Flag gegen das Register. Functor-Gates
+`{=actor_has_item(...)}` werden pro Knoten gelistet
+(`functor_gates`, `functor_truth: not_evaluated`) und ein
+Durchspielen, das sie ignorieren musste, ist nie
+`proven_complete` — die UI sagt „complete on info-portions only"
+plus ⚙-Hinweis. Grenze bleibt: Functor-Wahrheiten, Interleavings
+und Dialog-/Skript-Produzenten außerhalb der gemounteten Configs
+werden nicht simuliert; externe Infos blockieren strikt oder sind
+beschriftete Annahme (jetzt mit „granted by mounted
+config/dialog"-Label, wenn der Index einen Produzenten kennt).
+
+### Sichtprüfung
+
+Screenshot: `~/workspace/your_files/playtest-2026-12-20/paket-j/`
+(`01-config-index-validation.png`, Headless Chromium, Server nur
+127.0.0.1:8794, danach beendet; Knoten nur per API geseedet,
+nichts persistiert): Register-Zeile „complete for level +
+smart_terrain. Config index: 206 files, 33 NPC / 21 item /
+33 squad / 12 task / 144 dialog / 652 string ids (addon/partial
+mount …)", Simulation mit ⚙ Functor-Gates, externer Info mit
+Config-Produzent und `custom_quest_2 blocked waiting for
+give_task from custom_quest_1`; Item-/NPC-/Smart-Referenzen
+lösen über den Index auf. 0 Responses ≥ 400; 1 Page-Error aus
+`three.min.js`/`initMap3D` (WebGL headless, vorbestehend, nicht
+aus diesem Paket).
+
+### Tests
+
+`tests/test_paket_j_config_index.py`: 20 neue Tests —
+Klassifikation aller Arten (inkl. DLTX-Header,
+`simulation_objects`-Falle, Kommentare), Addon beweist nichts /
+Voll-Mount beweist Config-Arten / Skip stuft herunter,
+Per-Art-Auflösung (Item ≠ NPC), `give_task` als Task-Referenz,
+Simulation (Geber-Reihenfolge, blockierter Geber, Action-Wire,
+externe Task-Starts, Functor-Gates/`proven_complete`, externer
+Produzent), kombiniertes Register (Config-only ohne all.spawn,
+Complete-Erweiterung), Promzone (eigene Referenzen lösen,
+Vanilla-Warnungen, komplette Art macht Fehler), Frontend-
+Verdrahtung. Paket-H-Test „unavailable" an die neue Semantik
+angepasst (nichts verfügbar = all.spawn **und** Configs weg).
+Gesamtsuite: 451 → **471 grün** (1 env-gated Skip; ein Lauf mit
+einem nicht reproduzierbaren Error, zwei Wiederholungsläufe
+komplett grün).
+
+### Offene Punkte / nächster Schritt
+
+Vollständigkeits-Beweis für `npc/item/squad/...` braucht Nils'
+echte Anomaly-Installation (Anker-Heuristik dann gegenprüfen,
+inkl. VFS-Config-Pfad und Build-Zeit bei Voll-Mount). Der Index
+kennt keine Mesh-/Visual-Dateien, keine Faction-/Fetch-
+Kategorien und keine Script-Funktionen; `target`-Referenzen
+bleiben bewusst breit. Gruppen weiter flach, Simulation ohne
+Functor-Wahrheiten. Nächster Schritt: Playtest an Nils'
+Installation (Config-Index-Vollständigkeit + Basis im Spiel)
+oder echte Condition-/Action-Knoten als eigene Knotenarten.
