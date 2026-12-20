@@ -914,6 +914,15 @@ def build_moddb_addon_zip(payload: dict) -> dict:
                   "single_quest_id", "compiled_ltx"):
         if payload.get(field) is not None and not isinstance(payload[field], str):
             return {"ok": False, "error": f"'{field}' must be a string"}
+    # Paket R audit: unbounded mod_name/author/description became
+    # a >255-byte zip file name (uncaught OSError, 500) or bloated
+    # the readme; reject honestly instead of truncating silently.
+    for field, limit in (("mod_name", 128), ("author", 4096),
+                         ("description", 4096)):
+        if len(payload.get(field) or "") > limit:
+            return {"ok": False, "code": "INVALID_EXPORT_FIELD",
+                    "error": f"'{field}' must be at most {limit} "
+                             "characters; nothing was exported"}
     mod_name = (payload.get("mod_name") or "Anomaly_Studio_Custom_Addon").strip()
     safe_name = re.sub(r'[^A-Za-z0-9_\-]+', '_', mod_name).strip('_') or "Anomaly_Studio_Addon"
     version = (payload.get("version") or "1.0.0").strip()

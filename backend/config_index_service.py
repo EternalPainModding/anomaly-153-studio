@@ -59,6 +59,10 @@ MAX_SECTIONS = 500_000
 MAX_REF_IDS = 500_000  # per reference set (info/dialog/squad refs)
 MAX_PARENTS_PER_SECTION = 64
 MAX_SKIPPED_STORED = 1_000  # stored names; the count stays exact
+# Paket R audit: ids/section names had no length cap, so one
+# crafted 8 MB config line became an 8 MB index id (and summary
+# payload).  Real Anomaly ids are far below this.
+MAX_ID_CHARS = 256
 
 _KINDS = ("section", "npc", "profile", "item", "squad", "task",
           "dialog", "string")
@@ -112,6 +116,8 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.\-]*$")
 
 def _clean_id(raw: str) -> Optional[str]:
     value = str(raw or "").strip().strip("\"'")
+    if len(value) > MAX_ID_CHARS:
+        return None
     return value if _ID_RE.match(value) else None
 
 
@@ -146,6 +152,10 @@ class _IndexBuilder:
 
     def add_ref(self, bucket: set, value: Any, label: str) -> None:
         if not isinstance(value, str) or not value:
+            return
+        if len(value) > MAX_ID_CHARS:
+            self.cap_reasons.add(f"{label} reference over "
+                                 f"{MAX_ID_CHARS} chars skipped")
             return
         if len(bucket) < MAX_REF_IDS:
             bucket.add(value)
@@ -201,6 +211,12 @@ class _IndexBuilder:
                 flush()
                 current = match.group(1)
                 keys = {}
+                if len(current) > MAX_ID_CHARS:
+                    self.cap_reasons.add(
+                        f"section name over {MAX_ID_CHARS} chars "
+                        "skipped")
+                    current = None
+                    continue
                 if current not in self.section_files \
                         and len(self.section_files) >= MAX_SECTIONS:
                     self.cap_reasons.add("section cap reached")

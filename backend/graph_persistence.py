@@ -49,6 +49,19 @@ CUSTOM_GRAPH_ID = "custom"
 MAX_GRAPH_NODES = 2000
 MAX_GRAPH_EDGES = 5000
 MAX_GRAPH_BYTES = 8 * 1024 * 1024
+# Paket R audit: the autosave payload capped the graphs dict at
+# 512, but save_graph_payload (the per-graph API) did not -- an
+# unbounded number of distinct graph_ids could grow the autosave
+# state (rewritten on every save) without limit.  One shared cap
+# for both write paths; updating an existing graph stays allowed.
+MAX_GRAPHS_PER_PROJECT = 512
+# Node/edge fields are preserved verbatim, so a crafted entry
+# could nest containers thousands of levels deep and blow the
+# recursion limit in json.dumps/deepcopy (500 instead of a clean
+# 400).  Authored graphs are shallow (node -> compiled_into ->
+# record); cap depth and container count iteratively.
+MAX_GRAPH_DEPTH = 32
+MAX_GRAPH_CONTAINERS = 250_000
 # Paket N fuzz caps: a crafted entry must not make validation
 # quadratic or return an unbounded problem list (a node carrying
 # thousands of compiled_into records pointing at missing nodes
@@ -98,6 +111,26 @@ def validate_graph_entry(entry: Any) -> List[str]:
         elif len(problems) == MAX_PROBLEMS:
             problems.append(
                 f"... further problems omitted (limit {MAX_PROBLEMS})")
+
+    # Iterative depth/container walk (no recursion on untrusted
+    # nesting): reject before any json.dumps/deepcopy sees it.
+    stack = [(entry, 0)]
+    containers = 0
+    while stack:
+        value, depth = stack.pop()
+        if isinstance(value, (dict, list)):
+            containers += 1
+            if depth > MAX_GRAPH_DEPTH:
+                add(f"graph entry nesting exceeds depth "
+                    f"{MAX_GRAPH_DEPTH}")
+                break
+            if containers > MAX_GRAPH_CONTAINERS:
+                add(f"graph entry has more than "
+                    f"{MAX_GRAPH_CONTAINERS} nested containers")
+                break
+            children = (value.values() if isinstance(value, dict)
+                        else value)
+            stack.extend((child, depth + 1) for child in children)
 
     for problem in validate_graph_identity(
             entry.get("kind"), entry.get("graph_id")):
@@ -235,7 +268,7 @@ def validate_graph_entry(entry: Any) -> List[str]:
     if not problems:
         try:
             size = len(json.dumps(entry, ensure_ascii=False).encode("utf-8"))
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, RecursionError) as exc:
             add(f"graph entry is not JSON-serializable: {exc}")
         else:
             if size > MAX_GRAPH_BYTES:

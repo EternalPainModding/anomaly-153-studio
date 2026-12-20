@@ -632,10 +632,10 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     if graphs_payload is not None:
         if not isinstance(graphs_payload, dict):
             problems.append("'graphs' must be an object")
-        elif len(graphs_payload) > 512:
+        elif len(graphs_payload) > graph_persistence.MAX_GRAPHS_PER_PROJECT:
             problems.append(
                 f"'graphs' has {len(graphs_payload)} entries "
-                "(limit 512)")
+                f"(limit {graph_persistence.MAX_GRAPHS_PER_PROJECT})")
         else:
             for gkey, gentry in graphs_payload.items():
                 for problem in graph_persistence.validate_graph_entry(gentry):
@@ -758,6 +758,18 @@ def save_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(graphs, dict):
             graphs = {}
         key = graph_persistence.graph_key(entry["kind"], entry["graph_id"])
+        if key not in graphs and len(graphs) >= \
+                graph_persistence.MAX_GRAPHS_PER_PROJECT:
+            # Paket R: same cap the autosave payload enforces;
+            # updating an existing graph is always allowed.
+            return {
+                "ok": False, "code": "GRAPH_LIMIT", "http_status": 400,
+                "error": f"Project already stores {len(graphs)} graphs "
+                         f"(limit "
+                         f"{graph_persistence.MAX_GRAPHS_PER_PROJECT}); "
+                         f"reset an unused graph before saving "
+                         f"'{key}'. Nothing was written.",
+            }
         previous = graphs.get(key)
         previous_problems = (
             graph_persistence.validate_graph_entry(previous)
@@ -1940,6 +1952,14 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     st = settings_service.load_settings()
     project = sanitize_component(payload.get("project") or st.get("active_project") or "default")
+    # Paket R audit: an unbounded mod_name became a >255-byte file
+    # name (tm_<mod>.ltx / MO2 dir) and an uncaught OSError (500).
+    # Reject honestly instead of truncating silently.
+    if len(str(payload.get("mod_name") or "")) > 128:
+        return {"ok": False, "code": "INVALID_MOD_NAME",
+                "http_status": 400,
+                "error": "'mod_name' must be at most 128 characters; "
+                         "nothing was exported"}
     mod_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(payload.get("mod_name", "Anomaly_Studio_Custom_Mod")))
     # archive_name is user input: reduce to a bare file name so it can
     # never contain path separators or traversal segments.
