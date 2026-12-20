@@ -252,6 +252,54 @@ class FrontendDecoderRoundtripTests(unittest.TestCase):
         self.assertIn("all checks passed", result.stdout)
 
 
+class AddonMountMarkerTests(unittest.TestCase):
+    """Paket O load-time fix: addon-only installs (no db/configs)
+    never got a mount-version marker, so _mount_is_current() stayed
+    False and every ensure_vfs_file re-extracted + byte-compared
+    already-materialised files (collaider atlas ~9 s cold)."""
+
+    def test_marker_written_without_core_archives(self):
+        import db0_vfs
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            mount = tmp / "cache" / "vfs_mount"
+            inst = tmp / "addon"
+            gd = tmp / "gamedata_src"
+            (gd / "textures").mkdir(parents=True)
+            (gd / "textures" / "foo.dds").write_bytes(b"DDS " + b"x" * 100)
+            (inst / "db" / "mods").mkdir(parents=True)
+            db0_vfs.pack_directory_to_db0(
+                gd, inst / "db" / "mods" / "addon.db0")
+            self.assertFalse((inst / "db" / "configs").exists())
+            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                                   return_value=mount):
+                vfs = db0_vfs.AnomalyDb0VFS(str(inst))
+                vfs.build_index()
+                db0_vfs.ensure_core_configs_mounted(vfs)
+                marker = json.loads(
+                    (mount / db0_vfs._MOUNT_MARKER_NAME).read_text())
+                self.assertIs(marker["core_archives"], False)
+                self.assertTrue(db0_vfs._mount_is_current(mount, vfs))
+                self.assertFalse(db0_vfs._core_configs_mounted(mount, vfs))
+                # Materialise once; the second call must be the fast
+                # path, not another extract + compare.
+                real_extract = db0_vfs.extract_db0_entry
+                calls = []
+
+                def counting(entry):
+                    calls.append(entry)
+                    return real_extract(entry)
+
+                with mock.patch.object(db0_vfs, "extract_db0_entry",
+                                       counting):
+                    dest = db0_vfs.ensure_vfs_file("textures/foo.dds", vfs)
+                    self.assertEqual(len(calls), 1)
+                    dest2 = db0_vfs.ensure_vfs_file("textures/foo.dds", vfs)
+                    self.assertEqual(len(calls), 1)
+                self.assertEqual(dest, dest2)
+                self.assertTrue(dest.read_bytes().startswith(b"DDS "))
+
+
 class FrontendWiringTests(unittest.TestCase):
     def test_pos_packed_stats_and_decoder_constants(self):
         index = (ROOT / "frontend" / "index.html").read_text(

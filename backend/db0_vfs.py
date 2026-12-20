@@ -998,6 +998,19 @@ def _mount_is_current(mount: Path, vfs: Optional["AnomalyDb0VFS"] = None) -> boo
     return current is None or marker["version"] == current
 
 
+def _core_configs_mounted(mount: Path,
+                          vfs: Optional["AnomalyDb0VFS"] = None) -> bool:
+    """Mount current AND core archives were actually mounted.
+
+    Addon-only installations get a marker with core_archives=False
+    (Paket O); a system.ltx left over from a previous installation
+    must not count as mounted core configs for them.  Markers
+    written before the flag existed count as mounted."""
+    if not _mount_is_current(mount, vfs):
+        return False
+    return _read_mount_marker(mount).get("core_archives") is not False
+
+
 def _backup_mount_file(mount: Path, dest: Path) -> Optional[Path]:
     """Preserve a mount file that is about to be refreshed."""
     try:
@@ -1103,20 +1116,45 @@ def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
     """
     global _MOUNT_VERSION_CURRENT
     mount = get_vfs_mount_dir()
-    if vfs is None and _mount_is_current(mount) and (mount / "configs" / "system.ltx").is_file():
+    if vfs is None and _core_configs_mounted(mount) and (mount / "configs" / "system.ltx").is_file():
         return mount
     # Resolve the VFS before taking _MOUNT_LOCK (lock ordering, see above).
     if vfs is None:
         vfs = get_global_vfs()
     version = mount_version(vfs)
     _MOUNT_VERSION_CURRENT = version
-    if _mount_is_current(mount, vfs) and (mount / "configs" / "system.ltx").is_file():
+    if _core_configs_mounted(mount, vfs) and (mount / "configs" / "system.ltx").is_file():
         return mount
     anom_db = Path(vfs.anomaly_path) / "db" / "configs"
     if not anom_db.is_dir():
+        # Addon-only installation (no db/configs core archives, e.g.
+        # a New-Levels test mount): there is nothing to mount, but
+        # the version marker must still be written.  Without it
+        # _mount_is_current() stayed False forever and every
+        # ensure_vfs_file/ensure_vfs_level call re-extracted and
+        # byte-compared already-materialised files (Paket O:
+        # collaider atlas page 0 took ~9 s cold, mostly re-extracting
+        # 207 textures).  "core_archives": false keeps a stale
+        # system.ltx from a previous installation from counting as
+        # mounted core configs above.
+        with _MOUNT_LOCK:
+            if not _mount_is_current(mount, vfs):
+                mount.mkdir(parents=True, exist_ok=True)
+                atomic_write_text(
+                    mount / _MOUNT_MARKER_NAME,
+                    json.dumps({
+                        "version": version,
+                        "anomaly_path": vfs.anomaly_path,
+                        "mo2_path": vfs.mo2_path,
+                        "mounted_files": 0,
+                        "core_archives": False,
+                        "mounted_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    }, indent=2),
+                    encoding="utf-8")
+                _MARKER_CACHE.pop(str(mount / _MOUNT_MARKER_NAME), None)
         return mount
     with _MOUNT_LOCK:
-        if _mount_is_current(mount, vfs) and (mount / "configs" / "system.ltx").is_file():
+        if _core_configs_mounted(mount, vfs) and (mount / "configs" / "system.ltx").is_file():
             return mount
         refresh = bool(_read_mount_marker(mount)) or (mount / ".core_mounted_v1").is_file()
         count = 0
@@ -1146,6 +1184,7 @@ def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
                 "anomaly_path": vfs.anomaly_path,
                 "mo2_path": vfs.mo2_path,
                 "mounted_files": count,
+                "core_archives": True,
                 "mounted_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             }, indent=2),
             encoding="utf-8")
