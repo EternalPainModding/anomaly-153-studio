@@ -101,9 +101,8 @@ def _handle_anomaly_uri_scheme(request) -> None:
                 resp.set_status(status_code, "OK" if status_code < 400 else "Error")
                 resp.set_content_type(content_type.split(";")[0].strip())
                 hdrs = Soup.MessageHeaders.new(Soup.MessageHeadersType.RESPONSE)
-                hdrs.append("Access-Control-Allow-Origin", "*")
-                hdrs.append("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-                hdrs.append("Access-Control-Allow-Headers", "*")
+                # No CORS wildcards: the anomaly:// scheme is local-only
+                # and same-origin by construction.
                 hdrs.append("Cache-Control", "no-store")
                 resp.set_http_headers(hdrs)
                 request.finish_with_response(resp)

@@ -8,9 +8,12 @@ Serves:
 - REST API for all 34 unpacked S.T.A.L.K.E.R. Anomaly 1.5.3 levels, 4,093 spawns with resolved .ogf visuals, patrol paths, 1,148 LTX configs, 12,186 OGF 3D models, and real .dds textures
 """
 import ctypes
+import hmac
 import io
 import json
 import os
+import re
+import secrets
 import struct
 import subprocess
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -25,87 +28,47 @@ except ImportError:
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from path_security import (  # noqa: E402
+    PathTraversalError,
+    is_within,
+    safe_join,
+    sanitize_component,
+)
 import quest_logic_service
-try:
-    import landscape_service
-except Exception:
-    landscape_service = None
-try:
-    import sdk07_parity_service
-except Exception:
-    sdk07_parity_service = None
 import settings_service
 import db0_vfs
 import v010_core_service
 import project_service
 try:
     import level_details_grass_service
-except Exception:
+except Exception as _exc:  # present in repo: surface real errors
+    print(f'[studio] WARNING: level_details_grass_service failed to import: {_exc}', file=sys.stderr)
     level_details_grass_service = None
 try:
-    import xrai_navmesh_service
-except Exception:
-    xrai_navmesh_service = None
-try:
-    import static_prop_placer_service
-except Exception:
-    static_prop_placer_service = None
-try:
-    import hom_snd_env_service
-except Exception:
-    hom_snd_env_service = None
-try:
     import smart_terrain_waypoint_service
-except Exception:
+except Exception as _exc:  # present in repo: surface real errors
+    print(f'[studio] WARNING: smart_terrain_waypoint_service failed to import: {_exc}', file=sys.stderr)
     smart_terrain_waypoint_service = None
-try:
-    import ogf_actor_editor_service
-except Exception:
-    ogf_actor_editor_service = None
-try:
-    import dds_thm_pipeline_service
-except Exception:
-    dds_thm_pipeline_service = None
-try:
-    import all_spawn_compiler_service
-except Exception:
-    all_spawn_compiler_service = None
-try:
-    import xr_binary_compiler_service
-except Exception:
-    xr_binary_compiler_service = None
 
 try:
     import xray_typechecker_service
-except Exception:
+except Exception as _exc:  # present in repo: surface real errors
+    print(f'[studio] WARNING: xray_typechecker_service failed to import: {_exc}', file=sys.stderr)
     xray_typechecker_service = None
 try:
     import quest_item_cloner_service
-except Exception:
+except Exception as _exc:  # present in repo: surface real errors
+    print(f'[studio] WARNING: quest_item_cloner_service failed to import: {_exc}', file=sys.stderr)
     quest_item_cloner_service = None
 try:
-    import level_5layer_patcher_service
-except Exception:
-    level_5layer_patcher_service = None
-try:
-    import alao_lua_optimizer_service
-except Exception:
-    alao_lua_optimizer_service = None
-try:
-    import navmesh_cform_sync_service
-except Exception:
-    navmesh_cform_sync_service = None
-try:
-    import dialog_dxml_linker_service
-except Exception:
-    dialog_dxml_linker_service = None
-try:
     import story_campaign_presets_service
-except Exception:
+except Exception as _exc:  # present in repo: surface real errors
+    print(f'[studio] WARNING: story_campaign_presets_service failed to import: {_exc}', file=sys.stderr)
     story_campaign_presets_service = None
 try:
     import spawn_catalog_service
-except Exception:
+except Exception as _exc:  # present in repo: surface real errors
+    print(f'[studio] WARNING: spawn_catalog_service failed to import: {_exc}', file=sys.stderr)
     spawn_catalog_service = None
 
 ROOT = Path(os.environ["ANOMALY_STUDIO_ROOT"]).resolve() if os.environ.get("ANOMALY_STUDIO_ROOT") else (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent)
@@ -116,6 +79,29 @@ STUDIO_DIR = ROOT
 FRONTEND_DIR = STUDIO_DIR / "frontend"
 TEXTURE_CACHE_DIR = STUDIO_DIR / "_tex_cache"
 TEXTURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+# --- Local API security (Phase 0) -------------------------------------------
+# The web UI and the API share one origin on 127.0.0.1.  A random per-start
+# session token is handed to the UI as an HttpOnly SameSite=Strict cookie
+# when index.html is served; every /api/* request must present it (cookie
+# or X-Studio-Token header).  Together with the Host allowlist, the Origin
+# check on POST and the removal of CORS wildcards, this stops arbitrary
+# websites in the user's browser from reading or driving the local API.
+# ANOMALY_STUDIO_TOKEN pins the token (tests / scripted local use).
+SESSION_TOKEN = os.environ.get("ANOMALY_STUDIO_TOKEN") or secrets.token_urlsafe(32)
+TOKEN_COOKIE = "anomaly_studio_token"
+MAX_BODY_BYTES = 64 * 1024 * 1024  # generous for base64 OGF/heightmap uploads
+# QA/debug endpoints (thread-blocking holds, browser report file, debug
+# console exec) are off unless explicitly enabled for local QA runs.
+QA_ENABLED = os.environ.get("ANOMALY_STUDIO_QA", "") == "1"
+# Features whose backend modules are not part of this repository.  Their
+# routes stay registered so the UI gets a clear 503 instead of a crash.
+UNAVAILABLE_FEATURES = {
+    "landscape", "sdk07", "xrai_navmesh", "static_prop_placer",
+    "hom_snd_env", "ogf_actor_editor", "dds_thm_pipeline",
+    "all_spawn_compiler", "xr_binary_compiler", "level_5layer_patcher",
+    "alao_lua_optimizer", "navmesh_cform_sync",
+}
 
 FAST_CFORM_LIB = None
 _CFORM_NAME = "fast_cform.dll" if os.name == "nt" else "libfast_cform.so"
@@ -232,15 +218,25 @@ def _load_spawns_summary() -> dict:
 SPAWNS_SUMMARY = _load_spawns_summary()
 
 
+def _contained(base: Path, rel: str):
+    """safe_join that returns None instead of raising (read-path lookups)."""
+    try:
+        return safe_join(base, rel)
+    except (PathTraversalError, ValueError):
+        return None
+
+
 def resolve_level_dir(level_name: str, addon_id: str = None) -> Path:
     """Resolve a level directory from S.T.A.L.K.E.R. Anomaly 1.5.3 (on-demand mounted from packed .db0)."""
+    level_name = str(level_name or "")
     if ":" in level_name:
         _, level_name = level_name.split(":", 1)
+    level_name = sanitize_component(level_name, fallback="l01_escape")
     try:
         db0_vfs.ensure_vfs_level(level_name)
     except Exception:
         pass
-    return UNPACKED_DIR / "levels" / level_name
+    return safe_join(UNPACKED_DIR, "levels", level_name)
 
 # Build fast OGF & LTX file lists directly from packed .db0 VFS TOC index
 _BOOT_VFS = db0_vfs.get_global_vfs()
@@ -286,18 +282,18 @@ def resolve_dds_path(tex_rel: str, level_name: str = None) -> Path | None:
             db0_vfs.ensure_vfs_file(f"levels/{level_name}/terrain/{Path(clean).name}.dds")
     except Exception:
         pass
-    candidates = [
-        UNPACKED_DIR / "textures" / f"{clean}.dds",
-    ]
+    candidates = [_contained(UNPACKED_DIR / "textures", f"{clean}.dds")]
     if level_name:
-        candidates.insert(0, UNPACKED_DIR / "levels" / level_name / f"{clean}.dds")
-        candidates.insert(1, UNPACKED_DIR / "levels" / level_name / "terrain" / f"{Path(clean).name}.dds")
+        lvl = sanitize_component(str(level_name).split(":")[-1], fallback="l01_escape")
+        candidates.insert(0, _contained(UNPACKED_DIR / "levels" / lvl, f"{clean}.dds"))
+        candidates.insert(1, _contained(UNPACKED_DIR / "levels" / lvl / "terrain",
+                                         f"{Path(clean).name}.dds"))
     if ADDONS_DIR.is_dir():
         for addon_dir in ADDONS_DIR.iterdir():
             if addon_dir.is_dir():
-                candidates.append(addon_dir / "textures" / f"{clean}.dds")
+                candidates.append(_contained(addon_dir / "textures", f"{clean}.dds"))
     for c in candidates:
-        if c.is_file():
+        if c is not None and c.is_file():
             return c
     # Fast O(1) fallback search in .db0 VFS TOC index by suffix
     fname_lower = f"/{Path(clean).name.lower()}.dds"
@@ -322,7 +318,7 @@ def load_texture_bytes(tex_rel: str, level_name: str = None) -> tuple[bytes, str
         return None
 
     is_detail_tex = ("detail_" in tex_rel.lower()) or ("ground_" in tex_rel.lower()) or ("build_details" in tex_rel.lower())
-    safe_name = tex_rel.replace("\\", "_").replace("/", "_").replace(".", "_")
+    safe_name = sanitize_component(tex_rel.replace("\\", "_").replace("/", "_"))
     if is_detail_tex:
         safe_name = f"{level_name or 'base'}_{safe_name}_norm_v4"
     disk_cache = TEXTURE_CACHE_DIR / f"{safe_name}_v6.png"
@@ -498,19 +494,18 @@ def load_ogf_mesh(rel_path: str, level_name: str = None) -> dict:
         pass
 
     candidates = [
-        ROOT / "meshes" / clean,
-        STUDIO_DIR / "exports" / "custom_meshes" / clean,
-        UNPACKED_DIR / "meshes" / clean,
-
+        _contained(ROOT / "meshes", clean),
+        _contained(STUDIO_DIR / "exports" / "custom_meshes", clean),
+        _contained(UNPACKED_DIR / "meshes", clean),
     ]
     if level_name:
         lvl_dir = resolve_level_dir(level_name)
-        candidates.insert(0, lvl_dir / clean)
-        candidates.insert(1, lvl_dir / "meshes" / Path(clean).name)
+        candidates.insert(0, _contained(lvl_dir, clean))
+        candidates.insert(1, _contained(lvl_dir / "meshes", Path(clean).name))
 
     path = None
     for c in candidates:
-        if c.is_file():
+        if c is not None and c.is_file():
             path = c
             break
     if not path:
@@ -1336,16 +1331,23 @@ def handle_play_in_engine(body: dict) -> dict:
             addon = addon_prefix
     else:
         clean_level = raw_level
+    # Level/addon end up in LTX, Lua, engine args and paths: bare names only.
+    clean_level = sanitize_component(clean_level, fallback="l01_escape")
+    addon = sanitize_component(addon, fallback="anomaly153")
 
-    pos = body.get("position") or [0.0, 0.0, 0.0]
-    px = float(pos[0]) if len(pos) > 0 else 0.0
-    py = float(pos[1]) if len(pos) > 1 else 0.0
-    pz = float(pos[2]) if len(pos) > 2 else 0.0
+    def _f(v, default=0.0):
+        try:
+            out = float(v)
+        except (TypeError, ValueError):
+            return default
+        return out if out == out and abs(out) != float("inf") else default
 
-    direction = body.get("direction") or [0.0, 0.0, 1.0]
-    dx = float(direction[0]) if len(direction) > 0 else 0.0
-    dy = float(direction[1]) if len(direction) > 1 else 0.0
-    dz = float(direction[2]) if len(direction) > 2 else 1.0
+    pos = body.get("position") if isinstance(body.get("position"), (list, tuple)) else []
+    px, py, pz = (_f(pos[i]) if len(pos) > i else 0.0 for i in range(3))
+    direction = body.get("direction") if isinstance(body.get("direction"), (list, tuple)) else []
+    dx = _f(direction[0]) if len(direction) > 0 else 0.0
+    dy = _f(direction[1]) if len(direction) > 1 else 0.0
+    dz = _f(direction[2], 1.0) if len(direction) > 2 else 1.0
 
     launch_mode = str(body.get("launch_mode") or "mo2").strip().lower()
     if launch_mode not in ("mo2", "direct"):
@@ -1467,7 +1469,9 @@ def handle_play_in_engine(body: dict) -> dict:
                 ]),
                 encoding="utf-8",
             )
-            modlist_file = mo2_dir / "profiles" / selected_profile / "modlist.txt"
+            modlist_file = safe_join(mo2_dir, "profiles",
+                                     sanitize_component(selected_profile, fallback="Default"),
+                                     "modlist.txt")
             if modlist_file.is_file():
                 lines = modlist_file.read_text(encoding="utf-8", errors="ignore").splitlines()
                 entry = f"+{mo2_live_mod_name}"
@@ -1583,6 +1587,10 @@ def handle_play_in_engine(body: dict) -> dict:
 
 
 class StudioRequestHandler(SimpleHTTPRequestHandler):
+    # The native desktop app dispatches in-process (no socket); that path
+    # is trusted by construction and skips token/host checks.
+    _trusted_inprocess = False
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(FRONTEND_DIR), **kwargs)
 
@@ -1593,6 +1601,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
+        self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()
 
     def send_json(self, payload, status=200):
@@ -1600,21 +1609,106 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.end_headers()
         self.wfile.write(body)
 
+    # -- request security -------------------------------------------------
+    def _header(self, name):
+        try:
+            return self.headers.get(name) or self.headers.get(name.lower())
+        except Exception:
+            return None
+
+    def _host_ok(self):
+        if self._trusted_inprocess:
+            return True
+        host = (self._header("Host") or "").strip().lower()
+        # Allow only loopback names (with optional port): blocks DNS
+        # rebinding, where a public hostname resolves to 127.0.0.1.
+        return bool(re.fullmatch(r"(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?", host))
+
+    def _origin_ok(self):
+        if self._trusted_inprocess:
+            return True
+        origin = self._header("Origin")
+        if not origin:
+            return True  # non-browser clients; token still required
+        host = (self._header("Host") or "").strip().lower()
+        return origin.strip().lower() in (f"http://{host}", f"https://{host}")
+
+    def _token_ok(self):
+        if self._trusted_inprocess:
+            return True
+        presented = self._header("X-Studio-Token")
+        if not presented:
+            cookie = self._header("Cookie") or ""
+            for part in cookie.split(";"):
+                part = part.strip()
+                if part.startswith(TOKEN_COOKIE + "="):
+                    presented = part[len(TOKEN_COOKIE) + 1:]
+                    break
+        return bool(presented) and hmac.compare_digest(str(presented), SESSION_TOKEN)
+
+    def _authorize(self, need_token):
+        """Return True if the request may proceed; else send 401/403."""
+        if not self._host_ok():
+            self.send_json({"ok": False, "code": "BAD_HOST", "error": "Host not allowed"}, 403)
+            return False
+        if need_token and not self._token_ok():
+            self.send_json({"ok": False, "code": "UNAUTHORIZED",
+                            "error": "Missing or invalid studio session token"}, 401)
+            return False
+        if not self._origin_ok():
+            self.send_json({"ok": False, "code": "BAD_ORIGIN", "error": "Origin not allowed"}, 403)
+            return False
+        return True
+
+    def _unavailable(self, feature):
+        self.send_json({
+            "ok": False,
+            "code": "FEATURE_UNAVAILABLE",
+            "error": f"Feature '{feature}' is not part of this build "
+                     "(backend module not in repository).",
+        }, 503)
+
+    def _qa_gate(self):
+        if QA_ENABLED or self._trusted_inprocess:
+            return True
+        self.send_json({"ok": False, "code": "QA_DISABLED",
+                        "error": "QA endpoints are disabled (set ANOMALY_STUDIO_QA=1 to enable)"}, 404)
+        return False
+
+    def list_directory(self, path):
+        # No directory listings of the frontend tree.
+        self.send_json({"ok": False, "error": "Not found"}, 404)
+        return None
+
     def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        # Same-origin UI needs no CORS.  Answer without any
+        # Access-Control-Allow-Origin so cross-origin pages stay blocked.
+        if not self._host_ok():
+            self.send_json({"ok": False, "error": "Host not allowed"}, 403)
+            return
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def do_HEAD(self):
+        if not self._authorize(need_token=False):
+            return
+        # Static files only; never API data via HEAD.
+        if urlparse(self.path).path.startswith("/api/"):
+            self.send_json({"ok": False, "error": "Not found"}, 404)
+            return
+        super().do_HEAD()
 
     def do_GET(self):
         try:
+            req_path = urlparse(self.path).path
+            if not self._authorize(need_token=req_path.startswith("/api/")):
+                return
+            if req_path in ("/", "/index.html") and not self._trusted_inprocess:
+                return self._serve_index_with_cookie()
             # Strip conditional cache headers so browser reload (F5) always gets 200 OK with latest JS/HTML
             if hasattr(self, "headers") and self.headers is not None:
                 for h in ("If-Modified-Since", "If-None-Match", "if-modified-since", "if-none-match"):
@@ -1633,6 +1727,29 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 exc=exc,
             )
             self.send_json(err, 500)
+
+    def _serve_index_with_cookie(self):
+        """Serve the UI shell and hand it the session token as a cookie.
+
+        HttpOnly keeps the token away from page scripts; SameSite=Strict
+        keeps other sites from sending it.  fetch(), <img> texture loads
+        and downloads from our own origin carry it automatically, so the
+        existing frontend needs no changes.
+        """
+        index_file = FRONTEND_DIR / "index.html"
+        if not index_file.is_file():
+            self.send_json({"ok": False, "error": "index.html not found"}, 404)
+            return
+        body = index_file.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header(
+            "Set-Cookie",
+            f"{TOKEN_COOKIE}={SESSION_TOKEN}; HttpOnly; SameSite=Strict; Path=/",
+        )
+        self.end_headers()
+        self.wfile.write(body)
 
     def _do_GET_inner(self):
         parsed = urlparse(self.path)
@@ -1675,10 +1792,15 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/qa_hold_until_done":
+            if not self._qa_gate():
+                return
             t0 = _boot_time.time()
             init_logs = v010_core_service.get_logs(since_id=0).get("logs", [])
             max_init_id = max((int(it.get("id", 0)) for it in init_logs), default=0)
-            wait_sec = float(qs.get("wait", ["35.0"])[0])
+            try:
+                wait_sec = min(max(float(qs.get("wait", ["35.0"])[0]), 0.0), 60.0)
+            except (TypeError, ValueError):
+                wait_sec = 35.0
             only_timer = qs.get("timer_only", ["0"])[0] == "1"
             while _boot_time.time() - t0 < wait_sec:
                 if not only_timer:
@@ -1718,6 +1840,8 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/qa_hold":
+            if not self._qa_gate():
+                return
             import time
             time.sleep(25)
             self.send_response(204)
@@ -1729,16 +1853,11 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if idx_p.is_file():
                 self.send_json(json.loads(idx_p.read_text(encoding="utf-8")))
             else:
-                self.send_json(sdk07_parity_service.build_shaders_and_env_index())
+                self._unavailable("sdk07")
             return
 
-        if path == "/api/sdk07/inspect":
-            rel = (qs.get("path") or [""])[0]
-            self.send_json(sdk07_parity_service.inspect_shader_or_ppe_file(rel))
-            return
-
-        if path == "/api/sdk07/validate":
-            self.send_json(sdk07_parity_service.validate_lua_and_ltx_scripts(400))
+        if path in ("/api/sdk07/inspect", "/api/sdk07/validate"):
+            self._unavailable("sdk07")
             return
 
         if path == "/api/particles":
@@ -1757,11 +1876,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path.startswith("/api/hom_snd/"):
-            lvl = unquote(path.split("/api/hom_snd/")[1]) or "l01_escape"
-            if hom_snd_env_service:
-                self.send_json(hom_snd_env_service.inspect_level_hom_and_snd(lvl))
-            else:
-                self.send_json({"ok": False, "error": "hom_snd_env_service not loaded"}, 500)
+            self._unavailable("hom_snd_env")
             return
 
         if path.startswith("/api/smart_terrains/"):
@@ -1769,21 +1884,18 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if smart_terrain_waypoint_service:
                 self.send_json(smart_terrain_waypoint_service.list_level_smart_terrains(lvl))
             else:
-                self.send_json({"ok": False, "error": "smart_terrain_waypoint_service not loaded"}, 500)
+                self.send_json({"ok": False, "error": "smart_terrain_waypoint_service not loaded"}, 503)
             return
 
         if path == "/api/all_spawn/inspect":
-            if all_spawn_compiler_service:
-                self.send_json(all_spawn_compiler_service.inspect_all_spawn_structure())
-            else:
-                self.send_json({"ok": False, "error": "all_spawn_compiler_service not loaded"}, 500)
+            self._unavailable("all_spawn_compiler")
             return
 
         if path == "/api/quests/item_templates":
             if quest_item_cloner_service:
                 self.send_json(quest_item_cloner_service.get_vanilla_quest_item_templates())
             else:
-                self.send_json({"ok": False, "error": "quest_item_cloner_service not loaded"}, 500)
+                self.send_json({"ok": False, "error": "quest_item_cloner_service not loaded"}, 503)
             return
 
         if path == "/api/quests/custom_items":
@@ -1834,7 +1946,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path.startswith("/api/quests/download_mod/"):
-            zname = Path(unquote(path.split("/api/quests/download_mod/")[1])).name
+            zname = sanitize_component(Path(unquote(path.split("/api/quests/download_mod/")[1])).name)
             zpath = ROOT / "exports" / zname
             if zpath.is_file():
                 raw = zpath.read_bytes()
@@ -1892,7 +2004,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(data)
             return
@@ -1912,10 +2023,10 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
 
         if path.startswith("/api/level_spawns/"):
             lvl = unquote(path.split("/api/level_spawns/")[1])
-            file_key = lvl.replace(":", "_")
-            sp_cache = SPAWNS_CACHE_DIR / f"{file_key}_spawns.json"
-            sp_base = SPAWNS_PARSED_DIR / f"{file_key}_spawns.json"
-            pt_file = (SPAWNS_PARSED_DIR / f"{file_key}_patrols.json") if (SPAWNS_PARSED_DIR / f"{file_key}_patrols.json").is_file() else (SPAWNS_CACHE_DIR / f"{file_key}_patrols.json")
+            file_key = sanitize_component(lvl.replace(":", "_"), fallback="level")
+            sp_cache = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_spawns.json")
+            sp_base = safe_join(SPAWNS_PARSED_DIR, f"{file_key}_spawns.json")
+            pt_file = safe_join(SPAWNS_PARSED_DIR, f"{file_key}_patrols.json") if safe_join(SPAWNS_PARSED_DIR, f"{file_key}_patrols.json").is_file() else safe_join(SPAWNS_CACHE_DIR, f"{file_key}_patrols.json")
             spawns = []
             for cand in (sp_cache, sp_base):
                 if cand.is_file() and cand.stat().st_size > 4:
@@ -1937,7 +2048,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if level_details_grass_service:
                 self.send_json(level_details_grass_service.load_level_details_grass(lvl, max_instances=max_inst))
             else:
-                self.send_json({"ok": False, "error": "level_details_grass_service not loaded"}, 500)
+                self.send_json({"ok": False, "error": "level_details_grass_service not loaded"}, 503)
             return
 
         if path.startswith("/api/level_ai/"):
@@ -1966,7 +2077,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(len(payload)))
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
             self.end_headers()
             self.wfile.write(payload)
@@ -1994,8 +2104,12 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
 
         if path.startswith("/api/ltx/"):
             rel = unquote(path[len("/api/ltx/"):])
-            ltx_path = (UNPACKED_DIR / "configs" / rel).resolve()
-            if not str(ltx_path).startswith(str((UNPACKED_DIR / "configs").resolve())) or not ltx_path.is_file():
+            try:
+                ltx_path = safe_join(UNPACKED_DIR / "configs", rel)
+            except PathTraversalError:
+                self.send_json({"error": "Invalid LTX path"}, 404)
+                return
+            if not ltx_path.is_file():
                 self.send_json({"error": "Invalid LTX path"}, 404)
                 return
             content = ltx_path.read_bytes().decode("cp1251", "replace")
@@ -2028,8 +2142,44 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
     def _do_POST_inner(self):
         parsed = urlparse(self.path)
         path = parsed.path
-        length = int(self.headers.get("Content-Length", "0") or 0)
-        body = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+        if not self._authorize(need_token=True):
+            return
+        if not self._trusted_inprocess:
+            ctype = (self._header("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                # Requiring JSON kills "simple request" CSRF from other
+                # origins (text/plain form posts) even before token checks.
+                self.send_json({"ok": False, "code": "BAD_CONTENT_TYPE",
+                                "error": "Content-Type must be application/json"}, 415)
+                return
+        try:
+            length = int(self._header("Content-Length") or 0)
+        except (TypeError, ValueError):
+            self.send_json({"ok": False, "code": "BAD_REQUEST",
+                            "error": "Invalid Content-Length"}, 400)
+            return
+        if length < 0:
+            self.send_json({"ok": False, "code": "BAD_REQUEST",
+                            "error": "Invalid Content-Length"}, 400)
+            return
+        if length > MAX_BODY_BYTES:
+            self.send_json({"ok": False, "code": "PAYLOAD_TOO_LARGE",
+                            "error": f"Request body exceeds {MAX_BODY_BYTES} bytes"}, 413)
+            return
+        raw = self.rfile.read(length) if length > 0 else b""
+        if raw:
+            try:
+                body = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self.send_json({"ok": False, "code": "BAD_JSON",
+                                "error": "Request body is not valid JSON"}, 400)
+                return
+            if not isinstance(body, dict):
+                self.send_json({"ok": False, "code": "BAD_JSON",
+                                "error": "Request body must be a JSON object"}, 400)
+                return
+        else:
+            body = {}
 
         if path == "/api/sdk/hot_reload":
             self.send_json(v010_core_service.perform_hot_reload())
@@ -2040,9 +2190,13 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/qa_browser_report":
+            if not self._qa_gate():
+                return
             Path("/tmp/studio_qa_browser_report.json").write_text(json.dumps(body, indent=2, ensure_ascii=False), encoding="utf-8")
             return self.send_json({"ok": True})
         if path == "/api/console_logs/exec":
+            if not self._qa_gate():
+                return
             res = v010_core_service.execute_debug_console_command(body.get("command", ""))
             self.send_json(res, 200 if res.get("ok") else 400)
             return
@@ -2150,31 +2304,22 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/navmesh/edit":
-            if xrai_navmesh_service:
-                self.send_json(xrai_navmesh_service.edit_navmesh_nodes(body))
-            else:
-                self.send_json({"ok": False, "error": "xrai_navmesh_service not loaded"}, 500)
+            self._unavailable("xrai_navmesh")
             return
 
         if path == "/api/map/place_static_prop":
-            if static_prop_placer_service:
-                self.send_json(static_prop_placer_service.place_static_prop_with_cform_collision(body))
-            else:
-                self.send_json({"ok": False, "error": "static_prop_placer_service not loaded"}, 500)
+            self._unavailable("static_prop_placer")
             return
 
         if path == "/api/map/generate_smart_terrain":
             if smart_terrain_waypoint_service:
                 self.send_json(smart_terrain_waypoint_service.generate_smart_terrain_and_waypoints(body))
             else:
-                self.send_json({"ok": False, "error": "smart_terrain_waypoint_service not loaded"}, 500)
+                self.send_json({"ok": False, "error": "smart_terrain_waypoint_service not loaded"}, 503)
             return
 
         if path == "/api/map/patch_hom":
-            if hom_snd_env_service:
-                self.send_json(hom_snd_env_service.build_or_patch_level_hom(body))
-            else:
-                self.send_json({"ok": False, "error": "hom_snd_env_service not loaded"}, 500)
+            self._unavailable("hom_snd_env")
             return
 
         if path == "/api/ogf/import_custom":
@@ -2183,14 +2328,22 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if not rel_name.lower().endswith(".ogf"):
                 rel_name += ".ogf"
             b64_data = body.get("base64_data", "")
-            raw_bytes = base64.b64decode(b64_data) if b64_data else b""
+            try:
+                raw_bytes = base64.b64decode(b64_data, validate=True) if b64_data else b""
+            except Exception:
+                self.send_json({"ok": False, "error": "Invalid base64 payload"}, 400)
+                return
             if len(raw_bytes) < 24:
                 self.send_json({"ok": False, "error": "Invalid or empty .ogf file payload"}, 400)
                 return
-            dst_vfs = UNPACKED_DIR / "meshes" / rel_name
+            try:
+                dst_vfs = safe_join(UNPACKED_DIR / "meshes", rel_name)
+                dst_cust = safe_join(STUDIO_DIR / "exports" / "custom_meshes", rel_name)
+            except PathTraversalError:
+                self.send_json({"ok": False, "error": "Invalid rel_path"}, 400)
+                return
             dst_vfs.parent.mkdir(parents=True, exist_ok=True)
             dst_vfs.write_bytes(raw_bytes)
-            dst_cust = STUDIO_DIR / "exports" / "custom_meshes" / rel_name
             dst_cust.parent.mkdir(parents=True, exist_ok=True)
             dst_cust.write_bytes(raw_bytes)
             if rel_name not in OGF_FILES:
@@ -2207,24 +2360,15 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/ogf/patch_binary":
-            if ogf_actor_editor_service:
-                self.send_json(ogf_actor_editor_service.patch_ogf_binary(body))
-            else:
-                self.send_json({"ok": False, "error": "ogf_actor_editor_service not loaded"}, 500)
+            self._unavailable("ogf_actor_editor")
             return
 
         if path == "/api/textures/generate_thm":
-            if dds_thm_pipeline_service:
-                self.send_json(dds_thm_pipeline_service.generate_thm_and_dds(body))
-            else:
-                self.send_json({"ok": False, "error": "dds_thm_pipeline_service not loaded"}, 500)
+            self._unavailable("dds_thm_pipeline")
             return
 
         if path == "/api/sdk07/compile_ppe":
-            if xr_binary_compiler_service:
-                self.send_json(xr_binary_compiler_service.compile_ppe_binary(body))
-            else:
-                self.send_json({"ok": False, "error": "xr_binary_compiler_service not loaded"}, 500)
+            self._unavailable("xr_binary_compiler")
             return
 
         if path == "/api/quests/typecheck":
@@ -2238,7 +2382,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                     gdir = str(lvl_match[0] if lvl_match else (cand_dirs[0] if cand_dirs else (exp_root / "gamedata")))
                 self.send_json(xray_typechecker_service.run_xray_mod_typechecker(gdir, lvl))
             else:
-                self.send_json({"ok": False, "error": "xray_typechecker_service not loaded"}, 500)
+                self.send_json({"ok": False, "error": "xray_typechecker_service not loaded"}, 503)
             return
 
         if path == "/api/quests/clone_item":
@@ -2257,55 +2401,33 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 res = quest_item_cloner_service.clone_quest_item_to_ltx(body)
                 self.send_json(res)
             else:
-                self.send_json({"ok": False, "error": "quest_item_cloner_service not loaded"}, 500)
+                self.send_json({"ok": False, "error": "quest_item_cloner_service not loaded"}, 503)
             return
 
         if path == "/api/landscape/patch_5layers":
-            if level_5layer_patcher_service:
-                if "x" in body and "center_x" not in body:
-                    body["center_x"] = body["x"]
-                if "z" in body and "center_z" not in body:
-                    body["center_z"] = body["z"]
-                if "level" in body and "level_name" not in body:
-                    body["level_name"] = body["level"]
-                res = level_5layer_patcher_service.apply_5layer_terrain_brush(body)
-                self.send_json(res)
-            else:
-                self.send_json({"ok": False, "error": "level_5layer_patcher_service not loaded"}, 500)
+            self._unavailable("level_5layer_patcher")
             return
 
         if path == "/api/lua/optimize":
-            if alao_lua_optimizer_service:
-                code_txt = body.get("code", "")
-                apply_fixes = bool(body.get("apply_fixes", True))
-                self.send_json(alao_lua_optimizer_service.analyze_and_optimize_lua(code_txt, apply_fixes=apply_fixes))
-            else:
-                self.send_json({"ok": False, "error": "alao_lua_optimizer_service not loaded"}, 500)
+            self._unavailable("alao_lua_optimizer")
             return
 
         if path == "/api/navmesh/verify_region":
-            if navmesh_cform_sync_service:
-                lvl = body.get("level", "l01_escape")
-                cx = float(body.get("x", -145.0))
-                cz = float(body.get("z", -110.0))
-                rad = float(body.get("radius", 25.0))
-                self.send_json(navmesh_cform_sync_service.verify_navmesh_region(lvl, cx, cz, rad))
-            else:
-                self.send_json({"ok": False, "error": "navmesh_cform_sync_service not loaded"}, 500)
+            self._unavailable("navmesh_cform_sync")
             return
 
         if path == "/api/quests/instantiate_template":
             if story_campaign_presets_service and hasattr(story_campaign_presets_service, "instantiate_quest_template"):
                 self.send_json(story_campaign_presets_service.instantiate_quest_template(body))
             else:
-                self.send_json({"ok": False, "error": "story_campaign_presets_service not loaded"}, 500)
+                self.send_json({"ok": False, "error": "story_campaign_presets_service not loaded"}, 503)
             return
 
         if path in ("/api/quests/save_template", "/api/quest_templates/save_custom"):
             if story_campaign_presets_service and hasattr(story_campaign_presets_service, "save_custom_template"):
                 self.send_json(story_campaign_presets_service.save_custom_template(body))
             else:
-                self.send_json({"ok": False, "error": "story_campaign_presets_service not loaded"}, 500)
+                self.send_json({"ok": False, "error": "story_campaign_presets_service not loaded"}, 503)
             return
 
         if path == "/api/quests/save_node":
@@ -2317,19 +2439,19 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/landscape/fetch_opentopomap":
-            self.send_json(landscape_service.fetch_realworld_opentopomap_dem(body))
+            self._unavailable("landscape")
             return
 
         if path == "/api/landscape/import_heightmap":
-            self.send_json(landscape_service.parse_heightmap_upload(body))
+            self._unavailable("landscape")
             return
 
         if path == "/api/landscape/preset":
-            self.send_json(landscape_service.generate_procedural_preset(body))
+            self._unavailable("landscape")
             return
 
         if path == "/api/landscape/compile_cform":
-            self.send_json(landscape_service.save_and_compile_landscape_cform(body))
+            self._unavailable("landscape")
             return
 
         if path == "/api/eden/save":
@@ -2341,22 +2463,27 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/save_ltx":
-            rel = body.get("path", "")
-            content = body.get("content", "")
-            ltx_path = (UNPACKED_DIR / "configs" / rel).resolve()
-            if not str(ltx_path).startswith(str((UNPACKED_DIR / "configs").resolve())):
+            rel = str(body.get("path", ""))
+            content = str(body.get("content", ""))
+            if not rel.lower().endswith(".ltx"):
+                self.send_json({"error": "Only .ltx files can be saved here"}, 400)
+                return
+            try:
+                ltx_path = safe_join(UNPACKED_DIR / "configs", rel)
+            except PathTraversalError:
                 self.send_json({"error": "Invalid path"}, 400)
                 return
+            ltx_path.parent.mkdir(parents=True, exist_ok=True)
             ltx_path.write_bytes(content.encode("cp1251", "replace"))
             self.send_json({"ok": True, "path": rel, "bytes": ltx_path.stat().st_size})
             return
 
         if path == "/api/save_spawns":
-            lvl = body.get("level", "")
-            file_key = lvl.replace(":", "_")
+            lvl = str(body.get("level", ""))
+            file_key = sanitize_component(lvl.replace(":", "_"), fallback="level")
             spawns = body.get("spawns", [])
             SPAWNS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            sp_file = SPAWNS_CACHE_DIR / f"{file_key}_spawns.json"
+            sp_file = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_spawns.json")
             if isinstance(spawns, list) and len(spawns) > 0:
                 sp_file.write_text(json.dumps(spawns, indent=2, ensure_ascii=False), encoding="utf-8")
             self.send_json({"ok": True, "level": lvl, "count": len(spawns)})
@@ -2367,13 +2494,18 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/pack_db":
-            src_folder = body.get("source_folder", "configs")
-            out_name = body.get("output_name", "zzz_anomaly_studio_patch.db0")
-            src_dir = (UNPACKED_DIR / src_folder).resolve()
-            out_path = (ROOT / "mods" / Path(out_name).name).resolve()
+            src_folder = str(body.get("source_folder", "configs"))
+            out_name = sanitize_component(body.get("output_name", "zzz_anomaly_studio_patch.db0"))
+            if not out_name.lower().endswith(".db0"):
+                out_name += ".db0"
+            src_dir = _contained(UNPACKED_DIR, src_folder) or _contained(ROOT / "projects", src_folder)
+            if src_dir is None or not src_dir.is_dir():
+                self.send_json({"ok": False, "error": "source_folder must be inside the studio VFS/projects tree"}, 400)
+                return
+            out_path = safe_join(ROOT / "mods", out_name)
             out_path.parent.mkdir(parents=True, exist_ok=True)
             cmd = [
-                "python3",
+                sys.executable,
                 str(STUDIO_DIR / "cli" / "anomaly_db_tool.py"),
                 "pack",
                 str(src_dir),
@@ -2398,13 +2530,16 @@ class _InProcessRequestAdapter(StudioRequestHandler):
     Executes any StudioRequestHandler GET or POST route 100% in-memory (zero TCP/IP sockets, zero 127.0.0.1 ports)
     for the Native Desktop Edition (anomaly://studio/ custom URI scheme & IPC bridge).
     """
+    _trusted_inprocess = True
+
     def __init__(self, method: str, raw_path: str, body_bytes: bytes = b""):
         self.command = (method or "GET").upper()
         self.path = raw_path or "/"
         self.request_version = "HTTP/1.1"
         self.client_address = ("inprocess", 0)
         self.directory = str(FRONTEND_DIR)
-        self.headers = {"Content-Length": str(len(body_bytes or b""))}
+        self.headers = {"Content-Length": str(len(body_bytes or b"")),
+                        "Content-Type": "application/json"}
         self.rfile = io.BytesIO(body_bytes or b"")
         self.wfile = io.BytesIO()
         self._status_code = 200
@@ -2432,8 +2567,8 @@ def dispatch_inprocess_request(method: str, raw_path: str, body_bytes: bytes = b
     # Static frontend files (when not /api/*)
     if m == "GET" and not clean_path.startswith("/api/"):
         rel = clean_path.lstrip("/") or "index.html"
-        fpath = (FRONTEND_DIR / rel).resolve()
-        if str(fpath).startswith(str(FRONTEND_DIR.resolve())) and fpath.is_file():
+        fpath = _contained(FRONTEND_DIR, rel)
+        if fpath is not None and fpath.is_file():
             ext = fpath.suffix.lower()
             mime_map = {
                 ".html": "text/html; charset=utf-8",
@@ -2450,6 +2585,8 @@ def dispatch_inprocess_request(method: str, raw_path: str, body_bytes: bytes = b
             return 200, mime_map.get(ext, "application/octet-stream"), fpath.read_bytes()
         return 404, "text/plain; charset=utf-8", b"Not Found"
 
+    if m not in ("GET", "POST", "OPTIONS"):
+        return 405, "application/json; charset=utf-8", b'{"ok": false, "error": "Method not allowed"}'
     adapter = _InProcessRequestAdapter(m, raw_path, body_bytes)
     if m == "POST":
         adapter.do_POST()
