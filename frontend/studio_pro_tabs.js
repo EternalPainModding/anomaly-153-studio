@@ -143,6 +143,7 @@
           <div id="qToolbarLeftCluster" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <span class="badge" id="qGraphBadge" style="background:#0f172a;border:1px solid #1e3a5f;color:#38bdf8;padding:4px 8px;border-radius:5px;font-size:11px;font-weight:600;">Quests / Dialogs: loading…</span>
             <button class="btn" id="btnAddQuestNode" style="padding:4px 9px;font-size:11px;border-color:#334155;">+ New Node</button>
+            <button class="btn" id="qValidationBadge" title="Live validation: softlocks, orphans, broken condlists, missing bound objects. Click to show/hide details + simulation order." style="padding:4px 9px;font-size:11px;border-color:#334155;color:#94a3b8;">Validation: …</button>
             <button class="btn" id="btnAutoLayoutGraph" title="Toggle between Compact S-Curve Flow and Left-to-Right Tree Layout (Undoable with Ctrl+Z)" style="padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;background:rgba(56,189,248,0.1);">Auto-Layout (Tree / Flow)</button>
             <label title="Snap node bubbles to the 24px canvas grid while dragging" style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:5px;background:#0f172a;border:1px solid #334155;color:#cbd5e1;font-size:11px;cursor:pointer;white-space:nowrap;">
               <input type="checkbox" id="chkSnapGraphGrid" checked style="margin:0;accent-color:#38bdf8;" />
@@ -158,6 +159,8 @@
             <button class="btn primary" id="btnExportModZip" title="Package all custom quests, dialogs, strings, and 3D spawns into a Mod Organizer 2 / ModDB ready .zip file" style="background:#10b981;border-color:#059669;color:#052e16;font-weight:700;padding:4px 10px;font-size:11px;">Export All Custom (.zip)</button>
           </div>
         </div>
+
+        <div id="qValidationPanel" style="display:none;padding:7px 12px;background:#0b111e;border-bottom:1px solid #1e293b;font-size:11px;color:#cbd5e1;max-height:128px;overflow-y:auto;"></div>
 
         <!-- UE5-Style Node Canvas with SVG Arrows -->
         <div id="bpViewport" style="flex:1;position:relative;overflow:auto;background-image:radial-gradient(#1e293b 1px, transparent 1px);background-size:24px 24px;">
@@ -656,7 +659,129 @@
   }
 
 
+  // Paket G: live validation. The backend validator used to run only
+  // from the debug console/selftest, so softlocks/orphans/broken
+  // condlists were invisible while wiring. Now every graph change
+  // re-validates (debounced, signature-guarded against render loops),
+  // issues mark their node card, and the panel lists them click-to-
+  // select plus the simulation play order. Placed objects + current
+  // level spawns go along as the reference registry so a quest node
+  // bound to a deleted object errors immediately; functor refs to
+  // base-game NPCs stay unresolved-but-not-errors (partial registry).
+  let lastGraphValidation = null;
+  let _validationTimer = null;
+  let _validationSignature = "";
+  let _validationPanelOpen = false;
+
+  function graphValidationSignature() {
+    const nodes = (currentGraph && currentGraph.nodes) || [];
+    const edges = (currentGraph && currentGraph.edges) || [];
+    return JSON.stringify([
+      nodes.map((n) => [n.id, n.target_functor || n.target || "",
+        n.cond_0 || n.cond || "", n.on_init || "", n.on_complete || "",
+        n.bound_object_id || "", n.target_smart || "", n.giver_id || "",
+        n.item_section || ""]),
+      edges.map((e) => [e.from, e.to]),
+      (window.placedStudioObjects || []).map((o) => o.id),
+    ]);
+  }
+
+  function scheduleLiveGraphValidation() {
+    if (!document.getElementById("qValidationBadge")) return;
+    if (graphValidationSignature() === _validationSignature) return;
+    clearTimeout(_validationTimer);
+    _validationTimer = setTimeout(() => {
+      window.validateCurrentStudioGraph().catch(() => {});
+    }, 500);
+  }
+  window.scheduleLiveGraphValidation = scheduleLiveGraphValidation;
+
+  function renderGraphValidation(result) {
+    lastGraphValidation = result;
+    const badge = document.getElementById("qValidationBadge");
+    const panel = document.getElementById("qValidationPanel");
+    if (!badge || !panel || !result) return;
+    const errs = result.error_count || 0;
+    const warns = result.warn_count || 0;
+    const infos = result.info_count || 0;
+    badge.textContent = errs
+      ? `Validation: ${errs} error(s), ${warns} warning(s)`
+      : warns
+        ? `Validation: OK, ${warns} warning(s)`
+        : "Validation: OK";
+    badge.style.color = errs ? "#f87171" : warns ? "#fbbf24" : "#4ade80";
+    badge.style.borderColor = errs ? "#7f1d1d" : warns ? "#713f12" : "#14532d";
+    const issues = (result.issues || []).filter((i) => i.severity !== "INFO");
+    const sim = result.simulation || {};
+    const simLine = (sim.order || []).length
+      ? `<div style="margin-top:5px;color:#94a3b8;">Simulation order: ` +
+        sim.order.map((id) => `<span style="font-family:monospace;color:${(sim.cycle_nodes || []).includes(id) ? "#f87171" : "#cbd5e1"};">${escapeHtml(id)}</span>`).join(" → ") +
+        ((sim.cycle_nodes || []).length ? ` <span style="color:#f87171;">(cycle: no exit)</span>` : "") +
+        `</div>`
+      : "";
+    panel.innerHTML =
+      (issues.length
+        ? issues.map((i) =>
+            `<div class="q-validation-issue" data-nid="${escapeHtml(i.node_id || "")}" title="Click to select node" style="cursor:${i.node_id ? "pointer" : "default"};padding:2px 0;color:${i.severity === "ERROR" ? "#fca5a5" : "#fcd34d"};">` +
+            `${i.severity === "ERROR" ? "✕" : "⚠"} [${escapeHtml(i.code)}] ${escapeHtml(i.message_en || "")}</div>`).join("")
+        : `<div style="color:#4ade80;">No errors or warnings${infos ? ` (${infos} standalone/info)` : ""}. References: ${result.reference_count || 0} (${result.unresolved_reference_count || 0} not in placed/spawn registry — base-game refs are fine).</div>`) +
+      simLine;
+    panel.style.display = _validationPanelOpen || errs || warns ? "block" : "none";
+    panel.querySelectorAll(".q-validation-issue").forEach((el) => {
+      el.addEventListener("click", () => {
+        const node = (currentGraph.nodes || []).find((x) => x.id === el.dataset.nid);
+        if (node) {
+          selectBlueprintNode(node);
+          document.querySelector(`#bpNodesContainer .bp-node[data-nid="${CSS.escape(node.id)}"]`)
+            ?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+        }
+      });
+    });
+    // Mark node cards in place (no full re-render -> no validation loop).
+    const worst = {};
+    (result.issues || []).forEach((i) => {
+      if (!i.node_id || i.severity === "INFO") return;
+      if (i.severity === "ERROR" || worst[i.node_id] !== "ERROR") {
+        worst[i.node_id] = i.severity;
+      }
+    });
+    document.querySelectorAll("#bpNodesContainer .bp-node").forEach((el) => {
+      const sev = worst[el.dataset.nid];
+      el.dataset.validation = sev || "";
+      if (sev === "ERROR") {
+        el.style.borderColor = "#ef4444";
+        el.style.boxShadow = "0 0 0 2px rgba(239,68,68,0.45), 0 8px 20px rgba(0,0,0,0.6)";
+      } else if (sev === "WARN" && !(selectedQuestNode && selectedQuestNode.id === el.dataset.nid)) {
+        el.style.borderColor = "#f59e0b";
+      }
+      let mark = el.querySelector(".bp-validation-mark");
+      if (sev && !mark) {
+        mark = document.createElement("span");
+        mark.className = "bp-validation-mark";
+        mark.style.cssText = "font-size:10px;font-weight:800;padding:1px 6px;border-radius:4px;white-space:nowrap;";
+        el.querySelector(".bp-node-header")?.appendChild(mark);
+      }
+      if (mark) {
+        mark.textContent = sev === "ERROR" ? "✕ ERROR" : sev === "WARN" ? "⚠ WARN" : "";
+        mark.style.display = sev ? "" : "none";
+        mark.style.background = sev === "ERROR" ? "#7f1d1d" : "#713f12";
+        mark.style.color = sev === "ERROR" ? "#fecaca" : "#fde68a";
+      }
+    });
+  }
+  window.renderGraphValidation = renderGraphValidation;
+
   window.validateCurrentStudioGraph = async function () {
+    _validationSignature = graphValidationSignature();
+    const placed = (window.placedStudioObjects || []).map((o) => ({
+      id: o.id, name: o.name, section: o.section,
+      story_id: o.story_id, level: o.level,
+    }));
+    const spawns = (typeof currentSpawns !== "undefined" && Array.isArray(currentSpawns)
+      ? currentSpawns : []).slice(0, 2000).map((sp) => ({
+        name: sp.entity_name || sp.name, section: sp.section_name || sp.section,
+        story_id: sp.story_id,
+      }));
     const res = await fetch("/api/quests/validate_graph", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -664,9 +789,13 @@
         id: (currentGraph && (currentGraph.id || currentGraph.campaign)) || "active_graph",
         nodes: (currentGraph && currentGraph.nodes) || [],
         edges: (currentGraph && currentGraph.edges) || [],
+        placed_objects: placed,
+        spawn_refs: spawns,
       }),
     });
-    return await res.json();
+    const result = await res.json();
+    renderGraphValidation(result);
+    return result;
   };
 
   // Kept for the QA suite / older callers: undoes/redoes the unified
@@ -1201,6 +1330,7 @@
               <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#4ade80;"></span>IN
             </span>
             <span style="font-size:10px;color:#64748b;font-family:monospace;max-width:116px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(n.id)}">${escapeHtml(n.id)} (${n.x},${n.y})</span>
+            ${n.bound_object_id ? `<span class="bp-bound-chip" title="Bound to placed object ${escapeHtml(n.bound_object_id)}" style="font-size:10px;font-weight:700;color:#fbbf24;background:rgba(245,158,11,0.14);border:1px solid #713f12;padding:2px 6px;border-radius:4px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🔗 ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}</span>` : ""}
             <span class="bp-pin-hit-out" data-nid="${escapeHtml(n.id)}" title="Drag or click OUT to another node's IN (Right-click to disconnect outgoing)" style="cursor:crosshair;font-size:10px;font-weight:700;color:#94a3b8;padding:3px 8px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #334155;display:inline-flex;align-items:center;gap:4px;">
               OUT<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#38bdf8;"></span>
             </span>
@@ -1326,6 +1456,8 @@
     updateWireVisualHighlights();
     drawSvgEdges(nodeMap);
     syncGraphUndoButtons();
+    if (lastGraphValidation) renderGraphValidation(lastGraphValidation);
+    scheduleLiveGraphValidation();
     if (nodes.length && !selectedQuestNode) selectBlueprintNode(nodes[0]);
   }
 
@@ -1601,6 +1733,17 @@
     const curFaction = n.reward_faction || "stalker";
     const curGoodwill = n.reward_goodwill ?? 50;
     const curStash = n.reward_stash !== false;
+    // Paket G: bind this quest node to a placed object / level spawn.
+    const boundPlaced = window.placedStudioObjects || [];
+    const boundSpawns = (typeof currentSpawns !== "undefined" && Array.isArray(currentSpawns)
+      ? currentSpawns : []).slice(0, 400);
+    const boundOptions =
+      boundPlaced.map((o) =>
+        `<option value="placed:${escapeHtml(o.id)}" ${n.bound_object_id === o.id ? "selected" : ""}>🔗 ${escapeHtml(o.name || o.id)} [${escapeHtml(o.section || "")}${o.level ? " @ " + escapeHtml(o.level) : ""}]</option>`).join("") +
+      boundSpawns.map((sp) => {
+        const nm = sp.entity_name || sp.name || "";
+        return nm ? `<option value="spawn:${escapeHtml(nm)}" ${n.bound_object_id === nm ? "selected" : ""}>${escapeHtml(nm)} [${escapeHtml(sp.section_name || sp.section || "")}]</option>` : "";
+      }).join("");
 
     body.innerHTML = `
       <div style="font-size:11px;font-weight:700;color:#38bdf8;text-transform:uppercase;letter-spacing:0.05em;">
@@ -1746,6 +1889,15 @@
           <button class="btn" id="btnLinkNextQuest" style="padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;white-space:nowrap;">Link OUT->IN</button>
         </div>
       </div>
+      <div style="background:#0b1322;border:1px solid #713f12;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+        <div style="font-size:11px;font-weight:700;color:#fbbf24;">Bind to Placed Object / NPC / Place (3D Editor)</div>
+        <div style="font-size:10.5px;color:#94a3b8;">Binding fills giver / smart terrain / item from the object and is live-validated: deleting the object flags this node immediately.${boundPlaced.length || boundSpawns.length ? "" : " No placed objects or level spawns loaded yet — place something in the 3D tab first."}</div>
+        <select id="qiBoundObject" class="search-box" style="font-size:11px;padding:4px;">
+          <option value="">-- Not bound --</option>
+          ${boundOptions}
+        </select>
+        <div id="qiBoundStatus" style="font-size:11px;color:#fbbf24;">${n.bound_object_id ? `Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}` : ""}</div>
+      </div>
       <div style="display:flex;flex-direction:column;gap:6px;">
         <button class="btn primary" id="btnSaveQuestNode" style="padding:8px;font-weight:700;">Save Quest & Strings (LTX + XML)</button>
         <div style="display:flex;gap:5px;">
@@ -1806,6 +1958,10 @@
       if (tEl) tEl.value = targetExpr;
       if (cEl) cEl.value = condExpr;
       if (oEl) oEl.value = onCompExpr;
+      n.target_functor = targetExpr;
+      n.cond_0 = condExpr;
+      n.on_complete = onCompExpr;
+      scheduleLiveGraphValidation();
     }
 
     if (!n.cond_0) rebuildXrayExpressionsFromGuided();
@@ -1989,6 +2145,67 @@
       if (targetId) connectBlueprintNodes(n.id, targetId);
     });
 
+    document.getElementById("qiBoundObject")?.addEventListener("change", (ev) => {
+      const val = ev.target.value || "";
+      pushGraphUndoState(val ? `Bind ${n.id} to ${val}` : `Unbind ${n.id}`);
+      if (!val) {
+        delete n.bound_object_id;
+        delete n.bound_ref;
+      } else {
+        const [kind, ...rest] = val.split(":");
+        const refId = rest.join(":");
+        let obj = null;
+        if (kind === "placed") {
+          obj = (window.placedStudioObjects || []).find((o) => o.id === refId) || null;
+          n.bound_object_id = refId;
+          n.bound_ref = obj
+            ? { kind: "placed_object", id: obj.id, name: obj.name || obj.id,
+                section: obj.section || "", level: obj.level || "" }
+            : { kind: "placed_object", id: refId, name: refId };
+        } else {
+          obj = (typeof currentSpawns !== "undefined" ? currentSpawns : [])
+            .find((sp) => (sp.entity_name || sp.name) === refId) || null;
+          n.bound_object_id = refId;
+          n.bound_ref = { kind: "spawn", id: refId, name: refId,
+            section: (obj && (obj.section_name || obj.section)) || "",
+            level: window.currentLevel || "" };
+        }
+        // Fill the guided field that matches the object type, then
+        // regenerate target/condlist from it (single source of truth).
+        const section = String(n.bound_ref.section || "");
+        const category = String((obj && obj.category) || "");
+        if (section.includes("smart_terrain")) {
+          n.target_smart = n.bound_ref.name;
+          const el = document.getElementById("qiTargetSmart");
+          if (el) el.value = n.target_smart;
+        } else if (category === "item" || section.includes("quest_")) {
+          n.item_section = section || n.bound_ref.name;
+          const el = document.getElementById("qiItemSec");
+          if (el) el.value = n.item_section;
+        } else {
+          n.giver_id = (obj && obj.story_id) || n.bound_ref.name;
+          const el = document.getElementById("qiGiverId");
+          if (el) el.value = n.giver_id;
+        }
+        rebuildXrayExpressionsFromGuided();
+      }
+      const st = document.getElementById("qiBoundStatus");
+      if (st) st.textContent = n.bound_object_id
+        ? `Bound: ${(n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id}`
+        : "";
+      renderBlueprintGraph();
+      scheduleLiveGraphValidation();
+    });
+
+    ["qiTarget", "qiCond0", "qiOnComplete"].forEach((id) => {
+      document.getElementById(id)?.addEventListener("input", () => {
+        n.target_functor = document.getElementById("qiTarget")?.value || "";
+        n.cond_0 = document.getElementById("qiCond0")?.value || "";
+        n.on_complete = document.getElementById("qiOnComplete")?.value || "";
+        scheduleLiveGraphValidation();
+      });
+    });
+
     document.getElementById("btnSaveQuestNode")?.addEventListener("click", async () => {
       n.id = document.getElementById("qiNodeId").value.trim();
       n.title_en = document.getElementById("qiTitleEn").value;
@@ -2006,6 +2223,12 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           quest_id: n.id,
+          bound_object_id: n.bound_object_id || "",
+          bound_ref: n.bound_ref || null,
+          archetype: n.archetype || "",
+          giver_id: n.giver_id || "",
+          target_smart: n.target_smart || "",
+          item_section: n.item_section || "",
           compiled_ltx: ltxBlock,
           strings_en: {
             [n.title_id || "st_" + n.id + "_title"]: n.title_en,
@@ -2154,6 +2377,13 @@
       });
     });
 
+    document.getElementById("qValidationBadge")?.addEventListener("click", () => {
+      _validationPanelOpen = !_validationPanelOpen;
+      const panel = document.getElementById("qValidationPanel");
+      if (panel) panel.style.display = _validationPanelOpen ? "block" : "none";
+      if (_validationPanelOpen) window.validateCurrentStudioGraph().catch(() => {});
+    });
+
     document.getElementById("btnAddQuestNode")?.addEventListener("click", async () => {
       if (activeSubTab !== "story") {
         activeSubTab = "story";
@@ -2202,6 +2432,7 @@
         title_ru: "Новое задание в Зоне (" + newId + ")",
         descr_ru: "Выполните поручение в Зоне.",
         storyline: false,
+        custom: true,
         prior: 25,
         target_functor: "general_fetch_task",
         on_complete: "%=inc_faction_goodwill_to_actor(stalker:50)%",
