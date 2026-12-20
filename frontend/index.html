@@ -392,7 +392,8 @@
       <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#141b24;padding:3px 7px;border:1px solid var(--border);border-radius:4px;" title="X-Ray SDK Vertex/AI-Node Snap: Snaps to the nearest AI NavMesh node or CFORM vertex while dragging">
         <input type="checkbox" id="chkSdkVertexSnap" /> Vertex/AI-Snap
       </label>
-      <select id="placePresetSelect" style="width:auto;max-width:185px;padding:4px 7px;font-size:11px;" onchange="setGizmoMode('place')" title="Quick-Spawn Preset">
+      <select id="placePresetSelect" style="width:auto;max-width:185px;padding:4px 7px;font-size:11px;" onchange="setGizmoMode('place')" title="Quick-Spawn Preset (empty = preset from the inspector panel on the right)">
+        <option value="" selected data-i18n="preset_inspector">Preset: Inspector (right)</option>
         <option value="clone" data-i18n="preset_clone">Clone Selected</option>
         <option value="stalker" data-i18n="preset_stalker">Stalker (Neutral)</option>
         <option value="bandit" data-i18n="preset_bandit">‍Bandit</option>
@@ -630,6 +631,7 @@ const I18N = {
     btn_mode_rotate: "Rotate",
     btn_mode_place: "Click-Spawn",
     btn_snap_ground: "Snap to Ground (G)",
+    preset_inspector: "Preset: Inspector (right)",
     preset_clone: "Clone Selected",
     preset_stalker: "Stalker (sim_default_stalker_0)",
     preset_bandit: "‍Bandit (sim_default_bandit_0)",
@@ -696,6 +698,7 @@ const I18N = {
     btn_mode_rotate: "Вращать",
     btn_mode_place: "Клик-спавн",
     btn_snap_ground: "На землю (G)",
+    preset_inspector: "Пресет: инспектор (справа)",
     preset_clone: "Клонировать выбранный",
     preset_stalker: "Сталкер (sim_default_stalker_0)",
     preset_bandit: "‍Бандит (sim_default_bandit_0)",

@@ -1373,6 +1373,13 @@
     }
     await pollConsoleLogs();
     if (done > 0 && typeof window.renderPlaced3DObjectsOnMap === "function") {
+      // B-09/B-10: list + inspector follow undo/redo immediately; a
+      // selection that no longer exists must not keep stale values.
+      const sel = (window.placedStudioObjects || []).find(
+        (o) => o.id === window.selectedStudioObjectId
+      );
+      if (sel) syncInspectorToStudioObject(sel);
+      else window.selectedStudioObjectId = null;
       window.renderPlaced3DObjectsOnMap();
     }
     if (done === 0) {
@@ -1573,6 +1580,10 @@
     }
     const topSel = document.getElementById("placePresetSelect");
     const topKey = topSel?.value;
+    // B-08: Default is "" ("Preset: Inspector (right)"), NOT "clone".
+    // Clone only applies when the user explicitly picks it in the
+    // toolbar; otherwise the inspector preset on the right wins, so
+    // placing works out of the box with nothing selected.
     if (topKey === "clone") {
       const spec = typeof window.getSelectedSpawnPlacementSpec === "function"
         ? window.getSelectedSpawnPlacementSpec()
@@ -2082,10 +2093,38 @@
     return res;
   };
 
+  // B-09/B-10: one synchronous UI sync for placed objects. The list
+  // and the inspector must reflect place/move/rotate in the same tick
+  // as the click, not only after the backend round-trip (under load /
+  // software rendering that looked like "list still 0, inspector
+  // stale"). Callers apply the change locally first, then reconcile
+  // with the backend response (and roll back on failure).
+  function syncPlacedObjectUI(obj) {
+    if (obj) {
+      window.selectedStudioObjectId = obj.id;
+      syncInspectorToStudioObject(obj);
+    }
+    renderPlaced3DObjectsOnMap();
+  }
+
+  // Backend "objects" is filtered by level; if the acted-on object is
+  // missing from it (level mismatch on legacy objects), upsert it
+  // instead of silently dropping it from the list/inspector.
+  function mergePlacedObjects(objects, object) {
+    const list = Array.isArray(objects) ? objects.slice() : [];
+    if (object && object.id && !list.some((o) => o.id === object.id)) {
+      list.push(object);
+    }
+    return list;
+  }
+
   window.placeStudio3DObject = async function (customParams) {
     const spec = getActivePlacementSpec();
     if (!customParams?.section && spec.cloneUnavailable) {
-      window.showStudioToast?.("Clone Selected: nothing selected to clone.", true);
+      window.showStudioToast?.(
+        "Clone Selected: nothing selected to clone — select a spawn/object first, or pick a preset in the toolbar / inspector (right).",
+        true
+      );
       return { ok: false, error: "clone_unavailable" };
     }
     const section = spec.section;
@@ -2102,33 +2141,54 @@
       if (gHit && gHit.point) rawY = Number(gHit.point.y.toFixed(3));
     }
     const y = rawY;
+    const rotY = customParams?.rot_y ?? (window.studioGhostRotY || 0);
 
-    const res = await fetch("/api/placement/action", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        op: "place",
-        level: window.currentLevel || "l01_escape",
-        section: customParams?.section || section,
-        mesh: customParams?.mesh || mesh,
-        category: customParams?.category || category,
-        x,
-        y,
-        z,
-        rot_y: customParams?.rot_y ?? (window.studioGhostRotY || 0),
-        snap_to_ai_y: customParams?.x === undefined,
-      }),
-    }).then((r) => r.json());
+    // Optimistic entry: list + inspector update immediately (B-09).
+    const pendingObj = {
+      id: `pending_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      name: `${customParams?.section || section} (placing…)`,
+      section: customParams?.section || section,
+      mesh: customParams?.mesh || mesh,
+      category: customParams?.category || category,
+      level: window.currentLevel || "l01_escape",
+      x, y, z, rot_y: rotY, scale: 1.0,
+    };
+    window.placedStudioObjects = [...(window.placedStudioObjects || []), pendingObj];
+    syncPlacedObjectUI(pendingObj);
+
+    let res;
+    try {
+      res = await fetch("/api/placement/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: "place",
+          level: window.currentLevel || "l01_escape",
+          section: customParams?.section || section,
+          mesh: customParams?.mesh || mesh,
+          category: customParams?.category || category,
+          x,
+          y,
+          z,
+          rot_y: rotY,
+          snap_to_ai_y: customParams?.x === undefined,
+        }),
+      }).then((r) => r.json());
+    } catch (e) {
+      res = { ok: false, error: String((e && e.message) || e) };
+    }
 
     if (res.ok) {
-      window.placedStudioObjects = res.objects || [];
-      window.selectedStudioObjectId = res.object?.id || null;
+      window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
       window.recordPlacedObjectHistory?.(`Place 3D object '${res.object?.name || section}' (${customParams?.section || section})`);
-      if (res.object) syncInspectorToStudioObject(res.object);
-      renderPlaced3DObjectsOnMap();
+      syncPlacedObjectUI(res.object || null);
       window.refreshActiveProjectBadge?.();
       await pollConsoleLogs();
     } else {
+      // Roll back the optimistic entry; never leave a phantom object.
+      window.placedStudioObjects = (window.placedStudioObjects || []).filter((o) => o.id !== pendingObj.id);
+      if (window.selectedStudioObjectId === pendingObj.id) window.selectedStudioObjectId = null;
+      renderPlaced3DObjectsOnMap();
       window.showStudioToast?.(`Place failed: ${window.studioBackendError(res)}`, true);
     }
     return res;
@@ -2138,25 +2198,41 @@
     const id = window.selectedStudioObjectId || window.placedStudioObjects[window.placedStudioObjects.length - 1]?.id;
     const obj = window.placedStudioObjects.find((o) => o.id === id);
     if (!obj) return { ok: false };
-    const res = await fetch("/api/placement/action", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        op: "move",
-        id: obj.id,
-        level: obj.level,
-        x: obj.x + dx,
-        y: obj.y + dy,
-        z: obj.z + dz,
-      }),
-    }).then((r) => r.json());
+    if (String(obj.id).startsWith("pending_")) {
+      window.showStudioToast?.("Object is still being placed — try again in a moment.", true);
+      return { ok: false, error: "placing" };
+    }
+    // B-10: apply + sync inspector/list synchronously, then confirm.
+    const prev = { x: obj.x, y: obj.y, z: obj.z };
+    obj.x = Number((obj.x + dx).toFixed(3));
+    obj.y = Number((obj.y + dy).toFixed(3));
+    obj.z = Number((obj.z + dz).toFixed(3));
+    syncPlacedObjectUI(obj);
+    let res;
+    try {
+      res = await fetch("/api/placement/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: "move",
+          id: obj.id,
+          level: obj.level || window.currentLevel || "l01_escape",
+          x: obj.x, y: obj.y, z: obj.z,
+        }),
+      }).then((r) => r.json());
+    } catch (e) {
+      res = { ok: false, error: String((e && e.message) || e) };
+    }
     if (res.ok) {
-      window.placedStudioObjects = res.objects || [];
+      window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
       if (res.changed) window.recordPlacedObjectHistory?.(`Move placed object '${obj.name || obj.id}'`);
-      if (res.object) syncInspectorToStudioObject(res.object);
-      renderPlaced3DObjectsOnMap();
+      syncPlacedObjectUI(res.object || obj);
       window.refreshActiveProjectBadge?.();
       await pollConsoleLogs();
+    } else {
+      Object.assign(obj, prev);
+      syncPlacedObjectUI(obj);
+      window.showStudioToast?.(`Move failed: ${window.studioBackendError(res)}`, true);
     }
     return res;
   };
@@ -2165,24 +2241,41 @@
     const id = window.selectedStudioObjectId || window.placedStudioObjects[window.placedStudioObjects.length - 1]?.id;
     const obj = window.placedStudioObjects.find((o) => o.id === id);
     if (!obj) return { ok: false };
-    const res = await fetch("/api/placement/action", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        op: "rotate_scale",
-        id: obj.id,
-        level: obj.level,
-        rot_y: ((obj.rot_y || 0) + dRot) % 360,
-        scale: Number(((obj.scale || 1.0) * scaleMult).toFixed(2)),
-      }),
-    }).then((r) => r.json());
+    if (String(obj.id).startsWith("pending_")) {
+      window.showStudioToast?.("Object is still being placed — try again in a moment.", true);
+      return { ok: false, error: "placing" };
+    }
+    // B-10: rotation/scale in the inspector must change with the click.
+    const prev = { rot_y: obj.rot_y || 0, scale: obj.scale || 1.0 };
+    obj.rot_y = Number((((obj.rot_y || 0) + dRot) % 360).toFixed(2));
+    obj.scale = Number(((obj.scale || 1.0) * scaleMult).toFixed(2));
+    syncPlacedObjectUI(obj);
+    let res;
+    try {
+      res = await fetch("/api/placement/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: "rotate_scale",
+          id: obj.id,
+          level: obj.level || window.currentLevel || "l01_escape",
+          rot_y: obj.rot_y,
+          scale: obj.scale,
+        }),
+      }).then((r) => r.json());
+    } catch (e) {
+      res = { ok: false, error: String((e && e.message) || e) };
+    }
     if (res.ok) {
-      window.placedStudioObjects = res.objects || [];
+      window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
       if (res.changed) window.recordPlacedObjectHistory?.(`Rotate/scale placed object '${obj.name || obj.id}'`);
-      if (res.object) syncInspectorToStudioObject(res.object);
-      renderPlaced3DObjectsOnMap();
+      syncPlacedObjectUI(res.object || obj);
       window.refreshActiveProjectBadge?.();
       await pollConsoleLogs();
+    } else {
+      Object.assign(obj, prev);
+      syncPlacedObjectUI(obj);
+      window.showStudioToast?.(`Rotate failed: ${window.studioBackendError(res)}`, true);
     }
     return res;
   };
