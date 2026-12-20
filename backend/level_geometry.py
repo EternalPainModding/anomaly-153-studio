@@ -30,6 +30,7 @@ from cform_service import (  # noqa: E402
     GEOM_MAGIC_V5,
     GEOM_UV_SCALE,
     _GeomDrawSpec,
+    _count_backed,
     pack_floats,
     pack_indices_local_u16,
     pack_indices_varint,
@@ -164,6 +165,18 @@ def encode_geom_payload(groups_meta, pos, norm, uv, tile, idx,
     uint32 indices.  The frontend decodes all four by magic;
     measured Promzone sizes: GEO2 239.5 MB -> GEO3 124.6 MB ->
     GEO4 ~100.6 MB -> GEO5 ~79.3 MB."""
+    # Paket U: counts must be backed by the buffers; an unbacked
+    # count is a native out-of-bounds read (segfault reproduced)
+    # and even the legacy fallback would lie in its header.
+    for label, array, needed in (
+            ("pos", pos, vert_count * 3), ("norm", norm, vert_count * 3),
+            ("uv", uv, vert_count * 2), ("tile", tile, vert_count * 2),
+            ("idx", idx, index_count)):
+        if vert_count < 0 or index_count < 0 \
+                or not _count_backed(array, needed):
+            raise ValueError(
+                f"encode_geom_payload: {label} buffer does not back "
+                f"vert_count={vert_count} index_count={index_count}")
     json_bytes = json.dumps(groups_meta).encode("utf-8")
     json_bytes += b" " * ((4 - (len(json_bytes) & 3)) & 3)
     packed_norm = pack_floats("s8", norm, vert_count * 3, 127.0)

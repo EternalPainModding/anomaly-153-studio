@@ -131,8 +131,17 @@ class PackedEncoderTests(unittest.TestCase):
         big_groups = [{"tex": "a", "start": 0, "count": 3, "tile_idx": 0,
                        "page": 0, "alpha": False,
                        "draws": [[0, 3, 0, 70000, 0, 0, 0, 0, 0, 0]]}]
-        payload = encode_geom(groups=big_groups, verts=70000,
-                              index=[0, 69999, 42])
+        # Paket U: the buffers must really hold 70,000 vertices.
+        # Claiming vert_count=70000 over the 7-vertex fixture was a
+        # native out-of-bounds read (segfault, heap-layout luck).
+        with mock.patch.object(cform_service, "PACKERS_AVAILABLE", True), \
+                mock.patch.object(cform_service, "POS_PACKER_AVAILABLE",
+                                  False):
+            payload = level_geometry.encode_geom_payload(
+                big_groups,
+                f32([0.0] * (70000 * 3)), f32([0.0] * (70000 * 3)),
+                f32([0.0] * (70000 * 2)), f32([0.0] * (70000 * 2)),
+                u32([0, 69999, 42]), 70000, 3)
         self.assertEqual(struct.unpack_from("<I", payload, 16)[0], 0)
 
     def test_cfr2_header_and_size(self):

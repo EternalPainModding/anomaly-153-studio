@@ -270,6 +270,25 @@ POS_BLOCK_VERTS = 64
 POS_MAX_STEP_M = 0.002
 
 
+def _buffer_len(array) -> int | None:
+    """Element count of a ctypes array, or None if unknowable.
+
+    Paket U: the native packers trust the count they are given; a
+    count beyond the actual buffer is an out-of-bounds read in C
+    (reproduced as a segfault from a test fixture that claimed
+    70,000 vertices over a 7-vertex buffer).  Every wrapper below
+    therefore refuses counts the buffer cannot back."""
+    try:
+        return len(array)
+    except TypeError:
+        return None
+
+
+def _count_backed(array, count: int) -> bool:
+    n = _buffer_len(array)
+    return n is not None and 0 <= count <= n
+
+
 def pack_floats(kind: str, float_array, count: int, scale: float):
     """Quantise *count* floats from a ctypes c_float array.
 
@@ -278,7 +297,7 @@ def pack_floats(kind: str, float_array, count: int, scale: float):
     Returns (bytes, clamped_count) or None when the native packers
     are unavailable / reject the input -- callers then fall back to
     the legacy payload instead of serving corrupt data."""
-    if not PACKERS_AVAILABLE or count < 0:
+    if not PACKERS_AVAILABLE or not _count_backed(float_array, count):
         return None
     out_type = {"s8": ctypes.c_int8, "u8": ctypes.c_uint8,
                 "s16": ctypes.c_int16}.get(kind)
@@ -296,7 +315,8 @@ def pack_indices_local_u16(index_array, total: int,
                            draw_bases, draw_vcounts):
     """Global uint32 indices -> per-draw local uint16 bytes, or None
     when any draw owns >65536 vertices / an index is out of range."""
-    if not PACKERS_AVAILABLE or not draw_bases:
+    if not PACKERS_AVAILABLE or not draw_bases \
+            or not _count_backed(index_array, total):
         return None
     if any(c > 65536 for c in draw_vcounts):
         return None
@@ -320,7 +340,8 @@ def pack_positions_blocks(pos_array, vert_count: int):
     step would exceed POS_MAX_STEP_M or a coordinate is non-finite).
     Returns None when the native packer is unavailable or rejects
     the input; callers then serve the GEO3/CFR2 float32 layout."""
-    if not POS_PACKER_AVAILABLE or vert_count <= 0:
+    if not POS_PACKER_AVAILABLE or vert_count <= 0 \
+            or not _count_backed(pos_array, vert_count * 3):
         return None
     blocks = (vert_count + POS_BLOCK_VERTS - 1) // POS_BLOCK_VERTS
     params = (ctypes.c_float * (blocks * 6))()
@@ -349,7 +370,8 @@ def pack_indices_varint(index_array, facecount: int, cat_counts,
     Returns None when the native packer is unavailable or rejects
     the input (category sum != faces, an index >= vertcount,
     capacity) -- callers then serve CFR3/GEO4 indices."""
-    if not VARINT_PACKER_AVAILABLE or facecount <= 0 or vertcount <= 0:
+    if not VARINT_PACKER_AVAILABLE or facecount <= 0 or vertcount <= 0 \
+            or not _count_backed(index_array, facecount * 3):
         return None
     if not cat_counts or sum(cat_counts) != facecount:
         return None
@@ -391,6 +413,19 @@ def encode_cform_payload(vertcount, facecount, bbox, cat_counts,
     CFR2 (Paket-F packers only): positions float32x3, rest as CFR3.
     CFRM (legacy fallback): same header, colours float32x3, no
     padding.  The frontend decodes all four by magic."""
+    # Paket U: counts must be backed by the buffers (see
+    # _count_backed); otherwise even the legacy fallback would emit
+    # a header promising more data than the payload holds.
+    for label, array, needed in (
+            ("verts", verts, vertcount * 3),
+            ("colors", colors, vertcount * 3),
+            ("indices", indices, facecount * 3),
+            ("tri_mats", tri_mats, facecount),
+            ("tri_sectors", tri_sectors, facecount)):
+        if vertcount < 0 or facecount < 0 or not _count_backed(array, needed):
+            raise ValueError(
+                f"encode_cform_payload: {label} buffer does not back "
+                f"vertcount={vertcount} facecount={facecount}")
     packed_colors = pack_floats("u8", colors, vertcount * 3, 255.0)
     if packed_colors is None:
         # Legacy layout (also when packing failed despite the
