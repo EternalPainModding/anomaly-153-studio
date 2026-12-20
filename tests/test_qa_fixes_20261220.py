@@ -169,6 +169,8 @@ class TestB12SmallLayout(unittest.TestCase):
 class TestB01B02B05B06B07HonestMessages(unittest.TestCase):
     def test_b01_start_level_from_available_levels(self):
         self.assertIn("availableKeys.includes('l01_escape')", INDEX)
+        self.assertIn("l.available !== false", INDEX)
+        self.assertIn("not in mounted data", INDEX)
         self.assertIn("No levels found in the mounted data", INDEX)
         self.assertNotIn("spInit.get('level') || 'l01_escape'", INDEX)
 

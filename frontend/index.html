@@ -945,7 +945,11 @@ async function initApp() {
   // every start. Prefer l01_escape when available, else the first
   // available level, else an honest empty state without a load.
   const levelKeyOf = (l) => (l && l.addon && l.addon !== 'anomaly153') ? `${l.addon}:${l.level}` : (l && l.level);
-  const availableKeys = (allLevels || []).map(levelKeyOf).filter(Boolean);
+  // The static index lists all 34 base levels; only `available`
+  // ones are actually in the mounted data (backend flag).
+  const availableKeys = (allLevels || [])
+    .filter((l) => l && l.available !== false)
+    .map(levelKeyOf).filter(Boolean);
   const initLvl = spInit.get('level')
     || (availableKeys.includes('l01_escape') ? 'l01_escape' : availableKeys[0] || null);
   if (initLvl) {
@@ -1098,12 +1102,14 @@ function renderLevelList(levels) {
     const spCount = overviewData?.spawns_summary?.levels?.[l.level]?.spawns ?? l.spawns_count ?? 0;
     const tris = l.cform ? (l.cform.facecount / 1000).toFixed(0) + 'k tris' : '';
     const aiCnt = l.ai?.vertex_count ? (l.ai.vertex_count / 1000).toFixed(0) + 'k AI' : '0k AI';
+    const unavailable = l.available === false;
+    if (unavailable) div.style.opacity = '0.55';
     div.innerHTML = `
       <div>
         <strong>${escapeHtml(l.level)}</strong>
-        <div class="sub">${tris} · ${aiCnt}</div>
+        <div class="sub">${unavailable ? 'not in mounted data' : `${tris} · ${aiCnt}`}</div>
       </div>
-      <span class="sub">${spCount} Spawns</span>
+      <span class="sub">${unavailable ? '—' : `${spCount} Spawns`}</span>
     `;
     const lvlKey = (l.addon && l.addon !== 'anomaly153') ? `${l.addon}:${l.level}` : l.level;
     div.onclick = () => loadLevel3D(lvlKey);
