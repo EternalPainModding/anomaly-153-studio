@@ -905,10 +905,19 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             try:
                 ltx_path = safe_join(UNPACKED_DIR / "configs", rel)
             except PathTraversalError:
-                self.send_json({"error": "Invalid LTX path"}, 404)
+                self.send_json(
+                    {"ok": False, "code": "INVALID_LTX_PATH",
+                     "error": f"Invalid LTX path: {rel}"}, 400)
                 return
             if not ltx_path.is_file():
-                self.send_json({"error": "Invalid LTX path"}, 404)
+                # B-02: the path is fine, the file is simply not in the
+                # mounted data (e.g. base-game LTX without a base
+                # installation) -- say that instead of "invalid path".
+                self.send_json(
+                    {"ok": False, "code": "LTX_NOT_FOUND",
+                     "error": f"LTX file not found in mounted data: {rel} "
+                              "(base-game file? set the Anomaly path in Settings)"},
+                    404)
                 return
             content = ltx_path.read_bytes().decode("cp1251", "replace")
             self.send_json({"path": rel, "content": content})

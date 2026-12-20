@@ -926,7 +926,7 @@ async function initApp() {
   setTimeout(() => {
     try {
       searchOgfList();
-      loadOgfModel(currentOgfPath);
+      loadOgfModel(currentOgfPath, null, { silent: true });
     } catch (e) {}
   }, 800);
 
@@ -940,8 +940,22 @@ async function initApp() {
     const blkEarly = document.getElementById('qaLoadBlocker');
     if (blkEarly) { blkEarly.src = ''; blkEarly.remove(); }
   }
-  const initLvl = spInit.get('level') || 'l01_escape';
-  await loadLevel3D(initLvl);
+  // B-01: without a base installation l01_escape does not exist in
+  // the mounted data; loading it anyway only produced a 404 toast on
+  // every start. Prefer l01_escape when available, else the first
+  // available level, else an honest empty state without a load.
+  const levelKeyOf = (l) => (l && l.addon && l.addon !== 'anomaly153') ? `${l.addon}:${l.level}` : (l && l.level);
+  const availableKeys = (allLevels || []).map(levelKeyOf).filter(Boolean);
+  const initLvl = spInit.get('level')
+    || (availableKeys.includes('l01_escape') ? 'l01_escape' : availableKeys[0] || null);
+  if (initLvl) {
+    await loadLevel3D(initLvl);
+  } else {
+    const meta = document.getElementById('infoLevelMeta');
+    if (meta) meta.textContent = 'No levels found in the mounted data. Set the Anomaly / addon path in Settings, then pick a level on the left.';
+    const badge = document.getElementById('currentLevelBadge');
+    if (badge) badge.textContent = 'no level';
+  }
   if (mapRenderer && mapScene && mapCamera) {
     mapRenderer.render(mapScene, mapCamera);
   }
@@ -1031,9 +1045,9 @@ async function initApp() {
     }
   }
   await searchOgfList();
-  await loadOgfModel('dynamics/weapons/wpn_ak74/wpn_ak74.ogf');
+  await loadOgfModel('dynamics/weapons/wpn_ak74/wpn_ak74.ogf', null, { silent: true });
   await searchLtxList();
-  await loadLtxFile('weapons/w_ak74.ltx');
+  await loadLtxFile('weapons/w_ak74.ltx', { silent: true });
   if (new URLSearchParams(window.location.search).get('qa_auto') && typeof window.runFullMultiTabBrowserQA === 'function') {
     await window.runFullMultiTabBrowserQA();
   }
@@ -3314,18 +3328,42 @@ function reloadCurrentOgf() {
 
 window.loadOgfModel = loadOgfModel;
 window.searchOgfList = searchOgfList;
-async function loadOgfModel(rel, levelHint = null) {
+async function loadOgfModel(rel, levelHint = null, opts = null) {
   currentOgfPath = rel;
   document.getElementById('ogfTitle').textContent = rel;
   const url = `/api/ogf/${encodeURIComponent(rel)}` + (levelHint ? `?level=${encodeURIComponent(levelHint)}` : '');
-  const res = await fetch(url);
-  const data = await res.json();
+  let data = null;
+  try {
+    const res = await fetch(url);
+    data = await res.json().catch(() => null);
+    if (!res.ok && data && !data.error) data.error = `HTTP ${res.status}`;
+  } catch (e) {
+    data = { error: String((e && e.message) || e) };
+  }
   if (ogfGroup) {
     ogfScene.remove(ogfGroup);
     disposeStudioObject3D(ogfGroup);
     ogfGroup = null;
   }
-  if (!data.positions || data.positions.length === 0) return;
+  if (!data || !data.positions || data.positions.length === 0) {
+    // B-05: honest empty state instead of a silently blank viewer.
+    const insp = document.getElementById('ogfInspector');
+    if (insp) {
+      insp.innerHTML = `<div class="stat-card">
+        <div style="font-weight:700;margin-bottom:4px;">Model not available in the mounted data</div>
+        <div style="color:var(--text-muted);font-size:11px;line-height:1.55;">
+          <code>${escapeHtml(rel)}</code> was not found${data && data.error ? ` (${escapeHtml(data.error)})` : ''}.
+          Base-game models need the Anomaly installation path in Settings;
+          addon-only data only contains that addon's models.
+          Pick a model from the list on the left.
+        </div>
+      </div>`;
+    }
+    if (!opts || !opts.silent) {
+      window.showStudioToast?.(`OGF model not found in mounted data: ${rel}`, true);
+    }
+    return false;
+  }
 
   const useTex = document.getElementById('chkOgfTex').checked;
   const useWire = document.getElementById('chkOgfWire').checked;
@@ -3422,7 +3460,7 @@ async function searchLtxList() {
   });
 }
 
-async function loadLtxFile(rel) {
+async function loadLtxFile(rel, opts = null) {
   const token = ++ltxLoadToken;
   const statusEl = document.getElementById('ltxSaveStatus');
   try {
@@ -3443,9 +3481,13 @@ async function loadLtxFile(rel) {
     if (token !== ltxLoadToken) return;
     if (statusEl) {
       statusEl.style.color = '#f87171';
-      statusEl.textContent = `LTX load failed (${rel}): ${err.message || err} — previous file stays open.`;
+      statusEl.textContent = (opts && opts.silent)
+        ? `No LTX loaded yet: ${rel} is not in the mounted data (base-game file? set the Anomaly path in Settings). Pick a file from the list.`
+        : `LTX load failed (${rel}): ${err.message || err} — previous file stays open.`;
     }
-    window.showStudioToast?.(`LTX load failed (${rel}): ${err.message || err}`, true);
+    if (!opts || !opts.silent) {
+      window.showStudioToast?.(`LTX load failed (${rel}): ${err.message || err}`, true);
+    }
   }
 }
 

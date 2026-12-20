@@ -440,6 +440,18 @@ def browse_directory_dialog(title: str = "Select Directory", initial_dir: str = 
         return {"ok": False, "error": str(e)}
 
 
+def _is_cache_folder_name(name: str) -> bool:
+    """B-06: MO2/cache helper folders ([MO2]_tex_cache, *_cache,
+    overwrite, separators) are not importable mods."""
+    n = (name or "").strip().lower()
+    return (
+        n.startswith("[mo2]")
+        or n.endswith("_cache")
+        or n in ("cache", "_tex_cache", "tex_cache", "overwrite")
+        or n.endswith("_separator")
+    )
+
+
 def list_importable_mods() -> Dict[str, Any]:
     """
     Lists all importable mods from:
@@ -467,18 +479,31 @@ def list_importable_mods() -> Dict[str, Any]:
                 continue
             seen_paths.add(rp)
             if item.is_dir():
+                if _is_cache_folder_name(item.name):
+                    continue
                 gd = item / "gamedata" if (item / "gamedata").is_dir() else item
-                files_count = sum(1 for f in gd.rglob("*") if f.is_file() and not f.name.startswith("."))
-                has_ltx = any(gd.rglob("*.ltx"))
-                has_scripts = any(gd.rglob("*.script"))
-                has_ogf = any(gd.rglob("*.ogf"))
+                files_count = 0
+                exts = set()
+                for f in gd.rglob("*"):
+                    if f.is_file() and not f.name.startswith("."):
+                        files_count += 1
+                        exts.add(f.suffix.lower())
+                # A folder without any game content is not a mod
+                # (cache/log leftovers, empty separators, ...).
+                if not exts.intersection(
+                        {".ltx", ".script", ".ogf", ".dds", ".xml", ".db0", ".db"}):
+                    continue
                 mods.append({
                     "name": item.name,
                     "source": source_tag,
                     "type": "folder",
                     "path": str(item),
                     "files_count": files_count,
-                    "tags": [t for t, cond in [("LTX", has_ltx), ("Lua", has_scripts), ("3D/OGF", has_ogf)] if cond],
+                    "tags": [t for t, cond in [
+                        ("LTX", ".ltx" in exts),
+                        ("Lua", ".script" in exts),
+                        ("3D/OGF", ".ogf" in exts),
+                    ] if cond],
                 })
             elif item.is_file() and item.suffix.lower() in (".zip", ".db0", ".db"):
                 mods.append({
@@ -533,6 +558,9 @@ def import_mod_into_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     src = Path(mod_path_str.strip()).expanduser().resolve()
     if not src.exists():
         return {"ok": False, "error": f"Mod path not found: {src}"}
+    if src.is_dir() and _is_cache_folder_name(src.name):
+        return {"ok": False, "code": "NOT_A_MOD",
+                "error": f"'{src.name}' is a cache/helper folder, not a mod."}
 
     # 1. Validate the format (and that the archive is readable) BEFORE
     # creating/switching anything, so a bad archive cannot leave a

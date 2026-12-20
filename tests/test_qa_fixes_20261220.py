@@ -166,5 +166,56 @@ class TestB12SmallLayout(unittest.TestCase):
         self.assertIn("flex-direction: column", block)
 
 
+class TestB01B02B05B06B07HonestMessages(unittest.TestCase):
+    def test_b01_start_level_from_available_levels(self):
+        self.assertIn("availableKeys.includes('l01_escape')", INDEX)
+        self.assertIn("No levels found in the mounted data", INDEX)
+        self.assertNotIn("spInit.get('level') || 'l01_escape'", INDEX)
+
+    def test_b02_ltx_missing_vs_invalid(self):
+        server = read_be("server.py")
+        self.assertIn("LTX_NOT_FOUND", server)
+        self.assertIn("LTX file not found in mounted data", server)
+        self.assertIn("INVALID_LTX_PATH", server)
+        self.assertIn("silent: true", INDEX)  # kein Fehler-Toast beim Start
+
+    def test_b05_ogf_empty_state(self):
+        self.assertIn("Model not available in the mounted data", INDEX)
+        self.assertIn("Pick a model from the list on the left", INDEX)
+
+    def test_b07_grass_label_not_contradictory(self):
+        self.assertNotIn("terrain splat unchanged\"", SEG)
+        self.assertIn("3D Grass (level.details): ON", SEG)
+        self.assertIn("3D Grass (level.details): OFF", SEG)
+
+    def test_b06_cache_folders_not_offered_as_mods(self):
+        import sys
+        import tempfile
+        from unittest import mock
+
+        sys.path.insert(0, str(ROOT / "backend"))
+        import settings_service as settings
+
+        self.assertTrue(settings._is_cache_folder_name("[MO2]_tex_cache"))
+        self.assertTrue(settings._is_cache_folder_name("_tex_cache"))
+        self.assertFalse(settings._is_cache_folder_name("My Cool Mod"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            (base / "[MO2]_tex_cache").mkdir()
+            (base / "[MO2]_tex_cache" / "x.dds").write_bytes(b"x")
+            (base / "empty_folder").mkdir()
+            mod = base / "Real Mod" / "gamedata" / "configs"
+            mod.mkdir(parents=True)
+            (mod / "mod.ltx").write_text("[section]\n", encoding="utf-8")
+            with mock.patch.object(settings, "load_settings", return_value={}), \
+                 mock.patch.object(settings, "validate_paths", return_value={
+                     "mo2_mods_dir": "", "addons_input_path": str(base),
+                     "mods_output_path": ""}):
+                res = settings.list_importable_mods()
+            names = [m["name"] for m in res["mods"]]
+            self.assertEqual(names, ["Real Mod"])
+
+
 if __name__ == "__main__":
     unittest.main()

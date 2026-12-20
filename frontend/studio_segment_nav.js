@@ -871,8 +871,8 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       btn.style.background = window._realTexturesEnabled ? "#16a34a" : "#334155";
       btn.style.borderColor = window._realTexturesEnabled ? "#4ade80" : "#64748b";
       btn.innerHTML = window._realTexturesEnabled
-        ? "Grass (level.details): ON — terrain splat unchanged"
-        : "Grass (level.details): OFF — terrain splat unchanged";
+        ? "3D Grass (level.details): ON"
+        : "3D Grass (level.details): OFF";
     }
     if (chk) chk.checked = window._realTexturesEnabled;
   }
@@ -1046,7 +1046,8 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       btn.type = "button";
       btn.className = "btn";
       btn.style.cssText = "padding:5px 10px;background:#334155;color:#f8fafc;border:1px solid #64748b;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600;";
-      btn.innerHTML = "Grass (level.details): OFF — terrain splat unchanged";
+      btn.innerHTML = "3D Grass (level.details): OFF";
+      btn.title = "Toggle 3D grass instances from level.details. The terrain texture (splat) does not change.";
       btn.onclick = () => window.toggleRealTexturesAndGrass();
       mapToolbar.appendChild(btn);
     }
@@ -1056,7 +1057,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     if (chkTerrain && chkTerrain.parentElement && chkTerrain.parentElement.parentElement && !document.getElementById("chkRealGrassDetails")) {
       const menuGrid = chkTerrain.parentElement.parentElement;
       const lbl = document.createElement("label");
-      lbl.innerHTML = `<input type="checkbox" id="chkRealGrassDetails" onchange="window.toggleRealTexturesAndGrass(this.checked)" /> <span>3D Grass (level.details) — terrain splat unchanged</span>`;
+      lbl.innerHTML = `<input type="checkbox" id="chkRealGrassDetails" onchange="window.toggleRealTexturesAndGrass(this.checked)" /> <span title="3D grass instances from level.details; terrain texture (splat) unchanged">3D Grass (level.details)</span>`;
       menuGrid.appendChild(lbl);
     }
   }
