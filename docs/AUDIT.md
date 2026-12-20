@@ -865,3 +865,43 @@ Richtung Basis: Promzona-Bahnhof-Umgebung aus den geparsten Daten
 auswerten (Smart Terrains/Campfires/Patrouillen im Bahnhofsbereich,
 freie GVIDs/LVIDs für neue Spawns bestimmen), dann Basis-Showcase
 mit dem Studio bauen (Paket C).
+
+## Paket C: Promzone-Bahnhof-Basis als Showcase (20.12.2026, Nacht)
+
+Vollständige Doku: `docs/promzone-base.md`. Kurzfassung: Der Bahnhof
+ist `prom_9` („Yuzhniy train station“, -154.1/-28.5/22.1, GVID 5401,
+LVID 165511) und hatte bereits Freedom-Simulation, 3 Campfires,
+5 Animpoints, 2 Camp Zones, Surge Hide und Guard-/Surge-Patrouillen.
+Die Basis ergänzt ihn um eine Loner-Besetzung (Händler, Mechaniker,
+3 Camp-Stalker, 2 Wachen auf den vorhandenen Guard-Punkten,
+1 Patrouille; 7 Objekte inkl. neuem Osthof-Lagerfeuer, persönlicher
+Kiste, 3 Schlafplätzen, Werkbank), 4 wiederholbare Alltags-Quests
+(Artefakt, Mutantenjagd, Nachschub, Kopfgeld) + 1 Mainquest
+(Ankunft/Händler-Kiste), Dialoge EN+RU, Simulation-Anschluss per
+DLTX (`stalker_sim_squad_novice` zusätzlich in prom_9), Task-/
+Dialog-/Profil-Registrierung per DLTX-Muster aus New Levels.
+Gebaut über Placement-/Projekt-/Dialog-Bundle-/Smart-Terrain-/
+Validator-APIs (`backend/promzone_base_service.py`,
+`tools/build_promzone_base.py`), Projekt `prom_station_base`,
+validierter Export außerhalb des Repos (`/tmp/promzone-base-export`,
+17 Dateien, Gate grün, keine Spieldaten). Kein all.spawn-Schreiben,
+kein Push/Tag, Tab-Layout unverändert.
+
+Gate-Fixes mit Tests: `gvid_check` fake-passte unbekannte Level
+(Fallback-Range 0–65535) — jetzt ehrliche „unverifiable“-Warnung,
+Fehler nur bei GVID eines bekannten anderen Levels; Quest-Zip-Export
+prüfte Referenzen gegen `l01_escape` statt aktives Level;
+Lua-Spawn-Generator keyt Storage jetzt per story_id statt
+Placement-UUID (Rebuild duplizierte sonst die Basis im Savegame).
+Tests: 343 → 359 grün (16 neue in `tests/test_promzone_base.py`).
+
+Offen/ehrlich: nicht in der Engine getestet (DLTX-Registrierung,
+tm-Scan, Simulation-Merge, beh-Routinen, Ordered-Task-Bindung,
+Schlafplatz-Nutzung, Händler-Inventar sind Muster-übernommen);
+keine neuen Patrol-Pfade/Smart-Terrain-Entity ohne all.spawn-
+Compiler; Händler/Mechaniker ohne Respawn; Mechaniker-Reparatur-
+Dialog-ID nicht verifizierbar und deshalb nicht eingetragen;
+Eskort-Quest ohne verifiziertes Muster bewusst weggelassen.
+Nächster Schritt: Playtest an Nils' Installation (New Levels +
+Basis-Export), dann Balancing und ggf. Simulation-Squads für
+Händler/Mechaniker statt Lua-Spawns.
