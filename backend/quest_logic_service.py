@@ -10,6 +10,16 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from path_security import (  # noqa: E402
+    escape_xml_attr,
+    escape_xml_text,
+    safe_join,
+    sanitize_component,
+    sanitize_ltx_value,
+    validate_identifier,
+)
+
 ROOT = (Path(os.environ['ANOMALY_STUDIO_ROOT']).resolve() if os.environ.get('ANOMALY_STUDIO_ROOT') else (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent.parent))
 UNPACKED = ROOT / ".studio_cache" / "vfs_mount"
 CONFIGS = UNPACKED / "configs"
@@ -446,9 +456,10 @@ def save_quest_and_text(payload: dict):
     st_out.parent.mkdir(parents=True, exist_ok=True)
     xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>', '<string_table>']
     for sid, svals in overrides["strings"].items():
-        esc_txt = (svals.get("eng", "") or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        xml_lines.append(f'  <string id="{sid}">')
-        xml_lines.append(f'    <text>{esc_txt}</text>')
+        if not isinstance(svals, dict):
+            continue
+        xml_lines.append(f'  <string id="{escape_xml_attr(sid)}">')
+        xml_lines.append(f'    <text>{escape_xml_text(svals.get("eng", "") or "")}</text>')
         xml_lines.append('  </string>')
     xml_lines.append('</string_table>')
     st_out.write_bytes("\n".join(xml_lines).encode("cp1251", "replace"))
@@ -492,11 +503,15 @@ def get_loadscreen_tips():
 
 def save_loadscreen_tip(payload: dict):
     """Saves an edited or new loading screen tip directly into ui_st_loadscreen.xml (ENG & RUS) and loadscreen_custom.json."""
-    sid = payload.get("id", "").strip()
-    eng_txt = payload.get("eng", "").strip()
-    rus_txt = payload.get("rus", "").strip()
+    sid = str(payload.get("id", "")).strip()
+    eng_txt = str(payload.get("eng", "")).strip()
+    rus_txt = str(payload.get("rus", "")).strip()
     if not sid:
         return {"ok": False, "error": "Missing id"}
+    try:
+        sid = validate_identifier(sid, "string id")
+    except ValueError:
+        return {"ok": False, "error": "Invalid id"}
 
     custom_ls = INDEX_DIR / "loadscreen_custom.json"
     ov = json.loads(custom_ls.read_text()) if custom_ls.is_file() else {}
@@ -511,12 +526,12 @@ def save_loadscreen_tip(payload: dict):
         if not xf.is_file():
             continue
         raw = xf.read_bytes().decode("cp1251", "ignore")
-        esc = new_val.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        esc = escape_xml_text(new_val)
         pat = re.compile(r'(<string\s+id="' + re.escape(sid) + r'"\s*>\s*<text>)(.*?)(</text>\s*</string>)', re.S)
         if pat.search(raw):
             raw = pat.sub(lambda m: m.group(1) + esc + m.group(3), raw)
         else:
-            ins = f'\n\t<string id="{sid}">\n\t\t<text>{esc}</text>\n\t</string>\n</string_table>'
+            ins = f'\n\t<string id="{escape_xml_attr(sid)}">\n\t\t<text>{esc}</text>\n\t</string>\n</string_table>'
             raw = raw.replace("</string_table>", ins)
         xf.write_bytes(raw.encode("cp1251", "replace"))
     return {"ok": True, "id": sid, "eng": eng_txt, "rus": rus_txt}
@@ -536,8 +551,9 @@ def build_moddb_addon_zip(payload: dict) -> dict:
 
     exports_dir = ROOT / "exports"
     exports_dir.mkdir(parents=True, exist_ok=True)
+    version = sanitize_component(version, fallback="1.0.0")
     zip_filename = f"{safe_name}_v{version}.zip"
-    zip_path = exports_dir / zip_filename
+    zip_path = safe_join(exports_dir, zip_filename)
 
     included_files = []
 
@@ -564,19 +580,27 @@ def build_moddb_addon_zip(payload: dict) -> dict:
             on_comp = single_qnode.get("on_complete") or "%=reward_random_money(4500:6000)%"
             on_fail = single_qnode.get("on_fail") or ""
 
+            try:
+                single_qid = validate_identifier(single_qid, "quest id")
+            except ValueError:
+                return {"ok": False, "error": "Invalid single_quest_id"}
+            try:
+                prior = int(prior)
+            except (TypeError, ValueError):
+                prior = 25
             compiled_ltx = (
                 f"[{single_qid}]\n"
-                f"icon = {icon}\n"
+                f"icon = {sanitize_ltx_value(icon)}\n"
                 f"storyline = {storyline}\n"
                 f"prior = {prior}\n"
-                f"title = {t_id}\n"
-                f"descr = {d_id}\n"
-                f"target = {target}\n"
-                f"status_functor = {status_f}\n"
-                f"condlist_0 = {cond0}\n"
-                + (f"on_init = {on_init}\n" if on_init else "")
-                + f"on_complete = {on_comp}\n"
-                + (f"on_fail = {on_fail}\n" if on_fail else "")
+                f"title = {sanitize_ltx_value(t_id)}\n"
+                f"descr = {sanitize_ltx_value(d_id)}\n"
+                f"target = {sanitize_ltx_value(target)}\n"
+                f"status_functor = {sanitize_ltx_value(status_f)}\n"
+                f"condlist_0 = {sanitize_ltx_value(cond0)}\n"
+                + (f"on_init = {sanitize_ltx_value(on_init)}\n" if on_init else "")
+                + f"on_complete = {sanitize_ltx_value(on_comp)}\n"
+                + (f"on_fail = {sanitize_ltx_value(on_fail)}\n" if on_fail else "")
             )
             save_quest_and_text({
                 "task_id": single_qid,
@@ -663,8 +687,8 @@ version={version}
 newestVersion={version}
 category="Quests, Storylines & Gameplay"
 installationFile={zip_filename}
-comments="{description}"
-notes="Exported directly from Anomaly 1.5.3 Studio ({author})"
+comments="{sanitize_ltx_value(description).replace(chr(34), chr(39))}"
+notes="Exported directly from Anomaly 1.5.3 Studio ({sanitize_ltx_value(author).replace(chr(34), chr(39))})"
 """
         zf.writestr("meta.ini", meta_ini.encode("utf-8"))
         included_files.append("meta.ini")
@@ -841,7 +865,7 @@ def compile_zone_director_to_anomaly_files(lvl_data: dict) -> dict:
 
 def save_zone_director_campaign(payload: dict) -> dict:
     """Saves a Zone 3D Director (3D-Missions- & Wegpunkt-Editor) campaign layout for a level and compiles it directly into Anomaly LTX + XML files."""
-    lvl = payload.get("level", "l01_escape").strip()
+    lvl = sanitize_component(str(payload.get("level", "l01_escape")).strip(), fallback="l01_escape")
     zd_file = INDEX_DIR / "zone_director_campaigns.json"
     all_data = json.loads(zd_file.read_text()) if zd_file.is_file() else {}
     all_data[lvl] = payload
@@ -858,7 +882,7 @@ def save_zone_director_campaign(payload: dict) -> dict:
     })
 
     # Also write logic script file for the level so build_moddb_addon_zip can include it
-    zd_scripts_dir = INDEX_DIR / "zone_director_scripts" / lvl
+    zd_scripts_dir = safe_join(INDEX_DIR, "zone_director_scripts", lvl)
     zd_scripts_dir.mkdir(parents=True, exist_ok=True)
     logic_path = zd_scripts_dir / "zone_mission_logic.ltx"
     logic_path.write_bytes(compiled["logic_ltx"].encode("cp1251", "replace"))
