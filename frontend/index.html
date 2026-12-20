@@ -9,6 +9,7 @@
   <script src="vendor/three.min.js"></script>
   <script src="vendor/OrbitControls.js"></script>
   <script src="vendor/TransformControls.js"></script>
+  <script src="payload_decode.js"></script>
   <script src="studio_utils.js"></script>
   <script src="studio_history.js"></script>
   <style>
@@ -1595,38 +1596,28 @@ async function loadLevel3DInner(levelName, loadToken) {
   let totalVertices = 0, totalTriangles = 0;
   let catCounts = [0, 0, 0, 0, 0, 0];
 
-  // Parse 60-byte multi-layer binary CFORM header
+  // Parse the multi-layer binary CFORM payload.  Paket F: CFR2
+  // (uint8 colours) and legacy CFRM (float colours) are both decoded
+  // and length-validated by payload_decode.js; a corrupt payload
+  // throws here instead of rendering garbage.
   if (cformBuf && cformBuf.byteLength > 60) {
-    const dv = new DataView(cformBuf);
-    totalVertices = dv.getUint32(4, true);
-    totalTriangles = dv.getUint32(8, true);
-    minX = dv.getFloat32(12, true);
-    minY = dv.getFloat32(16, true);
-    minZ = dv.getFloat32(20, true);
-    maxX = dv.getFloat32(24, true);
-    maxY = dv.getFloat32(28, true);
-    maxZ = dv.getFloat32(32, true);
-    for (let c = 0; c < 6; c++) {
-      catCounts[c] = dv.getUint32(36 + c * 4, true);
-    }
-
-    const minCformBytes = 60 + totalVertices * 24 + totalTriangles * 12;
-    if (!Number.isFinite(totalVertices) || !Number.isFinite(totalTriangles)
-        || totalVertices <= 0 || cformBuf.byteLength < minCformBytes) {
-      throw new Error('CFORM header does not match payload size');
-    }
-    const vertsByteOffset = 60;
-    const vertsFloatLen = totalVertices * 3;
-    const colorsByteOffset = vertsByteOffset + vertsFloatLen * 4;
-    const indicesByteOffset = colorsByteOffset + vertsFloatLen * 4;
-
-    const rawPositions = new Float32Array(cformBuf, vertsByteOffset, vertsFloatLen);
-    const rawColors = new Float32Array(cformBuf, colorsByteOffset, vertsFloatLen);
+    const _decodeT0 = performance.now();
+    const cform = window.StudioPayload.decodeCform(cformBuf);
+    totalVertices = cform.verts;
+    totalTriangles = cform.faces;
+    minX = cform.bbox.minX; minY = cform.bbox.minY; minZ = cform.bbox.minZ;
+    maxX = cform.bbox.maxX; maxY = cform.bbox.maxY; maxZ = cform.bbox.maxZ;
+    catCounts = cform.catCounts;
+    const rawPositions = cform.positions;
     const posAttr = new THREE.BufferAttribute(rawPositions, 3);
-    const colAttr = new THREE.BufferAttribute(rawColors, 3);
+    const colAttr = new THREE.BufferAttribute(cform.colors, 3, cform.colorsNormalised);
+    window.__payloadDecodeMs = Object.assign(window.__payloadDecodeMs || {}, {
+      cform: Math.round(performance.now() - _decodeT0),
+      cformPacked: cform.packed, cformBytes: cformBuf.byteLength,
+    });
 
     // Ensure all terrain triangles (catCounts[0]) have consistent upward-facing winding (ny >= 0) before computing smooth vertex normals!
-    const allIndices = new Uint32Array(cformBuf, indicesByteOffset, totalTriangles * 3);
+    const allIndices = cform.indices;
     const terrainTriCount = catCounts[0] || 0;
     for (let t = 0; t < terrainTriCount; t++) {
       const base = t * 3;
@@ -1646,9 +1637,6 @@ async function loadLevel3DInner(levelName, loadToken) {
     fullGeom.computeVertexNormals();
     const normAttr = fullGeom.getAttribute('normal');
 
-    const matsByteOffset = indicesByteOffset + totalTriangles * 12;
-    const sectorsByteOffset = matsByteOffset + totalTriangles * 2;
-    const hasMatArrays = (cformBuf.byteLength >= sectorsByteOffset + totalTriangles * 2);
 
     // Create 6 separate category meshes sharing position, normal, and color attributes!
     let triOffset = 0;
@@ -1701,11 +1689,9 @@ async function loadLevel3DInner(levelName, loadToken) {
           window._cformTiledUVLevel = levelName;
         }
         subGeom.setAttribute('uv', (c === 0) ? window._cformSplatUVAttr : ((c === 1) ? window._cformBldgUVAttr : window._cformTiledUVAttr));
-        const subIdx = new Uint32Array(cformBuf, indicesByteOffset + triOffset * 12, cnt * 3);
-        if (hasMatArrays) {
-          cformTriMats[c] = new Uint16Array(cformBuf, matsByteOffset + triOffset * 2, cnt);
-          cformTriSectors[c] = new Uint16Array(cformBuf, sectorsByteOffset + triOffset * 2, cnt);
-        }
+        const subIdx = allIndices.subarray(triOffset * 3, (triOffset + cnt) * 3);
+        cformTriMats[c] = cform.triMats.subarray(triOffset, triOffset + cnt);
+        cformTriSectors[c] = cform.triSectors.subarray(triOffset, triOffset + cnt);
 
         if (c === 0) {
           subGeom.setIndex(new THREE.BufferAttribute(subIdx, 1));
@@ -1739,29 +1725,33 @@ async function loadLevel3DInner(levelName, loadToken) {
           );
         } else if (c === 1 && geomBuf && geomBuf.byteLength > 16) {
           // Build exact static building/wall/roof/prop meshes directly from level + level.geom (all 196+ original DDS textures & exact UVs!)
-          const gdv = new DataView(geomBuf);
-          const gMagic = gdv.getUint32(0, true);
-          const gVerts = gdv.getUint32(4, true);
-          const gInds  = gdv.getUint32(8, true);
-          const gJsonLen = gdv.getUint32(12, true);
-          if ((gMagic === 0x324F4547 || gMagic === 0x4D4F4547) && gVerts > 0 && gInds > 0) {
-            const hasTileAttr = (gMagic === 0x324F4547);
-            const jsonBytes = new Uint8Array(geomBuf, 16, gJsonLen);
-            const groupsMeta = JSON.parse(new TextDecoder('utf-8').decode(jsonBytes).trim());
-            const posOff  = 16 + gJsonLen;
-            const normOff = posOff  + gVerts * 12;
-            const uvOff   = normOff + gVerts * 12;
-            const tileOff = uvOff   + gVerts * 8;
-            const idxOff  = hasTileAttr ? (tileOff + gVerts * 8) : tileOff;
-
+          // Paket F: GEO3 (packed) and legacy GEO2/GEOM payloads are
+          // decoded + validated by payload_decode.js.  A corrupt
+          // geometry payload falls back to the plain CFORM buildings
+          // below with a console error, never to garbage geometry.
+          let geom = null;
+          try {
+            const _gT0 = performance.now();
+            geom = window.StudioPayload.decodeGeom(geomBuf);
+            window.__payloadDecodeMs = Object.assign(window.__payloadDecodeMs || {}, {
+              geom: Math.round(performance.now() - _gT0),
+              geomPacked: geom.packed, geomBytes: geomBuf.byteLength,
+            });
+          } catch (e) {
+            console.error('Level geometry payload rejected:', e.message);
+            window.showStudioToast?.('Level geometry payload is corrupt; showing plain CFORM buildings.', true);
+          }
+          if (geom) {
+            const hasTileAttr = geom.hasTile;
+            const groupsMeta = geom.groupsMeta;
             const realGeom = new THREE.BufferGeometry();
-            realGeom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(geomBuf, posOff,  gVerts * 3), 3));
-            realGeom.setAttribute('normal',   new THREE.BufferAttribute(new Float32Array(geomBuf, normOff, gVerts * 3), 3));
-            realGeom.setAttribute('uv',       new THREE.BufferAttribute(new Float32Array(geomBuf, uvOff,   gVerts * 2), 2));
+            realGeom.setAttribute('position', new THREE.BufferAttribute(geom.positions, 3));
+            realGeom.setAttribute('normal',   new THREE.BufferAttribute(geom.normals, 3, geom.normalsNormalised));
+            realGeom.setAttribute('uv',       new THREE.BufferAttribute(geom.uvs, 2));
             if (hasTileAttr) {
-              realGeom.setAttribute('aTile',  new THREE.BufferAttribute(new Float32Array(geomBuf, tileOff, gVerts * 2), 2));
+              realGeom.setAttribute('aTile',  new THREE.BufferAttribute(geom.tiles, 2));
             }
-            realGeom.setIndex(new THREE.BufferAttribute(new Uint32Array(geomBuf, idxOff, gInds), 1));
+            realGeom.setIndex(new THREE.BufferAttribute(geom.index, 1));
 
             window._currentLevelGeomGroups = groupsMeta;
             cformMeshes[c] = new THREE.Mesh(realGeom, new THREE.MeshLambertMaterial({
@@ -1821,10 +1811,15 @@ async function loadLevel3DInner(levelName, loadToken) {
                     });
                     mat.extensions = { derivatives: true };
                     mat.onBeforeCompile = (shader) => {
+                      // GEO3 UVs are int16 at scale 512; rescale in
+                      // the shader (uvTransform is identity here).
+                      const uvRescale = geom.packed
+                        ? '\n#ifdef USE_MAP\n vUv = uv * 0.001953125;\n#endif'
+                        : '';
                       shader.vertexShader = 'attribute vec2 aTile;\nvarying vec2 vTile;\n'
                         + shader.vertexShader.replace(
                           '#include <uv_vertex>',
-                          '#include <uv_vertex>\n vTile = aTile;');
+                          '#include <uv_vertex>\n vTile = aTile;' + uvRescale);
                       shader.fragmentShader = 'varying vec2 vTile;\n'
                         + shader.fragmentShader.replace(
                           '#include <map_fragment>', [
@@ -1850,7 +1845,7 @@ async function loadLevel3DInner(levelName, loadToken) {
                             '#endif'
                           ].join('\n'));
                     };
-                    mat.customProgramCacheKey = () => 'level-geom-atlas-v1';
+                    mat.customProgramCacheKey = () => geom.packed ? 'level-geom-atlas-v2-packed' : 'level-geom-atlas-v1';
                     matArray[page] = mat;
                     window._currentLevelGeomAtlasPages[page] = atlasTex;
                     if (page === 0) window._currentLevelGeomAtlas = atlasTex;

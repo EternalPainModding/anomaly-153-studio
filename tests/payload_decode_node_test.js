@@ -1,0 +1,97 @@
+/* Node tests for frontend/payload_decode.js (Paket F).
+ * Payloads are encoded by the real Python backend encoders and
+ * handed over as files by tests/test_paket_f_payload.py:
+ *   node tests/payload_decode_node_test.js <dir>
+ * <dir> contains geom3.bin, geom2.bin, cfr2.bin, cfrm.bin and
+ * expected.json with the source values.  Exits non-zero on failure. */
+"use strict";
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const { decodeGeom, decodeCform } = require("../frontend/payload_decode.js");
+
+const dir = process.argv[2];
+const expected = JSON.parse(fs.readFileSync(path.join(dir, "expected.json"), "utf8"));
+function buf(name) {
+  const b = fs.readFileSync(path.join(dir, name));
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+}
+function close(actual, want, tol, label) {
+  assert.ok(Math.abs(actual - want) <= tol,
+    `${label}: ${actual} vs ${want} (tol ${tol})`);
+}
+
+// --- GEO3 packed roundtrip ---
+const g3 = decodeGeom(buf("geom3.bin"));
+assert.strictEqual(g3.packed, true);
+assert.strictEqual(g3.verts, expected.geom.verts);
+assert.strictEqual(g3.indices, expected.geom.indices);
+assert.deepStrictEqual(Array.from(g3.index), expected.geom.index);
+assert.strictEqual(g3.groupsMeta.length, expected.geom.groups);
+for (let i = 0; i < expected.geom.positions.length; i++) {
+  assert.strictEqual(g3.positions[i], Math.fround(expected.geom.positions[i]));
+}
+for (let i = 0; i < expected.geom.normals.length; i++) {
+  close(g3.normals[i] / 127, expected.geom.normals[i], 1 / 254 + 1e-9, "normal");
+}
+for (let i = 0; i < expected.geom.uvs.length; i++) {
+  close(g3.uvs[i] / g3.uvScale, expected.geom.uvs[i], 1 / 1024 + 1e-9, "uv");
+}
+assert.deepStrictEqual(Array.from(g3.tiles), expected.geom.tiles);
+console.log("ok - GEO3 packed roundtrip");
+
+// --- GEO2 legacy roundtrip (old backend / old .dll) ---
+const g2 = decodeGeom(buf("geom2.bin"));
+assert.strictEqual(g2.packed, false);
+assert.strictEqual(g2.hasTile, true);
+assert.deepStrictEqual(Array.from(g2.index), expected.geom.index);
+for (let i = 0; i < expected.geom.uvs.length; i++) {
+  assert.strictEqual(g2.uvs[i], Math.fround(expected.geom.uvs[i]));
+}
+assert.deepStrictEqual(Array.from(g2.tiles),
+  expected.geom.tiles.map((v) => Math.fround(v)));
+console.log("ok - GEO2 legacy roundtrip");
+
+// --- CFR2 packed roundtrip ---
+const c2 = decodeCform(buf("cfr2.bin"));
+assert.strictEqual(c2.packed, true);
+assert.strictEqual(c2.verts, expected.cform.verts);
+assert.strictEqual(c2.faces, expected.cform.faces);
+assert.deepStrictEqual(c2.catCounts, expected.cform.catCounts);
+assert.deepStrictEqual(Array.from(c2.indices), expected.cform.indices);
+assert.deepStrictEqual(Array.from(c2.triMats), expected.cform.triMats);
+assert.deepStrictEqual(Array.from(c2.triSectors), expected.cform.triSectors);
+for (let i = 0; i < expected.cform.colors.length; i++) {
+  close(c2.colors[i] / 255, expected.cform.colors[i], 1 / 510 + 1e-9, "color");
+}
+console.log("ok - CFR2 packed roundtrip");
+
+// --- CFRM legacy roundtrip ---
+const c1 = decodeCform(buf("cfrm.bin"));
+assert.strictEqual(c1.packed, false);
+assert.deepStrictEqual(Array.from(c1.indices), expected.cform.indices);
+for (let i = 0; i < expected.cform.colors.length; i++) {
+  assert.strictEqual(c1.colors[i], Math.fround(expected.cform.colors[i]));
+}
+console.log("ok - CFRM legacy roundtrip");
+
+// --- Corrupt payloads must throw, never decode garbage ---
+function corrupt(name, mutate, decode) {
+  const b = Buffer.from(fs.readFileSync(path.join(dir, name)));
+  mutate(b);
+  const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  assert.throws(() => decode(ab), Error, name);
+}
+corrupt("geom3.bin", (b) => { b.writeUInt32LE(0xdeadbeef, 0); }, decodeGeom);
+corrupt("geom3.bin", (b) => { b.writeUInt32LE(99999999, 4); }, decodeGeom);
+corrupt("cfr2.bin", (b) => { b.writeUInt32LE(0xdeadbeef, 0); }, decodeCform);
+corrupt("cfr2.bin", (b) => { b.writeUInt32LE(12345, 36); }, decodeCform); // cat sum
+for (const [name, decode] of [["geom3.bin", decodeGeom], ["geom2.bin", decodeGeom],
+                              ["cfr2.bin", decodeCform], ["cfrm.bin", decodeCform]]) {
+  const b = fs.readFileSync(path.join(dir, name));
+  const truncated = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength - 3);
+  assert.throws(() => decode(truncated), Error, name + " truncated");
+  assert.throws(() => decode(new ArrayBuffer(8)), Error, name + " tiny");
+}
+console.log("ok - corrupt payloads rejected");
+console.log("payload_decode_node_test: all checks passed");
