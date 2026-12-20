@@ -6,6 +6,7 @@ raise SpawnParseError with a stable code, never crash or fake-succeed.
 The real-data test is env-gated (ANOMALY_STUDIO_SPAWN_TESTDATA pointing
 at an installation root with gamedata/spawns/all.spawn) and read-only.
 """
+import json
 import os
 import struct
 import sys
@@ -330,6 +331,41 @@ class SpawnDataServiceTests(unittest.TestCase):
         payload = spawn_data_service.level_spawns("../etc/passwd")
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["code"], "INVALID_LEVEL")
+
+
+class ServerRouteTests(unittest.TestCase):
+    """level_spawns cache vs parsed fallback (?source=parsed)."""
+
+    def test_source_parsed_bypasses_spawn_cache(self):
+        import server
+        with tempfile.TemporaryDirectory() as td:
+            cache = Path(td) / "cache"
+            parsed_dir = Path(td) / "parsed"
+            cache.mkdir()
+            parsed_dir.mkdir()
+            (cache / "promzona_spawns.json").write_text("[]")
+            fake = {"ok": True, "level": "promzona",
+                    "spawns": [{"name": "x"}], "patrols": [],
+                    "sources": {}, "level_changers": [],
+                    "section_counts": {}, "warnings": []}
+            with mock.patch.multiple(server, SPAWNS_CACHE_DIR=cache,
+                                     SPAWNS_PARSED_DIR=parsed_dir), \
+                    mock.patch.object(
+                        server.spawn_data_service, "level_spawns",
+                        return_value=fake):
+                server._SPAWN_RESPONSE_CACHE.clear()
+                status, _ct, body = server.dispatch_inprocess_request(
+                    "GET", "/api/level_spawns/promzona")
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["spawns"], [])
+                status, _ct, body = server.dispatch_inprocess_request(
+                    "GET", "/api/level_spawns/promzona?source=parsed")
+                self.assertEqual(status, 200)
+                data = json.loads(body)
+                self.assertEqual(data["spawns_source"],
+                                 "parsed_spawn_files")
+                self.assertEqual(len(data["spawns"]), 1)
+                server._SPAWN_RESPONSE_CACHE.clear()
 
 
 @unittest.skipUnless(os.environ.get("ANOMALY_STUDIO_SPAWN_TESTDATA"),

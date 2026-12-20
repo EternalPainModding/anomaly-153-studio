@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 _CACHE: Dict[Tuple[Any, ...], Any] = {}
 _CACHE_LOCK = threading.RLock()
-_CACHE_MAX_ENTRIES = 8
+_CACHE_MAX_ENTRIES = 24
 
 _LEVEL_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
@@ -47,6 +47,11 @@ def _cache_get(key: Tuple[Any, ...]) -> Optional[Any]:
 
 
 def _cache_put(key: Tuple[Any, ...], value: Any) -> None:
+    # Do not retain huge raw byte strings (all.spawn is ~120 MB)
+    # next to their parsed form; re-reading on a cold parse is
+    # cheaper than the RAM.  Parsed results are cached as before.
+    if isinstance(value, (bytes, bytearray)) and len(value) > 16 * 1024 * 1024:
+        return
     with _CACHE_LOCK:
         if len(_CACHE) >= _CACHE_MAX_ENTRIES:
             _CACHE.clear()

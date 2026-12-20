@@ -771,7 +771,8 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                         key_parts.append((str(cand), stat.st_mtime_ns, stat.st_size))
                     except OSError:
                         key_parts.append((str(cand), None, None))
-                cache_key = (lvl, active_project, tuple(key_parts))
+                cache_key = (lvl, active_project, qs.get("source", [""])[0],
+                             tuple(key_parts))
                 cached_body = _SPAWN_RESPONSE_CACHE.get(cache_key)
                 if cached_body is not None:
                     self.send_json_bytes(cached_body)
