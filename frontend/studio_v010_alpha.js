@@ -1404,6 +1404,13 @@
         window.placedStudioObjects = (res.state.placed_objects || []).filter(
           (o) => !o.level || o.level === (window.currentLevel || o.level)
         );
+        if (res.state.placed_group_state
+            && typeof res.state.placed_group_state === "object") {
+          window.placedGroupState = res.state.placed_group_state;
+        }
+        window.selectedStudioObjectIds =
+          (window.selectedStudioObjectIds || []).filter((id) =>
+            window.placedStudioObjects.some((o) => o.id === id));
       }
     }
     await pollConsoleLogs();
@@ -1579,6 +1586,10 @@
   // -------------------------------------------------------------------------
   window.placedStudioObjects = [];
   window.selectedStudioObjectId = null;
+  // Paket N: multi-select (primary = selectedStudioObjectId) and
+  // persisted editor group state {level: {group: {visible, locked}}}.
+  window.selectedStudioObjectIds = [];
+  window.placedGroupState = {};
   window.studioPlacementGroup3D = null;
   window.studioGhostGroup3D = null;
   window.studioGhostRotY = 0;
@@ -1830,16 +1841,29 @@
               <option value="">All groups</option>
             </select>
           </div>
-          <select id="selPlacedEntityList" class="search-box" style="width:100%;padding:4px 6px;font-size:11px;">
+          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group applies to all selected; move/rotate/delete need a single selection).">
             <option value="">-- Placed Objects (0) --</option>
           </select>
+          <div id="lblPlacedSelection" style="font-size:10.5px;color:#94a3b8;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
           <label style="display:inline-flex;align-items:center;gap:5px;color:#94a3b8;cursor:pointer;font-size:11px;" title="Layer filter: non-matching placed objects are hidden in the 3D viewport (not deleted)">
             <input type="checkbox" id="chkPlacedHideFiltered"> Hide non-matching in 3D (layer filter)
           </label>
           <div style="display:grid;grid-template-columns:1fr auto;gap:5px;">
             <input type="text" id="inpPlacedGroup" class="search-box" list="dlPlacedGroups" placeholder="Group / layer for selected (e.g. Promzone Base)..." maxlength="64" style="padding:4px 6px;font-size:11px;">
             <datalist id="dlPlacedGroups"></datalist>
-            <button class="btn" id="btnSetPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#38bdf8;" title="Assign the selected placed object to this group (persisted; empty = ungrouped). New placements also use it.">Set Group</button>
+            <button class="btn" id="btnSetPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#38bdf8;" title="Assign all selected placed objects to this group (persisted, atomic; empty = ungrouped). New placements also use it.">Set Group</button>
+          </div>
+          <div id="placedGroupStateBox" style="border:1px solid #1e3a5f;background:#0b1322;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
+            <div style="font-size:11px;font-weight:700;color:#38bdf8;">Group visibility / lock (editor only)</div>
+            <div id="lblPlacedGroupStateTarget" style="font-size:10.5px;color:#94a3b8;">Pick a group in the group filter above to hide or lock it. Hidden/locked objects still export.</div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:5px;color:#cbd5e1;cursor:pointer;font-size:11px;" title="Hide this group in the 3D viewport (persisted per level+group). Objects stay in the list and in exports.">
+                <input type="checkbox" id="chkPlacedGroupHidden" disabled> Hide group in 3D
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:5px;color:#cbd5e1;cursor:pointer;font-size:11px;" title="Lock this group: its objects cannot be moved, renamed, reassigned or deleted until unlocked (persisted per level+group, enforced by the backend). Objects still export.">
+                <input type="checkbox" id="chkPlacedGroupLocked" disabled> Lock group
+              </label>
+            </div>
           </div>
           <div id="placedQuestBindBox" style="border:1px solid #713f12;background:#0b1322;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
             <div style="font-size:11px;font-weight:700;color:#fbbf24;">Quest Binding (selected object / spawn)</div>
@@ -1899,9 +1923,18 @@
         document.getElementById("btnLuaPlacerSim3D")?.addEventListener("click", () => window.runLuaPlacerSimulation());
         document.getElementById("btnOpenLuaPlacerCode3D")?.addEventListener("click", () => window.openProjectManagerModal());
         document.getElementById("selPlacedEntityList")?.addEventListener("change", (e) => {
-          const id = e.target.value || null;
-          if (id) {
-            window.selectStudioPlaced3DObject(id, true);
+          // Paket N multi-select: Ctrl/Cmd/Shift+click in the list.
+          // The newly added object becomes the primary selection
+          // (inspector); Set Group applies to all selected.
+          const ids = [...e.target.selectedOptions]
+            .map((o) => o.value).filter(Boolean);
+          const prev = window.selectedStudioObjectIds || [];
+          const added = ids.filter((id) => !prev.includes(id));
+          window.selectedStudioObjectIds = ids;
+          const primary = added[added.length - 1] || ids[0] || null;
+          if (primary) {
+            window.selectStudioPlaced3DObject(primary, ids.length === 1,
+              { keepMulti: true });
           } else {
             window.selectedStudioObjectId = null;
             renderPlaced3DObjectsOnMap();
@@ -1924,6 +1957,12 @@
         });
         document.getElementById("inpPlacedGroup")?.addEventListener("keydown", (ev) => {
           if (ev.key === "Enter") window.setSelectedPlacedGroup?.();
+        });
+        document.getElementById("chkPlacedGroupHidden")?.addEventListener("change", (ev) => {
+          window.setPlacedGroupState?.({ visible: !ev.target.checked });
+        });
+        document.getElementById("chkPlacedGroupLocked")?.addEventListener("change", (ev) => {
+          window.setPlacedGroupState?.({ locked: ev.target.checked });
         });
         document.getElementById("btnBindQuestToSelected")?.addEventListener("click", () => {
           window.bindSelectedObjectToQuest?.();
@@ -2077,12 +2116,13 @@
     }
   }
 
-  window.selectStudioPlaced3DObject = function (id, flyTo = false) {
+  window.selectStudioPlaced3DObject = function (id, flyTo = false, opts) {
     if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup && window.mapScene) { window.mapScene.remove(window._selectedStaticVisual.proxyGroup); window._selectedStaticVisual = null; }
     window.selectedStudioObjectId = id;
+    if (!opts || !opts.keepMulti) {
+      window.selectedStudioObjectIds = id ? [id] : [];
+    }
     const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
-    const sel = document.getElementById("selPlacedEntityList");
-    if (sel) sel.value = id || "";
     if (obj) {
       syncInspectorToStudioObject(obj);
       if (typeof window.updateUniversalPickCard === "function") {
@@ -2104,6 +2144,7 @@
   };
 
   window.updateStudioObjectFromInspector = function () {
+    if (!guardSingleUnlockedSelection("Inspector edit")) return;
     const id = window.selectedStudioObjectId;
     if (!id) return;
     const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
@@ -2142,6 +2183,10 @@
   };
 
   window.commitStudioObjectGizmoTransform = async function (threeGroup, opts) {
+    if (!guardSingleUnlockedSelection("Transform")) {
+      renderPlaced3DObjectsOnMap();
+      return { ok: false, error: "locked_or_multi" };
+    }
     const id = threeGroup?.userData?.studioObjectId;
     const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
     if (!obj) return { ok: false };
@@ -2183,6 +2228,7 @@
   function syncPlacedObjectUI(obj) {
     if (obj) {
       window.selectedStudioObjectId = obj.id;
+      window.selectedStudioObjectIds = [obj.id];
       syncInspectorToStudioObject(obj);
     }
     renderPlaced3DObjectsOnMap();
@@ -2228,6 +2274,13 @@
     const placeGroup = (customParams?.group ??
       document.getElementById("inpPlacedGroup")?.value ?? "")
       .trim().slice(0, 64);
+    if (placedGroupEntryUI(window.currentLevel || "l01_escape",
+                           placeGroup).locked) {
+      window.showStudioToast?.(
+        `Place refused: group '${placeGroup || "(ungrouped)"}' is locked in the editor. Unlock it first or clear the group field.`,
+        true);
+      return { ok: false, error: "group_locked" };
+    }
     // Optimistic entry: list + inspector update immediately (B-09).
     const pendingObj = {
       id: `pending_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -2267,6 +2320,13 @@
 
     if (res.ok) {
       window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
+      syncPlacedGroupState(res);
+      if (!placedGroupEntryUI(window.currentLevel || "l01_escape",
+                              placeGroup).visible) {
+        window.showStudioToast?.(
+          `Placed into group '${placeGroup}', which is hidden in 3D (still in the list and exports).`,
+          false);
+      }
       window.recordPlacedObjectHistory?.(`Place 3D object '${res.object?.name || section}' (${customParams?.section || section})`);
       syncPlacedObjectUI(res.object || null);
       window.refreshActiveProjectBadge?.();
@@ -2282,6 +2342,7 @@
   };
 
   window.moveSelectedStudio3DObject = async function (dx = 2.0, dy = 0.0, dz = 2.0) {
+    if (!guardSingleUnlockedSelection("Move")) return { ok: false };
     const id = window.selectedStudioObjectId || window.placedStudioObjects[window.placedStudioObjects.length - 1]?.id;
     const obj = window.placedStudioObjects.find((o) => o.id === id);
     if (!obj) return { ok: false };
@@ -2312,6 +2373,7 @@
     }
     if (res.ok) {
       window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
+      syncPlacedGroupState(res);
       if (res.changed) window.recordPlacedObjectHistory?.(`Move placed object '${obj.name || obj.id}'`);
       syncPlacedObjectUI(res.object || obj);
       window.refreshActiveProjectBadge?.();
@@ -2325,6 +2387,7 @@
   };
 
   window.rotateSelectedStudio3DObject = async function (dRot = 45.0, scaleMult = 1.1) {
+    if (!guardSingleUnlockedSelection("Rotate/scale")) return { ok: false };
     const id = window.selectedStudioObjectId || window.placedStudioObjects[window.placedStudioObjects.length - 1]?.id;
     const obj = window.placedStudioObjects.find((o) => o.id === id);
     if (!obj) return { ok: false };
@@ -2355,6 +2418,7 @@
     }
     if (res.ok) {
       window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
+      syncPlacedGroupState(res);
       if (res.changed) window.recordPlacedObjectHistory?.(`Rotate/scale placed object '${obj.name || obj.id}'`);
       syncPlacedObjectUI(res.object || obj);
       window.refreshActiveProjectBadge?.();
@@ -2368,6 +2432,7 @@
   };
 
   window.deleteSelectedStudio3DObject = async function () {
+    if (!guardSingleUnlockedSelection("Delete")) return { ok: false };
     const id = window.selectedStudioObjectId || window.placedStudioObjects[window.placedStudioObjects.length - 1]?.id;
     if (!id) return { ok: false };
     const res = await fetch("/api/placement/action", {
@@ -2381,11 +2446,18 @@
     }).then((r) => r.json());
     if (res.ok) {
       window.placedStudioObjects = res.objects || [];
+      syncPlacedGroupState(res);
       window.recordPlacedObjectHistory?.(`Delete placed object '${id}'`);
       window.selectedStudioObjectId = window.placedStudioObjects[0]?.id || null;
+      window.selectedStudioObjectIds =
+        window.selectedStudioObjectId ? [window.selectedStudioObjectId] : [];
       renderPlaced3DObjectsOnMap();
       window.refreshActiveProjectBadge?.();
       await pollConsoleLogs();
+    } else {
+      window.showStudioToast?.(
+        `Delete failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
     }
     return res;
   };
@@ -2404,6 +2476,10 @@
         if (window.currentLevel && window.currentLevel !== level) return;
         if (d.objects) {
           window.placedStudioObjects = d.objects;
+          syncPlacedGroupState(d);
+          window.selectedStudioObjectIds =
+            (window.selectedStudioObjectIds || []).filter((id) =>
+              d.objects.some((o) => o.id === id));
           if (window.selectedStudioObjectId &&
               !d.objects.some((o) => o.id === window.selectedStudioObjectId)) {
             window.selectedStudioObjectId = null;
@@ -2441,6 +2517,9 @@
       cageMatSel: mk({ color: 0x10b981, wireframe: true, transparent: true, opacity: 0.55 }),
       cageMatHidden: mk({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.0 }),
       cageMatSelLoaded: mk({ color: 0x10b981, wireframe: true, transparent: true, opacity: 0.65 }),
+      ringMatLocked: mk({ color: 0x64748b, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.8 }),
+      dirMatLocked: mk({ color: 0x64748b, depthTest: false }),
+      cageMatLocked: mk({ color: 0x64748b, wireframe: true, transparent: true, opacity: 0.35 }),
     };
     return _placedShared;
   }
@@ -2450,6 +2529,68 @@
   // binding from the 3D inspector. Filter logic is the pure
   // StudioQuestWire module (Node-tested); group names persist on
   // the object via /api/placement/action (backend `group` field).
+  // Paket N: multi-select assignment + persisted per-level+group
+  // visibility/lock (editor-only; backend enforces the lock).
+  function effectiveSelectedPlacedIds() {
+    const existing = new Set(
+      (window.placedStudioObjects || []).map((o) => o.id));
+    const ids = (window.selectedStudioObjectIds || [])
+      .filter((id) => existing.has(id));
+    if (window.selectedStudioObjectId
+        && existing.has(window.selectedStudioObjectId)
+        && !ids.includes(window.selectedStudioObjectId)) {
+      ids.push(window.selectedStudioObjectId);
+    }
+    return ids;
+  }
+  window.effectiveSelectedPlacedIds = effectiveSelectedPlacedIds;
+
+  function syncPlacedGroupState(res) {
+    if (res && res.group_state
+        && typeof res.group_state === "object") {
+      window.placedGroupState = res.group_state;
+    }
+  }
+
+  function placedGroupEntryUI(level, group) {
+    const wire = window.StudioQuestWire;
+    return wire
+      ? wire.placedGroupEntry(window.placedGroupState || {},
+                              level || "", group || "")
+      : { visible: true, locked: false };
+  }
+
+  function isPlacedLockedUI(obj) {
+    const wire = window.StudioQuestWire;
+    return Boolean(obj && wire
+      && wire.isPlacedObjectLocked(obj, window.placedGroupState || {}));
+  }
+  window.isPlacedObjectLockedUI = isPlacedLockedUI;
+
+  // Move/rotate/delete/inspector edits act on the primary object
+  // only; with a multi-selection or a locked primary they refuse
+  // honestly instead of silently touching one of many / a locked
+  // object (the backend would refuse the lock case anyway).
+  function guardSingleUnlockedSelection(action) {
+    const ids = effectiveSelectedPlacedIds();
+    if (ids.length > 1) {
+      window.showStudioToast?.(
+        `${action}: ${ids.length} objects are selected — ` +
+        "multi-select only applies to Set Group. Select a single " +
+        "object first (click without Ctrl/Shift).", true);
+      return false;
+    }
+    const obj = (window.placedStudioObjects || [])
+      .find((o) => o.id === window.selectedStudioObjectId);
+    if (obj && isPlacedLockedUI(obj)) {
+      window.showStudioToast?.(
+        `${action}: group '${obj.group || "(ungrouped)"}' is ` +
+        "locked in the editor. Unlock it first (group filter -> " +
+        "Lock group). Locked objects still export.", true);
+      return false;
+    }
+    return true;
+  }
   function placedFilterState() {
     return {
       query: document.getElementById("inpPlacedSearch")?.value || "",
@@ -2467,16 +2608,22 @@
   }
   window.filteredPlacedObjects = filteredPlacedObjects;
 
+  function groupStateSuffix(level, group) {
+    const entry = placedGroupEntryUI(level, group);
+    return `${entry.visible ? "" : " [hidden]"}${entry.locked ? " [locked]" : ""}`;
+  }
+
   function refreshPlacedGroupOptions() {
     const wire = window.StudioQuestWire;
     const groups = wire ? wire.placedGroups(window.placedStudioObjects || []) : [];
+    const level = window.currentLevel || "l01_escape";
     const sel = document.getElementById("selPlacedGroupFilter");
     if (sel) {
       const cur = sel.value;
       sel.innerHTML = `<option value="">All groups (${(window.placedStudioObjects || []).length})</option>` +
         groups.map((g) => g.name
-          ? `<option value="${escapeHtml(g.name)}">${escapeHtml(g.name)} (${g.count})</option>`
-          : `<option value="__ungrouped__">Ungrouped (${g.count})</option>`
+          ? `<option value="${escapeHtml(g.name)}">${escapeHtml(g.name)} (${g.count})${groupStateSuffix(level, g.name)}</option>`
+          : `<option value="__ungrouped__">Ungrouped (${g.count})${groupStateSuffix(level, "")}</option>`
         ).join("");
       // Keep the active filter if it still exists.
       sel.value = [...sel.options].some((o) => o.value === cur) ? cur : "";
@@ -2486,51 +2633,160 @@
       dl.innerHTML = groups.filter((g) => g.name)
         .map((g) => `<option value="${escapeHtml(g.name)}">`).join("");
     }
+    refreshPlacedGroupStateControls();
+    const ids = effectiveSelectedPlacedIds();
+    const lbl = document.getElementById("lblPlacedSelection");
+    if (lbl) {
+      lbl.textContent = ids.length === 0
+        ? "No placed object selected. Ctrl/Cmd+click in the list for multi-select."
+        : ids.length === 1
+          ? "1 placed object selected."
+          : `${ids.length} placed objects selected — Set Group applies to all; move/rotate/delete need a single selection.`;
+    }
+    const btn = document.getElementById("btnSetPlacedGroup");
+    if (btn) {
+      btn.textContent = ids.length > 1
+        ? `Set Group (${ids.length})` : "Set Group";
+    }
   }
 
-  window.setSelectedPlacedGroup = async function () {
-    const id = window.selectedStudioObjectId;
-    const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
-    const group = (document.getElementById("inpPlacedGroup")?.value || "")
-      .trim().slice(0, 64);
-    if (!obj) {
+  // Hide/lock checkboxes act on the group chosen in the filter
+  // ("" = All groups has no single target, so they stay disabled
+  // with the reason shown; "__ungrouped__" targets ungrouped).
+  function placedGroupStateTarget() {
+    const value = document.getElementById("selPlacedGroupFilter")?.value;
+    if (!value) return null;
+    return value === "__ungrouped__" ? "" : value;
+  }
+
+  function refreshPlacedGroupStateControls() {
+    const target = placedGroupStateTarget();
+    const level = window.currentLevel || "l01_escape";
+    const lbl = document.getElementById("lblPlacedGroupStateTarget");
+    const chkHidden = document.getElementById("chkPlacedGroupHidden");
+    const chkLocked = document.getElementById("chkPlacedGroupLocked");
+    if (!lbl || !chkHidden || !chkLocked) return;
+    if (target === null) {
+      lbl.textContent = "Pick a group in the group filter above to hide or lock it. Hidden/locked objects still export.";
+      chkHidden.disabled = true;
+      chkLocked.disabled = true;
+      chkHidden.checked = false;
+      chkLocked.checked = false;
+      return;
+    }
+    const entry = placedGroupEntryUI(level, target);
+    const count = (window.placedStudioObjects || [])
+      .filter((o) => (o.group || "") === target).length;
+    lbl.textContent = `Group '${target || "(ungrouped)"}' on ${level} (${count} object(s)): `
+      + `${entry.visible ? "visible" : "hidden"} in 3D, `
+      + `${entry.locked ? "locked" : "unlocked"}. Editor only — still exported.`;
+    chkHidden.disabled = false;
+    chkLocked.disabled = false;
+    chkHidden.checked = !entry.visible;
+    chkLocked.checked = entry.locked;
+  }
+
+  window.setPlacedGroupState = async function (patch) {
+    const target = placedGroupStateTarget();
+    if (target === null) {
       window.showStudioToast?.(
-        "Set Group: select a placed object first (new placements use the group field too).", true);
+        "Group visibility/lock: pick a group in the group filter first.", true);
+      refreshPlacedGroupStateControls();
       return { ok: false };
     }
-    const prev = obj.group || "";
-    if (prev === group) return { ok: true, changed: false };
-    obj.group = group;
-    renderPlaced3DObjectsOnMap();
+    const level = window.currentLevel || "l01_escape";
     let res;
     try {
       res = await fetch("/api/placement/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          op: "update", id: obj.id,
-          level: obj.level || window.currentLevel || "l01_escape",
-          group,
+          op: "group_state", level, group: target, ...patch,
         }),
       }).then((r) => r.json());
     } catch (e) {
       res = { ok: false, error: String((e && e.message) || e) };
     }
     if (res && res.ok) {
-      window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
+      syncPlacedGroupState(res);
       if (res.changed) {
         window.recordPlacedObjectHistory?.(
-          `Set group of '${obj.name || obj.id}' to '${group || "(ungrouped)"}'`);
+          `Group '${target || "(ungrouped)"}' on ${level}: `
+          + `${res.entry.visible ? "visible" : "hidden"}, `
+          + `${res.entry.locked ? "locked" : "unlocked"}`);
       }
       renderPlaced3DObjectsOnMap();
       window.showStudioToast?.(
-        group ? `'${obj.name || obj.id}' → group '${group}'`
-              : `'${obj.name || obj.id}' ungrouped`, false);
+        `Group '${target || "(ungrouped)"}' (${res.member_count} object(s)): `
+        + `${res.entry.visible ? "visible" : "hidden"} in 3D, `
+        + `${res.entry.locked ? "locked" : "unlocked"} — editor only, still exported.`,
+        false);
     } else {
-      obj.group = prev;
       renderPlaced3DObjectsOnMap();
       window.showStudioToast?.(
-        `Set group failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`, true);
+        `Group state failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  window.setSelectedPlacedGroup = async function () {
+    // Paket N: applies to the whole multi-selection, atomically
+    // (backend group_assign validates every id first; one locked
+    // or missing object refuses the whole assignment).
+    const ids = effectiveSelectedPlacedIds();
+    const group = (document.getElementById("inpPlacedGroup")?.value || "")
+      .trim().slice(0, 64);
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Set Group: select placed object(s) first (Ctrl/Cmd+click for multi-select; new placements use the group field too).", true);
+      return { ok: false };
+    }
+    const level = window.currentLevel || "l01_escape";
+    const prevById = {};
+    (window.placedStudioObjects || []).forEach((o) => {
+      if (ids.includes(o.id)) {
+        prevById[o.id] = o.group || "";
+        o.group = group;
+      }
+    });
+    renderPlaced3DObjectsOnMap();
+    let res;
+    try {
+      res = await fetch("/api/placement/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op: "group_assign", ids, level, group }),
+      }).then((r) => r.json());
+    } catch (e) {
+      res = { ok: false, error: String((e && e.message) || e) };
+    }
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          `Assign ${res.changed_count} placed object(s) to group '${group || "(ungrouped)"}'`);
+      }
+      renderPlaced3DObjectsOnMap();
+      const destHidden = !placedGroupEntryUI(level, group).visible;
+      window.showStudioToast?.(
+        (group
+          ? `${res.changed_count} object(s) assigned to group '${group}'`
+          : `${res.changed_count} object(s) ungrouped`)
+        + (destHidden
+          ? " — note: that group is hidden in 3D (still in the list and exports)."
+          : ""),
+        false);
+    } else {
+      (window.placedStudioObjects || []).forEach((o) => {
+        if (o.id in prevById) o.group = prevById[o.id];
+      });
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Set group failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
     }
     return res;
   };
@@ -2631,8 +2887,10 @@
         const g = o.group || "";
         (byGroup[g] = byGroup[g] || []).push(o);
       });
+      const selectedIds = new Set(effectiveSelectedPlacedIds());
+      const level = window.currentLevel || "l01_escape";
       const opt = (o) =>
-        `<option value="${escapeHtml(o.id)}" ${o.id === window.selectedStudioObjectId ? "selected" : ""}>${escapeHtml(o.name)} [${escapeHtml(o.section)}${o.category ? " · " + escapeHtml(o.category) : ""}] (${escapeHtml(o.x)}, ${escapeHtml(o.y)}, ${escapeHtml(o.z)})</option>`;
+        `<option value="${escapeHtml(o.id)}" ${selectedIds.has(o.id) ? "selected" : ""}>${escapeHtml(o.name)} [${escapeHtml(o.section)}${o.category ? " - " + escapeHtml(o.category) : ""}] (${escapeHtml(o.x)}, ${escapeHtml(o.y)}, ${escapeHtml(o.z)})${groupStateSuffix(o.level || level, o.group || "")}</option>`;
       sel.innerHTML =
         `<option value="">-- Placed Objects (${filtered.length}${filtered.length !== total ? " of " + total : ""}) --</option>` +
         Object.keys(byGroup).sort((a, b) =>
@@ -2640,7 +2898,7 @@
           .map((g) => {
             const opts = byGroup[g].map(opt).join("");
             return g
-              ? `<optgroup label="${escapeHtml(g)} (${byGroup[g].length})">${opts}</optgroup>`
+              ? `<optgroup label="${escapeHtml(g)} (${byGroup[g].length})${groupStateSuffix(level, g)}">${opts}</optgroup>`
               : opts;
           }).join("");
     }
@@ -2659,8 +2917,17 @@
     studioPlacementGroup3D.name = "StudioPlacedObjects3D";
     window.studioPlacementGroup3D = studioPlacementGroup3D;
 
-    const shownIn3D = placedFilterState().hideNonMatching
-      ? filtered : (window.placedStudioObjects || []);
+    // Paket N: hidden groups leave the 3D viewport (they stay in
+    // the list above and in exports), on top of the layer filter.
+    const wire3d = window.StudioQuestWire;
+    const shownIn3D = wire3d
+      ? wire3d.placedObjectsShownIn3D(
+          placedFilterState().hideNonMatching
+            ? filtered : (window.placedStudioObjects || []),
+          window.placedGroupState || {})
+      : (placedFilterState().hideNonMatching
+          ? filtered : (window.placedStudioObjects || []));
+    const multiSelected = effectiveSelectedPlacedIds().length > 1;
     shownIn3D.forEach((o) => {
       const isSel = o.id === window.selectedStudioObjectId;
       const g = new THREE.Group();
@@ -2672,15 +2939,20 @@
 
       // 1. SDK Ground Ring + Facing Direction Cone (shared geom/materials)
       const shared = placedSharedAssets(THREE);
+      const isLocked = isPlacedLockedUI(o);
       const ringMesh = new THREE.Mesh(
-        shared.ringGeom, isSel ? shared.ringMatSel : shared.ringMat);
+        shared.ringGeom,
+        isSel ? shared.ringMatSel
+          : isLocked ? shared.ringMatLocked : shared.ringMat);
       ringMesh.position.y = 0.03;
       ringMesh.renderOrder = 990;
       ringMesh.userData = { studioObjectId: o.id, placedObject: o };
       g.add(ringMesh);
 
       const dirMesh = new THREE.Mesh(
-        shared.dirGeom, isSel ? shared.dirMatSel : shared.dirMat);
+        shared.dirGeom,
+        isSel ? shared.dirMatSel
+          : isLocked ? shared.dirMatLocked : shared.dirMat);
       dirMesh.position.set(0, 0.08, 0.78);
       dirMesh.renderOrder = 991;
       dirMesh.userData = { studioObjectId: o.id, placedObject: o };
@@ -2688,7 +2960,9 @@
 
       // 2. Fallback wireframe cage (shown immediately and kept as subtle selection bounds)
       const fallbackCage = new THREE.Mesh(
-        shared.cageGeom, isSel ? shared.cageMatSel : shared.cageMat);
+        shared.cageGeom,
+        isSel ? shared.cageMatSel
+          : isLocked ? shared.cageMatLocked : shared.cageMat);
       fallbackCage.position.y = 0.6;
       fallbackCage.userData = { studioObjectId: o.id, placedObject: o };
       g.add(fallbackCage);
@@ -2725,7 +2999,11 @@
 
       studioPlacementGroup3D.add(g);
 
-      if (isSel && window.transformControl && window.editorMode !== "place") {
+      // No gizmo for a locked primary or a multi-selection:
+      // dragging would move one object the user did not single out
+      // (or one the backend refuses to move).
+      if (isSel && !multiSelected && !isPlacedLockedUI(o)
+          && window.transformControl && window.editorMode !== "place") {
         window.transformControl.attach(g);
       }
     });

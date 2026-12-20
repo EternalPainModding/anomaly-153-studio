@@ -159,6 +159,35 @@ check("placed search: multi-token over name/section/type/group", () => {
     [{ name: "", count: 1 }, { name: "Promzone Base", count: 2 }]);
 });
 
+check("group state: hidden/locked per level+group, defaults visible", () => {
+  const state = {
+    promzona: { "Promzone Base": { visible: false, locked: true } },
+    l01_escape: { "": { visible: false, locked: false } },
+  };
+  const base = { id: "o1", level: "promzona", group: "Promzone Base" };
+  const sameNameOtherLevel = { id: "o2", level: "l01_escape",
+    group: "Promzone Base" };
+  const ungrouped = { id: "o3", level: "l01_escape", group: "" };
+  assert.deepStrictEqual(
+    wire.placedGroupEntry(state, "promzona", "Promzone Base"),
+    { visible: false, locked: true });
+  assert.deepStrictEqual(
+    wire.placedGroupEntry(state, "l01_escape", "Promzone Base"),
+    { visible: true, locked: false });
+  assert.deepStrictEqual(wire.placedGroupEntry(null, "x", "y"),
+    { visible: true, locked: false });
+  assert.strictEqual(wire.isPlacedObjectHidden(base, state), true);
+  assert.strictEqual(wire.isPlacedObjectLocked(base, state), true);
+  assert.strictEqual(
+    wire.isPlacedObjectHidden(sameNameOtherLevel, state), false);
+  assert.strictEqual(wire.isPlacedObjectHidden(ungrouped, state), true);
+  assert.deepStrictEqual(
+    wire.placedObjectsShownIn3D(
+      [base, sameNameOtherLevel, ungrouped, null], state)
+      .map((o) => o.id),
+    ["o2"]);
+});
+
 check("bound quest lookup by placed id and spawn name", () => {
   const ns = [
     { id: "q1", bound_object_id: "o1" },

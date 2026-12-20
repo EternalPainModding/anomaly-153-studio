@@ -570,6 +570,43 @@
       .map((name) => ({ name, count: counts[name] }));
   }
 
+  /* Paket N: persisted editor group state
+   * {level: {group: {visible, locked}}} (only non-default entries
+   * are stored).  Editor-only: hidden/locked objects still export;
+   * locked is enforced by the backend placement ops. */
+  function placedGroupEntry(groupState, level, group) {
+    const groups = groupState && typeof groupState === "object"
+      ? groupState[level || ""] : null;
+    const entry = groups && typeof groups === "object"
+      ? groups[group || ""] : null;
+    if (!entry || typeof entry !== "object") {
+      return { visible: true, locked: false };
+    }
+    return {
+      visible: entry.visible !== false,
+      locked: entry.locked === true,
+    };
+  }
+
+  function isPlacedObjectHidden(obj, groupState) {
+    if (!obj) return false;
+    return !placedGroupEntry(
+      groupState, obj.level || "", obj.group || "").visible;
+  }
+
+  function isPlacedObjectLocked(obj, groupState) {
+    if (!obj) return false;
+    return placedGroupEntry(
+      groupState, obj.level || "", obj.group || "").locked;
+  }
+
+  // Objects shown in the 3D viewport: hidden groups are excluded
+  // (they stay in the list and in exports).
+  function placedObjectsShownIn3D(objects, groupState) {
+    return (objects || []).filter(
+      (o) => o && !isPlacedObjectHidden(o, groupState));
+  }
+
   // Quest nodes bound to any of the given reference ids (placed
   // object id, spawn name, story id) -- for the 3D inspector panel.
   function boundQuestNodes(nodes, refIds) {
@@ -587,6 +624,8 @@
     conditionGroups, actionTokens,
     desiredKindCompiles, syncKindCompiles,
     filterPlacedObjects, placedGroups, boundQuestNodes,
+    placedGroupEntry, isPlacedObjectHidden, isPlacedObjectLocked,
+    placedObjectsShownIn3D,
     removeToken, collapseSpaces,
   };
   if (typeof module !== "undefined" && module.exports) {

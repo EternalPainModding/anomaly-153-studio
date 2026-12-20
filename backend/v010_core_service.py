@@ -170,6 +170,11 @@ CURRENT_STATE: Dict[str, Any] = {
     "active_campaign": "tm_escape.ltx",
     "active_dialog": "inf_trader_buy_transitions",
     "placed_objects": [],
+    # Paket N: editor group/layer state per level+group:
+    # {level: {group: {"visible": bool, "locked": bool}}}.  Only
+    # non-default entries are stored (visible+unlocked = absent).
+    # Editor-only: hidden/locked objects still export.
+    "placed_group_state": {},
     "quest_edits": {},
     "dialog_edits": {},
     # Paket L: whole quest/dialog authoring graphs per project,
@@ -177,6 +182,146 @@ CURRENT_STATE: Dict[str, Any] = {
     "graphs": {},
     "updated_at": "",
 }
+
+# Paket N caps (fuzz/stress): bounded placed-object and group state
+# so a crafted autosave/placement payload cannot grow state without
+# limit.  Generous for real authoring (a level base is tens of
+# objects, not thousands).
+MAX_PLACED_OBJECTS = 10_000
+MAX_GROUP_ASSIGN_IDS = 1_000
+MAX_GROUP_STATE_LEVELS = 256
+MAX_GROUPS_PER_LEVEL = 512
+GROUP_NAME_MAX = 64
+
+
+def _sanitize_placed_group_state(raw: Any) -> Dict[str, Any]:
+    """Clean copy of placed_group_state (invalid entries dropped).
+
+    Shape: {level: {group: {"visible": bool, "locked": bool}}}.
+    Default entries (visible and unlocked) are dropped so the
+    stored state only carries real deviations.  Used on load, so a
+    hand-edited/corrupt nested entry degrades to defaults instead
+    of breaking the editor or quarantining the whole autosave.
+    """
+    clean: Dict[str, Any] = {}
+    if not isinstance(raw, dict):
+        return clean
+    for level, groups in list(raw.items())[:MAX_GROUP_STATE_LEVELS]:
+        if not isinstance(level, str) or not level.strip() \
+                or len(level) > 128 or not isinstance(groups, dict):
+            continue
+        level_clean: Dict[str, Any] = {}
+        for group, entry in list(groups.items())[:MAX_GROUPS_PER_LEVEL]:
+            if not isinstance(group, str) \
+                    or len(group.strip()) > GROUP_NAME_MAX \
+                    or not isinstance(entry, dict):
+                continue
+            visible = entry.get("visible", True)
+            locked = entry.get("locked", False)
+            if not isinstance(visible, bool) \
+                    or not isinstance(locked, bool):
+                continue
+            if visible and not locked:
+                continue  # default: not stored
+            level_clean[group.strip()] = {
+                "visible": visible, "locked": locked}
+        if level_clean:
+            clean[level.strip()] = level_clean
+    return clean
+
+
+def _placed_group_state_problems(raw: Any) -> List[str]:
+    """Strict problems for an autosave *payload* (reject, not drop)."""
+    if not isinstance(raw, dict):
+        return ["'placed_group_state' must be an object"]
+    problems: List[str] = []
+    if len(raw) > MAX_GROUP_STATE_LEVELS:
+        problems.append(
+            f"'placed_group_state' has {len(raw)} levels "
+            f"(limit {MAX_GROUP_STATE_LEVELS})")
+    for level, groups in raw.items():
+        if not isinstance(level, str) or not level.strip() \
+                or len(level) > 128:
+            problems.append(
+                f"placed_group_state level {level!r} is not a usable "
+                "level name")
+            continue
+        if not isinstance(groups, dict):
+            problems.append(
+                f"placed_group_state[{level!r}] must be an object")
+            continue
+        if len(groups) > MAX_GROUPS_PER_LEVEL:
+            problems.append(
+                f"placed_group_state[{level!r}] has {len(groups)} "
+                f"groups (limit {MAX_GROUPS_PER_LEVEL})")
+        for group, entry in groups.items():
+            if not isinstance(group, str) \
+                    or len(group.strip()) > GROUP_NAME_MAX:
+                problems.append(
+                    f"placed_group_state[{level!r}] group {group!r} "
+                    f"must be a string of at most {GROUP_NAME_MAX} "
+                    "characters")
+            elif not isinstance(entry, dict) or any(
+                    k in entry and not isinstance(entry[k], bool)
+                    for k in ("visible", "locked")):
+                problems.append(
+                    f"placed_group_state[{level!r}][{group!r}] must "
+                    "be an object with boolean 'visible'/'locked'")
+        if len(problems) >= 20:
+            problems.append("... further placed_group_state problems "
+                            "omitted")
+            break
+    return problems
+
+
+def _group_entry(level: str, group: str) -> Dict[str, bool]:
+    """Effective {visible, locked} for level+group (defaults applied).
+
+    Caller holds _STATE_LOCK (or accepts a racy read of a bool)."""
+    state = CURRENT_STATE.get("placed_group_state")
+    entry = None
+    if isinstance(state, dict):
+        groups = state.get(level)
+        if isinstance(groups, dict):
+            entry = groups.get(group)
+    if isinstance(entry, dict):
+        return {"visible": entry.get("visible", True) is not False,
+                "locked": entry.get("locked", False) is True}
+    return {"visible": True, "locked": False}
+
+
+def _obj_group(obj: Any) -> str:
+    """Placed object's group name ('' for ungrouped/corrupt)."""
+    if isinstance(obj, dict) and isinstance(obj.get("group"), str):
+        return obj["group"].strip()
+    return ""
+
+
+def _prune_empty_group_state() -> None:
+    """Drop group-state entries whose group has no objects left.
+
+    Caller holds _STATE_LOCK.  Keeps renamed/emptied groups from
+    resurrecting stale hidden/locked flags when the name is reused
+    later; group_state can only be set for groups with objects, so
+    an empty entry is always stale."""
+    state = CURRENT_STATE.get("placed_group_state")
+    if not isinstance(state, dict) or not state:
+        return
+    present = set()
+    for obj in CURRENT_STATE.get("placed_objects") or []:
+        if isinstance(obj, dict):
+            present.add((obj.get("level") or "",
+                         (obj.get("group") or "").strip()
+                         if isinstance(obj.get("group"), str) else ""))
+    pruned: Dict[str, Any] = {}
+    for level, groups in state.items():
+        if not isinstance(groups, dict):
+            continue
+        kept = {g: e for g, e in groups.items()
+                if (level, g) in present}
+        if kept:
+            pruned[level] = kept
+    CURRENT_STATE["placed_group_state"] = pruned
 
 
 def _autosave_dir(project: str = "default", create: bool = True) -> Path:
@@ -195,6 +340,7 @@ def _default_state(project: str) -> Dict[str, Any]:
         "active_campaign": "tm_escape.ltx",
         "active_dialog": "inf_trader_buy_transitions",
         "placed_objects": [],
+        "placed_group_state": {},
         "quest_edits": {},
         "dialog_edits": {},
         "graphs": {},
@@ -208,6 +354,9 @@ def _autosave_state_problem(loaded: Any) -> Optional[str]:
         return "autosave state is not a JSON object"
     if "placed_objects" in loaded and not isinstance(loaded["placed_objects"], list):
         return "'placed_objects' is not a list"
+    if "placed_group_state" in loaded and not isinstance(
+            loaded["placed_group_state"], dict):
+        return "'placed_group_state' is not an object"
     for k in ("quest_edits", "dialog_edits", "graphs"):
         if k in loaded and not isinstance(loaded[k], dict):
             return f"'{k}' is not an object"
@@ -283,14 +432,39 @@ def load_autosave_state(project: str = "default", apply_to_current: bool = False
             loaded = None
         if loaded is None and apply_to_current and _quarantine_corrupt:
             quarantine_corrupt_autosave(project)
+    if loaded is not None:
+        # Paket N: nested group-state corruption degrades to
+        # defaults entry-by-entry (the top-level shape was already
+        # gated by _autosave_state_problem); object group fields
+        # are normalized so the editor filter never sees non-strings.
+        loaded = copy.deepcopy(loaded)
+        if "placed_group_state" in loaded:
+            loaded["placed_group_state"] = \
+                _sanitize_placed_group_state(
+                    loaded["placed_group_state"])
+        placed = loaded.get("placed_objects")
+        if isinstance(placed, list):
+            for obj in placed:
+                if isinstance(obj, dict) and "group" in obj:
+                    grp = obj.get("group")
+                    obj["group"] = grp.strip()[:GROUP_NAME_MAX] \
+                        if isinstance(grp, str) else ""
     if apply_to_current:
         if loaded is not None:
             with _STATE_LOCK:
                 CURRENT_STATE.update(copy.deepcopy(loaded))
-                if "graphs" not in loaded:
-                    # Pre-Paket-L state: no persisted graphs.  Reset
-                    # instead of leaking the previous project's.
-                    CURRENT_STATE["graphs"] = {}
+                # No-leak rule: keys a (pre-Paket-L/N or partial)
+                # state file does not carry reset to empty instead
+                # of leaking the previous project's objects, edits,
+                # graphs or group state into this project.
+                for key, empty in (("placed_objects", []),
+                                   ("placed_group_state", {}),
+                                   ("quest_edits", {}),
+                                   ("dialog_edits", {}),
+                                   ("graphs", {})):
+                    if key not in loaded:
+                        CURRENT_STATE[key] = copy.deepcopy(empty)
+                _prune_empty_group_state()
         return CURRENT_STATE
     state = _default_state(project)
     if loaded is not None:
@@ -427,8 +601,26 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     if placed is not None:
         if not isinstance(placed, list):
             problems.append("'placed_objects' must be a list of objects")
+        elif len(placed) > MAX_PLACED_OBJECTS:
+            problems.append(
+                f"'placed_objects' has {len(placed)} entries "
+                f"(limit {MAX_PLACED_OBJECTS})")
         elif not all(isinstance(o, dict) for o in placed):
             problems.append("'placed_objects' entries must be objects")
+        else:
+            for obj in placed:
+                grp = obj.get("group")
+                if grp is not None and (not isinstance(grp, str)
+                                        or len(grp.strip())
+                                        > GROUP_NAME_MAX):
+                    problems.append(
+                        "placed object 'group' must be a string of "
+                        f"at most {GROUP_NAME_MAX} characters")
+                    break
+    group_state_payload = payload.get("placed_group_state")
+    if group_state_payload is not None:
+        problems.extend(
+            _placed_group_state_problems(group_state_payload))
     for k in ("quest_edits", "dialog_edits"):
         val = payload.get(k)
         if val is not None:
@@ -440,10 +632,17 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     if graphs_payload is not None:
         if not isinstance(graphs_payload, dict):
             problems.append("'graphs' must be an object")
+        elif len(graphs_payload) > 512:
+            problems.append(
+                f"'graphs' has {len(graphs_payload)} entries "
+                "(limit 512)")
         else:
             for gkey, gentry in graphs_payload.items():
                 for problem in graph_persistence.validate_graph_entry(gentry):
                     problems.append(f"graphs[{gkey!r}]: {problem}")
+                if len(problems) >= 50:
+                    problems.append("... further graph problems omitted")
+                    break
     if problems:
         return make_error_response(
             "INVALID_AUTOSAVE_PAYLOAD",
@@ -473,11 +672,16 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     action_en = payload.get("action_en") or "Update studio state"
     action_ru = payload.get("action_ru") or "Обновление состояния студии"
     keys = ("active_level", "active_campaign", "active_dialog",
-            "placed_objects", "quest_edits", "dialog_edits", "graphs")
+            "placed_objects", "placed_group_state", "quest_edits",
+            "dialog_edits", "graphs")
     with _STATE_LOCK:
         previous_level = CURRENT_STATE.get("active_level")
         updates = {k: copy.deepcopy(payload[k]) for k in keys
                    if k in payload and payload[k] is not None}
+        if "placed_group_state" in updates:
+            updates["placed_group_state"] = \
+                _sanitize_placed_group_state(
+                    updates["placed_group_state"])
         # No actual change -> no undo snapshot (audit fix: periodic
         # autosaves used to consume the undo history with no-ops).
         changed = any(CURRENT_STATE.get(k) != v for k, v in updates.items())
@@ -485,6 +689,7 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
             push_undo_snapshot(action_en, action_ru)
         if changed:
             CURRENT_STATE.update(updates)
+            _prune_empty_group_state()
         result = {
             "ok": True,
             "project_generation": _PROJECT_GENERATION,
@@ -797,7 +1002,27 @@ def reset_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 3. 3D PLACEMENT CRUD (Place, Select, Move, Rotate/Scale, Delete)
 # ---------------------------------------------------------------------------
-_PLACEMENT_OPS = ("list", "place", "move", "update", "rotate_scale", "delete", "clear")
+_PLACEMENT_OPS = ("list", "place", "move", "update", "rotate_scale",
+                  "delete", "clear", "group_assign", "group_state")
+
+
+def _group_locked_error(level: str, group: str, what: str) -> Dict[str, Any]:
+    label = group or "(ungrouped)"
+    return make_error_response(
+        "GROUP_LOCKED",
+        f"Group '{label}' on {level} is locked in the editor; "
+        f"{what} refused and nothing was changed. Unlock the group "
+        "first (group filter -> Lock checkbox). Locked/hidden is "
+        "editor-only: the objects still export.",
+        f"Группа '{label}' на уровне {level} заблокирована в "
+        f"редакторе; действие отклонено, ничего не изменено. "
+        "Сначала разблокируйте группу.")
+
+
+def _placement_group_state_copy() -> Dict[str, Any]:
+    """Sanitized copy for API results.  Caller holds _STATE_LOCK."""
+    return _sanitize_placed_group_state(
+        CURRENT_STATE.get("placed_group_state"))
 
 
 def _placement_number(body: Dict[str, Any], key: str, default: float,
@@ -879,6 +1104,7 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                 "ok": True, "level": level,
                 "objects": [o for o in objs if isinstance(o, dict) and o.get("level", level) == level],
                 "all_objects": objs,
+                "group_state": _placement_group_state_copy(),
                 "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
             }
 
@@ -910,6 +1136,19 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                 "INVALID_PLACEMENT_PAYLOAD",
                 "Invalid placement payload: " + "; ".join(problems),
                 "Некорректные данные размещения: " + "; ".join(problems))
+        with _STATE_LOCK:
+            if len(CURRENT_STATE.get("placed_objects") or []) \
+                    >= MAX_PLACED_OBJECTS:
+                return make_error_response(
+                    "PLACED_OBJECTS_LIMIT",
+                    f"Placed-object limit reached "
+                    f"({MAX_PLACED_OBJECTS}); delete objects before "
+                    "placing more. Nothing was changed.",
+                    "Достигнут лимит размещённых объектов; "
+                    "ничего не изменено.")
+            if _group_entry(level, group)["locked"]:
+                return _group_locked_error(
+                    level, group, "placing into it")
         # Foreign callback: never call it under _STATE_LOCK.
         if find_nearest_ai_fn:
             try:
@@ -935,6 +1174,19 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                     level, exc_info=True,
                 )
         with _STATE_LOCK:
+            # Re-check under the lock: the group may have been
+            # locked (or the cap reached) during the AI callback.
+            if _group_entry(level, group)["locked"]:
+                return _group_locked_error(
+                    level, group, "placing into it")
+            if len(CURRENT_STATE.get("placed_objects") or []) \
+                    >= MAX_PLACED_OBJECTS:
+                return make_error_response(
+                    "PLACED_OBJECTS_LIMIT",
+                    f"Placed-object limit reached "
+                    f"({MAX_PLACED_OBJECTS}); nothing was changed.",
+                    "Достигнут лимит размещённых объектов; "
+                    "ничего не изменено.")
             CURRENT_STATE["active_level"] = level
             push_undo_snapshot(f"Place 3D object '{name}' ({section})", f"Размещение 3D объекта '{name}' ({section})")
             objs = CURRENT_STATE.setdefault("placed_objects", [])
@@ -955,6 +1207,7 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             result = {
                 "ok": True, "object": new_obj,
                 "objects": [o for o in objs if isinstance(o, dict) and o.get("level") == level],
+                "group_state": _placement_group_state_copy(),
                 "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
             }
         _persist_autosave()
@@ -1000,9 +1253,30 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                 return make_error_response("OBJ_NOT_FOUND", f"3D object not found: {obj_id}", f"3D объект не найден: {obj_id}")
             changed = any(target.get(k) != v for k, v in updates.items())
             if changed:
+                # Paket N lock: a locked group's objects cannot be
+                # moved/renamed/reassigned, and nothing can be
+                # assigned into a locked group.  A no-op update
+                # (changed=False) stays an honest ok.
+                target_level = target.get("level") or level
+                target_group = target.get("group") \
+                    if isinstance(target.get("group"), str) else ""
+                if _group_entry(target_level,
+                                target_group.strip())["locked"]:
+                    return _group_locked_error(
+                        target_level, target_group.strip(),
+                        f"editing '{target.get('name', obj_id)}'")
+                dest_group = updates.get("group")
+                if dest_group is not None \
+                        and dest_group != target_group.strip() \
+                        and _group_entry(target_level,
+                                         dest_group)["locked"]:
+                    return _group_locked_error(
+                        target_level, dest_group,
+                        "assigning into it")
                 CURRENT_STATE["active_level"] = level
                 push_undo_snapshot(f"Transform 3D object '{target.get('name', obj_id)}'", f"Трансформация 3D объекта '{target.get('name', obj_id)}'")
                 target.update(updates)
+                _prune_empty_group_state()
             ai_args = None
             if changed and find_nearest_ai_fn and any(k in updates for k in ("x", "y", "z")):
                 ai_args = (target.get("level", level), target.get("x", 0.0),
@@ -1033,6 +1307,7 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             result = {
                 "ok": True, "object": target, "changed": changed,
                 "objects": [o for o in objs if isinstance(o, dict) and o.get("level") == level],
+                "group_state": _placement_group_state_copy(),
                 "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
             }
             log_name = target.get("name", obj_id)
@@ -1060,12 +1335,21 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             target = next((o for o in objs if isinstance(o, dict) and o.get("id") == obj_id), None)
             if not target:
                 return make_error_response("OBJ_NOT_FOUND", f"3D object not found: {obj_id}", f"3D объект не найден: {obj_id}")
+            target_level = target.get("level") or level
+            target_group = target.get("group").strip() \
+                if isinstance(target.get("group"), str) else ""
+            if _group_entry(target_level, target_group)["locked"]:
+                return _group_locked_error(
+                    target_level, target_group,
+                    f"deleting '{target.get('name', obj_id)}'")
             CURRENT_STATE["active_level"] = level
             push_undo_snapshot(f"Delete 3D object '{target.get('name', obj_id)}'", f"Удаление 3D объекта '{target.get('name', obj_id)}'")
             CURRENT_STATE["placed_objects"] = [o for o in objs if not (isinstance(o, dict) and o.get("id") == obj_id)]
+            _prune_empty_group_state()
             result = {
                 "ok": True, "deleted_id": obj_id,
                 "objects": [o for o in CURRENT_STATE["placed_objects"] if isinstance(o, dict) and o.get("level") == level],
+                "group_state": _placement_group_state_copy(),
                 "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
             }
             target_name = target.get("name", obj_id)
@@ -1086,17 +1370,285 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                 # Nothing to clear: no undo snapshot, no mutation.
                 return {
                     "ok": True, "objects": [], "changed": False,
+                    "group_state": _placement_group_state_copy(),
                     "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
                 }
+            locked_here = [
+                o for o in objs if isinstance(o, dict)
+                and o.get("level") == level
+                and _group_entry(
+                    level,
+                    o.get("group").strip()
+                    if isinstance(o.get("group"), str) else ""
+                )["locked"]]
+            if locked_here:
+                groups = sorted({
+                    (o.get("group") or "(ungrouped)")
+                    if isinstance(o.get("group"), str)
+                    and o.get("group").strip() else "(ungrouped)"
+                    for o in locked_here})
+                return make_error_response(
+                    "GROUP_LOCKED",
+                    f"Clear refused: {len(locked_here)} placed "
+                    f"object(s) on {level} are in locked group(s) "
+                    f"{', '.join(groups[:10])}; nothing was cleared. "
+                    "Unlock the group(s) first. Locked/hidden is "
+                    "editor-only: the objects still export.",
+                    "Очистка отклонена: есть объекты в "
+                    "заблокированных группах; ничего не удалено.")
             CURRENT_STATE["active_level"] = level
             push_undo_snapshot(f"Clear placed objects on {level}", f"Очистка объектов на уровне {level}")
             CURRENT_STATE["placed_objects"] = remaining
+            _prune_empty_group_state()
             result = {
                 "ok": True, "objects": [], "changed": True,
+                "group_state": _placement_group_state_copy(),
                 "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
             }
         _persist_autosave()
         append_log("WARN", f"Cleared all placed 3D objects on {level}.", f"Очищены все размещённые 3D объекты на {level}.", category="placement")
+        return result
+
+    if op == "group_assign":
+        # Paket N: multi-select group assignment, atomic.  Every id
+        # is validated (exists, same level, not in a locked group,
+        # destination not locked) before any mutation or undo
+        # snapshot; one bad id refuses the whole assignment.
+        raw_ids = body.get("ids")
+        raw_group = body.get("group", "")
+        if not isinstance(raw_group, str) \
+                or len(raw_group.strip()) > GROUP_NAME_MAX:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                f"'group' must be a string of at most "
+                f"{GROUP_NAME_MAX} characters (empty = ungrouped).",
+                "Поле 'group' должно быть строкой до 64 символов.")
+        group = raw_group.strip()
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                "group_assign needs a non-empty 'ids' list.",
+                "Для group_assign нужен непустой список 'ids'.")
+        if len(raw_ids) > MAX_GROUP_ASSIGN_IDS:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                f"group_assign accepts at most "
+                f"{MAX_GROUP_ASSIGN_IDS} ids per call "
+                f"(got {len(raw_ids)}); nothing was changed.",
+                "Слишком много id для group_assign; "
+                "ничего не изменено.")
+        ids: List[str] = []
+        seen_ids = set()
+        for raw_id in raw_ids:
+            if not isinstance(raw_id, str) or not raw_id \
+                    or len(raw_id) > 256:
+                return make_error_response(
+                    "INVALID_PLACEMENT_PAYLOAD",
+                    "group_assign 'ids' must be non-empty strings; "
+                    "nothing was changed.",
+                    "Все 'ids' должны быть непустыми строками; "
+                    "ничего не изменено.")
+            if raw_id not in seen_ids:
+                seen_ids.add(raw_id)
+                ids.append(raw_id)
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            by_id = {o.get("id"): o for o in objs
+                     if isinstance(o, dict)}
+            missing = [i for i in ids if i not in by_id]
+            if missing:
+                return make_error_response(
+                    "OBJ_NOT_FOUND",
+                    f"group_assign refused: {len(missing)} object(s) "
+                    f"not found ({', '.join(missing[:10])}); "
+                    "nothing was changed.",
+                    "group_assign отклонён: объекты не найдены; "
+                    "ничего не изменено.")
+            targets = [by_id[i] for i in ids]
+            wrong_level = [o for o in targets
+                           if (o.get("level") or level) != level]
+            if wrong_level:
+                return make_error_response(
+                    "INVALID_PLACEMENT_PAYLOAD",
+                    f"group_assign refused: {len(wrong_level)} "
+                    f"object(s) are not on level {level}; "
+                    "nothing was changed.",
+                    "group_assign отклонён: объекты другого "
+                    "уровня; ничего не изменено.")
+            locked_targets = [
+                o for o in targets
+                if _group_entry(
+                    level,
+                    o.get("group").strip()
+                    if isinstance(o.get("group"), str) else ""
+                )["locked"]
+                and _obj_group(o) != group]
+            if locked_targets:
+                names = ", ".join(
+                    str(o.get("name") or o.get("id"))
+                    for o in locked_targets[:10])
+                return make_error_response(
+                    "GROUP_LOCKED",
+                    f"group_assign refused: {len(locked_targets)} "
+                    f"object(s) are in a locked group ({names}); "
+                    "nothing was changed. Unlock the group first. "
+                    "Locked/hidden is editor-only: the objects "
+                    "still export.",
+                    "group_assign отклонён: объекты в "
+                    "заблокированной группе; ничего не изменено.")
+            moving = [o for o in targets
+                      if _obj_group(o) != group]
+            if moving and _group_entry(level, group)["locked"]:
+                return _group_locked_error(
+                    level, group, "assigning into it")
+            if not moving:
+                return {
+                    "ok": True, "changed": False, "changed_count": 0,
+                    "group": group, "level": level,
+                    "objects": [o for o in objs
+                                if isinstance(o, dict)
+                                and o.get("level") == level],
+                    "group_state": _placement_group_state_copy(),
+                    "undo_count": len(UNDO_STACK),
+                    "redo_count": len(REDO_STACK),
+                }
+            CURRENT_STATE["active_level"] = level
+            label = group or "(ungrouped)"
+            push_undo_snapshot(
+                f"Assign {len(moving)} placed object(s) to group "
+                f"'{label}'",
+                f"Назначение {len(moving)} объектов в группу "
+                f"'{label}'")
+            for obj in moving:
+                obj["group"] = group
+            _prune_empty_group_state()
+            result = {
+                "ok": True, "changed": True,
+                "changed_count": len(moving),
+                "assigned_ids": [o.get("id") for o in moving],
+                "group": group, "level": level,
+                "objects": [o for o in objs
+                            if isinstance(o, dict)
+                            and o.get("level") == level],
+                "group_state": _placement_group_state_copy(),
+                "undo_count": len(UNDO_STACK),
+                "redo_count": len(REDO_STACK),
+            }
+        _persist_autosave()
+        append_log(
+            "INFO",
+            f"Assigned {result['changed_count']} placed object(s) "
+            f"on {level} to group '{group or '(ungrouped)'}'.",
+            f"Назначено объектов в группу "
+            f"'{group or '(без группы)'}': "
+            f"{result['changed_count']}.",
+            category="placement",
+        )
+        return result
+
+    if op == "group_state":
+        # Paket N: persisted editor visibility/lock per level+group.
+        # Editor-only (hidden/locked objects still export).  Only
+        # groups that actually have objects on this level can carry
+        # state, so stale/typo entries cannot accumulate.
+        raw_group = body.get("group", "")
+        if not isinstance(raw_group, str) \
+                or len(raw_group.strip()) > GROUP_NAME_MAX:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                f"'group' must be a string of at most "
+                f"{GROUP_NAME_MAX} characters (empty = ungrouped).",
+                "Поле 'group' должно быть строкой до 64 символов.")
+        group = raw_group.strip()
+        if "visible" not in body and "locked" not in body:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                "group_state needs 'visible' and/or 'locked' "
+                "(booleans); nothing was changed.",
+                "Для group_state нужны 'visible' и/или 'locked'.")
+        for key in ("visible", "locked"):
+            if key in body and not isinstance(body[key], bool):
+                return make_error_response(
+                    "INVALID_PLACEMENT_PAYLOAD",
+                    f"group_state '{key}' must be a boolean; "
+                    "nothing was changed.",
+                    f"Поле '{key}' должно быть булевым.")
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            members = [o for o in objs if isinstance(o, dict)
+                       and (o.get("level") or level) == level
+                       and _obj_group(o) == group]
+            if not members:
+                return make_error_response(
+                    "GROUP_NOT_FOUND",
+                    f"No placed objects in group "
+                    f"'{group or '(ungrouped)'}' on {level}; "
+                    "group visibility/lock was not stored.",
+                    "В этой группе на уровне нет объектов; "
+                    "состояние не сохранено.")
+            current = _group_entry(level, group)
+            updated = {
+                "visible": body.get("visible", current["visible"]),
+                "locked": body.get("locked", current["locked"]),
+            }
+            if updated == current:
+                return {
+                    "ok": True, "changed": False, "level": level,
+                    "group": group, "entry": current,
+                    "member_count": len(members),
+                    "group_state": _placement_group_state_copy(),
+                    "undo_count": len(UNDO_STACK),
+                    "redo_count": len(REDO_STACK),
+                }
+            state = _sanitize_placed_group_state(
+                CURRENT_STATE.get("placed_group_state"))
+            groups = state.setdefault(level, {})
+            if updated["visible"] and not updated["locked"]:
+                groups.pop(group, None)
+            else:
+                if group not in groups \
+                        and len(groups) >= MAX_GROUPS_PER_LEVEL:
+                    return make_error_response(
+                        "GROUP_STATE_LIMIT",
+                        f"Group-state limit for {level} reached "
+                        f"({MAX_GROUPS_PER_LEVEL} groups); "
+                        "nothing was changed.",
+                        "Достигнут лимит групп уровня; "
+                        "ничего не изменено.")
+                groups[group] = updated
+            if not groups:
+                state.pop(level, None)
+            CURRENT_STATE["active_level"] = level
+            label = group or "(ungrouped)"
+            push_undo_snapshot(
+                f"Group '{label}' on {level}: "
+                f"{'visible' if updated['visible'] else 'hidden'}, "
+                f"{'locked' if updated['locked'] else 'unlocked'}",
+                f"Группа '{label}' на {level}: "
+                f"{'видима' if updated['visible'] else 'скрыта'}, "
+                f"{'заблокирована' if updated['locked'] else 'разблокирована'}")
+            CURRENT_STATE["placed_group_state"] = state
+            result = {
+                "ok": True, "changed": True, "level": level,
+                "group": group, "entry": updated,
+                "member_count": len(members),
+                "group_state": _placement_group_state_copy(),
+                "undo_count": len(UNDO_STACK),
+                "redo_count": len(REDO_STACK),
+            }
+        _persist_autosave()
+        append_log(
+            "INFO",
+            f"Group '{group or '(ungrouped)'}' on {level}: "
+            f"{'visible' if result['entry']['visible'] else 'hidden'}"
+            f" in editor, "
+            f"{'locked' if result['entry']['locked'] else 'unlocked'}"
+            f" ({result['member_count']} object(s); editor-only, "
+            "still exported).",
+            f"Группа '{group or '(без группы)'}' на {level} "
+            "обновлена (только редактор, экспорт не затронут).",
+            category="placement",
+        )
         return result
 
     return make_error_response("INVALID_OP", f"Unknown placement op: {op}", f"Неизвестная операция размещения: {op}")

@@ -391,3 +391,9 @@ header select,
   font-size: 12.5px !important;
   font-weight: 600 !important;
 }
+
+/* Paket N: multi-select placed-object list must show its selection */
+#selPlacedEntityList option:checked {
+  background: #164e63;
+  color: #e0f2fe;
+}
