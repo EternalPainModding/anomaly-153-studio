@@ -1364,3 +1364,137 @@ Gruppen für platzierte Objekte im 3D-Tab, Bindung auch aus dem
 3D-Inspector heraus („Quest an dieses Objekt binden"). Simulation
 ist bisher Reihenfolge+Referenzen, kein Durchspielen mit
 Info-Portion-Zustand.
+
+## Paket H: Typisierte Quest-Pins + Referenzregister (20.12.2026, Nacht)
+
+### Schema v2 (UE5-Schritt, rückwärtskompatibel)
+
+Neues Modul `backend/quest_pin_schema.py`: drei Pin-Typen für die
+drei Signalarten, die X-Ray-Questlogik wirklich hat — **Event**
+(amber, Info-Portion: `+<id>_done` / `{+<id>_done}`, exakt das, was
+die alte IN/OUT-Verkabelung immer kompiliert hat), **Condition**
+(grün, Condlist-Gate `{=functor(...)}`) und **Action** (lila,
+Effekt: `%=give_task(...)%`). Jeder Knoten exponiert 6 Pins
+(`event/condition/action` × in/out) mit `active`-Flag aus den
+Feldern; Dialog-Phrasen zeigen in der UI nur Event-Pins, weil
+Dialog-XML keine Condlist/On-Complete-Felder zum Kompilieren hat.
+Kompatibilität: nur gleicher Typ verbindet sich (eine Info-Portion
+ist kein Prädikat, ein Effekt kein Boolean).
+
+Migration (`migrate_edge`/`migrate_graph`, verlustfrei, Input wird
+nicht mutiert, alle Original-Keys bleiben): untypisierte Legacy-
+Kanten → Event, `label: give_task` → Action, `story_flow`/`next`
+→ Event, alte Pin-Namen `IN`/`OUT` → `event_in`/`event_out`,
+halb-typisierte Kanten werden aus der vorhandenen Seite ergänzt,
+unbekannte Labels bleiben erhalten und werden im Migrationsbericht
+geflaggt (Fallback Event statt Datenverlust). Kampagnen- und
+Dialog-Graphen (`quest_logic_service`) werden jetzt als Schema v2
+ausgeliefert; der Validator migriert vor jeder Prüfung, sodass
+Basis-Kampagnen, Custom-Quests und die Promzone-Basis (22 Knoten,
+30 Kanten) unverändert laden/validieren. Validator-Ergebnis trägt
+`pin_schema`, `pin_migration`, `migrated_edges`, `node_pins`.
+
+Validator neu: `INCOMPATIBLE_PIN_CONNECTION`, `UNKNOWN_PIN`,
+`PIN_DIRECTION_MISMATCH`, `PIN_TYPE_MISMATCH` (ERROR),
+`DUPLICATE_TYPED_EDGE` (WARN; Event+Action parallel zwischen
+denselben Knoten ist erlaubt). Dazu Info-Portion-Produzenten-Check
+(`INFO_WITHOUT_PRODUCER`): `{+info}` ohne Produzent im Graphen ist
+WARN bei Custom-Knoten, INFO bei Basis-Knoten (deren Infos
+legitim aus Dialogen/Skripten außerhalb des Graphen kommen);
+Produzenten/Konsumenten stehen in `info_portions`.
+
+### UI (Tab-Layout unverändert)
+
+Knotenkarten tragen Ev/Co/Ac-Chips links (IN) und rechts (OUT) in
+Typfarbe (Event-Chips behalten die Legacy-Klassen
+`bp-pin-hit-in/out` für QA/Selftest). Kanten sind typfarbig,
+parallele typisierte Kanten bekommen einen Y-Offset pro Typ,
+damit sie sich nicht übermalen. Inkompatible Verbindungen werden
+**verhindert**, nicht nur gewarnt: beim Draggen leuchten nur
+gleich-typige Gegen-Pins, inkompatible dimmen, die Live-Linie wird
+rot über einem falschen Pin, und Drop/2-Klick auf einen falschen
+Pin bricht mit Toast ab („Incompatible pins: Action output cannot
+connect to Condition input …“). Kompilierung pro Typ: Event wie
+bisher (Info-Tokens), Action schreibt `%=give_task(<ziel>)%` in
+`on_complete`, Condition kopiert die `{...}`-Gruppen der Quelle in
+die Ziel-Condlist — ohne Quell-Condition wird die Verbindung
+ehrlich verweigert statt eine Fake-Linie zu zeichnen. Inspector:
+Pin-Typ-Auswahl beim Linken, typisierte Unlink-Pills,
+Rechtsklick auf einen Chip trennt nur diesen Typ. Ehrliche Grenze:
+Disconnect entfernt weiterhin nur die Kante, nicht die kompilierten
+Tokens in Condlist/On-Complete (Altverhalten, jetzt für alle drei
+Typen gleich) — Token-Rücknahme ist ein eigener Schritt.
+
+### Levelübergreifendes Referenzregister aus all.spawn
+
+`spawn_data_service.reference_registry()`: alle Entity-Namen/
+Sections, Smart-Terrain-Namen, Game-Graph-Level, Patrol-Namen und
+Story-IDs über **alle** Level (New-Levels-Testdaten: 21.623
+Entities, 18.724 Namen, 554 Smart Terrains, 39 Level, 16.633
+Patrols, Parse ~0,8 s, gecacht). `validate_graph` reichert die
+Payload serverseitig an (Caller-Registry/`use_spawn_registry:false`
+gewinnt immer); `GET /api/all_spawn/reference_registry` liefert die
+Zusammenfassung. Damit lösen sich Bindungen an Spawns anderer
+Level auf, statt als gelöscht zu gelten.
+
+Entscheidende Ehrlichkeits-Korrektur: `refs_complete` ist jetzt
+**pro Referenz-Art** (`refs_complete_kinds`). all.spawn beweist
+nur `smart_terrain` und `level` — NPC-Character-IDs
+(`esc_2_12_stalker_wolf` steht nachweislich nicht in all.spawn),
+Item- und Squad-Sections leben in Configs/Simulation. Ein
+fehlendes Smart Terrain ist daher ein echter
+`MISSING_REFERENCE`-ERROR, eine fehlende NPC-ID bleibt
+„unresolved, kein Fehler“. Vollständigkeit gilt nur bei sauberem
+Parse: Parser-Warnungen (GUID-/Level-Count-Mismatch, unbekannte
+Chunks, fehlender Graph) oder Entities ohne aufgelöstes Level
+stufen das Register auf unvollständig herunter, mit Gründen in
+`incomplete_reasons`. Das Validation-Panel zeigt Register-Status
+und Migrationszeile. Nebenbefund gefixt: parallele
+`validate_graph`-Requests parsten die 115-MB-all.spawn jeweils
+gleichzeitig und liefen in Timeouts — Cold-Parses sind jetzt per
+Lock serialisiert (Parallel-Stress-Test wieder grün).
+
+### Sichtprüfung
+
+Screenshots: `~/workspace/your_files/playtest-2026-12-20/paket-h/`
+(Headless Chromium/SwiftShader, Server nur 127.0.0.1:8792, danach
+beendet; 0 Page-Errors, 0 Responses ≥ 400). Drei Custom-Knoten
+lokal angelegt (nicht gespeichert): `01` Ev/Co/Ac-Chips, Event-
+(amber) + Action-Wire (lila), Validation OK, Register-Zeile
+(21.623 Entities/39 Level, komplett nur für smart_terrain+level),
+`02` Action-OUT → Condition-IN per 2-Klick verhindert (roter
+Toast, keine Kante entstanden), `03` Condition-Wire (grün,
+parallel zu Event/Action mit Offset) plus fehlendes Smart Terrain
+→ sofort `MISSING_REFERENCE`-ERROR am Knoten.
+
+### Tests
+
+`tests/test_paket_h_typed_pins.py`: 22 neue Tests — Schema/
+Kompatibilitätsmatrix, aktive Pins, Migration (Legacy/Labels/
+unbekanntes Label/typisiert/halb-typisiert/keine Mutation),
+Promzone-Graph (22 Knoten) validiert weiter, Kampagnen-/Dialog-
+Labels, inkompatible/unbekannte/falsche Pins, parallele typisierte
+Kanten + Duplikat-Warnung, Info-Produzenten (Custom WARN vs. Basis
+INFO), Register-Vollständigkeit pro Art (fehlendes Smart = ERROR,
+fehlende NPC-ID ≠ ERROR), Downgrade bei Warnungen/unaufgelösten
+Entities, ehrliches „unavailable“, Caller-Registry gewinnt,
+Cross-Level-Bindung, Frontend-Verdrahtung. Gesamtsuite:
+411 → **433 grün** (1 env-gated Skip). Flakes in diesem Paket:
+zwei Gesamtläufe Segfault im nativen Paket-F-Teil (Einzeltest
+grün, Wiederholungslauf komplett grün), ein Parallel-Timeout vor
+dem Parse-Lock-Fix.
+
+### Offene Punkte / nächster Schritt
+
+Disconnect nimmt kompilierte Tokens nicht zurück (s. o.). Pins sind
+abgeleitet, nicht als eigene Knoten-Definitionen persistiert —
+echte Condition-/Action-Knoten als eigene Knotenarten (statt
+Pins an Quest-Knoten) wären der nächste UE5-Schritt, brauchen aber
+ein Compile-Modell für eigenständige Logik-Knoten. Register
+beweist NPC/Item/Squad erst mit Config-Index (Character-/Item-/
+Squad-Sections aus den LTX-Configs) — dann können diese Arten in
+`refs_complete_kinds` aufgenommen werden. Suche/Gruppen für
+platzierte Objekte und Bindung aus dem 3D-Inspector bleiben offen
+(Paket G). Simulation ist weiterhin Reihenfolge+Referenzen, kein
+Durchspielen mit Info-Portion-Zustand (Produzenten-Daten dafür
+liegen jetzt in `info_portions` bereit).
