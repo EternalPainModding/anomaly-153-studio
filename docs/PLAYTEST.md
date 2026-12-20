@@ -139,6 +139,10 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    auf den Boden klicken. Erwartet: Objekt erscheint sofort in der
    Liste „Placed Objects“ und im Inspector, Höhe plausibel auf dem
    Boden (nicht schwebend/versunken). Dann `G` (Ground Snap),
+   danach Checkbox **AI-Node Snap (G)** an + `G`: Objekt muss
+   auf den nächsten Navmesh-Node springen (Toast nennt Node-ID
+   + Distanz, max. 10 m; weit off-navmesh ehrliche
+   Verweigerung statt Teleport),
    verschieben, `Strg+Z` / `Strg+Y` (Undo/Redo), Objekt wieder
    löschen. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
    hinterher, Undo nimmt mehr/weniger als einen Schritt zurück.

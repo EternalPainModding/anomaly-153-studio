@@ -14,6 +14,17 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Real AI-node snap (Paket AB): the old "Vertex/AI-Snap"
+  checkbox only rounded X/Z to a 0.7m grid (two different
+  formulas, no AI data) while claiming to snap to the
+  nearest navmesh node. It is now "AI-Node Snap (G)":
+  Ground (G) moves the selected placed object/spawn onto
+  the nearest real `level.ai` node (max 10m, toast names
+  node id + distance); without a mounted `level.ai` or off
+  the navmesh it refuses honestly and moves nothing. Also
+  fixed: the Python fallback AI scanner read v13
+  (rec_size 25) records wrong and omitted the
+  `game_vertex_id` the native path returns.
 - Honest editor-only scale (Paket AA): checked against the
   spawn record (position+angle only), the Lua spawn pattern
   (`alife_create` + `se_obj.angle`) and the addon test data

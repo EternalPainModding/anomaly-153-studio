@@ -4150,3 +4150,107 @@ Entscheidung), globale Stores (Migration). Go/No-Go
 unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup
 aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AB: Echter AI-Node-Snap statt 0,7-m-Raster-Fake (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie ist ein Konzeptthema, Dialog-Editor-Tiefe +
+Spawn-Katalog brauchen Basis-Configs, Trash-Rotation ist Nils'
+Lösch-Entscheidung, globale Stores eine Migration. Größter
+lösbarer Ehrlichkeits-Fund aus der Audit-Usability-Tabelle
+(P1 „echter AI-Snap“): Die Checkbox „Vertex/AI-Snap“ versprach
+„snaps to the nearest AI NavMesh node or CFORM vertex while
+dragging“, tat aber nur X/Z auf ein 0,7-m-Raster runden — für
+platzierte Objekte und Spawns sogar mit zwei verschiedenen
+Formeln (`round(sx*0.7)/0.7` vs. `round(sx/0.7)*0.7`), ganz
+ohne AI-Daten. Die Nearest-Node-API existierte bereits und
+liefert `node_pos`/`distance`/`level_vertex_id`.
+
+### Umgesetzt
+
+- **Echter AI-Node-Snap:** Checkbox heißt jetzt „AI-Node Snap
+  (G)“. Mit **Ground (G)** bewegt sich die Auswahl (platziertes
+  Objekt oder Level-Spawn) exakt auf den nächsten echten
+  `level.ai`-Node (X/Z = `node_pos`, Höhe = Ground-Raycast,
+  ohne Ground-Hit ehrlich die Navmesh-Höhe mit Ansage im
+  Toast). Der AI-Node schlägt das Grid (Grid-Rundung würde das
+  Objekt wieder vom Node schieben). Toast nennt Node-ID und
+  Distanz. Beim Gizmo-Draggen snappt die Checkbox weiter nur
+  die Höhe auf den Boden — so steht es jetzt auch im Tooltip
+  und Handbuch, statt „while dragging“ zu versprechen.
+- **Ehrliche Verweigerungen statt Fake:** kein gemountetes
+  `level.ai` (404), nächster Node > 10 m entfernt (Off-
+  Navmesh, Snap wäre ein Teleport), kaputte API-Antwort oder
+  Auswahl-/Level-Wechsel während des Fetch → Fehler-Toast,
+  **nichts bewegt sich** (Fetch läuft vor jeder Mutation).
+  Statische Visuals: Ansage „gilt für platzierte
+  Objekte/Spawns, nicht statische Visuals — nur Ground-Snap“
+  statt stillem Raster unter AI-Label. Kein Ground-Hit ohne
+  AI-Snap ist jetzt ebenfalls ein ehrlicher Toast statt
+  stillem Nichtstun.
+- **Backend-Funde beim Verdrahten:** Der Python-Fallback-
+  Scanner in `ai_graph.find_nearest_ai_node` (Maschinen ohne
+  native Lib) las `rec_size`-25-Records (`level.ai` v13)
+  falsch: XZ auf 3 Bytes trunkiert, Y ein Byte zu früh —
+  falsche Nodes/Höhen. Jetzt gleiches Layout wie C-Scanner
+  und Point-Cloud. Außerdem fehlte im Fallback die
+  `game_vertex_id`, die der Native-Pfad liefert; Placement-
+  Rebinds behielten dort still eine stale GVID. Kein lesbarer
+  Record ergibt einen Fehler statt erfundenem Node 0.
+- **QA-Fund:** Nach dem Snap zeigte das Listen-Label weiter
+  die alten Koordinaten; die Liste wird jetzt neu gerendert.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+außerhalb des Repos mit synthetischem `level.ai` (v13, 2
+Nodes) als Mount-Ersatz — **keine** echten Spieldaten, kein
+Testdaten-Commit. Server nur 127.0.0.1:8790, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-ab/`.
+Ehrlich: zwei QA-Anläufe scheiterten an QA-Fehlern (Map-Tab
+nicht aktiv, falscher Placement-Endpunkt in der QA), der
+dritte lief sauber.
+
+- Objekt per API bei (2.2, 5, 2.8) platziert, in der echten
+  Liste selektiert, „AI-Node Snap (G)“ angehakt (`01`), echter
+  Ground-(G)-Klick → Objekt exakt auf Node 0 bei (2, 3.098, 3),
+  LVID 0, Toast „Snapped … onto AI node 0 (0.28m away)“,
+  Listen-Label zeigt die neuen Koordinaten (`02`).
+- Objekt per API auf (100, 5, 100) bewegt (off-navmesh),
+  Reload, selektiert, Ground (G) → roter Toast „nearest AI
+  node is 130.1m away (limit 10m) -- selection is off the
+  navmesh, nothing moved“, Position unverändert (`03`).
+- 0 Page-Errors; Responses ≥400 nur die ehrlichen
+  Textur-404s ohne Mount (Terrain-Splat/Atlas).
+
+### Tests
+
+`tests/test_paket_ab_ai_snap.py` (8 Tests): synthetisches
+`level.ai` v13/rec25 (Node-Position + Y, der alte Fallback
+hätte Y=0 geliefert) und rec23, GVID im Fallback wie nativ,
+fehlendes `level.ai` = Fehler statt Node 0, Native-vs.-
+Python-Übereinstimmung (ID/Position/Distanz) für beide
+Record-Größen, Frontend-Wiring inkl. Abwesenheit der
+0,7-m-Formeln und des alten Labels, Handbuch-Eintrag.
+Gesamtsuite: 685 → **693 grün** (1 env-gated Skip),
+Node-Syntaxchecks (alle `frontend/*.js` + Inline-Skript)
+sauber. Ruff hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. AI-Node-Snap an einem echten Level: Node-Distanz/Toast
+plausibel, NPC auf Node spawnt sauber), Blocker 2
+(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
+Trash-/Originals-Rotation (Nils' Entscheidung), globale
+Stores (Migration), Hover-Highlight und Align/Distribute für
+Multi-Select (nächste lösbare Editor-Kandidaten). Go/No-Go
+unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup
+aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
