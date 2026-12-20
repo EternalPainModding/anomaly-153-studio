@@ -3355,3 +3355,123 @@ verifiziert + Smoke), Windows-Archiv braucht weiter Nils' Maschine.
 Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup, dann Nils'
 Playtest nach `docs/PLAYTEST.md`.
+
+## Paket U: LTX-Export-Weg + schlankes Archiv + Native-Guard (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Aus `docs/AUDIT.md`/`docs/RELEASE_CHECKLIST.md` ohne Nils' echte
+Installation lösbar, nach Schaden × Sicherheit sortiert:
+(1) **LTX-Editor-Export-Weg** — stiller Datenverlust (siehe unten),
+(2) **schlankes Endnutzer-Archiv** — expliziter Paket-T-Rest,
+(3) ein beim Testlauf gefundener **Native-Segfault** (siehe unten).
+Bewusst vertagt: Gruppen-Hierarchie/Multi-Move (flache Gruppen sind
+laut Checkliste kein Alpha-Blocker; Multi-Move braucht ein
+Gizmo-/Undo-Konzept und Browser-QA am echten Bild), Dialog-Editor-
+Tiefe und Spawn-Katalog (ohne Basis-Configs nicht ehrlich
+validierbar), Performance-Rest (Payload erledigt, zlib verworfen,
+FPS nur auf Nils' APU messbar).
+
+### LTX-Editor: Save erreichte den Export nie (GEFIXT)
+
+`POST /api/save_ltx` schrieb nur in den VFS-Mount-Cache
+(`.studio_cache/vfs_mount/configs/<rel>`). Das Export-Bundle
+(Spawn-Overrides + Quest-Items) kannte diese Dateien nicht: Wer
+eine LTX editierte und exportierte, bekam ein Archiv **ohne** die
+Änderung, ohne Warnung; ein Mount-Refresh verschob den Edit
+zusätzlich in ein Backup-Verzeichnis. Das war der in Paket N
+offene „Export-Weg der gespeicherten Dateien“.
+
+Jetzt: Der dauerhafte Speicher ist ein Projekt-Override
+`projects/<id>/ltx_overrides/configs/<rel>.ltx`
+(`backend/export_bundle.py`: `save/load/collect_ltx_overrides`),
+die Mount-Kopie bleibt für Editor/Config-Index. Das Bundle kopiert
+Overrides in beide Exportwege (.db0 und MO2-Zip) als
+`gamedata/configs/<rel>`; Report-Felder `ltx_override_count/files`
+stehen in der Export-Validierung. Kollision mit einer generierten
+Datei gleichen Pfads: der explizite Edit gewinnt mit lauter
+Warnung `LTX_OVERRIDE_OVERWRITES_GENERATED` (nie still, Re-Bundle
+idempotent). Caps: 16 MiB/Datei, 512 Dateien, 64 MiB gesamt —
+Überschreitung ist ein Export-Fehler, keine stille Trunkierung.
+`GET /api/ltx/<rel>` bevorzugt den Projekt-Override und nennt die
+Quelle (`source: project_override|mounted`); neu
+`GET /api/ltx_overrides` listet die Overrides des aktiven
+Projekts. Save-Response nennt Projekt + Export-Pfad, die UI zeigt
+eine bleibende ehrliche Quittung („Saved to project … — exports
+as gamedata/configs/…“, vorher 3,5-s-Toast ohne Zielangabe).
+Grenze ehrlich: Es gibt noch keine UI zum Auflisten/Löschen von
+Overrides (API-Liste existiert); ein Override bleibt, bis die
+Datei im Projektordner entfernt wird. LTX-Tab bleibt im Lab, bis
+der Playtest den Weg an echten Configs bestätigt.
+
+### Schlankes Endnutzer-Archiv (Paket-T-Rest erledigt)
+
+`cli/build_releases.py` packt keine Dev-Dateien mehr:
+`tests/`, `.github/`, `docs/AUDIT.md`, `docs/RELEASE_CHECKLIST.md`,
+Builder/Gate selbst, Bench-/DLL-Build-Tools und die jeweils andere
+Plattform (Linux: keine `.bat`/`fast_cform.dll`; Windows: keine
+`.sh`/`.so`). Bewusst drin: `docs/PLAYTEST.md`,
+`docs/promzone-base.md`, `tools/build_promzone_base.py`
+(Playtest-Schritt), `cli/anomaly_db_tool.py`, Launcher-Quellen
+(Herkunft der Binaries). Die Archiv-Verifikation lehnt Dev-Dateien
+jetzt aktiv ab. README/PLAYTEST sagen ehrlich, dass AUDIT/Tests/
+Checkliste nur im Source-Repo liegen. Gemessen (Linux):
+1,60 MB / 166 Einträge (Paket T) → **1,32 MB / 106 Einträge**,
+deterministischer Rebuild byteidentisch (SHA256 im Paket-U-
+Bericht), Verifikation inkl. entpacktem Server-Smoke PASS,
+0 Game-Assets/Dev-Dateien.
+
+### Fund beim Testlauf: Native-Packer-Segfault (GEFIXT)
+
+Die volle Suite segfaultete in `test_geom3_u32_index_fallbacks`:
+Die Fixture behauptete `vert_count=70000` über 7-Vertex-Puffern,
+und die nativen Packer vertrauen dem Count — Out-of-Bounds-Read
+in C, vorher nur per Heap-Layout „grün“. Alle Packer-Wrapper
+(`pack_floats`, `pack_positions_blocks`,
+`pack_indices_local_u16`, `pack_indices_varint`) verweigern jetzt
+Counts, die der ctypes-Puffer nicht deckt, und beide Encoder
+(`encode_geom_payload`, `encode_cform_payload`) werfen ehrlich
+`ValueError` statt eine Legacy-Payload mit lügendem Header zu
+bauen. Die Fixture nutzt jetzt echte 70.000-Vertex-Puffer.
+Produktions-Caller (Puffer ≥ Count) sind unverändert.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Studio-
+Kopie außerhalb des Repos, Testdaten-Mount `new-levels-053`,
+Server nur 127.0.0.1:8797, danach beendet. Screenshots +
+`qa-results.json`: `~/workspace/your_files/playtest-2026-12-20/paket-u/`
+(inkl. schlankem Linux-Archiv).
+
+- LTX-Save per API + Reload: Status „Project override (project
+  'default') — exports as gamedata/configs/paket_u_qa/
+  test_override.ltx“ (`02`); Edit im Editor + echter Save-Button:
+  „Saved to project 'default' (23 Bytes) — exports as …“ (`03`).
+- `GET /api/ltx_overrides`: 1 Datei mit Export-Pfad.
+- `.db0`-Export (force, isolierte Kopie): `ltx_override_count: 1`,
+  Datei steht im verifizierten TOC
+  (`configs/paket_u_qa/test_override.ltx`).
+- 0 Page-Errors, 0 Responses ≥ 400. Ehrlich: LTX-Liste leer
+  („LTX CONFIGS (0)“, kein Core-Mount in der Kopie) — der
+  Override-Weg ist belegt, echte Basis-Configs bleiben Playtest.
+
+### Tests
+
+`tests/test_paket_u_ltx_archive.py` (11 Tests): LTX-Roundtrip
+Save/Load/Collect/Bundle + Projekt-Isolation, Kollision mit
+Warnung + Idempotenz, Traversal/Nicht-LTX/Oversize-Ablehnung,
+Cap-Fehler statt Trunkierung, Server-/Frontend-Wiring,
+Packer-Guards + Encoder-`ValueError`, schlankes Linux-Archiv
+(keine Dev-Dateien, Playtest/Promzone-Tool bleiben), Windows-
+Ausschlüsse, Verifikation lehnt Dev-Dateien ab, README-Ehrlichkeit.
+Gesamtsuite: 625 → **636 grün** (1 env-gated Skip), Node-Checks
+sauber, Release-Gate PASS. Ruff hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, inkl.
+LTX-Override an echten Configs), Blocker 2 (DLL-Neubau), Blocker 3
+(Versions-Bump), Blocker 5 (GitHub-CI); Windows-Archiv braucht
+weiter Nils' Maschine (wird dann ebenfalls schlank). Neu offen,
+klein: Override-Liste/-Löschen in der UI. Go/No-Go unverändert:
+**GO für Alpha-Vorbereitung, No-Go für Tag/Release.**

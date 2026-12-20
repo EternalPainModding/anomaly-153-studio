@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket T, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket U, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–T).
+(Pakete A–U).
 
 ## Offene Blocker
 
@@ -47,6 +47,11 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket U: LTX-Editor-Edits sind Projekt-Overrides
+und landen im .db0-/MO2-Export (vorher still nur im Mount-Cache);
+Endnutzer-Archiv schlank (keine tests/.github/AUDIT/Builder,
+Linux 1,32 MB/106 Einträge, Verifikation lehnt Dev-Dateien ab);
+Native-Packer verweigern ungedeckte Counts (Segfault-Fund).
 Erledigt seit Paket T: Playtest-Anleitung `docs/PLAYTEST.md` +
 FPS-Anzeige im Editor + Linux-Archiv-Build/Verify ohne
 Windows-Runtime + CI-Schritte lokal simuliert (Ruff 0.17.8, Gate,
@@ -125,7 +130,8 @@ nur lokal.
       (gitignored, nur lokal) bereitstellen.
 - [x] Linux: `python3 cli/build_releases.py --linux-only
       --out-dir <außerhalb Repo>` (Paket T, deterministisch,
-      verifiziert inkl. entpacktem Server-Smoke-Test).
+      verifiziert inkl. entpacktem Server-Smoke-Test; seit Paket U
+      schlank ohne Dev-Dateien, erneut gebaut + verifiziert).
 - [ ] Windows bzw. beide: `python3 cli/build_releases.py` (baut +
       verifiziert beide Archive deterministisch aus getrackten
       Dateien; braucht Windows-Launcher + Embedded-Runtime).

@@ -14,6 +14,16 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- LTX editor export path (Paket U): saves are now project
+  overrides (`projects/<id>/ltx_overrides/`) bundled into both
+  the .db0 and MO2-zip exports at `gamedata/configs/<rel>` with
+  collision warnings and caps; before, they only reached the VFS
+  mount cache and exports silently shipped without the edit.
+  The release archive is now a slim end-user package (no
+  `tests/`, `.github/`, internal audit/checklist, builder/gate
+  or the other platform's launcher/libs; verification rejects
+  dev files). Native payload packers refuse buffer counts they
+  cannot back (out-of-bounds read / segfault guard).
 - Local API hardened: `127.0.0.1` bind, per-start session token,
   path-traversal/injection fixes, parser caps, atomic writes with
   `.bak` backups, project-generation guards against cross-project
