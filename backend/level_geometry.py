@@ -64,13 +64,16 @@ MEM_LEVEL_GEOM_TEX_LIST = {}
 # honestly instead of silently missing from the 3D view.
 MEM_LEVEL_GEOM_TEX_STATS = {}
 MAX_GEOM_CACHE_BYTES = 512 * 1024 * 1024
-# Multi-page atlas (Paket E): each page is a 2048x2048 atlas with a
-# 16x16 grid of 128px tiles (256 textures).  Levels with more
+# Multi-page atlas (Paket E, SDK viewer fix): each page is a
+# 4096x4096 atlas with a 16x16 grid of 256px tiles (256 textures;
+# the old 128px tiles were visibly grob next to the SDK's single
+# textures).  Levels with more
 # textures get more pages instead of dropping geometry past tile
 # 256 (Promzone: 575 textures = 3 pages).  The page cap is the
 # honest bound: past it, textures are dropped and reported via
 # MEM_LEVEL_GEOM_TEX_STATS / X-Studio-Geom-Textures as before.
-ATLAS_PAGE_TILES = 256  # 16x16 tiles of 128px in a 2048x2048 page
+ATLAS_PAGE_TILES = 256  # 16x16 tiles of 256px in a 4096x4096 page
+ATLAS_TILE_PX = 256
 ATLAS_MAX_PAGES = 8
 ATLAS_TILE_CAP = ATLAS_PAGE_TILES * ATLAS_MAX_PAGES
 # Paket P cold start: atlas tiles (VFS materialise + DDS decode +
@@ -551,7 +554,7 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
                     all_draws.append(_GeomDrawSpec(g[0], g[1], g[2], g[3], g[4], g[5], t_idx % ATLAS_PAGE_TILES, 1, xf_arr))
                 else:
                     all_draws.append(_GeomDrawSpec(g[0], g[1], g[2], g[3], g[4], g[5], t_idx % ATLAS_PAGE_TILES, 0, zero_xform))
-            is_alpha = is_alpha_texture(tex)
+            is_alpha = is_alpha_texture(tex, level_name)
             groups_meta.append({"tex": tex, "start": grp_start_idx, "count": grp_i, "tile_idx": t_idx, "page": t_idx // ATLAS_PAGE_TILES, "alpha": is_alpha, "draws": draws_meta})
         MEM_LEVEL_GEOM_TEX_LIST[level_name] = ordered_tex[:ATLAS_TILE_CAP]
         dropped_tex = ordered_tex[ATLAS_TILE_CAP:]
@@ -624,20 +627,19 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
 
 
 def _prepare_atlas_tile(tex_rel, level_name):
-    """One atlas tile image (128x128 RGBA) or None when the texture
-    is missing/undecodable -- the tile then stays the plain atlas
-    background, exactly as the sequential build left it.  Runs in
+    """One atlas tile image (256x256 RGBA) or None when the texture
+    is missing/undecodable -- the caller pastes an honest checker
+    placeholder and counts it, instead of the old beige tile that
+    pretended to be a real texture.  Runs in
     worker threads (Paket P): all shared state it touches is
     lock-guarded (VFS mount lock, texture index lock) or read-only,
     and the global semaphore caps concurrent tile work across
     parallel page builds."""
-    TILE = 128
-    lut_bright = [min(255, int(v * 1.38 + 10)) for v in range(256)]
-    lut_ident = list(range(256))
+    TILE = ATLAS_TILE_PX
     with _ATLAS_TILE_SEMAPHORE:
         try:
             clean = normalize_tex_rel(tex_rel)
-            is_alpha = is_alpha_texture(clean)
+            is_alpha = is_alpha_texture(clean, level_name)
             # Shader strings are file-controlled: the fallback must
             # stay inside the textures dir (no ../../ escapes).
             p = resolve_dds_path(clean, level_name) or _contained(
@@ -691,17 +693,29 @@ def _prepare_atlas_tile(tex_rel, level_name):
                     # alpha -> black fringes around foliage cutouts.
                     bands = _resize_bands(list(tile_im.split()), (TILE, TILE))
                     tile_im = Image.merge(tile_im.mode, bands)
-                if is_alpha:
-                    tile_im = tile_im.convert("RGBA").point(lut_bright * 3 + lut_ident)
-                else:
-                    tile_im = tile_im.convert("RGB").point(lut_bright * 3).convert("RGBA")
+                # SDK colour truth: no x1.38 LUT.  The frontend
+                # sRGB pipeline owns colour now; brightening here
+                # blew buildings out to white.
+                tile_im = tile_im.convert("RGBA")
             return tile_im
         except Exception:
             return None
 
 
+def _missing_texture_tile(tile_px: int):
+    """Magenta/grey checker for textures absent from mounted data."""
+    tile = Image.new("RGBA", (tile_px, tile_px), (119, 120, 115, 255))
+    cell = max(8, tile_px // 8)
+    magenta = Image.new("RGBA", (cell, cell), (197, 58, 138, 255))
+    for y in range(0, tile_px, cell):
+        for x in range(0, tile_px, cell):
+            if ((x // cell) + (y // cell)) % 2 == 0:
+                tile.paste(magenta, (x, y))
+    return tile
+
+
 def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, str] | None:
-    """Build one 2048x2048 16x16 atlas page (256 DDS textures).
+    """Build one 4096x4096 16x16 atlas page (256 DDS textures).
 
     ``page`` selects the slice of the level's texture list; page 0
     holds tiles 0-255, page 1 tiles 256-511, and so on (Paket E).
@@ -714,10 +728,10 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
         return None
     if not isinstance(page, int) or page < 0 or page >= ATLAS_MAX_PAGES:
         return None
-    cache_key = f"level_geom_atlas_v10:{level_name}:{page}"
+    cache_key = f"level_geom_atlas_v11:{level_name}:{page}"
     if cache_key in MEM_TEX_CACHE:
         return MEM_TEX_CACHE[cache_key]
-    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v10_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}_p{page}.png"
+    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v11_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}_p{page}.png"
     if disk_cache.is_file() and disk_cache.stat().st_size <= MAX_ATLAS_DDS_BYTES:
         data = disk_cache.read_bytes()
         if _png_bytes_ok(data):
@@ -732,9 +746,10 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
         tex_list = tex_list[page * ATLAS_PAGE_TILES:(page + 1) * ATLAS_PAGE_TILES]
         if not tex_list:
             return None
-        TILE = 128
+        TILE = ATLAS_TILE_PX
         GRID = 16
         atlas = Image.new("RGBA", (TILE * GRID, TILE * GRID), (150, 146, 138, 255))
+        missing_tile = _missing_texture_tile(TILE)
         # Paket P: prepare tiles in parallel (capped, see
         # ATLAS_TILE_WORKERS), paste sequentially in tile order so
         # the resulting atlas is identical to the sequential build.
@@ -747,9 +762,25 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
         else:
             tiles = [_prepare_atlas_tile(rel, level_name)
                      for rel in tex_list]
+        missing = 0
         for idx, tile_im in enumerate(tiles):
             if tile_im is not None:
                 atlas.paste(tile_im, ((idx & 15) * TILE, (idx >> 4) * TILE))
+            else:
+                # Honest placeholder: magenta/grey checker, counted
+                # in the stats/header instead of beige camouflage.
+                missing += 1
+                atlas.paste(missing_tile,
+                            ((idx & 15) * TILE, (idx >> 4) * TILE))
+        stats = MEM_LEVEL_GEOM_TEX_STATS.setdefault(level_name, {})
+        by_page = stats.setdefault("atlas_missing_by_page", {})
+        by_page[page] = missing
+        stats["atlas_missing"] = sum(by_page.values())
+        stats["atlas_tiles_built"] = sum(
+            min(ATLAS_PAGE_TILES,
+                max(0, len(MEM_LEVEL_GEOM_TEX_LIST.get(level_name, []))
+                    - pg * ATLAS_PAGE_TILES))
+            for pg in by_page)
         buf = io.BytesIO()
         atlas.save(buf, format="PNG", compress_level=2)
         png_bytes = buf.getvalue()

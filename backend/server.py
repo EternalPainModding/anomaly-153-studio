@@ -116,6 +116,7 @@ from texture_pipeline import (  # noqa: E402,F401
     load_texture_bytes,
     open_dds_fast,
     resolve_dds_path,
+    terrain_texture_set,
 )
 from ogf_geometry import (  # noqa: E402,F401
     load_ogf_mesh,
@@ -787,6 +788,16 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"addons": get_addons_status()})
             return
 
+        if path.startswith("/api/terrain_textures/"):
+            lvl = unquote(path[len("/api/terrain_textures/"):])
+            tex_set = terrain_texture_set(lvl)
+            if not tex_set:
+                self.send_json(
+                    {"error": f"No terrain base texture for {lvl}"}, 404)
+                return
+            self.send_json(tex_set)
+            return
+
         if path.startswith("/api/texture/"):
             tex_rel = unquote(path[len("/api/texture/"):])
             level_name = qs.get("level", [None])[0]
@@ -810,6 +821,16 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+            if tex_rel == "level_geom_atlas":
+                # Honest missing-texture accounting for the UI:
+                # checker tiles in the atlas are counted, not hidden.
+                _stats = MEM_LEVEL_GEOM_TEX_STATS.get(
+                    level_name or "l01_escape") or {}
+                self.send_header(
+                    "X-Studio-Atlas",
+                    f"missing={_stats.get('atlas_missing', 0)}"
+                    f";built={_stats.get('atlas_tiles_built', 0)}"
+                    f";page={atlas_page}")
             self.end_headers()
             self.wfile.write(data)
             return

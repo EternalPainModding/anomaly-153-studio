@@ -252,7 +252,7 @@ class AtlasTests(unittest.TestCase):
             data, mime = res
             self.assertEqual(mime, "image/png")
             atlas = Image.open(io.BytesIO(data))
-            self.assertEqual(atlas.size, (2048, 2048))
+            self.assertEqual(atlas.size, (4096, 4096))
             r, g, b, a = atlas.getpixel((64, 64))
             self.assertGreater(r, g)  # red tile landed in slot 0
 

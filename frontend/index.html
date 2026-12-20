@@ -924,6 +924,7 @@ function getThreeTexture(texPath, levelName) {
       tex.image = c;
       tex.needsUpdate = true;
     });
+  tex.encoding = THREE.sRGBEncoding;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   // DirectX UVs (v=0 = top of DDS) + PNG top row first: flipY must be
@@ -1266,6 +1267,11 @@ function initMap3D() {
   mapCamera.position.set(0, 140, 220);
 
   mapRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  // SDK colour pipeline: sRGB output + filmic tonemapping instead
+  // of LUT-brightened textures under three strong lights.
+  mapRenderer.outputEncoding = THREE.sRGBEncoding;
+  mapRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+  mapRenderer.toneMappingExposure = 1.15;
   mapRenderer.setSize(initMw, initMh, false);
   mapRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   mapRenderer.domElement.style.cssText = 'width:100%;height:100%;display:block;';
@@ -1290,14 +1296,14 @@ function initMap3D() {
   // Ctrl/Cmd+LMB drag (OrbitControls modifier behaviour).
   mapControls.mouseButtons.RIGHT = -1;
 
-  const hemiLight = new THREE.HemisphereLight(0xe9e7de, 0x2a3228, 0.9);
+  const hemiLight = new THREE.HemisphereLight(0xe9e7de, 0x2a3228, 0.55);
   mapScene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight(0xfff4e0, 0.75);
+  const dirLight = new THREE.DirectionalLight(0xfff4e0, 0.55);
   dirLight.position.set(300, 600, 250);
   mapScene.add(dirLight);
 
-  const dirLight2 = new THREE.DirectionalLight(0x8ab8b8, 0.35);
+  const dirLight2 = new THREE.DirectionalLight(0x8ab8b8, 0.22);
   dirLight2.position.set(-300, 400, -250);
   mapScene.add(dirLight2);
 
@@ -1691,7 +1697,7 @@ function initMap3D() {
       const fps = _fpsFrames * 1000 / _fpsElapsed;
       window.__editorFps = fps;
       const el = document.getElementById('fpsOverlay');
-      if (el) el.textContent = `FPS: ${fps.toFixed(0)} (${(1000 / fps).toFixed(1)} ms)`;
+      if (el) el.textContent = fps < 1 ? `FPS: <1 (${(1000 / fps).toFixed(0)} ms)` : `FPS: ${fps.toFixed(0)} (${(1000 / fps).toFixed(1)} ms)`;
       _fpsFrames = 0;
       _fpsWindowStart = lastEditorAnimTime;
     }
@@ -1958,6 +1964,112 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
       });
   });
   _splatTexPromise.then(() => _textureDone());
+
+  // SDK terrain shader: base colour map x RGBA mask x four
+  // repeating detail textures, mixed per texel with normalised
+  // weights -- the engine procedure, not a baked splat PNG.
+  // Missing detail textures (base game data not mounted) fall
+  // back to honest flat channel colours; missing base/mask
+  // falls back to the splat PNG below.
+  const _terrainFallbackColors = ['#6f7a52', '#777873', '#7d6a4f', '#5d4f3d'];
+  const _loadTerrainTex = (rel, srgb, repeat, fallbackColor) => new Promise((resolve) => {
+    new THREE.TextureLoader().load(
+      `/api/texture/${encodeURIComponent(rel)}?level=${lvlEnc}`,
+      (tex) => {
+        if (srgb) tex.encoding = THREE.sRGBEncoding;
+        tex.wrapS = tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+        tex.anisotropy = 8;
+        resolve(tex);
+      },
+      undefined,
+      () => {
+        if (!fallbackColor) { resolve(null); return; }
+        const c = document.createElement('canvas');
+        c.width = c.height = 4;
+        const g = c.getContext('2d');
+        g.fillStyle = fallbackColor; g.fillRect(0, 0, 4, 4);
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        resolve(tex);
+      });
+  });
+  _pendingTextures++;
+  window.__pendingLevelTextures = _pendingTextures;
+  const _terrainShaderPromise = fetch(`/api/terrain_textures/${lvlEnc}`)
+    .then(res => { if (!res.ok) throw new Error(`terrain set HTTP ${res.status}`); return res.json(); })
+    .then(async (set) => {
+      const [baseTex, maskTex, ...detailTex] = await Promise.all([
+        _loadTerrainTex(set.base, true, false, null),
+        _loadTerrainTex(set.mask, false, false, null),
+        ...set.details.map((d, i) =>
+          _loadTerrainTex(d.texture, true, true, _terrainFallbackColors[i])),
+      ]);
+      if (!baseTex || !maskTex) return null;
+      const mat = new THREE.ShaderMaterial({
+        fog: true,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: 2,
+        polygonOffsetUnits: 2,
+        uniforms: THREE.UniformsUtils.merge([
+          THREE.UniformsLib.fog,
+          {
+            baseMap: { value: baseTex },
+            maskMap: { value: maskTex },
+            detailR: { value: detailTex[0] },
+            detailG: { value: detailTex[1] },
+            detailB: { value: detailTex[2] },
+            detailA: { value: detailTex[3] },
+            detailRepeat: { value: new THREE.Vector2(40, 40) },
+          },
+        ]),
+        vertexShader: [
+          'varying vec2 vUvT;',
+          '#include <fog_pars_vertex>',
+          'void main() {',
+          '  vUvT = uv;',
+          '  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);',
+          '  gl_Position = projectionMatrix * mvPosition;',
+          '  #include <fog_vertex>',
+          '}',
+        ].join('\n'),
+        fragmentShader: [
+          'uniform sampler2D baseMap;',
+          'uniform sampler2D maskMap;',
+          'uniform sampler2D detailR;',
+          'uniform sampler2D detailG;',
+          'uniform sampler2D detailB;',
+          'uniform sampler2D detailA;',
+          'uniform vec2 detailRepeat;',
+          'varying vec2 vUvT;',
+          '#include <fog_pars_fragment>',
+          'void main() {',
+          '  vec4 base = texture2D(baseMap, vUvT);',
+          '  vec4 mask = texture2D(maskMap, vUvT);',
+          '  float wSum = mask.r + mask.g + mask.b + mask.a;',
+          '  vec4 w = wSum > 0.001 ? mask / wSum : vec4(1.0, 0.0, 0.0, 0.0);',
+          '  vec2 duv = vUvT * detailRepeat;',
+          '  vec3 detail = texture2D(detailR, duv).rgb * w.r',
+          '    + texture2D(detailG, duv).rgb * w.g',
+          '    + texture2D(detailB, duv).rgb * w.b',
+          '    + texture2D(detailA, duv).rgb * w.a;',
+          // Engine: colour x 2 x detail, plus editor exposure so
+          // the pre-lit base map reads at editor brightness.
+          '  vec3 col = base.rgb * detail * 6.0;',
+          '  gl_FragColor = vec4(col, 1.0);',
+          '  #include <tonemapping_fragment>',
+          '  #include <encodings_fragment>',
+          '  #include <fog_fragment>',
+          '}',
+        ].join('\n'),
+      });
+      mat.userData.isTerrainShader = true;
+      return mat;
+    })
+    .catch(() => null);
+  _terrainShaderPromise.then(() => _textureDone());
+
   // Paket AP: keep the failure reason for the optional geom/AI
   // overlays instead of catch(() => null) -- a dead backend used
   // to read exactly like a level without level.geom/level.ai.
@@ -2128,13 +2240,28 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
           if (!range) return;
           _pendingTextures++;
           window.__pendingLevelTextures = _pendingTextures;
-          new THREE.TextureLoader().load(
-            `/api/texture/level_geom_atlas?level=${encodeURIComponent(levelName)}&page=${page}&v=15`,
-            atlasTex => {
+          fetch(`/api/texture/level_geom_atlas?level=${encodeURIComponent(levelName)}&page=${page}&v=16`)
+            .then(res => {
+              const hdr = res.headers.get('X-Studio-Atlas') || '';
+              const mm = hdr.match(/missing=(\d+);built=(\d+)/);
+              if (mm && Number(mm[1]) > 0 && !window._atlasMissingToastShown) {
+                window._atlasMissingToastShown = true;
+                window.showStudioToast?.(
+                  `${mm[1]} of ${mm[2]} level textures are missing in the mounted data `
+                  + '(magenta checker tiles). Connect a full Anomaly installation to fix.', true);
+              }
+              if (!res.ok) throw new Error(`atlas HTTP ${res.status}`);
+              return res.blob();
+            })
+            .then(blob => new Promise((resolve, reject) => {
+              new THREE.TextureLoader().load(URL.createObjectURL(blob), resolve, undefined, reject);
+            }))
+            .then(atlasTex => {
               _textureDone();
               if (loadToken !== levelLoadToken || window.currentLevel !== levelName) return;
               atlasTex.wrapS = THREE.ClampToEdgeWrapping;
               atlasTex.wrapT = THREE.ClampToEdgeWrapping;
+              atlasTex.encoding = THREE.sRGBEncoding;
               atlasTex.flipY = true; // extractor emits v'=1-v, aTile row is pre-flipped
               atlasTex.anisotropy = 8;
               atlasTex.generateMipmaps = true;
@@ -2165,8 +2292,8 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
                     '#include <map_fragment>', [
                       '#ifdef USE_MAP',
                       // Half-texel inset keeps base-level sampling
-                      // inside the 128px tile.
-                      ' vec2 tileUv = clamp(fract(vUv), vec2(0.00390625), vec2(0.99609375));',
+                      // inside the 256px tile.
+                      ' vec2 tileUv = clamp(fract(vUv), vec2(0.001953125), vec2(0.998046875));',
                       ' vec2 atlasUv = (vTile + tileUv) * 0.0625;',
                       // Gradients from the unwrapped uv (fract()
                       // derivatives explode at repeat seams),
@@ -2192,8 +2319,8 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
               if (cformMeshes[1] && cformMeshes[1].material === matArray) {
                 toggleMapLayers(); // Wireframe geht beim Atlas-Load nicht verloren
               }
-            }, undefined,
-            () => {
+            })
+            .catch(() => {
               _textureDone();
               _texFailed(`Level geom atlas page ${page}`);
             });
@@ -2291,9 +2418,25 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
           cformMeshes[c] = new THREE.Mesh(subGeom, terrMat);
           // Splat fetch/build started at load start (Paket P);
           // apply when it arrives, whenever that is.
+          _terrainShaderPromise.then(shaderMat => {
+            if (!shaderMat) return;
+            if (loadToken !== levelLoadToken || window.currentLevel !== levelName) return;
+            if (cformMeshes[0] && window._satelliteViewEnabled !== false) {
+              shaderMat.uniforms.detailRepeat.value.set(
+                Math.max(4, (maxX - minX) / 14), Math.max(4, (maxZ - minZ) / 14));
+              cformMeshes[0].userData.texturedMaterial = shaderMat;
+              if (!window.studioPlainTexturesActive()) {
+                cformMeshes[0].material = shaderMat;
+              }
+              window._currentTerrainShader = shaderMat;
+              toggleMapLayers();
+            }
+          });
           _splatTexPromise.then(splatTex => {
             if (!splatTex) return;
+            if (window._currentTerrainShader) return; // shader wins
             if (loadToken !== levelLoadToken || window.currentLevel !== levelName) return;
+            splatTex.encoding = THREE.sRGBEncoding;
             splatTex.wrapS = THREE.ClampToEdgeWrapping;
             splatTex.wrapT = THREE.ClampToEdgeWrapping;
             splatTex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -4044,7 +4187,7 @@ function onMapPointerUp(e) {
 // placed OGFs) re-run toggleMapLayers() after they are added, so
 // they join the current mode instead of popping in textured.
 const _plainMaterialStash = new WeakMap();
-function applyPlainToMaterial(mat, plain) {
+function applyPlainToMaterial(mat, plain, plainColor) {
   if (!mat) return;
   if (plain) {
     if (mat.map && !_plainMaterialStash.has(mat)) {
@@ -4057,7 +4200,8 @@ function applyPlainToMaterial(mat, plain) {
       // Textured materials are tinted white; plain white would
       // blow out, so fall back to the same grey the untextured
       // fallbacks use.  Non-white tints stay as they are.
-      if (mat.color && mat.color.getHex() === 0xffffff) mat.color.setHex(0xbdbcb2);
+      if (mat.color) mat.color.setHex(plainColor || 0x9a9a92);
+      mat.vertexColors = false;
       mat.needsUpdate = true;
     }
   } else {
@@ -4096,27 +4240,42 @@ function toggleMapLayers() {
   const layerIds = ['chkTerrain', 'chkBuildings', 'chkWater', 'chkTrees', 'chkBushes', 'chkBorders'];
   const wire = document.getElementById('chkWireframe').checked;
   const plain = window.studioPlainTexturesActive();
-  const applyViewMode = (mat) => {
+  // Plain is a real view mode: one neutral colour per category
+  // (terrain olive-grey, buildings warm grey, water petrol,
+  // trees/bushes olive, fake-walls amber-grey), never the neon
+  // CFORM vertex colours.
+  const plainCategoryColors = [0x6b705c, 0xa8a294, 0x174b50, 0x51583b, 0x5c6248, 0x8a7a52];
+  const applyViewMode = (mat, category) => {
     if (!mat) return;
     mat.wireframe = wire;
-    applyPlainToMaterial(mat, plain);
+    applyPlainToMaterial(mat, plain, plainCategoryColors[category]);
   };
+  // Terrain shader material has no map to stash: swap materials.
+  const terrainMesh = cformMeshes[0];
+  if (terrainMesh && terrainMesh.userData.texturedMaterial) {
+    if (plain) {
+      if (!terrainMesh.userData.plainMaterial) {
+        terrainMesh.userData.plainMaterial = new THREE.MeshLambertMaterial({
+          color: plainCategoryColors[0], side: THREE.DoubleSide,
+          polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2,
+        });
+      }
+      terrainMesh.material = terrainMesh.userData.plainMaterial;
+    } else {
+      terrainMesh.material = terrainMesh.userData.texturedMaterial;
+    }
+  }
   for (let i = 0; i < 6; i++) {
     if (cformMeshes[i]) {
       cformMeshes[i].visible = document.getElementById(layerIds[i]).checked;
-      if (Array.isArray(cformMeshes[i].material)) cformMeshes[i].material.forEach(applyViewMode); else applyViewMode(cformMeshes[i].material);
+      if (Array.isArray(cformMeshes[i].material)) cformMeshes[i].material.forEach(m => applyViewMode(m, i)); else applyViewMode(cformMeshes[i].material, i);
     }
   }
   // Terrain in plain mode shows its vertex colours again (the
   // splat map replaced them); restoring puts vertexColors back
   // to exactly what the stash recorded.
-  const terrainMat = cformMeshes[0] && !Array.isArray(cformMeshes[0].material)
-    ? cformMeshes[0].material : null;
-  if (plain && terrainMat && _plainMaterialStash.has(terrainMat)
-      && !terrainMat.vertexColors) {
-    terrainMat.vertexColors = true;
-    terrainMat.needsUpdate = true;
-  }
+  // (Plain terrain colour comes from applyPlainToMaterial /
+  // the shader-material swap above; vertex colours stay off.)
   // Wireframe/plain nicht nur CFORM: auch Spawn-OGFs und
   // platzierte Objekte.
   const applyToRoot = (root) => root?.traverse?.(m => {
@@ -4152,6 +4311,9 @@ function initOgf3D() {
   ogfCamera.position.set(0, 0.8, 2.2);
 
   ogfRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  ogfRenderer.outputEncoding = THREE.sRGBEncoding;
+  ogfRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+  ogfRenderer.toneMappingExposure = 1.15;
   ogfRenderer.setSize(initOw, initOh, false);
   ogfRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   ogfRenderer.domElement.style.cssText = 'width:100%;height:100%;display:block;';

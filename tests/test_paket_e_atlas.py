@@ -95,7 +95,7 @@ class MultiPageAtlasTests(unittest.TestCase):
         self.assertIn('"atlas_pages"', src)
         # Alpha flag uses the atlas RGBA heuristic (single
         # alphaTest material per page is then exact).
-        self.assertIn("is_alpha = is_alpha_texture(tex)", src)
+        self.assertIn("is_alpha = is_alpha_texture(tex, level_name)", src)
 
     def test_atlas_builder_page_slicing_and_bounds(self):
         import level_geometry as geom

@@ -70,8 +70,8 @@ console.log(JSON.stringify({
 """)
         lines = out.strip().splitlines()
         self.assertIn('"atlasMap":null', lines[0])
-        self.assertIn('"atlasColor":12434610', lines[0])  # 0xbdbcb2
-        self.assertIn('"tintedColor":8956518', lines[0])  # kept
+        self.assertIn('"atlasColor":10132114', lines[0])  # 0x9a9a92 plain
+        self.assertIn('"tintedColor":10132114', lines[0])  # plain view mode overrides tint
         self.assertIn('"markerTouched":false', lines[0])
         self.assertIn('"restored":true', lines[1])
         self.assertIn('"atlasColor":16777215', lines[1])  # white back
