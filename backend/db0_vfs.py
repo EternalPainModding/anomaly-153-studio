@@ -843,6 +843,22 @@ _GLOBAL_VFS_LOCK = threading.RLock()
 # Lock ordering: _GLOBAL_VFS_LOCK before _MOUNT_LOCK; the ensure_*
 # helpers resolve the VFS *before* taking _MOUNT_LOCK to keep it so.
 _MOUNT_LOCK = threading.RLock()
+# Paket P cold start: the global mount lock also serialised the
+# archive extraction of *different* files, which is the cold atlas
+# bottleneck (collaider: ~14 s for two pages of packed textures,
+# unchanged by parallel tile preparation because every tile waited
+# on this lock to extract).  Extraction itself is thread-safe (own
+# file handle/buffers per entry), so materialisation now serialises
+# per destination via striped locks: same dest = same stripe (no
+# duplicate extract/backup race), different dests extract in
+# parallel.  _MOUNT_LOCK still guards mount repair and the batch
+# mounts (core configs / whole level).  Lock ordering:
+# _MOUNT_LOCK before a dest stripe, never the reverse.
+_DEST_LOCKS = [threading.Lock() for _ in range(64)]
+
+
+def _dest_lock(dest: Path) -> threading.Lock:
+    return _DEST_LOCKS[hash(str(dest)) % len(_DEST_LOCKS)]
 
 
 def get_vfs_mount_dir() -> Path:
@@ -1041,7 +1057,17 @@ def _materialize_entry(mount: Path, dest: Path, entry: "Db0Entry",
     With refresh=False an existing file wins (historic behaviour).
     With refresh=True (mount version changed) a differing existing
     file is backed up and replaced; identical files are left alone
-    so a version bump does not rewrite the whole mount."""
+    so a version bump does not rewrite the whole mount.
+
+    Serialised per destination (Paket P striped dest locks) so
+    parallel atlas tiles extract different textures concurrently
+    while same-file callers cannot race extract/backup/write."""
+    with _dest_lock(dest):
+        return _materialize_entry_locked(mount, dest, entry, refresh)
+
+
+def _materialize_entry_locked(mount: Path, dest: Path,
+                              entry: "Db0Entry", refresh: bool) -> bool:
     if dest.is_file() and not refresh and dest.stat().st_size > 0:
         return False
     data = extract_db0_entry(entry)
@@ -1210,21 +1236,26 @@ def ensure_vfs_file(rel_path: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path:
         entry = vfs.entries.get(norm)
     if entry is not None and not norm.endswith("/"):
         # Includes zero-byte entries: materialize an empty file so
-        # existence checks downstream tell the truth.
+        # existence checks downstream tell the truth.  Repair stays
+        # under the global mount lock (it unlinks shared parent
+        # blockers); extraction runs outside it under the per-dest
+        # stripe (Paket P), so parallel tiles extract concurrently.
         with _MOUNT_LOCK:
-            if _repair_mount_dest(mount, dest):
-                _materialize_entry(
-                    mount, dest, entry,
-                    refresh=not _mount_is_current(mount, vfs))
+            repaired = _repair_mount_dest(mount, dest)
+        if repaired:
+            _materialize_entry(
+                mount, dest, entry,
+                refresh=not _mount_is_current(mount, vfs))
         return dest
     # Loose gamedata fallback (addon data shipped unpacked).
     loose = _loose_gamedata_file(vfs, norm)
     if loose is not None and loose.stat().st_size <= MAX_ENTRY_SIZE:
         with _MOUNT_LOCK:
-            if _repair_mount_dest(mount, dest) and (
-                not dest.is_file() or dest.stat().st_size == 0
-            ):
-                atomic_copy_file(loose, dest)
+            repaired = _repair_mount_dest(mount, dest)
+        if repaired:
+            with _dest_lock(dest):
+                if not dest.is_file() or dest.stat().st_size == 0:
+                    atomic_copy_file(loose, dest)
     return dest
 
 

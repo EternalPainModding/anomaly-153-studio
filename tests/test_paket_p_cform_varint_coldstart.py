@@ -376,6 +376,57 @@ class ColdStartBackendTests(unittest.TestCase):
             # Original-case loose file still wins over packed copy.
             self.assertEqual(hit, loose)
 
+    def test_parallel_materialise_distinct_and_same_file(self):
+        # Paket P: extraction serialises per destination, not
+        # globally -- parallel atlas tiles must extract different
+        # textures concurrently, while concurrent same-file calls
+        # extract exactly once.
+        import concurrent.futures
+        import db0_vfs
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            mount = tmp / "cache" / "vfs_mount"
+            inst = tmp / "addon"
+            gd = tmp / "gamedata_src"
+            (gd / "textures").mkdir(parents=True)
+            names = []
+            for i in range(24):
+                name = f"tex{i:02d}.dds"
+                (gd / "textures" / name).write_bytes(
+                    b"DDS " + bytes([i]) * 4096)
+                names.append(f"textures/{name}")
+            (inst / "db" / "mods").mkdir(parents=True)
+            db0_vfs.pack_directory_to_db0(
+                gd, inst / "db" / "mods" / "addon.db0")
+            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                                   return_value=mount):
+                vfs = db0_vfs.AnomalyDb0VFS(str(inst))
+                vfs.build_index()
+                db0_vfs.ensure_core_configs_mounted(vfs)
+                real_extract = db0_vfs.extract_db0_entry
+                calls = []
+                import threading
+                calls_lock = threading.Lock()
+
+                def counting(entry):
+                    with calls_lock:
+                        calls.append(entry.vfs_path)
+                    return real_extract(entry)
+
+                # Every file requested twice, all at once.
+                jobs = names + names
+                with mock.patch.object(db0_vfs, "extract_db0_entry",
+                                       counting):
+                    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                        dests = list(pool.map(
+                            lambda rel: db0_vfs.ensure_vfs_file(rel, vfs),
+                            jobs))
+                self.assertEqual(len(calls), len(names))
+                for rel, dest in zip(jobs, dests):
+                    i = int(rel[-6:-4])
+                    self.assertEqual(dest.read_bytes(),
+                                     b"DDS " + bytes([i]) * 4096)
+
     def test_splat_png_compress_level(self):
         src = (ROOT / "backend" / "texture_pipeline.py").read_text(
             encoding="utf-8")
