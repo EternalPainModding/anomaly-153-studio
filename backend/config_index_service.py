@@ -52,6 +52,13 @@ MAX_FILE_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024
 MAX_IDS_PER_KIND = 500_000
 MAX_SECTION_KEYS = 512  # keys inspected per LTX section
+# Paket N fuzz caps: crafted mounts must not grow the index
+# without bound (reference sets, section tables, skipped list).
+# Hitting any cap downgrades completeness with a stated reason.
+MAX_SECTIONS = 500_000
+MAX_REF_IDS = 500_000  # per reference set (info/dialog/squad refs)
+MAX_PARENTS_PER_SECTION = 64
+MAX_SKIPPED_STORED = 1_000  # stored names; the count stays exact
 
 _KINDS = ("section", "npc", "profile", "item", "squad", "task",
           "dialog", "string")
@@ -123,6 +130,8 @@ class _IndexBuilder:
         self.files_read = 0
         self.bytes_read = 0
         self.skipped: List[str] = []
+        self.skipped_total = 0
+        self.cap_reasons: set = set()
         self.origins: Dict[str, int] = {}
 
     def add(self, kind: str, raw: str) -> None:
@@ -132,6 +141,16 @@ class _IndexBuilder:
         bucket = self.ids[kind]
         if len(bucket) < MAX_IDS_PER_KIND:
             bucket.add(value)
+        elif value not in bucket:
+            self.cap_reasons.add(f"{kind} id cap reached")
+
+    def add_ref(self, bucket: set, value: Any, label: str) -> None:
+        if not isinstance(value, str) or not value:
+            return
+        if len(bucket) < MAX_REF_IDS:
+            bucket.add(value)
+        elif value not in bucket:
+            self.cap_reasons.add(f"{label} reference cap reached")
 
     # -- LTX ---------------------------------------------------------
     def parse_ltx(self, rel: str, text: str) -> None:
@@ -148,15 +167,24 @@ class _IndexBuilder:
         def flush() -> None:
             if current is None:
                 return
-            self.section_keys.setdefault(current, {}).update(keys)
+            merged = self.section_keys.setdefault(current, {})
+            for key, value in keys.items():
+                if len(merged) >= MAX_SECTION_KEYS \
+                        and key not in merged:
+                    self.cap_reasons.add("section key cap reached")
+                    break
+                merged[key] = value
             if is_simulation:
                 # [smart] sections whose keys are squad sections.
-                self.simulation_smarts.add(current)
+                self.add_ref(self.simulation_smarts, current,
+                             "simulation smart")
                 for key in keys:
                     if key not in ("max_population", "respawn_params"):
                         ref = _clean_id(key)
                         if ref:
-                            self.simulation_squad_refs.add(ref)
+                            self.add_ref(
+                                self.simulation_squad_refs, ref,
+                                "simulation squad")
 
         for line in text.splitlines():
             stripped = line.strip()
@@ -173,10 +201,21 @@ class _IndexBuilder:
                 flush()
                 current = match.group(1)
                 keys = {}
+                if current not in self.section_files \
+                        and len(self.section_files) >= MAX_SECTIONS:
+                    self.cap_reasons.add("section cap reached")
+                    current = None
+                    continue
                 self.add("section", current)
-                self.section_files.setdefault(current, []).append(rel)
+                files = self.section_files.setdefault(current, [])
+                if rel not in files and len(files) < 64:
+                    files.append(rel)
                 parents = [p.strip() for p in
                            (match.group(2) or "").split(",") if p.strip()]
+                if len(parents) > MAX_PARENTS_PER_SECTION:
+                    self.cap_reasons.add(
+                        "section parent cap reached")
+                    parents = parents[:MAX_PARENTS_PER_SECTION]
                 if parents:
                     self.section_parents.setdefault(current, parents)
                 continue
@@ -193,7 +232,8 @@ class _IndexBuilder:
 
     def _scan_info_and_tasks(self, text: str) -> None:
         for match in _GIVE_TASK_RE.finditer(text):
-            self.give_task_targets.add(match.group(1))
+            self.add_ref(self.give_task_targets, match.group(1),
+                         "give_task")
         # %+info% / %-info% action tokens and {+info} gates.  Only
         # inside %...% / {...} groups so arithmetic text cannot leak.
         for action, gate in re.findall(
@@ -202,17 +242,17 @@ class _IndexBuilder:
                 # %+info% grants, %-info% disables: both prove the
                 # info-portion exists in the mounted data.
                 for _sign, info in _INFO_TOKEN_RE.findall(action):
-                    self.info_producers.add(info)
+                    self.add_ref(self.info_producers, info, "info producer")
             else:
                 for _sign, info in _INFO_TOKEN_RE.findall(gate):
-                    self.info_consumers.add(info)
+                    self.add_ref(self.info_consumers, info, "info consumer")
         # tm_*.ltx style: on_complete = %=...% +info_done -info_old
         # (bare tokens outside %...%).  Underscore required so
         # arithmetic/comparisons cannot leak in as info-portions.
         for info in re.findall(
                 r"(?<![A-Za-z0-9_])[+\-]([A-Za-z][A-Za-z0-9]*"
                 r"(?:_[A-Za-z0-9]+)+)(?![A-Za-z0-9_])", text):
-            self.info_producers.add(info)
+            self.add_ref(self.info_producers, info, "info producer")
 
     # -- XML ---------------------------------------------------------
     def parse_xml(self, rel: str, text: str) -> None:
@@ -230,15 +270,15 @@ class _IndexBuilder:
         for match in _ACTOR_DIALOG_RE.finditer(text):
             ref = _clean_id(match.group(1))
             if ref:
-                self.dialog_refs.add(ref)
+                self.add_ref(self.dialog_refs, ref, "dialog")
         for match in _GIVE_INFO_RE.finditer(text):
             ref = _clean_id(match.group(1))
             if ref:
-                self.info_producers.add(ref)
+                self.add_ref(self.info_producers, ref, "info producer")
         for match in _HAS_INFO_RE.finditer(text):
             ref = _clean_id(match.group(1))
             if ref:
-                self.info_consumers.add(ref)
+                self.add_ref(self.info_consumers, ref, "info consumer")
         self._scan_info_and_tasks(text)
 
     # -- classification ----------------------------------------------
@@ -295,7 +335,8 @@ class _IndexBuilder:
 def build_index_from_texts(
         texts: Dict[str, str],
         origins: Optional[Dict[str, str]] = None,
-        skipped: Optional[List[str]] = None) -> Dict[str, Any]:
+        skipped: Optional[List[str]] = None,
+        skipped_total: Optional[int] = None) -> Dict[str, Any]:
     """Pure index build over {configs-relative path: text}.
 
     ``origins`` maps relpath -> project/loose/vfs for reporting;
@@ -303,7 +344,31 @@ def build_index_from_texts(
     caps (they downgrade completeness, honestly).
     """
     builder = _IndexBuilder()
-    builder.skipped = list(skipped or [])
+    skipped_list = [str(x) for x in (skipped or [])]
+    builder.skipped_total = (len(skipped_list)
+                             if skipped_total is None
+                             else max(int(skipped_total),
+                                      len(skipped_list)))
+    builder.skipped = skipped_list[:MAX_SKIPPED_STORED]
+    if not isinstance(texts, dict):
+        texts = {}
+    # Only usable {str: str} entries; anything else is skipped
+    # honestly instead of crashing the index build.
+    usable = {}
+    for rel, text in texts.items():
+        if isinstance(rel, str) and isinstance(text, str):
+            usable[rel] = text
+        else:
+            builder.skipped_total += 1
+            if len(builder.skipped) < MAX_SKIPPED_STORED:
+                builder.skipped.append(
+                    f"{rel!r} (not a text config entry)")
+    if len(usable) > MAX_CONFIG_FILES:
+        builder.cap_reasons.add("config file cap reached")
+        builder.skipped_total += len(usable) - MAX_CONFIG_FILES
+        usable = {rel: usable[rel]
+                  for rel in sorted(usable)[:MAX_CONFIG_FILES]}
+    texts = usable
     present = set(texts)
     for rel in sorted(texts):
         text = texts[rel]
@@ -333,12 +398,15 @@ def build_index_from_texts(
         for anchor in _KIND_ANCHORS.get(kind, ()):
             if anchor not in present:
                 reasons.append(f"anchor {anchor} not in mounted data")
-        if builder.skipped:
+        if builder.skipped_total:
             reasons.append(
-                f"{len(builder.skipped)} config file(s) skipped "
+                f"{builder.skipped_total} config file(s) skipped "
                 "(unreadable or over size cap)")
         if len(builder.ids[kind]) >= MAX_IDS_PER_KIND:
             reasons.append(f"{kind} id cap reached")
+        for cap_reason in sorted(builder.cap_reasons):
+            if cap_reason not in reasons:
+                reasons.append(cap_reason)
         if reasons:
             incomplete[kind] = reasons
         else:
@@ -353,7 +421,8 @@ def build_index_from_texts(
         "bytes_read": builder.bytes_read,
         "origins": builder.origins,
         "skipped_files": builder.skipped[:50],
-        "skipped_count": len(builder.skipped),
+        "skipped_count": builder.skipped_total,
+        "cap_reasons": sorted(builder.cap_reasons),
         "counts": {kind: len(known[kind]) for kind in _KINDS},
         "known_refs": known,
         "refs_complete_kinds": complete_kinds,
@@ -393,10 +462,21 @@ def clear_cache() -> None:
         _CACHE.clear()
 
 
+def _note_skipped(skipped: List[str], counter: List[int],
+                  message: str) -> None:
+    """Exact skipped count, bounded stored names (fuzz cap)."""
+    counter[0] += 1
+    if len(skipped) < MAX_SKIPPED_STORED:
+        skipped.append(message)
+
+
 def _collect_loose(root: Path, origin: str,
                    texts: Dict[str, str], origins: Dict[str, str],
-                   skipped: List[str], budget: List[int]) -> None:
+                   skipped: List[str], budget: List[int],
+                   skipped_counter: Optional[List[int]] = None) -> None:
     """Read configs/** (+ scripts/*.script) under a gamedata root."""
+    if skipped_counter is None:
+        skipped_counter = [len(skipped)]
     if not root.is_dir():
         return
     candidates: List[Tuple[str, Path]] = []
@@ -416,15 +496,17 @@ def _collect_loose(root: Path, origin: str,
         if rel in texts:
             continue  # shadowed by a higher-priority origin
         if len(texts) >= MAX_CONFIG_FILES or budget[0] <= 0:
-            skipped.append(f"{rel} (index file/byte cap)")
+            _note_skipped(skipped, skipped_counter,
+                          f"{rel} (index file/byte cap)")
             continue
         if not is_within(path, root):
-            skipped.append(f"{rel} (escapes gamedata root)")
+            _note_skipped(skipped, skipped_counter,
+                          f"{rel} (escapes gamedata root)")
             continue
         text = parser_caps.read_text_capped(
             path, max_bytes=min(MAX_FILE_BYTES, budget[0]))
         if text is None:
-            skipped.append(rel)
+            _note_skipped(skipped, skipped_counter, rel)
             continue
         budget[0] -= len(text.encode("utf-8", "ignore"))
         texts[rel] = text
@@ -433,9 +515,16 @@ def _collect_loose(root: Path, origin: str,
 
 def _collect_vfs(vfs: Any, texts: Dict[str, str],
                  origins: Dict[str, str], skipped: List[str],
-                 budget: List[int]) -> None:
+                 budget: List[int],
+                 skipped_counter: Optional[List[int]] = None) -> None:
+    if skipped_counter is None:
+        skipped_counter = [len(skipped)]
     entries = getattr(vfs, "entries", {}) or {}
-    for key in sorted(entries):
+    if not isinstance(entries, dict):
+        _note_skipped(skipped, skipped_counter,
+                      "VFS entry table is not an object")
+        return
+    for key in sorted(k for k in entries if isinstance(k, str)):
         if key.startswith("configs/") and \
                 key.endswith((".ltx", ".xml")):
             rel = key[len("configs/"):]
@@ -446,20 +535,27 @@ def _collect_vfs(vfs: Any, texts: Dict[str, str],
         if rel in texts:
             continue
         entry = entries[key]
-        size = int(getattr(entry, "size_real", 0) or 0)
+        try:
+            size = int(getattr(entry, "size_real", 0) or 0)
+        except (TypeError, ValueError):
+            size = MAX_FILE_BYTES + 1  # unreadable size: skip honestly
+        if size < 0:
+            size = MAX_FILE_BYTES + 1
         if len(texts) >= MAX_CONFIG_FILES or budget[0] <= 0 or \
                 size > MAX_FILE_BYTES or size > budget[0]:
-            skipped.append(f"{rel} (index file/byte cap)")
+            _note_skipped(skipped, skipped_counter,
+                          f"{rel} (index file/byte cap)")
             continue
         try:
             raw = vfs.read_bytes(key)
         except Exception:
             logger.warning("config index: cannot read VFS %s", key,
                            exc_info=True)
-            skipped.append(rel)
+            _note_skipped(skipped, skipped_counter, rel)
             continue
-        if len(raw) > MAX_FILE_BYTES:
-            skipped.append(rel)
+        if not isinstance(raw, (bytes, bytearray)) \
+                or len(raw) > MAX_FILE_BYTES:
+            _note_skipped(skipped, skipped_counter, rel)
             continue
         budget[0] -= len(raw)
         try:
@@ -508,15 +604,20 @@ def config_index(force: bool = False,
     texts: Dict[str, str] = {}
     origins: Dict[str, str] = {}
     skipped: List[str] = []
+    skipped_counter = [0]
     budget = [MAX_TOTAL_BYTES]
     if project is not None:
         _collect_loose(project, "project", texts, origins, skipped,
-                       budget)
+                       budget, skipped_counter)
     if vfs.anomaly_path:
         _collect_loose(Path(vfs.anomaly_path) / "gamedata", "loose",
-                       texts, origins, skipped, budget)
-    _collect_vfs(vfs, texts, origins, skipped, budget)
-    index = build_index_from_texts(texts, origins, skipped)
+                       texts, origins, skipped, budget,
+                       skipped_counter)
+    _collect_vfs(vfs, texts, origins, skipped, budget,
+                 skipped_counter)
+    index = build_index_from_texts(
+        texts, origins, skipped,
+        skipped_total=skipped_counter[0])
     index["anomaly_path"] = vfs.anomaly_path
     index["build_ms"] = round((time.time() - t0) * 1000.0, 1)
     with _CACHE_LOCK:

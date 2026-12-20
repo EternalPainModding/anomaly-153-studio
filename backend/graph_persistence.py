@@ -49,6 +49,14 @@ CUSTOM_GRAPH_ID = "custom"
 MAX_GRAPH_NODES = 2000
 MAX_GRAPH_EDGES = 5000
 MAX_GRAPH_BYTES = 8 * 1024 * 1024
+# Paket N fuzz caps: a crafted entry must not make validation
+# quadratic or return an unbounded problem list (a node carrying
+# thousands of compiled_into records pointing at missing nodes
+# used to hang validation and flood the error response).
+MAX_COMPILED_INTO_PER_NODE = 512
+MAX_PROBLEMS = 100
+MAX_LABEL_CHARS = 512
+MAX_TOKEN_CHARS = 1024
 LAYOUT_MODES = ("serpentine", "tree")
 _COMPILED_FIELDS = ("cond_0", "on_complete", "on_init")
 
@@ -70,8 +78,11 @@ def validate_graph_identity(kind: Any, graph_id: Any) -> List[str]:
             f"graph kind must be one of {list(GRAPH_KINDS)}, got {kind!r}")
     if not isinstance(graph_id, str) or not graph_id.strip():
         problems.append("graph_id must be a non-empty string")
-    elif len(graph_id) > 256 or any(ord(c) < 32 for c in graph_id):
-        problems.append("graph_id is too long or contains control characters")
+    elif len(graph_id) > 256 or graph_id != graph_id.strip() \
+            or any(ord(c) < 32 for c in graph_id):
+        problems.append(
+            "graph_id is too long, has surrounding whitespace, or "
+            "contains control characters")
     return problems
 
 
@@ -80,130 +91,155 @@ def validate_graph_entry(entry: Any) -> List[str]:
     if not isinstance(entry, dict):
         return ["graph entry is not a JSON object"]
     problems: List[str] = []
-    problems.extend(validate_graph_identity(
-        entry.get("kind"), entry.get("graph_id")))
+
+    def add(problem: str) -> None:
+        if len(problems) < MAX_PROBLEMS:
+            problems.append(problem)
+        elif len(problems) == MAX_PROBLEMS:
+            problems.append(
+                f"... further problems omitted (limit {MAX_PROBLEMS})")
+
+    for problem in validate_graph_identity(
+            entry.get("kind"), entry.get("graph_id")):
+        add(problem)
+    label = entry.get("label")
+    if label is not None and (not isinstance(label, str)
+                              or len(label) > MAX_LABEL_CHARS):
+        add(f"'label' must be a string of at most "
+            f"{MAX_LABEL_CHARS} characters")
     schema = entry.get("schema_version", GRAPH_SCHEMA_VERSION)
     if schema != GRAPH_SCHEMA_VERSION:
-        problems.append(
+        add(
             f"unsupported graph schema_version {schema!r} "
             f"(this build reads {GRAPH_SCHEMA_VERSION})")
     layout = entry.get("layout_mode")
     if layout is not None and layout not in LAYOUT_MODES:
-        problems.append(f"unknown layout_mode {layout!r}")
+        add(f"unknown layout_mode {layout!r}")
 
     nodes = entry.get("nodes")
     edges = entry.get("edges")
     if not isinstance(nodes, list):
-        problems.append("'nodes' is not a list")
+        add("'nodes' is not a list")
         nodes = []
     if not isinstance(edges, list):
-        problems.append("'edges' is not a list")
+        add("'edges' is not a list")
         edges = []
     if len(nodes) > MAX_GRAPH_NODES:
-        problems.append(
+        add(
             f"graph has {len(nodes)} nodes (limit {MAX_GRAPH_NODES})")
     if len(edges) > MAX_GRAPH_EDGES:
-        problems.append(
+        add(
             f"graph has {len(edges)} edges (limit {MAX_GRAPH_EDGES})")
 
+    # All usable ids up front: compiled_into provenance checks are
+    # O(1) set lookups, not a rescan of every node per record.
+    all_node_ids = {
+        n.get("id") for n in nodes
+        if isinstance(n, dict) and isinstance(n.get("id"), str)
+        and n.get("id").strip()}
     node_ids: set = set()
     for idx, node in enumerate(nodes):
         where = f"nodes[{idx}]"
         if not isinstance(node, dict):
-            problems.append(f"{where} is not an object")
+            add(f"{where} is not an object")
             continue
         nid = node.get("id")
         if not isinstance(nid, str) or not nid.strip():
-            problems.append(f"{where} has no usable 'id'")
+            add(f"{where} has no usable 'id'")
             continue
         if len(nid) > 256:
-            problems.append(f"node id {nid[:32]!r}... is too long")
+            add(f"node id {nid[:32]!r}... is too long")
         if nid in node_ids:
-            problems.append(f"duplicate node id '{nid}'")
+            add(f"duplicate node id '{nid}'")
         node_ids.add(nid)
         kind = str(node.get("node_kind") or "").strip()
         if kind and kind not in quest_pin_schema.NODE_KINDS:
-            problems.append(
+            add(
                 f"node '{nid}' has unknown node_kind {kind!r}")
         for axis in ("x", "y"):
             if axis in node and node[axis] is not None \
                     and not _is_finite_number(node[axis]):
-                problems.append(
+                add(
                     f"node '{nid}' position '{axis}' is not a finite "
                     f"number: {node[axis]!r}")
         compiled_into = node.get("compiled_into")
         if compiled_into is not None:
             if not isinstance(compiled_into, list):
-                problems.append(
+                add(
                     f"node '{nid}' compiled_into is not a list")
+            elif len(compiled_into) > MAX_COMPILED_INTO_PER_NODE:
+                add(
+                    f"node '{nid}' has {len(compiled_into)} "
+                    f"compiled_into records (limit "
+                    f"{MAX_COMPILED_INTO_PER_NODE})")
             else:
                 for rec in compiled_into:
                     if not isinstance(rec, dict) \
                             or not isinstance(rec.get("node_id"), str) \
+                            or len(rec.get("node_id") or "") > 256 \
                             or rec.get("field") not in _COMPILED_FIELDS \
                             or not isinstance(rec.get("token"), str) \
-                            or not rec.get("token"):
-                        problems.append(
+                            or not rec.get("token") \
+                            or len(rec.get("token") or "") \
+                            > MAX_TOKEN_CHARS:
+                        add(
                             f"node '{nid}' has a malformed "
                             f"compiled_into record: {rec!r}")
-                    elif rec["node_id"] not in node_ids \
-                            and not any(
-                                isinstance(n, dict)
-                                and n.get("id") == rec["node_id"]
-                                for n in nodes):
-                        problems.append(
+                    elif rec["node_id"] not in all_node_ids:
+                        add(
                             f"node '{nid}' compiled_into points at "
                             f"missing node '{rec['node_id']}'")
 
     for idx, edge in enumerate(edges):
         where = f"edges[{idx}]"
         if not isinstance(edge, dict):
-            problems.append(f"{where} is not an object")
+            add(f"{where} is not an object")
             continue
         src, dst = edge.get("from"), edge.get("to")
         for role, endpoint in (("from", src), ("to", dst)):
             if not isinstance(endpoint, str) or not endpoint:
-                problems.append(f"{where} has no usable '{role}'")
+                add(f"{where} has no usable '{role}'")
             elif endpoint not in node_ids:
-                problems.append(
+                add(
                     f"{where} '{role}' points at missing node "
                     f"'{endpoint}' (dangling wire)")
         pin_type = edge.get("pin_type")
         if pin_type is not None and pin_type not in quest_pin_schema.PIN_TYPES:
-            problems.append(f"{where} has unknown pin_type {pin_type!r}")
+            add(f"{where} has unknown pin_type {pin_type!r}")
         from_pin, to_pin = edge.get("from_pin"), edge.get("to_pin")
         for role, pin in (("from_pin", from_pin), ("to_pin", to_pin)):
             if pin is not None and str(pin) not in quest_pin_schema.PIN_DEFS:
-                problems.append(f"{where} has unknown {role} {pin!r}")
+                add(f"{where} has unknown {role} {pin!r}")
         if from_pin and to_pin \
                 and str(from_pin) in quest_pin_schema.PIN_DEFS \
                 and str(to_pin) in quest_pin_schema.PIN_DEFS \
                 and not quest_pin_schema.pins_compatible(from_pin, to_pin):
-            problems.append(
+            add(
                 f"{where} wires incompatible pins "
                 f"'{from_pin}' -> '{to_pin}'")
         if pin_type and from_pin \
                 and quest_pin_schema.pin_type_of(from_pin) not in (None, pin_type):
-            problems.append(
+            add(
                 f"{where} pin_type {pin_type!r} does not match "
                 f"from_pin '{from_pin}'")
         compiled = edge.get("compiled")
         if compiled is not None and not isinstance(compiled, dict):
-            problems.append(f"{where} 'compiled' provenance is not an object")
+            add(f"{where} 'compiled' provenance is not an object")
 
     selected = entry.get("selected_id")
-    if selected is not None and selected not in node_ids:
-        problems.append(
+    if selected is not None and (not isinstance(selected, str)
+                                 or selected not in node_ids):
+        add(
             f"selected_id {selected!r} is not a node in the graph")
 
     if not problems:
         try:
             size = len(json.dumps(entry, ensure_ascii=False).encode("utf-8"))
         except (TypeError, ValueError) as exc:
-            problems.append(f"graph entry is not JSON-serializable: {exc}")
+            add(f"graph entry is not JSON-serializable: {exc}")
         else:
             if size > MAX_GRAPH_BYTES:
-                problems.append(
+                add(
                     f"graph entry is {size} bytes (limit {MAX_GRAPH_BYTES})")
     return problems
 
