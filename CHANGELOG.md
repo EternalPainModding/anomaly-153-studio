@@ -14,6 +14,14 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- LTX override diff view (Paket W): every project override in
+  the LTX tab has a Diff button showing a unified diff against
+  its pre-edit snapshot (+/- counts, capped display, exact
+  totals); legacy overrides saved before snapshots existed say
+  "Diff unavailable" with the reason instead of diffing against
+  the mount cache, which may already contain the edit. Trash
+  and snapshot sizes are now shown in the override sidebar
+  (nothing is auto-deleted; no rotation yet).
 - LTX overrides are manageable in the editor (Paket V): the LTX
   tab lists the active project's overrides with their export
   paths; deleting one is a soft-delete into the project trash

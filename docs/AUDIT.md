@@ -3577,3 +3577,106 @@ Klein offen: Trash-/Originals-Ordner wachsen ohne Rotation
 (bewusst: nichts löschen ohne Nils' Entscheidung); Diff-Ansicht
 Override vs. Original fehlt weiter. Go/No-Go unverändert:
 **GO für Alpha-Vorbereitung, No-Go für Tag/Release.**
+
+## Paket W: LTX-Diff-Ansicht + Storage-Sichtbarkeit (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Paket V ließ genau zwei Kleinpunkte offen: die fehlende
+Diff-Ansicht Override vs. Original und die ohne Rotation
+wachsenden Trash-/Originals-Ordner. Beides ist ohne Nils' echte
+Installation lösbar und wurde hier angegangen. Die übrigen
+offenen Punkte brauchen weiter Nils' Maschine (Playtest, DLL,
+CI) oder eine Konzeptentscheidung (Rotation = Löschen, das
+bleibt Nils' Entscheidung; Gruppen-Hierarchie/Multi-Move,
+zlib-Decoder, Atlas-/Payload-Reste). Bewusst nicht angefasst.
+
+### Diff-Ansicht Override vs. Original
+
+- **Backend:** `ltx_override_diff` in `backend/export_bundle.py`
+  + `GET /api/ltx_overrides/diff?path=<rel>`: Unified Diff
+  (3 Kontextzeilen, cp1251 wie der Editor-Ladepfad) des
+  Projekt-Overrides gegen den Pre-Edit-Snapshot aus Paket V,
+  mit exakten `added_lines`/`removed_lines`, Byte-/Zeilen-
+  zählern und `identical`-Flag.
+- **Ehrlich bei Legacy:** Overrides ohne Snapshot (vor Paket V
+  gespeichert) liefern `diff_available: false` mit Begründung
+  statt eines Diffs gegen den Mount-Cache — der Cache kann den
+  Edit bereits enthalten, ein Diff dagegen würde über die
+  Änderung lügen. Fehlender Override → 404
+  `LTX_OVERRIDE_NOT_FOUND`, fehlender/kaputter Pfad → 400.
+- **Caps statt Render-Bombe:** Anzeige max. 2.000 Diff-Zeilen
+  (Counts bleiben exakt, Trunkierung wird ausgewiesen);
+  Eingaben über 50.000 Zeilen oder mit NUL-Bytes (kein
+  Klartext-LTX) werden mit Begründung verweigert statt
+  pathologisch verglichen. Identischer Override sagt ehrlich
+  „keine Unterschiede“ statt leerem Panel.
+- **UI:** Diff-Button pro Override in der Liste (Tooltip nennt
+  bei Legacy die fehlende Snapshot-Lage), Diff-Panel unter dem
+  Editor im LTX-Tab (Tab-Layout unverändert), +/-/Hunk-Färbung,
+  Zeilen per `textContent` gerendert (Dateiinhalt wird nie als
+  HTML geparst), Race-Token gegen stale Antworten, Panel wird
+  bei Save/Delete/Undo geschlossen statt einen stale Diff
+  stehen zu lassen. Fund in der eigenen Sichtprüfung: die
+  Legacy-Begründung lief als `pre`-Text horizontal aus dem
+  Panel — Fließtext bricht jetzt um, Diff-Zeilen bleiben `pre`.
+
+### Härtung: Trash-/Originals-Wachstum sichtbar
+
+Rotation hieße Löschen und bleibt Nils' Entscheidung — aber
+unsichtbares Wachstum war der eigentliche Mangel. 
+`GET /api/ltx_overrides` liefert jetzt `storage` (Dateien/Bytes
+für Trash und Pre-Edit-Snapshots, Scan ohne Symlink-Folgen,
+auf 10.000 Dateien gecappt und ehrlich als gecappt markiert),
+die Override-Sidebar zeigt die Zeile dauerhaft inkl. „nothing
+is auto-deleted; no rotation yet“.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Studio-
+Kopie aus `git archive HEAD` außerhalb des Repos, eine echte
+Testdaten-LTX (`environment/ambients/bunker_a1.ltx` aus
+`new-levels-053`) in den Mount-Cache der Kopie gelegt (kein
+Core-Mount), Server nur 127.0.0.1:8795, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-w/`.
+
+- Leerzustand mit Storage-Zeile 0/0 (`01`), Edit + echter
+  Save-Button → Override gelistet, Snapshots 1 Datei/74 Bytes
+  (`02`), echter Diff-Button → Panel „+4 / -1 line(s) vs.
+  pre-edit original“ mit gefärbtem Unified Diff (`03`),
+  Legacy-Override (Save ohne Mount-Datei, also ohne Snapshot)
+  → „Diff unavailable“ mit ehrlicher Begründung statt Fake-Diff
+  (`04`).
+- API: Diff 200 mit exakten Counts, Legacy 200
+  `diff_available: false`, fehlender Override ehrlicher 404,
+  fehlender Pfad-Parameter 400 (die einzigen zwei Responses
+  ≥ 400, beide absichtliche Proben). 0 Page-Errors. Ehrlich:
+  erster QA-Lauf scheiterte am First-Launch-Setup-Wizard der
+  frischen Archiv-Kopie (Modal blockierte den Save-Button);
+  zweiter Lauf schloss ihn per echtem Close-Button. LTX-Liste
+  weiter leer (kein Core-Mount) — echte Basis-Configs bleiben
+  Playtest.
+
+### Tests
+
+`tests/test_paket_w_ltx_diff.py` (10 Tests): Diff gegen
+Snapshot inkl. Counts, identischer Override, Legacy ohne
+Fake-Diff, ehrliche 404/400-Fälle, Binär-/Riesen-Eingabe-
+Verweigerung, Anzeige-Trunkierung mit exakten Counts,
+Projekt-Isolation, Storage-Zähler + Symlink-Verweigerung,
+Server-/Frontend-Wiring. Gesamtsuite: 643 → **653 grün**
+(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js` +
+Inline-Skripte) sauber, Release-Gate PASS (146 getrackte
+Dateien). Ruff hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Diff-Ansicht an echten Configs), Blocker 2 (DLL-Neubau),
+Blocker 3 (Versions-Bump), Blocker 5 (GitHub-CI). Klein offen:
+Trash-/Originals-Rotation bleibt Nils' Entscheidung (Wachstum
+ist jetzt sichtbar, gelöscht wird weiter nichts automatisch).
+Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup aktualisieren
+(Checkliste unten), dann Nils' Playtest nach `docs/PLAYTEST.md`.

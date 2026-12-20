@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket V, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket W, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–V).
+(Pakete A–W).
 
 ## Offene Blocker
 
@@ -47,6 +47,12 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket W: LTX-Diff-Ansicht Override vs.
+Pre-Edit-Snapshot in der UI (Legacy-Overrides ohne Snapshot
+ehrlich als „Diff unavailable“ statt Fake-Diff gegen den
+Mount-Cache; Anzeige-/Eingabe-Caps mit exakten Counts);
+Trash-/Originals-Größen in API + Sidebar sichtbar (Rotation
+bleibt Nils' Entscheidung, nichts wird auto-gelöscht).
 Erledigt seit Paket V: LTX-Override-Liste/-Löschen/-Undo in der
 UI (Soft-Delete in Projekt-Trash, Pre-Edit-Snapshot stellt den
 Mount-Cache exakt zurück, Legacy-Overrides ehrlich markiert);
@@ -98,6 +104,10 @@ nur lokal.
 - [ ] Gruppen: Multi-Assign, Hide/Lock, Persistenz nach Reload.
 - [ ] Config-Index gegen echte Configs (Treffer für bekannte
       Sections/Items), Quest-Blueprint-Validierung ohne Softlock.
+- [ ] LTX-Tab an echten Basis-Configs: Datei editieren + Save
+      (Override erscheint in der Liste), **Diff**-Button zeigt
+      die Änderung gegen das Pre-Edit-Original, Delete + Undo;
+      Export enthält die Datei als `gamedata/configs/<rel>`.
 - [ ] Promzone-Basis: Export in Testordner/MO2, im Spiel laden,
       Bahnhof-Basis + Quests in-game prüfen
       (`docs/promzone-base.md`).
