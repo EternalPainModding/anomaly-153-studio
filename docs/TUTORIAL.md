@@ -2,6 +2,17 @@
 
 ## Build your first base with quests in S.T.A.L.K.E.R. Anomaly 1.5.3
 
+![The Promzone station — your future base](tutorial-images/promzone-station.png)
+
+*The Promzone train station. By the end of this tutorial, this place has a trader, a mechanic, guards, a patrol, and quests.*
+
+| ⏱️ Time | 🎯 Level | 🧰 You need | 🏁 Result |
+|---|---|---|---|
+| ~2–3 hours, in chapters | Beginner, no modding knowledge | Anomaly 1.5.3 + New Levels addon + MO2 | A living station base with dialogs and quests, exported and playtested |
+
+> [!TIP]
+> **Work chapter by chapter.** Each chapter starts with its goal and ends with a checklist. Tick the boxes as you go — if a box stays empty, fix that before moving on. Don't stack shit on shit.
+
 Welcome to Anomaly Studio. This tutorial is for modding beginners who want to build something real — a small living base with people, a trader, and quests — without first spending weeks learning config files and scripts by hand.
 
 You will build, step by step:
@@ -13,6 +24,7 @@ You will build, step by step:
 
 No prior modding knowledge is required. Technical terms are explained where they first appear, and there is a glossary at the end.
 
+> [!WARNING]
 > **Honest status — please read this first**
 >
 > Anomaly Studio is **alpha software**. The current public release is `v0.1.1-alpha` (a tech demo); newer work described here may only exist in the source repository until the next release. Expect rough edges.
@@ -27,27 +39,39 @@ No prior modding knowledge is required. Technical terms are explained where they
 
 ## Contents
 
-1. [What Anomaly Studio does](#1-what-anomaly-studio-does)
-2. [Installation and first start](#2-installation-and-first-start)
-3. [Connect your Anomaly folder](#3-connect-your-anomaly-folder)
-4. [The interface at a glance](#4-the-interface-at-a-glance)
-5. [Load a level: the Promzone](#5-load-a-level-the-promzone)
-6. [Camera, selection, and inspection](#6-camera-selection-and-inspection)
-7. [Place, move, and snap your first object](#7-place-move-and-snap-your-first-object)
-8. [Base building blocks: NPCs and Smart Terrains](#8-base-building-blocks-npcs-and-smart-terrains)
-9. [Build the station base](#9-build-the-station-base)
-10. [Create a dialog](#10-create-a-dialog)
-11. [Build a quest as a Blueprint](#11-build-a-quest-as-a-blueprint)
-12. [Validation and pre-flight checks](#12-validation-and-pre-flight-checks)
-13. [Export as MO2 package or .db0](#13-export-as-mo2-package-or-db0)
-14. [Playtest in the game](#14-playtest-in-the-game)
-15. [Troubleshooting](#15-troubleshooting)
-16. [Glossary](#16-glossary)
-17. [Next steps](#17-next-steps)
+| # | Chapter | ⏱️ | You will have |
+|---|---|---|---|
+| 1 | [What Anomaly Studio does](#1-what-anomaly-studio-does) | 5 min | The big picture |
+| 2 | [Installation and first start](#2-installation-and-first-start) | 10 min | Studio running |
+| 3 | [Connect your Anomaly folder](#3-connect-your-anomaly-folder) | 5 min | Game data indexed (VFS) |
+| 4 | [The interface at a glance](#4-the-interface-at-a-glance) | 5 min | Tab overview |
+| 5 | [Load a level: the Promzone](#5-load-a-level-the-promzone) | 10 min | Level in 3D |
+| 6 | [Camera, selection, and inspection](#6-camera-selection-and-inspection) | 10 min | Controls in your fingers |
+| 7 | [Place, move, and snap your first object](#7-place-move-and-snap-your-first-object) | 15 min | First placed object |
+| 8 | [Base building blocks: NPCs and Smart Terrains](#8-base-building-blocks-npcs-and-smart-terrains) | 10 min | Concepts understood |
+| 9 | [Build the station base](#9-build-the-station-base) | 45 min | Base placed |
+| 10 | [Create a dialog](#10-create-a-dialog) | 20 min | Trader dialog |
+| 11 | [Build a quest as a Blueprint](#11-build-a-quest-as-a-blueprint) | 40 min | Repeatable + main quest |
+| 12 | [Validation and pre-flight checks](#12-validation-and-pre-flight-checks) | 10 min | Green gate |
+| 13 | [Export as MO2 package or .db0](#13-export-as-mo2-package-or-db0) | 10 min | Mod package |
+| 14 | [Playtest in the game](#14-playtest-in-the-game) | 30 min | Base alive in-game |
+| 15 | [Troubleshooting](#15-troubleshooting) | as needed | Fixes |
+| 16 | [Glossary](#16-glossary) | reference | Terms |
+| 17 | [Next steps](#17-next-steps) | 5 min | Ideas to grow |
+
+**Your journey:**
+
+```text
+Install ──▶ Connect ──▶ Load level ──▶ Place ──▶ Build base ──▶ Dialog ──▶ Quests ──▶ Validate ──▶ Export ──▶ Playtest
+  Ch.2       Ch.3         Ch.5         Ch.7       Ch.9         Ch.10      Ch.11       Ch.12       Ch.13      Ch.14
+```
 
 ---
 
 ## 1. What Anomaly Studio does
+
+> [!NOTE]
+> 🎯 **Goal:** Understand what the Studio does for you · ⏱️ **Time:** 5 min · 🏁 **Result:** You know why you don't edit config files by hand
 
 Modding S.T.A.L.K.E.R. Anomaly traditionally means unpacking tens of gigabytes of `.db0` archives, editing text configs (`.ltx`, `.xml`), writing Lua scripts, and compiling spawns with separate tools. One forgotten registration in one of ten files and your quest never appears in the PDA.
 
@@ -61,9 +85,16 @@ Anomaly Studio takes a different approach:
 
 Think of it like this: you describe *what* should exist and *what should happen*; the Studio generates and registers the technical files for you.
 
+**✅ Chapter checklist**
+
+- [ ] I can explain VFS, Blueprint, and validator in one sentence each
+
 ---
 
 ## 2. Installation and first start
+
+> [!NOTE]
+> 🎯 **Goal:** Get the Studio running · ⏱️ **Time:** 10 min · 🏁 **Result:** Studio window or browser UI open
 
 ### Option A: Release archive (recommended for beginners)
 
@@ -85,11 +116,20 @@ Then open <http://127.0.0.1:8780> in your browser. The server only binds to `127
 
 Stop the server with `Ctrl+C` in the terminal.
 
+> [!IMPORTANT]
 > **Disk space:** The Studio materializes level and texture data from the `.db0` archives into a cache folder (`.studio_cache`). Plan several gigabytes of free space on that drive. A full disk is a common cause of level-loading errors.
+
+**✅ Chapter checklist**
+
+- [ ] Studio starts without errors
+- [ ] I know how to stop it again
 
 ---
 
 ## 3. Connect your Anomaly folder
+
+> [!NOTE]
+> 🎯 **Goal:** Point the Studio at your game · ⏱️ **Time:** 5 min · 🏁 **Result:** Archives indexed, path shows Valid
 
 On first launch, tell the Studio where your game lives:
 
@@ -106,9 +146,17 @@ The Studio now indexes your archives in the background. This index is the **VFS*
 
 *Screenshot note: the export tab. A dedicated settings screenshot for the current design is still pending — see the placeholder list at the end of this tutorial.*
 
+**✅ Chapter checklist**
+
+- [ ] Anomaly path shows Valid with archive count
+- [ ] MO2 path set (or consciously skipped)
+
 ---
 
 ## 4. The interface at a glance
+
+> [!NOTE]
+> 🎯 **Goal:** Know where everything lives · ⏱️ **Time:** 5 min · 🏁 **Result:** You can name all five tabs
 
 The Studio is organized in tabs. You will use all of them in this tutorial:
 
@@ -124,9 +172,19 @@ Below the work area is the **console**: a log that tells you honestly what happe
 
 ![Story, Dialog & Quest Builder](tutorial-images/story-quest-builder.png)
 
+*Tab 1: dialogs and quests as a visual node graph.*
+
+**✅ Chapter checklist**
+
+- [ ] I found the console
+- [ ] I know Ctrl+Z / Ctrl+Y work everywhere
+
 ---
 
 ## 5. Load a level: the Promzone
+
+> [!NOTE]
+> 🎯 **Goal:** See the Promzone in 3D · ⏱️ **Time:** 10 min · 🏁 **Result:** Station visible, spawns listed
 
 1. Open tab **2. 3D World & Eden Placement**.
 2. In the level list on the left, search for `promzona` and click it.
@@ -137,11 +195,22 @@ You should now see the Promzone terrain, buildings, and the train station area. 
 
 ![Promzone loaded](tutorial-images/promzone-station.png)
 
+*The Promzone loaded in tab 2 — terrain, station, and existing spawns.*
+
+> [!TIP]
 > **Gray buildings?** Missing textures usually mean the texture belongs to a part of the game or addon that is not mounted, or Pillow is missing in a source install. See [Troubleshooting](#15-troubleshooting).
+
+**✅ Chapter checklist**
+
+- [ ] Level loaded with textures
+- [ ] Existing spawns visible in list and 3D
 
 ---
 
 ## 6. Camera, selection, and inspection
+
+> [!NOTE]
+> 🎯 **Goal:** Move and inspect confidently · ⏱️ **Time:** 10 min · 🏁 **Result:** Camera controls feel natural
 
 Learn these controls now; you will use them constantly:
 
@@ -161,9 +230,17 @@ Click any existing spawn — for example a campfire near the station. The **insp
 Fly to the train station. In the Promzone, the station is the Smart Terrain `prom_9` ("Yuzhniy train station") — it already has campfires, sitting points, guard paths, and a surge hideout. Our base will *add* life to this place instead of replacing what is there. That is the golden rule of good modding: **extend, don't overwrite.**
 
 
+**✅ Chapter checklist**
+
+- [ ] I can orbit, zoom, pan, and fly
+- [ ] I clicked a spawn and read the inspector
+
 ---
 
 ## 7. Place, move, and snap your first object
+
+> [!NOTE]
+> 🎯 **Goal:** Place and adjust one object · ⏱️ **Time:** 15 min · 🏁 **Result:** Object placed, snapped, undo tested
 
 Before building the whole base, place one object and learn the tools.
 
@@ -179,15 +256,26 @@ Before building the whole base, place one object and learn the tools.
 
 ![Object placed and snapped](tutorial-images/placed-snapped.png)
 
+*Placed, moved, snapped: the gizmo and inspector stay in sync.*
+
 Useful habits from the start:
 
 - **Group related objects** (for example everything belonging to the trader corner) so you can hide, lock, or move them together.
 - **Name things clearly.** `station_trader` will still make sense in a month; `object_17` will not.
 - **Save often.** The Studio autosaves, but an explicit save before big changes is cheap insurance.
 
+**✅ Chapter checklist**
+
+- [ ] Object placed on terrain
+- [ ] Snap to ground with G works
+- [ ] Undo/redo tested
+
 ---
 
 ## 8. Base building blocks: NPCs and Smart Terrains
+
+> [!NOTE]
+> 🎯 **Goal:** Understand NPCs, routines, Smart Terrains · ⏱️ **Time:** 10 min · 🏁 **Result:** You know what makes a base alive
 
 A base is more than placed objects. Three concepts make it alive:
 
@@ -205,11 +293,20 @@ The Promzone station already has one (`prom_9`), so our base reuses it: existing
 
 For the game to know your base exists, several registries must agree: simulation, PDA map markers, dialogs, tasks, faction relations. Doing this by hand means editing many files and forgetting one. In the Studio, these registrations are generated and checked at export — the validator complains if, for example, a quest target points nowhere or a dialog is not registered.
 
+> [!WARNING]
 > **New game warning:** New Smart Terrains and simulation squads are baked into a savegame when it is created. Plan on starting a **new game** to test a new base. This is normal for Anomaly mods, not a Studio limitation.
+
+**✅ Chapter checklist**
+
+- [ ] I know why prom_9 is reused, not replaced
+- [ ] New-game requirement understood
 
 ---
 
 ## 9. Build the station base
+
+> [!NOTE]
+> 🎯 **Goal:** Build the whole station base · ⏱️ **Time:** 45 min · 🏁 **Result:** Trader, mechanic, stalkers, guards, patrol placed
 
 Now the real thing. Our design is small and cozy, like the rookie village in the Cordon:
 
@@ -244,9 +341,18 @@ Design tips that make a base feel alive:
 - **Small is fine.** Eight people with routines feel more alive than thirty statues.
 - **Leave room to grow.** You can add a second faction base at the other end of the map later and let patrols clash in the middle.
 
+**✅ Chapter checklist**
+
+- [ ] All people and comfort objects placed and snapped
+- [ ] Patrol loop defined
+- [ ] Project saved
+
 ---
 
 ## 10. Create a dialog
+
+> [!NOTE]
+> 🎯 **Goal:** Give the trader a voice · ⏱️ **Time:** 20 min · 🏁 **Result:** Intro dialog with choices
 
 Dialogs are conversations: lines, choices, and effects (start a quest, give an item, set a flag). Build the trader's introduction:
 
@@ -263,9 +369,19 @@ Keep dialogs short and functional at first. You can add flavor later; a working 
 
 ![Quest and dialog graph](tutorial-images/story-quest-builder.png)
 
+*Nodes and typed wires: if a wire refuses, the message says why.*
+
+**✅ Chapter checklist**
+
+- [ ] Dialog graph saved
+- [ ] Choices branch and end cleanly
+
 ---
 
 ## 11. Build a quest as a Blueprint
+
+> [!NOTE]
+> 🎯 **Goal:** Build quests as Blueprints · ⏱️ **Time:** 40 min · 🏁 **Result:** Repeatable quest + main quest wired
 
 Quests in the Studio are **Blueprint graphs**: boxes (nodes) connected by wires. The main node types are:
 
@@ -299,9 +415,18 @@ Now a short story in three beats:
 
 Important design rule: **every quest must be finishable and failable without softlocking.** If the player cancels or fails, the quest should become available again or end cleanly — never leave the player stuck with an impossible objective. The validator checks exactly this.
 
+**✅ Chapter checklist**
+
+- [ ] Artifact-fetch quest validated in graph
+- [ ] Main quest beats connected
+- [ ] Cancel/retake path exists
+
 ---
 
 ## 12. Validation and pre-flight checks
+
+> [!NOTE]
+> 🎯 **Goal:** Let the validator protect you · ⏱️ **Time:** 10 min · 🏁 **Result:** Pre-flight green
 
 Before export, let the Studio check your work:
 
@@ -315,9 +440,19 @@ This gate is your friend. A blocked export with a clear message is the Studio pr
 
 ![Export and spawn check](tutorial-images/export-spawn-check.png)
 
+*Tab 4: pre-flight gate and export. Green means go.*
+
+**✅ Chapter checklist**
+
+- [ ] No errors left
+- [ ] Warnings read and understood
+
 ---
 
 ## 13. Export as MO2 package or .db0
+
+> [!NOTE]
+> 🎯 **Goal:** Export your mod · ⏱️ **Time:** 10 min · 🏁 **Result:** MO2 package or .db0 in output folder
 
 1. Open tab **4. .db0 Export & Spawn Check**.
 2. Choose the format:
@@ -328,9 +463,17 @@ This gate is your friend. A blocked export with a clear message is the Studio pr
 
 Your exported mod contains only *your* additions — no game assets are copied or redistributed. Anyone using it needs their own Anomaly installation (and New Levels for the Promzone).
 
+**✅ Chapter checklist**
+
+- [ ] Export finished without blocked gate
+- [ ] Package contents checked
+
 ---
 
 ## 14. Playtest in the game
+
+> [!NOTE]
+> 🎯 **Goal:** See your base alive · ⏱️ **Time:** 30 min · 🏁 **Result:** Playtest notes written
 
 Time to see your base alive:
 
@@ -346,11 +489,28 @@ Time to see your base alive:
 4. Write down everything that looks wrong, with screenshots if possible. "Trader stands inside the desk" is a fixable report; "base broken" is not.
 5. Fix in the Studio, re-export, retest. This loop — build, validate, export, playtest — is the whole craft.
 
+> [!IMPORTANT]
 > **Removing your mod:** Disable it in MO2 and start a fresh savegame. NPCs spawned by script into an existing savegame may not disappear cleanly from that save — another reason to test in a separate profile and save.
+
+**✅ Chapter checklist**
+
+- [ ] New game in copied MO2 profile
+- [ ] Dialog, trade, both quests tested
+- [ ] Issues written down with screenshots
 
 ---
 
 ## 15. Troubleshooting
+
+| Symptom | First check |
+|---|---|
+| Gray / missing textures | Pillow installed? Addon mounted? |
+| Level does not load | Console log, disk space, Anomaly path |
+| Export blocked | Read the validation message literally |
+| Quest softlocks | Reachable target? Cancel/retake path? |
+| NPCs do not appear | New game? Mod enabled in launched profile? |
+| `FEATURE_UNAVAILABLE` | Module not in your build yet — honest answer, not a bug |
+
 
 ### Textures are gray or missing
 
