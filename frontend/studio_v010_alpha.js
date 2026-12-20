@@ -644,6 +644,14 @@
           ? `Проверка завершена: ${res.pass_count} УСПЕШНО, ${res.warn_count} ПРЕДУПР., ${res.fail_count} ОШИБОК`
           : `Spawn & Load Check complete: ${res.pass_count} PASS, ${res.warn_count} WARN, ${res.fail_count} FAIL`;
       window.showStudioToast?.(msg, res.fail_count > 0);
+      // Paket S QA-06: the pack tab's own result log must show the
+      // outcome too, not stay on "Ready..." after its button ran.
+      const packLog = document.getElementById("packResultLog");
+      if (packLog) {
+        const lines = (res.checks || []).map(
+          (c) => `[${c.status}] (${c.code || ""}) ${c.msg_en || ""}`.trim());
+        packLog.textContent = [msg, ...lines].join("\n");
+      }
       return res;
     } catch (e) {
       window.showStudioToast?.("Spawn & Load Check error: " + e, true);

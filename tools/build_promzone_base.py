@@ -37,6 +37,10 @@ def main() -> int:
     parser.add_argument("--all-spawn", default="",
                         help="optional read-only all.spawn for "
                              "site validation")
+    parser.add_argument("--zip", default="",
+                        help="also package the gated export tree as "
+                             "an MO2-installable zip at this path "
+                             "(outside the repo)")
     args = parser.parse_args()
 
     parsed = None
@@ -56,14 +60,20 @@ def main() -> int:
         return 1
     exported = base.export_base(args.output, applied["lua_code"],
                                 parsed=parsed)
+    mo2_zip = None
+    if args.zip and exported["ok"]:
+        # Only a gate-passed tree is packaged; a blocked export
+        # never becomes an installable archive.
+        mo2_zip = base.write_mo2_zip(args.output, args.zip)
     report = {
-        "ok": exported["ok"],
+        "ok": exported["ok"] and (mo2_zip is None or mo2_zip["ok"]),
         "analysis": analysis,
         "applied": {k: v for k, v in applied.items() if k != "lua_code"},
         "export": exported,
+        "mo2_zip": mo2_zip,
     }
     print(json.dumps(report, indent=2, ensure_ascii=False))
-    return 0 if exported["ok"] else 1
+    return 0 if report["ok"] else 1
 
 
 if __name__ == "__main__":

@@ -883,11 +883,14 @@ function switchTab(tab) {
       if (ogfScene) ogfRenderer.render(ogfScene, ogfCamera);
     }
     const ogfListEl = document.getElementById('ogfList');
-    if (ogfListEl && ogfListEl.children.length === 0 && typeof searchOgfList === 'function') {
+    if (ogfListEl && !ogfListEl.querySelector('.list-item') && typeof searchOgfList === 'function') {
       searchOgfList();
     }
     if (!ogfGroup && typeof loadOgfModel === 'function') {
-      loadOgfModel(currentOgfPath || 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf');
+      // Paket S QA-05: opening the tab must not toast an error for the
+      // default model when only addon data is mounted; the inspector
+      // already shows the honest empty state (B-05).
+      loadOgfModel(currentOgfPath || 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf', null, { silent: true });
     }
   } else if (tab === 'map') {
     if (!window.__level3DLoadedOnce && overviewData && typeof loadLevel3D === 'function') {
@@ -3549,6 +3552,19 @@ async function searchOgfList() {
   const matches = (data && Array.isArray(data.matches)) ? data.matches : [];
   const container = document.getElementById('ogfList');
   container.innerHTML = '';
+  if (matches.length === 0) {
+    // Paket S QA-05: an empty list needs the same honest explanation
+    // as the viewer (B-05) -- addon-only mounts index no base meshes.
+    const div = document.createElement('div');
+    div.className = 'stat-card';
+    div.style.cssText = 'color:var(--text-muted);font-size:11px;line-height:1.55;';
+    div.textContent = q
+      ? `No OGF models match "${q}" in the mounted data.`
+      : 'No OGF models in the mounted data. Base-game models need the '
+        + 'Anomaly installation path in Settings; addon-only data only '
+        + 'contains that addon\'s models.';
+    container.appendChild(div);
+  }
   matches.forEach(rel => {
     const div = document.createElement('div');
     div.className = 'list-item';

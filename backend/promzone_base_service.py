@@ -1327,3 +1327,87 @@ def export_base(output_dir: str | Path, spawn_lua_code: str,
              "resolved_external", "unresolved", "own_counts",
              "external_complete_kinds")},
     }
+
+
+# Extensions that must never ship in the base package: game data
+# (meshes, archives, spawn binaries, textures) stays out -- the
+# export is text configs/scripts only (Paket S MO2-Zip-Endabnahme).
+MO2_ZIP_FORBIDDEN_SUFFIXES = {
+    ".spawn", ".db0", ".ogf", ".dds", ".thm", ".xr", ".geom",
+    ".cform", ".ai", ".details", ".hom", ".snd_env",
+}
+
+
+def write_mo2_zip(export_dir: str | Path, zip_path: str | Path,
+                  version: str = "0.1.0") -> Dict[str, Any]:
+    """Package a gated export tree as an MO2-installable zip.
+
+    Paket S: the export tree alone is a loose ``gamedata/`` folder;
+    MO2 users install from an archive, so packaging must be a
+    reproducible step, not a manual zip.  Layout matches the studio
+    quest zip (``quest_logic_service.build_moddb_addon_zip``):
+    ``gamedata/...`` at the archive root plus ``meta.ini``.
+    Deterministic: sorted entries, fixed timestamps, so rebuilding
+    the same tree yields the same sha256.  Refuses (ok=False,
+    nothing written) when the tree is missing or contains game
+    data -- a blocked package is reported, never faked.
+    """
+    import hashlib
+    import zipfile
+
+    from atomic_io import atomic_output_path
+
+    root = Path(export_dir)
+    gd = root / "gamedata"
+    if not gd.is_dir():
+        return {"ok": False,
+                "error": f"export tree has no gamedata/: {root}"}
+    files = sorted(
+        p for p in gd.rglob("*") if p.is_file() and not p.is_symlink())
+    if not files:
+        return {"ok": False, "error": f"export gamedata is empty: {gd}"}
+    forbidden = [str(p.relative_to(root)) for p in files
+                 if p.suffix.lower() in MO2_ZIP_FORBIDDEN_SUFFIXES]
+    if forbidden:
+        return {"ok": False,
+                "error": "game data must not ship in the base zip: "
+                         + ", ".join(forbidden)}
+    target = validate_write_target(
+        zip_path, purpose="promzone base MO2 zip")
+    if target.suffix.lower() != ".zip":
+        return {"ok": False,
+                "error": f"MO2 package must end in .zip: {target}"}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    meta_ini = (
+        "[General]\n"
+        "gameName=stalkeranomaly\n"
+        "modid=0\n"
+        f"version={version}\n"
+        f"newestVersion={version}\n"
+        'category="Quests, Storylines & Gameplay"\n'
+        f"installationFile={target.name}\n"
+        'comments="Promzone Yuzhniy station base (prom_9) built '
+        'with Anomaly Studio; see docs/promzone-base.md"\n'
+        'notes="Exported directly from Anomaly 1.5.3 Studio"\n'
+    )
+    entries = ["meta.ini"] + [
+        p.relative_to(root).as_posix() for p in files]
+    with atomic_output_path(target, backup=True) as tmp_zip, \
+            zipfile.ZipFile(tmp_zip, "w",
+                            compression=zipfile.ZIP_DEFLATED) as zf:
+        info = zipfile.ZipInfo("meta.ini", date_time=(1980, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
+        zf.writestr(info, meta_ini.encode("utf-8"))
+        for path in files:
+            arc = path.relative_to(root).as_posix()
+            info = zipfile.ZipInfo(arc, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, path.read_bytes())
+    data = target.read_bytes()
+    return {
+        "ok": True,
+        "zip_path": str(target),
+        "size_bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "entries": entries,
+    }
