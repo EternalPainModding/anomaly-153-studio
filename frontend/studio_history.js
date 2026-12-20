@@ -34,6 +34,10 @@
   function createStudioHistory(options) {
     const opts = options || {};
     const limit = Math.max(1, Math.floor(opts.limit || 200));
+    // Snapshot entries hold a full spawn-list/graph JSON each; 200 of
+    // them on a large level would pin hundreds of MB. Cap total bytes
+    // too (oldest entries drop first, at least one always stays).
+    const maxBytes = Math.max(1024, Math.floor(opts.maxBytes || 32 * 1024 * 1024));
     const onChange = typeof opts.onChange === "function" ? opts.onChange : null;
     const now = typeof opts.now === "function" ? opts.now : () => Date.now();
 
@@ -50,6 +54,8 @@
         undoEntries: undoStack.map((e) => ({ kind: e.kind, label: e.label })),
         redoEntries: redoStack.map((e) => ({ kind: e.kind, label: e.label })),
         busy,
+        snapshotBytes: undoStack.concat(redoStack)
+          .reduce((sum, e) => sum + entryBytes(e), 0),
       };
     }
 
@@ -63,9 +69,26 @@
       }
     }
 
+    function entryBytes(entry) {
+      if (entry.type !== "snapshot") return 0;
+      let n = 0;
+      for (const state of [entry.before, entry.after]) {
+        if (state === null || state === undefined) continue;
+        n += typeof state === "string" ? state.length : JSON.stringify(state).length;
+      }
+      return n;
+    }
+
     function trim() {
       while (undoStack.length > limit) undoStack.shift();
       while (redoStack.length > limit) redoStack.shift();
+      let total = 0;
+      for (const e of undoStack) total += entryBytes(e);
+      for (const e of redoStack) total += entryBytes(e);
+      while (total > maxBytes && undoStack.length + redoStack.length > 1) {
+        const dropped = undoStack.length ? undoStack.shift() : redoStack.shift();
+        total -= entryBytes(dropped);
+      }
     }
 
     function checkEntry(kind, label) {

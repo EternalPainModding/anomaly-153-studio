@@ -1635,7 +1635,11 @@
       if (data && !data.error && window.studioGhostGroup3D) {
         const holder = window.studioGhostGroup3D.getObjectByName("GhostOgfHolder");
         if (holder) {
-          while (holder.children.length > 0) holder.remove(holder.children[0]);
+          while (holder.children.length > 0) {
+            const oldGhost = holder.children[0];
+            holder.remove(oldGhost);
+            window.disposeStudioObject3D?.(oldGhost);
+          }
           const ogfObj = window.createThreeObjectFromOgfData(data, window.currentLevel || "l01_escape", true, false);
           ogfObj.traverse((m) => {
             if (m.isMesh && m.material) {
@@ -2218,6 +2222,37 @@
       .catch(() => {});
   };
 
+  let _placedShared = null;
+  function placedSharedAssets(THREE) {
+    if (_placedShared) return _placedShared;
+    const ringGeom = new THREE.RingGeometry(0.45, 0.68, 28);
+    ringGeom.rotateX(-Math.PI / 2);
+    const dirGeom = new THREE.ConeGeometry(0.14, 0.38, 8);
+    dirGeom.rotateX(Math.PI / 2);
+    const mk = (params) => {
+      const m = new THREE.MeshBasicMaterial(params);
+      m.userData.shared = true;
+      return m;
+    };
+    [ringGeom, dirGeom].forEach((g) => { g.userData.shared = true; });
+    const cageGeom = new THREE.BoxGeometry(0.75, 1.2, 0.75);
+    cageGeom.userData.shared = true;
+    _placedShared = {
+      ringGeom,
+      dirGeom,
+      cageGeom,
+      ringMat: mk({ color: 0x38bdf8, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.7 }),
+      ringMatSel: mk({ color: 0x10b981, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }),
+      dirMat: mk({ color: 0x38bdf8, depthTest: false }),
+      dirMatSel: mk({ color: 0x10b981, depthTest: false }),
+      cageMat: mk({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.25 }),
+      cageMatSel: mk({ color: 0x10b981, wireframe: true, transparent: true, opacity: 0.55 }),
+      cageMatHidden: mk({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.0 }),
+      cageMatSelLoaded: mk({ color: 0x10b981, wireframe: true, transparent: true, opacity: 0.65 }),
+    };
+    return _placedShared;
+  }
+
   window.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;
   function renderPlaced3DObjectsOnMap() {
     const sel = document.getElementById("selPlacedEntityList");
@@ -2237,7 +2272,10 @@
     if (window.transformControl && window.transformControl.object?.userData?.studioObjectId) {
       window.transformControl.detach();
     }
-    if (studioPlacementGroup3D) scene.remove(studioPlacementGroup3D);
+    if (studioPlacementGroup3D) {
+      scene.remove(studioPlacementGroup3D);
+      window.disposeStudioObject3D?.(studioPlacementGroup3D);
+    }
     studioPlacementGroup3D = new THREE.Group();
     studioPlacementGroup3D.name = "StudioPlacedObjects3D";
     window.studioPlacementGroup3D = studioPlacementGroup3D;
@@ -2251,28 +2289,17 @@
       g.scale.set(sc, sc, sc);
       g.userData = { studioObjectId: o.id, placedObject: o };
 
-      // 1. SDK Ground Ring + Facing Direction Cone
-      const ringGeom = new THREE.RingGeometry(0.45, 0.68, 28);
-      ringGeom.rotateX(-Math.PI / 2);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: isSel ? 0x10b981 : 0x38bdf8,
-        side: THREE.DoubleSide,
-        depthTest: false,
-        transparent: true,
-        opacity: isSel ? 0.95 : 0.7,
-      });
-      const ringMesh = new THREE.Mesh(ringGeom, ringMat);
+      // 1. SDK Ground Ring + Facing Direction Cone (shared geom/materials)
+      const shared = placedSharedAssets(THREE);
+      const ringMesh = new THREE.Mesh(
+        shared.ringGeom, isSel ? shared.ringMatSel : shared.ringMat);
       ringMesh.position.y = 0.03;
       ringMesh.renderOrder = 990;
       ringMesh.userData = { studioObjectId: o.id, placedObject: o };
       g.add(ringMesh);
 
-      const dirGeom = new THREE.ConeGeometry(0.14, 0.38, 8);
-      dirGeom.rotateX(Math.PI / 2);
       const dirMesh = new THREE.Mesh(
-        dirGeom,
-        new THREE.MeshBasicMaterial({ color: isSel ? 0x10b981 : 0x38bdf8, depthTest: false })
-      );
+        shared.dirGeom, isSel ? shared.dirMatSel : shared.dirMat);
       dirMesh.position.set(0, 0.08, 0.78);
       dirMesh.renderOrder = 991;
       dirMesh.userData = { studioObjectId: o.id, placedObject: o };
@@ -2280,14 +2307,7 @@
 
       // 2. Fallback wireframe cage (shown immediately and kept as subtle selection bounds)
       const fallbackCage = new THREE.Mesh(
-        new THREE.BoxGeometry(0.75, 1.2, 0.75),
-        new THREE.MeshBasicMaterial({
-          color: isSel ? 0x10b981 : 0x38bdf8,
-          wireframe: true,
-          transparent: true,
-          opacity: isSel ? 0.55 : 0.25,
-        })
-      );
+        shared.cageGeom, isSel ? shared.cageMatSel : shared.cageMat);
       fallbackCage.position.y = 0.6;
       fallbackCage.userData = { studioObjectId: o.id, placedObject: o };
       g.add(fallbackCage);
@@ -2311,14 +2331,13 @@
             box.getSize(sz);
             box.getCenter(center);
             g.worldToLocal(center);
-            fallbackCage.geometry.dispose();
-            fallbackCage.geometry = new THREE.BoxGeometry(
-              Math.max(sz.x, 0.35),
-              Math.max(sz.y, 0.35),
-              Math.max(sz.z, 0.35)
+            fallbackCage.scale.set(
+              Math.max(sz.x, 0.35) / 0.75,
+              Math.max(sz.y, 0.35) / 1.2,
+              Math.max(sz.z, 0.35) / 0.75
             );
             fallbackCage.position.copy(center);
-            fallbackCage.material.opacity = isSel ? 0.65 : 0.0;
+            fallbackCage.material = isSel ? shared.cageMatSelLoaded : shared.cageMatHidden;
           }
         });
       }

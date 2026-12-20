@@ -1,0 +1,96 @@
+"""Frontend performance hardening (Phase 1.6, Nils: 'bissl auf
+Performance achten'): bounded caches, history byte budget, shared
+geometries/materials, dispose paths. Logic parts run under Node."""
+import pathlib
+import shutil
+import subprocess
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FE = ROOT / "frontend"
+
+NODE_SCRIPT = r"""
+const assert = require("assert");
+const { createLruCache } = require(process.argv[1] + "/frontend/studio_utils.js");
+const { createStudioHistory } = require(process.argv[1] + "/frontend/studio_history.js");
+
+// LRU: recency refresh + eviction callback + hard bound
+const evicted = [];
+const c = createLruCache(3, (k) => evicted.push(k));
+c.set("a", 1); c.set("b", 2); c.set("c", 3);
+assert.strictEqual(c.get("a"), 1);       // a now most-recent
+c.set("d", 4);                            // evicts b (least recent)
+assert.deepStrictEqual(evicted, ["b"]);
+assert.strictEqual(c.size, 3);
+assert.strictEqual(c.has("b"), false);
+for (let i = 0; i < 1000; i++) c.set("k" + i, i);
+assert.strictEqual(c.size, 3);            // never grows past the cap
+
+// History byte budget: many large snapshots trim oldest first
+const h = createStudioHistory({ limit: 200, maxBytes: 10000 });
+const world = { value: "x".repeat(2000) };
+for (let i = 0; i < 20; i++) {
+  world.value = String(i) + "x".repeat(2000);
+  h.recordSnapshot({
+    kind: "spawn", label: "edit " + i,
+    before: world.value,
+    capture: () => world.value,
+    restore: (snap) => { world.value = snap; },
+  });
+}
+const st = h.state();
+assert.ok(st.snapshotBytes <= 10000, "bytes " + st.snapshotBytes);
+assert.ok(st.undoCount >= 1 && st.undoCount < 20, "count " + st.undoCount);
+assert.strictEqual(st.undoLabel, "edit 19");  // newest survives
+console.log("PERF_NODE_TESTS_PASS");
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class TestPerfLogicNode(unittest.TestCase):
+    def test_lru_and_history_byte_budget(self):
+        proc = subprocess.run(
+            ["node", "-e", NODE_SCRIPT, str(ROOT)],
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("PERF_NODE_TESTS_PASS", proc.stdout)
+
+
+class TestPerfWiring(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.index = (FE / "index.html").read_text(encoding="utf-8")
+        cls.v010 = (FE / "studio_v010_alpha.js").read_text(encoding="utf-8")
+
+    def test_caches_bounded(self):
+        self.assertIn("createLruCache(256", self.index)   # textures
+        self.assertIn("createLruCache(128", self.index)   # OGF data
+        self.assertNotIn("const loadedTexCache = {}", self.index)
+        self.assertNotIn("const loadedOgfPromiseCache = {}", self.index)
+
+    def test_no_quadratic_marker_highlight(self):
+        # Highlight/rebuild loops must use the O(N) index set, not a
+        # per-marker .some() scan over loaded OGF children (O(N*M)).
+        for fn in ("function updateSpawnMarkerHighlight() {",
+                   "function rebuildSpawnMarkers() {"):
+            body = self.index.split(fn)[1].split("\n}\n")[0]
+            self.assertNotIn(".some(", body, fn)
+            self.assertIn("loadedSpawnOgfIndexSet()", body, fn)
+
+    def test_shared_marker_and_placed_assets(self):
+        self.assertIn("spawnMarkerMaterial", self.index)
+        self.assertIn("placedSharedAssets", self.v010)
+        # Per-object allocation in the placed render loop is gone.
+        render = self.v010.split("function renderPlaced3DObjectsOnMap() {")[1]
+        render = render.split("runFullMultiTabBrowserQA")[0]
+        self.assertNotIn("new THREE.RingGeometry", render)
+        self.assertNotIn("new THREE.ConeGeometry", render)
+        self.assertNotIn("new THREE.BoxGeometry", render)
+
+    def test_dispose_paths_present(self):
+        self.assertGreaterEqual(self.index.count("disposeStudioObject3D("), 8)
+        self.assertGreaterEqual(self.v010.count("disposeStudioObject3D"), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
