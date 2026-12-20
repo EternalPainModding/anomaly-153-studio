@@ -1589,6 +1589,18 @@ function initMap3D() {
     if (!isPieActive && mapControls && mapControls.enabled) {
       mapControls.update();
     }
+    // Paket AD: dynamic near plane.  The fixed 1m near clipped
+    // close inspection of objects; a fixed 0.05m near would
+    // z-fight across a whole level.  Near follows the orbit
+    // distance (overview ~1m as before, close-up 0.05m).
+    if (mapCamera && mapControls) {
+      const orbitDist = mapCamera.position.distanceTo(mapControls.target);
+      const wantNear = Math.min(1.0, Math.max(0.05, orbitDist / 200));
+      if (Math.abs(mapCamera.near - wantNear) / wantNear > 0.2) {
+        mapCamera.near = wantNear;
+        mapCamera.updateProjectionMatrix();
+      }
+    }
     const isMapTabActive = Boolean(document.getElementById('tab-map')?.classList.contains('active'));
     const isOgfTabActive = Boolean(document.getElementById('tab-ogf')?.classList.contains('active'));
     if (isMapTabActive) {
@@ -2128,8 +2140,10 @@ async function loadLevel3DInner(levelName, loadToken) {
   // Final meta; while atlas/splat textures are still building
   // server-side, _textureDone keeps an honest pending note on it
   // and removes it when the last one arrives (Paket P).
+  const patrolNote = currentPatrols.length > 400
+    ? ` · Patrols shown 400/${currentPatrols.length}` : '';
   _finalMetaText =
-    `${(totalTriangles/1000).toFixed(1)}k Tris (Terrain ${(catCounts[0]/1000).toFixed(1)}k, Props ${((cformMeshes[1]?.geometry?.index ? cformMeshes[1].geometry.index.count / 3 : catCounts[1])/1000).toFixed(1)}k, Bushes ${(catCounts[4]/1000).toFixed(1)}k hidden) · ${(aiData.total_nodes || 0).toLocaleString('en-US')} AI · ${currentSpawns.length} Spawns${transitionCount ? ` · ${transitionCount} Transitions` : ''}${spawnSourceNote}`;
+    `${(totalTriangles/1000).toFixed(1)}k Tris (Terrain ${(catCounts[0]/1000).toFixed(1)}k, Props ${((cformMeshes[1]?.geometry?.index ? cformMeshes[1].geometry.index.count / 3 : catCounts[1])/1000).toFixed(1)}k, Bushes ${(catCounts[4]/1000).toFixed(1)}k hidden) · ${(aiData.total_nodes || 0).toLocaleString('en-US')} AI · ${currentSpawns.length} Spawns${transitionCount ? ` · ${transitionCount} Transitions` : ''}${patrolNote}${spawnSourceNote}`;
   if (window.__levelLoadTimer) {
     clearInterval(window.__levelLoadTimer);
     window.__levelLoadTimer = null;
@@ -2439,10 +2453,23 @@ function rebuildSpawnMarkers() {
   mapScene.add(spawnGroup);
 }
 
+const SPAWN_LIST_RENDER_CAP = 350;
 function renderSpawnList(spawns) {
   const container = document.getElementById('spawnList');
   container.innerHTML = '';
-  spawns.slice(0, 350).forEach((sp) => {
+  // Paket AD: the render cap used to truncate silently -- on a
+  // level with 975 spawns the list just ended at 350 with no
+  // hint that more exist.  Say so, with exact counts.
+  if (!spawns.length) {
+    const empty = document.createElement('div');
+    empty.className = 'list-item';
+    empty.style.cursor = 'default';
+    empty.innerHTML = '<div><strong>No spawns match</strong>'
+      + '<div class="sub">Clear the filter or load a level with spawns.</div></div>';
+    container.appendChild(empty);
+    return;
+  }
+  spawns.slice(0, SPAWN_LIST_RENDER_CAP).forEach((sp) => {
     const realIndex = currentSpawns.indexOf(sp);
     normalizeSpawnObject(sp, realIndex >= 0 ? realIndex : 0);
     const div = document.createElement('div');
@@ -2464,6 +2491,15 @@ function renderSpawnList(spawns) {
     div.onclick = () => selectSpawn(realIndex, true);
     container.appendChild(div);
   });
+  if (spawns.length > SPAWN_LIST_RENDER_CAP) {
+    const more = document.createElement('div');
+    more.className = 'list-item';
+    more.id = 'spawnListTruncationNote';
+    more.style.cursor = 'default';
+    more.innerHTML = `<div><strong>Showing first ${SPAWN_LIST_RENDER_CAP} of ${spawns.length} spawns</strong>`
+      + '<div class="sub">Filter by name / section / .ogf above to narrow the list — all spawns are in the 3D view.</div></div>';
+    container.appendChild(more);
+  }
 }
 
 function filterSpawns() {

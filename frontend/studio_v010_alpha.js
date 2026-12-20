@@ -1899,6 +1899,11 @@
             <button class="btn" id="btnDuplicatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#34d399;color:#6ee7b7;" title="Duplicate all selected placed objects, offset by the Move Δ values above (0/0/0 = copies on top, then Move Selected). Copies get fresh ids/names; story_id is cleared on copies so it stays unique. Atomic, one undo step; locked groups refuse. The copies become the selection.">Duplicate Selected</button>
             <button class="btn" id="btnDeletePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#ef4444;color:#f87171;" title="Delete all selected placed objects (atomic, one undo step; locked groups refuse the whole delete).">Delete Selected</button>
           </div>
+          <div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:5px;align-items:center;" title="Array: create this many additional copies of every selected placed object, each one Move Δ step further along (rows of fence posts, lamps, crates). Copies keep group/rotation/scale, story_id is cleared, AI ids are rebound per copy. Atomic, one undo step; locked groups refuse. The copies become the selection.">
+            <span style="font-size:10.5px;color:#94a3b8;">Array copies</span>
+            <input type="text" inputmode="numeric" id="inpPlacedArrayCount" class="search-box" value="3" title="Additional copies per selected object (1-100), each one Move Δ step further" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <button class="btn" id="btnArrayPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#34d399;color:#6ee7b7;" title="Array all selected placed objects: N additional copies each, stepped by the Move Δ values above (step must not be 0/0/0). Atomic, one undo step; locked groups refuse.">Array Selected</button>
+          </div>
           <div id="placedGroupStateBox" style="border:1px solid #1e3a5f;background:#0b1322;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
             <div style="font-size:11px;font-weight:700;color:#38bdf8;">Group visibility / lock (editor only)</div>
             <div id="lblPlacedGroupStateTarget" style="font-size:10.5px;color:#94a3b8;">Pick a group in the group filter above to hide or lock it. Hidden/locked objects still export.</div>
@@ -2018,6 +2023,9 @@
         });
         document.getElementById("btnDeletePlacedGroup")?.addEventListener("click", () => {
           window.deleteSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnArrayPlacedGroup")?.addEventListener("click", () => {
+          window.arraySelectedPlacedGroup?.();
         });
         document.getElementById("inpPlacedGroup")?.addEventListener("keydown", (ev) => {
           if (ev.key === "Enter") window.setSelectedPlacedGroup?.();
@@ -2742,7 +2750,7 @@
         ? "No placed object selected. Ctrl/Cmd+click in the list for multi-select."
         : ids.length === 1
           ? "1 placed object selected."
-          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Align, Distribute, Duplicate and Delete Selected apply to all; scale needs a single selection and is editor-only (spawns at scale 1 in-game).`;
+          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Align, Distribute, Duplicate, Array and Delete Selected apply to all; scale needs a single selection and is editor-only (spawns at scale 1 in-game).`;
     }
     // Paket AA: scale != 1 never reaches the engine spawn
     // (alife_create has position/angle only).  Say so where the
@@ -2794,6 +2802,11 @@
     if (delBtn) {
       delBtn.textContent = ids.length > 1
         ? `Delete Selected (${ids.length})` : "Delete Selected";
+    }
+    const arrayBtn = document.getElementById("btnArrayPlacedGroup");
+    if (arrayBtn) {
+      arrayBtn.textContent = ids.length > 1
+        ? `Array Selected (${ids.length})` : "Array Selected";
     }
   }
 
@@ -3159,6 +3172,8 @@
       renderPlaced3DObjectsOnMap();
       window.showStudioToast?.(
         `Duplicated ${res.changed_count} object(s) by (${dx}, ${dy}, ${dz}) — copies are now selected`
+        + (res.ai_rebound !== undefined
+          ? `; AI ids rebound for ${res.ai_rebound} copy/copies` : "")
         + (res.story_ids_cleared
           ? `; story_id cleared on ${res.story_ids_cleared} copy/copies (must stay unique).`
           : "."),
@@ -3167,6 +3182,67 @@
       renderPlaced3DObjectsOnMap();
       window.showStudioToast?.(
         `Duplicate selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+
+  window.arraySelectedPlacedGroup = async function () {
+    // Paket AD: atomic array -- N additional copies of every
+    // selected object, each one Move Δ step further along
+    // (backend group_array; one undo step, locked groups
+    // refuse, story_id cleared, AI ids rebound per copy).
+    // No optimistic local copies: on refusal nothing appears.
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Array Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const rawCount = (document.getElementById("inpPlacedArrayCount")?.value || "").trim();
+    const count = /^\d+$/.test(rawCount) ? Number(rawCount) : NaN;
+    if (!Number.isInteger(count) || count < 1 || count > 100) {
+      window.showStudioToast?.(
+        "Array Selected: copies must be a whole number between 1 and 100 (additional copies per selected object).", true);
+      return { ok: false };
+    }
+    const [dx, dy, dz] = placedDeltaValues();
+    if (![dx, dy, dz].every(Number.isFinite)) {
+      window.showStudioToast?.(
+        "Array Selected: ΔX/ΔY/ΔZ (array step) must be numbers (metres, empty is not 0).", true);
+      return { ok: false };
+    }
+    if (!dx && !dy && !dz) {
+      window.showStudioToast?.(
+        "Array Selected: step is 0/0/0 — copies would stack on the originals. Set a Move Δ step first.", true);
+      return { ok: false };
+    }
+    const res = await placedGroupOp("group_array",
+      { ids, count, dx, dy, dz });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      window.selectedStudioObjectIds = res.array_ids
+        || res.duplicated_ids || [];
+      window.selectedStudioObjectId =
+        window.selectedStudioObjectIds[0] || null;
+      window.recordPlacedObjectHistory?.(
+        `Array ${ids.length} placed object(s) x${count} step (${dx}, ${dy}, ${dz})`);
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Arrayed ${ids.length} object(s): ${res.changed_count} copies (${count} step(s) of ${dx}, ${dy}, ${dz}) — copies are now selected`
+        + (res.ai_rebound !== undefined
+          ? `; AI ids rebound for ${res.ai_rebound} copy/copies` : "")
+        + (res.story_ids_cleared
+          ? `; story_id cleared on ${res.story_ids_cleared} copy/copies (must stay unique).`
+          : "."),
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Array selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
         true);
     }
     return res;

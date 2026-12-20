@@ -196,6 +196,11 @@ MAX_GROUP_MOVE_DELTA = 10_000.0
 # (-180, 180]).  Ten full turns is authoring headroom, not a typo
 # amplifier; bigger values are refused, nothing changes.
 MAX_GROUP_ROTATE_DEG = 3_600.0
+# Paket AD: group_array additional copies per selected object.
+# 100 steps of e.g. fence/lamp posts is generous authoring; the
+# placed-object cap still bounds the total, and the total span
+# per axis is capped like a group_move delta (typo guard).
+MAX_ARRAY_COPIES = 100
 # Paket AA: editor scale bounds.  Scale is editor-only (the engine
 # spawn record / alife_create has position+angle, no scale), but it
 # still must stay a sane positive factor: 0/negative/huge values
@@ -1038,7 +1043,8 @@ def reset_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
 _PLACEMENT_OPS = ("list", "place", "move", "update", "rotate_scale",
                   "delete", "clear", "group_assign", "group_move",
                   "group_delete", "group_duplicate", "group_rotate",
-                  "group_align", "group_distribute", "group_state")
+                  "group_align", "group_distribute", "group_array",
+                  "group_state")
 
 
 def _group_locked_error(level: str, group: str, what: str) -> Dict[str, Any]:
@@ -1174,6 +1180,48 @@ def _placement_locked(targets, level, op):
         "export.",
         f"{op} отклонён: объекты в заблокированной группе; "
         "ничего не изменено.")
+
+
+def _rebind_placed_ai(level, entries, find_nearest_ai_fn, op):
+    """Rebind LVID/GVID for placed objects at new positions.
+
+    entries: [(object_id, x, y, z), ...].  The foreign callback
+    never runs under _STATE_LOCK.  Returns how many objects got
+    fresh AI ids; failures keep the old ids and are simply not
+    counted (callers report the count honestly).  Paket AD:
+    duplicate/array copies used to inherit the source LVID/GVID
+    even when offset far away, so the Lua export spawned them
+    with AI ids belonging to the source position.
+    """
+    if not find_nearest_ai_fn or not entries:
+        return 0
+    ai_updates: Dict[str, Dict[str, int]] = {}
+    for obj_id, mx, my, mz in entries:
+        try:
+            ai_res = find_nearest_ai_fn(level, mx, my, mz)
+            upd: Dict[str, int] = {}
+            if isinstance(ai_res, dict):
+                if "level_vertex_id" in ai_res:
+                    upd["lvid"] = int(ai_res["level_vertex_id"])
+                elif "vertex_id" in ai_res:
+                    upd["lvid"] = int(ai_res["vertex_id"])
+                if "game_vertex_id" in ai_res:
+                    upd["gvid"] = int(ai_res["game_vertex_id"])
+            if upd:
+                ai_updates[obj_id] = upd
+        except Exception:
+            logger.debug(
+                "find_nearest_ai_fn failed for %s of %s",
+                op, obj_id, exc_info=True)
+    rebound = 0
+    if ai_updates:
+        with _STATE_LOCK:
+            for obj in CURRENT_STATE.get("placed_objects") or []:
+                if isinstance(obj, dict) \
+                        and obj.get("id") in ai_updates:
+                    obj.update(ai_updates[obj["id"]])
+                    rebound += 1
+    return rebound
 
 
 def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Dict[str, Any]:
@@ -2167,7 +2215,7 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
         )
         return result
 
-    if op in ("group_delete", "group_duplicate"):
+    if op in ("group_delete", "group_duplicate", "group_array"):
         # Paket Y: multi-select delete/duplicate, atomic like
         # group_move.  Every id is validated before any mutation
         # or undo snapshot; one locked/missing/wrong-level object
@@ -2175,8 +2223,18 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
         # gets a fresh UUID id + unique name, and story_id is
         # cleared (it must stay unique -- copying it would create
         # two objects claiming one story identity in the export).
+        # Paket AD: group_array is the same copy machinery with
+        # `count` additional copies per selected object, each one
+        # step (dx/dy/dz) further along -- rows of fence posts,
+        # lamps, crates without N duplicate+move rounds.  Copies
+        # keep group/rotation/scale, story_id is cleared, and
+        # LVID/GVID are rebound at each copy position (duplicate
+        # copies used to inherit the source AI ids even when
+        # offset far away; the export then spawned them with AI
+        # ids belonging to the source position).
         delta = {}
-        if op == "group_duplicate":
+        array_count = 1
+        if op in ("group_duplicate", "group_array"):
             problems = []
             for key in ("dx", "dy", "dz"):
                 delta[key] = round(
@@ -2185,6 +2243,31 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                     problems.append(
                         f"'{key}' must be within "
                         f"+/-{MAX_GROUP_MOVE_DELTA:g} metres")
+            if op == "group_array":
+                raw_count = body.get("count")
+                if isinstance(raw_count, bool) \
+                        or not isinstance(raw_count, int) \
+                        or not 1 <= raw_count <= MAX_ARRAY_COPIES:
+                    problems.append(
+                        f"'count' must be an integer between 1 "
+                        f"and {MAX_ARRAY_COPIES} (additional "
+                        "copies per selected object)")
+                else:
+                    array_count = raw_count
+                if not problems and not any(delta.values()):
+                    problems.append(
+                        "array step is 0/0/0 -- copies would stack "
+                        "on the originals; set a Move delta as "
+                        "the step")
+                if not problems:
+                    for key in ("dx", "dy", "dz"):
+                        if abs(delta[key]) * array_count \
+                                > MAX_GROUP_MOVE_DELTA:
+                            problems.append(
+                                f"array span on '{key}' "
+                                f"({abs(delta[key]) * array_count:g} m) "
+                                f"exceeds "
+                                f"{MAX_GROUP_MOVE_DELTA:g} metres")
             if problems:
                 return make_error_response(
                     "INVALID_PLACEMENT_PAYLOAD",
@@ -2196,6 +2279,7 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
         ids, err = _placement_ids(body, op)
         if err is not None:
             return err
+        copies = []
         with _STATE_LOCK:
             objs = CURRENT_STATE.setdefault("placed_objects", [])
             targets, err = _placement_targets(objs, ids, level, op)
@@ -2204,7 +2288,7 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             err = _placement_locked(targets, level, op)
             if err is not None:
                 return err
-            if op == "group_duplicate":
+            if op in ("group_duplicate", "group_array"):
                 bad_pos = [
                     o for o in targets
                     if any(isinstance(o.get(a), bool)
@@ -2222,14 +2306,14 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                         f"({names}); nothing was changed.",
                         f"{op} отклонён: некорректные позиции; "
                         "ничего не изменено.")
-                if len(objs) + len(targets) > MAX_PLACED_OBJECTS:
+                new_count = len(targets) * array_count
+                if len(objs) + new_count > MAX_PLACED_OBJECTS:
                     return make_error_response(
                         "PLACED_OBJECTS_LIMIT",
-                        f"{op} refused: duplicating "
-                        f"{len(targets)} object(s) would exceed "
-                        f"the placed-object limit "
-                        f"({MAX_PLACED_OBJECTS}); nothing was "
-                        "changed.",
+                        f"{op} refused: creating {new_count} "
+                        f"copies would exceed the placed-object "
+                        f"limit ({MAX_PLACED_OBJECTS}); nothing "
+                        "was changed.",
                         "Достигнут лимит размещённых объектов; "
                         "ничего не изменено.")
             CURRENT_STATE["active_level"] = level
@@ -2256,27 +2340,41 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                     "redo_count": len(REDO_STACK),
                 }
             else:
-                push_undo_snapshot(
-                    f"Duplicate {len(targets)} placed object(s) "
-                    f"by ({delta['dx']}, {delta['dy']}, "
-                    f"{delta['dz']})",
-                    f"Дублирование {len(targets)} объектов")
-                copies = []
+                if op == "group_array":
+                    push_undo_snapshot(
+                        f"Array {len(targets)} placed object(s) "
+                        f"x{array_count} step ({delta['dx']}, "
+                        f"{delta['dy']}, {delta['dz']})",
+                        f"Массив из {len(targets)} объектов "
+                        f"x{array_count}")
+                else:
+                    push_undo_snapshot(
+                        f"Duplicate {len(targets)} placed "
+                        f"object(s) by ({delta['dx']}, "
+                        f"{delta['dy']}, {delta['dz']})",
+                        f"Дублирование {len(targets)} объектов")
                 story_cleared = 0
                 for src in targets:
-                    uid = uuid.uuid4().hex
-                    dup = copy.deepcopy(src)
-                    dup["id"] = f"obj_{uid}"
                     base = str(src.get("name") or src.get("id")
                                or "object")
-                    dup["name"] = f"{base}_copy_{uid[:8]}"
-                    dup["x"] = round(src["x"] + delta["dx"], 3)
-                    dup["y"] = round(src["y"] + delta["dy"], 3)
-                    dup["z"] = round(src["z"] + delta["dz"], 3)
-                    if dup.get("story_id"):
-                        dup["story_id"] = ""
-                        story_cleared += 1
-                    copies.append(dup)
+                    for step_i in range(1, array_count + 1):
+                        uid = uuid.uuid4().hex
+                        dup = copy.deepcopy(src)
+                        dup["id"] = f"obj_{uid}"
+                        suffix = (f"array{step_i}"
+                                  if op == "group_array"
+                                  else "copy")
+                        dup["name"] = f"{base}_{suffix}_{uid[:8]}"
+                        dup["x"] = round(
+                            src["x"] + step_i * delta["dx"], 3)
+                        dup["y"] = round(
+                            src["y"] + step_i * delta["dy"], 3)
+                        dup["z"] = round(
+                            src["z"] + step_i * delta["dz"], 3)
+                        if dup.get("story_id"):
+                            dup["story_id"] = ""
+                            story_cleared += 1
+                        copies.append(dup)
                 objs.extend(copies)
                 result = {
                     "ok": True, "changed": True,
@@ -2292,24 +2390,54 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                     "undo_count": len(UNDO_STACK),
                     "redo_count": len(REDO_STACK),
                 }
+                if op == "group_array":
+                    result["array_ids"] = result["duplicated_ids"]
+                    result["count"] = array_count
+                    result["step"] = delta
+        if copies:
+            # Foreign callback outside the lock; copies that get
+            # no fresh AI ids keep the inherited ones and are
+            # counted honestly via ai_rebound.
+            result["ai_rebound"] = _rebind_placed_ai(
+                level,
+                [(c["id"], c["x"], c["y"], c["z"])
+                 for c in copies],
+                find_nearest_ai_fn, op)
+            with _STATE_LOCK:
+                objs = CURRENT_STATE.setdefault(
+                    "placed_objects", [])
+                result["objects"] = [
+                    o for o in objs
+                    if isinstance(o, dict)
+                    and o.get("level") == level]
         _persist_autosave()
-        append_log(
-            "INFO",
-            (f"Deleted {result['changed_count']} placed "
-             f"object(s) on {level}."
-             if op == "group_delete" else
-             f"Duplicated {result['changed_count']} placed "
-             f"object(s) on {level} by ({delta['dx']}, "
-             f"{delta['dy']}, {delta['dz']}); "
-             f"{result['story_ids_cleared']} story_id(s) cleared "
-             "on the copies."),
-            (f"Удалено объектов на {level}: "
-             f"{result['changed_count']}."
-             if op == "group_delete" else
-             f"Продублировано объектов на {level}: "
-             f"{result['changed_count']}."),
-            category="placement",
-        )
+        if op == "group_delete":
+            log_en = (f"Deleted {result['changed_count']} placed "
+                      f"object(s) on {level}.")
+            log_ru = (f"Удалено объектов на {level}: "
+                      f"{result['changed_count']}.")
+        elif op == "group_array":
+            log_en = (
+                f"Arrayed {len(ids)} placed object(s) on "
+                f"{level}: {result['changed_count']} copies, "
+                f"{array_count} step(s) of ({delta['dx']}, "
+                f"{delta['dy']}, {delta['dz']}); "
+                f"{result['story_ids_cleared']} story_id(s) "
+                f"cleared, AI ids rebound for "
+                f"{result.get('ai_rebound', 0)} copies.")
+            log_ru = (f"Массив на {level}: копий "
+                      f"{result['changed_count']}.")
+        else:
+            log_en = (
+                f"Duplicated {result['changed_count']} placed "
+                f"object(s) on {level} by ({delta['dx']}, "
+                f"{delta['dy']}, {delta['dz']}); "
+                f"{result['story_ids_cleared']} story_id(s) "
+                f"cleared on the copies, AI ids rebound for "
+                f"{result.get('ai_rebound', 0)}.")
+            log_ru = (f"Продублировано объектов на {level}: "
+                      f"{result['changed_count']}.")
+        append_log("INFO", log_en, log_ru, category="placement")
         return result
 
     if op == "group_state":
