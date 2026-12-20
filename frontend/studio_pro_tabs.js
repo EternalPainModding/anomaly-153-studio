@@ -964,6 +964,29 @@
     "addon-only data (e.g. New Levels) contains levels, but no quest/dialog configs. " +
     "You can still create custom quest nodes with + New Node.";
 
+  const _listNavState = { questShown: 100, dialogShown: 100, tipShown: 100, particleShown: 100 };
+  function _groupHeads(items, keyFn) {
+    const counts = {};
+    items.forEach((it) => { const k = keyFn(it); counts[k] = (counts[k] || 0) + 1; });
+    return counts;
+  }
+  function _headHtml(label, count) {
+    return `<div class="spawn-group-head" style="cursor:default"><span class="spawn-group-caret">▾</span><span class="spawn-group-label">${escapeHtml(label)}</span><span class="spawn-group-count">${count}</span></div>`;
+  }
+  function _showMoreHtml(kind, shown, total) {
+    return total > shown
+      ? `<button type="button" class="spawn-show-more" data-show-more="${kind}">Show more (${shown} of ${total})</button>` : "";
+  }
+  function _bindShowMore(listEl) {
+    listEl.querySelectorAll("[data-show-more]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const k = b.dataset.showMore;
+        if (k === "particle") { _listNavState.particleShown += 100; renderParticlesSidebar(); }
+        else { _listNavState[k + "Shown"] += 100; renderQuestSidebarList(); }
+      });
+    });
+  }
+
   function renderQuestSidebarList() {
     const listEl = document.getElementById("qItemList");
     const q = (document.getElementById("qSearchInput")?.value || "").toLowerCase();
@@ -988,17 +1011,26 @@
             : questEmptyStateHtml("No campaign loaded.", NO_BASE_HINT));
         return;
       }
-      listEl.innerHTML = nodes
-        .map(
-          (n) => `
+      const _kindOf = (n) => n.node_kind === "condition" ? "Conditions"
+        : n.node_kind === "action" ? "Actions" : "Tasks";
+      const _sortedNodes = [...nodes].sort((a, b) =>
+        _kindOf(a).localeCompare(_kindOf(b)) || (a.title_en || a.id).localeCompare(b.title_en || b.id));
+      const _counts = _groupHeads(_sortedNodes, _kindOf);
+      let _lastKind = "";
+      listEl.innerHTML = _sortedNodes.slice(0, _listNavState.questShown)
+        .map((n) => {
+          const kind = _kindOf(n);
+          const head = kind !== _lastKind ? _headHtml(kind, _counts[kind]) : "";
+          _lastKind = kind;
+          return head + `
         <div class="list-item" data-nid="${escapeHtml(n.id)}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
-          <div style="font-weight:700;font-size:12px;color:#e9e7de;">${escapeHtml(n.title_en || n.id)}</div>
-          <div style="font-size:11px;color:${n.node_kind === "condition" ? "#a9b287" : n.node_kind === "action" ? "#a9b287" : "#8ab8b8"};">[${escapeHtml(n.id)}] · ${escapeHtml(n.node_kind === "condition" || n.node_kind === "action" ? n.node_kind : (n.giver || "task"))}</div>
+          <div style="font-weight:700;font-size:12px;color:#e9e7de;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(n.title_en || n.id)}</div>
+          <div style="font-size:11px;color:${n.node_kind === "condition" ? "#a9b287" : n.node_kind === "action" ? "#a9b287" : "#8ab8b8"};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">[${escapeHtml(n.id)}] · ${escapeHtml(n.node_kind === "condition" || n.node_kind === "action" ? n.node_kind : (n.giver || "task"))}</div>
           <div style="font-size:11px;color:#a3a49b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(n.descr_en || "")}</div>
-        </div>`
-        )
-        .join("");
-
+        </div>`;
+        })
+        .join("") + _showMoreHtml("quest", Math.min(_listNavState.questShown, _sortedNodes.length), _sortedNodes.length);
+      _bindShowMore(listEl);
       listEl.querySelectorAll(".list-item").forEach((el) => {
         el.addEventListener("click", () => {
           const node = (currentGraph.nodes || []).find((x) => x.id === el.dataset.nid);
@@ -1016,21 +1048,30 @@
         return;
       }
       const totalDlgs = questsOverview?.total_dialogs ?? dlgs.length;
-      listEl.innerHTML = dlgs
-        .map(
-          (d) => `
+      const _prefixOf = (d) => (d.id.split("_")[0] || "dialog") + "_…";
+      const _sortedDlgs = [...dlgs].sort((a, b) =>
+        _prefixOf(a).localeCompare(_prefixOf(b)) || a.id.localeCompare(b.id));
+      const _dCounts = _groupHeads(_sortedDlgs, _prefixOf);
+      let _lastPrefix = "";
+      listEl.innerHTML = _sortedDlgs.slice(0, _listNavState.dialogShown)
+        .map((d) => {
+          const prefix = _prefixOf(d);
+          const head = prefix !== _lastPrefix ? _headHtml(prefix, _dCounts[prefix]) : "";
+          _lastPrefix = prefix;
+          return head + `
         <div class="list-item" data-did="${escapeHtml(d.id)}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
-          <div style="font-weight:700;font-size:12px;color:#a9b287;">${escapeHtml(d.id)} (${d.phrase_count} phrases)</div>
+          <div style="font-weight:700;font-size:12px;color:#a9b287;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(d.id)} <span style="color:#a3a49b;font-weight:400;">(${d.phrase_count} phrases)</span></div>
           <div style="font-size:11px;color:#a3a49b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(d.preview || d.sample_en || d.file)}</div>
-        </div>`
-        )
-        .join("") +
+        </div>`;
+        })
+        .join("") + _showMoreHtml("dialog", Math.min(_listNavState.dialogShown, _sortedDlgs.length), _sortedDlgs.length) +
         (!q && totalDlgs > dlgs.length
           ? questEmptyStateHtml(
               `Showing first ${dlgs.length} of ${totalDlgs} dialogs.`,
               "Use the search above to find a specific dialog ID."
             )
           : "");
+      _bindShowMore(listEl);
       listEl.querySelectorAll(".list-item").forEach((el) => {
         el.addEventListener("click", async () => {
           await window.flushQuestGraphPersistence?.();
@@ -1068,7 +1109,7 @@
           : questEmptyStateHtml("No loadscreen tips found.", NO_BASE_HINT);
         return;
       }
-      listEl.innerHTML = tips
+      listEl.innerHTML = tips.slice(0, _listNavState.tipShown)
         .map(
           (t) => `
         <div class="list-item" data-tid="${escapeHtml(t.id)}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
@@ -4552,25 +4593,32 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
 
     const matching = (particlesData.particles || [])
       .filter((p) => (!cat || p.category === cat) && (!q || p.name.toLowerCase().includes(q)));
-    const filtered = matching.slice(0, 300);
+    const _sortedParticles = [...matching].sort((a, b) =>
+      String(a.category).localeCompare(String(b.category)) || a.name.localeCompare(b.name));
+    const filtered = _sortedParticles.slice(0, _listNavState.particleShown);
+    const _pCounts = _groupHeads(_sortedParticles, (p) => p.category || "uncategorized");
+    let _lastCat = "";
 
     listEl.innerHTML = (particlesData.custom_overrides_warning
       ? '<div class="list-item" style="color:#d6a055;">'
         + escapeHtml(particlesData.custom_overrides_warning) + '</div>'
       : "") + (matching.length === 0
       ? '<div class="list-item" style="color:#a3a49b;">No particles match the category/search.</div>'
+      : "") + (matching.length > filtered.length
+      ? `<div class="list-item" style="color:#a3a49b;">Showing first ${filtered.length} of ${matching.length} particles</div>`
       : "") + filtered
-      .map(
-        (p) => `
+      .map((p) => {
+        const catName = p.category || "uncategorized";
+        const head = catName !== _lastCat ? _headHtml(catName, _pCounts[catName]) : "";
+        _lastCat = catName;
+        return head + `
       <div class="list-item" data-pname="${escapeHtml(p.name)}" style="padding:7px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
-        <div style="font-weight:600;font-size:12px;color:#e9e7de;">${escapeHtml(p.name)}</div>
-        <div style="font-size:10px;color:#8ab8b8;">Category: ${escapeHtml(p.category)}</div>
-      </div>`
-      )
-      .join("") + (matching.length > filtered.length
-        ? `<div class="list-item" style="color:#a3a49b;">Showing first ${filtered.length} of ${matching.length} particles — narrow the category/search to see the rest.</div>`
-        : "");
+        <div style="font-weight:600;font-size:12px;color:#e9e7de;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.name)}</div>
+      </div>`;
+      })
+      .join("") + _showMoreHtml("particle", filtered.length, matching.length);
 
+    _bindShowMore(listEl);
     listEl.querySelectorAll(".list-item").forEach((el) => {
       el.addEventListener("click", () => {
         const p = (particlesData.particles || []).find((x) => x.name === el.dataset.pname);

@@ -344,7 +344,6 @@
 
 <header>
   <div class="brand">
-    <img class="brand-banner" src="assets/eternalpainmodding_icon.png" alt="EternalPainModding" />
     <span data-i18n="app_title">S.T.A.L.K.E.R. ANOMALY 1.5.3 STUDIO</span>
     <span class="badge" data-i18n="app_badge">Open-Source Map Editor & RE Toolkit</span>
   </div>
@@ -1223,28 +1222,54 @@ function onAddonFilterChange() {
   document.getElementById('mapHud').textContent = `Active Profile: ${val} (${allLevels.length} Levels — strictly isolated in addons/)`;
 }
 
+const levelListState = { expanded: new Set(['base']) };
 function renderLevelList(levels) {
   const container = document.getElementById('levelList');
   if (!container || !Array.isArray(levels)) return;
   container.innerHTML = '';
+  const searching = Boolean(document.getElementById('levelSearch')?.value.trim());
+  const groups = new Map();
   levels.forEach(l => {
-    const div = document.createElement('div');
-    div.className = 'list-item' + (l.level === currentLevel ? ' selected' : '');
-    const spCount = overviewData?.spawns_summary?.levels?.[l.level]?.spawns ?? l.spawns_count ?? 0;
-    const tris = l.cform ? (l.cform.facecount / 1000).toFixed(0) + 'k tris' : '';
-    const aiCnt = l.ai?.vertex_count ? (l.ai.vertex_count / 1000).toFixed(0) + 'k AI' : '0k AI';
-    const unavailable = l.available === false;
-    if (unavailable) div.style.opacity = '0.55';
-    div.innerHTML = `
-      <div>
-        <strong>${escapeHtml(l.level)}</strong>
-        <div class="sub">${unavailable ? 'not in mounted data' : `${tris} · ${aiCnt}`}</div>
-      </div>
-      <span class="sub">${unavailable ? '—' : `${spCount} Spawns`}</span>
-    `;
-    const lvlKey = (l.addon && l.addon !== 'anomaly153') ? `${l.addon}:${l.level}` : l.level;
-    div.onclick = () => loadLevel3D(lvlKey);
-    container.appendChild(div);
+    const key = l.available === false ? 'unavailable'
+      : (l.addon && l.addon !== 'anomaly153') ? `addon:${l.addon}` : 'base';
+    const label = key === 'base' ? 'Base Anomaly'
+      : key === 'unavailable' ? 'Not in mounted data' : `Addon: ${l.addon}`;
+    if (!groups.has(key)) groups.set(key, { key, label, items: [] });
+    groups.get(key).items.push(l);
+  });
+  [...groups.values()].forEach(group => {
+    const expanded = searching || levelListState.expanded.has(group.key)
+      || group.items.some(l => l.level === currentLevel);
+    const head = document.createElement('button');
+    head.type = 'button'; head.className = 'spawn-group-head';
+    head.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    head.innerHTML = `<span class="spawn-group-caret">${expanded ? '▾' : '▸'}</span>`
+      + `<span class="spawn-group-label">${escapeHtml(group.label)}</span>`
+      + `<span class="spawn-group-count">${group.items.length}</span>`;
+    head.onclick = () => {
+      if (levelListState.expanded.has(group.key)) levelListState.expanded.delete(group.key);
+      else levelListState.expanded.add(group.key);
+      renderLevelList(levels);
+    };
+    container.appendChild(head);
+    if (!expanded) return;
+    group.items.forEach(l => {
+      const div = document.createElement('div');
+      div.className = 'list-item spawn-item' + (l.level === currentLevel ? ' selected' : '');
+      const spCount = overviewData?.spawns_summary?.levels?.[l.level]?.spawns ?? l.spawns_count ?? 0;
+      const tris = l.cform ? (l.cform.facecount / 1000).toFixed(0) + 'k tris' : '';
+      const aiCnt = l.ai?.vertex_count ? (l.ai.vertex_count / 1000).toFixed(0) + 'k AI' : '0k AI';
+      const unavailable = l.available === false;
+      if (unavailable) div.style.opacity = '0.55';
+      div.title = l.level;
+      div.innerHTML = `<div class="spawn-main">
+          <div class="spawn-name-row"><strong class="spawn-name">${escapeHtml(l.level)}</strong></div>
+          <div class="sub spawn-meta">${unavailable ? 'not in mounted data' : `${tris} · ${aiCnt}`}</div>
+        </div><span class="spawn-index">${unavailable ? '—' : spCount}</span>`;
+      const lvlKey = (l.addon && l.addon !== 'anomaly153') ? `${l.addon}:${l.level}` : l.level;
+      div.onclick = () => loadLevel3D(lvlKey);
+      container.appendChild(div);
+    });
   });
 }
 
@@ -2893,12 +2918,52 @@ function rebuildSpawnMarkers() {
 }
 
 const SPAWN_LIST_RENDER_CAP = 350;
+const SPAWN_GROUP_RENDER_CAP = 100;
+const spawnListState = { category: 'all', expanded: new Set(), shown: {} };
+
+function spawnCategory(sp) {
+  const sec = (sp.section_name || sp.section || '').toLowerCase();
+  const name = (sp.entity_name || sp.name || '').toLowerCase();
+  const vis = (sp.visual || '').toLowerCase();
+  if (sp.level_changer || sec.includes('level_changer')) return ['transitions', 'Transitions'];
+  if (sec.includes('smart_terrain') || name.includes('smart_terrain')) return ['smart', 'Smart Terrains'];
+  if (sec.includes('anomal') || sec.includes('zone_') || name.includes('anomal_zone')) return ['anomalies', 'Anomaly Zones'];
+  if (sec.includes('space_restrictor') || sec.includes('smart_cover') || sec.includes('camp_zone') || sec.includes('graph_point')) return ['logic', 'Logic / Restrictors'];
+  if (/stalker|bandit|military|monolith|ecolog|duty|freedom|mercenary|actor|npc|trader|mechanic/.test(sec + ' ' + vis)) return ['npcs', 'NPCs'];
+  if (/boar|flesh|dog|pseudodog|bloodsucker|snork|chimera|burer|controller|poltergeist|zombie|mutant|rat|cat|tushkano|izlom|gigant|psysucker/.test(sec + ' ' + vis)) return ['mutants', 'Mutants'];
+  if (vis.includes('dynamics/') || /wpn_|ammo|medkit|bandage|food|drink|device|detector|artefact|artifact|box|inventory|item/.test(sec)) return ['items', 'Items & Props'];
+  if (vis) return ['props', 'Props & Objects'];
+  return ['other', 'Other'];
+}
+
+function spawnItemElement(sp) {
+  const realIndex = currentSpawns.indexOf(sp);
+  normalizeSpawnObject(sp, realIndex >= 0 ? realIndex : 0);
+  const div = document.createElement('div');
+  div.className = 'list-item spawn-item' + ((realIndex === selectedSpawnIndex || multiSelectedSpawnIndices.has(realIndex)) ? ' selected' : '');
+  div.dataset.spawnIndex = String(realIndex);
+  const spawnName = sp.entity_name || sp.name || '(unnamed)';
+  const spawnSection = sp.section_name || sp.section || '';
+  const visBadge = sp.visual ? `<span class="spawn-ogf-badge" title="${escapeHtml(sp.visual)}">3D</span>` : '';
+  const navBits = [];
+  if (sp.game_vertex_id !== null && sp.game_vertex_id !== undefined) navBits.push(`GVID ${sp.game_vertex_id}`);
+  if (sp.level_vertex_id !== null && sp.level_vertex_id !== undefined) navBits.push(`LVID ${sp.level_vertex_id}`);
+  if (sp.level_changer && sp.level_changer.dest_level) navBits.push(`→ ${sp.level_changer.dest_level}`);
+  if (sp.source) navBits.push(sp.source);
+  div.title = [spawnName, spawnSection, sp.visual || '', navBits.join(' · ')].filter(Boolean).join('\n');
+  div.innerHTML = `
+    <div class="spawn-main">
+      <div class="spawn-name-row"><strong class="spawn-name">${escapeHtml(spawnName)}</strong>${visBadge}</div>
+      <div class="sub spawn-meta">${escapeHtml(spawnSection)}${navBits.length ? ' · ' + escapeHtml(navBits.join(' · ')) : ''}</div>
+    </div>
+    <span class="spawn-index">#${sp.idx ?? sp.spawn_id ?? realIndex}</span>`;
+  div.onclick = () => selectSpawn(realIndex, true);
+  return div;
+}
+
 function renderSpawnList(spawns) {
   const container = document.getElementById('spawnList');
   container.innerHTML = '';
-  // Paket AD: the render cap used to truncate silently -- on a
-  // level with 975 spawns the list just ended at 350 with no
-  // hint that more exist.  Say so, with exact counts.
   if (!spawns.length) {
     const empty = document.createElement('div');
     empty.className = 'list-item';
@@ -2908,50 +2973,77 @@ function renderSpawnList(spawns) {
     container.appendChild(empty);
     return;
   }
-  spawns.slice(0, SPAWN_LIST_RENDER_CAP).forEach((sp) => {
-    const realIndex = currentSpawns.indexOf(sp);
-    normalizeSpawnObject(sp, realIndex >= 0 ? realIndex : 0);
-    const div = document.createElement('div');
-    div.className = 'list-item' + ((realIndex === selectedSpawnIndex || multiSelectedSpawnIndices.has(realIndex)) ? ' selected' : '');
-    div.dataset.spawnIndex = String(realIndex);
-    const visBadge = sp.visual ? `<span style="color:var(--accent);font-size:10px;">[3D OGF]</span>` : '';
-    const navBits = [];
-    if (sp.game_vertex_id !== null && sp.game_vertex_id !== undefined) navBits.push(`GVID ${sp.game_vertex_id}`);
-    if (sp.level_vertex_id !== null && sp.level_vertex_id !== undefined) navBits.push(`LVID ${sp.level_vertex_id}`);
-    if (sp.level_changer && sp.level_changer.dest_level) navBits.push(`→ ${sp.level_changer.dest_level}`);
-    if (sp.source) navBits.push(sp.source);
-    div.innerHTML = `
-      <div>
-        <strong>${escapeHtml(sp.entity_name || sp.name || '(unnamed)')}</strong> ${visBadge}
-        <div class="sub">${escapeHtml(sp.section_name || sp.section || '')} ${sp.visual ? '· ' + escapeHtml(sp.visual) : ''}${navBits.length ? ' · ' + escapeHtml(navBits.join(' · ')) : ''}</div>
-      </div>
-      <span class="sub">#${sp.idx ?? sp.spawn_id ?? realIndex}</span>
-    `;
-    div.onclick = () => selectSpawn(realIndex, true);
-    container.appendChild(div);
+  const searching = Boolean(document.getElementById('spawnSearch')?.value.trim());
+  const groups = new Map();
+  spawns.forEach((sp) => {
+    const [key, label] = spawnCategory(sp);
+    if (!groups.has(key)) groups.set(key, { key, label, items: [] });
+    groups.get(key).items.push(sp);
   });
-  if (spawns.length > SPAWN_LIST_RENDER_CAP) {
-    const more = document.createElement('div');
-    more.className = 'list-item';
-    more.id = 'spawnListTruncationNote';
-    more.style.cursor = 'default';
-    more.innerHTML = `<div><strong>Showing first ${SPAWN_LIST_RENDER_CAP} of ${spawns.length} spawns</strong>`
-      + '<div class="sub">Filter by name / section / .ogf above to narrow the list — all spawns are in the 3D view.</div></div>';
-    container.appendChild(more);
-  }
+  const ordered = [...groups.values()].sort((a, b) => b.items.length - a.items.length);
+
+  const chips = document.createElement('div');
+  chips.className = 'spawn-chips';
+  const chipDefs = [['all', 'All', spawns.length],
+    ...ordered.map(g => [g.key, g.label, g.items.length])];
+  chipDefs.forEach(([key, label, count]) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'spawn-chip' + (spawnListState.category === key ? ' active' : '');
+    chip.textContent = `${label} ${count}`;
+    chip.onclick = () => {
+      spawnListState.category = key;
+      if (key !== 'all') spawnListState.expanded.add(key);
+      renderSpawnList(spawns);
+    };
+    chips.appendChild(chip);
+  });
+  container.appendChild(chips);
+
+  ordered.forEach((group) => {
+    if (spawnListState.category !== 'all' && spawnListState.category !== group.key) return;
+    const expanded = searching || spawnListState.category === group.key
+      || spawnListState.expanded.has(group.key);
+    const head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'spawn-group-head';
+    head.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    head.innerHTML = `<span class="spawn-group-caret">${expanded ? '▾' : '▸'}</span>`
+      + `<span class="spawn-group-label">${escapeHtml(group.label)}</span>`
+      + `<span class="spawn-group-count">${group.items.length}</span>`;
+    head.onclick = () => {
+      if (spawnListState.expanded.has(group.key)) spawnListState.expanded.delete(group.key);
+      else spawnListState.expanded.add(group.key);
+      if (spawnListState.category === group.key) spawnListState.category = 'all';
+      renderSpawnList(spawns);
+    };
+    container.appendChild(head);
+    if (!expanded) return;
+    const shown = spawnListState.shown[group.key] || SPAWN_GROUP_RENDER_CAP;
+    group.items.slice(0, shown).forEach(sp => container.appendChild(spawnItemElement(sp)));
+    if (group.items.length > shown) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'spawn-show-more';
+      more.textContent = `Show more (${shown} of ${group.items.length})`;
+      more.onclick = () => {
+        spawnListState.shown[group.key] = shown + SPAWN_GROUP_RENDER_CAP;
+        renderSpawnList(spawns);
+      };
+      container.appendChild(more);
+    }
+  });
 }
 
 function filterSpawns() {
-  // Paket I: multi-token AND search over name/section/visual/
-  // story_id/source (placed objects have their own search + groups
-  // in the placement bar on the right).
   const tokens = document.getElementById('spawnSearch').value
     .toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = currentSpawns.filter(s => {
     if (!tokens.length) return true;
     const hay = [s.entity_name || s.name || '',
                  s.section_name || s.section || '',
-                 s.visual || '', s.story_id || '', s.source || '']
+                 s.visual || '', s.story_id || '', s.source || '',
+                 spawnCategory(s)[1]]
       .join(' ').toLowerCase();
     return tokens.every(t => hay.includes(t));
   });
@@ -4336,6 +4428,58 @@ function initOgf3D() {
   ogfScene.add(grid);
 }
 
+
+const pathListState = { expanded: {}, shown: {} };
+function renderGroupedPathList(container, matches, searching, onPick, stateKey, rerender) {
+  if (rerender) container.innerHTML = '';
+  const groups = new Map();
+  matches.forEach(rel => {
+    const parts = String(rel).split('/');
+    const key = parts.length > 1 ? parts[0] : '(root)';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(rel);
+  });
+  [...groups.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([key, items]) => {
+    const stateId = stateKey + ':' + key;
+    const expanded = searching || pathListState.expanded[stateId];
+    const head = document.createElement('button');
+    head.type = 'button'; head.className = 'spawn-group-head';
+    head.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    head.innerHTML = `<span class="spawn-group-caret">${expanded ? '▾' : '▸'}</span>`
+      + `<span class="spawn-group-label">${escapeHtml(key)}/</span>`
+      + `<span class="spawn-group-count">${items.length}</span>`;
+    head.onclick = () => {
+      pathListState.expanded[stateId] = !pathListState.expanded[stateId];
+      renderGroupedPathList(container, matches, searching, onPick, stateKey, true);
+    };
+    container.appendChild(head);
+    if (!expanded) return;
+    const shown = pathListState.shown[stateId] || 100;
+    items.slice(0, shown).forEach(rel => {
+      const div = document.createElement('div');
+      div.className = 'list-item spawn-item';
+      div.title = rel;
+      const base = String(rel).split('/').pop();
+      const dir = String(rel).slice(0, String(rel).length - base.length);
+      div.innerHTML = `<div class="spawn-main">
+        <div class="spawn-name-row"><strong class="spawn-name">${escapeHtml(base)}</strong></div>
+        <div class="sub spawn-meta">${escapeHtml(dir)}</div></div>`;
+      div.onclick = () => onPick(rel);
+      container.appendChild(div);
+    });
+    if (items.length > shown) {
+      const more = document.createElement('button');
+      more.type = 'button'; more.className = 'spawn-show-more';
+      more.textContent = `Show more (${shown} of ${items.length})`;
+      more.onclick = () => {
+        pathListState.shown[stateId] = shown + 100;
+        renderGroupedPathList(container, matches, searching, onPick, stateKey, true);
+      };
+      container.appendChild(more);
+    }
+  });
+}
+
 async function searchOgfList() {
   const q = document.getElementById('ogfSearch').value;
   const container = document.getElementById('ogfList');
@@ -4374,13 +4518,7 @@ async function searchOgfList() {
         + 'contains that addon\'s models.';
     container.appendChild(div);
   }
-  matches.forEach(rel => {
-    const div = document.createElement('div');
-    div.className = 'list-item';
-    div.innerHTML = `<div style="word-break:break-all;">${escapeHtml(rel)}</div>`;
-    div.onclick = () => loadOgfModel(rel);
-    container.appendChild(div);
-  });
+  renderGroupedPathList(container, matches, Boolean(q.trim()), loadOgfModel, 'ogf');
   return matches;
 }
 
@@ -4536,13 +4674,7 @@ async function searchLtxList() {
   }
   container.innerHTML = matches.length ? ''
     : '<div class="list-item" style="color:#a3a49b;">No LTX files in the mounted data match. Mount a full Anomaly installation in Settings for base-game configs.</div>';
-  matches.forEach(rel => {
-    const div = document.createElement('div');
-    div.className = 'list-item';
-    div.innerHTML = `<div style="word-break:break-all;">${escapeHtml(rel)}</div>`;
-    div.onclick = () => loadLtxFile(rel);
-    container.appendChild(div);
-  });
+  renderGroupedPathList(container, matches, Boolean(q.trim()), loadLtxFile, 'ltx');
   return matches;
 }
 

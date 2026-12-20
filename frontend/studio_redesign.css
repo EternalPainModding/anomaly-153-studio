@@ -365,3 +365,88 @@ input[type=checkbox],input[type=radio]{accent-color:var(--rd-olive-text)!importa
   .rd-qgroup{padding-right:7px;margin-right:2px}
   .rd-quest-toolbar{padding:5px 8px!important}
 }
+
+/* ---------- Header overlap fix + spawn navigation (2026-12-20) ----------
+   Root cause: the iteration-2 grid (auto 1fr auto) overrode the
+   <=1024px wrap rules; the auto right column kept its min-content
+   width and overlapped the scrolling nav. Header is now explicit
+   grid areas: one row wide, two rows (brand+actions / nav) narrow.
+   Top-left icon removed per Nils; brand is text only. */
+header{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;
+  grid-template-areas:"brand nav actions";align-items:center;column-gap:14px}
+.brand{grid-area:brand;min-width:0}
+.brand span:first-of-type{display:block!important;max-width:230px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.nav-tabs{grid-area:nav;min-width:0;overflow-x:auto;overflow-y:hidden}
+.header-right{grid-area:actions;min-width:0;flex-wrap:nowrap}
+#v010TopBarCluster{flex-wrap:nowrap;min-width:0}
+#btnV010ProjectMgr{max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#btnV010ExportDb0,#btnV010Settings{white-space:nowrap;flex:0 0 auto}
+.lang-switch{flex:0 0 auto}
+@media (max-width:1500px){.brand span:first-of-type{max-width:150px}}
+@media (max-width:1400px){
+  header{grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"brand actions" "nav nav";row-gap:2px;
+    padding:6px 12px 4px!important;min-height:0}
+  .brand span:first-of-type{max-width:260px}
+  .nav-tabs{justify-content:flex-start;padding-bottom:2px}
+  .header-right{justify-content:flex-end}
+}
+@media (max-width:760px){
+  .brand span:first-of-type{max-width:110px}
+  #btnV010ProjectMgr{max-width:130px}
+  #btnV010Settings{max-width:96px;overflow:hidden;text-overflow:ellipsis}
+  .lang-btn{padding:5px 6px}
+}
+
+/* Level Spawns: grouped navigation, no 900-row flat list */
+#spawnList{padding:4px 8px 12px}
+.spawn-chips{display:flex;flex-wrap:wrap;gap:4px;padding:4px 2px 8px;
+  position:sticky;top:0;background:var(--rd-panel);z-index:2}
+.spawn-chip{background:var(--rd-panel-2);color:var(--rd-text-2);
+  border:1px solid var(--rd-border-soft);border-radius:20px;padding:3px 9px;
+  font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}
+.spawn-chip:hover{color:var(--rd-text);background:var(--rd-raised)}
+.spawn-chip.active{background:var(--rd-olive-soft);color:var(--rd-olive-text);
+  border-color:rgba(169,178,135,.4)}
+.spawn-group-head{display:flex;align-items:center;gap:7px;width:100%;
+  background:transparent;border:0;border-top:1px solid var(--rd-border-soft);
+  color:var(--rd-text-2);padding:8px 6px 6px;cursor:pointer;text-align:left;
+  font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase}
+.spawn-group-head:hover{color:var(--rd-text)}
+.spawn-group-caret{color:var(--rd-text-3);width:12px;flex:0 0 auto}
+.spawn-group-label{flex:1 1 auto;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.spawn-group-count{background:var(--rd-raised);color:var(--rd-text-2);
+  border-radius:20px;padding:1px 8px;font-size:11px;letter-spacing:0;flex:0 0 auto}
+.spawn-item{display:flex;align-items:center;gap:8px;padding:6px 8px}
+.spawn-main{flex:1 1 auto;min-width:0}
+.spawn-name-row{display:flex;align-items:center;gap:6px;min-width:0}
+.spawn-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;font-size:12.5px}
+.spawn-ogf-badge{flex:0 0 auto;background:var(--rd-petrol-soft);
+  color:var(--rd-petrol-text);border-radius:4px;padding:0 5px;
+  font-size:10px;font-weight:700}
+.spawn-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:11px;color:var(--rd-text-3)}
+.spawn-index{flex:0 0 auto;color:var(--rd-text-3);font-size:11px;
+  font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
+.spawn-show-more{display:block;width:100%;background:transparent;
+  border:1px dashed var(--rd-border);color:var(--rd-text-2);border-radius:7px;
+  padding:6px;margin:4px 0 8px;cursor:pointer;font-size:11.5px;font-weight:600}
+.spawn-show-more:hover{color:var(--rd-text);background:var(--rd-panel-2)}
+
+/* Ultrawide 21:9 / 32:9: panels stay readable, viewport takes space */
+@media (min-aspect-ratio:21/10){
+  header{padding-left:22px!important;padding-right:22px!important}
+  .sidebar{width:clamp(320px,14vw,430px)!important;flex:0 0 auto}
+  .sidebar-right{width:clamp(360px,16vw,500px)!important;flex:0 0 auto}
+  .viewport-container{flex:1 1 auto;min-width:0}
+  #studioConsolePanel{width:100%}
+  .nav-tabs{justify-content:flex-start}
+}
+@media (min-aspect-ratio:3/1){
+  .sidebar{width:clamp(340px,11vw,460px)!important}
+  .sidebar-right{width:clamp(380px,12vw,520px)!important}
+  header{padding-left:28px!important;padding-right:28px!important}
+}

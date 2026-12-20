@@ -6615,3 +6615,28 @@ Screenshots: `real-data-test-2026-12-20/` (11 Bilder).
 - Offen: Cap verwirft weiterhin Vegetations-Geometrie bei großen
   Levels (jetzt ehrlich gezählt); FPS/APU und Engine-Lauf der
   Basis unverifiziert.
+
+## UI-Overlap + Listen-Navigation (20.12.2026)
+
+- **Ursache Header-Overlap:** Iteration-2-Grid (`auto 1fr auto`)
+  überschrieb die ≤1024-px-Wrap-Regeln; die Auto-Spalte rechts
+  behielt Min-Content-Breite und überlappte die scrollende Nav
+  (1024×700: Project/Core/Export/EN/Tabs kollidierten).
+- **Fix:** Grid-Areas, ≤1400 px zwei Zeilen, Project-Ellipsis,
+  Export Amber primär, Icon oben links entfernt. Ultrawide-
+  Breakpoints 21:10 und 3:1 mit Panel-clamps.
+- **Listen:** Spawns (Promzone 975) Default 7 Gruppen eingeklappt
+  + 8 Chips, 0 flache Zeilen; Levels Base/Addon/Unavailable;
+  OGF/LTX Ordner-Gruppen; Quests Tasks/Conditions/Actions;
+  Dialoge ID-Präfix; Tips/Partikel Cap 100 + Show-more.
+  Platzierte Objekte bereits Suche/Gruppen/optgroup.
+- **Verifikation:** Playwright 1024×700, 1280×720, 1920×1080,
+  2560×1440 alle Tabs + 3440×1440, 0 Page-Errors, kein
+  horizontaler Scroll (scrollWidth = Viewport). Headless-
+  Screenshot-Timeouts bei Map-Canvas/5120 dokumentiert, Layout
+  per Rect-Messung geprüft. Screenshots:
+  `ui-overlap-fix-2026-12-20/`.
+- Gebäude-Verstecken/Etagen (Nils-Frage, nicht gebaut):
+  machbar per Three.js-Clipping-Plane (Y-Schnitt + Slider) bzw.
+  Sichtbarkeit pro Draw-Gruppe (mtype Statik); Dach-only braucht
+  Geometrie-Klassifikation, die es noch nicht gibt.

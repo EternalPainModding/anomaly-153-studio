@@ -235,9 +235,9 @@ class TestWiring(unittest.TestCase):
     def test_spawn_patrol_truncation_and_dynamic_near(self):
         html = (ROOT / "frontend" / "index.html") \
             .read_text(encoding="utf-8")
-        for token in ("SPAWN_LIST_RENDER_CAP",
-                      "spawnListTruncationNote",
-                      "Showing first",
+        for token in ("SPAWN_GROUP_RENDER_CAP",
+                      "spawn-chips",
+                      "Show more",
                       "Patrols shown 400/",
                       "dynamic near plane",
                       "orbitDist / 200",

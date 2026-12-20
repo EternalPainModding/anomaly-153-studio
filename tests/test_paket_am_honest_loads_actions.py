@@ -50,6 +50,8 @@ def run_node(code):
 class TestIndexListAndExportHonesty(unittest.TestCase):
     def _run(self, fetch_impl):
         index = read("index.html")
+        helper = extract(index, "const pathListState",
+                         "async function searchOgfList")
         ogf = extract(index, "async function searchOgfList",
                       "function reloadCurrentOgf")
         ltx = extract(index, "async function searchLtxList",
@@ -62,13 +64,15 @@ function mkEl(id) {{
   return els[id] || (els[id] = {{
     id, value: "", textContent: "", innerHTML: "",
     className: "", style: {{}}, children: [],
-    appendChild(c) {{ this.children.push(c); }},
+    appendChild(c) {{ this.children.push(c); }}, setAttribute() {{}},
   }});
 }}
 global.document = {{
   getElementById: mkEl,
-  createElement: () => ({{className: "", style: {{}},
-    textContent: "", innerHTML: "", onclick: null}}),
+  createElement: () => ({{className: "", style: {{}}, children: [],
+    textContent: "", innerHTML: "", onclick: null, title: "",
+    appendChild(c) {{ this.children.push(c); }}, setAttribute() {{}},
+    append(...c) {{ this.children.push(...c); }}}}),
 }};
 let toasts = [];
 global.window = {{showStudioToast: (m, e) => toasts.push([m, e])}};
@@ -77,6 +81,7 @@ global.escapeHtml = (s) => String(s).replace(/&/g, "&amp;")
 global.loadOgfModel = () => {{}};
 global.loadLtxFile = () => {{}};
 global.fetch = {fetch_impl};
+{helper}
 {ogf}
 {ltx}
 {db0}

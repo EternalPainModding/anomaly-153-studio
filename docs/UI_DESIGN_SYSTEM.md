@@ -109,3 +109,25 @@ Leerzustände für Listen/Inspector, Disabled-/Pressed-Zustände,
 konsistente Abstände. Verifiziert per Playwright (alle Tabs,
 1920×1080 + 1280×720, 0 Page-Errors), Screenshots unter
 `~/workspace/your_files/ui-polish-2026-12-20/`.
+
+## Header-Overlap, Listen-Navigation, Ultrawide (20.12.2026)
+
+Header ist explizites Grid mit Areas (`brand nav actions`), unter
+1400 px zwei Zeilen (`brand actions` / `nav nav`), Nav scrollt
+horizontal, Project-Button mit Ellipsis, Export bleibt Amber-
+Primäraktion. Top-left-Icon entfernt (Nils: wirkt billig), Brand
+ist reiner Text. Ultrawide: ab 21:10 Panels per clamp begrenzt
+(Sidebar 320–430 px, Inspector 360–500 px), ab 3:1 (32:9)
+340–460 / 380–520 px; Viewport nimmt den Rest.
+
+Lange Listen navigieren statt flach scrollen: Level Spawns mit
+Kategorie-Chips + Counts (Anomaly Zones, Logic/Restrictors, Items
+& Props, Smart Terrains, Transitions, NPCs, Mutants, Other),
+Gruppen standardmäßig eingeklappt, Suche klappt Treffer auf,
+100 Zeilen pro Gruppe + Show-more. Levels gruppiert Base/Addon/
+Unavailable, OGF/LTX nach Ordner (Basename + Pfad-Meta), Quests
+nach Tasks/Conditions/Actions, Dialoge nach ID-Präfix, Tips und
+Partikel (nach Kategorie) mit Cap + Show-more. Platzierte Objekte
+hatten bereits Suche + Gruppenfilter + optgroup-Counts. Item-
+Layout überall: Name Ellipsis (kein Mid-Word-Break), kompakte
+Meta-Zeile, rechtsbündiger Index/Count, Oliv-Selected.
