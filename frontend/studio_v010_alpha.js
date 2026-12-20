@@ -1849,7 +1849,7 @@
               <option value="">All groups</option>
             </select>
           </div>
-          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Duplicate and Delete Selected apply to all selected; rotate/scale need a single selection).">
+          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Rotate, Duplicate and Delete Selected apply to all selected; scale needs a single selection).">
             <option value="">-- Placed Objects (0) --</option>
           </select>
           <div id="lblPlacedSelection" style="font-size:10.5px;color:#94a3b8;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
@@ -1861,12 +1861,17 @@
             <datalist id="dlPlacedGroups"></datalist>
             <button class="btn" id="btnSetPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#38bdf8;" title="Assign all selected placed objects to this group (persisted, atomic; empty = ungrouped). New placements also use it.">Set Group</button>
           </div>
-          <div style="display:grid;grid-template-columns:auto 1fr 1fr 1fr auto;gap:5px;align-items:center;" title="Move all selected placed objects by this delta in metres (atomic, one undo step; locked groups refuse). Rotation/scale stay single-object.">
+          <div style="display:grid;grid-template-columns:auto 1fr 1fr 1fr auto;gap:5px;align-items:center;" title="Move all selected placed objects by this delta in metres (atomic, one undo step; locked groups refuse). Duplicate uses the same Δ fields as copy offset.">
             <span style="font-size:10.5px;color:#94a3b8;">Move Δ</span>
             <input type="text" inputmode="decimal" id="inpPlacedMoveDx" class="search-box" value="0" step="0.5" title="Delta X (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
             <input type="text" inputmode="decimal" id="inpPlacedMoveDy" class="search-box" value="0" step="0.5" title="Delta Y / height (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
             <input type="text" inputmode="decimal" id="inpPlacedMoveDz" class="search-box" value="0" step="0.5" title="Delta Z (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
             <button class="btn" id="btnMovePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a78bfa;color:#c4b5fd;">Move Selected</button>
+          </div>
+          <div style="display:grid;grid-template-columns:auto 1fr auto;gap:5px;align-items:center;" title="Rotate all selected placed objects around their selection centre (mean X/Z, height unchanged) by this angle; each object's yaw turns by the same angle. Atomic, one undo step; locked groups refuse.">
+            <span style="font-size:10.5px;color:#94a3b8;">Rotate Δ°</span>
+            <input type="text" inputmode="decimal" id="inpPlacedRotateDeg" class="search-box" value="45" step="15" title="Rotation angle (degrees, around the selection centre)" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <button class="btn" id="btnRotatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#fbbf24;color:#fcd34d;">Rotate Selected</button>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
             <button class="btn" id="btnDuplicatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#34d399;color:#6ee7b7;" title="Duplicate all selected placed objects, offset by the Move Δ values above (0/0/0 = copies on top, then Move Selected). Copies get fresh ids/names; story_id is cleared on copies so it stays unique. Atomic, one undo step; locked groups refuse. The copies become the selection.">Duplicate Selected</button>
@@ -1976,6 +1981,9 @@
         });
         document.getElementById("btnMovePlacedGroup")?.addEventListener("click", () => {
           window.moveSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnRotatePlacedGroup")?.addEventListener("click", () => {
+          window.rotateSelectedPlacedGroup?.();
         });
         document.getElementById("btnDuplicatePlacedGroup")?.addEventListener("click", () => {
           window.duplicateSelectedPlacedGroup?.();
@@ -2604,7 +2612,7 @@
     if (ids.length > 1) {
       window.showStudioToast?.(
         `${action}: ${ids.length} objects are selected — ` +
-        "multi-select applies to Set Group and Move Selected only. " +
+        "multi-select applies to Set Group and Move/Rotate/Duplicate/Delete Selected. " +
         "Select a single " +
         "object first (click without Ctrl/Shift).", true);
       return false;
@@ -2670,7 +2678,7 @@
         ? "No placed object selected. Ctrl/Cmd+click in the list for multi-select."
         : ids.length === 1
           ? "1 placed object selected."
-          : `${ids.length} placed objects selected — Set Group, Move, Duplicate and Delete Selected apply to all; rotate/scale need a single selection.`;
+          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Duplicate and Delete Selected apply to all; scale needs a single selection.`;
     }
     const btn = document.getElementById("btnSetPlacedGroup");
     if (btn) {
@@ -2681,6 +2689,11 @@
     if (moveBtn) {
       moveBtn.textContent = ids.length > 1
         ? `Move Selected (${ids.length})` : "Move Selected";
+    }
+    const rotBtn = document.getElementById("btnRotatePlacedGroup");
+    if (rotBtn) {
+      rotBtn.textContent = ids.length > 1
+        ? `Rotate Selected (${ids.length})` : "Rotate Selected";
     }
     const dupBtn = document.getElementById("btnDuplicatePlacedGroup");
     if (dupBtn) {
@@ -2835,6 +2848,20 @@
     return res;
   };
 
+  // Strict Δ parsing: an empty field is a missing number, not a
+  // silent 0 (Number("") === 0 would move/duplicate by a delta
+  // the user never typed).
+  function placedDeltaValues() {
+    const num = (id) => {
+      const raw = (document.getElementById(id)?.value || "").trim();
+      if (!raw) return NaN;
+      const v = Number(raw);
+      return Number.isFinite(v) ? v : NaN;
+    };
+    return [num("inpPlacedMoveDx"), num("inpPlacedMoveDy"),
+            num("inpPlacedMoveDz")];
+  }
+
   window.moveSelectedPlacedGroup = async function () {
     // Paket X: atomic multi-move by delta.  The backend validates
     // every id (exists, same level, not locked) before mutating;
@@ -2846,16 +2873,10 @@
         "Move Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
       return { ok: false };
     }
-    const num = (id) => {
-      const v = Number(document.getElementById(id)?.value);
-      return Number.isFinite(v) ? v : NaN;
-    };
-    const dx = num("inpPlacedMoveDx");
-    const dy = num("inpPlacedMoveDy");
-    const dz = num("inpPlacedMoveDz");
+    const [dx, dy, dz] = placedDeltaValues();
     if (![dx, dy, dz].every(Number.isFinite)) {
       window.showStudioToast?.(
-        "Move Selected: ΔX/ΔY/ΔZ must be numbers (metres).", true);
+        "Move Selected: ΔX/ΔY/ΔZ must be numbers (metres, empty is not 0).", true);
       return { ok: false };
     }
     if (!dx && !dy && !dz) {
@@ -2911,6 +2932,57 @@
     }
   }
 
+  window.rotateSelectedPlacedGroup = async function () {
+    // Paket Z: atomic pivot rotation around the selection centre
+    // (backend group_rotate; height unchanged, each yaw turns by
+    // the same angle, one undo step, locked groups refuse).  No
+    // optimistic local rotation: on refusal the viewport shows
+    // the unrotated truth.
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Rotate Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const raw = (document.getElementById("inpPlacedRotateDeg")?.value || "").trim();
+    const angle = raw ? Number(raw) : NaN;
+    if (!Number.isFinite(angle)) {
+      window.showStudioToast?.(
+        "Rotate Selected: angle must be a number (degrees, empty is not 0).", true);
+      return { ok: false };
+    }
+    if (((angle % 360) + 360) % 360 === 0) {
+      window.showStudioToast?.(
+        "Rotate Selected: angle is a full turn — nothing to rotate.", true);
+      return { ok: false };
+    }
+    const res = await placedGroupOp("group_rotate",
+      { ids, angle_deg: angle });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          `Rotate ${res.changed_count} placed object(s) by ${res.angle_deg} degrees around selection centre (${res.pivot?.x}, ${res.pivot?.z})`);
+      }
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        res.changed
+          ? `Rotated ${res.changed_count} object(s) by ${res.angle_deg}° around selection centre (${res.pivot?.x}, ${res.pivot?.z})`
+            + (res.ai_rebound !== undefined
+              ? ` — AI ids rebound for ${res.ai_rebound}.` : ".")
+          : "Rotate Selected: nothing changed (angle too small to move any object).",
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Rotate selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
   window.duplicateSelectedPlacedGroup = async function () {
     // Paket Y: atomic multi-duplicate; the Move Δ fields are the
     // copy offset (0/0/0 copies in place, copies become the
@@ -2922,16 +2994,10 @@
         "Duplicate Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
       return { ok: false };
     }
-    const num = (id) => {
-      const v = Number(document.getElementById(id)?.value);
-      return Number.isFinite(v) ? v : NaN;
-    };
-    const dx = num("inpPlacedMoveDx");
-    const dy = num("inpPlacedMoveDy");
-    const dz = num("inpPlacedMoveDz");
+    const [dx, dy, dz] = placedDeltaValues();
     if (![dx, dy, dz].every(Number.isFinite)) {
       window.showStudioToast?.(
-        "Duplicate Selected: ΔX/ΔY/ΔZ (copy offset) must be numbers (metres).", true);
+        "Duplicate Selected: ΔX/ΔY/ΔZ (copy offset) must be numbers (metres, empty is not 0).", true);
       return { ok: false };
     }
     const res = await placedGroupOp("group_duplicate",

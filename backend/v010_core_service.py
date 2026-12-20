@@ -192,6 +192,10 @@ MAX_GROUP_ASSIGN_IDS = 1_000
 # Paket X: group_move delta cap per axis (metres).  Levels are a
 # few km across; a bigger delta is a typo, not authoring.
 MAX_GROUP_MOVE_DELTA = 10_000.0
+# Paket Z: group_rotate angle cap (degrees, before normalising to
+# (-180, 180]).  Ten full turns is authoring headroom, not a typo
+# amplifier; bigger values are refused, nothing changes.
+MAX_GROUP_ROTATE_DEG = 3_600.0
 MAX_GROUP_STATE_LEVELS = 256
 MAX_GROUPS_PER_LEVEL = 512
 GROUP_NAME_MAX = 64
@@ -1026,7 +1030,7 @@ def reset_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 _PLACEMENT_OPS = ("list", "place", "move", "update", "rotate_scale",
                   "delete", "clear", "group_assign", "group_move",
-                  "group_delete", "group_duplicate",
+                  "group_delete", "group_duplicate", "group_rotate",
                   "group_state")
 
 
@@ -1651,7 +1655,8 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
         # every id is validated (exists, same level, numeric
         # position, not in a locked group) before any mutation or
         # undo snapshot, and the whole move is one undo step.
-        # Rotation/scale stay single-object (no pivot concept yet).
+        # Pivot rotation is group_rotate (Paket Z); scale
+        # stays single-object (it is not in the Lua export).
         problems = []
         delta = {}
         for key in ("dx", "dy", "dz"):
@@ -1668,58 +1673,17 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                 + "; ".join(problems)
                 + "; nothing was changed.",
                 "Некорректные данные group_move; ничего не изменено.")
-        raw_ids = body.get("ids")
-        if not isinstance(raw_ids, list) or not raw_ids:
-            return make_error_response(
-                "INVALID_PLACEMENT_PAYLOAD",
-                "group_move needs a non-empty 'ids' list.",
-                "Для group_move нужен непустой список 'ids'.")
-        if len(raw_ids) > MAX_GROUP_ASSIGN_IDS:
-            return make_error_response(
-                "INVALID_PLACEMENT_PAYLOAD",
-                f"group_move accepts at most "
-                f"{MAX_GROUP_ASSIGN_IDS} ids per call "
-                f"(got {len(raw_ids)}); nothing was changed.",
-                "Слишком много id для group_move; "
-                "ничего не изменено.")
-        ids: List[str] = []
-        seen_ids = set()
-        for raw_id in raw_ids:
-            if not isinstance(raw_id, str) or not raw_id \
-                    or len(raw_id) > 256:
-                return make_error_response(
-                    "INVALID_PLACEMENT_PAYLOAD",
-                    "group_move 'ids' must be non-empty strings; "
-                    "nothing was changed.",
-                    "Все 'ids' должны быть непустыми строками; "
-                    "ничего не изменено.")
-            if raw_id not in seen_ids:
-                seen_ids.add(raw_id)
-                ids.append(raw_id)
+        # Paket Z: shared id/target validation (Paket Y helpers)
+        # instead of a second copy that can drift from
+        # group_delete/group_duplicate/group_rotate.
+        ids, err = _placement_ids(body, op)
+        if err is not None:
+            return err
         with _STATE_LOCK:
             objs = CURRENT_STATE.setdefault("placed_objects", [])
-            by_id = {o.get("id"): o for o in objs
-                     if isinstance(o, dict)}
-            missing = [i for i in ids if i not in by_id]
-            if missing:
-                return make_error_response(
-                    "OBJ_NOT_FOUND",
-                    f"group_move refused: {len(missing)} object(s) "
-                    f"not found ({', '.join(missing[:10])}); "
-                    "nothing was changed.",
-                    "group_move отклонён: объекты не найдены; "
-                    "ничего не изменено.")
-            targets = [by_id[i] for i in ids]
-            wrong_level = [o for o in targets
-                           if (o.get("level") or level) != level]
-            if wrong_level:
-                return make_error_response(
-                    "INVALID_PLACEMENT_PAYLOAD",
-                    f"group_move refused: {len(wrong_level)} "
-                    f"object(s) are not on level {level}; "
-                    "nothing was changed.",
-                    "group_move отклонён: объекты другого "
-                    "уровня; ничего не изменено.")
+            targets, err = _placement_targets(objs, ids, level, op)
+            if err is not None:
+                return err
             bad_pos = []
             for obj in targets:
                 for axis in ("x", "y", "z"):
@@ -1751,22 +1715,9 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                     "undo_count": len(UNDO_STACK),
                     "redo_count": len(REDO_STACK),
                 }
-            locked_targets = [
-                o for o in targets
-                if _group_entry(level, _obj_group(o))["locked"]]
-            if locked_targets:
-                names = ", ".join(
-                    str(o.get("name") or o.get("id"))
-                    for o in locked_targets[:10])
-                return make_error_response(
-                    "GROUP_LOCKED",
-                    f"group_move refused: {len(locked_targets)} "
-                    f"object(s) are in a locked group ({names}); "
-                    "nothing was changed. Unlock the group first. "
-                    "Locked/hidden is editor-only: the objects "
-                    "still export.",
-                    "group_move отклонён: объекты в "
-                    "заблокированной группе; ничего не изменено.")
+            err = _placement_locked(targets, level, op)
+            if err is not None:
+                return err
             CURRENT_STATE["active_level"] = level
             push_undo_snapshot(
                 f"Move {len(targets)} placed object(s) by "
@@ -1840,6 +1791,183 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
         )
         return result
 
+
+    if op == "group_rotate":
+        # Paket Z: multi-select pivot rotation, atomic like
+        # group_move.  Every selected object rotates around the
+        # selection centre (mean of x/z, height unchanged) by
+        # angle_deg, and each object's own yaw (rot_y) turns by
+        # the same angle, normalised to (-180, 180].  Sign
+        # convention matches the editor viewport exactly:
+        # Three.js rotation.y = rot_y degrees with position
+        # (x, y, z), i.e. dx' = dx*cos + dz*sin,
+        # dz' = -dx*sin + dz*cos -- so what the user sees rotate
+        # is what the export (yaw_rad = radians(rot_y)) gets.
+        # Every id is validated (exists, same level, numeric
+        # position/yaw, not in a locked group) before any
+        # mutation or undo snapshot; the whole rotation is one
+        # undo step.  A full turn / an angle too small to change
+        # any rounded value is an honest no-op without undo
+        # consumption (also when locked, like group_move's
+        # zero delta).  Scale stays single-object: it is not
+        # part of the Lua spawn export, so scaling a selection
+        # would promise an in-game effect that does not exist.
+        problems = []
+        angle = round(
+            _placement_number(body, "angle_deg", 0.0, problems), 3)
+        if abs(angle) > MAX_GROUP_ROTATE_DEG:
+            problems.append(
+                f"'angle_deg' must be within "
+                f"+/-{MAX_GROUP_ROTATE_DEG:g} degrees")
+        if problems:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                "Invalid group_rotate payload: "
+                + "; ".join(problems)
+                + "; nothing was changed.",
+                "Некорректные данные group_rotate; "
+                "ничего не изменено.")
+        # Normalise to (-180, 180]: 360 -> 0 (no-op), 270 -> -90.
+        angle = round(180.0 - ((180.0 - angle) % 360.0), 3)
+        ids, err = _placement_ids(body, op)
+        if err is not None:
+            return err
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            targets, err = _placement_targets(objs, ids, level, op)
+            if err is not None:
+                return err
+            bad = []
+            for obj in targets:
+                rot = obj.get("rot_y", 0.0)
+                if any(isinstance(obj.get(a), bool)
+                       or not isinstance(obj.get(a), (int, float))
+                       or not math.isfinite(obj.get(a))
+                       for a in ("x", "y", "z")) \
+                        or isinstance(rot, bool) \
+                        or not isinstance(rot, (int, float)) \
+                        or not math.isfinite(rot):
+                    bad.append(obj)
+            if bad:
+                names = ", ".join(
+                    str(o.get("name") or o.get("id"))
+                    for o in bad[:10])
+                return make_error_response(
+                    "INVALID_PLACEMENT_PAYLOAD",
+                    f"{op} refused: {len(bad)} object(s) have a "
+                    f"non-numeric position/yaw ({names}); "
+                    "nothing was changed.",
+                    f"{op} отклонён: некорректные позиции/поворот; "
+                    "ничего не изменено.")
+            pivot_x = sum(o["x"] for o in targets) / len(targets)
+            pivot_z = sum(o["z"] for o in targets) / len(targets)
+            pivot = {"x": round(pivot_x, 3), "z": round(pivot_z, 3)}
+            rad = math.radians(angle)
+            cos_a, sin_a = math.cos(rad), math.sin(rad)
+            planned = []
+            for obj in targets:
+                dx = obj["x"] - pivot_x
+                dz = obj["z"] - pivot_z
+                new_x = round(pivot_x + dx * cos_a + dz * sin_a, 3)
+                new_z = round(pivot_z - dx * sin_a + dz * cos_a, 3)
+                new_rot = round(
+                    180.0 - ((180.0 - (obj.get("rot_y", 0.0)
+                                       + angle)) % 360.0), 2)
+                planned.append((obj, new_x, new_z, new_rot))
+            changed = any(
+                (nx, nz, nr) != (o["x"], o["z"],
+                                 round(o.get("rot_y", 0.0), 2))
+                for o, nx, nz, nr in planned)
+            if not changed:
+                return {
+                    "ok": True, "changed": False, "changed_count": 0,
+                    "angle_deg": angle, "pivot": pivot,
+                    "level": level, "ai_rebound": 0,
+                    "objects": [o for o in objs
+                                if isinstance(o, dict)
+                                and o.get("level") == level],
+                    "group_state": _placement_group_state_copy(),
+                    "undo_count": len(UNDO_STACK),
+                    "redo_count": len(REDO_STACK),
+                }
+            err = _placement_locked(targets, level, op)
+            if err is not None:
+                return err
+            CURRENT_STATE["active_level"] = level
+            push_undo_snapshot(
+                f"Rotate {len(targets)} placed object(s) by "
+                f"{angle} degrees around selection centre "
+                f"({pivot['x']}, {pivot['z']})",
+                f"Поворот {len(targets)} объектов на {angle} "
+                "градусов вокруг центра выбора")
+            moved = []
+            for obj, new_x, new_z, new_rot in planned:
+                if (new_x, new_z) != (obj["x"], obj["z"]):
+                    moved.append((obj.get("id"), new_x,
+                                  obj["y"], new_z))
+                obj["x"], obj["z"] = new_x, new_z
+                obj["rot_y"] = new_rot
+        # Foreign callback: never under _STATE_LOCK.  Only
+        # objects whose position actually moved need an LVID/GVID
+        # rebind (a single object rotates in place); failures
+        # keep the old ids and are counted honestly.
+        ai_rebound = 0
+        if find_nearest_ai_fn and moved:
+            ai_updates: Dict[str, Dict[str, int]] = {}
+            for obj_id, mx, my, mz in moved:
+                try:
+                    ai_res = find_nearest_ai_fn(level, mx, my, mz)
+                    upd: Dict[str, int] = {}
+                    if isinstance(ai_res, dict):
+                        if "level_vertex_id" in ai_res:
+                            upd["lvid"] = int(
+                                ai_res["level_vertex_id"])
+                        elif "vertex_id" in ai_res:
+                            upd["lvid"] = int(ai_res["vertex_id"])
+                        if "game_vertex_id" in ai_res:
+                            upd["gvid"] = int(
+                                ai_res["game_vertex_id"])
+                    if upd:
+                        ai_updates[obj_id] = upd
+                except Exception:
+                    logger.debug(
+                        "find_nearest_ai_fn failed for group_rotate "
+                        "of %s", obj_id, exc_info=True)
+            if ai_updates:
+                with _STATE_LOCK:
+                    for obj in CURRENT_STATE.get(
+                            "placed_objects") or []:
+                        if isinstance(obj, dict) \
+                                and obj.get("id") in ai_updates:
+                            obj.update(ai_updates[obj["id"]])
+                            ai_rebound += 1
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            result = {
+                "ok": True, "changed": True,
+                "changed_count": len(planned),
+                "rotated_ids": ids, "angle_deg": angle,
+                "pivot": pivot, "level": level,
+                "ai_rebound": ai_rebound,
+                "objects": [o for o in objs
+                            if isinstance(o, dict)
+                            and o.get("level") == level],
+                "group_state": _placement_group_state_copy(),
+                "undo_count": len(UNDO_STACK),
+                "redo_count": len(REDO_STACK),
+            }
+        _persist_autosave()
+        append_log(
+            "INFO",
+            f"Rotated {result['changed_count']} placed object(s) "
+            f"on {level} by {angle} degrees around selection "
+            f"centre ({pivot['x']}, {pivot['z']}) "
+            f"(AI ids rebound for {ai_rebound}).",
+            f"Повернуто объектов на {level}: "
+            f"{result['changed_count']} на {angle} градусов.",
+            category="placement",
+        )
+        return result
 
     if op in ("group_delete", "group_duplicate"):
         # Paket Y: multi-select delete/duplicate, atomic like
