@@ -1,0 +1,210 @@
+"""Paket AO: honest placed-object/pick/grass/model failures.
+
+Next layer after Paket AN, found by scanning the remaining raw
+fetch sites: (1) refreshPlacedObjectsForLevel swallowed network
+errors and ignored ok:false bodies -- the previous level's placed
+objects stayed on screen as if current; (2) the gizmo transform
+commit mutated the local object before the backend confirmed and
+died as an unhandled rejection on network/non-JSON failure,
+leaving viewport/list diverged from backend state with no
+rollback; (3) placed-object delete likewise died silently on
+network failure; (4) quest 3D pick network failure was an
+unhandled rejection (banner kept saying "click terrain", nothing
+said the pick never happened); (5) the 3D-grass toggle reverted
+to OFF console-only, with no reason shown; (6) failed spawn 3D
+models vanished silently (batch counter already advanced, no
+retry this load) and model-texture placeholders were console-only;
+(7) blueprint wire connect/disconnect logged via a silent raw
+fetch, bypassing Paket AN's honest appendStudioLog.
+
+Placed-object cores are extracted from the shipped frontend and
+executed for real under Node; the rest is wiring-pinned.
+"""
+import json
+import pathlib
+import subprocess
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FE = ROOT / "frontend"
+
+
+def read(name):
+    return (FE / name).read_text(encoding="utf-8")
+
+
+def extract(text, start, end):
+    i = text.index(start)
+    j = text.index(end, i)
+    return text[i:j]
+
+
+def run_node(code):
+    proc = subprocess.run(
+        ["node", "-e", code], capture_output=True, text=True,
+        timeout=30)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return proc.stdout
+
+
+class TestPlacedObjectHonesty(unittest.TestCase):
+    def test_refresh_delete_gizmo_cores_under_node(self):
+        v010 = read("studio_v010_alpha.js")
+        gizmo = extract(
+            v010, "  window.commitStudioObjectGizmoTransform = async",
+            "  // B-09/B-10: one synchronous")
+        delete_refresh = extract(
+            v010, "  window.deleteSelectedStudio3DObject",
+            "  let _placedShared")
+        code = f"""
+let toasts = [];
+let fetchImpl = null;
+global.fetch = (...a) => fetchImpl(...a);
+global.window = {{
+  currentLevel: "l01_escape",
+  placedStudioObjects: [{{id: "o1", x: 1, y: 2, z: 3,
+                         rot_y: 10, scale: 1}}],
+  selectedStudioObjectId: "o1",
+  selectedStudioObjectIds: ["o1"],
+  showStudioToast: (m, e) => toasts.push([m, e]),
+  studioBackendError: (d, s) =>
+    (d && (d.error || d.message_en)) || ("HTTP " + s),
+  syncStudioObjectGizmoLive: (g) => {{
+    const o = window.placedStudioObjects[0];
+    o.x = 99; o.y = 99; o.z = 99; o.rot_y = 180; o.scale = 2;
+  }},
+  recordPlacedObjectHistory: () => {{}},
+  refreshActiveProjectBadge: () => {{}},
+}};
+const guardSingleUnlockedSelection = () => true;
+const syncPlacedGroupState = () => {{}};
+const renderPlaced3DObjectsOnMap = () => {{}};
+const syncInspectorToStudioObject = () => {{}};
+const pollConsoleLogs = async () => {{}};
+{gizmo}
+{delete_refresh}
+(async () => {{
+  const out = {{}};
+  const group = {{userData: {{studioObjectId: "o1"}}}};
+  // gizmo commit, network dead: rollback + toast, no rejection
+  fetchImpl = async () => {{ throw new Error("Failed to fetch"); }};
+  let res = await window.commitStudioObjectGizmoTransform(group);
+  out.gizmoNet = [res.ok, window.placedStudioObjects[0].x,
+                  window.placedStudioObjects[0].rot_y,
+                  toasts[toasts.length - 1][0]];
+  // gizmo commit, ok:false body: rollback too
+  fetchImpl = async () => ({{ok: false, status: 500,
+    json: async () => ({{ok: false, error: "locked"}})}});
+  res = await window.commitStudioObjectGizmoTransform(group);
+  out.gizmoErr = [res.ok, window.placedStudioObjects[0].x,
+                  toasts[toasts.length - 1][0]];
+  // gizmo commit success keeps the new transform
+  fetchImpl = async () => ({{ok: true, status: 200,
+    json: async () => ({{ok: true, changed: true}})}});
+  res = await window.commitStudioObjectGizmoTransform(group);
+  out.gizmoOk = [res.ok, window.placedStudioObjects[0].x];
+  window.placedStudioObjects[0].x = 1;
+  // delete, network dead: honest result + toast, object stays
+  fetchImpl = async () => {{ throw new Error("Failed to fetch"); }};
+  res = await window.deleteSelectedStudio3DObject();
+  out.deleteNet = [res.ok, window.placedStudioObjects.length,
+                   toasts[toasts.length - 1][0]];
+  // delete, non-JSON 500: honest result, object stays
+  fetchImpl = async () => ({{ok: false, status: 500,
+    json: async () => {{ throw new Error("not json"); }}}});
+  res = await window.deleteSelectedStudio3DObject();
+  out.delete500 = [res.ok, window.placedStudioObjects.length,
+                   toasts[toasts.length - 1][0]];
+  // refresh, ok:false body: toast "may be stale", list untouched
+  const before = window.placedStudioObjects;
+  fetchImpl = async () => ({{ok: false, status: 500,
+    json: async () => ({{ok: false, error: "boom"}})}});
+  out.refreshErr = [await window.refreshPlacedObjectsForLevel(
+                      "l01_escape"),
+                    window.placedStudioObjects === before,
+                    toasts[toasts.length - 1][0]];
+  // refresh, network dead: same honesty
+  fetchImpl = async () => {{ throw new Error("Failed to fetch"); }};
+  out.refreshNet = [await window.refreshPlacedObjectsForLevel(
+                      "l01_escape"),
+                    toasts[toasts.length - 1][0]];
+  // refresh success replaces the list
+  fetchImpl = async () => ({{ok: true, status: 200,
+    json: async () => ({{ok: true,
+      objects: [{{id: "o2"}}, {{id: "o3"}}]}})}});
+  out.refreshOk = [await window.refreshPlacedObjectsForLevel(
+                     "l01_escape"),
+                   window.placedStudioObjects.map(o => o.id)];
+  // stale-level failure must NOT toast over the current level
+  const toastCount = toasts.length;
+  fetchImpl = async () => {{ throw new Error("Failed to fetch"); }};
+  out.refreshStale = [await window.refreshPlacedObjectsForLevel(
+                        "l02_garbage"),
+                      toasts.length === toastCount];
+  console.log(JSON.stringify(out));
+}})();
+"""
+        out = json.loads(run_node(code))
+        self.assertEqual(out["gizmoNet"][:3], [False, 1, 10])
+        self.assertIn("restored to its previous position",
+                      out["gizmoNet"][3])
+        self.assertIn("Failed to fetch", out["gizmoNet"][3])
+        self.assertEqual(out["gizmoErr"][:2], [False, 1])
+        self.assertIn("locked", out["gizmoErr"][2])
+        self.assertEqual(out["gizmoOk"], [True, 99])
+        self.assertEqual(out["deleteNet"][:2], [False, 1])
+        self.assertIn("Delete failed", out["deleteNet"][2])
+        self.assertEqual(out["delete500"][:2], [False, 1])
+        self.assertIn("HTTP 500", out["delete500"][2])
+        self.assertEqual(out["refreshErr"][:2], [False, True])
+        self.assertIn("may be stale", out["refreshErr"][2])
+        self.assertIn("boom", out["refreshErr"][2])
+        self.assertFalse(out["refreshNet"][0])
+        self.assertIn("Failed to fetch", out["refreshNet"][1])
+        self.assertEqual(out["refreshOk"], [True, ["o2", "o3"]])
+        self.assertEqual(out["refreshStale"], [False, True])
+
+
+class TestWiringPins(unittest.TestCase):
+    def test_quest_pick_network_failure(self):
+        pro = read("studio_pro_tabs.js")
+        core = extract(pro, "window.completeQuest3DPickAtPoint",
+                       "window.quest3DPickState = null;\n"
+                       "      if (typeof window.hideStudio3DGhostPreview")
+        self.assertIn("nothing was placed; click terrain to retry",
+                      core)
+        self.assertIn("Quest 3D pick failed:", core)
+        # pick stays active for retry: catch returns false and only
+        # the Cancel button clears the pick state
+        catch = extract(core, "} catch (e) {", "const d = await")
+        self.assertIn("return false;", catch)
+        self.assertEqual(catch.count("quest3DPickState = null"), 1)
+
+    def test_wire_logs_use_honest_append(self):
+        pro = read("studio_pro_tabs.js")
+        self.assertNotIn('fetch("/api/console_logs/append"', pro)
+        # 2 wire logs + 2 QA-harness results
+        self.assertEqual(pro.count("window.appendStudioLog"), 6)
+
+    def test_grass_revert_toasts_reason(self):
+        seg = read("studio_segment_nav.js")
+        self.assertIn("toggle is OFF again", seg)
+        self.assertIn("the 3D map is not initialized yet", seg)
+        self.assertIn("resp.json().catch(() => null)", seg)
+
+    def test_spawn_model_and_texture_toast_once(self):
+        idx = read("index.html")
+        self.assertIn("_spawnModelFailToastLevel", idx)
+        self.assertIn("Some spawn 3D models could not be loaded",
+                      idx)
+        self.assertIn("_texPlaceholderToastShown", idx)
+        self.assertIn("grey checker placeholder", idx)
+
+    def test_handbook_mentions_ao(self):
+        pro = read("studio_pro_tabs.js")
+        self.assertIn("rolled back on failure", pro)
+        self.assertIn("3D-grass toggle names why", pro)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -153,7 +153,12 @@ class TestPayloadMismatches(unittest.TestCase):
     def test_console_log_msg_fields(self):
         self.assertNotIn("message_en:", PRO)
         self.assertNotIn("message_ru:", PRO)
-        self.assertIn("msg_en:", PRO)
+        # Paket AO: pro_tabs logs through appendStudioLog (defined
+        # in studio_v010_alpha.js, which owns the msg_en payload);
+        # no silent raw console_logs/append fetch remains there.
+        self.assertNotIn('fetch("/api/console_logs/append"', PRO)
+        self.assertIn("window.appendStudioLog", PRO)
+        self.assertIn("msg_en, msg_ru:", V010)
 
 
 class TestPlayMode(unittest.TestCase):

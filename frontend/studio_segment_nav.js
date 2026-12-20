@@ -1058,9 +1058,16 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     }
 
     if (typeof mapScene === "undefined" || !mapScene || typeof THREE === "undefined") {
+      // Paket AO: was console-only -- the toggle flipped back OFF
+      // with no explanation.
       console.warn("Real textures/grass: 3D map not initialized yet");
       window._realTexturesEnabled = false;
       syncRealTexToggleUI();
+      if (typeof showStudioToast === "function") {
+        showStudioToast("3D Grass",
+          "Not enabled: the 3D map is not initialized yet -- "
+          + "load a level first, then toggle again.", true);
+      }
       return;
     }
     if (window._grass3DGroup) {
@@ -1076,14 +1083,25 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       console.warn("Real textures/grass not enabled:", why);
       window._realTexturesEnabled = false;
       syncRealTexToggleUI();
+      // Paket AO: the revert was console-only; name the reason.
+      if (typeof showStudioToast === "function") {
+        showStudioToast("3D Grass",
+          `Not enabled (${why}) -- toggle is OFF again; `
+          + "click it to retry.", true);
+      }
     };
     try {
       const resp = await fetch(`/api/level_details/${encodeURIComponent(lvl)}?max_instances=22000`);
-      const data = await resp.json();
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok && !(data && (data.message || data.error))) {
+        revertOnFailure(`HTTP ${resp.status}`);
+        return;
+      }
       if (seq !== window._grassToggleSeq || !window._realTexturesEnabled) return;
       if ((typeof currentLevel !== "undefined" && currentLevel) && currentLevel !== lvl) return;
       if (!data || !data.ok || !data.positions || !data.positions.length) {
-        revertOnFailure((data && data.message) || "no level.details data for " + lvl);
+        revertOnFailure((data && (data.message || data.error))
+          || "no level.details data for " + lvl);
         return;
       }
 

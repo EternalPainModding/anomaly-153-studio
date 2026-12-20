@@ -600,7 +600,7 @@
                 <li>Click any node in the <b>visual node graph</b>: The right inspector shows the live <b>Quest Title & Description (EN / RU)</b>, preconditions (<code>condlist</code>), rewards (<code>on_complete</code>), and linked dialogs.</li>
                 <li><b>Export All Custom (.zip)</b> (quest toolbar) opens a panel -- set mod archive name, version and author and check the preview line (exact <code>exports/&lt;name&gt;_v&lt;version&gt;.zip</code> filename, sanitizing announced) before exporting; an existing archive with the same filename is replaced, warnings are shown in the panel, and a failed export says so instead of downloading nothing silently.</li>
                 <li><b>Item Cloner</b> (quest toolbar) opens a panel -- pick a verified quest-item template, set the new section ID and inventory display name, and check the preview line (exact section and <code>inv_name = st_&lt;section&gt;_name</code> string id) before cloning. Cloning an existing section ID replaces that custom item, and the result line says so.</li>
-                <li><b>Honest failures:</b> if graph autosave or live validation cannot reach the backend, the toast/badge say so (<b>Validation: unavailable</b> is not an OK) and both retry on the next edit -- a failed save never silently stops later saves. Copy buttons (console log, Lua script, quest snippets, launch command) only claim "copied" after the clipboard write really succeeded. Destructive actions ask in an in-app dialog (Cancel is focused, Esc cancels). If a campaign/dialog graph, quest-node/template/tip save, quest-item spawn, particle preset, Zone Director save or landscape step fails, the status line/toast names the backend error and nothing is claimed saved; a failed graph load keeps the previous graph (and its identity) instead of showing an empty canvas. Zone Director entities placed without a mounted <code>level.ai</code> get LVID/GVID 0 (no AI ids) -- never invented ids. The same rule covers the level overview, OGF/LTX lists, quest overview/presets, particle catalog, settings folder/mod lists, Spawn &amp; Load Check, Lua placer simulation/regeneration and .db0 export: a backend error is named as one and never dressed up as an empty list, a zero count, a PASS or a stuck "Compiling..." -- and the project badge shows "Project: ?" instead of a possibly stale project name. A failed settings check at startup does not open the first-run wizard as if nothing were configured, a failed custom-OGF import or SDK07 inspect says so instead of doing nothing / keeping the previous item on screen, console-log outages toast once (shown logs may be stale) and unrecorded log entries are named, a failed undo-history seed is toasted, failed level atlas/splat textures toast once per load instead of only logging to the browser console, and the Play-mode HUD clears its AI node instead of keeping a stale id.</li>
+                <li><b>Honest failures:</b> if graph autosave or live validation cannot reach the backend, the toast/badge say so (<b>Validation: unavailable</b> is not an OK) and both retry on the next edit -- a failed save never silently stops later saves. Copy buttons (console log, Lua script, quest snippets, launch command) only claim "copied" after the clipboard write really succeeded. Destructive actions ask in an in-app dialog (Cancel is focused, Esc cancels). If a campaign/dialog graph, quest-node/template/tip save, quest-item spawn, particle preset, Zone Director save or landscape step fails, the status line/toast names the backend error and nothing is claimed saved; a failed graph load keeps the previous graph (and its identity) instead of showing an empty canvas. Zone Director entities placed without a mounted <code>level.ai</code> get LVID/GVID 0 (no AI ids) -- never invented ids. The same rule covers the level overview, OGF/LTX lists, quest overview/presets, particle catalog, settings folder/mod lists, Spawn &amp; Load Check, Lua placer simulation/regeneration and .db0 export: a backend error is named as one and never dressed up as an empty list, a zero count, a PASS or a stuck "Compiling..." -- and the project badge shows "Project: ?" instead of a possibly stale project name. A failed settings check at startup does not open the first-run wizard as if nothing were configured, a failed custom-OGF import or SDK07 inspect says so instead of doing nothing / keeping the previous item on screen, console-log outages toast once (shown logs may be stale) and unrecorded log entries are named, a failed undo-history seed is toasted, failed level atlas/splat textures toast once per load instead of only logging to the browser console, and the Play-mode HUD clears its AI node instead of keeping a stale id. Placed-object list refreshes, gizmo transforms (rolled back on failure), placed-object delete and quest 3D picks name backend/network failures instead of keeping stale objects, a diverged position or a silent click; the 3D-grass toggle names why it turned itself back off; failed spawn 3D models and model textures toast once instead of only logging to the browser console.</li>
                 <li>Under <b>Loadscreen Tips</b> you can edit the loadscreen strings from the mounted configs (<code>ls_header</code>, <code>ls_tip_1</code> ..) or add custom tips; the badge shows the real count.</li>
               </ul>
             </div>
@@ -2346,16 +2346,14 @@
             : " (no token compiled yet — the chain must reach a quest node)")
         : "");
     (window.showStudioToast || console.log)(msg, false);
-    fetch("/api/console_logs/append", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        level: "INFO",
-        category: "graph",
-        msg_en: msg,
-        msg_ru: `Связь узлов: "${fromId}" (${typeLabel} OUT) -> "${toId}" (${typeLabel} IN)`,
-      }),
-    }).catch(() => {});
+    // Paket AO: route through appendStudioLog (Paket AN honesty)
+    // instead of a silent raw fetch -- an unrecorded wire entry
+    // must be named, not vanish.
+    if (window.appendStudioLog) {
+      window.appendStudioLog("INFO", msg,
+        `Связь узлов: "${fromId}" (${typeLabel} OUT) -> "${toId}" (${typeLabel} IN)`,
+        "graph");
+    }
     return true;
   }
 
@@ -2408,16 +2406,10 @@
           ? " (legacy wire: compiled tokens left untouched — no provenance recorded)"
           : "");
     (window.showStudioToast || console.log)(msg, false);
-    fetch("/api/console_logs/append", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        level: "INFO",
-        category: "graph",
-        msg_en: msg,
-        msg_ru: `Удалена связь "${fromId}" -> "${toId}"`,
-      }),
-    }).catch(() => {});
+    if (window.appendStudioLog) {
+      window.appendStudioLog("INFO", msg,
+        `Удалена связь "${fromId}" -> "${toId}"`, "graph");
+    }
     scheduleLiveGraphValidation();
     return true;
   }
@@ -4189,7 +4181,9 @@
       const st = window.quest3DPickState;
       if (!st || !st.active || !pt) return false;
       const lvl = window.currentLevel || "l01_escape";
-      const r = await fetch("/api/placement/action", {
+      let r;
+      try {
+        r = await fetch("/api/placement/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -4203,8 +4197,29 @@
           z: Number(pt.z.toFixed(2)),
           snap_to_ai_y: true,
           mesh: st.itemMesh,
-        }),
-      });
+          }),
+        });
+      } catch (e) {
+        // Paket AO: network failure was an unhandled rejection --
+        // the banner kept saying "click terrain" with no error and
+        // no hint the pick never happened.  Pick stays active so
+        // the next terrain click retries (same as the ok:false path).
+        const bannerErr = document.getElementById("quest3DPickBanner");
+        if (bannerErr) {
+          bannerErr.innerHTML = `
+            <span style="color:#f87171;">Pick failed: ${escapeHtml(String((e && e.message) || e))} — nothing was placed; click terrain to retry.</span>
+            <button class="btn" id="btnCancelQuest3DPickErr" style="padding:3px 9px;font-size:11px;border-color:#f87171;color:#f87171;">Cancel (Esc)</button>
+          `;
+          document.getElementById("btnCancelQuest3DPickErr")?.addEventListener("click", () => {
+            window.quest3DPickState = null;
+            bannerErr.style.display = "none";
+          });
+        }
+        window.showStudioToast?.(
+          `Quest 3D pick failed: ${(e && e.message) || e}`
+          + " -- nothing was placed.", true);
+        return false;
+      }
       const d = await r.json().catch(() => null);
       if (!(r.ok && d && d.ok && d.object)) {
         const bannerErr = document.getElementById("quest3DPickBanner");
@@ -6368,27 +6383,15 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
             await new Promise((r) => setTimeout(r, 400));
           }
 
-          await fetch("/api/console_logs/append", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              level: "INFO",
-              category: "qa_auto",
-              msg_en: "QA_AUTO_RESULT:" + JSON.stringify(results),
-              msg_ru: "QA_AUTO_RESULT:" + JSON.stringify(results),
-            }),
-          });
+          // Paket AO: honest append -- a lost QA result must toast,
+          // not vanish (was a silent raw fetch).
+          await window.appendStudioLog?.("INFO",
+            "QA_AUTO_RESULT:" + JSON.stringify(results),
+            "QA_AUTO_RESULT:" + JSON.stringify(results), "qa_auto");
         } catch (err) {
-          await fetch("/api/console_logs/append", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              level: "ERROR",
-              category: "qa_auto",
-              msg_en: "QA_AUTO_ERROR:" + String(err && err.stack || err),
-              msg_ru: "QA_AUTO_ERROR:" + String(err),
-            }),
-          });
+          await window.appendStudioLog?.("ERROR",
+            "QA_AUTO_ERROR:" + String(err && err.stack || err),
+            "QA_AUTO_ERROR:" + String(err), "qa_auto");
         }
       }, 900);
     }

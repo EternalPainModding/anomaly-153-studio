@@ -2524,9 +2524,18 @@
     const id = threeGroup?.userData?.studioObjectId;
     const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
     if (!obj) return { ok: false };
+    // Paket AO: syncStudioObjectGizmoLive mutates the local object
+    // before the backend confirms; keep the pre-drag values so a
+    // failed commit rolls back instead of leaving the viewport/list
+    // diverged from the backend state (network/non-JSON failures
+    // were unhandled rejections before).
+    const prevTransform = { x: obj.x, y: obj.y, z: obj.z,
+      rot_y: obj.rot_y, scale: obj.scale };
     window.syncStudioObjectGizmoLive(threeGroup);
     const o = opts || {};
-    const res = await fetch("/api/placement/action", {
+    let res;
+    try {
+      res = await fetch("/api/placement/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2541,13 +2550,28 @@
         rot_y: obj.rot_y || 0,
         scale: obj.scale || 1.0,
       }),
-    }).then((r) => r.json().catch(() => ({ ok: false })));
+      }).then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (!r.ok || !d) {
+          return { ok: false,
+            error: window.studioBackendError(d, r.status) };
+        }
+        return d;
+      });
+    } catch (e) {
+      res = { ok: false, error: String((e && e.message) || e) };
+    }
     if (res && res.ok && res.changed) {
       window.recordPlacedObjectHistory?.(o.label || `Transform placed object '${obj.name || obj.id}'`, {
         coalesceKey: o.coalesceKey || null,
       });
     } else if (res && !res.ok) {
-      window.showStudioToast?.(`Transform failed: ${window.studioBackendError(res)}`, true);
+      Object.assign(obj, prevTransform);
+      renderPlaced3DObjectsOnMap();
+      syncInspectorToStudioObject(obj);
+      window.showStudioToast?.(
+        `Transform failed: ${window.studioBackendError(res)}`
+        + " -- object restored to its previous position.", true);
     }
     await pollConsoleLogs();
     return res;
@@ -2774,15 +2798,29 @@
     if (!guardSingleUnlockedSelection("Delete")) return { ok: false };
     const id = window.selectedStudioObjectId || window.placedStudioObjects[window.placedStudioObjects.length - 1]?.id;
     if (!id) return { ok: false };
-    const res = await fetch("/api/placement/action", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        op: "delete",
-        id,
-        level: window.currentLevel || "l01_escape",
-      }),
-    }).then((r) => r.json());
+    let res;
+    try {
+      res = await fetch("/api/placement/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: "delete",
+          id,
+          level: window.currentLevel || "l01_escape",
+        }),
+      }).then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (!r.ok || !d) {
+          return { ok: false,
+            error: window.studioBackendError(d, r.status) };
+        }
+        return d;
+      });
+    } catch (e) {
+      // Paket AO: was an unhandled rejection -- the click did
+      // nothing visible and the object silently stayed.
+      res = { ok: false, error: String((e && e.message) || e) };
+    }
     if (res.ok) {
       window.placedStudioObjects = res.objects || [];
       syncPlacedGroupState(res);
@@ -2808,11 +2846,20 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ op: "list", level }),
     })
-      .then((r) => r.json())
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (!r.ok || !d || d.ok === false
+            || !Array.isArray(d.objects)) {
+          throw new Error(window.studioBackendError(d, r.status));
+        }
+        return d;
+      })
       .then((d) => {
         // Stale guard (N-01): a slow list response for a level the
         // user already left must not overwrite the current list.
-        if (window.currentLevel && window.currentLevel !== level) return;
+        if (window.currentLevel && window.currentLevel !== level) {
+          return false;
+        }
         if (d.objects) {
           window.placedStudioObjects = d.objects;
           syncPlacedGroupState(d);
@@ -2825,8 +2872,21 @@
           }
           renderPlaced3DObjectsOnMap();
         }
+        return true;
       })
-      .catch(() => {});
+      .catch((e) => {
+        // Paket AO: was .catch(() => {}) and ok:false bodies were
+        // ignored -- the previous level's placed objects stayed on
+        // screen as if they belonged to this level.
+        if (window.currentLevel && window.currentLevel !== level) {
+          return false;
+        }
+        window.showStudioToast?.(
+          `Placed objects for ${level} could not be loaded `
+          + `(${(e && e.message) || e}) -- shown objects may be `
+          + "stale; reload the level to retry.", true);
+        return false;
+      });
   };
 
   let _placedShared = null;

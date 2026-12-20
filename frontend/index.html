@@ -904,6 +904,14 @@ function getThreeTexture(texPath, levelName) {
       // empty texture (black model) and the broken entry stayed cached
       // forever.  Show an obvious placeholder and allow a later retry.
       console.warn('Texture failed to load, using placeholder:', texPath);
+      // Paket AO: placeholder was console-only (grey checker model,
+      // no user signal).  Toast once per session, not per texture.
+      if (!window._texPlaceholderToastShown) {
+        window._texPlaceholderToastShown = true;
+        window.showStudioToast?.(
+          'Some model textures failed to load -- affected models '
+          + 'show a grey checker placeholder. See console.', true);
+      }
       loadedTexCache.delete(key);
       const c = document.createElement('canvas');
       c.width = c.height = 64;
@@ -2442,7 +2450,19 @@ async function spawnSingle3DOgfInMap(sp, index, loadToken = levelLoadToken) {
   const levelAtStart = currentLevel;
   const data = await fetchOgfCached(sp.visual, levelAtStart);
   if (loadToken !== levelLoadToken || spawnOgfGroup !== groupAtStart) return;
-  if (!data || data.error) return;
+  if (!data || data.error) {
+    // Paket AO: failed spawn models vanished silently (marker only,
+    // batch counter already advanced so no retry this load).  Name
+    // it once per level instead of per model.
+    if (window._spawnModelFailToastLevel !== levelAtStart) {
+      window._spawnModelFailToastLevel = levelAtStart;
+      window.showStudioToast?.(
+        `Some spawn 3D models could not be loaded on ${levelAtStart} `
+        + '(not in the mounted data?) -- their markers remain; '
+        + 'reload the level to retry.', true);
+    }
+    return;
+  }
   const obj = createThreeObjectFromOgfData(data, levelAtStart, true, Boolean(document.getElementById('chkWireframe')?.checked));
   obj.position.set(sp.position[0], sp.position[1], sp.position[2]);
   const rot = sp.rotation || sp.angle;
