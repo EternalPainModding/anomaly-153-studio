@@ -6665,3 +6665,23 @@ Screenshots: `real-data-test-2026-12-20/` (11 Bilder).
 - Tutorial-Screenshots neu aufgenommen (Shot-Plan), PDF erst nach
   Nils' Abnahme. Offen: NPC-T-Pose (kein Bone-Posing), Basis nie
   in Engine gelaufen, FPS/APU unverifiziert.
+
+## Merc-Basis + lebendiges Promzone-Ökosystem (20.12.2026)
+
+- Standort prom_12 „Gas station" (-17.5,-28.7,-334.5), 381,8 m
+  südlich der Stationsbasis. Kollisionsprüfung gegen New Levels
+  0.53: Redemption nutzt prom_1/5/6/7/8/10/15, prom_12 wird von
+  keiner Quest/Dialog/Script referenziert; 35 eigene
+  `prom_merc_*`-IDs gegen 8.401 externe IDs, 0 Kollisionen.
+  Registrierung additiv DLTX, keine Datei überschrieben.
+- Basis: Commander/Medic/Trader/Wachen/Fighter/Patrouille
+  (Route Tankstelle → Wagon Camp → Mitte → Stations-Außenposten),
+  4 wiederholbare Quests, Dialoge EN/RU, Fraktion killer.
+- Ökosystem Garbage-Dichte (normaler PC, nicht APU-optimiert):
+  Simulations-Squads prom_11 (Bandit vs. Loner, Hangar-Muster),
+  prom_12 (Merc), prom_13/14 (Radar, umkämpft), Roaming-Props
+  killer=1, Mutanten-Lairs unverändert. Respawn per Simulation.
+- Export-Gate grün (88 Referenzen, 0 unaufgelöst), 18 Dateien,
+  MO2-Zip deterministisch. Doku `docs/promzone-merc-base.md`.
+- Offen ehrlich: nie in Engine gelaufen, DLTX-Merge/beh-Langroute/
+  Fraktions-Relationen/Balancing unverifiziert, Playtest ab 25.12.

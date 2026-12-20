@@ -1339,7 +1339,10 @@ MO2_ZIP_FORBIDDEN_SUFFIXES = {
 
 
 def write_mo2_zip(export_dir: str | Path, zip_path: str | Path,
-                  version: str = "0.1.0") -> Dict[str, Any]:
+                  version: str = "0.1.0",
+                  comments: str = "Promzone Yuzhniy station base "
+                  "(prom_9) built with Anomaly Studio; see "
+                  "docs/promzone-base.md") -> Dict[str, Any]:
     """Package a gated export tree as an MO2-installable zip.
 
     Paket S: the export tree alone is a loose ``gamedata/`` folder;
@@ -1386,8 +1389,7 @@ def write_mo2_zip(export_dir: str | Path, zip_path: str | Path,
         f"newestVersion={version}\n"
         'category="Quests, Storylines & Gameplay"\n'
         f"installationFile={target.name}\n"
-        'comments="Promzone Yuzhniy station base (prom_9) built '
-        'with Anomaly Studio; see docs/promzone-base.md"\n'
+        f'comments="{comments}"\n'
         'notes="Exported directly from Anomaly 1.5.3 Studio"\n'
     )
     entries = ["meta.ini"] + [

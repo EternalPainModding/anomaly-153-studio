@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0.0",
+  "format": "project.anomaly",
+  "project_id": "prom_merc_base",
+  "title": "Promzone Mercenary Gas Station Base",
+  "version": "0.1.0",
+  "author": "EternalPain",
+  "target_engine": "S.T.A.L.K.E.R. Anomaly 1.5.3",
+  "archive_name": "zzz_prom_merc_base.db0",
+  "description": "Merc base at prom_12 gas station + living Promzone ecosystem (Garbage density).",
+  "created_at": "2026-12-20 19:54:32",
+  "updated_at": "2026-12-20 20:25:03",
+  "entry_level": "promzona",
+  "entry_campaign": "tm_prom_merc.ltx",
+  "entry_dialog": "prom_merc_commander_intro"
+}
