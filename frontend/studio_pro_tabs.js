@@ -1457,7 +1457,7 @@
         const legacyCls = type === "event" ? (dir === "in" ? " bp-pin-hit-in" : " bp-pin-hit-out") : "";
         const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${spec.color};flex:none;"></span>`;
         const label = dir === "in" ? `${dot}${spec.short}` : `${spec.short}${dot}`;
-        return `<span class="bp-pin-chip${legacyCls}" data-nid="${escapeHtml(n.id)}" data-pin-type="${type}" data-pin-dir="${dir}" title="${spec.label} ${dir === "in" ? "IN" : "OUT"} (${dir === "in" ? spec.inLabel : spec.outLabel}) — drag or click to connect ${spec.label}->${spec.label} only (right-click disconnects ${spec.label} ${dir === "in" ? "incoming" : "outgoing"})" style="cursor:crosshair;font-size:9.5px;font-weight:700;color:#94a3b8;padding:3px 5px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #334155;display:inline-flex;align-items:center;gap:3px;">${label}</span>`;
+        return `<span class="bp-pin-chip${legacyCls}" data-nid="${escapeHtml(n.id)}" data-pin-type="${type}" data-pin-dir="${dir}" title="${spec.label} ${dir === "in" ? "IN" : "OUT"} (${dir === "in" ? spec.inLabel : spec.outLabel}) — drag or click to connect ${spec.label}->${spec.label} only (right-click disconnects ${spec.label} ${dir === "in" ? "incoming" : "outgoing"})" style="cursor:crosshair;font-size:9.5px;font-weight:700;color:#94a3b8;padding:3px 4px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #334155;display:inline-flex;align-items:center;gap:3px;">${label}</span>`;
       };
       const shownPinTypes = isDialogNode ? ["event"] : ["event", "condition", "action"];
       const inChips = shownPinTypes.map((t) => pinChip(t, "in")).join("");
@@ -1473,7 +1473,7 @@
           ${n.bound_object_id ? `<div class="bp-bound-chip" title="Bound to placed object ${escapeHtml(n.bound_object_id)}" style="font-size:10.5px;font-weight:700;color:#fbbf24;background:rgba(245,158,11,0.14);border:1px solid #713f12;padding:2px 7px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🔗 Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}</div>` : ""}
           <div class="bp-pin-row" style="display:flex;align-items:center;justify-content:space-between;gap:4px;padding-top:4px;border-top:1px solid #1e293b;user-select:none;">
             <span style="display:inline-flex;gap:3px;">${inChips}</span>
-            <span style="font-size:9.5px;color:#64748b;font-family:monospace;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(n.id)} (${n.x},${n.y})">${escapeHtml(n.id)}</span>
+            <span class="bp-node-id" style="font-size:8.5px;color:#64748b;font-family:monospace;max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(n.id)} (${n.x},${n.y})">${escapeHtml(n.id)}</span>
             <span style="display:inline-flex;gap:3px;">${outChips}</span>
           </div>
         </div>
@@ -1561,7 +1561,7 @@
           n.y = snapCoordToGrid(Math.max(12, origY + (me.clientY - startY)));
           div.style.left = n.x + "px";
           div.style.top = n.y + "px";
-          const coordLabel = div.querySelector(".bp-pin-row span:nth-child(2)");
+          const coordLabel = div.querySelector(".bp-node-id");
           if (coordLabel) coordLabel.textContent = `${n.id}`;
           if (!_edgeRaf) {
             _edgeRaf = requestAnimationFrame(() => {
@@ -1649,17 +1649,25 @@
       const dst = nodeMap[e.to];
       if (!src || !dst) return;
 
+      // Parallel typed wires between the same nodes get a small
+      // vertical offset per pin type so Event/Condition/Action
+      // lines do not paint over each other.
+      const pinTypeForOffset = edgePinType(e);
+      const yOff = pinTypeForOffset === "event" ? -7
+        : pinTypeForOffset === "action" ? 7 : 0;
       const x1 = src.x + NODE_W;
-      const y1 = src.y + PIN_Y_OFFSET;
+      const y1 = src.y + PIN_Y_OFFSET + yOff;
       const x2 = dst.x;
-      const y2 = dst.y + PIN_Y_OFFSET;
+      const y2 = dst.y + PIN_Y_OFFSET + yOff;
       const path = computeBezierPathBetweenCoords(x1, y1, x2, y2, src, dst);
       const pinType = edgePinType(e);
       const isRecent = lastConnectedEdge && lastConnectedEdge.from === e.from && lastConnectedEdge.to === e.to &&
         (!lastConnectedEdge.pin_type || lastConnectedEdge.pin_type === pinType);
-      const strokeColor = isRecent ? "#10b981" : QUEST_PIN_TYPES[pinType].color;
-      const markerUrl = isRecent ? "url(#bpArrowActive)" : `url(#bpArrow-${pinType})`;
-      const strokeW = isRecent ? "2.8" : "2.2";
+      // Recent wire stays in its pin-type color (thicker), so the
+      // type is never hidden by the "just connected" highlight.
+      const strokeColor = QUEST_PIN_TYPES[pinType].color;
+      const markerUrl = `url(#bpArrow-${pinType})`;
+      const strokeW = isRecent ? "3.2" : "2.2";
 
       html += `<g class="bp-edge-group" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-pin-type="${pinType}">
         <path class="bp-edge-hit" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-pin-type="${pinType}" d="${path}" stroke="transparent" stroke-width="14" fill="none" style="pointer-events:stroke;cursor:pointer;"><title>${QUEST_PIN_TYPES[pinType].label} wire — click to disconnect: ${escapeHtml(e.from)} -> ${escapeHtml(e.to)}</title></path>
@@ -1710,9 +1718,9 @@
             lastConnectedEdge.from === hitEl.dataset.from &&
             lastConnectedEdge.to === hitEl.dataset.to;
           const pinType = hitEl.dataset.pinType || "event";
-          visibleLine.setAttribute("stroke", isRecent ? "#10b981" : (QUEST_PIN_TYPES[pinType]?.color || "#38bdf8"));
-          visibleLine.setAttribute("stroke-width", isRecent ? "2.8" : "2.2");
-          visibleLine.setAttribute("marker-end", isRecent ? "url(#bpArrowActive)" : `url(#bpArrow-${pinType})`);
+          visibleLine.setAttribute("stroke", QUEST_PIN_TYPES[pinType]?.color || "#38bdf8");
+          visibleLine.setAttribute("stroke-width", isRecent ? "3.2" : "2.2");
+          visibleLine.setAttribute("marker-end", `url(#bpArrow-${pinType})`);
         }
       });
       hitEl.addEventListener("click", (ev) => {
