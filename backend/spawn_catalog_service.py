@@ -1391,3 +1391,7 @@ if __name__ == "__main__":
     print(f"  quest_and_loot_items: {cat['counts']['quest_and_loot_items']}")
     print(f"  total verified:       {cat['counts']['total']}")
     print(f"  by_sub_category:      {cat['counts']['by_sub_category']}")
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("spawn_catalog", lambda: invalidate_spawn_catalog_cache())

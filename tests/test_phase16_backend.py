@@ -111,5 +111,106 @@ class WriteTargetAllowlistTests(unittest.TestCase):
         self.assertEqual(res["code"], "WRITE_TARGET_REJECTED")
 
 
+class CacheInvalidationTests(unittest.TestCase):
+    def test_invalidate_runs_all_and_reports_errors(self):
+        import cache_registry
+        calls = []
+        cache_registry.register_cache_invalidator(
+            "test_a", lambda: calls.append("a"))
+        def boom():
+            raise RuntimeError("kaputt")
+        cache_registry.register_cache_invalidator("test_boom", boom)
+        self.addCleanup(cache_registry._INVALIDATORS.pop, "test_a", None)
+        self.addCleanup(cache_registry._INVALIDATORS.pop, "test_boom", None)
+        gen_before = cache_registry.cache_generation()
+        report = cache_registry.invalidate_caches("unit_test")
+        self.assertIn("a", calls)
+        self.assertIn("test_a", report["invalidated"])
+        self.assertIn("test_boom", report["errors"])
+        self.assertEqual(report["generation"], gen_before + 1)
+
+    def test_invalidation_clears_real_module_caches(self):
+        import cache_registry
+        import quest_logic_service as quest
+        import texture_pipeline
+        quest.STRING_CACHE["eng"]["x"] = "stale"
+        quest.TASKS_CACHE = {"campaigns": {}, "tasks": {}}
+        texture_pipeline.MEM_TEX_CACHE["k"] = b"stale"
+        cache_registry.invalidate_caches("unit_test")
+        self.assertEqual(quest.STRING_CACHE, {"eng": {}, "rus": {}})
+        self.assertIsNone(quest.TASKS_CACHE)
+        self.assertEqual(texture_pipeline.MEM_TEX_CACHE, {})
+
+    def test_invalidation_does_not_rescan_archives(self):
+        # Performance guard: invalidating must only drop in-memory
+        # caches; the expensive VFS index rebuild happens exactly
+        # once in reload_global_vfs, never per invalidator.
+        import cache_registry
+        import db0_vfs
+        with mock.patch.object(
+                db0_vfs.AnomalyDb0VFS, "build_index",
+                side_effect=AssertionError("rescan during invalidation")):
+            report = cache_registry.invalidate_caches("unit_test")
+        self.assertNotIn("studio_file_indexes", report["errors"])
+
+
+class MountVersioningTests(unittest.TestCase):
+    def _make_install(self, root, system_ltx):
+        import db0_vfs
+        gd = root / "gamedata_src"
+        (gd / "configs").mkdir(parents=True)
+        (gd / "configs" / "system.ltx").write_text(system_ltx)
+        db_dir = root / "db" / "configs"
+        db_dir.mkdir(parents=True)
+        db0_vfs.pack_directory_to_db0(gd, db_dir / "configs.db0")
+        return root
+
+    def test_path_switch_refreshes_mount_and_backs_up_edits(self):
+        import db0_vfs
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            mount = tmp / "cache" / "vfs_mount"
+            inst_a = self._make_install(tmp / "a", "[old]\n")
+            inst_b = self._make_install(tmp / "b", "[new]\n")
+            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                                   return_value=mount):
+                vfs_a = db0_vfs.AnomalyDb0VFS(str(inst_a))
+                vfs_a.build_index()
+                db0_vfs.ensure_core_configs_mounted(vfs_a)
+                self.assertIn("[old]", (mount / "configs/system.ltx").read_text())
+                # User edit inside the mount (save_ltx style).
+                (mount / "configs/system.ltx").write_text("[user_edit]\n")
+                # Switch installation: mount must refresh, edit preserved.
+                vfs_b = db0_vfs.AnomalyDb0VFS(str(inst_b))
+                vfs_b.build_index()
+                db0_vfs.ensure_core_configs_mounted(vfs_b)
+                self.assertIn("[new]", (mount / "configs/system.ltx").read_text())
+                backups = list((tmp / "cache" / "vfs_mount_backups").rglob("system.ltx"))
+                self.assertEqual(len(backups), 1)
+                self.assertIn("[user_edit]", backups[0].read_text())
+                # Same version again: no rewrite, no new backup.
+                db0_vfs.ensure_core_configs_mounted(vfs_b)
+                backups = list((tmp / "cache" / "vfs_mount_backups").rglob("system.ltx"))
+                self.assertEqual(len(backups), 1)
+
+    def test_ensure_vfs_file_refreshes_on_version_change(self):
+        import db0_vfs
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            mount = tmp / "cache" / "vfs_mount"
+            inst_a = self._make_install(tmp / "a", "[old]\n")
+            inst_b = self._make_install(tmp / "b", "[new]\n")
+            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                                   return_value=mount):
+                vfs_a = db0_vfs.AnomalyDb0VFS(str(inst_a)); vfs_a.build_index()
+                db0_vfs.ensure_core_configs_mounted(vfs_a)
+                dest = db0_vfs.ensure_vfs_file("configs/system.ltx", vfs_a)
+                self.assertIn("[old]", dest.read_text())
+                vfs_b = db0_vfs.AnomalyDb0VFS(str(inst_b)); vfs_b.build_index()
+                db0_vfs.ensure_core_configs_mounted(vfs_b)
+                dest = db0_vfs.ensure_vfs_file("configs/system.ltx", vfs_b)
+                self.assertIn("[new]", dest.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

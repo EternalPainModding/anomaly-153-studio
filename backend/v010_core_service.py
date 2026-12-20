@@ -418,6 +418,7 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     keys = ("active_level", "active_campaign", "active_dialog",
             "placed_objects", "quest_edits", "dialog_edits")
     with _STATE_LOCK:
+        previous_level = CURRENT_STATE.get("active_level")
         updates = {k: copy.deepcopy(payload[k]) for k in keys
                    if k in payload and payload[k] is not None}
         # No actual change -> no undo snapshot (audit fix: periodic
@@ -435,6 +436,11 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
             "redo_count": len(REDO_STACK),
         }
     _persist_autosave(action_en, action_ru)
+    if updates.get("active_level") and updates["active_level"] != previous_level:
+        # Level switch: drop level-scoped caches (geometry/textures/
+        # AI) so nothing from the previous level is served (B17).
+        from cache_registry import invalidate_caches
+        invalidate_caches("level_change")
     return result
 
 
@@ -1291,6 +1297,9 @@ def perform_hot_reload() -> Dict[str, Any]:
     t0 = time.time()
     vfs = db0_vfs.get_global_vfs()
     vfs.build_index(force_rescan=False)
+    db0_vfs.ensure_core_configs_mounted(vfs)
+    from cache_registry import invalidate_caches
+    cache_report = invalidate_caches("hot_reload")
     with _STATE_LOCK:
         active_project = CURRENT_STATE.get("project", "default")
     load_autosave_state(active_project, apply_to_current=True)
@@ -1306,6 +1315,7 @@ def perform_hot_reload() -> Dict[str, Any]:
         "elapsed_ms": elapsed_ms,
         "archives_count": vfs.total_archives,
         "total_files": len(vfs.entries),
+        "cache_invalidation": cache_report,
         "state": CURRENT_STATE,
     }
 

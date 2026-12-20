@@ -1008,3 +1008,14 @@ end
         "lua_script": lua_script_content,
         "written_files": written_files,
     }
+
+
+def invalidate_smart_terrain_caches() -> None:
+    global _GVID_CACHE
+    with _CACHE_LOCK:
+        _GVID_CACHE = None
+        _LEVEL_AI_CACHE.clear()
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("smart_terrain", invalidate_smart_terrain_caches)

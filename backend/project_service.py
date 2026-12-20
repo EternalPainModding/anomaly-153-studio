@@ -592,6 +592,10 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
         v010_core_service.CURRENT_STATE["project"] = target_pid
         placed_count = len(v010_core_service.CURRENT_STATE.get("placed_objects", []))
     v010_core_service._persist_autosave()
+    # Project switch: project-scoped caches must not leak the previous
+    # project's data into the new one (B17).
+    from cache_registry import invalidate_caches
+    invalidate_caches("project_switch")
     lua_res = generate_lua_spawn_script(target_pid, write_to_disk=True)
 
     v010_core_service.append_log(

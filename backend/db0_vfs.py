@@ -11,6 +11,7 @@ Author / Credits: EternalPain
 """
 from __future__ import annotations
 import ctypes
+import hashlib
 import ctypes.util
 import glob
 import json
@@ -471,6 +472,7 @@ class AnomalyDb0VFS:
         self.total_archives = 0
         self.scan_ms = 0.0
         self._text_cache: Dict[str, str] = {}
+        self._archive_sig: list = []
         # Guards entries/archive_counts/_text_cache.  RLock because
         # read_text() re-enters via read_bytes() on the same thread.
         self._lock = threading.RLock()
@@ -517,7 +519,8 @@ class AnomalyDb0VFS:
         cache_file = CACHE_DIR / "db0_vfs_index.json"
 
         # Check fast signature cache
-        sig = [(p, os.path.getsize(p), int(os.path.getmtime(p))) for p in db_files if os.path.isfile(p)]
+        sig = [(p, os.path.getsize(p), os.stat(p).st_mtime_ns) for p in db_files if os.path.isfile(p)]
+        self._archive_sig = sig
         if not force_rescan and cache_file.is_file():
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -762,8 +765,108 @@ def get_vfs_mount_dir() -> Path:
     return VFS_MOUNT_DIR
 
 
+# --- Mount versioning (B17) -------------------------------------------------
+# The materialized mount (.studio_cache/vfs_mount) is a cache of one
+# specific installation.  Its marker records a version hash of the
+# archive signature (paths+sizes+mtime_ns); when the Anomaly/MO2 path
+# or the archives change, the version changes and materialized files
+# are refreshed instead of shadowing the new installation forever.
+# Files that differ from the archive (user edits via save_ltx etc.)
+# are copied to vfs_mount_backups/<ts>/ first -- never deleted.
+_MOUNT_MARKER_NAME = ".core_mounted_v2.json"
+_MOUNT_VERSION_CURRENT: Optional[str] = None
+_MARKER_CACHE: Dict[str, Any] = {}
+
+
+def mount_version(vfs: "AnomalyDb0VFS") -> str:
+    """Cheap version token for a VFS/mount pair (no archive rescan)."""
+    sig = getattr(vfs, "_archive_sig", None) or []
+    payload = json.dumps(
+        [vfs.anomaly_path, vfs.mo2_path, sig, len(vfs.entries)],
+        sort_keys=True, default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def _read_mount_marker(mount: Path) -> Dict[str, Any]:
+    marker = mount / _MOUNT_MARKER_NAME
+    try:
+        stat = marker.stat()
+    except OSError:
+        return {}
+    key = str(marker)
+    cached = _MARKER_CACHE.get(key)
+    if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        return cached[2]
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except Exception:
+        data = {}
+    _MARKER_CACHE[key] = (stat.st_mtime_ns, stat.st_size, data)
+    return data
+
+
+def _mount_is_current(mount: Path, vfs: Optional["AnomalyDb0VFS"] = None) -> bool:
+    marker = _read_mount_marker(mount)
+    if not marker.get("version"):
+        return False
+    current = mount_version(vfs) if vfs is not None else _MOUNT_VERSION_CURRENT
+    # No known current version (fresh process, nothing loaded yet):
+    # trust the marker until a VFS is built and proves otherwise.
+    return current is None or marker["version"] == current
+
+
+def _backup_mount_file(mount: Path, dest: Path) -> Optional[Path]:
+    """Preserve a mount file that is about to be refreshed."""
+    try:
+        rel = dest.resolve().relative_to(mount.resolve())
+    except ValueError:
+        rel = Path(dest.name)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    backup = mount.parent / "vfs_mount_backups" / stamp / rel
+    try:
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        if backup.exists():
+            backup = backup.with_name(
+                f"{backup.name}.{int(time.time() * 1000) % 100000}")
+        backup.write_bytes(dest.read_bytes())
+        logger.warning(
+            "Mount file %s differed from the current installation; "
+            "preserved as %s before refresh", dest, backup)
+        return backup
+    except Exception:
+        logger.error("Could not back up mount file %s", dest, exc_info=True)
+        return None
+
+
+def _materialize_entry(mount: Path, dest: Path, entry: "Db0Entry",
+                       refresh: bool) -> bool:
+    """Write *entry* to *dest*; returns True if bytes were written.
+
+    With refresh=False an existing file wins (historic behaviour).
+    With refresh=True (mount version changed) a differing existing
+    file is backed up and replaced; identical files are left alone
+    so a version bump does not rewrite the whole mount."""
+    if dest.is_file() and not refresh:
+        return False
+    data = extract_db0_entry(entry)
+    if dest.is_file():
+        try:
+            if dest.read_bytes() == data:
+                return False
+        except OSError:
+            pass
+        if _backup_mount_file(mount, dest) is None:
+            # Never destroy the only copy of a user edit.
+            logger.error("Keeping %s: backup failed, refresh skipped", dest)
+            return False
+    atomic_write_bytes(dest, data)
+    return True
+
+
 def get_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str] = None) -> AnomalyDb0VFS:
-    global _GLOBAL_VFS
+    global _GLOBAL_VFS, _MOUNT_VERSION_CURRENT
     from settings_service import load_settings, _normalize_anomaly_root
     st = load_settings()
     if not anomaly_path:
@@ -772,18 +875,21 @@ def get_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str] =
         mo2_path = st.get("mo2_path", "")
     anomaly_path = _normalize_anomaly_root(anomaly_path) if anomaly_path else ""
     with _GLOBAL_VFS_LOCK:
-        if _GLOBAL_VFS is None or _GLOBAL_VFS.anomaly_path != anomaly_path or (_GLOBAL_VFS.total_archives == 0 and anomaly_path):
+        if _GLOBAL_VFS is None or _GLOBAL_VFS.anomaly_path != anomaly_path or _GLOBAL_VFS.mo2_path != (mo2_path or "") or (_GLOBAL_VFS.total_archives == 0 and anomaly_path):
             vfs = AnomalyDb0VFS(anomaly_path, mo2_path or "")
             vfs.build_index(force_rescan=False)
             # Publish only after the index is built so concurrent
             # readers never see a half-initialized VFS.
             _GLOBAL_VFS = vfs
+            _MOUNT_VERSION_CURRENT = mount_version(vfs)
             ensure_core_configs_mounted(vfs)
+            from cache_registry import invalidate_caches
+            invalidate_caches("vfs_path_change")
         return _GLOBAL_VFS
 
 
 def reload_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str] = None, force_rescan: bool = False) -> AnomalyDb0VFS:
-    global _GLOBAL_VFS
+    global _GLOBAL_VFS, _MOUNT_VERSION_CURRENT
     from settings_service import load_settings, _normalize_anomaly_root
     st = load_settings()
     if not anomaly_path:
@@ -795,7 +901,12 @@ def reload_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str
         vfs = AnomalyDb0VFS(anomaly_path, mo2_path or "")
         vfs.build_index(force_rescan=force_rescan)
         _GLOBAL_VFS = vfs
+        _MOUNT_VERSION_CURRENT = mount_version(vfs)
         ensure_core_configs_mounted(vfs)
+        # One central invalidation after the (single) VFS rebuild:
+        # invalidators only drop in-memory caches, they never rescan.
+        from cache_registry import invalidate_caches
+        invalidate_caches("vfs_reload")
         return vfs
 
 
@@ -803,21 +914,28 @@ def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
     """
     Ensures configs/, scripts/, and ai/ are materialized from packed .db0 archives
     into .studio_cache/vfs_mount/ so all legacy & SDK 0.7 services work with zero
-    dependency on any external `tools/_unpacked` directory.
+    dependency on any external unpacked directory.  Refreshes the
+    mount when its version marker no longer matches the current
+    installation (B17), backing up differing files first.
     """
+    global _MOUNT_VERSION_CURRENT
     mount = get_vfs_mount_dir()
-    marker = mount / ".core_mounted_v1"
-    if marker.is_file() and (mount / "configs" / "system.ltx").is_file():
+    if vfs is None and _mount_is_current(mount) and (mount / "configs" / "system.ltx").is_file():
         return mount
     # Resolve the VFS before taking _MOUNT_LOCK (lock ordering, see above).
     if vfs is None:
         vfs = get_global_vfs()
+    version = mount_version(vfs)
+    _MOUNT_VERSION_CURRENT = version
+    if _mount_is_current(mount, vfs) and (mount / "configs" / "system.ltx").is_file():
+        return mount
     anom_db = Path(vfs.anomaly_path) / "db" / "configs"
     if not anom_db.is_dir():
         return mount
     with _MOUNT_LOCK:
-        if marker.is_file() and (mount / "configs" / "system.ltx").is_file():
+        if _mount_is_current(mount, vfs) and (mount / "configs" / "system.ltx").is_file():
             return mount
+        refresh = bool(_read_mount_marker(mount)) or (mount / ".core_mounted_v1").is_file()
         count = 0
         total_bytes = 0
         for arc_name in ("configs.db0", "scripts.db0", "ai.db0", "files.db0"):
@@ -835,11 +953,20 @@ def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
                             e.vfs_path,
                         )
                         continue
-                    if not dest.is_file():
-                        atomic_write_bytes(dest, extract_db0_entry(e))
+                    if _materialize_entry(mount, dest, e, refresh=refresh):
                         total_bytes += max(0, e.size_real)
                     count += 1
-        atomic_write_text(marker, f"mounted={count}\n", encoding="utf-8")
+        atomic_write_text(
+            mount / _MOUNT_MARKER_NAME,
+            json.dumps({
+                "version": version,
+                "anomaly_path": vfs.anomaly_path,
+                "mo2_path": vfs.mo2_path,
+                "mounted_files": count,
+                "mounted_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            }, indent=2),
+            encoding="utf-8")
+        _MARKER_CACHE.pop(str(mount / _MOUNT_MARKER_NAME), None)
     return mount
 
 
@@ -847,11 +974,13 @@ def ensure_vfs_file(rel_path: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path:
     """
     On-demand materializes a single file (e.g. `meshes/...`, `textures/...`, `levels/...`, `spawns/all.spawn`)
     from the packed .db0 archives into `.studio_cache/vfs_mount/<rel_path>` and returns its Path.
+    A stale mount (version mismatch) refreshes the file, backing up a
+    differing existing copy first.
     """
     norm = normalize_vfs_path(rel_path)
     mount = get_vfs_mount_dir()
     dest = safe_join(mount, norm)
-    if dest.is_file() and dest.stat().st_size > 0:
+    if dest.is_file() and dest.stat().st_size > 0 and _mount_is_current(mount, vfs):
         return dest
     if vfs is None:
         vfs = get_global_vfs()
@@ -860,10 +989,10 @@ def ensure_vfs_file(rel_path: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path:
     if entry is not None:
         # Includes zero-byte entries: materialize an empty file so
         # existence checks downstream tell the truth.
-        data = extract_db0_entry(entry)
         with _MOUNT_LOCK:
-            if not dest.is_file() or (entry.size_real > 0 and dest.stat().st_size == 0):
-                atomic_write_bytes(dest, data)
+            _materialize_entry(
+                mount, dest, entry,
+                refresh=not _mount_is_current(mount, vfs))
     return dest
 
 
@@ -872,14 +1001,17 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
     On-demand materializes all level files (`level`, `level.cform`, `level.ai`, `level.details`,
     `level.hom`, `level.snd_env`, `level.ps_static`, `level.ltx`) for `level_id` directly from
     the packed `db/levels/level_*.db0` archive into `.studio_cache/vfs_mount/levels/<level_id>/`.
+    Refreshes stale files on mount-version change (with backups).
     """
     mount = get_vfs_mount_dir()
     safe_level = sanitize_component(level_id, fallback="level")
     lvl_dir = safe_join(mount, "levels", safe_level)
-    if (lvl_dir / "level.cform").is_file() and (lvl_dir / "level.ai").is_file() and (lvl_dir / "terrain").is_dir():
+    if ((lvl_dir / "level.cform").is_file() and (lvl_dir / "level.ai").is_file()
+            and (lvl_dir / "terrain").is_dir() and _mount_is_current(mount, vfs)):
         return lvl_dir
     if vfs is None:
         vfs = get_global_vfs()
+    refresh = not _mount_is_current(mount, vfs)
     prefix = f"levels/{safe_level.lower()}/"
     with vfs._lock:
         items = list(vfs.entries.items())
@@ -901,8 +1033,7 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
                         "Skipping archive entry escaping mount dir: %r", k
                     )
                     continue
-                if not dest.is_file():
-                    atomic_write_bytes(dest, extract_db0_entry(entry))
+                if _materialize_entry(mount, dest, entry, refresh=refresh):
                     mounted_bytes += max(0, entry.size_real)
                 mounted += 1
     return lvl_dir

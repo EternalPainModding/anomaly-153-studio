@@ -1062,3 +1062,14 @@ if __name__ == "__main__":
     target_lvl = sys.argv[2] if len(sys.argv) > 2 else "l01_escape"
     res = run_xray_mod_typechecker(target_dir, target_lvl)
     print(json.dumps(res, indent=2, ensure_ascii=False))
+
+
+def invalidate_typechecker_caches() -> None:
+    global _GVID_CACHE, _VANILLA_ENG_STRINGS_CACHE
+    with _CACHE_LOCK:
+        _GVID_CACHE = None
+        _VANILLA_ENG_STRINGS_CACHE = None
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("xray_typechecker", invalidate_typechecker_caches)

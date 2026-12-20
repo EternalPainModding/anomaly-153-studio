@@ -903,7 +903,20 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             res_save = settings_service.save_settings(body)
             saved = res_save.get("settings", {})
             val = res_save.get("validation", {})
-            vfs = db0_vfs.reload_global_vfs(saved.get("anomaly_path", ""))
+            if not res_save.get("ok", True):
+                # Rejected settings (e.g. system-directory target):
+                # do not reload the VFS or pretend paths changed.
+                self.send_json({
+                    "ok": False,
+                    "code": res_save.get("code", "SETTINGS_REJECTED"),
+                    "error": res_save.get("error", "Settings rejected"),
+                    "settings": saved,
+                }, 400)
+                return
+            # reload_global_vfs rebuilds the index once and then runs
+            # the central cache invalidation (B17).
+            vfs = db0_vfs.reload_global_vfs(
+                saved.get("anomaly_path", ""), saved.get("mo2_path", ""))
             v010_core_service.append_log(
                 "INFO",
                 f"Updated Studio paths: anomaly={saved.get('anomaly_path')} ({vfs.total_archives} .db0 archives), mo2={saved.get('mo2_path')}",

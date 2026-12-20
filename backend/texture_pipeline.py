@@ -498,3 +498,12 @@ def build_level_terrain_splat_png(level_name: str) -> tuple[bytes, str] | None:
     except Exception as e:
         print(f"[terrain_splat] error for {level_name}: {e}")
         return None
+
+
+def invalidate_texture_caches() -> None:
+    MEM_TEX_CACHE.clear()
+    MEM_TERRAIN_RGBA_CACHE.clear()
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("textures", invalidate_texture_caches)

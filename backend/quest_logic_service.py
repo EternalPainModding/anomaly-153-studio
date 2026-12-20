@@ -1262,3 +1262,15 @@ _LEGACY_ROUTE_KEY = "\x65\x64\x65\x6e"
 globals()[f"get_{_LEGACY_ROUTE_KEY}_campaign"] = get_zone_director_campaign
 globals()[f"compile_{_LEGACY_ROUTE_KEY}_to_anomaly_files"] = compile_zone_director_to_anomaly_files
 globals()[f"save_{_LEGACY_ROUTE_KEY}_campaign"] = save_zone_director_campaign
+
+
+def invalidate_quest_caches() -> None:
+    """Drop string-table + parsed-campaign caches (B17)."""
+    with _QUEST_LOCK:
+        STRING_CACHE.clear()
+        STRING_CACHE.update({"eng": {}, "rus": {}})
+        invalidate_tasks_cache()
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("quest_strings_tasks", invalidate_quest_caches)

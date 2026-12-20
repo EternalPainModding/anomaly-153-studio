@@ -445,3 +445,12 @@ def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
     except Exception:
         logger.exception("build_level_geom_atlas_png failed for %s", level_name)
         return None
+
+
+def invalidate_level_geometry_caches() -> None:
+    MEM_LEVEL_GEOM_CACHE.clear()
+    MEM_LEVEL_GEOM_TEX_LIST.clear()
+
+
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
+_reg_cache("level_geometry", invalidate_level_geometry_caches)
