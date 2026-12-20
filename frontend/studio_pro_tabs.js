@@ -143,6 +143,8 @@
           <div id="qToolbarLeftCluster" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <span class="badge" id="qGraphBadge" style="background:#0f172a;border:1px solid #1e3a5f;color:#38bdf8;padding:4px 8px;border-radius:5px;font-size:11px;font-weight:600;">Quests / Dialogs: loading…</span>
             <button class="btn" id="btnAddQuestNode" style="padding:4px 9px;font-size:11px;border-color:#334155;">+ New Node</button>
+            <button class="btn" id="btnAddConditionNode" title="Add a Condition node: a condlist gate ({=functor(...)} / {+info}) that compiles into the wired quest cond_0 — not a task" style="padding:4px 9px;font-size:11px;border-color:#14532d;color:#4ade80;">+ Condition</button>
+            <button class="btn" id="btnAddActionNode" title="Add an Action node: an effect list (%=functor(...)% / +info) that compiles into the wired quest on_complete/on_init — not a task" style="padding:4px 9px;font-size:11px;border-color:#581c87;color:#c084fc;">+ Action</button>
             <button class="btn" id="qValidationBadge" title="Live validation: softlocks, orphans, broken condlists, missing bound objects. Click to show/hide details + simulation order." style="padding:4px 9px;font-size:11px;border-color:#334155;color:#94a3b8;">Validation: …</button>
             <button class="btn" id="btnAutoLayoutGraph" title="Toggle between Compact S-Curve Flow and Left-to-Right Tree Layout (Undoable with Ctrl+Z)" style="padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;background:rgba(56,189,248,0.1);">Auto-Layout (Tree / Flow)</button>
             <label title="Snap node bubbles to the 24px canvas grid while dragging" style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:5px;background:#0f172a;border:1px solid #334155;color:#cbd5e1;font-size:11px;cursor:pointer;white-space:nowrap;">
@@ -529,7 +531,7 @@
           (n) => `
         <div class="list-item" data-nid="${escapeHtml(n.id)}" style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
           <div style="font-weight:700;font-size:12px;color:#e2e8f0;">${escapeHtml(n.title_en || n.id)}</div>
-          <div style="font-size:11px;color:#38bdf8;">[${escapeHtml(n.id)}] · ${escapeHtml(n.giver || "task")}</div>
+          <div style="font-size:11px;color:${n.node_kind === "condition" ? "#4ade80" : n.node_kind === "action" ? "#c084fc" : "#38bdf8"};">[${escapeHtml(n.id)}] · ${escapeHtml(n.node_kind === "condition" || n.node_kind === "action" ? n.node_kind : (n.giver || "task"))}</div>
           <div style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(n.descr_en || "")}</div>
         </div>`
         )
@@ -682,7 +684,8 @@
     const nodes = (currentGraph && currentGraph.nodes) || [];
     const edges = (currentGraph && currentGraph.edges) || [];
     return JSON.stringify([
-      nodes.map((n) => [n.id, n.target_functor || n.target || "",
+      nodes.map((n) => [n.id, n.node_kind || "", n.condition_expr || "",
+        n.action_expr || "", n.target_functor || n.target || "",
         n.cond_0 || n.cond || "", n.on_init || "", n.on_complete || "",
         n.bound_object_id || "", n.target_smart || "", n.giver_id || "",
         n.item_section || ""]),
@@ -756,11 +759,13 @@
           }).join(", ");
           const taskTxt = (s.waiting_task_givers || []).length
             ? ` waiting for give_task from ${s.waiting_task_givers.map(escapeHtml).join("/")}` : "";
+          const nodeTxt = (s.waiting_for_nodes || []).length
+            ? ` waiting for node ${s.waiting_for_nodes.map(escapeHtml).join("/")}` : "";
           const negTxt = (s.blocked_by_negative || []).length
             ? ` {-${s.blocked_by_negative.map(escapeHtml).join(", -")}} already granted` : "";
           return `<div style="padding:1px 0;color:${ext ? "#fcd34d" : "#fca5a5"};">${ext ? "🌐" : "⛔"} ` +
             `<span class="q-sim-node" data-nid="${escapeHtml(s.node_id)}" style="font-family:monospace;cursor:pointer;text-decoration:underline dotted;">${escapeHtml(s.node_id)}</span>` +
-            ` blocked${waitTxt ? ` waiting for ${waitTxt}` : ""}${taskTxt}${negTxt}</div>`;
+            ` blocked${waitTxt ? ` waiting for ${waitTxt}` : ""}${taskTxt}${nodeTxt}${negTxt}</div>`;
         }).join("") +
         (play.length > 80 ? `<div style="color:#94a3b8;">… +${play.length - 80} more nodes</div>` : "") +
         `</div></div>`
@@ -792,13 +797,17 @@
     const pinLine = mig && mig.legacy_edges_migrated
       ? `<div style="margin-top:3px;color:#94a3b8;">Typed pins schema v2: ${mig.legacy_edges_migrated} legacy wire(s) migrated (Event/Action), no data lost.</div>`
       : "";
+    const nk = result.node_kinds || {};
+    const kindLine = (nk.condition || nk.action)
+      ? `<div style="margin-top:3px;color:#94a3b8;">Node kinds: ${nk.quest || 0} quest, <span style="color:#4ade80;">${nk.condition || 0} condition</span>, <span style="color:#c084fc;">${nk.action || 0} action</span> — kind nodes compile into quest cond_0/on_complete/on_init (${(result.kind_compiles || []).length} compiled token(s)), never into task sections.</div>`
+      : "";
     panel.innerHTML =
       (issues.length
         ? issues.map((i) =>
             `<div class="q-validation-issue" data-nid="${escapeHtml(i.node_id || "")}" title="Click to select node" style="cursor:${i.node_id ? "pointer" : "default"};padding:2px 0;color:${i.severity === "ERROR" ? "#fca5a5" : "#fcd34d"};">` +
             `${i.severity === "ERROR" ? "✕" : "⚠"} [${escapeHtml(i.code)}] ${escapeHtml(i.message_en || "")}</div>`).join("")
         : `<div style="color:#4ade80;">No errors or warnings${infos ? ` (${infos} standalone/info)` : ""}. References: ${result.reference_count || 0} (${result.unresolved_reference_count || 0} not in registry — config-defined NPC/item/squad refs are fine).</div>`) +
-      regLine + pinLine + simLine;
+      regLine + pinLine + kindLine + simLine;
     panel.style.display = _validationPanelOpen || errs || warns ? "block" : "none";
     panel.querySelectorAll(".q-validation-issue").forEach((el) => {
       el.addEventListener("click", () => {
@@ -1333,7 +1342,37 @@
     // records token provenance on the edge so disconnect can retract
     // exactly what this wire added -- and nothing the author typed.
     const wire = window.StudioQuestWire;
-    if (!isDialog && pinType === "condition") {
+    // Paket K: pins must exist on the endpoint node kinds (a
+    // Condition node has no Action pins, an Action node no
+    // Condition pins, dialog phrases Event only), and a kind node
+    // with an invalid expression compiles nothing -- refuse the
+    // wire instead of drawing a fake one.
+    const kindInvolved = Boolean(wire && ((srcNode && wire.isKindNode(srcNode)) ||
+                                         (dstNode && wire.isKindNode(dstNode))));
+    if (wire && srcNode && !wire.kindAllowsPin(srcNode, pinType, "out")) {
+      (window.showStudioToast || console.log)(
+        `Incompatible pins: ${wire.nodeKind(srcNode)} node "${fromId}" has no ${QUEST_PIN_TYPES[pinType].label} OUT pin`, true);
+      return false;
+    }
+    if (wire && dstNode && !wire.kindAllowsPin(dstNode, pinType, "in")) {
+      (window.showStudioToast || console.log)(
+        `Incompatible pins: ${wire.nodeKind(dstNode)} node "${toId}" has no ${QUEST_PIN_TYPES[pinType].label} IN pin`, true);
+      return false;
+    }
+    for (const kn of [srcNode, dstNode]) {
+      if (!wire || !kn || !wire.isKindNode(kn)) continue;
+      const kind = wire.nodeKind(kn);
+      const check = kind === "condition"
+        ? wire.normalizeConditionExpr(kn.condition_expr)
+        : wire.normalizeActionExpr(kn.action_expr);
+      if (!check.ok) {
+        (window.showStudioToast || console.log)(
+          `${kind} node "${kn.id}": ${check.error} — fix the expression in its inspector first`, true);
+        return false;
+      }
+    }
+    if (!isDialog && pinType === "condition" &&
+        !(srcNode && wire && wire.nodeKind(srcNode) === "condition")) {
       const srcCond = String((srcNode && (srcNode.cond_0 || srcNode.cond)) || "");
       if (!(srcCond.match(/\{[^}]*\}/g) || []).length) {
         (window.showStudioToast || console.log)(
@@ -1346,18 +1385,25 @@
     const exists = currentGraph.edges.some(
       (e) => e.from === fromId && e.to === toId && edgePinType(e) === pinType);
     let compiled = null;
-    if (!isDialog && wire) {
+    let kindSync = null;
+    if (!exists) {
+      currentGraph.edges.push({
+        from: fromId, to: toId, pin_type: pinType,
+        from_pin: `${pinType}_out`, to_pin: `${pinType}_in`,
+      });
+    }
+    if (kindInvolved && wire) {
+      // Kind wiring compiles through syncKindCompiles (provenance
+      // on the kind nodes), never via +<kind>_done tokens.
+      kindSync = wire.syncKindCompiles(nodes, currentGraph.edges);
+    } else if (!isDialog && wire) {
       const res = wire.compileWire(nodes, fromId, toId, pinType);
       if (res.ok) compiled = res.compiled;
     }
-    if (!exists) {
-      const edge = {
-        from: fromId, to: toId, pin_type: pinType,
-        from_pin: `${pinType}_out`, to_pin: `${pinType}_in`,
-      };
-      if (compiled) edge.compiled = compiled;
-      currentGraph.edges.push(edge);
-    } else if (compiled) {
+    if (!exists && compiled) {
+      const edge = currentGraph.edges[currentGraph.edges.length - 1];
+      if (edge) edge.compiled = compiled;
+    } else if (exists && compiled) {
       // Reconnecting an existing wire re-adds tokens the author may
       // have deleted by hand; merge that provenance into the edge so
       // a later disconnect still retracts exactly what wiring added.
@@ -1390,9 +1436,14 @@
     renderBlueprintGraph();
     if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
     const typeLabel = QUEST_PIN_TYPES[pinType].label;
-    const msg = exists
+    const msg = (exists
       ? `Link "${fromId}" (${typeLabel} OUT) -> "${toId}" (${typeLabel} IN) active`
-      : `Connected "${fromId}" (${typeLabel} OUT) -> "${toId}" (${typeLabel} IN)`;
+      : `Connected "${fromId}" (${typeLabel} OUT) -> "${toId}" (${typeLabel} IN)`) +
+      (kindSync
+        ? (kindSync.added.length
+            ? ` (compiled into quest fields: ${kindSync.added.join(", ")})`
+            : " (no token compiled yet — the chain must reach a quest node)")
+        : "");
     (window.showStudioToast || console.log)(msg, false);
     fetch("/api/console_logs/append", {
       method: "POST",
@@ -1419,6 +1470,11 @@
     if (window.StudioQuestWire) {
       retracted = window.StudioQuestWire.retractWires(
         currentGraph.nodes || [], currentGraph.edges, removed);
+      // Paket K: kind-node tokens retract through the compile sync
+      // (desired set recomputed without the removed wires).
+      const sync = window.StudioQuestWire.syncKindCompiles(
+        currentGraph.nodes || [], currentGraph.edges);
+      retracted = Array.from(new Set([...retracted, ...sync.removed]));
     }
     if (lastConnectedEdge &&
         removed.some((e) => e.from === lastConnectedEdge.from &&
@@ -1438,7 +1494,12 @@
     const retracted = removeBlueprintEdges(removed);
     renderBlueprintGraph();
     if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
-    const legacy = removed.some((e) => !e.compiled);
+    const legacy = removed.some((e) => !e.compiled &&
+      !(window.StudioQuestWire &&
+        [e.from, e.to].some((id) => {
+          const n = (currentGraph.nodes || []).find((x) => x.id === id);
+          return n && window.StudioQuestWire.isKindNode(n);
+        })));
     const msg = `Disconnected "${fromId}" -> "${toId}"` +
       (retracted.length
         ? ` (retracted compiled token(s): ${retracted.join(", ")})`
@@ -1516,7 +1577,9 @@
   };
   window.questNodesForBinding = function () {
     return ((currentGraph && currentGraph.nodes) || [])
-      .filter((n) => n && n.id && !String(n.id).startsWith("phr_"))
+      .filter((n) => n && n.id && !String(n.id).startsWith("phr_") &&
+        !(window.StudioQuestWire &&
+          window.StudioQuestWire.isKindNode(n)))
       .map((n) => ({
         id: n.id,
         title: n.title_en || n.title_text || n.title || n.id,
@@ -1527,6 +1590,10 @@
     const n = ((currentGraph && currentGraph.nodes) || [])
       .find((x) => x.id === nodeId);
     if (!n || !refId) return { ok: false, error: "node_or_ref_missing" };
+    if (window.StudioQuestWire &&
+        window.StudioQuestWire.isKindNode(n)) {
+      return { ok: false, error: "kind_node_not_bindable" };
+    }
     pushGraphUndoState(`Bind ${nodeId} to ${refId} (from 3D inspector)`);
     const res = applyQuestBinding(n, kind, refId, obj || null);
     renderBlueprintGraph();
@@ -1579,6 +1646,10 @@
       div.className = "bp-node" + (isSelected ? " selected" : "");
       div.style.cssText = `left:${n.x}px;top:${n.y}px;width:264px;border-radius:6px;background:#0f172a;border:1.5px solid ${isSelected ? "#38bdf8" : "#1e293b"};box-shadow:${isSelected ? "0 0 0 2px rgba(56,189,248,0.28), 0 8px 20px rgba(0,0,0,0.6)" : "0 4px 12px rgba(0,0,0,0.45)"};overflow:hidden;position:absolute;z-index:${isSelected ? 35 : 10};user-select:none;pointer-events:auto;transition:box-shadow 0.12s, border-color 0.12s;`;
       div.dataset.nid = n.id;
+      const nodeKind = window.StudioQuestWire
+        ? window.StudioQuestWire.nodeKind(n) : "quest";
+      div.dataset.nodeKind = nodeKind;
+      div.classList.add(`bp-node-kind-${nodeKind}`);
 
       const isDialogNode = activeSubTab === "dialogs" || String(n.id).startsWith("phr_");
       const depthCol = typeof n.depth_col === "number" ? n.depth_col : idx;
@@ -1611,14 +1682,26 @@
           badgeLabel = "NPC";
           headerTitle = `Phrase #${phrNum}`;
         }
+      } else if (nodeKind === "condition") {
+        hdrBg = "linear-gradient(90deg,#052e16,#0f172a)";
+        hdrBorder = "#4ade80";
+        badgeLabel = "CONDITION";
+      } else if (nodeKind === "action") {
+        hdrBg = "linear-gradient(90deg,#3b0764,#0f172a)";
+        hdrBorder = "#c084fc";
+        badgeLabel = "ACTION";
       } else if (n.storyline || (n.id && n.id.includes("lttz"))) {
         hdrBg = "linear-gradient(90deg,#3b0764,#0f172a)";
         hdrBorder = "#a855f7";
         badgeLabel = `Story #${idx + 1}`;
       }
 
-      const bodyTextFormatted =
-        displayBody && displayBody !== n.title_id
+      const kindExpr = nodeKind === "condition" ? (n.condition_expr || "")
+        : nodeKind === "action" ? (n.action_expr || "") : "";
+      const bodyTextFormatted = kindExpr
+        ? `<code style="font-family:monospace;font-size:11px;color:${nodeKind === "condition" ? "#86efac" : "#d8b4fe"};">${escapeHtml(kindExpr.slice(0, 135))}${kindExpr.length > 135 ? "…" : ""}</code>` +
+          (displayBody ? `<div style="color:#94a3b8;font-size:10.5px;">${escapeHtml(displayBody.slice(0, 80))}</div>` : "")
+        : displayBody && displayBody !== n.title_id
           ? escapeHtml(displayBody.slice(0, 135)) + (displayBody.length > 135 ? "…" : "")
           : `<span style="color:#64748b;font-style:italic;">[Dialog Entry / Condition Gate]</span>`;
 
@@ -1633,9 +1716,18 @@
         const label = dir === "in" ? `${dot}${spec.short}` : `${spec.short}${dot}`;
         return `<span class="bp-pin-chip${legacyCls}" data-nid="${escapeHtml(n.id)}" data-pin-type="${type}" data-pin-dir="${dir}" title="${spec.label} ${dir === "in" ? "IN" : "OUT"} (${dir === "in" ? spec.inLabel : spec.outLabel}) — drag or click to connect ${spec.label}->${spec.label} only (right-click disconnects ${spec.label} ${dir === "in" ? "incoming" : "outgoing"})" style="cursor:crosshair;font-size:9.5px;font-weight:700;color:#94a3b8;padding:3px 4px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #334155;display:inline-flex;align-items:center;gap:3px;">${label}</span>`;
       };
-      const shownPinTypes = isDialogNode ? ["event"] : ["event", "condition", "action"];
-      const inChips = shownPinTypes.map((t) => pinChip(t, "in")).join("");
-      const outChips = shownPinTypes.map((t) => pinChip(t, "out")).join("");
+      // Paket K: chips follow the node kind's pins (condition:
+      // Ev in/out + Co out; action: Ev + Ac in/out; dialog Ev).
+      const kindPins = (window.StudioQuestWire &&
+        window.StudioQuestWire.KIND_PINS[nodeKind]) ||
+        ["event_in", "condition_in", "action_in",
+         "event_out", "condition_out", "action_out"];
+      const inChips = ["event", "condition", "action"]
+        .filter((t) => kindPins.includes(`${t}_in`))
+        .map((t) => pinChip(t, "in")).join("");
+      const outChips = ["event", "condition", "action"]
+        .filter((t) => kindPins.includes(`${t}_out`))
+        .map((t) => pinChip(t, "out")).join("");
 
       div.innerHTML = `
         <div class="bp-node-header" style="background:${hdrBg};border-left:3px solid ${hdrBorder};padding:6px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid rgba(255,255,255,0.08);cursor:grab;">
@@ -1934,6 +2026,156 @@
     return _questPresetsPromise;
   }
 
+  // Paket K: Condition/Action inspector. Kind nodes compile into
+  // neighbouring quest fields (syncKindCompiles provenance shown
+  // below); saving persists node_kind + expression only, never a
+  // task section.
+  function renderKindNodeInspector(n, body) {
+    const wire = window.StudioQuestWire;
+    const kind = wire ? wire.nodeKind(n) : n.node_kind;
+    const isCondition = kind === "condition";
+    const exprField = isCondition ? "condition_expr" : "action_expr";
+    const color = isCondition ? "#4ade80" : "#c084fc";
+    const label = isCondition ? "Condition" : "Action";
+    const outgoing = (currentGraph.edges || []).filter((e) => e.from === n.id);
+    const incoming = (currentGraph.edges || []).filter((e) => e.to === n.id);
+    const compiledInto = Array.isArray(n.compiled_into) ? n.compiled_into : [];
+    const outPinTypes = ["event", "condition", "action"].filter(
+      (t) => !wire || wire.kindAllowsPin(n, t, "out"));
+    body.innerHTML = `
+      <div style="font-size:11px;font-weight:700;color:${color};text-transform:uppercase;letter-spacing:0.05em;">
+        ${label} Node Inspector (compiles into quest fields, not a task)
+      </div>
+      <label style="font-size:12px;">Node ID:
+        <input type="text" id="qiNodeId" class="search-box" value="${escapeHtml(n.id || "")}" style="margin-top:3px;font-family:monospace;">
+      </label>
+      <label style="font-size:12px;">Title (EN):
+        <input type="text" id="qiTitleEn" class="search-box" value="${escapeHtml(n.title_en || n.title || "")}" style="margin-top:3px;">
+      </label>
+      <label style="font-size:12px;">${isCondition
+        ? "Condition expression (<code>condition_expr</code> — condlist gate, e.g. <code>{=actor_has_item(medkit)}</code>, <code>{+info}</code>, <code>{-info}</code>)"
+        : "Action expression (<code>action_expr</code> — effects, e.g. <code>%=give_task(custom_quest_2)%</code>, <code>+info</code>, <code>%=reward_random_money(1000:2000)%</code>)"}:
+        <textarea id="qiKindExpr" class="search-box" rows="2" style="margin-top:3px;font-family:monospace;font-size:11px;">${escapeHtml(n[exprField] || "")}</textarea>
+      </label>
+      <div id="qiKindExprStatus" style="font-size:11px;color:#94a3b8;"></div>
+      <div style="background:#0b1322;border:1px solid #1e3a5f;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+        <div style="font-size:11px;font-weight:700;color:${color};">Compiled into quest fields</div>
+        <div id="qiKindCompiled" style="font-size:11px;color:#cbd5e1;font-family:monospace;">${
+          compiledInto.length
+            ? compiledInto.map((r) => `${escapeHtml(r.token)} → ${escapeHtml(r.node_id)}.${escapeHtml(r.field)}`).join("<br>")
+            : (isCondition
+                ? "Nothing yet — wire Condition OUT (or Event OUT) into a quest node."
+                : "Nothing yet — wire Action OUT into a quest, quest Action OUT into this node, or Event flow through it.")}
+        </div>
+        <div style="font-size:10.5px;color:#94a3b8;">${isCondition
+          ? "Event flow quest → Condition → quest compiles {+quest_done} + this gate into the target cond_0. Disconnecting retracts exactly these tokens."
+          : "Event flow quest → Action → quest compiles these effects into the first quest on_complete and {+quest_done} into the target cond_0. Without a predecessor quest, effects go to the target on_init."}</div>
+      </div>
+      <div style="background:#0b1322;border:1px solid #1e3a5f;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+        <div style="font-size:11px;font-weight:700;color:#38bdf8;">Wires</div>
+        <div style="font-size:11px;color:#cbd5e1;">In: ${incoming.length ? incoming.map((e) => escapeHtml(e.from)).join(", ") : "None"} · Out: ${
+          outgoing.length ? outgoing.map((e) => { const pt = edgePinType(e); return `<span class="bp-unlink-pill" data-target="${escapeHtml(e.to)}" data-pin-type="${pt}" title="Click to disconnect ${pt} wire ${escapeHtml(n.id)} -> ${escapeHtml(e.to)}" style="display:inline-flex;align-items:center;gap:4px;background:#1e293b;border:1px solid #334155;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e2e8f0;font-family:monospace;font-size:11px;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${QUEST_PIN_TYPES[pt].color};"></span>${escapeHtml(e.to)} <b style="color:#f87171;">x</b></span>`; }).join("") : "None"}</div>
+        <div style="display:flex;gap:5px;">
+          <select id="qiNextQuestSelect" class="search-box" style="flex:1;font-size:11px;padding:4px;">
+            <option value="">-- Connect OUT to node (IN) --</option>
+            ${(currentGraph.nodes || []).filter((x) => x.id !== n.id).map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.id)} — ${escapeHtml(x.title_en || x.title || "")}</option>`).join("")}
+          </select>
+          <select id="qiLinkPinType" class="search-box" title="Pin type for the new wire" style="width:104px;font-size:11px;padding:4px;">
+            ${outPinTypes.map((t) => `<option value="${t}">${QUEST_PIN_TYPES[t].short} ${QUEST_PIN_TYPES[t].label}</option>`).join("")}
+          </select>
+          <button class="btn" id="btnLinkNextQuest" style="padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;white-space:nowrap;">Link</button>
+        </div>
+      </div>
+      <button class="btn primary" id="btnSaveKindNode" style="padding:8px;font-weight:700;">Save ${label} Node (kind + expression)</button>
+      <div id="qiSaveMsg" style="font-size:12px;color:#4ade80;"></div>
+    `;
+    const exprEl = document.getElementById("qiKindExpr");
+    const statusEl = document.getElementById("qiKindExprStatus");
+    const showExprStatus = () => {
+      if (!wire || !statusEl) return;
+      const check = isCondition
+        ? wire.normalizeConditionExpr(n[exprField])
+        : wire.normalizeActionExpr(n[exprField]);
+      statusEl.style.color = check.ok ? "#4ade80" : "#f87171";
+      statusEl.textContent = check.ok
+        ? `Valid — canonical: ${check.canonical}`
+        : `Invalid: ${check.error} (compiled tokens retracted until fixed)`;
+    };
+    showExprStatus();
+    exprEl?.addEventListener("focus", () => {
+      pushGraphUndoState(`Edit ${n.id} ${exprField}`);
+    });
+    exprEl?.addEventListener("input", () => {
+      n[exprField] = exprEl.value;
+      if (wire) wire.syncKindCompiles(currentGraph.nodes || [],
+                                     currentGraph.edges || []);
+      showExprStatus();
+      renderBlueprintGraph();
+      scheduleLiveGraphValidation();
+    });
+    body.querySelectorAll(".bp-unlink-pill").forEach((pill) =>
+      pill.addEventListener("click", () =>
+        disconnectBlueprintEdge(n.id, pill.dataset.target,
+                                pill.dataset.pinType)));
+    document.getElementById("btnLinkNextQuest")?.addEventListener("click", () => {
+      const targetId = document.getElementById("qiNextQuestSelect")?.value;
+      const pinType = document.getElementById("qiLinkPinType")?.value || "event";
+      if (targetId) connectBlueprintNodes(n.id, targetId, pinType);
+    });
+    document.getElementById("btnSaveKindNode")?.addEventListener("click", async () => {
+      const msgEl = document.getElementById("qiSaveMsg");
+      const check = wire ? (isCondition
+        ? wire.normalizeConditionExpr(exprEl?.value)
+        : wire.normalizeActionExpr(exprEl?.value)) : { ok: true };
+      if (!check.ok) {
+        if (msgEl) {
+          msgEl.style.color = "#f87171";
+          msgEl.textContent = `Not saved: ${check.error}`;
+        }
+        return;
+      }
+      pushGraphUndoState(`Save ${n.id}`);
+      n.id = document.getElementById("qiNodeId").value.trim() || n.id;
+      n.title_en = document.getElementById("qiTitleEn").value;
+      n.title = n.title_en;
+      n[exprField] = check.canonical || exprEl.value;
+      if (exprEl) exprEl.value = n[exprField];
+      if (wire) wire.syncKindCompiles(currentGraph.nodes || [],
+                                     currentGraph.edges || []);
+      renderBlueprintGraph();
+      renderQuestSidebarList();
+      scheduleLiveGraphValidation();
+      try {
+        const res = await fetch("/api/quests/save_node", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            quest_id: n.id,
+            node_kind: kind,
+            [exprField]: n[exprField],
+            title_en: n.title_en,
+            custom: true,
+          }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok || out.ok === false) {
+          throw new Error(out.error || `HTTP ${res.status}`);
+        }
+        if (msgEl) {
+          msgEl.style.color = "#4ade80";
+          msgEl.textContent =
+            `Saved ${label} node (kind + expression; no task section). ` +
+            `Compiled tokens live in the wired quest fields — save those quests too.`;
+        }
+      } catch (err) {
+        if (msgEl) {
+          msgEl.style.color = "#f87171";
+          msgEl.textContent = `Save failed: ${err.message || err}`;
+        }
+      }
+    });
+  }
+
   async function selectBlueprintNode(n) {
     selectedQuestNode = n;
     document.querySelectorAll("#bpNodesContainer .bp-node").forEach((el) => {
@@ -2038,6 +2280,15 @@
           (window.showStudioToast || console.error)(message, true);
         }
       });
+      return;
+    }
+
+    // Paket K: Condition/Action nodes get their own inspector
+    // (expression + compiled targets), never the quest builder --
+    // the guided builder would invent target/condlist task fields.
+    if (window.StudioQuestWire &&
+        window.StudioQuestWire.isKindNode(n)) {
+      renderKindNodeInspector(n, body);
       return;
     }
 
@@ -2288,6 +2539,15 @@
       n.target_functor = targetExpr;
       n.cond_0 = condExpr;
       n.on_complete = onCompExpr;
+      // Paket K: the guided rebuild overwrites cond_0/on_complete;
+      // re-sync so Condition/Action tokens compiled into this quest
+      // survive instead of silently vanishing (stale compile).
+      if (window.StudioQuestWire) {
+        window.StudioQuestWire.syncKindCompiles(
+          currentGraph.nodes || [], currentGraph.edges || []);
+        if (cEl) cEl.value = n.cond_0;
+        if (oEl) oEl.value = n.on_complete;
+      }
       scheduleLiveGraphValidation();
     }
 
@@ -2690,16 +2950,22 @@
       if (_validationPanelOpen) window.validateCurrentStudioGraph().catch(() => {});
     });
 
-    document.getElementById("btnAddQuestNode")?.addEventListener("click", async () => {
+    // Paket K: one creation path for quest/condition/action nodes
+    // (same collision-free placement, same undo snapshot).
+    async function addBlueprintNode(kind = "quest") {
+      if (!["quest", "condition", "action"].includes(kind)) return null;
       if (activeSubTab !== "story") {
         activeSubTab = "story";
         document.getElementById("qSubTabStory")?.click();
       }
-      pushGraphUndoState("Add Quest Node");
+      const kindLabel = kind === "quest" ? "Quest"
+        : kind === "condition" ? "Condition" : "Action";
+      pushGraphUndoState(`Add ${kindLabel} Node`);
       currentGraph.nodes = currentGraph.nodes || [];
+      const idPrefix = `custom_${kind}_`;
       let suffix = currentGraph.nodes.length + 1;
-      while (currentGraph.nodes.some((x) => x.id === "custom_quest_" + suffix)) suffix++;
-      const newId = "custom_quest_" + suffix;
+      while (currentGraph.nodes.some((x) => x.id === idPrefix + suffix)) suffix++;
+      const newId = idPrefix + suffix;
 
       // Find guaranteed collision-free (x, y) on the 24px grid near current viewport or selected node
       const vp = document.getElementById("bpViewport");
@@ -2729,7 +2995,29 @@
         candY = snapCoordToGrid(maxY + 144);
       }
 
-      const newNode = {
+      const newNode = kind === "condition" ? {
+        id: newId,
+        node_kind: "condition",
+        condition_expr: "{=actor_has_item(medkit)}",
+        title_en: "Condition (" + newId + ")",
+        title: "Condition (" + newId + ")",
+        descr_en: "Condlist gate — compiles into the wired quest cond_0.",
+        custom: true,
+        compiled_into: [],
+        x: candX,
+        y: candY,
+      } : kind === "action" ? {
+        id: newId,
+        node_kind: "action",
+        action_expr: "%=reward_random_money(1000:2000)%",
+        title_en: "Action (" + newId + ")",
+        title: "Action (" + newId + ")",
+        descr_en: "Effect list — compiles into the wired quest on_complete/on_init.",
+        custom: true,
+        compiled_into: [],
+        x: candX,
+        y: candY,
+      } : {
         id: newId,
         title_id: "st_" + newId + "_title",
         descr_id: "st_" + newId + "_descr",
@@ -2747,13 +3035,20 @@
       };
       currentGraph.nodes.push(newNode);
       renderBlueprintGraph();
+      renderQuestSidebarList();
       await selectBlueprintNode(newNode);
       const createdEl = document.querySelector(`#bpNodesContainer .bp-node[data-nid="${newId}"]`);
       if (createdEl && typeof createdEl.scrollIntoView === "function") {
         createdEl.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
       }
-      (window.showStudioToast || console.log)(`Created new Quest Node "${newId}" at (${candX}, ${candY})`, false);
-    });
+      (window.showStudioToast || console.log)(`Created new ${kindLabel} Node "${newId}" at (${candX}, ${candY})`, false);
+      return newNode;
+    }
+    window.addBlueprintNode = addBlueprintNode;
+    window.getCurrentQuestGraph = () => currentGraph;
+    document.getElementById("btnAddQuestNode")?.addEventListener("click", () => addBlueprintNode("quest"));
+    document.getElementById("btnAddConditionNode")?.addEventListener("click", () => addBlueprintNode("condition"));
+    document.getElementById("btnAddActionNode")?.addEventListener("click", () => addBlueprintNode("action"));
 
     document.getElementById("btnAutoLayoutGraph")?.addEventListener("click", () => {
       const nextMode = currentLayoutMode === "serpentine" ? "tree" : "serpentine";
@@ -2791,6 +3086,12 @@
       const qn = questNode || selectedQuestNode || (currentGraph.nodes && currentGraph.nodes[0]);
       if (!qn) {
         (window.showStudioToast || console.log)("Please select a quest node first.", true);
+        return null;
+      }
+      if (window.StudioQuestWire &&
+          window.StudioQuestWire.isKindNode(qn)) {
+        (window.showStudioToast || console.log)(
+          `"${qn.id}" is a ${window.StudioQuestWire.nodeKind(qn)} node — it compiles into quest fields and has no task to export. Select the wired quest instead.`, true);
         return null;
       }
       // Read live Inspector inputs if currently open for this node
