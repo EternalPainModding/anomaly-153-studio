@@ -6356,3 +6356,47 @@ Tab-Ansicht, Sprache, Funktionen und APIs unverändert.
   sind noch blau/grün; doppeltes Undo/Redo (Header + Inspector)
   bewusst nicht entfernt, weil beide Arbeitsweisen genutzt
   werden. Kein Push, kein Tag.
+
+## Modulares responsives UI-System (20.12.2026)
+
+Nils' Vorgabe: Fenster und Größen müssen passen, komplettes
+adaptiertes modulares System für spätere Erweiterungen,
+responsiv von 4K bis 720p. Tab-Ansicht, Funktionen, Sprache
+und APIs unverändert, Design schwarz/gelb.
+
+Ist-Zustand (Playwright, 3840×2160 bis 640×800, alle Tabs):
+- Bei 4K wirkten Schrift und Panels verloren (fixe 310/350 px,
+  13 px Schrift auf 3840 px Breite).
+- Bei 1280×720 blieben nur 438 px Workspace-Höhe (Header-Umbruch
+  plus Konsole), Inspector-Buttons liefen rechts aus dem Bild.
+- Bei 640 px Breite waren Sidebars nicht volle Breite und der
+  Story-Viewport 2882 px hoch; Asset-Tab hatte ein überlaufendes
+  Code-Element bei 720p.
+
+Umsetzung: neue Schicht `frontend/studio_design_system.css`
+(als letztes Stylesheet geladen), Doku `docs/UI_DESIGN_SYSTEM.md`.
+- Tokens (`--ds-*`): Farben, Abstände, Radien, Schatten,
+  Typografie, Control-Höhe, Panel-Breiten mit Min/Max.
+- Layout-Primitive: App-Shell (100dvh), Sidebar/Inspector
+  (Token-Breite, ziehbar, Innen-Scroll), Viewport füllt Restplatz.
+- Komponenten: Buttons, Tabs, Badges, Inputs, Listen, Toolbars
+  (umbrechen + scrollen), Blueprint-Knoten, Dialoge (Viewport-Fit,
+  Innen-Scroll), Konsole höhenbegrenzt.
+- Breakpoints: ≥2560 (QHD/4K, größere Schrift/Panels),
+  1920–2559, 1440–1919 Standard, ≤1439 kompakt,
+  ≤1024 720p-Klasse (Panels 215/240 px, Tabs scrollbare Zeile,
+  Konsole ≤30dvh), ≤760 gestapelt (Panels volle Breite,
+  Viewport 52dvh).
+- Erweiterungsregeln in der UI-Doku: neue Panels erben Sizing,
+  Scrollen und Breakpoints; Farben nur über Tokens.
+
+Verifikation: Playwright-Headless alle Tabs bei 3840×2160,
+2560×1440, 1920×1080, 1600×900, 1280×720, 640×800 plus
+Settings-Dialog bei 4K/720p, 0 Page-Errors, kein horizontaler
+Scroll im Hauptlayout (scrollWidth == Viewport-Breite),
+Screenshots `~/workspace/your_files/ui-modular-2026-12-20/`
+(before/after). Volle Suite: **851 Tests grün** (1 env-gated
+Skip, +5 neue Design-System-Tests), `node --check` sauber.
+Kein Push, kein Tag. Offen: einzelne Inline-Farben in seltenen
+JS-Dialogen sind per Token-Regeln überstimmt, aber nicht aus
+dem JS entfernt.
