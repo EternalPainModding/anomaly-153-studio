@@ -2262,12 +2262,18 @@ function renderSpawnList(spawns) {
 }
 
 function filterSpawns() {
-  const q = document.getElementById('spawnSearch').value.toLowerCase();
+  // Paket I: multi-token AND search over name/section/visual/
+  // story_id/source (placed objects have their own search + groups
+  // in the placement bar on the right).
+  const tokens = document.getElementById('spawnSearch').value
+    .toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = currentSpawns.filter(s => {
-    const ename = (s.entity_name || s.name || '').toLowerCase();
-    const sname = (s.section_name || s.section || '').toLowerCase();
-    const vis = (s.visual || '').toLowerCase();
-    return ename.includes(q) || sname.includes(q) || vis.includes(q);
+    if (!tokens.length) return true;
+    const hay = [s.entity_name || s.name || '',
+                 s.section_name || s.section || '',
+                 s.visual || '', s.story_id || '', s.source || '']
+      .join(' ').toLowerCase();
+    return tokens.every(t => hay.includes(t));
   });
   renderSpawnList(filtered);
 }
@@ -2517,6 +2523,10 @@ function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   const selPl = document.getElementById('selPlacedEntityList');
   if (selPl) selPl.value = '';
   selectedSpawnIndex = index;
+  // Paket I: quest-binding box follows the spawn selection.
+  if (typeof window.refreshPlacedQuestBinding === 'function') {
+    window.refreshPlacedQuestBinding();
+  }
   const sp = normalizeSpawnObject(currentSpawns[index], index);
   document.getElementById('inspName').value = sp.entity_name || sp.name || '';
   document.getElementById('inspSection').value = sp.section_name || sp.section || '';

@@ -1820,9 +1820,33 @@
             </label>
             <button class="btn" id="btnSnapSelectedGround3D" style="padding:2px 7px;font-size:10.5px;margin-left:auto;border-color:#10b981;color:#34d399;" title="Snap selected 3D object or spawn onto terrain surface (Shortcut: G)">Snap to Ground (G)</button>
           </div>
+          <div style="display:grid;grid-template-columns:1fr auto;gap:5px;">
+            <input type="text" id="inpPlacedSearch" class="search-box" placeholder="Search placed objects (name / section / type / group)..." style="padding:4px 6px;font-size:11px;">
+            <select id="selPlacedGroupFilter" class="search-box" title="Filter by editor group/layer" style="padding:4px 6px;font-size:11px;max-width:150px;">
+              <option value="">All groups</option>
+            </select>
+          </div>
           <select id="selPlacedEntityList" class="search-box" style="width:100%;padding:4px 6px;font-size:11px;">
             <option value="">-- Placed Objects (0) --</option>
           </select>
+          <label style="display:inline-flex;align-items:center;gap:5px;color:#94a3b8;cursor:pointer;font-size:11px;" title="Layer filter: non-matching placed objects are hidden in the 3D viewport (not deleted)">
+            <input type="checkbox" id="chkPlacedHideFiltered"> Hide non-matching in 3D (layer filter)
+          </label>
+          <div style="display:grid;grid-template-columns:1fr auto;gap:5px;">
+            <input type="text" id="inpPlacedGroup" class="search-box" list="dlPlacedGroups" placeholder="Group / layer for selected (e.g. Promzone Base)..." maxlength="64" style="padding:4px 6px;font-size:11px;">
+            <datalist id="dlPlacedGroups"></datalist>
+            <button class="btn" id="btnSetPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#38bdf8;color:#38bdf8;" title="Assign the selected placed object to this group (persisted; empty = ungrouped). New placements also use it.">Set Group</button>
+          </div>
+          <div id="placedQuestBindBox" style="border:1px solid #713f12;background:#0b1322;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
+            <div style="font-size:11px;font-weight:700;color:#fbbf24;">Quest Binding (selected object / spawn)</div>
+            <div id="placedQuestBindStatus" style="font-size:11px;color:#cbd5e1;">Select a placed object or spawn to see bound quests.</div>
+            <div style="display:flex;gap:5px;">
+              <select id="selBindQuestNode" class="search-box" style="flex:1;font-size:11px;padding:4px;min-width:0;">
+                <option value="">-- Bind quest node to selection --</option>
+              </select>
+              <button class="btn" id="btnBindQuestToSelected" style="padding:4px 8px;font-size:11px;border-color:#f59e0b;color:#fbbf24;white-space:nowrap;">Bind</button>
+            </div>
+          </div>
           <div style="display:grid;grid-template-columns:1fr auto;gap:5px;margin-top:2px;">
             <button class="btn primary" id="btnLuaPlacerSim3D" style="padding:5px 8px;font-size:11px;background:#065f46;border-color:#10b981;color:#ecfdf5;font-weight:700;" title="Compile placed 3D objects to Lua .script and run ALife VM spawn simulation">Lua Placer: Build &amp; Simulate ALife (.script)</button>
             <button class="btn" id="btnOpenLuaPlacerCode3D" style="padding:5px 8px;font-size:11px;border-color:#818cf8;color:#c7d2fe;" title="Open generated Lua spawn script in Project Manager">View Lua</button>
@@ -1878,6 +1902,27 @@
             window.selectedStudioObjectId = null;
             renderPlaced3DObjectsOnMap();
           }
+        });
+        // Paket I: placed-object search/group/layer + quest binding.
+        let _placedSearchTimer = null;
+        document.getElementById("inpPlacedSearch")?.addEventListener("input", () => {
+          clearTimeout(_placedSearchTimer);
+          _placedSearchTimer = setTimeout(() => renderPlaced3DObjectsOnMap(), 150);
+        });
+        document.getElementById("selPlacedGroupFilter")?.addEventListener("change", () => {
+          renderPlaced3DObjectsOnMap();
+        });
+        document.getElementById("chkPlacedHideFiltered")?.addEventListener("change", () => {
+          renderPlaced3DObjectsOnMap();
+        });
+        document.getElementById("btnSetPlacedGroup")?.addEventListener("click", () => {
+          window.setSelectedPlacedGroup?.();
+        });
+        document.getElementById("inpPlacedGroup")?.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") window.setSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnBindQuestToSelected")?.addEventListener("click", () => {
+          window.bindSelectedObjectToQuest?.();
         });
       }
     }
@@ -2007,6 +2052,7 @@
     setVal("inspRotZ", 0);
     setVal("inspGvid", o.game_vertex_id || o.gvid || 0);
     setVal("inspLvid", o.level_vertex_id || o.lvid || 0);
+    setVal("inpPlacedGroup", o.group || "");
     const presetSel = document.getElementById("selPlacePreset");
     if (presetSel && o.section) {
       for (let i = 0; i < presetSel.options.length; i++) {
@@ -2174,6 +2220,10 @@
     const y = rawY;
     const rotY = customParams?.rot_y ?? (window.studioGhostRotY || 0);
 
+    // Paket I: new placements join the group from the group field.
+    const placeGroup = (customParams?.group ??
+      document.getElementById("inpPlacedGroup")?.value ?? "")
+      .trim().slice(0, 64);
     // Optimistic entry: list + inspector update immediately (B-09).
     const pendingObj = {
       id: `pending_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -2181,6 +2231,7 @@
       section: customParams?.section || section,
       mesh: customParams?.mesh || mesh,
       category: customParams?.category || category,
+      group: placeGroup,
       level: window.currentLevel || "l01_escape",
       x, y, z, rot_y: rotY, scale: 1.0,
     };
@@ -2198,6 +2249,7 @@
           section: customParams?.section || section,
           mesh: customParams?.mesh || mesh,
           category: customParams?.category || category,
+          group: placeGroup,
           x,
           y,
           z,
@@ -2389,19 +2441,206 @@
     return _placedShared;
   }
 
+  // Paket I: placed-object search (name/section/type/group),
+  // group/layer filter, persisted group assignment, and quest
+  // binding from the 3D inspector. Filter logic is the pure
+  // StudioQuestWire module (Node-tested); group names persist on
+  // the object via /api/placement/action (backend `group` field).
+  function placedFilterState() {
+    return {
+      query: document.getElementById("inpPlacedSearch")?.value || "",
+      group: document.getElementById("selPlacedGroupFilter")?.value || "",
+      hideNonMatching: Boolean(
+        document.getElementById("chkPlacedHideFiltered")?.checked),
+    };
+  }
+  function filteredPlacedObjects() {
+    const { query, group } = placedFilterState();
+    const wire = window.StudioQuestWire;
+    return wire
+      ? wire.filterPlacedObjects(window.placedStudioObjects || [], query, group)
+      : (window.placedStudioObjects || []);
+  }
+  window.filteredPlacedObjects = filteredPlacedObjects;
+
+  function refreshPlacedGroupOptions() {
+    const wire = window.StudioQuestWire;
+    const groups = wire ? wire.placedGroups(window.placedStudioObjects || []) : [];
+    const sel = document.getElementById("selPlacedGroupFilter");
+    if (sel) {
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">All groups (${(window.placedStudioObjects || []).length})</option>` +
+        groups.map((g) => g.name
+          ? `<option value="${escapeHtml(g.name)}">${escapeHtml(g.name)} (${g.count})</option>`
+          : `<option value="__ungrouped__">Ungrouped (${g.count})</option>`
+        ).join("");
+      // Keep the active filter if it still exists.
+      sel.value = [...sel.options].some((o) => o.value === cur) ? cur : "";
+    }
+    const dl = document.getElementById("dlPlacedGroups");
+    if (dl) {
+      dl.innerHTML = groups.filter((g) => g.name)
+        .map((g) => `<option value="${escapeHtml(g.name)}">`).join("");
+    }
+  }
+
+  window.setSelectedPlacedGroup = async function () {
+    const id = window.selectedStudioObjectId;
+    const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
+    const group = (document.getElementById("inpPlacedGroup")?.value || "")
+      .trim().slice(0, 64);
+    if (!obj) {
+      window.showStudioToast?.(
+        "Set Group: select a placed object first (new placements use the group field too).", true);
+      return { ok: false };
+    }
+    const prev = obj.group || "";
+    if (prev === group) return { ok: true, changed: false };
+    obj.group = group;
+    renderPlaced3DObjectsOnMap();
+    let res;
+    try {
+      res = await fetch("/api/placement/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: "update", id: obj.id,
+          level: obj.level || window.currentLevel || "l01_escape",
+          group,
+        }),
+      }).then((r) => r.json());
+    } catch (e) {
+      res = { ok: false, error: String((e && e.message) || e) };
+    }
+    if (res && res.ok) {
+      window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          `Set group of '${obj.name || obj.id}' to '${group || "(ungrouped)"}'`);
+      }
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        group ? `'${obj.name || obj.id}' → group '${group}'`
+              : `'${obj.name || obj.id}' ungrouped`, false);
+    } else {
+      obj.group = prev;
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Set group failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`, true);
+    }
+    return res;
+  };
+
+  // Selected placed object wins; otherwise the selected level spawn.
+  function currentBindingTarget() {
+    const obj = (window.placedStudioObjects || [])
+      .find((o) => o.id === window.selectedStudioObjectId);
+    if (obj) {
+      return { kind: "placed", refId: obj.id, obj,
+               label: `${obj.name || obj.id} [${obj.section || ""}]`,
+               refIds: [obj.id, obj.name, obj.story_id] };
+    }
+    const spawns = (typeof currentSpawns !== "undefined" &&
+                    Array.isArray(currentSpawns)) ? currentSpawns : [];
+    const idx = (typeof selectedSpawnIndex !== "undefined")
+      ? selectedSpawnIndex : -1;
+    const sp = idx >= 0 ? spawns[idx] : null;
+    if (sp) {
+      const nm = sp.entity_name || sp.name || "";
+      if (nm) {
+        return { kind: "spawn", refId: nm, obj: sp,
+                 label: `${nm} [${sp.section_name || sp.section || ""}]`,
+                 refIds: [nm, sp.story_id] };
+      }
+    }
+    return null;
+  }
+
+  window.refreshPlacedQuestBinding = function () {
+    const status = document.getElementById("placedQuestBindStatus");
+    const sel = document.getElementById("selBindQuestNode");
+    if (!status || !sel) return;
+    const target = currentBindingTarget();
+    const nodes = window.questNodesForBinding
+      ? window.questNodesForBinding() : [];
+    const curSel = sel.value;
+    sel.innerHTML = `<option value="">-- Bind quest node to selection --</option>` +
+      nodes.map((n) =>
+        `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)} — ${escapeHtml(n.title)}${n.bound_object_id ? ` (bound: ${escapeHtml(n.bound_object_id)})` : ""}</option>`
+      ).join("");
+    if ([...sel.options].some((o) => o.value === curSel)) sel.value = curSel;
+    if (!target) {
+      status.textContent = nodes.length
+        ? "Select a placed object or spawn to see bound quests."
+        : "No quest graph loaded yet — open the Quests tab first, then bind from here.";
+      return;
+    }
+    const bound = window.questNodesBoundTo
+      ? window.questNodesBoundTo(target.refIds) : [];
+    status.innerHTML = bound.length
+      ? `🔗 <b>${escapeHtml(target.label)}</b> bound to: ` +
+        bound.map((n) =>
+          `<a href="#" class="placed-bound-quest" data-nid="${escapeHtml(n.id)}" style="color:#fbbf24;" title="Open in Quests tab">${escapeHtml(n.id)}</a>`
+        ).join(", ")
+      : `<b>${escapeHtml(target.label)}</b> — no quest bound yet.`;
+    status.querySelectorAll(".placed-bound-quest").forEach((a) => {
+      a.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        window.openQuestNodeInQuestTab?.(a.dataset.nid);
+      });
+    });
+  };
+
+  window.bindSelectedObjectToQuest = function () {
+    const target = currentBindingTarget();
+    const nodeId = document.getElementById("selBindQuestNode")?.value || "";
+    if (!target) {
+      window.showStudioToast?.("Bind: select a placed object or spawn first.", true);
+      return { ok: false };
+    }
+    if (!nodeId) {
+      window.showStudioToast?.("Bind: choose a quest node first (load a graph in the Quests tab if the list is empty).", true);
+      return { ok: false };
+    }
+    const res = window.bindQuestNodeToObject
+      ? window.bindQuestNodeToObject(nodeId, target.kind, target.refId, target.obj)
+      : { ok: false };
+    if (res && res.ok) {
+      window.showStudioToast?.(
+        `Bound quest "${nodeId}" to ${target.label} (${res.guidedField} filled; open the quest inspector to regenerate target/condlist, then Save).`, false);
+      window.refreshPlacedQuestBinding();
+    } else {
+      window.showStudioToast?.(`Bind failed: quest node "${nodeId}" not found in the loaded graph.`, true);
+    }
+    return res;
+  };
+
   window.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;
   function renderPlaced3DObjectsOnMap() {
+    refreshPlacedGroupOptions();
+    const filtered = filteredPlacedObjects();
     const sel = document.getElementById("selPlacedEntityList");
     if (sel) {
+      const total = (window.placedStudioObjects || []).length;
+      const byGroup = {};
+      filtered.forEach((o) => {
+        const g = o.group || "";
+        (byGroup[g] = byGroup[g] || []).push(o);
+      });
+      const opt = (o) =>
+        `<option value="${escapeHtml(o.id)}" ${o.id === window.selectedStudioObjectId ? "selected" : ""}>${escapeHtml(o.name)} [${escapeHtml(o.section)}${o.category ? " · " + escapeHtml(o.category) : ""}] (${escapeHtml(o.x)}, ${escapeHtml(o.y)}, ${escapeHtml(o.z)})</option>`;
       sel.innerHTML =
-        `<option value="">-- Placed Objects (${window.placedStudioObjects.length}) --</option>` +
-        window.placedStudioObjects
-          .map(
-            (o) =>
-              `<option value="${escapeHtml(o.id)}" ${o.id === window.selectedStudioObjectId ? "selected" : ""}>${escapeHtml(o.name)} [${escapeHtml(o.section)}] (${escapeHtml(o.x)}, ${escapeHtml(o.y)}, ${escapeHtml(o.z)})</option>`
-          )
-          .join("");
+        `<option value="">-- Placed Objects (${filtered.length}${filtered.length !== total ? " of " + total : ""}) --</option>` +
+        Object.keys(byGroup).sort((a, b) =>
+          (a === "") - (b === "") || a.localeCompare(b))
+          .map((g) => {
+            const opts = byGroup[g].map(opt).join("");
+            return g
+              ? `<optgroup label="${escapeHtml(g)} (${byGroup[g].length})">${opts}</optgroup>`
+              : opts;
+          }).join("");
     }
+    window.refreshPlacedQuestBinding?.();
     const scene = window.mapScene;
     const THREE = window.THREE;
     if (!scene || !THREE) return;
@@ -2416,7 +2655,9 @@
     studioPlacementGroup3D.name = "StudioPlacedObjects3D";
     window.studioPlacementGroup3D = studioPlacementGroup3D;
 
-    window.placedStudioObjects.forEach((o) => {
+    const shownIn3D = placedFilterState().hideNonMatching
+      ? filtered : (window.placedStudioObjects || []);
+    shownIn3D.forEach((o) => {
       const isSel = o.id === window.selectedStudioObjectId;
       const g = new THREE.Group();
       g.position.set(o.x || 0, o.y || 0, o.z || 0);
