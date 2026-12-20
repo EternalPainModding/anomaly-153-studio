@@ -144,13 +144,33 @@ def resolve_dds_path(tex_rel: str, level_name: str = None) -> Path | None:
     clean = normalize_tex_rel(tex_rel)
     if not clean:
         return None
+    # Paket P fast path: ensure_vfs_file already materialises into
+    # the mount (= UNPACKED_DIR) and returns the contained dest, so
+    # the common hit needs no candidate rebuild.  The old code
+    # discarded the returns and re-derived every candidate through
+    # _contained()/Path.resolve() -- ~0.47 s of a 1.9 s atlas page
+    # build (213 textures) in profiling.  Priority order matches
+    # the candidate scan below (level, level/terrain, textures);
+    # a miss falls through to that scan unchanged (original-case
+    # loose files, addons, VFS basename fallback).
+    ensured = []
     try:
-        db0_vfs.ensure_vfs_file(f"textures/{clean}.dds")
+        tex_dest = db0_vfs.ensure_vfs_file(f"textures/{clean}.dds")
         if level_name:
-            db0_vfs.ensure_vfs_file(f"levels/{level_name}/{clean}.dds")
-            db0_vfs.ensure_vfs_file(f"levels/{level_name}/terrain/{Path(clean).name}.dds")
+            ensured.append(db0_vfs.ensure_vfs_file(
+                f"levels/{level_name}/{clean}.dds"))
+            ensured.append(db0_vfs.ensure_vfs_file(
+                f"levels/{level_name}/terrain/{Path(clean).name}.dds"))
+        ensured.append(tex_dest)
     except Exception:
-        pass
+        ensured = []
+    # Only for already-lowercase names is the ensured order exactly
+    # the candidate order; mixed-case names keep the full scan so an
+    # original-case loose file still wins over the packed copy.
+    if clean == clean.lower():
+        for dest in ensured:
+            if dest is not None and Path(dest).is_file():
+                return Path(dest)
     # VFS materializes lower-case paths; on a case-sensitive FS the
     # original-case candidate misses, so try both spellings.
     variants = [clean] if clean == clean.lower() else [clean, clean.lower()]
@@ -498,7 +518,12 @@ def build_level_terrain_splat_png(level_name: str) -> tuple[bytes, str] | None:
         out_im = ImageEnhance.Contrast(out_im).enhance(1.12)
 
         buf = io.BytesIO()
-        out_im.save(buf, format="PNG", optimize=False)
+        # Paket P: PNG default compress_level=6 was 1.08 s of the
+        # 1.99 s cold splat build (2048x2048, profiled); level 2
+        # (as the atlas already used) takes 0.25 s for +18% bytes
+        # (3.69 -> 4.35 MB promzona), paid once -- the result is
+        # disk-cached and the pixels are identical.
+        out_im.save(buf, format="PNG", optimize=False, compress_level=2)
         png_bytes = buf.getvalue()
         _atomic_write(cache_file, png_bytes)
         return (png_bytes, "image/png")

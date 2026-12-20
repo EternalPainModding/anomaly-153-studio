@@ -255,6 +255,133 @@ class FrontendWiringTests(unittest.TestCase):
         self.assertIn("CFORM_MAGIC_V4", decoder)
         self.assertIn("decodeVarintIndices", decoder)
 
+    def test_cold_start_prefetch_and_progress_wiring(self):
+        index = (ROOT / "frontend" / "index.html").read_text(
+            encoding="utf-8")
+        # Splat fetch starts before the main payload fetches, atlas
+        # loads start before computeVertexNormals (both used to add
+        # their cold build time serially at the end).
+        self.assertLess(index.index("_splatTexPromise = new Promise"),
+                        index.index("fetch(`/api/level_cform_bin/"))
+        self.assertLess(index.index("level_geom_atlas?level="),
+                        index.index("fullGeom.computeVertexNormals()"))
+        # Honest progress: phase + pending texture count, no fake %.
+        self.assertIn("__pendingLevelTextures", index)
+        self.assertIn("loading textures (${_pendingTextures} pending",
+                      index)
+        self.assertNotIn("Loading 100% full-resolution", index)
+
+
+class ColdStartBackendTests(unittest.TestCase):
+    """Atlas tile parallelism + resolve fast path + splat PNG level.
+
+    Measured before (isolated copy, collaider/promzona): cold atlas
+    page ~14 s wall, materialised page 1.9 s (resolve 0.47 s of
+    it), splat build 1.99 s (PNG level 6 = 1.08 s).  After:
+    materialised atlas page 1.0-1.25 s with byte-identical PNG,
+    splat 0.96 s."""
+
+    def test_atlas_workers_capped(self):
+        import level_geometry
+        self.assertGreaterEqual(level_geometry.ATLAS_TILE_WORKERS, 1)
+        self.assertLessEqual(level_geometry.ATLAS_TILE_WORKERS, 4)
+
+    def test_atlas_parallel_tiles_land_in_order(self):
+        import io
+        import level_geometry
+        import texture_pipeline as tp
+        if tp.Image is None:
+            self.skipTest("Pillow required")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "test_texture_pipeline",
+            ROOT / "tests" / "test_texture_pipeline.py")
+        tex_tests = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tex_tests)
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            tex_dir = root / "unpacked" / "textures" / "crete"
+            tex_dir.mkdir(parents=True)
+            colors = [(200, 30, 30), (30, 200, 30), (30, 30, 200),
+                      (200, 200, 30)]
+            names = []
+            for i, rgb in enumerate(colors):
+                (tex_dir / f"wall{i}.dds").write_bytes(
+                    tex_tests.dxt1_dds(rgb))
+                names.append(f"crete/wall{i}")
+            names.append("crete/missing")  # grey slot, no crash
+            cache = root / "cache"
+            cache.mkdir()
+            level_geometry.MEM_LEVEL_GEOM_TEX_LIST["testlvl_p"] = names
+            try:
+                with mock.patch.object(level_geometry,
+                                       "TEXTURE_CACHE_DIR", cache), \
+                        mock.patch.object(tp, "UNPACKED_DIR",
+                                          root / "unpacked"), \
+                        mock.patch.object(tp, "ADDONS_DIR",
+                                          root / "none"), \
+                        mock.patch.object(
+                            tp.db0_vfs, "ensure_vfs_file",
+                            side_effect=Exception("no vfs")):
+                    tp.MEM_TEX_CACHE.clear()
+                    res = level_geometry.build_level_geom_atlas_png(
+                        "testlvl_p")
+            finally:
+                level_geometry.MEM_LEVEL_GEOM_TEX_LIST.pop(
+                    "testlvl_p", None)
+                tp.MEM_TEX_CACHE.clear()
+            self.assertIsNotNone(res)
+            atlas = tp.Image.open(io.BytesIO(res[0]))
+            self.assertEqual(atlas.size, (2048, 2048))
+            # Dominant channel per slot proves tile order survived
+            # parallel preparation.
+            for i, rgb in enumerate(colors):
+                px = atlas.getpixel((i * 128 + 64, 64))
+                self.assertEqual(max(range(3), key=lambda k: px[k]),
+                                 max(range(3), key=lambda k: rgb[k]),
+                                 f"slot {i}")
+            # Missing texture slot stays atlas background.
+            self.assertEqual(atlas.getpixel((4 * 128 + 64, 64))[:3],
+                             (150, 146, 138))
+
+    def test_resolve_fast_path_uses_ensured_dest(self):
+        import texture_pipeline as tp
+        with tempfile.TemporaryDirectory() as td:
+            dest = pathlib.Path(td) / "wall.dds"
+            dest.write_bytes(b"DDS ")
+            with mock.patch.object(tp.db0_vfs, "ensure_vfs_file",
+                                   return_value=dest), \
+                    mock.patch.object(
+                        tp, "_contained",
+                        side_effect=AssertionError(
+                            "candidate scan must not run")):
+                hit = tp.resolve_dds_path("crete/wall", "promzona")
+            self.assertEqual(hit, dest)
+
+    def test_resolve_mixed_case_keeps_full_scan(self):
+        import texture_pipeline as tp
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            unpacked = root / "unpacked"
+            (unpacked / "textures" / "Act").mkdir(parents=True)
+            loose = unpacked / "textures" / "Act" / "Stalker.dds"
+            loose.write_bytes(b"DDS ")
+            packed = root / "packed.dds"
+            packed.write_bytes(b"DDS ")
+            with mock.patch.object(tp, "UNPACKED_DIR", unpacked), \
+                    mock.patch.object(tp, "ADDONS_DIR", root / "none"), \
+                    mock.patch.object(tp.db0_vfs, "ensure_vfs_file",
+                                      return_value=packed):
+                hit = tp.resolve_dds_path("Act/Stalker")
+            # Original-case loose file still wins over packed copy.
+            self.assertEqual(hit, loose)
+
+    def test_splat_png_compress_level(self):
+        src = (ROOT / "backend" / "texture_pipeline.py").read_text(
+            encoding="utf-8")
+        self.assertIn('out_im.save(buf, format="PNG", optimize=False, '
+                      'compress_level=2)', src)
+
 
 if __name__ == "__main__":
     unittest.main()

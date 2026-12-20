@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import ctypes
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import logging
 import math
+import os
 import struct
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -66,6 +69,16 @@ MAX_GEOM_CACHE_BYTES = 512 * 1024 * 1024
 ATLAS_PAGE_TILES = 256  # 16x16 tiles of 128px in a 2048x2048 page
 ATLAS_MAX_PAGES = 8
 ATLAS_TILE_CAP = ATLAS_PAGE_TILES * ATLAS_MAX_PAGES
+# Paket P cold start: atlas tiles (VFS materialise + DDS decode +
+# resize) were built strictly sequentially -- a materialised page
+# took ~1.9 s, a cold collaider page ~14 s wall.  Tiles are
+# independent, so prepare them in parallel under a hard cap; the
+# semaphore is global so parallel page requests (the frontend
+# loads every page at once) cannot multiply the worker count.
+# Pasting stays sequential in tile order, so the atlas bytes are
+# identical to the sequential build.
+ATLAS_TILE_WORKERS = min(4, os.cpu_count() or 1)
+_ATLAS_TILE_SEMAPHORE = threading.BoundedSemaphore(ATLAS_TILE_WORKERS)
 
 
 def geom_cache_get(level_name: str) -> bytes | None:
@@ -504,46 +517,19 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
         return None
 
 
-def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, str] | None:
-    """Build one 2048x2048 16x16 atlas page (256 DDS textures).
-
-    ``page`` selects the slice of the level's texture list; page 0
-    holds tiles 0-255, page 1 tiles 256-511, and so on (Paket E).
-    Returns None for pages past the level's texture count."""
-    # NOTE: Image used to be referenced without being imported here, so
-    # every atlas build without a pre-existing disk cache died with
-    # NameError (500 JSON to TextureLoader -> buildings stayed plain).
-    if Image is None:
-        logger.warning("[atlas] Pillow not installed -- level textures unavailable")
-        return None
-    if not isinstance(page, int) or page < 0 or page >= ATLAS_MAX_PAGES:
-        return None
-    cache_key = f"level_geom_atlas_v10:{level_name}:{page}"
-    if cache_key in MEM_TEX_CACHE:
-        return MEM_TEX_CACHE[cache_key]
-    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v10_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}_p{page}.png"
-    if disk_cache.is_file() and disk_cache.stat().st_size <= MAX_ATLAS_DDS_BYTES:
-        data = disk_cache.read_bytes()
-        if _png_bytes_ok(data):
-            res = (data, "image/png")
-            if len(MEM_TEX_CACHE) < 256:
-                MEM_TEX_CACHE[cache_key] = res
-            return res
-    try:
-        if level_name not in MEM_LEVEL_GEOM_TEX_LIST:
-            load_level_geom_binary_payload(level_name)
-        tex_list = MEM_LEVEL_GEOM_TEX_LIST.get(level_name, [])
-        tex_list = tex_list[page * ATLAS_PAGE_TILES:(page + 1) * ATLAS_PAGE_TILES]
-        if not tex_list:
-            return None
-        TILE = 128
-        GRID = 16
-        atlas = Image.new("RGBA", (TILE * GRID, TILE * GRID), (150, 146, 138, 255))
-        lut_bright = [min(255, int(v * 1.38 + 10)) for v in range(256)]
-        lut_ident = list(range(256))
-        for idx, tex_rel in enumerate(tex_list):
-            col = idx & 15
-            row = idx >> 4
+def _prepare_atlas_tile(tex_rel, level_name):
+    """One atlas tile image (128x128 RGBA) or None when the texture
+    is missing/undecodable -- the tile then stays the plain atlas
+    background, exactly as the sequential build left it.  Runs in
+    worker threads (Paket P): all shared state it touches is
+    lock-guarded (VFS mount lock, texture index lock) or read-only,
+    and the global semaphore caps concurrent tile work across
+    parallel page builds."""
+    TILE = 128
+    lut_bright = [min(255, int(v * 1.38 + 10)) for v in range(256)]
+    lut_ident = list(range(256))
+    with _ATLAS_TILE_SEMAPHORE:
+        try:
             clean = normalize_tex_rel(tex_rel)
             is_alpha = is_alpha_texture(clean)
             # Shader strings are file-controlled: the fallback must
@@ -603,7 +589,61 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
                     tile_im = tile_im.convert("RGBA").point(lut_bright * 3 + lut_ident)
                 else:
                     tile_im = tile_im.convert("RGB").point(lut_bright * 3).convert("RGBA")
-                atlas.paste(tile_im, (col * TILE, row * TILE))
+            return tile_im
+        except Exception:
+            return None
+
+
+def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, str] | None:
+    """Build one 2048x2048 16x16 atlas page (256 DDS textures).
+
+    ``page`` selects the slice of the level's texture list; page 0
+    holds tiles 0-255, page 1 tiles 256-511, and so on (Paket E).
+    Returns None for pages past the level's texture count."""
+    # NOTE: Image used to be referenced without being imported here, so
+    # every atlas build without a pre-existing disk cache died with
+    # NameError (500 JSON to TextureLoader -> buildings stayed plain).
+    if Image is None:
+        logger.warning("[atlas] Pillow not installed -- level textures unavailable")
+        return None
+    if not isinstance(page, int) or page < 0 or page >= ATLAS_MAX_PAGES:
+        return None
+    cache_key = f"level_geom_atlas_v10:{level_name}:{page}"
+    if cache_key in MEM_TEX_CACHE:
+        return MEM_TEX_CACHE[cache_key]
+    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v10_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}_p{page}.png"
+    if disk_cache.is_file() and disk_cache.stat().st_size <= MAX_ATLAS_DDS_BYTES:
+        data = disk_cache.read_bytes()
+        if _png_bytes_ok(data):
+            res = (data, "image/png")
+            if len(MEM_TEX_CACHE) < 256:
+                MEM_TEX_CACHE[cache_key] = res
+            return res
+    try:
+        if level_name not in MEM_LEVEL_GEOM_TEX_LIST:
+            load_level_geom_binary_payload(level_name)
+        tex_list = MEM_LEVEL_GEOM_TEX_LIST.get(level_name, [])
+        tex_list = tex_list[page * ATLAS_PAGE_TILES:(page + 1) * ATLAS_PAGE_TILES]
+        if not tex_list:
+            return None
+        TILE = 128
+        GRID = 16
+        atlas = Image.new("RGBA", (TILE * GRID, TILE * GRID), (150, 146, 138, 255))
+        # Paket P: prepare tiles in parallel (capped, see
+        # ATLAS_TILE_WORKERS), paste sequentially in tile order so
+        # the resulting atlas is identical to the sequential build.
+        if ATLAS_TILE_WORKERS > 1 and len(tex_list) > 1:
+            with ThreadPoolExecutor(
+                    max_workers=ATLAS_TILE_WORKERS) as pool:
+                tiles = list(pool.map(
+                    lambda rel: _prepare_atlas_tile(rel, level_name),
+                    tex_list))
+        else:
+            tiles = [_prepare_atlas_tile(rel, level_name)
+                     for rel in tex_list]
+        for idx, tile_im in enumerate(tiles):
+            if tile_im is not None:
+                atlas.paste(tile_im, ((idx & 15) * TILE, (idx >> 4) * TILE))
         buf = io.BytesIO()
         atlas.save(buf, format="PNG", compress_level=2)
         png_bytes = buf.getvalue()

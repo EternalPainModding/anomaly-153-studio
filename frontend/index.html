@@ -1525,6 +1525,12 @@ async function loadLevel3D(levelName) {
     if (loadToken === levelLoadToken) {
       levelLoading = false;
       window.__levelLoading = false;
+      // Stop the Paket-P load-progress ticker (error path; the
+      // success path clears it when the final meta is set).
+      if (window.__levelLoadTimer) {
+        clearInterval(window.__levelLoadTimer);
+        window.__levelLoadTimer = null;
+      }
       updateSpawnSaveButtonState();
     }
   }
@@ -1552,9 +1558,66 @@ async function loadLevel3DInner(levelName, loadToken) {
   if (spawnOgfGroup) { mapScene.remove(spawnOgfGroup); disposeStudioObject3D(spawnOgfGroup); spawnOgfGroup = null; }
   if (patrolGroup) { mapScene.remove(patrolGroup); disposeStudioObject3D(patrolGroup); patrolGroup = null; }
 
-  document.getElementById('infoLevelMeta').textContent = `Loading 100% full-resolution multi-layer CFORM + satellite DDS texture for ${levelName}...`;
+  // Paket P cold start: honest load progress instead of a static
+  // "Loading..." line.  A cold level spends seconds materialising
+  // textures server-side (atlas/splat builds) after the meshes are
+  // already visible grey; the meta line names the phase, the
+  // elapsed time and how many textures are still pending, and only
+  // drops the note when they have actually arrived (or failed).
+  const _metaEl = document.getElementById('infoLevelMeta');
+  const _loadT0 = performance.now();
+  let _pendingTextures = 0;
+  let _finalMetaText = null;
+  const _elapsedSec = () => ((performance.now() - _loadT0) / 1000).toFixed(1);
+  const _showLoadPhase = (phase) => {
+    if (loadToken !== levelLoadToken) return;
+    _metaEl.textContent = `Loading ${levelName}: ${phase} (${_elapsedSec()}s`
+      + (_pendingTextures > 0 ? `, ${_pendingTextures} texture(s) pending` : '')
+      + ')...';
+  };
+  const _textureDone = () => {
+    _pendingTextures = Math.max(0, _pendingTextures - 1);
+    if (loadToken !== levelLoadToken) return;
+    window.__pendingLevelTextures = _pendingTextures;
+    if (_finalMetaText !== null) {
+      _metaEl.textContent = _finalMetaText
+        + (_pendingTextures > 0
+          ? ` · loading textures (${_pendingTextures} pending, ${_elapsedSec()}s)...`
+          : '');
+    }
+  };
+  window.__pendingLevelTextures = 0;
+  _showLoadPhase('level data (CFORM, geometry, AI, spawns)');
+  if (window.__levelLoadTimer) clearInterval(window.__levelLoadTimer);
+  window.__levelLoadTimer = setInterval(() => {
+    if (loadToken !== levelLoadToken || _finalMetaText !== null) {
+      clearInterval(window.__levelLoadTimer);
+      window.__levelLoadTimer = null;
+      return;
+    }
+    _showLoadPhase(window.__levelLoadPhase || 'level data (CFORM, geometry, AI, spawns)');
+  }, 500);
+  window.__levelLoadPhase = 'level data (CFORM, geometry, AI, spawns)';
 
   const lvlEnc = encodeURIComponent(levelName);
+  // Start the terrain splat fetch/build now, in parallel with the
+  // main payloads: it used to start only after CFORM decode +
+  // normals + UV generation, adding its full cold build time
+  // (~1-2 s) serially at the end.  Applied to the terrain mesh
+  // when both are ready; failure keeps vertex colours (as before).
+  _pendingTextures++;
+  window.__pendingLevelTextures = _pendingTextures;
+  const _splatTexPromise = new Promise((resolve) => {
+    new THREE.TextureLoader().load(
+      `/api/texture/terrain_splat?level=${lvlEnc}`,
+      (tex) => resolve(tex),
+      undefined,
+      () => {
+        console.warn('Terrain splat texture failed to load for', levelName, '-- terrain stays plain/vertex-coloured');
+        resolve(null);
+      });
+  });
+  _splatTexPromise.then(() => _textureDone());
   const [cformRes, geomRes, aiRes, spRes] = await Promise.all([
     fetch(`/api/level_cform_bin/${lvlEnc}`),
     fetch(`/api/level_geom/${lvlEnc}`).catch(() => null),
@@ -1592,6 +1655,8 @@ async function loadLevel3DInner(levelName, loadToken) {
   const aiData = (aiDataRaw && Array.isArray(aiDataRaw.positions))
     ? aiDataRaw
     : { positions: [], covers: [], total_nodes: 0 };
+  window.__levelLoadPhase = 'building meshes';
+  _showLoadPhase('building meshes');
 
   let minX = -200, minY = -20, minZ = -200, maxX = 200, maxY = 50, maxZ = 200;
   let totalVertices = 0, totalTriangles = 0;
@@ -1619,6 +1684,136 @@ async function loadLevel3DInner(levelName, loadToken) {
       cformPosPacked: cform.posPacked, cformPosRawBlocks: cform.posRawBlocks,
       cformIndexPacked: cform.indexPacked, cformIndexBytes: cform.indexBytes,
     });
+
+    // Paket P cold start: decode the geometry payload and start
+    // the atlas page loads NOW, before the winding fix,
+    // computeVertexNormals and the per-vertex UV loop below.  The
+    // atlas build is the long pole on a cold level (seconds of
+    // server-side materialisation); it used to start only inside
+    // the category loop, after all that main-thread work, so its
+    // latency added serially.  Materials are created here and
+    // swapped into matArray as pages arrive; the category loop
+    // below only builds the mesh and groups.
+    // Paket F/O: GEO4 (block-quantised positions), GEO3 (packed)
+    // and legacy GEO2/GEOM payloads are decoded + validated by
+    // payload_decode.js.  A corrupt geometry payload falls back to
+    // the plain CFORM buildings with a console error, never to
+    // garbage geometry.
+    let _geomEarly = null;
+    let _atlasEarly = null;
+    if (geomBuf && geomBuf.byteLength > 16) {
+      try {
+        const _gT0 = performance.now();
+        _geomEarly = window.StudioPayload.decodeGeom(geomBuf);
+        window.__payloadDecodeMs = Object.assign(window.__payloadDecodeMs || {}, {
+          geom: Math.round(performance.now() - _gT0),
+          geomPacked: _geomEarly.packed, geomBytes: geomBuf.byteLength,
+          geomPosPacked: _geomEarly.posPacked, geomPosRawBlocks: _geomEarly.posRawBlocks,
+        });
+      } catch (e) {
+        console.error('Level geometry payload rejected:', e.message);
+        window.showStudioToast?.('Level geometry payload is corrupt; showing plain CFORM buildings.', true);
+      }
+    }
+    if (_geomEarly && _geomEarly.hasTile && Array.isArray(_geomEarly.groupsMeta)) {
+      // Paket E: multi-page atlas + aTile shader. One material
+      // (and draw call) per 256-texture atlas page instead of
+      // one sliced CanvasTexture + material group per texture
+      // (Promzone: 3 pages / 575 textures, was 256 groups and
+      // 319 textures dropped with their geometry). Groups are
+      // ordered by tile index, so each page is one contiguous
+      // index range. aTile (page-local col, 15-row) comes from
+      // the native extractor; fract(uv) repeats inside the tile.
+      const pageRanges = [];
+      for (const g of _geomEarly.groupsMeta) {
+        const page = (typeof g.page === 'number') ? g.page
+          : Math.floor(((typeof g.tile_idx === 'number') ? g.tile_idx : 0) / 256);
+        if (!pageRanges[page]) pageRanges[page] = { start: g.start, count: 0 };
+        pageRanges[page].count += g.count;
+      }
+      if (pageRanges.length > 0) {
+        const matArray = pageRanges.map(() => new THREE.MeshLambertMaterial({
+          color: 0xb8c2cc, side: THREE.DoubleSide
+        }));
+        _atlasEarly = { pageRanges, matArray };
+        window._currentLevelGeomAtlasPages = [];
+        window._currentLevelGeomAtlasPageCount = pageRanges.length;
+        pageRanges.forEach((range, page) => {
+          if (!range) return;
+          _pendingTextures++;
+          window.__pendingLevelTextures = _pendingTextures;
+          new THREE.TextureLoader().load(
+            `/api/texture/level_geom_atlas?level=${encodeURIComponent(levelName)}&page=${page}&v=15`,
+            atlasTex => {
+              _textureDone();
+              if (loadToken !== levelLoadToken || window.currentLevel !== levelName) return;
+              atlasTex.wrapS = THREE.ClampToEdgeWrapping;
+              atlasTex.wrapT = THREE.ClampToEdgeWrapping;
+              atlasTex.flipY = true; // extractor emits v'=1-v, aTile row is pre-flipped
+              atlasTex.anisotropy = 8;
+              atlasTex.generateMipmaps = true;
+              atlasTex.minFilter = THREE.LinearMipmapLinearFilter;
+              atlasTex.magFilter = THREE.LinearFilter;
+              const mat = new THREE.MeshLambertMaterial({
+                map: atlasTex,
+                color: 0xffffff,
+                side: THREE.DoubleSide,
+                // Opaque atlas tiles have alpha=255 (backend
+                // converts them to RGB); only cutout tiles keep
+                // a mask, so one alphaTest is exact per page.
+                alphaTest: 0.35
+              });
+              mat.extensions = { derivatives: true };
+              mat.onBeforeCompile = (shader) => {
+                // GEO3/GEO4 UVs are int16 at scale 512; rescale in
+                // the shader (uvTransform is identity here).
+                const uvRescale = _geomEarly.packed
+                  ? '\n#ifdef USE_MAP\n vUv = uv * 0.001953125;\n#endif'
+                  : '';
+                shader.vertexShader = 'attribute vec2 aTile;\nvarying vec2 vTile;\n'
+                  + shader.vertexShader.replace(
+                    '#include <uv_vertex>',
+                    '#include <uv_vertex>\n vTile = aTile;' + uvRescale);
+                shader.fragmentShader = 'varying vec2 vTile;\n'
+                  + shader.fragmentShader.replace(
+                    '#include <map_fragment>', [
+                      '#ifdef USE_MAP',
+                      // Half-texel inset keeps base-level sampling
+                      // inside the 128px tile.
+                      ' vec2 tileUv = clamp(fract(vUv), vec2(0.00390625), vec2(0.99609375));',
+                      ' vec2 atlasUv = (vTile + tileUv) * 0.0625;',
+                      // Gradients from the unwrapped uv (fract()
+                      // derivatives explode at repeat seams),
+                      // clamped to ~LOD 5 so distant sampling
+                      // cannot average neighbouring tiles in.
+                      ' vec2 gradX = dFdx(vUv) * 0.0625;',
+                      ' vec2 gradY = dFdy(vUv) * 0.0625;',
+                      ' float gradLen = max(length(gradX), length(gradY));',
+                      ' if (gradLen > 0.015625) { float gs = 0.015625 / gradLen; gradX *= gs; gradY *= gs; }',
+                      '#if __VERSION__ >= 300',
+                      ' vec4 sampledDiffuseColor = textureGrad(map, atlasUv, gradX, gradY);',
+                      '#else',
+                      ' vec4 sampledDiffuseColor = texture2D(map, atlasUv);',
+                      '#endif',
+                      ' diffuseColor *= mapTexelToLinear(sampledDiffuseColor);',
+                      '#endif'
+                    ].join('\n'));
+              };
+              mat.customProgramCacheKey = () => _geomEarly.packed ? 'level-geom-atlas-v2-packed' : 'level-geom-atlas-v1';
+              matArray[page] = mat;
+              window._currentLevelGeomAtlasPages[page] = atlasTex;
+              if (page === 0) window._currentLevelGeomAtlas = atlasTex;
+              if (cformMeshes[1] && cformMeshes[1].material === matArray) {
+                toggleMapLayers(); // Wireframe geht beim Atlas-Load nicht verloren
+              }
+            }, undefined,
+            () => {
+              _textureDone();
+              console.warn('Level geom atlas page', page, 'failed to load for', levelName, '-- that page stays plain grey');
+            });
+        });
+      }
+    }
 
     // Ensure all terrain triangles (catCounts[0]) have consistent upward-facing winding (ny >= 0) before computing smooth vertex normals!
     const allIndices = cform.indices;
@@ -1708,45 +1903,31 @@ async function loadLevel3DInner(levelName, loadToken) {
             polygonOffsetUnits: 2
           });
           cformMeshes[c] = new THREE.Mesh(subGeom, terrMat);
-          new THREE.TextureLoader().load(
-            `/api/texture/terrain_splat?level=${encodeURIComponent(levelName)}`,
-            splatTex => {
-              if (loadToken !== levelLoadToken || window.currentLevel !== levelName) return;
-              splatTex.wrapS = THREE.ClampToEdgeWrapping;
-              splatTex.wrapT = THREE.ClampToEdgeWrapping;
-              splatTex.minFilter = THREE.LinearMipmapLinearFilter;
-              splatTex.magFilter = THREE.LinearFilter;
-              window._currentTerrainSplatTex = splatTex;
-              if (cformMeshes[0] && window._satelliteViewEnabled !== false) {
-                cformMeshes[0].material.map = splatTex;
-                cformMeshes[0].material.vertexColors = false;
-                cformMeshes[0].material.needsUpdate = true;
-                toggleMapLayers(); // Wireframe-/Layer-State nach Materialwechsel erhalten
-              }
-            },
-            undefined,
-            () => console.warn('Terrain splat texture failed to load for', levelName, '-- terrain stays plain/vertex-coloured')
-          );
+          // Splat fetch/build started at load start (Paket P);
+          // apply when it arrives, whenever that is.
+          _splatTexPromise.then(splatTex => {
+            if (!splatTex) return;
+            if (loadToken !== levelLoadToken || window.currentLevel !== levelName) return;
+            splatTex.wrapS = THREE.ClampToEdgeWrapping;
+            splatTex.wrapT = THREE.ClampToEdgeWrapping;
+            splatTex.minFilter = THREE.LinearMipmapLinearFilter;
+            splatTex.magFilter = THREE.LinearFilter;
+            window._currentTerrainSplatTex = splatTex;
+            if (cformMeshes[0] && window._satelliteViewEnabled !== false) {
+              cformMeshes[0].material.map = splatTex;
+              cformMeshes[0].material.vertexColors = false;
+              cformMeshes[0].material.needsUpdate = true;
+              toggleMapLayers(); // Wireframe-/Layer-State nach Materialwechsel erhalten
+            }
+          });
         } else if (c === 1 && geomBuf && geomBuf.byteLength > 16) {
-          // Build exact static building/wall/roof/prop meshes directly from level + level.geom (all 196+ original DDS textures & exact UVs!)
-          // Paket F/O: GEO4 (block-quantised positions), GEO3
-          // (packed) and legacy GEO2/GEOM payloads are
-          // decoded + validated by payload_decode.js.  A corrupt
-          // geometry payload falls back to the plain CFORM buildings
-          // below with a console error, never to garbage geometry.
-          let geom = null;
-          try {
-            const _gT0 = performance.now();
-            geom = window.StudioPayload.decodeGeom(geomBuf);
-            window.__payloadDecodeMs = Object.assign(window.__payloadDecodeMs || {}, {
-              geom: Math.round(performance.now() - _gT0),
-              geomPacked: geom.packed, geomBytes: geomBuf.byteLength,
-              geomPosPacked: geom.posPacked, geomPosRawBlocks: geom.posRawBlocks,
-            });
-          } catch (e) {
-            console.error('Level geometry payload rejected:', e.message);
-            window.showStudioToast?.('Level geometry payload is corrupt; showing plain CFORM buildings.', true);
-          }
+          // Build exact static building/wall/roof/prop meshes
+          // directly from level + level.geom.  Geometry decode and
+          // atlas page loads already started above (Paket P cold
+          // start); here only the mesh/groups are built.  A corrupt
+          // geometry payload (_geomEarly null) falls back to the
+          // plain CFORM buildings, never to garbage geometry.
+          const geom = _geomEarly;
           if (geom) {
             const hasTileAttr = geom.hasTile;
             const groupsMeta = geom.groupsMeta;
@@ -1764,104 +1945,13 @@ async function loadLevel3DInner(levelName, loadToken) {
               color: 0xb8c2cc,
               side: THREE.DoubleSide
             }));
-            // Paket E: multi-page atlas + aTile shader. One material
-            // (and draw call) per 256-texture atlas page instead of
-            // one sliced CanvasTexture + material group per texture
-            // (Promzone: 3 pages / 575 textures, was 256 groups and
-            // 319 textures dropped with their geometry). Groups are
-            // ordered by tile index, so each page is one contiguous
-            // index range. aTile (page-local col, 15-row) comes from
-            // the native extractor; fract(uv) repeats inside the tile.
-            const pageRanges = [];
-            if (hasTileAttr && Array.isArray(groupsMeta)) {
-              for (const g of groupsMeta) {
-                const page = (typeof g.page === 'number') ? g.page
-                  : Math.floor(((typeof g.tile_idx === 'number') ? g.tile_idx : 0) / 256);
-                if (!pageRanges[page]) pageRanges[page] = { start: g.start, count: 0 };
-                pageRanges[page].count += g.count;
-              }
-            }
-            if (pageRanges.length > 0) {
+            if (_atlasEarly) {
               realGeom.clearGroups();
-              const matArray = pageRanges.map(() => new THREE.MeshLambertMaterial({
-                color: 0xb8c2cc, side: THREE.DoubleSide
-              }));
-              pageRanges.forEach((range, page) => {
+              _atlasEarly.pageRanges.forEach((range, page) => {
                 if (range) realGeom.addGroup(range.start, range.count, page);
               });
-              cformMeshes[1].material = matArray;
-              window._currentLevelGeomAtlasPages = [];
-              window._currentLevelGeomAtlasPageCount = pageRanges.length;
-              pageRanges.forEach((range, page) => {
-                if (!range) return;
-                new THREE.TextureLoader().load(
-                  `/api/texture/level_geom_atlas?level=${encodeURIComponent(levelName)}&page=${page}&v=15`,
-                  atlasTex => {
-                    if (loadToken !== levelLoadToken || window.currentLevel !== levelName
-                        || !cformMeshes[1] || cformMeshes[1].material !== matArray) return;
-                    atlasTex.wrapS = THREE.ClampToEdgeWrapping;
-                    atlasTex.wrapT = THREE.ClampToEdgeWrapping;
-                    atlasTex.flipY = true; // extractor emits v'=1-v, aTile row is pre-flipped
-                    atlasTex.anisotropy = 8;
-                    atlasTex.generateMipmaps = true;
-                    atlasTex.minFilter = THREE.LinearMipmapLinearFilter;
-                    atlasTex.magFilter = THREE.LinearFilter;
-                    const mat = new THREE.MeshLambertMaterial({
-                      map: atlasTex,
-                      color: 0xffffff,
-                      side: THREE.DoubleSide,
-                      // Opaque atlas tiles have alpha=255 (backend
-                      // converts them to RGB); only cutout tiles keep
-                      // a mask, so one alphaTest is exact per page.
-                      alphaTest: 0.35
-                    });
-                    mat.extensions = { derivatives: true };
-                    mat.onBeforeCompile = (shader) => {
-                      // GEO3/GEO4 UVs are int16 at scale 512; rescale in
-                      // the shader (uvTransform is identity here).
-                      const uvRescale = geom.packed
-                        ? '\n#ifdef USE_MAP\n vUv = uv * 0.001953125;\n#endif'
-                        : '';
-                      shader.vertexShader = 'attribute vec2 aTile;\nvarying vec2 vTile;\n'
-                        + shader.vertexShader.replace(
-                          '#include <uv_vertex>',
-                          '#include <uv_vertex>\n vTile = aTile;' + uvRescale);
-                      shader.fragmentShader = 'varying vec2 vTile;\n'
-                        + shader.fragmentShader.replace(
-                          '#include <map_fragment>', [
-                            '#ifdef USE_MAP',
-                            // Half-texel inset keeps base-level sampling
-                            // inside the 128px tile.
-                            ' vec2 tileUv = clamp(fract(vUv), vec2(0.00390625), vec2(0.99609375));',
-                            ' vec2 atlasUv = (vTile + tileUv) * 0.0625;',
-                            // Gradients from the unwrapped uv (fract()
-                            // derivatives explode at repeat seams),
-                            // clamped to ~LOD 5 so distant sampling
-                            // cannot average neighbouring tiles in.
-                            ' vec2 gradX = dFdx(vUv) * 0.0625;',
-                            ' vec2 gradY = dFdy(vUv) * 0.0625;',
-                            ' float gradLen = max(length(gradX), length(gradY));',
-                            ' if (gradLen > 0.015625) { float gs = 0.015625 / gradLen; gradX *= gs; gradY *= gs; }',
-                            '#if __VERSION__ >= 300',
-                            ' vec4 sampledDiffuseColor = textureGrad(map, atlasUv, gradX, gradY);',
-                            '#else',
-                            ' vec4 sampledDiffuseColor = texture2D(map, atlasUv);',
-                            '#endif',
-                            ' diffuseColor *= mapTexelToLinear(sampledDiffuseColor);',
-                            '#endif'
-                          ].join('\n'));
-                    };
-                    mat.customProgramCacheKey = () => geom.packed ? 'level-geom-atlas-v2-packed' : 'level-geom-atlas-v1';
-                    matArray[page] = mat;
-                    window._currentLevelGeomAtlasPages[page] = atlasTex;
-                    if (page === 0) window._currentLevelGeomAtlas = atlasTex;
-                    toggleMapLayers(); // Wireframe geht beim Atlas-Load nicht verloren
-                  }, undefined,
-                  () => console.warn('Level geom atlas page', page, 'failed to load for', levelName, '-- that page stays plain grey'));
-              });
+              cformMeshes[1].material = _atlasEarly.matArray;
             }
-            // NOTE: no onError here used to fail silently (e.g. backend
-            // 500 JSON), leaving the plain grey material with no hint.
           } else {
             subGeom.setIndex(new THREE.BufferAttribute(subIdx, 1));
             cformMeshes[c] = new THREE.Mesh(subGeom, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
@@ -1936,8 +2026,19 @@ async function loadLevel3DInner(levelName, loadToken) {
   const spawnSourceNote = spData.spawns_source === 'parsed_spawn_files'
     ? ' (parsed all.spawn/level.spawn, read-only)'
     : (spData.warning ? ` (${spData.warning})` : '');
-  document.getElementById('infoLevelMeta').textContent =
+  // Final meta; while atlas/splat textures are still building
+  // server-side, _textureDone keeps an honest pending note on it
+  // and removes it when the last one arrives (Paket P).
+  _finalMetaText =
     `${(totalTriangles/1000).toFixed(1)}k Tris (Terrain ${(catCounts[0]/1000).toFixed(1)}k, Props ${((cformMeshes[1]?.geometry?.index ? cformMeshes[1].geometry.index.count / 3 : catCounts[1])/1000).toFixed(1)}k, Bushes ${(catCounts[4]/1000).toFixed(1)}k hidden) · ${(aiData.total_nodes || 0).toLocaleString('en-US')} AI · ${currentSpawns.length} Spawns${transitionCount ? ` · ${transitionCount} Transitions` : ''}${spawnSourceNote}`;
+  if (window.__levelLoadTimer) {
+    clearInterval(window.__levelLoadTimer);
+    window.__levelLoadTimer = null;
+  }
+  _metaEl.textContent = _finalMetaText
+    + (_pendingTextures > 0
+      ? ` · loading textures (${_pendingTextures} pending, ${_elapsedSec()}s)...`
+      : '');
 
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
