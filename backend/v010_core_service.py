@@ -132,6 +132,36 @@ def make_error_response(code: str, msg_en: str, msg_ru: str, hint_en: str = "", 
 UNDO_STACK: List[Dict[str, Any]] = []
 REDO_STACK: List[Dict[str, Any]] = []
 
+# Monotonic project generation: bumped on every project switch so a
+# mutating request composed before the switch can be recognised and
+# rejected instead of writing into the wrong project (Phase 1.6).
+_PROJECT_GENERATION = 0
+
+
+def get_project_generation() -> int:
+    with _STATE_LOCK:
+        return _PROJECT_GENERATION
+
+
+def bump_project_generation() -> int:
+    global _PROJECT_GENERATION
+    with _STATE_LOCK:
+        _PROJECT_GENERATION += 1
+        return _PROJECT_GENERATION
+
+
+def check_payload_project_guard(payload: Any,
+                                check_project: bool = True) -> Optional[Dict[str, Any]]:
+    """Error dict when *payload* predates a project switch, else None."""
+    from project_scope import check_project_guard
+    with _STATE_LOCK:
+        active = str(CURRENT_STATE.get("project") or "default")
+        generation = _PROJECT_GENERATION
+    return check_project_guard(
+        payload, active_project=active, generation=generation,
+        check_project=check_project)
+
+
 CURRENT_STATE: Dict[str, Any] = {
     "project": "default",
     "active_level": "l01_escape",
@@ -401,6 +431,11 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     # A payload naming a different project than the active in-memory
     # state is rejected (audit fix): applying it would persist one
     # project's edits into another project's autosave.
+    # Generation only here: the project-name check below keeps its
+    # specific AUTOSAVE_PROJECT_MISMATCH code.
+    guard_error = check_payload_project_guard(payload, check_project=False)
+    if guard_error is not None:
+        return guard_error
     payload_project = payload.get("project")
     if payload_project:
         with _STATE_LOCK:
@@ -430,6 +465,7 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
             CURRENT_STATE.update(updates)
         result = {
             "ok": True,
+            "project_generation": _PROJECT_GENERATION,
             "changed": changed,
             "state": CURRENT_STATE,
             "undo_count": len(UNDO_STACK),
@@ -506,6 +542,10 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             "INVALID_OP", f"Unknown placement op: {op_raw}",
             f"Неизвестная операция размещения: {op_raw}")
     op = op_raw.lower()
+    if op != "list":
+        guard_error = check_payload_project_guard(body)
+        if guard_error is not None:
+            return guard_error
     problems: List[str] = []
     level = _placement_str(body, "level", "", problems)
     if problems:

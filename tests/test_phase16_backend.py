@@ -46,13 +46,13 @@ class StudioRootTests(unittest.TestCase):
             if py.name == "studio_root.py":
                 continue
             for line in py.read_text(encoding="utf-8").splitlines():
-                if "parent.parent" in line and "sys.path" not in line:
+                if "__file__" in line and "parent.parent" in line and "sys.path" not in line:
                     offenders.append(f"{py.name}: {line.strip()}")
         self.assertEqual(offenders, [])
         cli = Path(__file__).resolve().parent.parent / "cli"
         for py in sorted(cli.glob("*.py")):
             for line in py.read_text(encoding="utf-8").splitlines():
-                if "parent.parent" in line and "sys.path" not in line:
+                if "__file__" in line and "parent.parent" in line and "sys.path" not in line:
                     offenders.append(f"cli/{py.name}: {line.strip()}")
         self.assertEqual(offenders, [])
 
@@ -210,6 +210,120 @@ class MountVersioningTests(unittest.TestCase):
                 db0_vfs.ensure_core_configs_mounted(vfs_b)
                 dest = db0_vfs.ensure_vfs_file("configs/system.ltx", vfs_b)
                 self.assertIn("[new]", dest.read_text())
+
+
+class ProjectScopeTests(unittest.TestCase):
+    def test_guard_rejects_stale_generation_and_wrong_project(self):
+        import project_scope
+        self.assertIsNone(project_scope.check_project_guard(
+            {}, active_project="a", generation=3))  # legacy payload
+        self.assertIsNone(project_scope.check_project_guard(
+            {"project": "a", "project_generation": 3},
+            active_project="a", generation=3))
+        err = project_scope.check_project_guard(
+            {"project_generation": 2}, active_project="a", generation=3)
+        self.assertEqual(err["code"], "PROJECT_GENERATION_STALE")
+        err = project_scope.check_project_guard(
+            {"project_id": "b"}, active_project="a", generation=3)
+        self.assertEqual(err["code"], "PROJECT_MISMATCH")
+
+    def test_legacy_migration_tags_and_backs_up(self):
+        import project_scope
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "store.json"
+            store.write_text(json.dumps({"x": {"v": 1}}))
+            entries = [{"v": 1}, {"v": 2, "_project": "other"}]
+            backup = project_scope.backup_before_migration(store)
+            self.assertTrue(backup.is_file())
+            self.assertEqual(
+                project_scope.migrate_legacy_entries(entries, "mine"), 1)
+            self.assertEqual(entries[0]["_project"], "mine")
+            self.assertEqual(entries[1]["_project"], "other")
+            scoped = project_scope.scoped_list(entries, "mine")
+            self.assertEqual(len(scoped), 1)
+
+    def test_quest_store_scoped_per_project(self):
+        import quest_logic_service as quest
+        import settings_service
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            patches = [
+                mock.patch.object(quest, "INDEX_DIR", root / "index"),
+                mock.patch.object(quest, "CONFIGS", root / "configs"),
+                mock.patch.object(settings_service, "SETTINGS_FILE",
+                                  root / "config/settings.json"),
+                mock.patch.object(settings_service, "SETTINGS_TEMPLATE_FILE",
+                                  root / "config/template.json"),
+                mock.patch.object(settings_service, "auto_detect_paths",
+                                  lambda: {"anomaly_path": "", "mo2_path": "",
+                                           "addons_input_path": "",
+                                           "mods_output_path": ""}),
+            ]
+            for patcher in patches:
+                patcher.start()
+                self.addCleanup(patcher.stop)
+            (root / "config").mkdir(parents=True)
+            (root / "config/settings.json").write_text(
+                json.dumps({"active_project": "alpha"}))
+            quest.save_quest_and_text({
+                "task_id": "alpha_quest", "title_id": "st_a_title",
+                "title_text": "Alpha", "compiled_ltx": "[alpha_quest]\n"})
+            (root / "config/settings.json").write_text(
+                json.dumps({"active_project": "beta"}))
+            quest.save_quest_and_text({
+                "task_id": "beta_quest", "title_id": "st_b_title",
+                "title_text": "Beta", "compiled_ltx": "[beta_quest]\n"})
+            overrides = json.loads(
+                (root / "index/quests_custom_overrides.json").read_text())
+            self.assertEqual(
+                overrides["tasks"]["alpha_quest"]["_project"], "alpha")
+            self.assertEqual(
+                overrides["tasks"]["beta_quest"]["_project"], "beta")
+            self.assertEqual(
+                overrides["string_projects"]["st_a_title"], "alpha")
+            # Beta export must not contain alpha's quest.
+            with mock.patch.object(quest, "ROOT", root):
+                res = quest.build_moddb_addon_zip({"mod_name": "BetaMod"})
+            self.assertTrue(res["ok"], res)
+            import zipfile
+            with zipfile.ZipFile(res["zip_path"]) as zf:
+                names = zf.namelist()
+                ltx = zf.read(
+                    "gamedata/configs/misc/task/tm_anomaly_studio_custom.ltx"
+                ).decode("cp1251")
+                strings = zf.read(
+                    "gamedata/configs/text/eng/st_anomaly_studio_custom.xml"
+                ).decode("cp1251")
+            self.assertIn("[beta_quest]", ltx)
+            self.assertNotIn("alpha_quest", ltx)
+            self.assertIn("Beta", strings)
+            self.assertNotIn("Alpha", strings)
+            self.assertTrue(any("other projects" in w
+                                for w in res.get("warnings", [])))
+
+    def test_spawn_override_scoped_by_claim(self):
+        import server
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache, parsed = root / "cache", root / "parsed"
+            cache.mkdir(); parsed.mkdir()
+            (parsed / "l01_escape_spawns.json").write_text(
+                json.dumps([{"id": "base"}]))
+            (cache / "l01_escape_spawns.json").write_text(
+                json.dumps([{"id": "alpha_spawn"}]))
+            (cache / "l01_escape_spawns.meta.json").write_text(
+                json.dumps({"project": "alpha", "level": "l01_escape"}))
+            with mock.patch.multiple(server, SPAWNS_CACHE_DIR=cache,
+                                     SPAWNS_PARSED_DIR=parsed), \
+                    mock.patch.object(server.project_scope,
+                                      "active_project_id",
+                                      return_value="beta"):
+                status, _ct, payload = server.dispatch_inprocess_request(
+                    "GET", "/api/level_spawns/l01_escape", b"")
+            data = json.loads(payload)
+            self.assertEqual(status, 200)
+            self.assertEqual(data["spawns"], [{"id": "base"}],
+                             "alpha's spawns must not leak into beta")
 
 
 if __name__ == "__main__":

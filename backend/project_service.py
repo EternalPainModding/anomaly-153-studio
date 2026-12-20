@@ -450,6 +450,7 @@ def list_projects() -> Dict[str, Any]:
     return {
         "ok": True,
         "active_project": active_pid,
+        "project_generation": v010_core_service.get_project_generation(),
         "active_summary": active_summary,
         "projects": items,
         "lua_spawn_script": lua_preview,
@@ -567,6 +568,9 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     v010_core_service._persist_autosave("Pre-switch autosave", "Автосохранение перед переключением")
 
     settings_service.save_settings({"active_project": target_pid})
+    # Invalidate any in-flight mutating request composed for the
+    # previous project (generation token, Phase 1.6).
+    v010_core_service.bump_project_generation()
     _project_dir(target_pid, create=True)
     manifest = load_manifest(target_pid)
 

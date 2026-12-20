@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_copy_file, atomic_write_bytes, atomic_write_text  # noqa: E402
 from path_security import PathTraversalError, WriteTargetError, safe_join, sanitize_ltx_value, validate_write_target  # noqa: E402
+import project_scope  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -410,8 +411,14 @@ def clone_quest_item_to_ltx(payload: dict) -> dict:
     item_record["string_xml_en"] = xml_snippet_en
     item_record["string_xml_ru"] = xml_snippet_ru
 
+    item_record[project_scope.PROJECT_TAG] = project_scope.active_project_id()
     with _ITEMS_LOCK:
         items = _load_stored_items()
+        if any(isinstance(it, dict)
+               and project_scope.entry_project(it) is None for it in items):
+            project_scope.backup_before_migration(CUSTOM_QUEST_ITEMS_PATH)
+            project_scope.migrate_legacy_entries(
+                items, project_scope.active_project_id())
         replaced = False
         for idx, existing in enumerate(items):
             if existing.get("section_id") == section_id:
@@ -463,7 +470,8 @@ def bundle_quest_items_into_gamedata(gamedata_dir, items: list = None) -> dict:
                 "error": str(exc), "gamedata_dir": str(gamedata_dir),
                 "item_count": 0, "copied_meshes": [], "missing_meshes": []}
     if items is None:
-        items = _load_stored_items()
+        items = project_scope.scoped_list(
+            _load_stored_items(), project_scope.active_project_id())
 
     ltx_dir = gd_path / "configs" / "items" / "items"
     dltx_dir = gd_path / "configs"
@@ -542,8 +550,9 @@ def bundle_quest_items_into_gamedata(gamedata_dir, items: list = None) -> dict:
 
 
 def list_custom_quest_items() -> dict:
-    """Returns all saved custom quest items and available vanilla templates."""
-    items = _load_stored_items()
+    """Returns the active project's custom quest items + templates."""
+    items = project_scope.scoped_list(
+        _load_stored_items(), project_scope.active_project_id())
     return {
         "ok": True,
         "count": len(items),
@@ -558,7 +567,10 @@ def delete_custom_quest_item(section_id: str) -> dict:
     target = _sanitize_section_id(section_id)
     with _ITEMS_LOCK:
         items = _load_stored_items()
-        filtered = [it for it in items if it.get("section_id") != target]
+        active = project_scope.active_project_id()
+        filtered = [it for it in items
+                    if it.get("section_id") != target
+                    or not project_scope.belongs_to(it, active)]
         removed = len(items) - len(filtered)
         index_path = _save_stored_items(filtered)
     return {

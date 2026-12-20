@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_output_path, atomic_write_bytes, atomic_write_text  # noqa: E402
+import project_scope  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
     escape_xml_attr,
@@ -595,13 +596,14 @@ def _save_quest_and_text_locked(payload: dict):
                          "strings_en/strings_ru)"}
 
     custom_file = INDEX_DIR / "quests_custom_overrides.json"
-    overrides = {"tasks": {}, "strings": {}}
+    overrides = {"tasks": {}, "strings": {}, "string_projects": {}}
     if custom_file.is_file():
         try:
             loaded = json.loads(custom_file.read_text())
             if isinstance(loaded, dict):
                 overrides["tasks"] = loaded.get("tasks") if isinstance(loaded.get("tasks"), dict) else {}
                 overrides["strings"] = loaded.get("strings") if isinstance(loaded.get("strings"), dict) else {}
+                overrides["string_projects"] = loaded.get("string_projects") if isinstance(loaded.get("string_projects"), dict) else {}
             else:
                 raise ValueError("overrides file is not a JSON object")
         except Exception:
@@ -613,6 +615,24 @@ def _save_quest_and_text_locked(payload: dict):
             )
             warnings.append(f"Existing {custom_file.name} was unreadable; "
                             "previous content kept in the .bak backup")
+
+    # Project scope (Phase 1.6): legacy untagged entries are assigned
+    # to the active project once, with a pre-scope backup kept.
+    active_project = project_scope.active_project_id()
+    legacy_tasks = [t for t in overrides["tasks"].values()
+                    if isinstance(t, dict)
+                    and project_scope.entry_project(t) is None]
+    legacy_strings = [sid for sid in overrides["strings"]
+                      if sid not in overrides["string_projects"]]
+    if legacy_tasks or legacy_strings:
+        project_scope.backup_before_migration(custom_file)
+        project_scope.migrate_legacy_entries(legacy_tasks, active_project)
+        for sid in legacy_strings:
+            overrides["string_projects"][sid] = active_project
+        warnings.append(
+            f"{len(legacy_tasks) + len(legacy_strings)} legacy quest "
+            f"entr(ies) assigned to project '{active_project}' "
+            "(pre-scope backup kept)")
 
     if task_id:
         # Merge into the existing entry (audit fix: replacing it
@@ -629,6 +649,7 @@ def _save_quest_and_text_locked(payload: dict):
         # Normalise both id spellings so every reader finds the entry.
         stored["task_id"] = task_id
         stored["quest_id"] = task_id
+        stored[project_scope.PROJECT_TAG] = active_project
         overrides["tasks"][task_id] = stored
 
     deleted_string_ids = []
@@ -654,8 +675,10 @@ def _save_quest_and_text_locked(payload: dict):
         merged = {k: v for k, v in merged.items() if v}
         if merged:
             overrides["strings"][sid] = merged
+            overrides["string_projects"][sid] = active_project
         else:
             overrides["strings"].pop(sid, None)
+            overrides["string_projects"].pop(sid, None)
             deleted_string_ids.append(sid)
 
     atomic_write_text(custom_file, json.dumps(overrides, indent=2, ensure_ascii=False), backup=True)
@@ -669,6 +692,8 @@ def _save_quest_and_text_locked(payload: dict):
         for sid, svals in overrides["strings"].items():
             if not isinstance(svals, dict):
                 continue
+            if overrides["string_projects"].get(sid, active_project) != active_project:
+                continue  # other project's strings stay out of this XML
             xml_lines.append(f'  <string id="{escape_xml_attr(sid)}">')
             xml_lines.append(f'    <text>{escape_xml_text(svals.get(lang, "") or "")}</text>')
             xml_lines.append('  </string>')
@@ -703,6 +728,7 @@ def _save_quest_and_text_locked(payload: dict):
             sid for sid in string_updates if sid not in deleted_string_ids),
         "deleted_string_ids": sorted(deleted_string_ids),
         "saved_strings": len(overrides["strings"]),
+        "project": active_project,
         "overrides_path": str(custom_file),
         "xml_path": xml_paths["eng"],
         "xml_path_ru": xml_paths["rus"],
@@ -731,7 +757,12 @@ def get_loadscreen_tips():
     if custom_ls.is_file():
         try:
             ov = json.loads(custom_ls.read_text())
+            active_project = project_scope.active_project_id()
             for k, v in ov.items():
+                if not isinstance(v, dict):
+                    continue
+                if not project_scope.belongs_to(v, active_project):
+                    continue
                 if "eng" in v: en_map[k] = v["eng"]
                 if "rus" in v: ru_map[k] = v["rus"]
         except Exception:
@@ -768,7 +799,15 @@ def _save_loadscreen_tip_locked(payload: dict):
 
     custom_ls = INDEX_DIR / "loadscreen_custom.json"
     ov = json.loads(custom_ls.read_text()) if custom_ls.is_file() else {}
-    ov[sid] = {"eng": eng_txt, "rus": rus_txt or eng_txt}
+    if not isinstance(ov, dict):
+        ov = {}
+    active_project = project_scope.active_project_id()
+    if any(isinstance(v, dict) and project_scope.entry_project(v) is None
+           for v in ov.values()):
+        project_scope.backup_before_migration(custom_ls)
+        project_scope.migrate_legacy_entries(ov.values(), active_project)
+    ov[sid] = {"eng": eng_txt, "rus": rus_txt or eng_txt,
+               project_scope.PROJECT_TAG: active_project}
     atomic_write_text(custom_ls, json.dumps(ov, indent=2, ensure_ascii=False), backup=True)
 
     # Update ui_st_loadscreen.xml directly so Anomaly 1.5.3 shows it immediately on next load!
@@ -929,7 +968,14 @@ def build_moddb_addon_zip(payload: dict) -> dict:
                         "error": f"Custom quest overrides {custom_q_file.name} "
                                  f"are corrupt ({type(exc).__name__}: {exc}); "
                                  "export aborted so no quests are lost silently"}
-        for qid, qdata in custom_tasks.items():
+        active_project = project_scope.active_project_id()
+        scoped_tasks = project_scope.scoped_mapping(custom_tasks, active_project)
+        skipped_other = len(custom_tasks) - len(scoped_tasks)
+        if skipped_other:
+            warnings.append(
+                f"{skipped_other} quest(s) from other projects were "
+                "excluded from the export (project scope)")
+        for qid, qdata in scoped_tasks.items():
             if isinstance(qdata, dict) and qdata.get("compiled_ltx"):
                 block = str(qdata["compiled_ltx"]).strip()
                 if block and block not in custom_ltx_blocks:
@@ -946,32 +992,94 @@ def build_moddb_addon_zip(payload: dict) -> dict:
         warnings.append("No quest LTX blocks were included in the export")
 
     # Files to copy verbatim, collected (and readability-checked)
-    # before the zip is opened.
+    # before the zip is opened.  Project scope (Phase 1.6): string
+    # tables, loadscreen tips, zone scripts and particles are filtered
+    # to the active project instead of shipping every project's data.
+    active_project = project_scope.active_project_id()
     files_to_include = []  # (source_path, arcname)
-    for lang in ("eng", "rus"):
-        st_file = CONFIGS / "text" / lang / "st_anomaly_studio_custom.xml"
-        if st_file.is_file():
-            files_to_include.append(
-                (st_file, f"gamedata/configs/text/{lang}/st_anomaly_studio_custom.xml"))
-    custom_ls = INDEX_DIR / "loadscreen_custom.json"
-    if custom_ls.is_file() or payload.get("include_loadscreen"):
-        if custom_ls.is_file():
-            try:
-                json.loads(custom_ls.read_text())
-            except Exception as exc:
-                warnings.append(
-                    f"Loadscreen overrides {custom_ls.name} are corrupt "
-                    f"({type(exc).__name__}: {exc}); loadscreen tips may be stale")
+    generated_to_include = []  # (arcname, bytes)
+    # Scoped string tables generated from the overrides store (the
+    # mount XML is a global cache and may hold other projects' ids).
+    overrides_file = INDEX_DIR / "quests_custom_overrides.json"
+    scoped_strings = {}
+    if overrides_file.is_file():
+        try:
+            ov_data = json.loads(overrides_file.read_text())
+            all_strings = ov_data.get("strings") if isinstance(ov_data, dict) else {}
+            string_projects = ov_data.get("string_projects") if isinstance(ov_data, dict) else {}
+            if isinstance(all_strings, dict):
+                scoped_strings = {
+                    sid: vals for sid, vals in all_strings.items()
+                    if isinstance(vals, dict) and (
+                        not isinstance(string_projects, dict)
+                        or string_projects.get(sid, active_project) == active_project)
+                }
+        except Exception as exc:
+            warnings.append(
+                f"Quest string overrides unreadable ({type(exc).__name__}: "
+                f"{exc}); string tables may be missing from the export")
+    if scoped_strings:
         for lang in ("eng", "rus"):
-            ls_file = CONFIGS / "text" / lang / "ui_st_loadscreen.xml"
-            if ls_file.is_file():
-                files_to_include.append(
-                    (ls_file, f"gamedata/configs/text/{lang}/ui_st_loadscreen.xml"))
+            xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>',
+                         "<string_table>"]
+            for sid, vals in sorted(scoped_strings.items()):
+                xml_lines.append(f'  <string id="{escape_xml_attr(sid)}">')
+                xml_lines.append(
+                    f'    <text>{escape_xml_text(vals.get(lang, "") or "")}</text>')
+                xml_lines.append("  </string>")
+            xml_lines.append("</string_table>")
+            generated_to_include.append((
+                f"gamedata/configs/text/{lang}/st_anomaly_studio_custom.xml",
+                "\n".join(xml_lines).encode("cp1251", "replace")))
+    custom_ls = INDEX_DIR / "loadscreen_custom.json"
+    scoped_tips = {}
+    if custom_ls.is_file():
+        try:
+            ls_data = json.loads(custom_ls.read_text())
+            if isinstance(ls_data, dict):
+                scoped_tips = project_scope.scoped_mapping(
+                    ls_data, active_project)
+        except Exception as exc:
+            warnings.append(
+                f"Loadscreen overrides {custom_ls.name} are corrupt "
+                f"({type(exc).__name__}: {exc}); loadscreen tips may be stale")
+    if scoped_tips or payload.get("include_loadscreen"):
+        if scoped_tips:
+            # Only this project's tips, as a string-table override;
+            # the vanilla ui_st_loadscreen.xml stays untouched.
+            for lang in ("eng", "rus"):
+                xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>',
+                             "<string_table>"]
+                for sid, vals in sorted(scoped_tips.items()):
+                    if isinstance(vals, dict) and vals.get(lang):
+                        xml_lines.append(
+                            f'  <string id="{escape_xml_attr(sid)}">')
+                        xml_lines.append(
+                            f'    <text>{escape_xml_text(vals[lang])}</text>')
+                        xml_lines.append("  </string>")
+                xml_lines.append("</string_table>")
+                generated_to_include.append((
+                    f"gamedata/configs/text/{lang}/ui_st_loadscreen.xml",
+                    "\n".join(xml_lines).encode("cp1251", "replace")))
     zd_scripts_root = INDEX_DIR / "zone_director_scripts"
     if zd_scripts_root.is_dir():
+        # Only levels whose zone campaign belongs to this project.
+        scoped_levels = set()
+        zd_file = INDEX_DIR / "zone_director_campaigns.json"
+        if zd_file.is_file():
+            try:
+                zd_data = json.loads(zd_file.read_text())
+                if isinstance(zd_data, dict):
+                    scoped_levels = {
+                        lvl for lvl, camp in zd_data.items()
+                        if project_scope.belongs_to(camp, active_project)}
+            except Exception:
+                logger.warning("Zone campaigns unreadable for export",
+                               exc_info=True)
         for lf in sorted(zd_scripts_root.glob("*/*.ltx")):
-            files_to_include.append(
-                (lf, f"gamedata/configs/scripts/{lf.parent.name}/{lf.name}"))
+            if lf.parent.name in scoped_levels:
+                files_to_include.append(
+                    (lf, f"gamedata/configs/scripts/{lf.parent.name}/{lf.name}"))
     custom_ls_root = INDEX_DIR / "custom_landscapes"
     if custom_ls_root.is_dir():
         for cf in sorted(custom_ls_root.glob("*/level.cform")):
@@ -980,8 +1088,21 @@ def build_moddb_addon_zip(payload: dict) -> dict:
                     (cf, f"gamedata/levels/{cf.parent.name}/level.cform"))
     custom_p = INDEX_DIR / "particles_custom.json"
     if custom_p.is_file():
-        files_to_include.append(
-            (custom_p, "gamedata/particles/particles_studio_overrides.json"))
+        try:
+            particle_data = json.loads(custom_p.read_text())
+            scoped_particles = (
+                project_scope.scoped_mapping(particle_data, active_project)
+                if isinstance(particle_data, dict) else {})
+        except Exception as exc:
+            scoped_particles = {}
+            warnings.append(
+                f"Custom particles unreadable ({type(exc).__name__}: {exc}); "
+                "excluded from the export")
+        if scoped_particles:
+            generated_to_include.append((
+                "gamedata/particles/particles_studio_overrides.json",
+                json.dumps(scoped_particles, indent=2,
+                           ensure_ascii=False).encode("utf-8")))
     for src_file, _arc in files_to_include:
         try:
             with open(src_file, "rb") as fh:
@@ -1008,6 +1129,9 @@ def build_moddb_addon_zip(payload: dict) -> dict:
                 included_files.append(arc_ltx)
             for src_file, arc_name in files_to_include:
                 zf.write(src_file, arc_name)
+                included_files.append(arc_name)
+            for arc_name, data in generated_to_include:
+                zf.writestr(arc_name, data)
                 included_files.append(arc_name)
             meta_ini = f"""[General]
 gameName=stalkeranomaly
@@ -1095,13 +1219,23 @@ Included Files ({len(included_files) + 1}):
 def get_zone_director_campaign(level_name: str) -> dict:
     """Returns all Zone 3D Director (3D-Missions- & Wegpunkt-Editor) objects (Waypoints, Triggers, Task Modules, Sync Links) for a level."""
     zd_file = INDEX_DIR / "zone_director_campaigns.json"
-    data = json.loads(zd_file.read_text()) if zd_file.is_file() else {}
-    lvl_data = data.get(level_name, {
-        "level": level_name,
-        "mission_name": f"Operation_{level_name}",
-        "entities": [],
-        "links": [],
-    })
+    try:
+        data = json.loads(zd_file.read_text()) if zd_file.is_file() else {}
+    except Exception:
+        logger.warning("Zone campaigns %s unreadable", zd_file, exc_info=True)
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    lvl_data = data.get(level_name)
+    if not isinstance(lvl_data, dict) or not project_scope.belongs_to(
+            lvl_data, project_scope.active_project_id()):
+        # Another project's campaign for this level is not ours to show.
+        return {
+            "level": level_name,
+            "mission_name": f"Operation_{level_name}",
+            "entities": [],
+            "links": [],
+        }
     return lvl_data
 
 
@@ -1226,8 +1360,22 @@ def save_zone_director_campaign(payload: dict) -> dict:
 def _save_zone_director_campaign_locked(payload: dict) -> dict:
     lvl = sanitize_component(str(payload.get("level", "l01_escape")).strip(), fallback="l01_escape")
     zd_file = INDEX_DIR / "zone_director_campaigns.json"
-    all_data = json.loads(zd_file.read_text()) if zd_file.is_file() else {}
-    all_data[lvl] = payload
+    try:
+        all_data = json.loads(zd_file.read_text()) if zd_file.is_file() else {}
+    except Exception:
+        logger.warning("Zone campaigns %s unreadable, starting fresh "
+                       "(backup kept)", zd_file, exc_info=True)
+        all_data = {}
+    if not isinstance(all_data, dict):
+        all_data = {}
+    active_project = project_scope.active_project_id()
+    if any(isinstance(v, dict) and project_scope.entry_project(v) is None
+           for v in all_data.values()):
+        project_scope.backup_before_migration(zd_file)
+        project_scope.migrate_legacy_entries(all_data.values(), active_project)
+    stored_payload = dict(payload)
+    stored_payload[project_scope.PROJECT_TAG] = active_project
+    all_data[lvl] = stored_payload
     atomic_write_text(zd_file, json.dumps(all_data, indent=2, ensure_ascii=False), backup=True)
 
     compiled = compile_zone_director_to_anomaly_files(payload)
