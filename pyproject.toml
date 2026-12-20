@@ -30,3 +30,14 @@ packages = []
 
 # Tests use the standard-library unittest runner (no pytest needed):
 #   python -m unittest discover -s tests -v
+
+[tool.ruff]
+# Deliberately narrow scope for the Phase-1 stabilization: catch syntax
+# errors (E9), invalid comparisons (F63), misplaced statements (F7) and
+# undefined names (F82) without reformatting the legacy tree. Widen
+# gradually as modules are split and cleaned up.
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]
