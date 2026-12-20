@@ -1782,3 +1782,176 @@ bleiben bewusst breit. Gruppen weiter flach, Simulation ohne
 Functor-Wahrheiten. Nächster Schritt: Playtest an Nils'
 Installation (Config-Index-Vollständigkeit + Basis im Spiel)
 oder echte Condition-/Action-Knoten als eigene Knotenarten.
+
+## Paket K: Echte Condition-/Action-Knoten + Gesamt-QA-Regression (20.12.2026, Nacht)
+
+### Knotenarten (`node_kind`, `backend/quest_pin_schema.py`)
+
+Condition und Action sind jetzt eigene, persistierte Knotenarten
+im Quest-Graph statt nur abgeleiteter Pins an Quest-Knoten:
+`node_kind: "condition"` mit `condition_expr` (Condlist-Gate,
+`{=actor_has_item(medkit)}`, `{+info}`, `{-info}`, auch bare
+`=functor(args)`/`+info` wird kanonisiert) und
+`node_kind: "action"` mit `action_expr` (Effektliste,
+`%=give_task(x)%`, `+info`, bare `give_task(x)` wird zu
+`%=give_task(x)%` kanonisiert). Fehlendes `node_kind` bedeutet
+weiterhin Quest/Task, `phr_*` bleibt Dialog-Phrase — bestehende
+Graphen (Kampagnen, Basis mit 22 Knoten/30 Kanten) sind unverändert
+gültig (Basis validiert weiter 0 Fehler/0 Warnungen). Grammatik
+wird ehrlich geprüft: Effekte in einer Condition, Condlist-Gruppen
+in einer Action, bare Wörter und leere Ausdrücke sind Fehler
+(`CONDITION_EXPR_EMPTY/INVALID`, `ACTION_EXPR_EMPTY/INVALID`),
+unbekannte Art ist `UNKNOWN_NODE_KIND`. Pins pro Art: Quest alle
+sechs (unverändert), Condition Event in/out + Condition OUT,
+Action Event in/out + Action in/out, Dialog nur Event; Wires auf
+Pins, die eine Art nicht hat, sind `PIN_NOT_ON_NODE_KIND` und
+werden in der UI gar nicht erst angeboten/verdrahtet. Anlegen über
+„+ Condition"/„+ Action" in der Quest-Toolbar (gleiche
+kollisionsfreie Platzierung und Undo-Snapshot wie „+ New Node"),
+Karten mit CONDITION-/ACTION-Badge, Ausdruck als Karten-Body,
+eigener Inspector (Ausdruck editieren mit Live-Status,
+Compile-Ziele, Wires, Linken, Speichern).
+
+### Kompilierung (kein Fake-Task)
+
+Kind-Knoten sind Autor-Knoten und werden **nie** zu LTX-Task-
+Sections (kein PDA-Fake-Quest, kein `+<kind>_done`, das niemand
+grantet). `desired_kind_compiles` (Backend, einzige Wahrheit) und
+`syncKindCompiles` (`frontend/studio_quest_wire.js`, Mirror)
+rechnen aus der Verdrahtung die Tokens, die in Nachbar-Quest-
+Feldern stehen müssen, und gleichen sie per Provenienz
+(`compiled_into` auf den Quellknoten) ab — reihenfolgeunabhängig,
+Disconnect/Expr-Edit retractiert exakt die eigenen Tokens,
+handgetippte identische Tokens bleiben stehen:
+
+- Event-Kette Quest A → [Condition/Action-Kette] → Quest B:
+  B.`cond_0` wartet `{+A_done}` plus alle Condition-Gruppen der
+  Kette; Action-Effekte gehen in A.`on_complete` (laufen bei
+  A-Abschluss), ohne Quest-Vorgänger in B.`on_init`; A grantet
+  `+A_done` wie bei jedem Quest-Event-Wire.
+- Condition OUT → Quest Condition IN: Gruppe(n) in Quest-`cond_0`.
+- Quest Action OUT → Action IN: Effekte in Quest-`on_complete`;
+  Action OUT → Quest Action IN: Effekte in Quest-`on_init`.
+- Terminale Action (Quest-Vorgänger, kein Event-Out) compiliert
+  in dessen `on_complete`.
+- Der Guided-Builder-Rebuild einer Quest re-synct danach, damit
+  compilierte Kind-Tokens nicht still verschwinden. Fehlt ein
+  gewünschtes Token im Quest-Feld (Hand-Edit), meldet der
+  Validator `KIND_NODE_COMPILE_STALE` als Fehler statt so zu tun,
+  als bedeute der Wire noch etwas. Kind-Knoten, die nichts gaten/
+  nirgends laufen, warnen (`CONDITION_NODE_NO_CONSUMER`,
+  `ACTION_NODE_NO_TARGET`); Bindung an platzierte Objekte gehört
+  auf Quest-Knoten (`KIND_NODE_BOUND_OBJECT`, 3D-Bindung lehnt
+  Kind-Knoten ab, Einzel-Export ebenso).
+
+Validator/Simulation kennen die Arten: Referenzen aus
+`condition_expr`/`action_expr` (Item/NPC/Task pro Art wie Paket J),
+Info-Flow (Condition konsumiert, Action produziert), Functor-Gates
+aus der Condition (Simulation bleibt „complete on info-portions
+only", nie `proven_complete`), `give_task` aus `action_expr` als
+Startbedingung, Event-Fluss durch Kind-Ketten als Knoten-
+Abhängigkeit (`waiting_for_nodes` bei Blockade). Ergebnis trägt
+`node_kinds`-Zählung + `kind_compiles`; das Panel zeigt beides.
+Persistenz: Speichern eines Kind-Knotens legt `node_kind` +
+kanonisierten Ausdruck in `quests_custom_overrides.json` ab,
+verwirft ein mitgeschicktes `compiled_ltx` mit Warnung und
+entfernt eine alte Task-Section beim Umwandeln einer Quest;
+Export überspringt Kind-Einträge ohne Warnung (ihre Tokens stehen
+in den Quest-Feldern) und das Export-Gate validiert
+Kind-Ausdrücke aus Quest-Edits mit. Undo/Redo läuft über den
+bestehenden Graph-Snapshot (Knoten inkl. `compiled_into` und
+Quest-Felder gemeinsam); Expr-Edit pusht beim Fokus einen
+Snapshot. Grenze ehrlich: Der Graph als Ganzes wird weiterhin
+nicht als Datei persistiert (wie bei Custom-Quests bisher) —
+Kind-Knoten überleben Save im Overrides-Store, ihre compilierten
+Tokens in den gespeicherten Quest-Feldern; ein Reload, der
+Kind-Knoten aus dem Store wieder in den Graphen setzt, fehlt noch
+(nächster Schritt, zusammen mit Graph-Persistenz allgemein).
+
+### Gesamt-QA-Regression (Stichprobe aus qa-bericht-2026-12-20)
+
+Headless Chromium (Playwright, SwiftShader), Server nur
+127.0.0.1:8795, danach beendet; Knoten nur im Browser, nichts
+gespeichert; platziertes Testobjekt per Undo zurückgenommen.
+Screenshots + `qa-results*.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-k/`.
+
+- Kind-Kette im Browser: Quest/Condition/Action/Quest per Buttons
+  angelegt (`custom_quest_1`, `custom_condition_2`,
+  `custom_action_3`, `custom_quest_4`), Event-Kette verdrahtet →
+  A.`on_complete` enthält `+custom_quest_1_done` +
+  `%=reward_random_money(1000:2000)%`, B.`cond_0` enthält
+  `{=actor_has_item(medkit)} {+custom_quest_1_done}`; Validierung
+  OK (0/0), Simulation feuert alle vier in Reihenfolge,
+  Functor-Gates als nicht evaluiert markiert (`01`, `02`).
+  Undo entfernt Wire+Tokens, Redo stellt beides her; Expr-Edit
+  auf `{+gate_open}` re-synct B.`cond_0` (`03`); Disconnect
+  retractiert `{+custom_quest_1_done}`/`{+gate_open}`.
+  API über Browser-Session: `validate_graph` Kette OK
+  (2 quest/1 condition/1 action, 5 Compile-Tokens, Simulation
+  a→c→x→b, nicht proven), stale Variante nur
+  `KIND_NODE_COMPILE_STALE`. Direkte API ohne Session-Token
+  ehrlich 401.
+- QA-11/B-08 Default-Platzieren: **PASS** — Preset „Inspector
+  (right)" (leer), „Place on Terrain" platziert `quest_case_01`
+  auf promzona (Placed 1→2), Undo zurück auf 1 (`06`). Kein
+  Clone-Toast.
+- QA-08 Promzone-Laden: **PASS** — promzona lädt, 3736,0k Tris
+  (Terrain 156,1k, Props 4876,0k), Geometrie sichtbar (`04`).
+- QA-09 Textur/Wireframe: **TEILWEISE** — Wireframe-Toggle greift
+  sichtbar (`05`); Textur-Atlas/Splat liefern in dieser Umgebung
+  404, weil die optionale Pillow-Abhängigkeit hier nicht
+  installiert ist (Terrain flach grün statt texturiert). Kein
+  Code-Fund, Umgebungsgrenze; an Nils' Installation bzw. mit
+  Pillow erneut prüfen.
+- QA-04 Dialog-Save: **PASS (invalid)** — `POST /api/quests/save`
+  mit leerem Payload → 400 `BAD_REQUEST` mit klarer Meldung.
+  Gültiger Save wurde nicht erneut persistiert (würde Repo-Store
+  anfassen); gültige Saves decken die Unit-Tests ab.
+- QA-16 Export-Gate: **PASS** — Promzone-Basis erneut gated
+  exportiert nach `paket-k/export/` (17 Dateien, Gate OK, Graph
+  22/30 ohne Fehler/Warnungen, Config-Referenzen wie Paket J:
+  92 gesamt, 66 eigene, 10 extern gelöst, 16 Vanilla-
+  unaufgelöst als Warnung); byte-identisch zum Paket-J-Export bis
+  auf ein Header-Zeichen im Spawn-Script (Encoding beim Lesen,
+  kein Inhaltsunterschied). Leeres Spawn-Lua wird vom Gate weiter
+  ehrlich blockiert (nichts geschrieben). Fund am Rande:
+  `/api/export_db0` mit nicht existierendem Projekt legt das
+  Projekt an und exportiert leer statt zu blockieren
+  (bestehendes Verhalten, QA-Artefakt wieder entfernt) — als
+  offener Punkt notiert, nicht in diesem Paket geändert.
+- Konsole/Netzwerk: 0 Page-Errors; Responses ≥400 nur erwartete
+  Textur-404 (Pillow) plus der absichtliche 400-Save-Test.
+  Overview im Addon-Mount ehrlich 0 Quests/0 Dialoge (keine
+  Basis-Configs in den Testdaten).
+
+### Tests
+
+`tests/test_paket_k_kind_nodes.py` (28 Tests): Schema/Pins pro
+Art, Expr-Grammatik, Desired-Compiles (Kette, Provider-Wires,
+terminal, ohne Vorgänger, Legacy leer), Validator (saubere Kette,
+stale, leer/ungültig, Pin-nicht-an-Art, Dead-End-Warnungen,
+Referenzen, Promzone 22/30 unverändert), Simulation
+(Reihenfolge, blockierte Kette + Assume, Info-Gate/Produzent),
+Persistenz (Save ohne Task-Section + Kanonisierung, ungültig
+abgelehnt, Umwandeln entfernt alte LTX, Quest-Save unverändert),
+Export-Gate, Frontend-Verdrahtung. Node-Suite
+`tests/quest_wire_node_test.js` um 8 Kind-Checks erweitert
+(20 gesamt): Pins, Normalisierung, Compile-through, Retract,
+Provider-Wires, Hand-Token-Schutz, Expr-Edit-Resync,
+compileWire-Ablehnung für Kind-Knoten.
+Gesamtsuite: 471 → **499 grün** (1 env-gated Skip).
+
+### Offene Punkte / nächster Schritt
+
+Graph-Persistenz als Ganzes fehlt weiter (Kind-Knoten aus dem
+Overrides-Store beim Laden wieder in den Graphen setzen, Wires
+inkl. Provenienz) — das ist der nächste ehrliche Schritt, bevor
+Kind-Knoten in echten Kampagnen dauerhaft leben. Condition-Ketten
+über Condition-IN gibt es bewusst nicht (Condition hat keinen
+Condition-IN-Pin; mehrere Gates = mehrere Gruppen im Ausdruck
+oder Event-Kette). Gruppen weiter flach, Index-Vollständigkeit
+braucht echte Installation, Textur-Atlas hier ohne Pillow nicht
+prüfbar, `/api/export_db0` legt unbekannte Projekte still an.
+Nächster Schritt: Playtest an Nils' Installation (Kind-Knoten +
+Basis + Texturen) oder Graph-Persistenz.
