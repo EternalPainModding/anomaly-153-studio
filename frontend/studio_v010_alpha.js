@@ -396,7 +396,7 @@
     const panel = document.createElement("div");
     panel.id = "studioConsolePanel";
     panel.style.cssText =
-      "position:fixed;left:0;right:0;bottom:0;height:185px;background:#070a0f;border-top:2px solid #1e293b;z-index:9500;display:flex;flex-direction:column;font-family:monospace;box-shadow:0 -6px 20px rgba(0,0,0,0.65);";
+      "position:fixed;left:0;right:0;bottom:0;height:132px;background:#070a0f;border-top:2px solid #1e293b;z-index:9500;display:flex;flex-direction:column;font-family:monospace;box-shadow:0 -6px 20px rgba(0,0,0,0.65);";
     panel.innerHTML = `
       <div id="studioConsoleDragBar" style="height:28px;background:#0f172a;border-bottom:1px solid #1e293b;display:flex;align-items:center;justify-content:space-between;padding:0 12px;cursor:ns-resize;user-select:none;">
         <div style="display:flex;align-items:center;gap:8px;">
@@ -423,7 +423,7 @@
       </div>
     `;
     document.body.appendChild(panel);
-    document.body.style.paddingBottom = "185px";
+    document.body.style.paddingBottom = "132px";
 
     // Filter buttons
     panel.querySelectorAll(".console-filter-btn").forEach((btn) => {
@@ -511,15 +511,15 @@
     document.getElementById("btnConsoleCollapse")?.addEventListener("click", (e) => {
       e.stopPropagation();
       consoleCollapsed = !consoleCollapsed;
-      panel.style.height = consoleCollapsed ? "28px" : "185px";
-      document.body.style.paddingBottom = consoleCollapsed ? "28px" : "185px";
+      panel.style.height = consoleCollapsed ? "28px" : "132px";
+      document.body.style.paddingBottom = consoleCollapsed ? "28px" : "132px";
       document.getElementById("btnConsoleCollapse").textContent = consoleCollapsed ? "▲" : "▼";
       window.dispatchEvent(new Event("resize"));
     });
 
     // Vertical drag resize on header bar
     const dragBar = document.getElementById("studioConsoleDragBar");
-    let dragging = false, startY = 0, startH = 185;
+    let dragging = false, startY = 0, startH = 132;
     dragBar.addEventListener("mousedown", (e) => {
       if (e.target.tagName === "BUTTON") return;
       dragging = true;

@@ -1,0 +1,98 @@
+/* Anomaly Studio UI cleanup — black/yellow, matching the GitHub page.
+   Loaded last: presentation only, no behaviour or API changes. */
+:root{
+  --bg-dark:#050505; --bg-panel:#0a0a0a; --bg-panel-alt:#111111;
+  --accent:#f7c500; --accent-soft:rgba(247,197,0,.14);
+  --accent-green:#f7c500; --accent-blue:#f7c500; --accent-red:#ff6b5e;
+  --text:#f5f5f0; --text-muted:#b8b8ae; --muted:#b8b8ae; --border:#262626;
+}
+body{background:#050505;color:var(--text);font-size:13px}
+header{position:relative;background:#080808;border-bottom:1px solid #2b2b2b;padding:6px 12px!important;gap:6px 14px;align-items:center}
+.brand{color:var(--accent);font-size:13px;letter-spacing:.02em;white-space:nowrap}
+.brand span.badge{background:transparent;color:#9a9a92;border:1px solid #2b2b2b;font-weight:500}
+.nav-tabs{gap:2px;background:#0d0d0d;border:1px solid #242424;border-radius:8px;padding:2px}
+.nav-btn{background:transparent;border:1px solid transparent;color:#c9c9c0;border-radius:6px;padding:5px 10px!important;font-weight:600}
+.nav-btn:hover{background:#1a1a1a;color:#fff;border-color:#333}
+.nav-btn.active{background:var(--accent);color:#111;border-color:var(--accent)}
+.segment-switch-btn{background:#141414!important;color:#d8d8d0!important;border:1px solid #333!important;border-radius:6px!important}
+.segment-switch-btn.active{background:var(--accent)!important;color:#111!important;border-color:var(--accent)!important}
+.header-right{gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#v010TopBarCluster{gap:4px!important}
+#v010TechDemoBadge{background:transparent!important;color:var(--accent)!important;border-color:#6b5800!important}
+#v010AutosaveBadge{background:#111!important;color:#d8d8d0!important;border-color:#333!important}
+#btnV010SpawnCheck,#btnV010ProjectMgr,#btnV010Settings{background:#161616!important;color:#eee!important;border:1px solid #383838!important}
+#btnV010ExportDb0{background:var(--accent)!important;color:#111!important;border-color:var(--accent)!important}
+.lang-switch{border-color:#333;border-radius:6px}
+.lang-btn{background:#111;color:#b8b8ae}
+.lang-btn.active{background:var(--accent);color:#111}
+.sidebar,.sidebar-right{background:#0a0a0a}
+.panel-header{background:#101010;color:var(--accent);padding:8px 12px;letter-spacing:.08em;font-size:11px}
+.search-box{padding:8px}
+input,select,textarea{background:#050505!important;border:1px solid #333!important;color:var(--text)!important;border-radius:6px!important}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)!important;outline:2px solid rgba(247,197,0,.35);outline-offset:0}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn,button.btn{background:#161616;color:#eee;border:1px solid #383838;border-radius:6px;padding:5px 10px;min-height:28px}
+.btn:hover,button.btn:hover{background:#202020;border-color:#8a7200;color:#fff}
+.btn.primary,.btn-primary,button.btn.primary{background:var(--accent)!important;color:#111!important;border-color:var(--accent)!important;font-weight:700}
+.btn.primary:hover,.btn-primary:hover{background:#ffd21f!important;color:#111!important}
+.btn:disabled,button:disabled{opacity:.45;cursor:not-allowed}
+.list-item{border-radius:6px;padding:7px 9px}
+.list-item:hover{background:#171717}
+.list-item.selected{background:var(--accent-soft);border-left:3px solid var(--accent)}
+.list-item .sub{color:#9a9a92}
+.viewport-container{background:#030303}
+.viewport-toolbar,.toolbar{position:static!important;max-height:104px;overflow-y:auto;background:#0d0d0d!important;border:0;border-bottom:1px solid #262626;border-radius:0;padding:6px 8px;gap:5px;flex-shrink:0;scrollbar-width:thin}
+.viewport-toolbar label,.toolbar label{background:#141414;border:1px solid #2b2b2b;border-radius:6px;padding:3px 7px}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
+.stat-card{background:#101010;border-color:#2b2b2b;border-radius:8px}
+.stat-card .val{color:var(--accent)}
+.inspector-body{gap:12px;padding:12px}
+.field-group label{color:#b8b8ae}
+.hud-overlay{background:rgba(5,5,5,.88);border-color:#333;color:#d8d8d0;border-radius:8px}
+#studioConsolePanel{background:#050505!important;border-top:1px solid #3a3200!important;box-shadow:none!important}
+#studioConsoleDragBar{background:#0d0d0d!important;border-bottom:1px solid #262626!important}
+#studioConsoleTitleText{color:var(--accent)!important}
+#studioConsoleCountBadge{background:#1c1c1c!important;color:#d8d8d0!important}
+#studioConsoleBody{color:#d8d8d0!important;line-height:1.55!important}
+.console-filter-btn.active{background:var(--accent)!important;color:#111!important;border-color:var(--accent)!important}
+.bp-node{background:#0d0d0d;border-color:#333;border-radius:10px}
+.bp-node:hover{border-color:#8a7200}
+.bp-node.selected{border-color:var(--accent);box-shadow:0 0 0 2px rgba(247,197,0,.4)}
+.bp-pin{border-color:#d8d8d0;background:#050505}
+.bp-pin.out{border-color:var(--accent)}
+.bp-pin:hover{background:var(--accent)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#080808}
+::-webkit-scrollbar-thumb{background:#333;border-radius:6px;border:2px solid #080808}
+::-webkit-scrollbar-thumb:hover{background:#6b5800}
+@media (max-width:1280px){
+  .brand span.badge{display:none}
+  .sidebar{width:225px!important}.sidebar-right{width:255px!important}
+  .viewport-toolbar,.toolbar{max-height:92px}
+}
+@media (max-width:1024px){
+  header{padding:5px 8px!important}
+  .brand{font-size:12px}
+  .nav-tabs{order:3;width:100%;overflow-x:auto;flex-wrap:nowrap}
+  .nav-btn{white-space:nowrap}
+  .header-right{margin-left:auto}
+  #addonSelector{max-width:150px}
+  .sidebar{width:195px!important;min-width:175px}
+  .sidebar-right{width:220px!important;min-width:195px}
+  .viewport-toolbar,.toolbar{max-height:82px}
+  #studioConsoleBody{font-size:11px!important}
+}
+@media (max-width:760px){
+  .sidebar,.sidebar-right{max-height:26vh}
+  .viewport-container{min-height:48vh}
+}
+
+/* Banner reference: black grid, signal yellow, hazard stripe. */
+header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:repeating-linear-gradient(45deg,var(--accent) 0 10px,#050505 10px 20px);opacity:.85;pointer-events:none}
+.brand-banner{width:38px;height:30px;object-fit:cover;object-position:17% 50%;border:1px solid #6b5800;border-radius:6px;flex:0 0 auto}
+@media (max-width:1024px){.brand-banner{width:30px;height:24px}}
+#btnPlayHere{background:var(--accent)!important;color:#111!important;border-color:var(--accent)!important;font-weight:700}
+#btnPlayInEngine{background:#161616!important;color:#eee!important;border:1px solid #383838!important}
+.sidebar-right .inspector-body>div{background:#0d0d0d!important;border-color:#333!important}
+.sidebar-right .inspector-body strong{color:var(--accent)!important}
+@media (max-width:1024px){#v010TechDemoBadge{display:none!important}#addonSelector{max-width:132px}}

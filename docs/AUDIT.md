@@ -6318,3 +6318,41 @@ Restore-Konzept). Go/No-Go unverändert: **GO für
 Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
 Abschluss-Backup aktualisieren, dann Nils' Playtest nach
 `docs/PLAYTEST.md`.
+
+## UI-Cleanup Schwarz/Gelb (20.12.2026)
+
+Nils' Vorgabe: UI aufräumen, schwarz/gelb wie die GitHub-Page,
+Vorlage `frontend/assets/anomaly_studio_banner_yellow_black.png`.
+Tab-Ansicht, Sprache, Funktionen und APIs unverändert.
+
+- Neue Präsentationsschicht `frontend/studio_cleanup.css`
+  (als letztes Stylesheet geladen): fast schwarze Flächen
+  (`#050505`/`#0a0a0a`/`#111111`), Signalgelb `#f7c500` nur für
+  aktive Tabs, primäre Aktionen, Auswahl, Fokus und wichtige
+  Status; neutrale Grautöne für alles andere. Blaue/grüne/
+  violette Aktionsflächen im Header, in der 3D-Toolbar und im
+  Inspector auf Schwarz/Gelb/Grau zurückgeführt.
+- Banner wiederverwendet: Ausschnitt des gelb-schwarzen Banners
+  als Markenzeichen im Header, dezente Hazard-Linie unter dem
+  Header wie im Banner.
+- Hierarchie: Tabs als eine gruppierte Leiste, Export als einzige
+  gelbe Primäraktion im Header, sekundäre Aktionen neutral,
+  Badges/Status zurückgenommen, Fokus-Ringe in Gelb,
+  konsistente Radien/Abstände/Scrollbars.
+- 3D-Toolbar liegt jetzt im Layoutfluss statt über der Karte
+  (keine abgeschnittene dritte Zeile mehr), scrollt bei Bedarf.
+- Konsole von 185 px auf 132 px reduziert (Einklappen und
+  Ziehen unverändert), gibt der Arbeitsfläche Höhe zurück.
+- Kleine Fenster: bei 1024×700 schmalere Sidebars, Tabs in
+  eigener scrollbarer Zeile, Tech-Demo-Badge ausgeblendet,
+  Toolbar begrenzt und scrollbar; Desktop-Layout unverändert
+  in der Struktur.
+- Verifikation: Playwright-Headless, alle fünf Tabs plus
+  1024×700 vorher/nachher unter
+  `~/workspace/your_files/ui-cleanup-2026-12-20/`, 0 Page-Errors.
+  Volle Suite: **846 Tests grün** (1 env-gated Skip),
+  `node --check` für alle `frontend/*.js` sauber.
+- Offen: einzelne Inline-Farben in seltenen Dialogen/Modals
+  sind noch blau/grün; doppeltes Undo/Redo (Header + Inspector)
+  bewusst nicht entfernt, weil beide Arbeitsweisen genutzt
+  werden. Kein Push, kein Tag.
