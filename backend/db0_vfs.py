@@ -1099,8 +1099,18 @@ def _read_mount_marker(mount: Path) -> Dict[str, Any]:
     try:
         data = json.loads(marker.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
+            # Paket AS: corrupt marker silently forced a full
+            # remount with no explanation.  The cache below keys
+            # on (mtime, size), so this logs once per marker
+            # version, not per request.
+            logger.warning(
+                "Mount marker %s is not a JSON object; mount "
+                "counts as stale and will be rebuilt", marker)
             data = {}
     except Exception:
+        logger.warning(
+            "Mount marker %s unreadable; mount counts as stale "
+            "and will be rebuilt", marker, exc_info=True)
         data = {}
     _MARKER_CACHE[key] = (stat.st_mtime_ns, stat.st_size, data)
     return data

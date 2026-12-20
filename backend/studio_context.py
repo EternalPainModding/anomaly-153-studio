@@ -117,9 +117,18 @@ def _load_spawns_summary() -> dict:
     # Build summary dynamically from *_spawns.json if _summary.json is missing
     levels_map = {}
     total_sp = 0
+    truncated_files = 0
     for d in (SPAWNS_PARSED_DIR, SPAWNS_CACHE_DIR):
         if d.is_dir():
-            for fp in sorted(d.glob("*_spawns.json"))[:512]:
+            # Paket AS: the 512-file cap was silent -- levels past
+            # it simply vanished from the summary counts.
+            spawn_files = sorted(d.glob("*_spawns.json"))
+            if len(spawn_files) > 512:
+                truncated_files += len(spawn_files) - 512
+                logger.warning(
+                    "Spawns summary: %d *_spawns.json in %s, only "
+                    "first 512 counted", len(spawn_files), d)
+            for fp in spawn_files[:512]:
                 lvl_key = fp.name[:-len("_spawns.json")]
                 if lvl_key not in levels_map:
                     try:
@@ -140,7 +149,10 @@ def _load_spawns_summary() -> dict:
                         cnt = 0
                     levels_map[lvl_key] = {"spawns": cnt}
                     total_sp += cnt
-    return {"total_spawns": total_sp, "levels": levels_map}
+    out = {"total_spawns": total_sp, "levels": levels_map}
+    if truncated_files:
+        out["truncated_files"] = truncated_files
+    return out
 
 
 SPAWNS_SUMMARY = _load_spawns_summary()

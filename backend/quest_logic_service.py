@@ -1212,8 +1212,20 @@ def build_moddb_addon_zip(payload: dict) -> dict:
                     export_level = str(
                         _v010.CURRENT_STATE.get("active_level")
                         or "l01_escape")
-            except Exception:
+            except Exception as exc:
+                # Paket AS: validating against the wrong level
+                # silently turns real GVID errors into passes (or
+                # vice versa) -- name the fallback in the export
+                # warnings instead of hiding it.
                 export_level = "l01_escape"
+                logger.warning(
+                    "Active level unreadable; export gate falls "
+                    "back to l01_escape", exc_info=True)
+                warnings.append(
+                    "Could not determine the active level "
+                    f"({type(exc).__name__}: {exc}); export "
+                    "validation ran against l01_escape -- GVID "
+                    "checks may not match your level")
         reference = export_bundle.reference_validation(
             staging_gd, level=export_level)
         gate_errors = bundle_report["errors"] + reference["errors"]

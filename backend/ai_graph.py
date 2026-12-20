@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import logging
 import math
 import struct
 import sys
@@ -15,6 +16,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cform_service import FAST_CFORM_LIB  # noqa: E402
 from studio_context import INDEX_DIR, STUDIO_DIR, resolve_level_dir  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 MEM_AI_RAW_CACHE = {}
 
@@ -157,27 +160,76 @@ def load_ai_point_cloud(level_name: str, max_nodes: int = 25000, addon_id: str =
 
 
 _GAME_GRAPH_GVID_CACHE = None
+# Paket AS: why the GVID index yielded nothing.  A corrupt
+# game_graph_gvids.json used to degrade silently to GVID 0 for
+# every placement -- indistinguishable from "level has no game
+# vertices" -- and malformed entries crashed the lookup.
+_GAME_GRAPH_GVID_STATUS = "not_loaded"
+
+
+def _valid_gvid_vert(v) -> bool:
+    try:
+        pos = v["local_pos"]
+        return (isinstance(v, dict)
+                and len(pos) >= 3
+                and all(math.isfinite(float(pos[i])) for i in range(3))
+                and math.isfinite(float(v["gvid"])))
+    except (TypeError, ValueError, KeyError, IndexError):
+        return False
+
 
 def lookup_exact_game_vertex_id(level_name: str, qx: float, qy: float, qz: float) -> dict:
-    global _GAME_GRAPH_GVID_CACHE
+    global _GAME_GRAPH_GVID_CACHE, _GAME_GRAPH_GVID_STATUS
     if _GAME_GRAPH_GVID_CACHE is None:
         gg_path = (STUDIO_DIR / "index" / "game_graph_gvids.json") if (STUDIO_DIR / "index" / "game_graph_gvids.json").is_file() else (INDEX_DIR / "game_graph_gvids.json")
         if gg_path.is_file():
             try:
-                _GAME_GRAPH_GVID_CACHE = json.loads(gg_path.read_text()).get("by_level", {})
-            except Exception:
+                data = json.loads(gg_path.read_text(encoding="utf-8"))
+                by_level = data.get("by_level") if isinstance(data, dict) else None
+                if not isinstance(by_level, dict):
+                    raise ValueError("no 'by_level' object in GVID index")
+                cache = {}
+                dropped = 0
+                for lvl, verts in by_level.items():
+                    if not isinstance(verts, list):
+                        dropped += 1
+                        continue
+                    good = [v for v in verts if _valid_gvid_vert(v)]
+                    dropped += len(verts) - len(good)
+                    cache[lvl] = good
+                _GAME_GRAPH_GVID_CACHE = cache
+                _GAME_GRAPH_GVID_STATUS = (
+                    f"ok ({dropped} malformed entries skipped)"
+                    if dropped else "ok")
+                if dropped:
+                    logger.warning(
+                        "GVID index %s: %d malformed entries skipped",
+                        gg_path, dropped)
+            except Exception as exc:
                 _GAME_GRAPH_GVID_CACHE = {}
+                _GAME_GRAPH_GVID_STATUS = (
+                    f"corrupt: {type(exc).__name__}: {exc}")
+                logger.warning(
+                    "GVID index %s unreadable; game_vertex_id stays 0 "
+                    "until it is rebuilt", gg_path, exc_info=True)
         else:
             _GAME_GRAPH_GVID_CACHE = {}
+            _GAME_GRAPH_GVID_STATUS = "missing"
     verts = _GAME_GRAPH_GVID_CACHE.get(level_name, [])
     if not verts:
-        return {"game_vertex_id": 0, "gvid_min": 0, "gvid_max": 0}
+        reason = (_GAME_GRAPH_GVID_STATUS
+                  if _GAME_GRAPH_GVID_STATUS != "ok"
+                  else f"no game vertices indexed for {level_name}")
+        return {"game_vertex_id": 0, "gvid_min": 0, "gvid_max": 0,
+                "gvid_index_status": _GAME_GRAPH_GVID_STATUS,
+                "gvid_unavailable_reason": reason}
     best_v = min(verts, key=lambda v: (v["local_pos"][0] - qx)**2 + (v["local_pos"][1] - qy)**2 + (v["local_pos"][2] - qz)**2)
     return {
         "game_vertex_id": int(best_v["gvid"]),
         "gvid_min": int(verts[0]["gvid"]),
         "gvid_max": int(verts[-1]["gvid"]),
         "gvid_pos": best_v["local_pos"],
+        "gvid_index_status": _GAME_GRAPH_GVID_STATUS,
     }
 
 def find_nearest_ai_node(level_name: str, qx: float, qy: float, qz: float, addon_id: str = None) -> dict:
@@ -288,9 +340,10 @@ def find_nearest_ai_node(level_name: str, qx: float, qy: float, qz: float, addon
 
 
 def invalidate_ai_graph_caches() -> None:
-    global _GAME_GRAPH_GVID_CACHE
+    global _GAME_GRAPH_GVID_CACHE, _GAME_GRAPH_GVID_STATUS
     MEM_AI_RAW_CACHE.clear()
     _GAME_GRAPH_GVID_CACHE = None
+    _GAME_GRAPH_GVID_STATUS = "not_loaded"
 
 
 from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402

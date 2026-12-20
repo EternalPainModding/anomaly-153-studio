@@ -328,6 +328,11 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
           originalSwitchTab(tab);
         } catch (err) {
           console.warn('[studio_segment_nav] fallback switchTab:', err);
+          if (!window._tabSwitchFallbackToastShown) {
+            window._tabSwitchFallbackToastShown = true;
+            window.showStudioToast?.(
+              'Tab switch handler failed -- fallback navigation used. See console.', true);
+          }
         }
       }
       document.querySelectorAll('.workspace').forEach(el => {

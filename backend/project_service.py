@@ -195,6 +195,7 @@ def get_project_summary(project_id: str, active_project_id: str = "default") -> 
     quest_count = 0
     dialog_count = 0
     graph_count = 0
+    stats_warning = None
     with v010_core_service._STATE_LOCK:
         live_state = (
             copy.deepcopy(v010_core_service.CURRENT_STATE)
@@ -214,11 +215,16 @@ def get_project_summary(project_id: str, active_project_id: str = "default") -> 
             quest_count = len(st.get("quest_edits") or {})
             dialog_count = len(st.get("dialog_edits") or {})
             graph_count = len(st.get("graphs") or {})
-        except Exception:
-            logger.debug(
+        except Exception as exc:
+            # Paket AS: corrupt autosave read as "0 objects /
+            # 0 quests" in the project list (debug log only).
+            logger.warning(
                 "Autosave %s unreadable for project summary", state_file,
                 exc_info=True,
             )
+            stats_warning = (
+                f"autosave unreadable ({type(exc).__name__}: {exc}); "
+                "counts below are not the real project size")
     snap_dir = pdir / "snapshots"
     snapshots = sorted([p.name for p in snap_dir.glob("*.json")], reverse=True) if snap_dir.is_dir() else []
     slug = re.sub(r"[^a-z0-9_]", "_", pid.lower()).strip("_") or "default"
@@ -238,7 +244,12 @@ def get_project_summary(project_id: str, active_project_id: str = "default") -> 
             "graphs_count": graph_count,
             "snapshots_count": len(snapshots),
         },
+        # Paket AS: name the 15-entry cap instead of looking
+        # complete (stats.snapshots_count carries the total).
         "snapshots": snapshots[:15],
+        "snapshots_returned": min(len(snapshots), 15),
+        "snapshots_truncated": len(snapshots) > 15,
+        "stats_warning": stats_warning,
     }
 
 

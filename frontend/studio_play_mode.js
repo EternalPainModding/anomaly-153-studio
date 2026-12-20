@@ -384,20 +384,34 @@
  }
  window.requestStudioPointerLock = requestStudioPointerLock;
 
+ // Paket AS: audio failures were swallowed -- geiger/flashlight
+ // simply stayed silent with no hint the browser refused audio.
+ function noteAudioUnavailable() {
+ if (window._audioUnavailableToastShown) return;
+ window._audioUnavailableToastShown = true;
+ window.showStudioToast?.(
+ 'Play-mode sound unavailable in this browser -- geiger counter and flashlight click stay silent.',
+ true);
+ }
+ window.noteStudioAudioUnavailable = noteAudioUnavailable;
+
  function ensureAudioContext() {
  if (pieState.geigerMuted) return null;
  if (!pieState.audioCtx) {
  const AudioCtx = window.AudioContext || window.webkitAudioContext;
- if (AudioCtx) {
+ if (!AudioCtx) { noteAudioUnavailable(); return null; }
  try {
  pieState.audioCtx = new AudioCtx();
  } catch (e) {
  pieState.audioCtx = null;
- }
+ noteAudioUnavailable();
  }
  }
  if (pieState.audioCtx && pieState.audioCtx.state === 'suspended') {
- pieState.audioCtx.resume().catch(() => {});
+ const resumed = pieState.audioCtx.resume();
+ if (resumed && typeof resumed.catch === 'function') {
+ resumed.catch(noteAudioUnavailable);
+ }
  }
  return pieState.audioCtx;
  }
@@ -418,7 +432,7 @@
  gain.connect(ctx.destination);
  osc.start(now);
  osc.stop(now + 0.04);
- } catch (e) {}
+ } catch (e) { noteAudioUnavailable(); }
  }
 
  function playFlashlightClick(on) {
@@ -436,7 +450,7 @@
  gain.connect(ctx.destination);
  osc.start(now);
  osc.stop(now + 0.04);
- } catch (e) {}
+ } catch (e) { noteAudioUnavailable(); }
  }
 
  function ensureFlashlight() {

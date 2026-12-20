@@ -131,12 +131,31 @@ def collect_spawn_overrides(root: Path, project: str) -> Dict[str, Any]:
                 continue
             claim = None
             meta = legacy_dir / f"{key}_spawns.meta.json"
-            try:
-                meta_data = json.loads(meta.read_text(encoding="utf-8"))
-                if isinstance(meta_data, dict):
-                    claim = meta_data.get("project")
-            except Exception:
-                claim = None
+            # Paket AS: a corrupt claim file is not "unclaimed".
+            # Treating it as unclaimed shipped the override into
+            # the active project's export even if it belonged to
+            # another project.  Only a genuinely missing meta (or
+            # one without a project claim) keeps the legacy
+            # migration assumption; corrupt meta excludes + warns.
+            meta_corrupt = None
+            if meta.is_file():
+                try:
+                    meta_data = json.loads(
+                        meta.read_text(encoding="utf-8"))
+                    if isinstance(meta_data, dict):
+                        claim = meta_data.get("project")
+                    else:
+                        meta_corrupt = "meta is not a JSON object"
+                except Exception as exc:
+                    meta_corrupt = f"{type(exc).__name__}: {exc}"
+            if meta_corrupt is not None:
+                warnings.append(_warn(
+                    "SPAWN_OVERRIDE_LEGACY_META_CORRUPT",
+                    f"Legacy spawn override '{fp.name}' claim file "
+                    f"'{meta.name}' is corrupt ({meta_corrupt}); "
+                    f"excluded from project '{project}' export "
+                    "because its owner is unknown"))
+                continue
             if claim == project:
                 sources[key] = fp
             elif claim is None and is_active:
