@@ -4503,3 +4503,127 @@ eigenes Konzept mit GVID/LVID-Frage). Go/No-Go unverändert:
 **GO für Alpha-Vorbereitung, No-Go für Tag/Release.**
 Nächster Schritt: Abschluss-Backup aktualisieren, dann
 Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AE: Copy/Paste (auch level-übergreifend) + Select All + letzte stille Trunkierungen (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie ist ein Konzeptthema, Dialog-Editor-Tiefe +
+Spawn-Katalog brauchen Basis-Configs, Trash-Rotation ist Nils'
+Lösch-Entscheidung, globale Stores eine Migration,
+Mesh-Kanten-Align bräuchte Bounding-Boxes im Backend.
+Größter lösbarer Editor-Kandidat: die zweite Hälfte der
+Audit-Usability-Zeile „Platzieren: kein Array/Copy-Paste“ —
+Paket AD schloss Array, Copy/Paste blieb offen, inklusive der
+dort ausdrücklich offenen GVID/LVID-Frage beim
+level-übergreifenden Paste. Genau die wird hier ehrlich
+beantwortet statt umgangen. Dazu Select All (fehlte komplett)
+und die letzten stillen Trunkierungen aus derselben Ecke.
+
+### Umgesetzt
+
+- **Copy/Paste (Backend `group_paste`, atomar wie Move/Rotate/
+  Align/Array):** Das Frontend hält einen Clipboard-Snapshot
+  der Selektion (`window.studioPlacedClipboard`), der den
+  Level-Wechsel überlebt; Paste fügt ihn ins aktuelle Level
+  ein, Offset = Move-Δ-Felder. Jede Clipboard-Zeile wird vor
+  Mutation/Undo strikt validiert (Section nicht leer,
+  String-Caps, Positionen/Yaw/Scale echte endliche Zahlen —
+  kein `"1"`, kein Bool, kein NaN/Inf; Scale-Bounds
+  0,05–20; max. 1.000 Objekte; Offset ±10.000 m;
+  Placed-Limit und gesperrte Zielgruppe verweigern das ganze
+  Paste). Frische IDs/Namen (`_paste_…`), Gruppe/Rotation/
+  Scale/Mesh/Kategorie bleiben, ein Undo-Schritt, die
+  eingefügten Objekte werden die Auswahl.
+- **GVID/LVID ehrlich gelöst:** Clipboard-AI-IDs werden
+  **nie gelesen** (sie gehören zur Quellposition/dem
+  Quell-Level). Eingefügte Objekte starten bei LVID/GVID 0
+  und werden an der Paste-Position neu gebunden
+  (`_rebind_placed_ai`, Callback nie unter dem State-Lock);
+  `ai_ids_missing` meldet exakt, wie viele ohne frische IDs
+  blieben (kein `level.ai` gemountet) — API, Toast (Warnung
+  statt Erfolgs-Grün) und Log sagen das, statt Export-IDs zu
+  behaupten, die es nicht gibt. `story_id` wird nie
+  eingefügt, sondern geleert und gezählt. `cross_level`/
+  `source_level` machen den Level-Wechsel im Toast sichtbar.
+- **UI:** „Copy Selected (N)“/„Paste (N)“/„Select All“ im
+  Placement-Panel (Tab-Layout unverändert), Ctrl+C/Ctrl+V/
+  Ctrl+A im Map-Tab (Textfelder behalten natives
+  Copy/Paste, eine echte Text-Selektion behält natives
+  Ctrl+C; Ctrl+V greift nur bei gefülltem Clipboard).
+  Auswahl-Label, Listen-Tooltip, Single-Selection-Guard,
+  Shortcut-Zeile und Handbuch aktualisiert. Kein
+  optimistisches lokales Einfügen.
+- **Select All:** selektiert die Objekte, die Suche/
+  Gruppenfilter auf dem Level zeigen, und der Toast nennt
+  gefiltert-vs-gesamt („Selected 2 of 5 … filter active“)
+  statt eine gefilterte Auswahl als ganzes Level zu
+  verkaufen; Leerzustand ehrlich.
+- **Letzte stille Trunkierungen:** Partikel-Liste renderte
+  still nur 300, SDK-0.7-Liste still nur 250 Einträge —
+  jetzt Fußnote mit exakten Zahlen plus ehrlicher
+  Leerzustand. Schwerer: die Graph-Validierung schickte
+  still nur die ersten 2.000 Spawns ans Backend, eine
+  Referenz auf Spawn 2.001+ sah unaufgelöst aus; jetzt gehen
+  alle Spawns des Levels mit (nur Name/Section/Story-ID).
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+aus `git archive HEAD` außerhalb des Repos, kein Mount,
+Server nur 127.0.0.1:8794, danach beendet. Screenshots +
+`qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-ae/`.
+
+- 2 Objekte per API platziert (`paket_ae_a` mit story_id,
+  `paket_ae_b`, Gruppe „Paket AE“), echter Select-All-Klick
+  → beide selektiert, Label nennt Copy, „Copy Selected (2)“
+  (`01`). Echter Copy-Klick → Clipboard 2 Objekte,
+  „Paste (2)“. Move Δ = 3/0/4, echter Paste-Klick → Kopien
+  exakt bei (3,2,4) und (9,2,4), story_id geleert,
+  LVID/GVID 0/0, Kopien selektiert, Toast ehrlich „AI ids
+  rebound for 0, 2 without fresh AI ids (no level.ai
+  mounted …); story_id cleared on 1“ (`02`). Ctrl+V per
+  Tastatur → 6 Objekte (`03`).
+- 0 Page-Errors, 0 Responses ≥ 400 (kein Level geladen,
+  also keine Mount-404s in diesem Lauf).
+
+### Tests
+
+`tests/test_paket_ae_copy_paste.py` (8 Tests): Paste mit
+Offset/frischen IDs/story_id-Leerung/AI-ehrlich-0, ein Undo
++ Redo; Cross-Level-Paste bindet AI-IDs neu und ignoriert
+Clipboard-IDs (111/222 → 777/888 vom Callback);
+gesperrte Zielgruppe verweigert ganz ohne Mutation/Undo;
+16 Verweigerungsfälle (leer/kein List/Cap/Section leer+Typ/
+Name-/Gruppen-Cap/String-/Bool-/NaN-/Inf-Position/
+Scale-Bounds/String-Yaw/fehlendes X) plus Offset- und
+Source-Level-Fehler, alle ohne Mutation/Undo; Placed-Limit;
+Defaults für optionale Felder; Frontend-/Handbuch-Wiring
+inkl. Abwesenheit der 2.000er-Slice und der neuen
+Trunkierungs-Fußnoten. Gesamtsuite: 711 → **719 grün**
+(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js`)
+sauber. Ruff hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Copy/Paste einer Basis in ein anderes Level mit
+gemountetem `level.ai`: Toast muss volle AI-Rebind-Zahl
+melden und die Objekte in-game am Paste-Ort spawnen),
+Blocker 2 (DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen
+Basis-Configs), Trash-/Originals-Rotation (Nils'
+Entscheidung), globale Stores (Migration), Mesh-Kanten-Align
+(bräuchte Bounding-Boxes im Backend), Drag aus der Liste
+(Copy/Paste deckt den Transfer-Fall; Drag wäre reine
+Bedienungs-Variante), Clipboard-Persistenz über
+Browser-Neustart (bewusst in-memory; ein persistentes
+Clipboard bräuchte ein eigenes Konzept mit
+Projekt-/Level-Bezug). Go/No-Go unverändert: **GO für
+Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster
+Schritt: Abschluss-Backup aktualisieren, dann Nils'
+Playtest nach `docs/PLAYTEST.md`.

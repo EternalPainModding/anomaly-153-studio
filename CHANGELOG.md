@@ -14,6 +14,23 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Copy/paste placed objects + select all (Paket AE):
+  **Copy Selected** (Ctrl+C) snapshots the selection into a
+  clipboard that survives a level switch; **Paste** (Ctrl+V)
+  inserts it into the current level offset by the Move-delta
+  values -- a built base can move between levels.  Atomic,
+  one undo step, locked target groups refuse the whole
+  paste.  `story_id` is cleared on pasted objects and
+  clipboard LVID/GVID are never reused (they belong to the
+  source position/level): pasted objects start at 0 and are
+  rebound at the paste position, with the toast honestly
+  reporting how many got no fresh AI ids without a mounted
+  `level.ai`.  **Select All** (Ctrl+A) selects the placed
+  objects matching the search/group filter and says
+  filtered-vs-total.  Last silent truncations fixed:
+  particle list (300) and SDK-0.7 list (250) show exact
+  counts, and graph validation no longer silently sees only
+  the first 2000 spawns of a level.
 - Array placement + copy AI rebind (Paket AD): **Array
   Selected** creates N additional copies (1-100) of every
   selected placed object, each one Move-delta step further

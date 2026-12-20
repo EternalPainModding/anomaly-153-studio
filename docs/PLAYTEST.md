@@ -159,7 +159,16 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    ehrlich verweigert. Spawn-Liste links an Promzone muss
    unten „Showing first 350 of … spawns“ sagen statt still
    zu enden; Kamera ganz nah ans Objekt zoomen (kein
-   Clipping) und wieder Übersicht (kein Flackern). **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
+   Clipping) und wieder Übersicht (kein Flackern).
+   **Copy/Paste (Paket AE):** Objekte selektieren (oder
+   `Strg+A` = Select All, respektiert Suche/Gruppenfilter),
+   `Strg+C`, Move Δ als Offset (z. B. 3/0/4), `Strg+V` →
+   Kopien selektiert, Toast nennt AI-Rebind-Zahl;
+   `story_id` ist auf Kopien leer. Dann Level wechseln und
+   erneut `Strg+V`: die Basis landet im anderen Level, Toast
+   nennt das Quell-Level, AI-IDs werden an der Paste-Position
+   neu gebunden (ohne gemountetes `level.ai` warnt der Toast
+   ehrlich statt Fake-IDs). **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
    hinterher, Undo nimmt mehr/weniger als einen Schritt zurück.
 
 ## 5. FPS messen (Editor)
