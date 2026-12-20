@@ -6,10 +6,16 @@ imports (``server.ROOT``, ``server.SESSION_TOKEN``, ...) keep working.
 Importing it performs the same boot work server.py used to do inline:
 creating the texture cache dir, minting the session token, loading the
 level/spawn indexes and building the OGF/LTX lists from the .db0 VFS TOC.
+
+Phase 1.6: that boot work is failure-tolerant. A missing/corrupt index
+file, an unwritable cache dir or a VFS that fails to build must degrade
+to empty indexes with a logged warning, never crash the import (and
+with it every tool/test that touches the server module).
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
 import sys
@@ -30,7 +36,12 @@ ADDONS_DIR = ROOT / "addons"
 STUDIO_DIR = ROOT
 FRONTEND_DIR = STUDIO_DIR / "frontend"
 TEXTURE_CACHE_DIR = STUDIO_DIR / "_tex_cache"
-TEXTURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+logger = logging.getLogger(__name__)
+try:
+    TEXTURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    logger.warning("Texture cache dir %s not creatable", TEXTURE_CACHE_DIR,
+                   exc_info=True)
 
 # --- Local API security (Phase 0) -------------------------------------------
 # The web UI and the API share one origin on 127.0.0.1.  A random per-start
@@ -55,10 +66,27 @@ UNAVAILABLE_FEATURES = {
     "alao_lua_optimizer", "navmesh_cform_sync",
 }
 
-# Load pre-built master index (S.T.A.L.K.E.R. Anomaly 1.5.3)
-LEVELS_BY_ADDON = {
-    "anomaly153": json.loads((INDEX_DIR / "levels_index_anomaly153.json").read_text()) if (INDEX_DIR / "levels_index_anomaly153.json").is_file() else json.loads((INDEX_DIR / "levels_index.json").read_text()),
-}
+def _load_levels_index(index_dir: Path = INDEX_DIR) -> dict:
+    """Pre-built master level index; {} (with warning) if missing/corrupt."""
+    for name in ("levels_index_anomaly153.json", "levels_index.json"):
+        candidate = index_dir / name
+        if not candidate.is_file():
+            continue
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+        except Exception:
+            logger.warning("Levels index %s unreadable, trying fallback",
+                           candidate, exc_info=True)
+            continue
+        if isinstance(data, dict):
+            return data
+        logger.warning("Levels index %s has unexpected shape %s",
+                       candidate, type(data).__name__)
+    logger.warning("No usable levels index in %s; starting with none", index_dir)
+    return {}
+
+
+LEVELS_BY_ADDON = {"anomaly153": _load_levels_index()}
 LEVELS_SUMMARY = LEVELS_BY_ADDON["anomaly153"]
 SPAWNS_PARSED_DIR = INDEX_DIR / "spawns_parsed" if (INDEX_DIR / "spawns_parsed").is_dir() else (STUDIO_DIR / ".studio_cache" / "spawns_parsed")
 SPAWNS_CACHE_DIR = STUDIO_DIR / ".studio_cache" / "spawns_parsed"
@@ -72,13 +100,13 @@ def _load_spawns_summary() -> dict:
                 if isinstance(data, dict) and isinstance(data.get("levels"), dict):
                     return data
             except Exception:
-                pass
+                logger.warning("Spawns summary %s unreadable", p, exc_info=True)
     # Build summary dynamically from *_spawns.json if _summary.json is missing
     levels_map = {}
     total_sp = 0
     for d in (SPAWNS_PARSED_DIR, SPAWNS_CACHE_DIR):
         if d.is_dir():
-            for fp in sorted(d.glob("*_spawns.json")):
+            for fp in sorted(d.glob("*_spawns.json"))[:512]:
                 lvl_key = fp.name[:-len("_spawns.json")]
                 if lvl_key not in levels_map:
                     try:
@@ -114,16 +142,25 @@ def resolve_level_dir(level_name: str, addon_id: str = None) -> Path:
         pass
     return safe_join(UNPACKED_DIR, "levels", level_name)
 
-# Build fast OGF & LTX file lists directly from packed .db0 VFS TOC index
-_BOOT_VFS = db0_vfs.get_global_vfs()
+# Build fast OGF & LTX file lists directly from packed .db0 VFS TOC index.
+# A VFS build failure at import time degrades to empty lists; the lists
+# are rebuilt on settings save / hot reload in the running server.
+try:
+    _BOOT_VFS = db0_vfs.get_global_vfs()
+    _BOOT_VFS_ENTRIES = _BOOT_VFS.entries
+except Exception:
+    logger.warning("Boot VFS unavailable; OGF/LTX lists start empty",
+                   exc_info=True)
+    _BOOT_VFS = None
+    _BOOT_VFS_ENTRIES = {}
 OGF_FILES = sorted(
     k[len("meshes/"):]
-    for k in _BOOT_VFS.entries.keys()
+    for k in _BOOT_VFS_ENTRIES.keys()
     if k.startswith("meshes/") and k.endswith(".ogf")
 )
 LTX_FILES = sorted(
     k[len("configs/"):]
-    for k in _BOOT_VFS.entries.keys()
+    for k in _BOOT_VFS_ENTRIES.keys()
     if k.startswith("configs/") and k.endswith(".ltx")
 )
 

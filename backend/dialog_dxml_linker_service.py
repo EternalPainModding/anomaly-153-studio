@@ -4,6 +4,13 @@ Anomaly Studio 1.5.3 — Crash-Proof Dialog-XML & String-Table Generator/Linker
 =============================================================================
 Module: `dialog_dxml_linker_service.py`
 
+STATUS (Phase 1.6 audit): NOT WIRED. Nothing in the studio imports this
+module yet - quest/dialog export does not call build_safe_dialog_bundle.
+It is kept (not deleted) because it is the only crash-proof dialog
+bundle generator in the tree and is now covered by tests
+(tests/test_dialog_dxml_linker.py); wiring it into the export path is
+a deliberate follow-up decision, not something to sneak into hardening.
+
 Implements `build_safe_dialog_bundle(payload: dict) -> dict` for S.T.A.L.K.E.R. Anomaly 1.5.3
 (`xray-monolith` engine):
 
@@ -42,6 +49,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from atomic_io import atomic_write_bytes  # noqa: E402
+from parser_caps import glob_capped, read_text_capped  # noqa: E402
 from path_security import escape_lua_string, safe_join  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -215,7 +223,7 @@ def _looks_like_string_id(value: str) -> bool:
 def _load_base_string_table_lookup(root_dir: Path) -> Dict[str, Dict[str, str]]:
     """Load existing string IDs from unpacked configs if available for fallback resolution."""
     result: Dict[str, Dict[str, str]] = {"eng": {}, "rus": {}}
-    rx = re.compile(r'<string\s+id="([^"]+)"\s*>\s*<text>(.*?)</text>\s*</string>', re.S)
+    rx = re.compile(r'<string\s+id="([^"]{1,256})"\s*>\s*<text>(.{0,65536}?)</text>\s*</string>', re.S)
     for lang in ("eng", "rus"):
         candidates = [
             root_dir / "tools" / "_unpacked" / "configs" / "text" / lang,
@@ -224,9 +232,11 @@ def _load_base_string_table_lookup(root_dir: Path) -> Dict[str, Dict[str, str]]:
         for st_dir in candidates:
             if not st_dir.is_dir():
                 continue
-            for xf in sorted(st_dir.glob("*.xml")):
+            for xf in glob_capped(st_dir, "*.xml"):
                 try:
-                    raw = xf.read_bytes().decode("cp1251", errors="ignore")
+                    raw = read_text_capped(xf)
+                    if raw is None:
+                        continue
                     for sid, txt in rx.findall(raw):
                         result[lang][sid.strip()] = txt.strip()
                 except Exception:
@@ -962,7 +972,7 @@ def build_safe_dialog_bundle(payload: dict) -> dict:
     base_level_xml = payload.get("base_level_xml")
     if not base_level_xml and source_level_xml_path.is_file():
         try:
-            base_level_xml = source_level_xml_path.read_bytes().decode("cp1251", errors="ignore")
+            base_level_xml = read_text_capped(source_level_xml_path)
         except Exception:
             logger.warning(
                 "Could not read base level dialogs %s, synthesizing one",

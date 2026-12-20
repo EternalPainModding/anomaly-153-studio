@@ -8,6 +8,14 @@ typedef struct {
     uint32_t i0, i1, i2, flags;
 } xrTri;
 
+/* NULL/NaN hardening (Phase 1.6): every exported entry point validates
+ * its pointers and sanitises non-finite floats instead of relying on
+ * the Python caller. (uint32_t)(NaN) is undefined behaviour, calloc(0)
+ * may return NULL, and NaN vertex data must not poison whole buffers. */
+static inline float finite_or(float v, float fallback) {
+    return isfinite(v) ? v : fallback;
+}
+
 /*
  * Fast on-the-fly pixel sampler from DDS / Pillow RGBA buffer
  * Supports raw RGBA bytes (fourcc == 0, hdr 0 or 128) as well as DXT1/DXT3/DXT5 blocks.
@@ -16,6 +24,11 @@ static inline void sample_dds_pixel(
     const uint8_t* dds_data, uint32_t dds_len, uint32_t w, uint32_t h, uint32_t fourcc,
     float u, float v, float* r_out, float* g_out, float* b_out
 ) {
+    if (!r_out || !g_out || !b_out) return;
+    *r_out = 0.35f; *g_out = 0.44f; *b_out = 0.28f;
+    if (!dds_data || dds_len == 0 || w == 0 || h == 0) return;
+    u = finite_or(u, 0.0f);
+    v = finite_or(v, 0.0f);
     if (u < 0.0f) u = 0.0f; else if (u > 1.0f) u = 1.0f;
     if (v < 0.0f) v = 0.0f; else if (v > 1.0f) v = 1.0f;
     uint32_t ix = (uint32_t)(u * (float)(w - 1));
@@ -38,9 +51,11 @@ static inline void sample_dds_pixel(
         uint32_t color_off = (fourcc == 0x31545844U) ? 0 : 8;
         size_t off = 128 + ((size_t)by * bw + bx) * block_size + color_off;
         if (off + 8 <= dds_len) {
-            uint16_t c0 = *(const uint16_t*)(dds_data + off);
-            uint16_t c1 = *(const uint16_t*)(dds_data + off + 2);
-            uint32_t bits = *(const uint32_t*)(dds_data + off + 4);
+            uint16_t c0, c1;
+            uint32_t bits;
+            memcpy(&c0, dds_data + off, sizeof(c0));
+            memcpy(&c1, dds_data + off + 2, sizeof(c1));
+            memcpy(&bits, dds_data + off + 4, sizeof(bits));
             uint32_t px_idx = ((iy & 3) * 4 + (ix & 3)) * 2;
             uint32_t code = (bits >> px_idx) & 3;
 
@@ -58,7 +73,6 @@ static inline void sample_dds_pixel(
             return;
         }
     }
-    *r_out = 0.35f; *g_out = 0.44f; *b_out = 0.28f;
 }
 
 static inline uint8_t classify_material(uint32_t mat_id) {
@@ -103,13 +117,20 @@ static inline void get_material_rgb(
     float min_x, float max_x, float min_z, float max_z, float t_height,
     float* r_out, float* g_out, float* b_out
 ) {
+    if (!r_out || !g_out || !b_out) return;
     float detail = 1.0f;
     float biome = 0.5f;
+    slope = finite_or(slope, 1.0f);
+    t_height = finite_or(t_height, 0.0f);
+    vx = finite_or(vx, min_x);
+    vz = finite_or(vz, min_z);
 
     if ((mat_id == 7 || mat_id == 8 || mat_id == 10 || mat_id == 15 || mat_id == 16 || mat_id == 4 || mat_id == 93 || mat_id == 94) &&
         sat_dds != NULL && sat_w > 0 && sat_h > 0) {
-        float u = (vx - min_x) / (max_x - min_x);
-        float v = (max_z - vz) / (max_z - min_z);
+        float span_x = max_x - min_x;
+        float span_z = max_z - min_z;
+        float u = (isfinite(span_x) && span_x > 0.0f) ? (vx - min_x) / span_x : 0.0f;
+        float v = (isfinite(span_z) && span_z > 0.0f) ? (max_z - vz) / span_z : 0.0f;
         float sr, sg, sb;
         sample_dds_pixel(sat_dds, sat_len, sat_w, sat_h, sat_fourcc, u, v, &sr, &sg, &sb);
 
@@ -217,14 +238,24 @@ uint32_t build_cform_multilayer(
     uint16_t* tri_sectors_out,
     uint32_t* cat_counts_out
 ) {
+    if (!verts_in || !faces_in || !verts_out || !colors_out || !tris_out ||
+        !cat_counts_out || vertcount == 0 || facecount == 0) {
+        if (cat_counts_out) memset(cat_counts_out, 0, 6 * sizeof(uint32_t));
+        return 0;
+    }
     const xrTri* tris = (const xrTri*)faces_in;
     float* nx = (float*)calloc(vertcount, sizeof(float));
     float* ny = (float*)calloc(vertcount, sizeof(float));
     float* nz = (float*)calloc(vertcount, sizeof(float));
     uint16_t* v_mat = (uint16_t*)calloc(vertcount, sizeof(uint16_t));
     uint8_t* v_cat = (uint8_t*)malloc(vertcount);
-    memset(v_cat, 255, vertcount);
     uint8_t* f_cat = (uint8_t*)malloc(facecount);
+    if (!nx || !ny || !nz || !v_mat || !v_cat || !f_cat) {
+        free(nx); free(ny); free(nz); free(v_mat); free(v_cat); free(f_cat);
+        memset(cat_counts_out, 0, 6 * sizeof(uint32_t));
+        return 0;
+    }
+    memset(v_cat, 255, vertcount);
 
     uint32_t counts[6] = {0, 0, 0, 0, 0, 0};
 
@@ -242,6 +273,12 @@ uint32_t build_cform_multilayer(
         float x1 = verts_in[i1 * 3 + 0], y1 = verts_in[i1 * 3 + 1], z1 = verts_in[i1 * 3 + 2];
         float x2 = verts_in[i2 * 3 + 0], y2 = verts_in[i2 * 3 + 1], z2 = verts_in[i2 * 3 + 2];
 
+        if (!isfinite(x0) || !isfinite(y0) || !isfinite(z0) ||
+            !isfinite(x1) || !isfinite(y1) || !isfinite(z1) ||
+            !isfinite(x2) || !isfinite(y2) || !isfinite(z2)) {
+            f_cat[i] = 255;
+            continue;
+        }
         float ux = x1 - x0, uy = y1 - y0, uz = z1 - z0;
         float vx = x2 - x0, vy = y2 - y0, vz = z2 - z0;
         float fnx = uy * vz - uz * vy;
@@ -290,13 +327,16 @@ uint32_t build_cform_multilayer(
         tri_idx_offsets[cat] += 1;
     }
 
+    min_x = finite_or(min_x, 0.0f); max_x = finite_or(max_x, min_x + 1.0f);
+    min_y = finite_or(min_y, 0.0f); max_y = finite_or(max_y, min_y + 1.0f);
+    min_z = finite_or(min_z, 0.0f); max_z = finite_or(max_z, min_z + 1.0f);
     float span_y = (max_y - min_y > 1.0f) ? (max_y - min_y) : 1.0f;
     const float lx = 0.42f, ly = 0.82f, lz = 0.38f;
 
     for (uint32_t v = 0; v < vertcount; ++v) {
-        float vx = verts_in[v * 3 + 0];
-        float vy = verts_in[v * 3 + 1];
-        float vz_orig = verts_in[v * 3 + 2];
+        float vx = finite_or(verts_in[v * 3 + 0], 0.0f);
+        float vy = finite_or(verts_in[v * 3 + 1], 0.0f);
+        float vz_orig = finite_or(verts_in[v * 3 + 2], 0.0f);
         float vz = vz_orig;
         verts_out[v * 3 + 0] = vx;
         verts_out[v * 3 + 1] = vy;
@@ -324,9 +364,9 @@ uint32_t build_cform_multilayer(
             &r, &g, &b
         );
 
-        colors_out[v * 3 + 0] = r * shade;
-        colors_out[v * 3 + 1] = g * shade;
-        colors_out[v * 3 + 2] = b * shade;
+        colors_out[v * 3 + 0] = finite_or(r * shade, 0.0f);
+        colors_out[v * 3 + 1] = finite_or(g * shade, 0.0f);
+        colors_out[v * 3 + 2] = finite_or(b * shade, 0.0f);
     }
 
     free(nx);
@@ -354,12 +394,16 @@ uint32_t find_nearest_ai_node(
     float* out_pos,
     float* out_dist
 ) {
-    if (!nodes_raw || vertex_count == 0 || rec_size < 21 || row_length == 0) {
+    if (!nodes_raw || vertex_count == 0 || rec_size < 21 || row_length == 0 ||
+        !isfinite(cell_size) || cell_size <= 0.0f ||
+        !isfinite(factor_y) || !isfinite(min_x) || !isfinite(min_y) ||
+        !isfinite(min_z) || !isfinite(qx) || !isfinite(qy) || !isfinite(qz)) {
         if (out_dist) *out_dist = -1.0f;
         return 0;
     }
     uint32_t pxz_off = (rec_size == 25) ? 19 : (rec_size - 5);
     uint32_t best_id = 0;
+    int found = 0;
     float best_d2 = 1e30f;
     float best_x = min_x, best_y = min_y, best_z = min_z;
     const float inv_65535 = factor_y / 65535.0f;
@@ -387,8 +431,9 @@ uint32_t find_nearest_ai_node(
         float ny = min_y + (float)packed_y * inv_65535;
         float dy = ny - qy;
         float d2 = d2_xz + dy * dy;
-        if (d2 < best_d2) {
+        if (isfinite(d2) && d2 < best_d2) {
             best_d2 = d2;
+            found = 1;
             best_id = i;
             best_x = nx;
             best_y = ny;
@@ -396,6 +441,10 @@ uint32_t find_nearest_ai_node(
         }
     }
 
+    if (!found) {
+        if (out_dist) *out_dist = -1.0f;
+        return 0;
+    }
     if (out_pos) {
         out_pos[0] = best_x;
         out_pos[1] = best_y;
@@ -433,6 +482,12 @@ uint32_t extract_level_geom_draws(
     uint32_t* out_vert_total,
     uint32_t* out_idx_total
 ) {
+    if (!vb_ptrs || !vb_uv_offs || !ib_ptrs || !draws ||
+        !out_pos || !out_norm || !out_uv || !out_idx) {
+        if (out_vert_total) *out_vert_total = 0;
+        if (out_idx_total) *out_idx_total = 0;
+        return 0;
+    }
     uint32_t v_cur = 0;
     uint32_t i_cur = 0;
     const float inv_1024 = 1.0f / 1024.0f;
@@ -449,15 +504,19 @@ uint32_t extract_level_geom_draws(
         const uint8_t* vb = vb_ptrs[vb_id];
         uint32_t uv_off   = vb_uv_offs[vb_id];
         const uint16_t* ib = ib_ptrs[ib_id];
-        if (!vb || !ib) continue;
+        /* uv_off+4 must stay inside the 32-byte vertex stride. */
+        if (!vb || !ib || uv_off > 28) continue;
 
         uint32_t has_xf = draws[d].has_xform;
         const float* xf = draws[d].xform;
         for (uint32_t v = 0; v < vb_cnt; ++v) {
             const uint8_t* vp = vb + (size_t)(vb_off + v) * 32;
-            const float* pf = (const float*)vp;
+            float pf[3];
+            memcpy(pf, vp, sizeof(pf)); /* stride reads may be unaligned */
             uint32_t dst_v = v_cur + v;
-            float lx = pf[0], ly = pf[1], lz = pf[2];
+            float lx = finite_or(pf[0], 0.0f);
+            float ly = finite_or(pf[1], 0.0f);
+            float lz = finite_or(pf[2], 0.0f);
             if (has_xf) {
                 out_pos[dst_v * 3 + 0] = lx * xf[0] + ly * xf[4] + lz * xf[8]  + xf[12];
                 out_pos[dst_v * 3 + 1] = lx * xf[1] + ly * xf[5] + lz * xf[9]  + xf[13];
@@ -472,7 +531,9 @@ uint32_t extract_level_geom_draws(
             out_norm[dst_v * 3 + 1] = 0.35f;
             out_norm[dst_v * 3 + 2] = 0.0f;
 
-            const int16_t* uvs = (const int16_t*)(vp + uv_off);
+            int16_t uvs_buf[2];
+            memcpy(uvs_buf, vp + uv_off, sizeof(uvs_buf));
+            const int16_t* uvs = uvs_buf;
             float u, vt;
             if (has_xf) {
                 u  = (float)uvs[0] * (1.0f / 2048.0f);
