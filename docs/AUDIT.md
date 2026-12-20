@@ -5545,3 +5545,118 @@ Restore-Konzept). Go/No-Go unverändert: **GO für
 Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
 Abschluss-Backup aktualisieren, dann Nils' Playtest nach
 `docs/PLAYTEST.md`.
+
+## Paket AN: Ehrlicher Stale-/Silent-State (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
+Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
+Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
+bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
+größerer Interaktions-Umbau, History-Persistenz ein eigenes
+Restore-Konzept. Der Scan nach den größten hier lösbaren
+Resten fand nach Paket AM die nächste Schicht derselben
+Fehlerklasse — stale Zustand, der als aktuell durchgeht, und
+stille Tode ohne Fake-Erfolg im engeren Sinn:
+
+### Umgesetzt
+
+- **First-Run-Wizard log „nicht konfiguriert“:** Der
+  Startup-Settings-Check las einen `ok:false`-Body als
+  „`first_run_completed` fehlt“ und öffnete den Setup-Wizard,
+  als wäre nichts eingerichtet; Netzwerkfehler waren still
+  (`.catch(() => {})`). Jetzt öffnet der Wizard nur bei
+  gültiger Settings-Payload, sonst Toast „setup state
+  unknown, wizard not opened“.
+- **Custom-OGF-Import starb still:** Datei-Read, Netzwerk-
+  oder Non-JSON-Fehler waren unbehandelte Rejections — der
+  Klick tat sichtbar nichts, der Button blieb aktiv. Jetzt
+  try/catch/finally: Button während des Imports deaktiviert,
+  Toast „nothing was imported“ mit Grund, `r.ok` wird
+  geprüft statt nur `d.ok`.
+- **SDK07-Inspect ließ altes Item stehen:** Netzwerkfehler
+  war eine unbehandelte Rejection, der vorherige Inhalt blieb
+  als vermeintlich angeklicktes Item stehen. Jetzt Ladezeile
+  plus „inspect unavailable … click it again to retry“.
+- **Console-Logs stale/still:** Polling schwieg bei totem
+  Backend (alte Logs lasen sich als aktuell), `appendStudioLog`
+  prüfte `ok` nie und schluckte Fehler — Einträge verschwanden
+  still. Jetzt Toast einmal pro Ausfall („shown logs may be
+  stale; polling continues“), Recovery-Toast, und nicht
+  aufgezeichnete Einträge werden benannt (Rückgabe `false`).
+- **Play-HUD zeigte stale AI-Node:** Scheiterte die
+  Nearest-AI-Abfrage oder gab es keinen Node, blieben alte
+  ID/Distanz im HUD; langsame alte Responses konnten neuere
+  überschreiben. Jetzt `r.ok`/`error`-Prüfung, HUD löscht auf
+  „—“/0 und ein Sequenz-Guard verwirft alte Responses.
+- **Atlas-/Splat-Texturfehler nur in der Browser-Konsole:**
+  Fehlgeschlagene Level-Texturen ließen Geometrie plain/grau
+  ohne jedes Signal an den User. Jetzt ein Toast pro Load
+  (erster Fehler, weitere nur Konsole — kein Spam bei vielen
+  Atlas-Seiten).
+- **Undo-History-Seed still:** Scheiterte `/api/undo_state`,
+  deckte Ctrl+Z nur neue Edits ab, ohne Hinweis. Jetzt Toast
+  mit Grund. Handbuch-Ehrlichkeits-Absatz entsprechend
+  erweitert.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien (`git archive`) außerhalb des Repos,
+kein Mount, Server nur 127.0.0.1:8805, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-an/`.
+Ehrlich: Im ersten Lauf überschrieb der Settings-Toast den
+Console-Outage-Toast (ein Toast-Slot) — zweiter Lauf nur für
+den Poll-Ausfall belegt ihn (`02`).
+
+- `/api/settings` + Console-Routen per Route abgebrochen →
+  Toast „Settings could not be loaded (Failed to fetch) --
+  setup state unknown, wizard not opened“, Wizard bleibt zu
+  (`01`); Poll-Ausfall nach dem Laden → „Console logs
+  unavailable … may be stale“ (`02`).
+- `appendStudioLog` bei abgebrochener Route → Rückgabe
+  `false`, Toast „Console log entry was NOT recorded“ (`02b`).
+- SDK07-Inspect abgebrochen (injiziertes File-Item, echter
+  Handler) → „SDK07 inspect unavailable: Failed to fetch.
+  Nothing is shown for qa/test.ppe; click it again to retry.“
+  (`03`).
+- Custom-OGF-Import (Dummy-Datei, Route abgebrochen) →
+  Toast „nothing was imported“, Button danach wieder aktiv
+  (`04`).
+- 0 Page-Errors; Responses ≥400 nur die ehrliche SDK07-
+  Preview-503 ohne Index (2×).
+
+### Tests
+
+Neu `tests/test_paket_an_honest_stale_state.py` (7 Tests):
+Play-AI-Node-Kern aus der ausgelieferten Datei extrahiert und
+echt unter Node (Error-Body löscht stale Node, Erfolg setzt,
+kein Node löscht, langsame alte Response überschreibt neuere
+nicht); Console-Poll-/Append-Kern echt unter Node (Ausfall
+toastet genau einmal, Append `false` + „NOT recorded“,
+Recovery-Toast, Append danach `true`); Wiring-Pins für
+Wizard-Gate, OGF-Import-Button/Toast, SDK07-Inspect-Text,
+Seed-/Textur-Toasts (inkl. Ein-Toast-Gate) und Handbuch.
+Gesamtsuite: 788 → **795 grün** (1 env-gated Skip,
+`unittest discover`, `TMPDIR` im Workspace), Node-Syntaxchecks
+aller `frontend/*.js` sauber. Ruff hier nicht installiert
+(CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Stale-State-Fehlerbilder bei gestopptem Backend),
+Blocker 2 (DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
+Trash-/Originals-Rotation (Nils' Entscheidung), globale
+Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
+Backend), Drag aus der Liste, History-Persistenz über
+Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
+unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup
+aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.

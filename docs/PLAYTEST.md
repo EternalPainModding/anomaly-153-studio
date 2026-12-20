@@ -240,6 +240,17 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    **Navigator** bei gestopptem Backend → Fehlerpanel mit
    Retry; Ordner mit >250 Unterordnern → Fußnote „Showing
    first 250 of N“.
+   **Ehrlicher Stale-State (Paket AN):** Backend stoppen,
+   Studio neu laden → Settings-Toast „setup state unknown,
+   wizard not opened“ (kein First-Run-Wizard), Console-Toast
+   „Console logs unavailable … may be stale“ (einmal, nicht
+   alle 2,5 s), nach Backend-Start „connection restored“.
+   Custom-OGF-Import bei gestopptem Backend → Toast
+   „nothing was imported“, Button danach wieder aktiv.
+   SDK07-Datei anklicken bei gestopptem Backend → „inspect
+   unavailable … click it again to retry“ statt altem Inhalt.
+   Play-Modus: HUD-AI-Node wird „—“, wenn kein Node/Backend
+   da ist (keine alte ID).
    **Melden, wenn:** ein Dialog wie ein Browser-`confirm`
    aussieht, „copied“/„Validation: OK“ behauptet wird,
    obwohl Backend/Clipboard nicht erreichbar waren, oder

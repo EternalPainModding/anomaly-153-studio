@@ -14,6 +14,21 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Honest stale/silent state (Paket AN): a failed startup
+  settings check no longer opens the first-run wizard as if
+  nothing were configured (and is no longer silent on network
+  failure); custom-OGF import failures (file read, network,
+  non-JSON) toast "nothing was imported" with the button
+  disabled during the import instead of an unhandled rejection;
+  SDK07 inspect shows a loading line and names network failures
+  instead of leaving the previous item on screen; console-log
+  polling toasts once per outage ("shown logs may be stale")
+  plus a recovery note, and unrecorded log entries are named;
+  the Play-mode HUD clears its AI node on failure/no-node
+  instead of keeping a stale id (out-of-order responses can no
+  longer overwrite newer ones); failed level atlas/splat
+  textures toast once per load instead of only logging to the
+  browser console; a failed undo-history seed is toasted.
 - Honest overview/list/check/export/settings failures
   (Paket AM): a failed level overview no longer reads as
   "no levels -- set the Anomaly path", OGF/LTX lists, quest
