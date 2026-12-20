@@ -423,8 +423,8 @@
       <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#141b24;padding:3px 7px;border:1px solid var(--border);border-radius:4px;" title="X-Ray SDK Normal Alignment: Automatically aligns the object to the surface normal when dragging/snapping (Key N)">
         <input type="checkbox" id="chkSdkNormalAlign" /> Normal-Snap (N)
       </label>
-      <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#141b24;padding:3px 7px;border:1px solid var(--border);border-radius:4px;" title="X-Ray SDK Vertex/AI-Node Snap: Snaps to the nearest AI NavMesh node or CFORM vertex while dragging">
-        <input type="checkbox" id="chkSdkVertexSnap" /> Vertex/AI-Snap
+      <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#141b24;padding:3px 7px;border:1px solid var(--border);border-radius:4px;" title="AI-Node Snap: with Ground (G), the selected placed object/spawn moves onto the nearest real AI navmesh node (level.ai, max 10m away) instead of a grid. Needs a mounted level.ai; without one nothing moves and an error is shown. While gizmo-dragging it only ground-snaps the height.">
+        <input type="checkbox" id="chkSdkVertexSnap" /> AI-Node Snap (G)
       </label>
       <select id="placePresetSelect" style="width:auto;max-width:185px;padding:4px 7px;font-size:11px;" onchange="setGizmoMode('place')" title="Quick-Spawn Preset (empty = preset from the inspector panel on the right)">
         <option value="" selected data-i18n="preset_inspector">Preset: Inspector (right)</option>
@@ -2607,46 +2607,104 @@ function alignThreeObjectToNormal(threeObj, normalVec, yawRad) {
 }
 window.alignThreeObjectToNormal = alignThreeObjectToNormal;
 
-function snapSelectedSpawnToGround() {
+// Paket AB: real AI-node snap.  The old "Vertex/AI-Snap" was a
+// 0.7m grid fake (two different formulas, no AI data at all).
+// Now Ground (G) with the checkbox on asks the backend for the
+// nearest level.ai node (node_pos/distance/lvid) and moves the
+// selection exactly onto it.  No level.ai, a far node (>10m:
+// off-navmesh, snapping would teleport) or a stale selection
+// after the fetch = honest error toast, nothing moves.
+const AI_NODE_SNAP_MAX_DIST = 10.0;
+async function fetchAiNodeSnap(level, x, y, z) {
+  const res = await fetch(`/api/nearest_ai_node/${encodeURIComponent(level)}?x=${x}&y=${y}&z=${z}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.error) {
+    throw new Error(data.error || `nearest AI node request failed (HTTP ${res.status})`);
+  }
+  const pos = data.node_pos;
+  if (!Array.isArray(pos) || pos.length !== 3 || !pos.every(Number.isFinite)
+      || !Number.isFinite(data.distance)) {
+    throw new Error('nearest AI node response has no usable node position');
+  }
+  if (data.distance > AI_NODE_SNAP_MAX_DIST) {
+    throw new Error(`nearest AI node is ${data.distance.toFixed(1)}m away (limit ${AI_NODE_SNAP_MAX_DIST}m) -- selection is off the navmesh, nothing moved`);
+  }
+  return { x: pos[0], y: pos[1], z: pos[2], distance: data.distance, lvid: data.level_vertex_id };
+}
+window.fetchAiNodeSnap = fetchAiNodeSnap;
+
+async function snapSelectedSpawnToGround() {
   const normalAlign = Boolean(document.getElementById('chkSdkNormalAlign')?.checked);
-  const vertexSnap = Boolean(document.getElementById('chkSdkVertexSnap')?.checked);
+  const aiSnap = Boolean(document.getElementById('chkSdkVertexSnap')?.checked);
   const gridMode = document.getElementById('gridSnapSelect')?.value || 'off';
   const gridStep = (gridMode === '0.5' || gridMode === '1.0') ? parseFloat(gridMode) : (document.getElementById('chkGridSnap3D')?.checked ? 0.5 : 0);
+  const levelAtStart = currentLevel;
+
+  // Resolve the AI node first (before any mutation).  Returns
+  // null when AI snap is off; throws -> caller toasts + aborts.
+  async function aiNodeFor(x, y, z) {
+    if (!aiSnap) return null;
+    const node = await fetchAiNodeSnap(levelAtStart, x, y, z);
+    if (currentLevel !== levelAtStart) {
+      throw new Error('level changed while looking up the AI node, nothing moved');
+    }
+    return node;
+  }
+  function aiSuffix(node, usedNodeY) {
+    return node ? ` onto AI node ${node.lvid} (${node.distance.toFixed(2)}m away${usedNodeY ? ', height from navmesh (no ground hit)' : ''})` : '';
+  }
 
   // Case 1: Placed Studio 3D Object (SDK 0.7)
   if (window.selectedStudioObjectId && Array.isArray(window.placedStudioObjects)) {
     const obj = window.placedStudioObjects.find(o => o.id === window.selectedStudioObjectId);
     if (obj) {
-      let sx = gridStep > 0 ? Math.round(obj.x / gridStep) * gridStep : obj.x;
-      let sz = gridStep > 0 ? Math.round(obj.z / gridStep) * gridStep : obj.z;
-      if (vertexSnap) { sx = Math.round(sx * 0.7) / 0.7; sz = Math.round(sz * 0.7) / 0.7; }
-      const hit = raycastGroundAt(sx, obj.y, sz);
-      if (hit) {
-        obj.x = Number(sx.toFixed(3));
-        obj.y = Number(hit.point.y.toFixed(3));
-        obj.z = Number(sz.toFixed(3));
-        const g = window.studioPlacementGroup3D?.children.find(c => c.userData?.studioObjectId === obj.id);
-        if (g) {
-          g.position.set(obj.x, obj.y, obj.z);
-          if (normalAlign && hit.face) {
-            alignThreeObjectToNormal(g, hit.face.normal, ((obj.rot_y || 0) * Math.PI) / 180);
-          }
-          if (typeof window.commitStudioObjectGizmoTransform === 'function') {
-            window.commitStudioObjectGizmoTransform(g);
-          }
-        }
-        if (selectionRingMesh) {
-          selectionRingMesh.position.set(obj.x, obj.y + 0.12, obj.z);
-          selectionRingMesh.visible = true;
-        }
-        window.showStudioToast?.(`Snapped '${obj.name}' to ground at Y=${obj.y.toFixed(2)}m`, false);
+      let node = null;
+      try { node = await aiNodeFor(obj.x, obj.y, obj.z); }
+      catch (err) { window.showStudioToast?.(`AI-Node Snap failed: ${err.message || err}`, true); return; }
+      if (window.selectedStudioObjectId !== obj.id) {
+        window.showStudioToast?.('AI-Node Snap aborted: selection changed, nothing moved', true); return;
       }
+      // AI node wins over the grid: rounding to the grid would
+      // move the object off the node again.
+      const sx = node ? node.x : (gridStep > 0 ? Math.round(obj.x / gridStep) * gridStep : obj.x);
+      const sz = node ? node.z : (gridStep > 0 ? Math.round(obj.z / gridStep) * gridStep : obj.z);
+      const hit = raycastGroundAt(sx, obj.y, sz);
+      if (!hit && !node) {
+        window.showStudioToast?.(`No ground hit below '${obj.name}' -- nothing moved`, true);
+        return;
+      }
+      obj.x = Number(sx.toFixed(3));
+      obj.y = Number((hit ? hit.point.y : node.y).toFixed(3));
+      obj.z = Number(sz.toFixed(3));
+      const g = window.studioPlacementGroup3D?.children.find(c => c.userData?.studioObjectId === obj.id);
+      if (g) {
+        g.position.set(obj.x, obj.y, obj.z);
+        if (normalAlign && hit && hit.face) {
+          alignThreeObjectToNormal(g, hit.face.normal, ((obj.rot_y || 0) * Math.PI) / 180);
+        }
+        if (typeof window.commitStudioObjectGizmoTransform === 'function') {
+          window.commitStudioObjectGizmoTransform(g);
+        }
+      }
+      if (selectionRingMesh) {
+        selectionRingMesh.position.set(obj.x, obj.y + 0.12, obj.z);
+        selectionRingMesh.visible = true;
+      }
+      // List label carries coordinates: refresh it, else it
+      // keeps showing the pre-snap position (Paket AB QA find).
+      window.renderPlaced3DObjectsOnMap?.();
+      window.showStudioToast?.(`Snapped '${obj.name}' to ground at Y=${obj.y.toFixed(2)}m${aiSuffix(node, !hit)}`, false);
       return;
     }
   }
 
-  // Case 2: Static 3D Level Object (proxyGroup)
+  // Case 2: Static 3D Level Object (proxyGroup).  AI snap does
+  // not apply to static visuals (not persisted, no spawn) --
+  // say so instead of silently grid-snapping under an AI label.
   if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) {
+    if (aiSnap) {
+      window.showStudioToast?.('AI-Node Snap applies to placed objects/spawns, not static visuals -- ground snap only', false);
+    }
     const pg = window._selectedStaticVisual.proxyGroup;
     const halfH = ((window._selectedStaticVisual.bboxSize && window._selectedStaticVisual.bboxSize[1]) || 1.0) * 0.5;
     let sx = gridStep > 0 ? Math.round(pg.position.x / gridStep) * gridStep : pg.position.x;
@@ -2666,6 +2724,8 @@ function snapSelectedSpawnToGround() {
         selectionRingMesh.visible = true;
       }
       window.showStudioToast?.(`Snapped static 3D visual '${window._selectedStaticVisual.name}' to ground at Y=${hit.point.y.toFixed(2)}m`, false);
+    } else {
+      window.showStudioToast?.(`No ground hit below '${window._selectedStaticVisual.name}' -- nothing moved`, true);
     }
     return;
   }
@@ -2673,25 +2733,33 @@ function snapSelectedSpawnToGround() {
   // Case 3: Level Spawn (all.spawn)
   if (selectedSpawnIndex < 0 || !currentSpawns[selectedSpawnIndex]) return;
   const sp = currentSpawns[selectedSpawnIndex];
-  let sx = gridStep > 0 ? Math.round(sp.position[0] / gridStep) * gridStep : sp.position[0];
-  let sz = gridStep > 0 ? Math.round(sp.position[2] / gridStep) * gridStep : sp.position[2];
-  if (vertexSnap) { sx = Number((Math.round(sx / 0.7) * 0.7).toFixed(3)); sz = Number((Math.round(sz / 0.7) * 0.7).toFixed(3)); }
-  const hit = raycastGroundAt(sx, sp.position[1], sz);
-  if (hit) {
-    pushUndoSnapshot('Snap spawn to ground');
-    sp.position[0] = Number(sx.toFixed(3));
-    sp.position[1] = Number(hit.point.y.toFixed(3));
-    sp.position[2] = Number(sz.toFixed(3));
-    document.getElementById('inspPosX').value = sp.position[0];
-    document.getElementById('inspPosY').value = sp.position[1];
-    document.getElementById('inspPosZ').value = sp.position[2];
-    if (normalAlign && hit.face) {
-      alignSpawnRotationToNormal(sp, hit.face.normal);
-    }
-    selectSpawn(selectedSpawnIndex, false);
-    triggerAutoSaveSpawns();
-    window.showStudioToast?.(`Snapped spawn '${sp.entity_name || sp.name}' to ground at Y=${sp.position[1].toFixed(2)}m`, false);
+  const spawnIndexAtStart = selectedSpawnIndex;
+  let node = null;
+  try { node = await aiNodeFor(sp.position[0], sp.position[1], sp.position[2]); }
+  catch (err) { window.showStudioToast?.(`AI-Node Snap failed: ${err.message || err}`, true); return; }
+  if (selectedSpawnIndex !== spawnIndexAtStart || currentSpawns[selectedSpawnIndex] !== sp) {
+    window.showStudioToast?.('AI-Node Snap aborted: selection changed, nothing moved', true); return;
   }
+  const sx = node ? node.x : (gridStep > 0 ? Math.round(sp.position[0] / gridStep) * gridStep : sp.position[0]);
+  const sz = node ? node.z : (gridStep > 0 ? Math.round(sp.position[2] / gridStep) * gridStep : sp.position[2]);
+  const hit = raycastGroundAt(sx, sp.position[1], sz);
+  if (!hit && !node) {
+    window.showStudioToast?.(`No ground hit below '${sp.entity_name || sp.name}' -- nothing moved`, true);
+    return;
+  }
+  pushUndoSnapshot(node ? 'Snap spawn to AI node' : 'Snap spawn to ground');
+  sp.position[0] = Number(sx.toFixed(3));
+  sp.position[1] = Number((hit ? hit.point.y : node.y).toFixed(3));
+  sp.position[2] = Number(sz.toFixed(3));
+  document.getElementById('inspPosX').value = sp.position[0];
+  document.getElementById('inspPosY').value = sp.position[1];
+  document.getElementById('inspPosZ').value = sp.position[2];
+  if (normalAlign && hit && hit.face) {
+    alignSpawnRotationToNormal(sp, hit.face.normal);
+  }
+  selectSpawn(selectedSpawnIndex, false);
+  triggerAutoSaveSpawns();
+  window.showStudioToast?.(`Snapped spawn '${sp.entity_name || sp.name}' to ground at Y=${sp.position[1].toFixed(2)}m${aiSuffix(node, !hit)}`, false);
 }
 window.snapSelectedSpawnToGround = snapSelectedSpawnToGround;
 

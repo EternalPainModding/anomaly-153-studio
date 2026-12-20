@@ -230,20 +230,30 @@ def find_nearest_ai_node(level_name: str, qx: float, qy: float, qz: float, addon
             **lookup_exact_game_vertex_id(level_name, qx, qy, qz),
         }
 
-    # Python binary search + neighborhood fallback (since NodeCompressed array is sorted by packed_xz)
+    # Python fallback scan (no native lib).  Paket AB: rec_size 25
+    # (level.ai v13) packs xz as u32 at +19 and y as u16 at +23 --
+    # the old 5-byte read truncated xz to 3 bytes and read y one
+    # byte early, so the fallback returned wrong nodes for v13.
+    # Same layout as load_ai_point_cloud / the C scanner.
     pxz_off = 19 if rec_size == 25 else (rec_size - 5)
     inv_65535 = factor_y / 65535.0
-    best_id = 0
+    best_id = -1
     best_d2 = 1e30
     best_pos = [0.0, 0.0, 0.0]
 
     for i in range(vertex_count):
         off = i * rec_size + pxz_off
-        if off + 5 > len(nodes_bytes):
-            break
-        b0, b1, b2, b3, b4 = nodes_bytes[off : off + 5]
-        packed_xz = b0 | (b1 << 8) | (b2 << 16)
-        packed_y = b3 | (b4 << 8)
+        if rec_size == 25:
+            if off + 6 > len(nodes_bytes):
+                break
+            packed_xz = struct.unpack_from("<I", nodes_bytes, off)[0]
+            packed_y = struct.unpack_from("<H", nodes_bytes, off + 4)[0]
+        else:
+            if off + 5 > len(nodes_bytes):
+                break
+            b0, b1, b2, b3, b4 = nodes_bytes[off : off + 5]
+            packed_xz = b0 | (b1 << 8) | (b2 << 16)
+            packed_y = b3 | (b4 << 8)
         row = packed_xz // row_length
         col = packed_xz % row_length
         nx = min_x + row * cell_size
@@ -261,11 +271,19 @@ def find_nearest_ai_node(level_name: str, qx: float, qy: float, qz: float, addon
             best_id = i
             best_pos = [round(nx, 4), round(ny, 4), round(nz, 4)]
 
+    if best_id < 0:
+        # Never invent node 0: no record could be read.
+        return {"error": "No readable AI node in level.ai",
+                "level": level_name}
     return {
         "level_vertex_id": best_id,
         "distance": round(best_d2 ** 0.5, 4),
         "node_pos": best_pos,
         "level": level_name,
+        # Paket AB: same shape as the native path -- the fallback
+        # used to omit the GVID, so placement rebinds on machines
+        # without the native lib silently kept a stale gvid.
+        **lookup_exact_game_vertex_id(level_name, qx, qy, qz),
     }
 
 
