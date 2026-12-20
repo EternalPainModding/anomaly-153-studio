@@ -19,6 +19,8 @@ Normally, modding Anomaly requires unpacking tens of gigabytes of `.db0` archive
 
 ## Quick Start
 
+New to modding? Start with the step-by-step [Anomaly Studio Tutorial](docs/TUTORIAL.md): build your first base with dialogs and quests, validate it, export it as an MO2 package, and playtest it safely.
+
 ### 1. Download & Unpack
 Go to [**Releases (`v0.1.1-alpha`)**](https://github.com/EternalPainModding/anomaly-153-studio/releases/tag/v0.1.1-alpha) and download the archive for your system:
 - **Windows (`x86_64`):** Download `Anomaly_Studio_v0.1.1-alpha_Windows_x86_64.zip`, extract it anywhere, and launch **`AnomalyStudio.exe`**.
