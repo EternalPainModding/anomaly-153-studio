@@ -127,6 +127,8 @@ The first start takes longer. The Studio builds its cache. Later starts are much
 
 ## 4. The five tabs
 
+![The five tabs at the top: Tab 2 is the 3D world, Tab 1 is quests and dialogs, Tab 4 is export](tutorial-images/tabs-overview.png)
+
 | Tab | What it is for |
 |---|---|
 | **1. Story, Dialog & Quest Builder** | Dialogs and quests as boxes with lines. |
@@ -135,7 +137,7 @@ The first start takes longer. The Studio builds its cache. Later starts are much
 | **4. .db0 Export & Spawn Check** | Check your work and export your mod. |
 | **5. Handbook & Shortcuts** | Help inside the Studio. |
 
-![Tab 1, the quest builder: task list on the left, quest boxes in the middle, Validation: OK at the top](tutorial-images/story-quest-builder.png)
+![Tab 1, the quest builder: task list on the left, quest boxes in the middle, Validation: OK at the top](tutorial-images/quest-nodes-pins.png)
 
 At the bottom is the **console**. It writes down what happens — also errors. If something does not work, look there first.
 
@@ -189,7 +191,7 @@ The station already has a camp with campfires and guard paths. We will **add** o
 5. **Turn it:** press `E`. **Bigger or smaller:** press `S`.
 6. **Undo:** `Ctrl + Z`. Try it. Then `Ctrl + Y` to bring it back.
 
-![The station up close, with the Placement panel: Place on Terrain, Terrain CFORM Snap, Snap to Ground](tutorial-images/placed-snapped.png)
+![A placed object selected: Personal stash label and coloured move arrows in the middle, inspector on the right](tutorial-images/placed-object-gizmo.png)
 
 Good habits: give clear names (`station_trader`, not `object_17`) · save often · group things that belong together.
 
@@ -198,6 +200,8 @@ Good habits: give clear names (`station_trader`, not `object_17`) · save often 
 - [ ] Undo and redo work
 
 ## 8. People and places
+
+![A placed trader selected, coloured move arrows at his feet; people stand in a T-pose in the editor and move in the game](tutorial-images/npc-close.png)
 
 A base is not just objects. Three ideas make it alive.
 
@@ -248,7 +252,7 @@ A dialog is a conversation: the NPC says something, you choose an answer, someth
 5. For each answer, add a short trader reply. End the dialog politely.
 6. Connect the boxes with lines. Save.
 
-![Quest boxes up close, each with title, text and connection points](tutorial-images/story-quest-builder.png)
+![Quest boxes up close, each with title, text and connection points](tutorial-images/quest-nodes-pins.png)
 
 Keep it short. A working three-line dialog is better than a broken novel.
 
@@ -297,7 +301,7 @@ Lines only connect where they make sense. If a line refuses, read the message �
 4. In tab 4, run the **Spawn & Load Check**.
 5. Fix, check again, repeat — until it is green.
 
-![Tab 4, export: Run Pre-Flight Check first, then Export MO2 Mod Package](tutorial-images/export-spawn-check.png)
+![Tab 4, export: Run Pre-Flight Check first, then Export MO2 Mod Package](tutorial-images/export-preflight.png)
 
 A blocked export is not the Studio being mean. It is the Studio protecting your savegame. Read the message. It names the problem.
 
