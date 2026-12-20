@@ -1955,3 +1955,132 @@ braucht echte Installation, Textur-Atlas hier ohne Pillow nicht
 prüfbar, `/api/export_db0` legt unbekannte Projekte still an.
 Nächster Schritt: Playtest an Nils' Installation (Kind-Knoten +
 Basis + Texturen) oder Graph-Persistenz.
+
+## Paket L: Graph-Persistenz als Ganzes + Export-Projekt-Gate (20.12.2026, Nacht)
+
+### Persistenz-Design (`backend/graph_persistence.py`, neu)
+
+Der Graph als Ganzes wird jetzt projektbezogen persistiert statt
+nur im Browser zu leben: `projects/<projekt>/autosave/
+state_latest.json` trägt zusätzlich `graphs` mit Einträgen pro
+`"<kind>:<graph_id>"` — `quest:<Kampagnen-Datei>`, `quest:custom`
+(keine Kampagne gemountet/geladen) oder `dialog:<Dialog-ID>`.
+Ein Eintrag (Schema v1) enthält alle Knoten inkl. `node_kind`,
+`condition_expr`/`action_expr`, Positionen, Feldern und
+`compiled_into`-Provenienz, alle typisierten Wires inkl.
+Edge-`compiled`-Provenienz, Layout-Modus, Auswahl, Projekt und
+Zeitstempel. Abgeleitete Node-`pins` werden nicht gespeichert
+(werden beim Laden neu berechnet), Legacy-Wires migrieren beim
+Speichern verlustfrei auf typisierte Pins (Paket H). API:
+`GET /api/quests/graph?kind=&graph_id=` (liest von Platte, nicht
+nur aus dem Speicher) und `POST /api/quests/graph` (projekt-
+generations-geschützt wie andere Mutationen). Geschrieben wird
+über den bestehenden Autosave-Pfad, jetzt atomar **mit**
+`state_latest.bak`-Backup des vorherigen Stands. Rückwärts-
+kompatibel: Zustände vor Paket L haben kein `graphs` und laden
+unverändert (`found: false`); Kampagnen-/Dialog-Graphen aus den
+gemounteten Configs werden nur durch einen persistierten Eintrag
+derselben Identität im selben Projekt ersetzt, der Basis-Graph
+(22 Knoten/30 Kanten) und Kampagnen sind unverändert gültig.
+
+Frontend (`studio_pro_tabs.js`): Identität + Baseline-Logik —
+Persistenz wird erst nach Laden/Restore scharf geschaltet, damit
+das Öffnen einer Kampagne/eines Dialogs den gespeicherten Graphen
+nie mit dem frischen überschreibt; danach speichert jede Änderung
+(Render, Drag-Ende, Inspector-Edit, Undo/Redo-Restore) debounced
+(500 ms) und signatur-geprüft, serialisiert gegen Überholer,
+`sendBeacon` beim Tab-Schließen, Flush vor Graph-/Projektwechsel.
+Projektwechsel verwirft den Canvas-Graphen des alten Projekts
+(kein Persistieren ins neue), die QA-Harness persistiert nie.
+Node-Rename zieht Wires + Provenienz mit (vorher dangling) und
+lehnt doppelte IDs ab. Restore zeigt einen Toast mit Knotenarten/
+Wires/Speicherzeit; ohne Kampagnen (Addon-Mount) kommt der
+`quest:custom`-Graph nach Reload zurück statt leerer Canvas.
+
+Korruption ist ehrlich statt still: strukturell kaputte Einträge
+(doppelte/fehlende Node-IDs, dangling Wires, unbekannte
+`node_kind`/Pins, inkompatible Pin-Paare, nicht-finite
+Positionen, kaputte `compiled_into`-Provenienz, Übergröße,
+Schema-/Identitäts-Mismatch, kaputtes State-JSON) liefern
+`CORRUPT_GRAPH_STATE` (409) mit allen Problemen; die Datei bleibt
+unangetastet, die UI meldet es und fällt auf den frischen Graphen
+zurück — erst ein echter Edit ersetzt den Eintrag, dann mit
+Warnung und `.bak`-Backup. Ungültige Payloads werden mit
+`INVALID_GRAPH` (400) abgelehnt, nichts wird geschrieben.
+Semantische Autor-Fehler (ungültige Condition-/Action-Expr,
+Self-Loop) sind keine Korruption: sie round-trippen wörtlich und
+der Validator flaggt sie weiter. Undo/Redo unbeschädigt:
+Graph-History wie bisher, Restores persistieren den
+wiederhergestellten Stand; Backend-Snapshots enthalten `graphs`.
+
+### Export-Projekt-Gate (`/api/export_db0`)
+
+Unbekannte Projekte werden nicht mehr still angelegt und leer
+exportiert (Fund aus Paket K): kein `project.anomaly`-Manifest
+und nicht das aktive Projekt → `PROJECT_NOT_FOUND` (404) mit
+Grund und nächstem Schritt, kein Verzeichnis, kein Archiv;
+`force=true` überstimmt Validierung, nicht dieses Gate.
+Traversal-Namen sanitisieren auf unbekannte Projekte und werden
+ebenso verweigert. Bestehende Nicht-Aktiv-Projekte exportieren
+weiter ihren eigenen Autosave-Stand; das aktive Projekt darf vor
+dem ersten Manifest-Save exportieren (First-Run-Default,
+Manifest materialisiert beim Export). Frontend-Toast zeigt jetzt
+die Fehlerursache (`error`) statt generischem „Export failed".
+
+### Sichtprüfung (Reload-Beweis)
+
+Headless Chromium (Playwright, SwiftShader), isolierte Studio-
+Kopie in `/tmp` (Repo-Zustand unberührt), Testdaten-Mount
+`new-levels-053` (0 Kampagnen/Dialoge), Server nur
+127.0.0.1:8796, danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-l/`.
+
+- Graph gebaut (`custom_quest_1 → custom_condition_2 →
+  custom_action_3 → custom_quest_4`, Event-Kette), debounced
+  gespeichert (`dirty: false`), API-Summary 2 quest/1 condition/
+  1 action, 3 Wires (`01`).
+- **Reload:** Graph identisch wieder da — Knoten (Arten,
+  Positionen, `cond_0`/`on_complete`-Tokens, `compiled_into`)
+  und Wires byte-gleich zum Stand vor Reload, 4 DOM-Karten,
+  Sidebar mit Kind-Labels, Condition-Inspector mit Provenienz,
+  Validierung OK (0/0), Simulation feuert alle vier (`02`).
+- Edit nach Restore (Disconnect Action→Quest) persistiert
+  ebenfalls: nach zweitem Reload 2 Wires, compilierte Tokens
+  retracted (`03`).
+- Export-Gate über Browser-Session: unbekanntes Projekt →
+  404 `PROJECT_NOT_FOUND` mit Grund, kein Verzeichnis angelegt.
+  Direkte API ohne Session-Token ehrlich 401.
+- 0 Page-Errors; Responses ≥400 nur Textur-404 (Pillow in der
+  QA-Umgebung, wie Paket K, kein Code-Fund).
+
+### Tests
+
+`tests/test_paket_l_graph_persistence.py` (17 Tests): Kind-Ketten-
+Roundtrip (Arten/Positionen/typisierte Wires/Provenienz, Pins
+gestrippt, Validator sauber), Reload nach simuliertem Neustart +
+`.bak`-Backup, Dialog-Graph + Legacy-Wire-Migration, ungültige
+Expr als WIP-Roundtrip, Promzone-Basis 22 Knoten unverändert
+(0 Fehler/0 Warnungen), Pre-Paket-L-Zustand, Korruption ehrlich
++ Datei unangetastet (Eintrag + JSON), Save-über-korrupt mit
+Warnung/Backup, ungültige Payloads (dangling/doppelt/unbekannte
+Art/Pin-Paar/NaN/Provenienz) schreiben nichts, Autosave-Payload-
+Gate, Projekt-Isolation + Mismatch, Export-Gate (unbekannt,
+`force`, Traversal, bestehendes Fremdprojekt mit eigenem Stand,
+aktives Projekt ohne Manifest), Frontend-Verdrahtung.
+`tests/test_export_security.py` an das neue Gate angepasst
+(Traversal-Projekt verweigert + nichts angelegt, aktiver Export
+mit bösem Archivnamen weiter contained). Gesamtsuite:
+499 → **516 grün** (1 env-gated Skip).
+
+### Offene Punkte / nächster Schritt
+
+Kein UI zum Zurücksetzen eines persistierten Kampagnen-Graphen
+auf den frischen Config-Stand (Eintrag in `state_latest.json`
+entfernen geht, `.bak` liegt daneben); ein `quest:custom`-Graph
+wird nur ohne Kampagnen automatisch wiederhergestellt (mit
+gemounteter Basis lädt die erste Kampagne, Custom-Graph bleibt
+gespeichert, aber ohne Auswahl-UI unerreichbar). Gruppen weiter
+flach, Index-Vollständigkeit + Texturen brauchen Nils' echte
+Installation. Nächster Schritt: Playtest an Nils' Installation
+(Graph-Persistenz in echter Kampagne + Basis + Texturen) oder
+Graph-Reset/Custom-Auswahl-UI.
