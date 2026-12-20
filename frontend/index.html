@@ -2406,9 +2406,9 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
   mapScene.add(patrolGroup);
 
   const transitionCount = Array.isArray(spData.level_changers) ? spData.level_changers.length : 0;
-  const spawnSourceNote = spData.spawns_source === 'parsed_spawn_files'
-    ? ' (parsed all.spawn/level.spawn, read-only)'
-    : (spData.warning ? ` (${spData.warning})` : '');
+  const spawnSourceNote = (spData.spawns_source === 'parsed_spawn_files'
+    ? ' (parsed all.spawn/level.spawn, read-only)' : '')
+    + (spData.warning ? ` (${spData.warning})` : '');
   // Final meta; while atlas/splat textures are still building
   // server-side, _textureDone keeps an honest pending note on it
   // and removes it when the last one arrives (Paket P).

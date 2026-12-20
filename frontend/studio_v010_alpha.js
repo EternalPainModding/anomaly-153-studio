@@ -1306,6 +1306,7 @@
                       <span style="color:#94a3b8;"> (${escapeHtml(p.project_id)} v${escapeHtml(p.manifest?.version || "0.1.0")})</span>
                       <div style="font-size:10px;color:#64748b;">3D Objects: ${p.stats?.placed_objects_count || 0} | Quests: ${p.stats?.quest_edits_count || 0} | Snapshots: ${p.stats?.snapshots_count || 0}</div>
                       ${p.stats_warning ? `<div style="font-size:10px;color:#fbbf24;">Counts unreliable: ${escapeHtml(p.stats_warning)}</div>` : ""}
+                      ${p.manifest_warning ? `<div style="font-size:10px;color:#fbbf24;">Manifest unreliable: ${escapeHtml(p.manifest_warning)}</div>` : ""}
                     </div>
                     ${
                       p.is_active

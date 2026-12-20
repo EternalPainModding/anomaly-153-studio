@@ -173,14 +173,35 @@ def _project_spawns_file(file_key: str, project: str) -> Path:
 
 
 def _legacy_spawn_claim(file_key: str):
-    """Project that claimed the legacy global spawn cache, or None."""
+    """(claim, corrupt_reason) for the legacy global spawn cache.
+
+    Paket AT: Paket AS fixed the export path, but this read path
+    still counted a corrupt claim file as "unclaimed" and served
+    the legacy cache to whichever project was active -- another
+    project's spawns on screen, then saved under the active
+    project.  Only a genuinely missing meta (or one without a
+    project claim) keeps the legacy migration assumption; corrupt
+    meta excludes the legacy cache and warns (owner unknown).
+    """
     meta = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_spawns.meta.json")
+    if not meta.is_file():
+        return None, None
     try:
         data = json.loads(meta.read_text(encoding="utf-8"))
-        claim = data.get("project") if isinstance(data, dict) else None
-        return claim if isinstance(claim, str) and claim else None
-    except Exception:
-        return None
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        logging.getLogger(__name__).warning(
+            "Legacy spawn claim %s corrupt (%s); legacy cache "
+            "excluded, owner unknown", meta, reason)
+        return None, reason
+    if not isinstance(data, dict):
+        reason = "meta is not a JSON object"
+        logging.getLogger(__name__).warning(
+            "Legacy spawn claim %s corrupt (%s); legacy cache "
+            "excluded, owner unknown", meta, reason)
+        return None, reason
+    claim = data.get("project")
+    return (claim if isinstance(claim, str) and claim else None), None
 
 
 def _service_status(payload) -> int:
@@ -658,14 +679,14 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if quest_item_cloner_service and hasattr(quest_item_cloner_service, "list_custom_quest_items"):
                 self.send_json(quest_item_cloner_service.list_custom_quest_items())
             else:
-                self.send_json({"ok": True, "items": []})
+                self.send_json({"ok": False, "error": "quest_item_cloner_service not loaded"}, 503)
             return
 
         if path == "/api/quests/campaign_templates":
             if story_campaign_presets_service and hasattr(story_campaign_presets_service, "get_quest_campaign_templates"):
                 self.send_json(story_campaign_presets_service.get_quest_campaign_templates())
             else:
-                self.send_json({"ok": True, "templates": []})
+                self.send_json({"ok": False, "error": "story_campaign_presets_service not loaded"}, 503)
             return
 
         if path == "/api/spawns/catalog":
@@ -674,7 +695,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 q = qs.get("q", [""])[0]
                 self.send_json(spawn_catalog_service.get_verified_spawn_catalog(category=cat, query=q))
             else:
-                self.send_json({"ok": True, "catalog": {}})
+                self.send_json({"ok": False, "error": "spawn_catalog_service not loaded"}, 503)
             return
 
         if path == "/api/quests/overview":
@@ -829,9 +850,17 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             # is unclaimed or claimed by this project.
             active_project = project_scope.active_project_id()
             sp_project = _project_spawns_file(file_key, active_project)
-            legacy_claim = _legacy_spawn_claim(file_key)
+            legacy_claim, legacy_claim_corrupt = _legacy_spawn_claim(file_key)
+            legacy_claim_warning = None
+            if legacy_claim_corrupt is not None:
+                legacy_claim_warning = (
+                    f"Legacy spawn cache for {lvl} excluded: its "
+                    f"project claim file is corrupt "
+                    f"({legacy_claim_corrupt}), so its owner is "
+                    "unknown; fix or remove the claim file to use it")
             spawn_candidates = [sp_project]
-            if legacy_claim is None or legacy_claim == active_project:
+            if legacy_claim_corrupt is None and (
+                    legacy_claim is None or legacy_claim == active_project):
                 spawn_candidates.append(sp_cache)
             spawn_candidates.append(sp_base)
             pt_cache = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_patrols.json")
@@ -839,7 +868,9 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             cache_key = None
             try:
                 key_parts = []
-                for cand in spawn_candidates + [pt_file]:
+                claim_meta = safe_join(
+                    SPAWNS_CACHE_DIR, f"{file_key}_spawns.meta.json")
+                for cand in spawn_candidates + [pt_file, claim_meta]:
                     try:
                         stat = cand.stat()
                         key_parts.append((str(cand), stat.st_mtime_ns, stat.st_size))
@@ -884,6 +915,9 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if isinstance(patrols, dict):
                 patrols = list(patrols.values())
             payload = {"level": lvl, "spawns": spawns, "patrols": patrols}
+            if legacy_claim_warning:
+                payload["legacy_spawn_claim_warning"] = legacy_claim_warning
+                payload["warning"] = legacy_claim_warning
             has_cache_file = any(cand.is_file()
                                  for cand in spawn_candidates)
             if not has_cache_file or qs.get("source", [""])[0] == "parsed":
@@ -904,8 +938,11 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                     payload["level_changers"] = parsed["level_changers"]
                     payload["section_counts"] = parsed["section_counts"]
                     payload["read_only"] = True
-                    if parsed["warnings"]:
-                        payload["warning"] = "; ".join(parsed["warnings"])
+                    _warns = list(parsed["warnings"])
+                    if legacy_claim_warning:
+                        _warns.append(legacy_claim_warning)
+                    if _warns:
+                        payload["warning"] = "; ".join(_warns)
                     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                     self.send_json_bytes(body)
                     return
@@ -914,6 +951,8 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                     f"No spawn data for {lvl}: "
                     f"{parsed.get('error', 'unknown error')}"
                 )
+                if legacy_claim_warning:
+                    payload["warning"] += f"; {legacy_claim_warning}"
                 if parsed.get("level_spawn_error"):
                     payload["warning"] += (
                         f" (level.spawn: {parsed['level_spawn_error']})")

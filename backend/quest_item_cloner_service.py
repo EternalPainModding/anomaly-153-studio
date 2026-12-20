@@ -165,20 +165,51 @@ def _sanitize_section_id(raw_id: str) -> str:
     return cleaned
 
 
-def _load_stored_items() -> list:
+def _load_stored_items_status():
+    """(items, warning, unrecoverable).  Paket AT: a corrupt store
+    read as "no custom items" (log only); the next clone/delete
+    then overwrote it with just the new/remaining items and
+    claimed success.  A readable mirror recovers with a warning;
+    with no readable copy, writes refuse instead of overwriting."""
+    seen = []
     for path in (CUSTOM_QUEST_ITEMS_PATH, MIRROR_QUEST_ITEMS_PATH):
-        if path.is_file():
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(data, dict) and isinstance(data.get("items"), list):
-                    return data["items"]
-                if isinstance(data, list):
-                    return data
-            except Exception:
-                logger.warning(
-                    "Stored quest items %s unreadable", path, exc_info=True
-                )
-    return []
+        if path not in seen:
+            seen.append(path)
+    corrupt = []
+    for path in seen:
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("items"), list):
+                items = data["items"]
+            elif isinstance(data, list):
+                items = data
+            else:
+                raise ValueError(
+                    "custom quest items file has no items list")
+        except Exception as exc:
+            logger.warning(
+                "Stored quest items %s unreadable", path, exc_info=True
+            )
+            corrupt.append(f"{path.name} ({type(exc).__name__}: {exc})")
+            continue
+        if corrupt:
+            return items, (
+                "custom quest items store corrupt: "
+                + "; ".join(corrupt)
+                + f"; recovered {len(items)} item(s) from {path.name}"), False
+        return items, None, False
+    if corrupt:
+        return [], (
+            "custom quest items store corrupt: " + "; ".join(corrupt)
+            + "; saved items are not shown and clone/delete/bundle "
+            "are refused until the file is fixed or removed"), True
+    return [], None, False
+
+
+def _load_stored_items() -> list:
+    return _load_stored_items_status()[0]
 
 
 def _save_stored_items(items: list) -> str:
@@ -413,7 +444,10 @@ def clone_quest_item_to_ltx(payload: dict) -> dict:
 
     item_record[project_scope.PROJECT_TAG] = project_scope.active_project_id()
     with _ITEMS_LOCK:
-        items = _load_stored_items()
+        items, store_warning, store_corrupt = _load_stored_items_status()
+        if store_corrupt:
+            return {"ok": False, "code": "CUSTOM_QUEST_ITEMS_CORRUPT",
+                    "error": store_warning + "; nothing was cloned"}
         if any(isinstance(it, dict)
                and project_scope.entry_project(it) is None for it in items):
             project_scope.backup_before_migration(CUSTOM_QUEST_ITEMS_PATH)
@@ -448,6 +482,7 @@ def clone_quest_item_to_ltx(payload: dict) -> dict:
         "string_xml_en": xml_snippet_en,
         "string_xml_ru": xml_snippet_ru,
         "index_path": index_path,
+        "store_warning": store_warning,
         "total_custom_items": len(items),
         "bundle": bundle_result,
     }
@@ -470,8 +505,14 @@ def bundle_quest_items_into_gamedata(gamedata_dir, items: list = None) -> dict:
                 "error": str(exc), "gamedata_dir": str(gamedata_dir),
                 "item_count": 0, "copied_meshes": [], "missing_meshes": []}
     if items is None:
+        stored, store_warning, store_corrupt = _load_stored_items_status()
+        if store_corrupt:
+            return {"ok": False, "code": "CUSTOM_QUEST_ITEMS_CORRUPT",
+                    "error": store_warning + "; nothing was bundled",
+                    "gamedata_dir": str(gd_path), "item_count": 0,
+                    "copied_meshes": [], "missing_meshes": []}
         items = project_scope.scoped_list(
-            _load_stored_items(), project_scope.active_project_id())
+            stored, project_scope.active_project_id())
 
     ltx_dir = gd_path / "configs" / "items" / "items"
     dltx_dir = gd_path / "configs"
@@ -551,10 +592,12 @@ def bundle_quest_items_into_gamedata(gamedata_dir, items: list = None) -> dict:
 
 def list_custom_quest_items() -> dict:
     """Returns the active project's custom quest items + templates."""
+    stored, store_warning, _corrupt = _load_stored_items_status()
     items = project_scope.scoped_list(
-        _load_stored_items(), project_scope.active_project_id())
+        stored, project_scope.active_project_id())
     return {
         "ok": True,
+        "store_warning": store_warning,
         "count": len(items),
         "index_path": str(CUSTOM_QUEST_ITEMS_PATH),
         "items": items,
@@ -566,7 +609,12 @@ def delete_custom_quest_item(section_id: str) -> dict:
     """Deletes a custom quest item by section_id from custom_quest_items.json."""
     target = _sanitize_section_id(section_id)
     with _ITEMS_LOCK:
-        items = _load_stored_items()
+        items, store_warning, store_corrupt = _load_stored_items_status()
+        if store_corrupt:
+            return {"ok": False, "code": "CUSTOM_QUEST_ITEMS_CORRUPT",
+                    "error": store_warning + "; nothing was deleted",
+                    "deleted": False, "removed_count": 0,
+                    "section_id": target}
         active = project_scope.active_project_id()
         filtered = [it for it in items
                     if it.get("section_id") != target

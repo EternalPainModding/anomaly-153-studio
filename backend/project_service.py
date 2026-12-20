@@ -133,6 +133,27 @@ def default_manifest(project_id: str, title: str = "", version: str = "0.1.0", d
     }
 
 
+def manifest_corrupt_reason(project_id: str):
+    """Why project.anomaly is unreadable, or None if fine/missing.
+
+    Paket AT: a corrupt manifest silently read as defaults (fake
+    title/version/entry points in the project list), and the next
+    save_manifest overwrote it with those defaults.  The summary
+    surfaces this; save_manifest refuses instead of overwriting.
+    """
+    pid = sanitize_project_id(project_id)
+    mfile = _project_dir(pid, create=False) / "project.anomaly"
+    if not mfile.is_file():
+        return None
+    try:
+        loaded = json.loads(mfile.read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            return "manifest is not a JSON object"
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return None
+
+
 def load_manifest(project_id: str, create: bool = False) -> Dict[str, Any]:
     """Read a manifest.  Read-only by default (B07): a missing project
     yields the default manifest in memory without creating the tree
@@ -151,6 +172,10 @@ def _load_manifest_locked(project_id: str, create: bool = False) -> Dict[str, An
             loaded = json.loads(mfile.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 manifest.update(loaded)
+            else:
+                logger.warning(
+                    "Project manifest %s is not a JSON object, "
+                    "using defaults", mfile)
         except Exception:
             logger.warning(
                 "Project manifest %s unreadable, using defaults", mfile,
@@ -170,6 +195,13 @@ def save_manifest(project_id: str, updates: Optional[Dict[str, Any]] = None) -> 
 
 def _save_manifest_locked(project_id: str, updates: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     pid = sanitize_project_id(project_id)
+    corrupt = manifest_corrupt_reason(pid)
+    if corrupt is not None:
+        raise ValueError(
+            f"Project manifest for '{pid}' is corrupt ({corrupt}); "
+            "refusing to overwrite it with defaults -- fix or "
+            "remove projects/"
+            f"{pid}/project.anomaly first")
     manifest = load_manifest(pid)
     if updates:
         for k in ("title", "version", "description", "archive_name", "entry_level", "entry_campaign", "entry_dialog"):
@@ -250,6 +282,11 @@ def get_project_summary(project_id: str, active_project_id: str = "default") -> 
         "snapshots_returned": min(len(snapshots), 15),
         "snapshots_truncated": len(snapshots) > 15,
         "stats_warning": stats_warning,
+        "manifest_warning": (
+            f"project.anomaly corrupt ({_mc}); title/version/entry "
+            "points shown are defaults, not the saved manifest, "
+            "and saving the manifest is refused until it is fixed"
+            if (_mc := manifest_corrupt_reason(pid)) else None),
     }
 
 

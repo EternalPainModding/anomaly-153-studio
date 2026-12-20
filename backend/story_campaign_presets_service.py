@@ -144,18 +144,33 @@ PRESET_ITEMS: List[Dict[str, str]] = [
 ]
 
 
+def _load_custom_templates_status():
+    """(templates, warning).  Paket AT: a corrupt store read as
+    "no custom templates" (log only), and the next save overwrote
+    it with just the new template -- every saved template gone
+    from the UI while the save claimed success.  Callers surface
+    the warning; saving refuses instead of overwriting."""
+    if not CUSTOM_TEMPLATES_FILE.is_file():
+        return [], None
+    try:
+        data = json.loads(CUSTOM_TEMPLATES_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            raise ValueError("custom quest templates file is not a JSON list")
+        return data, None
+    except Exception as exc:
+        logger.warning(
+            "Custom quest templates %s unreadable",
+            CUSTOM_TEMPLATES_FILE, exc_info=True,
+        )
+        return [], (
+            f"custom quest templates file {CUSTOM_TEMPLATES_FILE.name} "
+            f"is corrupt/unreadable ({type(exc).__name__}: {exc}); "
+            "saved templates are not shown and saving is refused "
+            "until the file is fixed or removed")
+
+
 def load_custom_templates() -> List[Dict[str, Any]]:
-    if CUSTOM_TEMPLATES_FILE.is_file():
-        try:
-            data = json.loads(CUSTOM_TEMPLATES_FILE.read_text(encoding="utf-8"))
-            if isinstance(data, list):
-                return data
-        except Exception:
-            logger.warning(
-                "Custom quest templates %s unreadable",
-                CUSTOM_TEMPLATES_FILE, exc_info=True,
-            )
-    return []
+    return _load_custom_templates_status()[0]
 
 
 def save_custom_template(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -165,7 +180,10 @@ def save_custom_template(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def _save_custom_template_locked(payload: Dict[str, Any]) -> Dict[str, Any]:
     CUSTOM_TEMPLATES_FILE.parent.mkdir(parents=True, exist_ok=True)
-    custom = load_custom_templates()
+    custom, warning = _load_custom_templates_status()
+    if warning:
+        return {"ok": False, "code": "CUSTOM_TEMPLATES_CORRUPT",
+                "error": warning + "; nothing was saved"}
     raw_name = (payload.get("name_en") or payload.get("title_en") or "Custom Quest Template").strip()
     tid = payload.get("id") or ("custom_tpl_" + re.sub(r"[^a-z0-9_]+", "_", raw_name.lower()).strip("_"))
     entry = {
@@ -204,9 +222,10 @@ def _save_custom_template_locked(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def get_quest_campaign_templates() -> Dict[str, Any]:
-    custom = load_custom_templates()
+    custom, warning = _load_custom_templates_status()
     return {
         "ok": True,
+        "custom_templates_warning": warning,
         "templates": BUILTIN_QUEST_TEMPLATES + custom,
         "npcs": PRESET_NPCS,
         "locations": PRESET_LOCATIONS,
@@ -219,7 +238,8 @@ def instantiate_quest_template(payload: Dict[str, Any]) -> Dict[str, Any]:
     # silently substituting the Wolf template would build the wrong
     # quest.  Only a missing template_id keeps the historic default.
     tid = payload.get("template_id") or "wolf_carpark_box"
-    all_tpls = BUILTIN_QUEST_TEMPLATES + load_custom_templates()
+    custom, warning = _load_custom_templates_status()
+    all_tpls = BUILTIN_QUEST_TEMPLATES + custom
     tpl = next((t for t in all_tpls if t.get("id") == tid), None)
     if tpl is None:
         return {
@@ -228,6 +248,7 @@ def instantiate_quest_template(payload: Dict[str, Any]) -> Dict[str, Any]:
             "error": f"Unknown quest template: {tid}",
             "template_id": tid,
             "available_template_ids": [t.get("id") for t in all_tpls],
+            "custom_templates_warning": warning,
         }
     return {
         "ok": True,
