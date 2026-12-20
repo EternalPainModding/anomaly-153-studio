@@ -425,3 +425,131 @@ keit + Gate, ein Undo-System, Cache-/Mount-Invalidierung und
 Projekt-Scope der globalen Stores. Erst dann Eden-Capabilities und
 UE5-Blueprint-Quest-Logik darauf bauen — sonst stapeln wir wieder
 Scheiße auf Scheiße.
+
+---
+
+## Echte-Daten-Test Promzone (Phase 1.6)
+
+**Setup:** New Levels 0.53 als Test-Installation außerhalb des Repos
+(`db/mods/*.db0/.db1` + lose `gamedata/`), Server nur auf 127.0.0.1,
+keine Spieldaten im Repo (Mount-/Textur-Caches sind gitignored und
+wurden nach dem Test gelöscht). Kein Headless-Browser verfügbar, daher
+API-/Datenbelege statt Screenshots; 3D-Optik/FPS bleiben Nils' Prüfung
+auf dem Nobara-PC (Ryzen 5 5600G, 32 GB, APU).
+
+**Download-Integrität (ehrlich):** Datei 1.688.295.222 Bytes (exakt wie
+angegeben), MD5 der Datei `9ffc692e…` weicht von der ModDB-Angabe
+`9ffc7c3e…` ab. Sicher entpackt mit Pfad-Validierung (381 Einträge,
+keine Zip-Slip-Pfade, keine Symlinks); CRC-Test (`zipfile.testzip`)
+über alle Einträge: **kein Fehler**. Die Abweichung ist damit nicht
+durch einen kaputten Download erklärbar (intern konsistentes ZIP,
+exakte Größe) — vermutlich veraltete/abweichende Hash-Angabe oder
+anderer Build; Inhalt wurde trotzdem nur als Testdaten verwendet.
+
+### Gefundene Bugs — GEFIXT (mit Regressionstests)
+
+1. **Promzone lud gar nicht (Kern-Bug):** New-Levels-Archive enthalten
+   explizite Verzeichnis-Einträge im TOC (`levels/promzona/`). Der VFS
+   materialisierte sie als 0-Byte-*Datei* namens `promzona`; danach
+   scheiterte jede echte Level-Datei mit NotADirectory, der Fehler
+   wurde in `resolve_level_dir` still geschluckt → Geom/CFORM/Atlas
+   404. Fix: Verzeichnis-Einträge in `parse_toc_bytes` und beim Laden
+   alter Index-Caches überspringen (0-Byte-Dateien bleiben echt),
+   kaputte Mount-Blocker im verwalteten Cache reparieren, Mount-Fehler
+   loggen statt schlucken.
+2. **Addon-Level unsichtbar:** Level-Liste war der statische
+   34-Level-Index; Promzone & Co. konnten nicht ausgewählt werden.
+   Fix: `discover_levels()` (gepackt + lose) und Merge in
+   `/api/overview` inkl. ehrlichem `available`-Flag. Ergebnis hier:
+   34 Basis-Level (`available:false`, keine Basis-Assets) + bunker_a1
+   (lose), collaider/grimwood/poselok_ug/promzona (db0).
+3. **Lose `gamedata/` ignoriert:** bunker_a1 existiert nur lose,
+   Texturen/Configs teils lose — fürs Studio unsichtbar. Fix:
+   enthaltener Lose-Fallback in `ensure_vfs_level`/`ensure_vfs_file`
+   (Symlink-Escapes abgelehnt, Budgets wie gepackt).
+4. **SHORT2-UVs verworfen:** Guard `uv_off+8<=stride` droppte alle
+   Vertex-Buffer mit SHORT2-UV bei Offset 28/Stride 32 (Promzone:
+   12 von 64 VBs = fehlende Geometrie). Der C-Extraktor liest zwei
+   int16. Fix: deklarierte UV-Größe prüfen. Wirkung Promzone-Geom:
+   3.632.889 → **4.316.032 Verts**, 12.516.540 → **14.229.843
+   Indizes** (4,74 Mio. Tris, 6.208 Draws, 256 Textur-Gruppen).
+5. **Fake-oks bei fehlenden Daten:** `level_ai` Fehler mit HTTP 200
+   (jetzt 404), Terrain-Splat lieferte ein Beton-PNG für nicht
+   existierende Level (jetzt 404, Untergrund-Fallback nur für echte
+   Level), `level_details` behauptete `ok:true/underground` für jedes
+   fehlende File (jetzt `ok:false`), `level_spawns` leere Liste ohne
+   Hinweis (jetzt `spawns_source:"none"` + Warnung, bleibt 200 damit
+   Geometrie lädt).
+6. **AI-Sampling über Limit:** 25.525 statt max. 25.000 Knoten
+   (Floor- statt Ceil-Schritt). Jetzt 24.816, Payload 690.128 →
+   670.988 Bytes.
+
+### Performance (eigener Messpunkt, Nils: „bissl auf Performance achten“)
+
+Gemessen auf der Test-VM (4 Kerne, 8 GB), Server 127.0.0.1, Promzone.
+Kalt = Mount-/Textur-Cache geleert; warm = gleicher Serverlauf danach.
+
+| Schritt | Kalt | Warm | Payload / Ergebnis |
+|---|---|---|---|
+| Serverstart bis `/api/settings` 200 | 0,53 s | — | RSS 34 MB |
+| VFS-Index (6 Archive, 2.425 Dateien) | 10–55 ms Scan | 3–8 ms (Cache) | TOCs aller Archive lesbar |
+| `/api/overview` | <0,01 s | <0,01 s | 22.641 B, 39 Level (34+5) |
+| CFORM Promzone (inkl. Mount 323 MB Level-Dateien) | 4,85 s | 0,71 s | 111.345.164 B; 2.148.734 Verts, 3.735.968 Faces, BBox ±600 m |
+| Level-Geom Promzone | 1,82 s (Mount schon da) / 5,87 s ganz kalt | 0,30 s (MEM-Cache, nur Transfer) | 230.059.740 B; 4.316.032 Verts, 14.229.843 Indizes |
+| AI-Graph (max_nodes=25.000) | 0,08 s | 0,06 s | 670.988 B; 893.360 Knoten gesamt, 24.816 gesampelt |
+| Terrain-Splat 2048² | 1,70 s | ~0 s (Disk-Cache) | 3.685.848 B PNG |
+| Geom-Atlas 2048² (256 Kacheln) | 3,56 s | ~0 s (Disk-Cache) | 2.508.927 B PNG |
+| Level-Details (Gras) | 0,20 s | — | 1.127.793 B; 22.000 Instanzen |
+| Einzeltextur DDS→PNG 1024² | 0,23 s | ~0 s | 1.817.114 B |
+| RSS nach Promzone komplett | — | **502 MB** | Geom-Payload allein 230 MB im MEM-Cache |
+| Kalt-Summe Lade-Sequenz (sequenziell) | ≈12,2 s | ≈1,1 s | Frontend lädt CFORM/Geom/AI/Spawns parallel |
+
+Weitere Level (warm, Geom/CFORM/AI): bunker_a1 0,42/0,01/0,01 s
+(264.600 Verts), collaider 1,47/0,12/0,05 s (1.717.746),
+grimwood 1,66/0,18/0,07 s (2.100.105), poselok_ug 7,84/0,95/0,08 s
+(5.536.174 Verts, 305.755.060 B Payload). Nach allen fünf Leveln:
+RSS 753 MB — der Geom-MEM-Cache hält bis zu 4 Payloads ohne
+Byte-Limit (siehe Offen).
+
+**Optimiert (verhaltensneutral, mit Tests):** `ensure_vfs_level` und
+der Textur-Fallback scannten pro Aufruf alle VFS-Einträge. Neuer
+generationsgebundener Index (Level→Einträge, Textur-Suffix→Eintrag,
+First-Wins wie der alte Scan). Vorher bei Vanilla-Größe (~100k
+Einträge, synthetisch): Level-Scan 6,3 ms/Aufruf, Textur-Miss
+19,0 ms/Aufruf → Atlas mit 256 Texturen ≈5 s reines Scannen.
+Nachher: ~1 µs/Lookup (1.000 Lookups in 1 ms, echte Daten).
+
+### Offen / Grenzen (ehrlich)
+
+- **Keine Basis-Anomaly-Assets im Test:** Von 604 Texturen der
+  Promzone-Shader sind nur 195 im New-Levels-Paket; 409 sind
+  Basis-Spiel-Texturen. Im Atlas sind daher 173 von 256 Kacheln
+  uniform grau (fehlend) — Plain-Grau statt Textur, bis Nils'
+  echte Installation gemountet ist. Fehlende Texturen sind ein
+  ehrliches 404, kein Fake.
+- **Atlas-Cap 256 Texturen:** Promzone hat 604; Draws jenseits der
+  256 größten Textur-Gruppen fallen komplett aus der Geometrie
+  (nicht nur untexturiert). Multi-Atlas/größeres Raster ist eine
+  Konzeptentscheidung (Payload/Performance), kein Quick-Fix.
+- **Spawns:** `all.spawn` (lose, ~120 MB) und `level.spawn` werden
+  vom Spawn-Endpunkt nicht geparst → 0 Spawns mit Warnung.
+  `ogf_list`/`ltx_list` leer (nur gepackte `meshes/`/`configs/`
+  im Boot-Index; lose Configs/Meshes nicht gelistet, Boot-Listen
+  veralten bei Pfadwechsel — Cache-Konzept, anderer Worker).
+- **Speicher:** Geom-MEM-Cache ohne Byte-Cap (bis 4 Payloads,
+  hier 753 MB RSS nach 5 Leveln); CFORM ohne Cache (0,5–0,8 s
+  Neuberechnung pro Aufruf, dafür kein RAM). Byte-Cap/LRU ist
+  Cache-Konzept-Entscheidung.
+- **Baum-Culling hartcodiert:** mtype 7/11 außerhalb dreier
+  Kordon-Koordinatenboxen wird per Hash auf 1/6 ausgedünnt — gilt
+  auch für Promzone. Bewusst nicht geändert (Optik/Performance-
+  Entscheidung mit Nils am echten Bild).
+- **Mount-Cache-Priorität:** Bereits materialisierte gepackte
+  Dateien gewinnen gegen lose Overrides; Atlas-Disk-Cache kann nach
+  Geom-Änderungen stale sein (Key ohne Quell-Signatur).
+- Nicht verifiziert: 3D-Optik (Plain↔Textur-Umschaltung im Browser,
+  Atlas-UVs, Splat-Orientierung), FPS auf der 5600G-APU, Windows,
+  echte Basis-Installation (Kordon), Spawn-Edit/Export mit Promzone.
+
+Tests: 226 → **236 grün** (10 neue Regressionstests in
+`tests/test_phase16_real_data.py`, synthetische Fixtures).
