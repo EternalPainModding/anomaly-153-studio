@@ -1,0 +1,356 @@
+"""Static level geometry: level/level.geom extraction and texture atlas.
+
+Extracted verbatim from server.py (Phase 1 backend split); server.py
+re-exports these names.
+"""
+from __future__ import annotations
+
+import ctypes
+import io
+import json
+import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cform_service import FAST_CFORM_LIB  # noqa: E402
+from path_security import sanitize_component  # noqa: E402
+from studio_context import (  # noqa: E402
+    TEXTURE_CACHE_DIR,
+    UNPACKED_DIR,
+    resolve_level_dir,
+)
+from texture_pipeline import (  # noqa: E402
+    MEM_TEX_CACHE,
+    Image,
+    _atomic_write,
+    _png_bytes_ok,
+    _resize_bands,
+    is_alpha_texture,
+    normalize_tex_rel,
+    open_dds_fast,
+    resolve_dds_path,
+)
+
+MEM_LEVEL_GEOM_CACHE = {}
+MEM_LEVEL_GEOM_TEX_LIST = {}
+
+def load_level_geom_binary_payload(level_name: str) -> bytes | None:
+    """Extract all static building/structure/prop visuals from level + level.geom with their exact UVs and textures."""
+    if level_name in MEM_LEVEL_GEOM_CACHE:
+        return MEM_LEVEL_GEOM_CACHE[level_name]
+    lvl_dir = resolve_level_dir(level_name)
+    lvl_path = lvl_dir / "level"
+    geom_path = lvl_dir / "level.geom"
+    if not lvl_path.is_file() or not geom_path.is_file() or FAST_CFORM_LIB is None:
+        return None
+    try:
+        data = lvl_path.read_bytes()
+        gdata = geom_path.read_bytes()
+
+        off = 0
+        shaders = []
+        visuals_raw = b""
+        while off + 8 <= len(data):
+            cid, csz = struct.unpack_from("<II", data, off)
+            cid &= 0x7FFFFFFF
+            if cid == 2:
+                shaders = [s.decode("cp1251", "ignore") for s in data[off + 12 : off + 8 + csz].split(b"\x00")]
+            elif cid == 3:
+                visuals_raw = data[off + 8 : off + 8 + csz]
+            off += 8 + csz
+
+        goff = 0
+        vb_slices = []
+        vb_uv_offs = []
+        ib_slices = []
+        sz_map = {0: 4, 1: 8, 2: 12, 3: 16, 4: 4, 5: 4, 6: 4, 7: 8, 8: 4}
+        while goff + 8 <= len(gdata):
+            gcid, gcsz = struct.unpack_from("<II", gdata, goff)
+            gcid &= 0x7FFFFFFF
+            sub = gdata[goff + 8 : goff + 8 + gcsz]
+            goff += 8 + gcsz
+            if gcid == 9:
+                cnt = struct.unpack_from("<I", sub, 0)[0]
+                pos = 4
+                for _ in range(cnt):
+                    elems = []
+                    while True:
+                        stream, offset, vtype, method, usage, u_idx = struct.unpack_from("<HHBBBB", sub, pos)
+                        pos += 8
+                        if stream == 0xFF:
+                            break
+                        elems.append((offset, vtype, usage, u_idx))
+                    v_cnt = struct.unpack_from("<I", sub, pos)[0]
+                    pos += 4
+                    stride = sum(sz_map.get(e[1], 4) for e in elems)
+                    uv_off = 24
+                    for (e_off, e_type, e_usage, e_uidx) in elems:
+                        if e_usage == 5 and e_uidx == 0:
+                            uv_off = e_off
+                            break
+                    if stride == 32:
+                        vb_slices.append((ctypes.c_uint8 * (v_cnt * 32)).from_buffer_copy(sub, pos))
+                    else:
+                        vb_slices.append(None)
+                    vb_uv_offs.append(uv_off)
+                    pos += v_cnt * stride
+            elif gcid == 10:
+                cnt = struct.unpack_from("<I", sub, 0)[0]
+                pos = 4
+                for _ in range(cnt):
+                    i_cnt = struct.unpack_from("<I", sub, pos)[0]
+                    pos += 4
+                    ib_slices.append((ctypes.c_uint16 * i_cnt).from_buffer_copy(sub, pos))
+                    pos += i_cnt * 2
+
+        voff = 0
+        buckets: dict[str, list[tuple[int, int, int, int, int, int, tuple[float, ...] | None]]] = {}
+        seen_gcont = set()
+        tree_count = 0
+        while voff + 8 <= len(visuals_raw):
+            vcid, vcsz = struct.unpack_from("<II", visuals_raw, voff)
+            vsub = visuals_raw[voff + 8 : voff + 8 + vcsz]
+            voff += 8 + vcsz
+            soff = 0
+            sh_id = 0
+            mtype = 0
+            gcont = None
+            swi_s0 = None
+            xform_16 = None
+            bbox_6 = None
+            while soff + 8 <= len(vsub):
+                scid, scsz = struct.unpack_from("<II", vsub, soff)
+                scid &= 0x7FFFFFFF
+                ssub = vsub[soff + 8 : soff + 8 + scsz]
+                soff += 8 + scsz
+                if scid == 1 and len(ssub) >= 28:
+                    ver, mtype, sh_id = struct.unpack_from("<BBH", ssub, 0)
+                    bbox_6 = struct.unpack_from("<6f", ssub, 4)
+                elif scid == 6 and len(ssub) >= 28:
+                    # OGF_SWIDATA: 4 reserved uint32 + count uint32 + slide_window[0] (offset:uint32, num_tris:uint16, num_verts:uint16)
+                    s0_off, s0_nt, s0_nv = struct.unpack_from("<IHH", ssub, 20)
+                    if s0_nt > 0:
+                        swi_s0 = (s0_off, s0_nt * 3)
+                elif scid == 12 and len(ssub) >= 64:
+                    xform_16 = struct.unpack_from("<16f", ssub, 0)
+                elif scid == 21 and len(ssub) == 24:
+                    gcont = struct.unpack_from("<6I", ssub, 0)
+            if not gcont or mtype not in (0, 2):
+                continue
+            if mtype in (2, 11) and swi_s0 is not None and gcont[4] + swi_s0[0] + swi_s0[1] <= len(ib_slices[gcont[3]]):
+                gcont = (gcont[0], gcont[1], gcont[2], gcont[3], gcont[4] + swi_s0[0], swi_s0[1])
+            if mtype in (7, 11):
+                if xform_16 is None:
+                    continue
+                tx, ty, tz = xform_16[12], xform_16[13], xform_16[14]
+                tree_pos_key = (round(tx, 1), round(ty, 1), round(tz, 1))
+                in_key_area = (
+                    (-265.0 <= tx <= -125.0 and -210.0 <= tz <= -75.0) or
+                    (-85.0 <= tx <= 60.0 and 220.0 <= tz <= 360.0) or
+                    (-130.0 <= tx <= -20.0 and 100.0 <= tz <= 210.0)
+                )
+                if not in_key_area:
+                    h_val = ((int(round(tx)) * 73856093) ^ (int(round(tz)) * 19349663)) & 0xFFFFFFFF
+                    if (h_val % 6) != 0:
+                        continue
+                dedup_key = (gcont, tree_pos_key)
+                if dedup_key in seen_gcont:
+                    continue
+                seen_gcont.add(dedup_key)
+                if bbox_6 is not None:
+                    # Transform local bbox center/extents by xform_16 translation + approximate scale
+                    sx = (xform_16[0]**2 + xform_16[1]**2 + xform_16[2]**2) ** 0.5
+                    sy = (xform_16[4]**2 + xform_16[5]**2 + xform_16[6]**2) ** 0.5
+                    sz = (xform_16[8]**2 + xform_16[9]**2 + xform_16[10]**2) ** 0.5
+                    bbox_6 = (
+                        tx + bbox_6[0] * sx, ty + bbox_6[1] * sy, tz + bbox_6[2] * sz,
+                        tx + bbox_6[3] * sx, ty + bbox_6[4] * sy, tz + bbox_6[5] * sz,
+                    )
+            else:
+                if gcont in seen_gcont:
+                    continue
+                seen_gcont.add(gcont)
+            if gcont[0] >= len(vb_slices) or vb_slices[gcont[0]] is None or (gcont[1] + gcont[2]) * 32 > len(vb_slices[gcont[0]]) or gcont[3] >= len(ib_slices) or (gcont[4] + gcont[5]) > len(ib_slices[gcont[3]]):
+                continue
+            sh_str = shaders[sh_id] if sh_id < len(shaders) else ""
+            if "/" not in sh_str:
+                continue
+            base_tex = sh_str.split("/", 1)[1].split(",")[0].replace("\\", "/").strip()
+            low = base_tex.lower()
+            if any(k in low for k in ("terrain", "fake", "glow", "fx_", "sky", "water", "forrestwall", "antennatrees")):
+                continue
+            buckets.setdefault(base_tex, []).append((gcont[0], gcont[1], gcont[2], gcont[3], gcont[4], gcont[5], xform_16 if mtype in (7, 11) else None, bbox_6))
+
+        ordered_tex = sorted(buckets.keys(), key=lambda t: -sum(g[5] for g in buckets[t]))
+        all_draws = []
+        groups_meta = []
+        cur_idx = 0
+        total_v = 0
+        total_i = 0
+        zero_xform = (ctypes.c_float * 16)(*([0.0] * 16))
+        for t_idx, tex in enumerate(ordered_tex[:256]):
+            glist = buckets[tex]
+            grp_i = sum(g[5] for g in glist)
+            grp_v = sum(g[2] for g in glist)
+            draws_meta = []
+            grp_start_idx = cur_idx
+            for g in glist:
+                d_start = cur_idx
+                d_cnt = g[5]
+                cur_idx += d_cnt
+                total_v += g[2]
+                total_i += d_cnt
+                bb = [round(float(x), 2) for x in g[7]] if g[7] else None
+                draws_meta.append([d_start, d_cnt, g[1], g[2]] + (bb if bb else [0,0,0,0,0,0]))
+                xf = g[6]
+                if xf is not None:
+                    xf_arr = (ctypes.c_float * 16)(*xf)
+                    all_draws.append(_GeomDrawSpec(g[0], g[1], g[2], g[3], g[4], g[5], t_idx, 1, xf_arr))
+                else:
+                    all_draws.append(_GeomDrawSpec(g[0], g[1], g[2], g[3], g[4], g[5], t_idx, 0, zero_xform))
+            t_low = tex.lower()
+            is_alpha = any(k in t_low for k in ("bushes", "frond", "spruce", "pine", "birch", "poplar", "oak", "fuflo", "vetka", "setka", "rabica", "kamish", "ivy", "leaf")) and not any(k in t_low for k in ("bark", "spil", "cap"))
+            groups_meta.append({"tex": tex, "start": grp_start_idx, "count": grp_i, "tile_idx": t_idx, "alpha": is_alpha, "draws": draws_meta})
+        MEM_LEVEL_GEOM_TEX_LIST[level_name] = ordered_tex[:256]
+
+        n_vb = len(vb_slices)
+        n_ib = len(ib_slices)
+        vb_ptr_arr = (ctypes.c_void_p * n_vb)(*[ctypes.cast(b, ctypes.c_void_p) if b is not None else 0 for b in vb_slices])
+        uv_off_arr = (ctypes.c_uint32 * n_vb)(*vb_uv_offs)
+        ib_ptr_arr = (ctypes.c_void_p * n_ib)(*[ctypes.cast(b, ctypes.c_void_p) for b in ib_slices])
+        draws_arr = (_GeomDrawSpec * len(all_draws))(*all_draws)
+
+        out_pos = (ctypes.c_float * (total_v * 3))()
+        out_norm = (ctypes.c_float * (total_v * 3))()
+        out_uv = (ctypes.c_float * (total_v * 2))()
+        out_tile = (ctypes.c_float * (total_v * 2))()
+        out_idx = (ctypes.c_uint32 * total_i)()
+        v_tot = ctypes.c_uint32()
+        i_tot = ctypes.c_uint32()
+
+        FAST_CFORM_LIB.extract_level_geom_draws(
+            vb_ptr_arr, uv_off_arr, ib_ptr_arr,
+            draws_arr, len(all_draws),
+            out_pos, out_norm, out_uv, out_tile, out_idx,
+            ctypes.byref(v_tot), ctypes.byref(i_tot)
+        )
+
+        json_bytes = json.dumps(groups_meta).encode("utf-8")
+        pad = (4 - (len(json_bytes) & 3)) & 3
+        if pad:
+            json_bytes += b" " * pad
+        hdr = struct.pack("<IIII", 0x324F4547, v_tot.value, i_tot.value, len(json_bytes))
+        payload = (
+            hdr
+            + json_bytes
+            + bytes(out_pos)[: v_tot.value * 12]
+            + bytes(out_norm)[: v_tot.value * 12]
+            + bytes(out_uv)[: v_tot.value * 8]
+            + bytes(out_tile)[: v_tot.value * 8]
+            + bytes(out_idx)[: i_tot.value * 4]
+        )
+        if len(MEM_LEVEL_GEOM_CACHE) >= 4:
+            MEM_LEVEL_GEOM_CACHE.clear()
+        MEM_LEVEL_GEOM_CACHE[level_name] = payload
+        return payload
+    except Exception as exc:
+        print("load_level_geom_binary_payload error:", exc)
+        return None
+
+
+def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
+    """Build a 2048x2048 16x16 texture atlas containing up to 256 exact DDS building/prop textures for this level."""
+    # NOTE: Image used to be referenced without being imported here, so
+    # every atlas build without a pre-existing disk cache died with
+    # NameError (500 JSON to TextureLoader -> buildings stayed plain).
+    if Image is None:
+        print("[atlas] Pillow not installed -- level textures unavailable")
+        return None
+    cache_key = f"level_geom_atlas_v9:{level_name}"
+    if cache_key in MEM_TEX_CACHE:
+        return MEM_TEX_CACHE[cache_key]
+    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v9_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}.png"
+    if disk_cache.is_file():
+        data = disk_cache.read_bytes()
+        if _png_bytes_ok(data):
+            res = (data, "image/png")
+            if len(MEM_TEX_CACHE) < 256:
+                MEM_TEX_CACHE[cache_key] = res
+            return res
+    try:
+        if level_name not in MEM_LEVEL_GEOM_TEX_LIST:
+            load_level_geom_binary_payload(level_name)
+        tex_list = MEM_LEVEL_GEOM_TEX_LIST.get(level_name, [])
+        if not tex_list:
+            return None
+        TILE = 128
+        GRID = 16
+        atlas = Image.new("RGBA", (TILE * GRID, TILE * GRID), (150, 146, 138, 255))
+        lut_bright = [min(255, int(v * 1.38 + 10)) for v in range(256)]
+        lut_ident = list(range(256))
+        for idx, tex_rel in enumerate(tex_list[:256]):
+            col = idx & 15
+            row = idx >> 4
+            clean = normalize_tex_rel(tex_rel)
+            is_alpha = is_alpha_texture(clean)
+            p = resolve_dds_path(clean, level_name) or (UNPACKED_DIR / "textures" / f"{clean}.dds")
+            tile_im = None
+            if p.is_file():
+                try:
+                    raw = p.read_bytes()
+                    if len(raw) < 128:
+                        raise ValueError("truncated DDS")
+                    dh, dw, dpitch, ddepth, dmips = struct.unpack_from("<IIIII", raw, 12)
+                    fourcc = raw[84:88]
+                    if fourcc in (b"DXT1", b"DXT3", b"DXT5") and dmips > 1 and dw > TILE and dh > TILE:
+                        bsz = 8 if fourcc == b"DXT1" else 16
+                        off = 128
+                        cw, ch = dw, dh
+                        m = 0
+                        def _blocks(w_, h_):
+                            # DXT blocks cover ceil(w/4) x ceil(h/4);
+                            # floor division mis-slices NPOT mip levels.
+                            return max(1, (w_ + 3) // 4) * max(1, (h_ + 3) // 4) * bsz
+                        while cw > TILE and ch > TILE and m < dmips - 1:
+                            off += _blocks(cw, ch)
+                            cw = max(1, cw // 2)
+                            ch = max(1, ch // 2)
+                            m += 1
+                        mlen = _blocks(cw, ch)
+                        if off + mlen <= len(raw):
+                            hdr = bytearray(raw[:128])
+                            struct.pack_into("<IIIII", hdr, 12, ch, cw, mlen, 0, 1)
+                            with Image.open(io.BytesIO(bytes(hdr) + raw[off : off + mlen])) as mip_im:
+                                mip_im.load()
+                                tile_im = mip_im.copy().convert("RGBA" if is_alpha else "RGB")
+                    if tile_im is None:
+                        tile_im = open_dds_fast(p).convert("RGBA" if is_alpha else "RGB")
+                except Exception:
+                    tile_im = None
+            if tile_im is not None:
+                if tile_im.size != (TILE, TILE):
+                    # Split bands first: RGBA resize premultiplies by
+                    # alpha -> black fringes around foliage cutouts.
+                    bands = _resize_bands(list(tile_im.split()), (TILE, TILE))
+                    tile_im = Image.merge(tile_im.mode, bands)
+                if is_alpha:
+                    tile_im = tile_im.convert("RGBA").point(lut_bright * 3 + lut_ident)
+                else:
+                    tile_im = tile_im.convert("RGB").point(lut_bright * 3).convert("RGBA")
+                atlas.paste(tile_im, (col * TILE, row * TILE))
+        buf = io.BytesIO()
+        atlas.save(buf, format="PNG", compress_level=2)
+        png_bytes = buf.getvalue()
+        try:
+            TEXTURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            _atomic_write(disk_cache, png_bytes)
+        except Exception:
+            pass
+        res = (png_bytes, "image/png")
+        if len(MEM_TEX_CACHE) < 256:
+            MEM_TEX_CACHE[cache_key] = res
+        return res
+    except Exception as exc:
+        print("build_level_geom_atlas_png warning:", exc)
+        return None

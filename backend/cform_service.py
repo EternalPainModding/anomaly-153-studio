@@ -1,0 +1,171 @@
+"""Native fast_cform library loading and level.cform payload building.
+
+Extracted verbatim from server.py (Phase 1 backend split); server.py
+re-exports these names.  ``FAST_CFORM_LIB`` is None when the native
+library is missing/unloadable, exactly as before.
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_context import ROOT, resolve_level_dir  # noqa: E402
+from texture_pipeline import load_level_terrain_dds  # noqa: E402
+
+FAST_CFORM_LIB = None
+_CFORM_NAME = "fast_cform.dll" if os.name == "nt" else "libfast_cform.so"
+FAST_CFORM_SO = (ROOT / "backend" / _CFORM_NAME) if (ROOT / "backend" / _CFORM_NAME).is_file() else (Path(__file__).resolve().parent / _CFORM_NAME)
+if FAST_CFORM_SO.is_file():
+    try:
+        FAST_CFORM_LIB = ctypes.CDLL(str(FAST_CFORM_SO))
+        FAST_CFORM_LIB.build_cform_multilayer.argtypes = [
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint8),
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint8),
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_float, ctypes.c_float, ctypes.c_float,
+            ctypes.c_float, ctypes.c_float, ctypes.c_float,
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint16),
+            ctypes.POINTER(ctypes.c_uint16),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        FAST_CFORM_LIB.build_cform_multilayer.restype = ctypes.c_uint32
+        FAST_CFORM_LIB.find_nearest_ai_node.argtypes = [
+            ctypes.c_char_p,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_float,
+            ctypes.c_float,
+            ctypes.c_float,
+            ctypes.c_float,
+            ctypes.c_float,
+            ctypes.c_float,
+            ctypes.c_float,
+            ctypes.c_float,
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_float),
+        ]
+        FAST_CFORM_LIB.find_nearest_ai_node.restype = ctypes.c_uint32
+
+        class _GeomDrawSpec(ctypes.Structure):
+            _fields_ = [
+                ("vb_id", ctypes.c_uint32),
+                ("vb_off", ctypes.c_uint32),
+                ("vb_cnt", ctypes.c_uint32),
+                ("ib_id", ctypes.c_uint32),
+                ("ib_off", ctypes.c_uint32),
+                ("ib_cnt", ctypes.c_uint32),
+                ("tile_idx", ctypes.c_uint32),
+                ("has_xform", ctypes.c_uint32),
+                ("xform", ctypes.c_float * 16),
+            ]
+
+        FAST_CFORM_LIB.extract_level_geom_draws.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_void_p,
+            ctypes.POINTER(_GeomDrawSpec),
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        FAST_CFORM_LIB.extract_level_geom_draws.restype = ctypes.c_uint32
+    except Exception as e:
+        print("Warning: Could not load libfast_cform.so:", e)
+        FAST_CFORM_LIB = None
+
+
+def load_cform_binary_payload(level_name: str) -> bytes | None:
+    cform_path = resolve_level_dir(level_name) / "level.cform"
+    if not cform_path.is_file() or FAST_CFORM_LIB is None:
+        return None
+    raw_cform = cform_path.read_bytes()
+    if len(raw_cform) < 36:
+        return None
+    version, vertcount, facecount = struct.unpack_from("<III", raw_cform, 0)
+    min_x, min_y, min_z, max_x, max_y, max_z = struct.unpack_from("<ffffff", raw_cform, 12)
+    bbox = (min_x, min_y, min_z, max_x, max_y, max_z)
+
+    verts_bytes_len = vertcount * 12
+    faces_bytes_len = facecount * 16
+    if 36 + verts_bytes_len + faces_bytes_len > len(raw_cform):
+        return None
+
+    in_verts = (ctypes.c_float * (vertcount * 3)).from_buffer_copy(raw_cform, 36)
+    in_faces = (ctypes.c_uint8 * faces_bytes_len).from_buffer_copy(raw_cform, 36 + verts_bytes_len)
+
+    out_verts = (ctypes.c_float * (vertcount * 3))()
+    out_colors = (ctypes.c_float * (vertcount * 3))()
+    out_indices = (ctypes.c_uint32 * (facecount * 3))()
+    out_tri_mats = (ctypes.c_uint16 * facecount)()
+    out_tri_sectors = (ctypes.c_uint16 * facecount)()
+    out_cat_counts = (ctypes.c_uint32 * 6)()
+
+    dds_info = load_level_terrain_dds(level_name)
+    if dds_info:
+        dds_bytes, dds_w, dds_h, dds_fourcc = dds_info
+        dds_buf = (ctypes.c_uint8 * len(dds_bytes)).from_buffer_copy(dds_bytes)
+        dds_len = len(dds_bytes)
+    else:
+        dds_buf = None
+        dds_len = dds_w = dds_h = dds_fourcc = 0
+
+    rc = FAST_CFORM_LIB.build_cform_multilayer(
+        in_verts,
+        vertcount,
+        in_faces,
+        facecount,
+        dds_buf,
+        dds_len,
+        dds_w,
+        dds_h,
+        dds_fourcc,
+        min_x, min_y, min_z,
+        max_x, max_y, max_z,
+        out_verts,
+        out_colors,
+        out_indices,
+        out_tri_mats,
+        out_tri_sectors,
+        out_cat_counts,
+    )
+
+    out_hdr = struct.pack(
+        "<IIIffffffIIIIII",
+        0x4D524643,
+        vertcount,
+        rc,
+        *bbox,
+        out_cat_counts[0],
+        out_cat_counts[1],
+        out_cat_counts[2],
+        out_cat_counts[3],
+        out_cat_counts[4],
+        out_cat_counts[5],
+    )
+    return (
+        out_hdr
+        + bytes(out_verts)
+        + bytes(out_colors)
+        + bytes(out_indices)[: rc * 12]
+        + bytes(out_tri_mats)[: rc * 2]
+        + bytes(out_tri_sectors)[: rc * 2]
+    )

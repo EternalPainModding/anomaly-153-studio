@@ -28,10 +28,18 @@ common X-Ray Monolith 1.5.3 engine crashes and quest/logic bugs:
 from __future__ import annotations
 
 import json
+import logging
 import re
-import shutil
+import sys
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atomic_io import atomic_copy_file  # noqa: E402
+from path_security import PathTraversalError, safe_join, sanitize_component  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 GVID_INDEX_PATH = ROOT_DIR / "anomaly_studio" / "index" / "game_graph_gvids.json"
@@ -42,6 +50,16 @@ UNPACKED_SCRIPTS_DIR = UNPACKED_DIR / "scripts"
 
 _GVID_CACHE: Optional[Dict[str, Any]] = None
 _VANILLA_ENG_STRINGS_CACHE: Optional[Set[str]] = None
+_CACHE_LOCK = threading.RLock()
+
+
+def _contained(base: Path, rel: str) -> Optional[Path]:
+    """safe_join that returns None (and logs) instead of raising."""
+    try:
+        return safe_join(base, rel)
+    except PathTraversalError:
+        logger.warning("Blocked path escaping %s: %r", base, rel)
+        return None
 
 
 def _resolve_gamedata_dir(gamedata_dir: Union[str, Path]) -> Path:
@@ -133,6 +151,11 @@ def _strip_lua_comments_and_strings(code: str) -> str:
 
 def _load_gvid_index() -> Dict[str, Any]:
     """Loads and caches `game_graph_gvids.json`."""
+    with _CACHE_LOCK:
+        return _load_gvid_index_locked()
+
+
+def _load_gvid_index_locked() -> Dict[str, Any]:
     global _GVID_CACHE
     if _GVID_CACHE is not None:
         return _GVID_CACHE
@@ -149,7 +172,9 @@ def _load_gvid_index() -> Dict[str, Any]:
                 raw_data = json.loads(cand.read_text(encoding="utf-8", errors="ignore"))
                 break
             except Exception:
-                pass
+                logger.debug(
+                    "Could not read GVID index %s", cand, exc_info=True
+                )
 
     by_level_ranges: Dict[str, Tuple[int, int]] = {}
     by_level_sets: Dict[str, Set[int]] = {}
@@ -209,7 +234,10 @@ def _resolve_level_name(level_name: str, by_level_ranges: Dict[str, Tuple[int, i
 
 def _level_short_name(level_name: str) -> str:
     """Converts e.g. `l01_escape` -> `escape`, `k00_marsh` -> `marsh` for `dialogs_<level>.xml`."""
-    return re.sub(r"^[kluy]\d+[u]?_", "", level_name)
+    # The result becomes part of a file name: strip any separators.
+    return sanitize_component(
+        re.sub(r"^[kluy]\d+[u]?_", "", str(level_name)), fallback="escape"
+    )
 
 
 # ============================================================================
@@ -334,13 +362,13 @@ def _collect_dialogs_from_xml_with_includes(
     # Resolve #include "gameplay\..." or #include "gameplay/..."
     for inc in re.findall(r'#include\s+"([^"]+)"', raw_no_comments):
         inc_rel = inc.replace("\\", "/").lstrip("/")
-        cand_mod = gd_configs / inc_rel
-        cand_unpacked = UNPACKED_CONFIGS_DIR / inc_rel
-        if cand_mod.is_file():
+        cand_mod = _contained(gd_configs, inc_rel)
+        cand_unpacked = _contained(UNPACKED_CONFIGS_DIR, inc_rel)
+        if cand_mod is not None and cand_mod.is_file():
             sub_ids, sub_missing = _collect_dialogs_from_xml_with_includes(cand_mod, gd_configs, visited)
             dialog_ids.update(sub_ids)
             missing_includes.extend(sub_missing)
-        elif cand_unpacked.is_file():
+        elif cand_unpacked is not None and cand_unpacked.is_file():
             sub_ids, sub_missing = _collect_dialogs_from_xml_with_includes(cand_unpacked, gd_configs, visited)
             dialog_ids.update(sub_ids)
             missing_includes.extend(sub_missing)
@@ -376,9 +404,10 @@ def dialog_xml_include_check(gamedata_dir: Union[str, Path], level_name: str = "
                     })
 
     short_lvl = _level_short_name(level_name)
+    safe_level = sanitize_component(str(level_name), fallback="l01_escape")
     primary_xml_names = [f"dialogs_{short_lvl}.xml"]
-    if f"dialogs_{level_name}.xml" not in primary_xml_names:
-        primary_xml_names.append(f"dialogs_{level_name}.xml")
+    if f"dialogs_{safe_level}.xml" not in primary_xml_names:
+        primary_xml_names.append(f"dialogs_{safe_level}.xml")
 
     reachable_ids: Set[str] = set()
     all_mod_gp_ids: Dict[str, str] = {}
@@ -491,11 +520,17 @@ def lua_callback_check(gamedata_dir: Union[str, Path], level_name: str = "l01_es
                     if not mod_name or not func_name:
                         continue
 
-                    mod_script = scripts_dir / f"{mod_name}.script"
-                    unp_script = UNPACKED_SCRIPTS_DIR / f"{mod_name}.script"
+                    mod_script = _contained(scripts_dir, f"{mod_name}.script")
+                    unp_script = _contained(UNPACKED_SCRIPTS_DIR, f"{mod_name}.script")
 
-                    found_in_mod = _script_has_function(mod_script, func_name, mod_name)
-                    found_in_vanilla = False if found_in_mod else _script_has_function(unp_script, func_name, mod_name)
+                    found_in_mod = (
+                        _script_has_function(mod_script, func_name, mod_name)
+                        if mod_script is not None else False
+                    )
+                    found_in_vanilla = (
+                        False if found_in_mod or unp_script is None
+                        else _script_has_function(unp_script, func_name, mod_name)
+                    )
                     ok = found_in_mod or found_in_vanilla
 
                     checked_callbacks.append({
@@ -508,7 +543,7 @@ def lua_callback_check(gamedata_dir: Union[str, Path], level_name: str = "l01_es
                     })
 
                     if not ok:
-                        if not mod_script.is_file() and not unp_script.is_file():
+                        if not (mod_script and mod_script.is_file()) and not (unp_script and unp_script.is_file()):
                             errors.append(
                                 f"[lua_callback_check] {rel_xml}: <{tag_type}>{mod_name}.{func_name}</{tag_type}> "
                                 f"verweist auf fehlendes Skript 'gamedata/scripts/{mod_name}.script'."
@@ -535,6 +570,11 @@ def lua_callback_check(gamedata_dir: Union[str, Path], level_name: str = "l01_es
 # CHECK 4: String Table Check (<text> in XMLs + title/descr/inv_name/description in LTX)
 # ============================================================================
 def _load_vanilla_eng_string_ids() -> Set[str]:
+    with _CACHE_LOCK:
+        return _load_vanilla_eng_string_ids_locked()
+
+
+def _load_vanilla_eng_string_ids_locked() -> Set[str]:
     global _VANILLA_ENG_STRINGS_CACHE
     if _VANILLA_ENG_STRINGS_CACHE is not None:
         return _VANILLA_ENG_STRINGS_CACHE
@@ -547,7 +587,9 @@ def _load_vanilla_eng_string_ids() -> Set[str]:
                 raw = xf.read_text(encoding="cp1251", errors="ignore")
                 ids.update(m.strip() for m in rx.findall(raw))
             except Exception:
-                pass
+                logger.debug(
+                    "Could not read vanilla string table %s", xf, exc_info=True
+                )
     _VANILLA_ENG_STRINGS_CACHE = ids
     return ids
 
@@ -689,21 +731,27 @@ def ogf_visual_check(gamedata_dir: Union[str, Path], level_name: str = "l01_esca
                 if not vis_norm.lower().endswith(".ogf"):
                     vis_norm += ".ogf"
 
-                unp_path = UNPACKED_MESHES_DIR / vis_norm
-                mod_path = mod_meshes_dir / vis_norm
+                # visual = ..\..\outside.ogf must neither read from
+                # outside the unpacked meshes nor write outside
+                # gamedata/meshes/ during the auto-copy.
+                unp_path = _contained(UNPACKED_MESHES_DIR, vis_norm)
+                mod_path = _contained(mod_meshes_dir, vis_norm)
 
-                exists_unpacked = unp_path.is_file()
-                exists_mod = mod_path.is_file()
+                exists_unpacked = unp_path is not None and unp_path.is_file()
+                exists_mod = mod_path is not None and mod_path.is_file()
                 copied_now = False
 
-                if exists_unpacked and not exists_mod:
+                if exists_unpacked and not exists_mod and mod_path is not None:
                     try:
-                        mod_path.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(unp_path, mod_path)
+                        atomic_copy_file(unp_path, mod_path)
                         exists_mod = True
                         copied_now = True
                         auto_copied.append(vis_norm)
                     except Exception as exc:
+                        logger.warning(
+                            "Could not auto-copy mesh %s to %s",
+                            unp_path, mod_path, exc_info=True,
+                        )
                         warnings.append(
                             f"[ogf_visual_check] Konnte '{vis_norm}' nicht automatisch nach "
                             f"gamedata/meshes/ kopieren: {exc}"
@@ -915,6 +963,53 @@ def run_xray_mod_typechecker(
     and returns `{"ok": bool, "checks": [...], "errors": [...], "warnings": [...]}`.
     """
     gd_dir = _resolve_gamedata_dir(gamedata_dir)
+
+    # A missing or empty gamedata must FAIL, not vacuously pass all
+    # seven checks because there was nothing to check (B11).
+    if not gd_dir.is_dir() or not any(p.is_file() for p in gd_dir.rglob("*")):
+        reason = (
+            f"gamedata directory does not exist: {gd_dir}"
+            if not gd_dir.is_dir()
+            else f"gamedata directory is empty (no files): {gd_dir}"
+        )
+        logger.warning("X-Ray typechecker: %s", reason)
+        check_defs = [
+            ("gvid_check", "Check 1: Game Graph GVID Range Verification"),
+            ("dialog_xml_include_check", "Check 2: Dialog XML & #include Reachability (CXML_IdToIndex<CPhraseDialog>::GetById)"),
+            ("lua_callback_check", "Check 3: Dialog XML <action> & <precondition> Lua Callback Verification"),
+            ("string_table_check", "Check 4: String Table ID Verification (Dialog XMLs & LTX -> text/eng/*.xml)"),
+            ("ogf_visual_check", "Check 5: OGF Visual Mesh Verification & Auto-Bundle into gamedata/meshes/"),
+            ("pickup_callback_check", "Check 6: Quest Item Pickup Callback (actor_on_item_take & story_objects.register)"),
+            ("alao_lua_check", "Check 7: ALAO Static Lua Check (Syntax Balance, db.actor Caching, table.insert)"),
+        ]
+        checks = [
+            {
+                "id": cid,
+                "name": name,
+                "ok": False,
+                "status": "failed",
+                "errors": [f"[{cid}] Not run: {reason}"],
+                "warnings": [],
+            }
+            for cid, name in check_defs
+        ]
+        return {
+            "ok": False,
+            "code": "GAMEDATA_MISSING_OR_EMPTY",
+            "error": reason,
+            "level_name": level_name,
+            "gamedata_dir": str(gd_dir),
+            "checks": checks,
+            "errors": [reason],
+            "warnings": [],
+            "summary": {
+                "total_checks": len(checks),
+                "passed_checks": 0,
+                "failed_checks": len(checks),
+                "error_count": 1,
+                "warning_count": 0,
+            },
+        }
 
     checks = [
         gvid_check(gd_dir, level_name=level_name),

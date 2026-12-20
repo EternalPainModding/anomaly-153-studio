@@ -7,24 +7,34 @@ Computes topography-dependent color per instance based on:
 - Local terrain slope (gradient across neighboring 2m x 2m DetailSlots)
 - Micro-depression / valley moisture (lush dark green in hollows, dry ochre/olive on steep slopes & ridges)
 """
+import logging
 import math
 import struct
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from path_security import safe_join, sanitize_component  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 ROOT = (Path(os.environ['ANOMALY_STUDIO_ROOT']).resolve() if os.environ.get('ANOMALY_STUDIO_ROOT') else (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent.parent))
 UNPACKED = ROOT / ".studio_cache" / "vfs_mount"
 EXPORTS = ROOT / "exports"
 
 def load_level_details_grass(level_name: str = "l01_escape", max_instances: int = 25000) -> dict:
+    # level_name becomes part of file paths: reduce to one component.
+    level_name = sanitize_component(str(level_name), fallback="l01_escape")
     try:
         import db0_vfs
         db0_vfs.ensure_vfs_level(level_name)
     except Exception:
-        pass
+        logger.debug(
+            "Could not materialize level %s from VFS", level_name, exc_info=True
+        )
     candidates = [
-        ROOT / ".studio_cache" / "vfs_mount" / "levels" / level_name / "level.details",
-        EXPORTS / f"Operation_Sunken_Convoy_{level_name}" / "gamedata" / "levels" / level_name / "level.details",
-        UNPACKED / "levels" / level_name / "level.details",
+        safe_join(ROOT / ".studio_cache" / "vfs_mount" / "levels", level_name, "level.details"),
+        safe_join(EXPORTS, f"Operation_Sunken_Convoy_{level_name}", "gamedata", "levels", level_name, "level.details"),
+        safe_join(UNPACKED / "levels", level_name, "level.details"),
     ]
     det_path = next((c for c in candidates if c.is_file()), None)
     if not det_path:

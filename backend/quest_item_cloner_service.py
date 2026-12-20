@@ -11,15 +11,22 @@ Provides:
   so Base-Anomaly players without unpacked db archives never hit a ModelPool crash.
 """
 import json
+import logging
 import re
-import shutil
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from path_security import PathTraversalError, safe_join  # noqa: E402
+from atomic_io import atomic_copy_file, atomic_write_bytes, atomic_write_text  # noqa: E402
+from path_security import PathTraversalError, safe_join, sanitize_ltx_value  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+# Serializes custom_quest_items.json read-modify-write cycles.
+_ITEMS_LOCK = threading.RLock()
 
 ROOT = Path(__file__).resolve().parent.parent
 UNPACKED_DIR = ROOT / ".studio_cache" / "vfs_mount"
@@ -163,7 +170,9 @@ def _load_stored_items() -> list:
                 if isinstance(data, list):
                     return data
             except Exception:
-                pass
+                logger.warning(
+                    "Stored quest items %s unreadable", path, exc_info=True
+                )
     return []
 
 
@@ -176,11 +185,15 @@ def _save_stored_items(items: list) -> str:
         "items": items,
     }
     serialized = json.dumps(payload, indent=2, ensure_ascii=False)
-    CUSTOM_QUEST_ITEMS_PATH.write_text(serialized, encoding="utf-8")
+    atomic_write_text(CUSTOM_QUEST_ITEMS_PATH, serialized, encoding="utf-8", backup=True)
     try:
-        MIRROR_QUEST_ITEMS_PATH.write_text(serialized, encoding="utf-8")
+        if MIRROR_QUEST_ITEMS_PATH != CUSTOM_QUEST_ITEMS_PATH:
+            atomic_write_text(MIRROR_QUEST_ITEMS_PATH, serialized, encoding="utf-8")
     except Exception:
-        pass
+        logger.warning(
+            "Could not mirror quest items to %s",
+            MIRROR_QUEST_ITEMS_PATH, exc_info=True,
+        )
     return str(CUSTOM_QUEST_ITEMS_PATH)
 
 
@@ -217,17 +230,17 @@ def get_vanilla_quest_item_templates() -> dict:
 
 
 def _render_item_ltx_block(item: dict) -> str:
-    sec = item["section_id"]
-    parent = item.get("parent_section", "tch_quest")
+    sec = _sanitize_section_id(str(item["section_id"]))
+    parent = _sanitize_section_id(str(item.get("parent_section", "tch_quest")))
     quest_flag = "true" if item.get("quest_item", True) else "false"
     trade_flag = "true" if item.get("can_trade", False) else "false"
     lines = [
-        f"; --- Custom Quest Item: {item.get('name_en') or sec} (Template: {item.get('template_id')}) ---",
+        f"; --- Custom Quest Item: {sanitize_ltx_value(item.get('name_en') or sec)} (Template: {sanitize_ltx_value(item.get('template_id'))}) ---",
         f"[{sec}]:{parent}",
         f'$spawn                                   = "quest_items\\{sec}"',
-        f"kind                                     = {item.get('kind', 'i_quest')}",
-        f"visual                                   = {item['visual']}",
-        f"story_id                                 = {item.get('story_id', sec)}",
+        f"kind                                     = {sanitize_ltx_value(item.get('kind', 'i_quest'))}",
+        f"visual                                   = {sanitize_ltx_value(item['visual'])}",
+        f"story_id                                 = {sanitize_ltx_value(item.get('story_id', sec))}",
         f"quest_item                               = {quest_flag}",
         f"can_trade                                = {trade_flag}",
         f"inv_weight                               = {float(item.get('weight', 1.0)):.2f}",
@@ -236,16 +249,16 @@ def _render_item_ltx_block(item: dict) -> str:
         f"inv_grid_height                          = {int(item['inv_grid_height'])}",
         f"inv_grid_x                               = {int(item['inv_grid_x'])}",
         f"inv_grid_y                               = {int(item['inv_grid_y'])}",
-        f"inv_name                                 = {item['inv_name']}",
-        f"inv_name_short                           = {item['inv_name_short']}",
-        f"description                              = {item['description']}",
+        f"inv_name                                 = {sanitize_ltx_value(item['inv_name'])}",
+        f"inv_name_short                           = {sanitize_ltx_value(item['inv_name_short'])}",
+        f"description                              = {sanitize_ltx_value(item['description'])}",
     ]
     return "\n".join(lines)
 
 
 def _render_item_dltx_block(item: dict) -> str:
-    sec = item["section_id"]
-    parent = item.get("parent_section", "tch_quest")
+    sec = _sanitize_section_id(str(item["section_id"]))
+    parent = _sanitize_section_id(str(item.get("parent_section", "tch_quest")))
     quest_flag = "true" if item.get("quest_item", True) else "false"
     trade_flag = "true" if item.get("can_trade", False) else "false"
     lines = [
@@ -253,9 +266,9 @@ def _render_item_dltx_block(item: dict) -> str:
         f"![{sec}]",
         f"@[{sec}]:{parent}",
         f'$spawn                                   = "quest_items\\{sec}"',
-        f"kind                                     = {item.get('kind', 'i_quest')}",
-        f"visual                                   = {item['visual']}",
-        f"story_id                                 = {item.get('story_id', sec)}",
+        f"kind                                     = {sanitize_ltx_value(item.get('kind', 'i_quest'))}",
+        f"visual                                   = {sanitize_ltx_value(item['visual'])}",
+        f"story_id                                 = {sanitize_ltx_value(item.get('story_id', sec))}",
         f"quest_item                               = {quest_flag}",
         f"can_trade                                = {trade_flag}",
         f"inv_weight                               = {float(item.get('weight', 1.0)):.2f}",
@@ -264,9 +277,9 @@ def _render_item_dltx_block(item: dict) -> str:
         f"inv_grid_height                          = {int(item['inv_grid_height'])}",
         f"inv_grid_x                               = {int(item['inv_grid_x'])}",
         f"inv_grid_y                               = {int(item['inv_grid_y'])}",
-        f"inv_name                                 = {item['inv_name']}",
-        f"inv_name_short                           = {item['inv_name_short']}",
-        f"description                              = {item['description']}",
+        f"inv_name                                 = {sanitize_ltx_value(item['inv_name'])}",
+        f"inv_name_short                           = {sanitize_ltx_value(item['inv_name_short'])}",
+        f"description                              = {sanitize_ltx_value(item['description'])}",
     ]
     return "\n".join(lines)
 
@@ -282,10 +295,10 @@ def _render_item_string_xml(item: dict, lang: str = "eng") -> str:
         title = item.get("name_en") or item.get("name_de") or item["section_id"]
         descr = item.get("descr_en") or item.get("descr_de") or ""
     return (
-        f'  <string id="{item["inv_name"]}">\n'
+        f'  <string id="{xml_escape(str(item["inv_name"]), {chr(34): "&quot;"})}">\n'
         f"    <text>{xml_escape(str(title))}</text>\n"
         f"  </string>\n"
-        f'  <string id="{item["description"]}">\n'
+        f'  <string id="{xml_escape(str(item["description"]), {chr(34): "&quot;"})}">\n'
         f"    <text>{xml_escape(str(descr))}</text>\n"
         f"  </string>"
     )
@@ -393,17 +406,17 @@ def clone_quest_item_to_ltx(payload: dict) -> dict:
     item_record["string_xml_en"] = xml_snippet_en
     item_record["string_xml_ru"] = xml_snippet_ru
 
-    items = _load_stored_items()
-    replaced = False
-    for idx, existing in enumerate(items):
-        if existing.get("section_id") == section_id:
-            items[idx] = item_record
-            replaced = True
-            break
-    if not replaced:
-        items.append(item_record)
-
-    index_path = _save_stored_items(items)
+    with _ITEMS_LOCK:
+        items = _load_stored_items()
+        replaced = False
+        for idx, existing in enumerate(items):
+            if existing.get("section_id") == section_id:
+                items[idx] = item_record
+                replaced = True
+                break
+        if not replaced:
+            items.append(item_record)
+        index_path = _save_stored_items(items)
 
     bundle_result = None
     gamedata_dir = payload.get("gamedata_dir")
@@ -474,6 +487,9 @@ def bundle_quest_items_into_gamedata(gamedata_dir, items: list = None) -> dict:
                 src_mesh = safe_join(UNPACKED_MESHES_DIR, mesh_rel)
                 dst_mesh = safe_join(gd_path / "meshes", mesh_rel)
             except PathTraversalError:
+                logger.warning(
+                    "Skipping quest item mesh escaping meshes dir: %r", mesh_rel
+                )
                 missing_meshes.append({
                     "section_id": item.get("section_id"),
                     "mesh_rel": mesh_rel,
@@ -481,8 +497,7 @@ def bundle_quest_items_into_gamedata(gamedata_dir, items: list = None) -> dict:
                 })
                 continue
             if src_mesh.is_file():
-                dst_mesh.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src_mesh, dst_mesh)
+                atomic_copy_file(src_mesh, dst_mesh)
                 copied_meshes.append({
                     "section_id": item.get("section_id"),
                     "mesh_rel": mesh_rel,
@@ -500,8 +515,8 @@ def bundle_quest_items_into_gamedata(gamedata_dir, items: list = None) -> dict:
     ltx_content = "\n".join(ltx_sections)
     dltx_content = "\n".join(dltx_sections)
 
-    ltx_path.write_bytes(ltx_content.encode("cp1251", "replace"))
-    dltx_path.write_bytes(dltx_content.encode("cp1251", "replace"))
+    atomic_write_bytes(ltx_path, ltx_content.encode("cp1251", "replace"))
+    atomic_write_bytes(dltx_path, dltx_content.encode("cp1251", "replace"))
 
     return {
         "ok": len(missing_meshes) == 0,
@@ -530,10 +545,11 @@ def list_custom_quest_items() -> dict:
 def delete_custom_quest_item(section_id: str) -> dict:
     """Deletes a custom quest item by section_id from custom_quest_items.json."""
     target = _sanitize_section_id(section_id)
-    items = _load_stored_items()
-    filtered = [it for it in items if it.get("section_id") != target]
-    removed = len(items) - len(filtered)
-    index_path = _save_stored_items(filtered)
+    with _ITEMS_LOCK:
+        items = _load_stored_items()
+        filtered = [it for it in items if it.get("section_id") != target]
+        removed = len(items) - len(filtered)
+        index_path = _save_stored_items(filtered)
     return {
         "ok": True,
         "deleted": removed > 0,

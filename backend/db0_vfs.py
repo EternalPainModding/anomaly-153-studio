@@ -14,9 +14,11 @@ import ctypes
 import ctypes.util
 import glob
 import json
+import logging
 import os
 import struct
 import sys
+import threading
 import time
 import zlib
 from dataclasses import dataclass
@@ -24,7 +26,10 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from path_security import PathTraversalError, safe_join, sanitize_component  # noqa: E402
+from path_security import PathTraversalError, is_within, safe_join, sanitize_component, sanitize_ltx_value  # noqa: E402
+from atomic_io import atomic_output_path, atomic_write_bytes, atomic_write_text  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 STUDIO_ROOT = Path(__file__).resolve().parent.parent
 NATIVE_DIR = STUDIO_ROOT / "backend" / "native"
@@ -65,6 +70,7 @@ def _load_libxr():
             lib.xr_free_buf.argtypes = [ctypes.c_void_p]
             return lib
         except (OSError, AttributeError) as exc:
+            logger.warning("Could not load native LZHUF helper %s: %s", cand, exc)
             NATIVE_WARNINGS.append(f"Could not load {cand.name}: {exc}")
             return None
     NATIVE_WARNINGS.append(
@@ -103,7 +109,8 @@ def _load_lzo():
             ]
             lib.lzo1x_decompress_safe.restype = ctypes.c_int
             return lib
-        except (OSError, AttributeError):
+        except (OSError, AttributeError) as exc:
+            logger.debug("liblzo2 candidate %s not loadable: %s", name, exc)
             continue
     NATIVE_WARNINGS.append(
         "System liblzo2 not found; using the built-in pure-Python LZO1X decoder."
@@ -307,7 +314,7 @@ def read_archive_header_prefix(f, chunk_size: int) -> str:
                         pref = ""
                     return pref.lower()
     except Exception:
-        pass
+        logger.debug("Could not parse archive header prefix", exc_info=True)
     return ""
 
 
@@ -395,7 +402,10 @@ def extract_db0_entry(entry: Db0Entry) -> bytes:
     try:
         return lzo1x_decompress_py(comp, entry.size_real)
     except ValueError:
-        pass
+        logger.debug(
+            "Pure-Python LZO failed for %s, trying LZHUF fallback",
+            entry.vfs_path, exc_info=True,
+        )
     # Fallback: LZHUF if compressed with xr_compress LZHUF
     res = _decompress_lzhuf(comp, max_size=MAX_ENTRY_SIZE)
     if res is not None and len(res) == entry.size_real:
@@ -418,12 +428,21 @@ class AnomalyDb0VFS:
         self.total_archives = 0
         self.scan_ms = 0.0
         self._text_cache: Dict[str, str] = {}
+        # Guards entries/archive_counts/_text_cache.  RLock because
+        # read_text() re-enters via read_bytes() on the same thread.
+        self._lock = threading.RLock()
 
     def _log(self, level: str, msg_en: str, msg_ru: str = "") -> None:
         if self.log_fn:
             self.log_fn(level, msg_en, msg_ru or msg_en)
 
     def build_index(self, force_rescan: bool = False) -> Dict[str, Any]:
+        # Serialize index rebuilds; readers snapshot entries under the
+        # same lock and decompress outside it.
+        with self._lock:
+            return self._build_index_locked(force_rescan=force_rescan)
+
+    def _build_index_locked(self, force_rescan: bool = False) -> Dict[str, Any]:
         t0 = time.time()
         self.entries.clear()
         self.archive_counts.clear()
@@ -473,7 +492,10 @@ class AnomalyDb0VFS:
                     )
                     return {"ok": True, "archives": self.total_archives, "files": len(self.entries), "scan_ms": self.scan_ms, "cached": True}
             except Exception:
-                pass
+                logger.warning(
+                    "VFS index cache %s unreadable, rescanning archives",
+                    cache_file, exc_info=True,
+                )
 
         for p in db_files:
             if not os.path.isfile(p):
@@ -492,12 +514,15 @@ class AnomalyDb0VFS:
                 [e.vfs_path, e.archive_path, e.offset, e.size_real, e.size_compr, e.crc, e.prefix]
                 for e in self.entries.values()
             ]
-            cache_file.write_text(
+            atomic_write_text(
+                cache_file,
                 json.dumps({"sig": [list(x) for x in sig], "archive_counts": self.archive_counts, "entries": serializable}),
                 encoding="utf-8",
             )
         except Exception:
-            pass
+            logger.warning(
+                "Could not write VFS index cache %s", cache_file, exc_info=True
+            )
 
         self._log(
             "INFO",
@@ -506,52 +531,69 @@ class AnomalyDb0VFS:
         )
         return {"ok": True, "archives": self.total_archives, "files": len(self.entries), "scan_ms": self.scan_ms, "cached": False}
 
+    def _project_candidate(self, norm: str, project_gamedata: Path) -> Optional[Path]:
+        # norm comes from callers/archives: never let ../ escape the
+        # project gamedata directory.
+        try:
+            return safe_join(project_gamedata, norm)
+        except PathTraversalError:
+            logger.warning("Blocked VFS path escaping project gamedata: %r", norm)
+            return None
+
     def exists(self, vfs_path: str, project_gamedata: Optional[Path] = None) -> bool:
         norm = normalize_vfs_path(vfs_path)
         if project_gamedata:
-            cand = project_gamedata / norm
-            if cand.is_file():
+            cand = self._project_candidate(norm, project_gamedata)
+            if cand is not None and cand.is_file():
                 return True
-        return norm in self.entries
+        with self._lock:
+            return norm in self.entries
 
     def read_bytes(self, vfs_path: str, project_gamedata: Optional[Path] = None) -> bytes:
         norm = normalize_vfs_path(vfs_path)
         if project_gamedata:
-            cand = project_gamedata / norm
-            if cand.is_file():
+            cand = self._project_candidate(norm, project_gamedata)
+            if cand is not None and cand.is_file():
                 return cand.read_bytes()
-        entry = self.entries.get(norm)
+        with self._lock:
+            entry = self.entries.get(norm)
         if not entry:
             raise FileNotFoundError(f"VFS file not found in .db0 archives: {norm}")
+        # Decompress outside the lock: entries are immutable snapshots.
         return extract_db0_entry(entry)
 
     def read_text(self, vfs_path: str, project_gamedata: Optional[Path] = None, encoding: str = "cp1251") -> str:
         norm = normalize_vfs_path(vfs_path)
         if project_gamedata:
-            cand = project_gamedata / norm
-            if cand.is_file():
+            cand = self._project_candidate(norm, project_gamedata)
+            if cand is not None and cand.is_file():
                 raw = cand.read_bytes()
                 try:
                     return raw.decode("utf-8")
                 except UnicodeDecodeError:
                     return raw.decode(encoding, errors="replace")
         cache_key = f"{norm}:{encoding}"
-        if cache_key in self._text_cache:
-            return self._text_cache[cache_key]
+        with self._lock:
+            cached = self._text_cache.get(cache_key)
+        if cached is not None:
+            return cached
         raw = self.read_bytes(norm)
         try:
             txt = raw.decode("utf-8")
         except UnicodeDecodeError:
             txt = raw.decode(encoding, errors="replace")
-        if len(self._text_cache) < 2048:
-            self._text_cache[cache_key] = txt
+        with self._lock:
+            if len(self._text_cache) < 2048:
+                self._text_cache[cache_key] = txt
         return txt
 
     def list_matching(self, prefix: str = "", suffix: str = "", limit: int = 5000) -> List[str]:
         pref = normalize_vfs_path(prefix)
         suf = suffix.lower()
         out: List[str] = []
-        for k in self.entries.keys():
+        with self._lock:
+            keys = list(self.entries.keys())
+        for k in keys:
             if pref and not k.startswith(pref):
                 continue
             if suf and not k.endswith(suf):
@@ -581,6 +623,11 @@ def pack_directory_to_db0(source_dir: Path, output_db0: Path, header_prefix: str
     files_to_pack: List[Tuple[str, Path]] = []
     for p in sorted(root_for_rel.rglob("*")):
         if p.is_file() and not p.name.startswith("."):
+            if not is_within(p, root_for_rel):
+                # A symlink inside the project must not pull files from
+                # outside the packed tree into the archive.
+                logger.warning("Skipping %s: resolves outside %s", p, root_for_rel)
+                continue
             rel = p.relative_to(root_for_rel).as_posix().replace("/", "\\").lower()
             files_to_pack.append((rel, p))
 
@@ -594,7 +641,8 @@ def pack_directory_to_db0(source_dir: Path, output_db0: Path, header_prefix: str
         "link = \"https://discord.com\"\r\n"
     )
     if header_prefix:
-        header_str += f"prefix = {header_prefix}\r\n"
+        # LTX header is line-based: a newline here would inject keys.
+        header_str += f"prefix = {sanitize_ltx_value(header_prefix)}\r\n"
     header_bytes = header_str.encode("cp1251", errors="replace")
 
     chunk666_header = struct.pack("<II", 666, len(header_bytes))
@@ -629,13 +677,16 @@ def pack_directory_to_db0(source_dir: Path, output_db0: Path, header_prefix: str
     # Uncompressed TOC chunk (chunk_id = 1, bit 31 = 0 -> Anomaly supports uncompressed TOC natively)
     chunk1_header = struct.pack("<II", 1, len(toc_blob))
 
-    with open(output_db0, "wb") as out_f:
-        out_f.write(chunk666_header)
-        out_f.write(header_bytes)
-        out_f.write(chunk0_header)
-        out_f.write(payload_blob)
-        out_f.write(chunk1_header)
-        out_f.write(toc_blob)
+    # Write via tmp file + os.replace: an interrupted pack never
+    # truncates a previously exported archive at the target path.
+    with atomic_output_path(output_db0) as tmp_out:
+        with open(tmp_out, "wb") as out_f:
+            out_f.write(chunk666_header)
+            out_f.write(header_bytes)
+            out_f.write(chunk0_header)
+            out_f.write(payload_blob)
+            out_f.write(chunk1_header)
+            out_f.write(toc_blob)
 
     dt_ms = round((time.time() - t0) * 1000.0, 1)
     return {
@@ -650,6 +701,13 @@ def pack_directory_to_db0(source_dir: Path, output_db0: Path, header_prefix: str
 
 VFS_MOUNT_DIR = CACHE_DIR / "vfs_mount"
 _GLOBAL_VFS: Optional[AnomalyDb0VFS] = None
+# Serializes creation/reload of the global VFS.  RLock: get_global_vfs
+# -> ensure_core_configs_mounted -> (only with vfs=None) get_global_vfs.
+_GLOBAL_VFS_LOCK = threading.RLock()
+# Serializes materialization into the shared vfs_mount cache dir.
+# Lock ordering: _GLOBAL_VFS_LOCK before _MOUNT_LOCK; the ensure_*
+# helpers resolve the VFS *before* taking _MOUNT_LOCK to keep it so.
+_MOUNT_LOCK = threading.RLock()
 
 
 def get_vfs_mount_dir() -> Path:
@@ -666,11 +724,15 @@ def get_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str] =
     if mo2_path is None:
         mo2_path = st.get("mo2_path", "")
     anomaly_path = _normalize_anomaly_root(anomaly_path) if anomaly_path else ""
-    if _GLOBAL_VFS is None or _GLOBAL_VFS.anomaly_path != anomaly_path or (_GLOBAL_VFS.total_archives == 0 and anomaly_path):
-        _GLOBAL_VFS = AnomalyDb0VFS(anomaly_path, mo2_path or "")
-        _GLOBAL_VFS.build_index(force_rescan=False)
-        ensure_core_configs_mounted(_GLOBAL_VFS)
-    return _GLOBAL_VFS
+    with _GLOBAL_VFS_LOCK:
+        if _GLOBAL_VFS is None or _GLOBAL_VFS.anomaly_path != anomaly_path or (_GLOBAL_VFS.total_archives == 0 and anomaly_path):
+            vfs = AnomalyDb0VFS(anomaly_path, mo2_path or "")
+            vfs.build_index(force_rescan=False)
+            # Publish only after the index is built so concurrent
+            # readers never see a half-initialized VFS.
+            _GLOBAL_VFS = vfs
+            ensure_core_configs_mounted(vfs)
+        return _GLOBAL_VFS
 
 
 def reload_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str] = None, force_rescan: bool = False) -> AnomalyDb0VFS:
@@ -682,10 +744,12 @@ def reload_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str
     if mo2_path is None:
         mo2_path = st.get("mo2_path", "")
     anomaly_path = _normalize_anomaly_root(anomaly_path) if anomaly_path else ""
-    _GLOBAL_VFS = AnomalyDb0VFS(anomaly_path, mo2_path or "")
-    _GLOBAL_VFS.build_index(force_rescan=force_rescan)
-    ensure_core_configs_mounted(_GLOBAL_VFS)
-    return _GLOBAL_VFS
+    with _GLOBAL_VFS_LOCK:
+        vfs = AnomalyDb0VFS(anomaly_path, mo2_path or "")
+        vfs.build_index(force_rescan=force_rescan)
+        _GLOBAL_VFS = vfs
+        ensure_core_configs_mounted(vfs)
+        return vfs
 
 
 def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
@@ -698,26 +762,33 @@ def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
     marker = mount / ".core_mounted_v1"
     if marker.is_file() and (mount / "configs" / "system.ltx").is_file():
         return mount
+    # Resolve the VFS before taking _MOUNT_LOCK (lock ordering, see above).
     if vfs is None:
         vfs = get_global_vfs()
     anom_db = Path(vfs.anomaly_path) / "db" / "configs"
     if not anom_db.is_dir():
         return mount
-    count = 0
-    for arc_name in ("configs.db0", "scripts.db0", "ai.db0", "files.db0"):
-        arc = anom_db / arc_name
-        if arc.is_file():
-            for e in read_db0_toc(str(arc)):
-                if e.size_real > 0:
-                    try:
-                        dest = safe_join(mount, e.vfs_path)
-                    except PathTraversalError:
-                        continue
-                    if not dest.is_file():
-                        dest.parent.mkdir(parents=True, exist_ok=True)
-                        dest.write_bytes(extract_db0_entry(e))
-                    count += 1
-    marker.write_text(f"mounted={count}\n", encoding="utf-8")
+    with _MOUNT_LOCK:
+        if marker.is_file() and (mount / "configs" / "system.ltx").is_file():
+            return mount
+        count = 0
+        for arc_name in ("configs.db0", "scripts.db0", "ai.db0", "files.db0"):
+            arc = anom_db / arc_name
+            if arc.is_file():
+                for e in read_db0_toc(str(arc)):
+                    if e.size_real > 0:
+                        try:
+                            dest = safe_join(mount, e.vfs_path)
+                        except PathTraversalError:
+                            logger.warning(
+                                "Skipping archive entry escaping mount dir: %r",
+                                e.vfs_path,
+                            )
+                            continue
+                        if not dest.is_file():
+                            atomic_write_bytes(dest, extract_db0_entry(e))
+                        count += 1
+        atomic_write_text(marker, f"mounted={count}\n", encoding="utf-8")
     return mount
 
 
@@ -733,10 +804,15 @@ def ensure_vfs_file(rel_path: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path:
         return dest
     if vfs is None:
         vfs = get_global_vfs()
-    entry = vfs.entries.get(norm)
+    with vfs._lock:
+        entry = vfs.entries.get(norm)
     if entry and entry.size_real > 0:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(extract_db0_entry(entry))
+        # Extract outside _MOUNT_LOCK; only the write is serialized so
+        # two threads never materialize the same file concurrently.
+        data = extract_db0_entry(entry)
+        with _MOUNT_LOCK:
+            if not (dest.is_file() and dest.stat().st_size > 0):
+                atomic_write_bytes(dest, data)
     return dest
 
 
@@ -747,22 +823,28 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
     the packed `db/levels/level_*.db0` archive into `.studio_cache/vfs_mount/levels/<level_id>/`.
     """
     mount = get_vfs_mount_dir()
-    lvl_dir = safe_join(mount, "levels", sanitize_component(level_id, fallback="level"))
+    safe_level = sanitize_component(level_id, fallback="level")
+    lvl_dir = safe_join(mount, "levels", safe_level)
     if (lvl_dir / "level.cform").is_file() and (lvl_dir / "level.ai").is_file() and (lvl_dir / "terrain").is_dir():
         return lvl_dir
     if vfs is None:
         vfs = get_global_vfs()
-    prefix = f"levels/{level_id.lower()}/"
-    for k, entry in vfs.entries.items():
-        if k.startswith(prefix) and entry.size_real > 0:
-            # Extract terrain/*.dds and build_details.dds, skip only lmap# lightmaps and level_lods
-            if k.endswith(".dds") and ("/lmap#" in k or "level_lods" in k):
-                continue
-            try:
-                dest = safe_join(mount, k)
-            except PathTraversalError:
-                continue
-            if not dest.is_file():
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(extract_db0_entry(entry))
+    prefix = f"levels/{safe_level.lower()}/"
+    with vfs._lock:
+        items = list(vfs.entries.items())
+    with _MOUNT_LOCK:
+        for k, entry in items:
+            if k.startswith(prefix) and entry.size_real > 0:
+                # Extract terrain/*.dds and build_details.dds, skip only lmap# lightmaps and level_lods
+                if k.endswith(".dds") and ("/lmap#" in k or "level_lods" in k):
+                    continue
+                try:
+                    dest = safe_join(mount, k)
+                except PathTraversalError:
+                    logger.warning(
+                        "Skipping archive entry escaping mount dir: %r", k
+                    )
+                    continue
+                if not dest.is_file():
+                    atomic_write_bytes(dest, extract_db0_entry(entry))
     return lvl_dir

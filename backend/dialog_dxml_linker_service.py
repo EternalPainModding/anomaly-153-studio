@@ -33,10 +33,18 @@ Implements `build_safe_dialog_bundle(payload: dict) -> dict` for S.T.A.L.K.E.R. 
 from __future__ import annotations
 
 import json
+import logging
 import re
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atomic_io import atomic_write_bytes  # noqa: E402
+from path_security import escape_lua_string, safe_join  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -171,21 +179,27 @@ def resolve_level_short(
         raw = raw.split(":", 1)[1].strip()
     if raw.startswith("dialogs_") and raw.endswith(".xml"):
         raw = raw[len("dialogs_") : -4]
+    # The stem becomes part of file names (dialogs_<stem>.xml) on both
+    # the read and the write side: reduce it to a plain slug so a
+    # crafted level name ("../../evil") can never traverse.
+    raw = _SLUG_CLEAN_RX.sub("_", raw).strip("_") or "l01_escape"
 
     primary = LEVEL_TO_SHORT_MAP.get(raw)
     if not primary:
         stripped = _LEVEL_PREFIX_RX.sub("", raw)
         primary = LEVEL_TO_SHORT_MAP.get(stripped, stripped or "escape")
+    primary = _SLUG_CLEAN_RX.sub("_", primary).strip("_") or "escape"
 
     if unpacked_gameplay_dir and unpacked_gameplay_dir.is_dir():
         candidates = LEVEL_SHORT_FALLBACKS.get(primary, [primary])
         if raw not in candidates:
             candidates = [primary, _LEVEL_PREFIX_RX.sub("", raw), raw]
         for cand in candidates:
-            if (unpacked_gameplay_dir / f"dialogs_{cand}.xml").is_file():
+            cand = _SLUG_CLEAN_RX.sub("_", cand).strip("_")
+            if cand and (unpacked_gameplay_dir / f"dialogs_{cand}.xml").is_file():
                 return cand
 
-    return primary or "escape"
+    return primary
 
 
 def _looks_like_string_id(value: str) -> bool:
@@ -216,6 +230,9 @@ def _load_base_string_table_lookup(root_dir: Path) -> Dict[str, Dict[str, str]]:
                     for sid, txt in rx.findall(raw):
                         result[lang][sid.strip()] = txt.strip()
                 except Exception:
+                    logger.debug(
+                        "Could not read string table %s", xf, exc_info=True
+                    )
                     continue
     return result
 
@@ -459,9 +476,11 @@ def _render_fragment_dialogs_xml(
     so that `#include "gameplay\\dialogs_<mod_slug>.xml"` inside `<game_dialogs>` in `dialogs_<level_short>.xml`
     produces 100% valid XML.
     """
+    safe_level = re.sub(r"[-\r\n]+", "_", str(level_name))
+    safe_npc = re.sub(r"[-\r\n]+", "_", str(npc_character_id))
     header_comment = (
         f"<!-- Anomaly 1.5.3 Studio Dialog Fragment: dialogs_{mod_slug}.xml "
-        f"(level={level_name}, npc={npc_character_id}) -->"
+        f"(level={safe_level}, npc={safe_npc}) -->"
     )
     blocks = [_render_dialog_block_xml(d) for d in normalized_dialogs]
     return header_comment + "\n" + "\n".join(blocks) + "\n"
@@ -532,13 +551,14 @@ def _render_dxml_npc_linker_script(
     that safely links all custom `<actor_dialog>` IDs to `npc_character_id` without overwriting full
     `character_desc_*.xml` files.
     """
-    lua_dialogs = ", ".join(f'"{_xml_escape(d)}"' for d in dialog_ids)
+    lua_dialogs = ", ".join(f'"{escape_lua_string(d)}"' for d in dialog_ids)
+    comment_npc = re.sub(r"[\r\n]+", " ", str(npc_character_id))
     return f"""-- =============================================================================
 -- Anomaly 1.5.3 Studio — DXML Character & Dialog Linker ({mod_slug})
--- Links dialogs [{lua_dialogs}] to NPC '{npc_character_id}' on level '{level_short}'
+-- Links dialogs [{lua_dialogs}] to NPC '{comment_npc}' on level '{level_short}'
 -- =============================================================================
 
-local TARGET_NPC_ID = "{npc_character_id}"
+local TARGET_NPC_ID = "{escape_lua_string(npc_character_id)}"
 local DIALOG_IDS = {{ {lua_dialogs} }}
 
 function on_xml_read()
@@ -938,12 +958,16 @@ def build_safe_dialog_bundle(payload: dict) -> dict:
 
     # b) Generate patched `gamedata/configs/gameplay/dialogs_<level_short>.xml`
     level_dialogs_rel_path = f"gamedata/configs/gameplay/dialogs_{level_short}.xml"
-    source_level_xml_path = unpacked_gp_dir / f"dialogs_{level_short}.xml"
+    source_level_xml_path = safe_join(unpacked_gp_dir, f"dialogs_{level_short}.xml")
     base_level_xml = payload.get("base_level_xml")
     if not base_level_xml and source_level_xml_path.is_file():
         try:
             base_level_xml = source_level_xml_path.read_bytes().decode("cp1251", errors="ignore")
         except Exception:
+            logger.warning(
+                "Could not read base level dialogs %s, synthesizing one",
+                source_level_xml_path, exc_info=True,
+            )
             base_level_xml = None
 
     patched_level_xml, include_directive = _patch_level_dialogs_xml(
@@ -991,10 +1015,12 @@ def build_safe_dialog_bundle(payload: dict) -> dict:
     if write_files:
         target_root = Path(output_dir) if output_dir else root_dir
         for rel_path, content in files_map.items():
-            full_path = target_root / rel_path
-            full_path.parent.mkdir(parents=True, exist_ok=True)
+            # rel_path is built from sanitized slugs, but contain it
+            # anyway: a symlink inside target_root must not redirect
+            # the write outside the chosen output directory.
+            full_path = safe_join(target_root, rel_path)
             encoding = "utf-8" if rel_path.endswith(".script") else "cp1251"
-            full_path.write_bytes(content.encode(encoding, errors="replace"))
+            atomic_write_bytes(full_path, content.encode(encoding, errors="replace"))
             written_files.append(str(full_path))
 
     return {

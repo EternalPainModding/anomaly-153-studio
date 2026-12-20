@@ -6,12 +6,16 @@ Parses real Anomaly 1.5.3 Storylines (Living Legend, Mortal Sin, Operation After
 + Regional Task Managers (tm_*.ltx) + Dialog XMLs + String Table Texts (ENG/RUS) into visual Node Graphs (Visual Node Graph)!
 """
 import json
+import logging
 import re
+import threading
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atomic_io import atomic_output_path, atomic_write_bytes, atomic_write_text  # noqa: E402
 from path_security import (  # noqa: E402
+    PathTraversalError,
     escape_xml_attr,
     escape_xml_text,
     safe_join,
@@ -19,6 +23,14 @@ from path_security import (  # noqa: E402
     sanitize_ltx_value,
     validate_identifier,
 )
+
+logger = logging.getLogger(__name__)
+
+# Guards STRING_CACHE/TASKS_CACHE and the read-modify-write cycles of
+# the custom override / zone-director JSON files.  RLock:
+# save_zone_director_campaign re-enters via save_quest_and_text, and
+# parse_all_tm_tasks via load_string_tables.
+_QUEST_LOCK = threading.RLock()
 
 ROOT = (Path(os.environ['ANOMALY_STUDIO_ROOT']).resolve() if os.environ.get('ANOMALY_STUDIO_ROOT') else (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent.parent))
 UNPACKED = ROOT / ".studio_cache" / "vfs_mount"
@@ -107,9 +119,15 @@ def apply_hierarchical_dag_layout(nodes: list, edges: list, x_start: int = 60, y
 
 
 def load_string_tables(lang="eng"):
+    with _QUEST_LOCK:
+        return _load_string_tables_locked(lang)
+
+
+def _load_string_tables_locked(lang="eng"):
+    lang = sanitize_component(str(lang), fallback="eng")
     if STRING_CACHE.get(lang):
         return STRING_CACHE[lang]
-    st_dir = CONFIGS / "text" / lang
+    st_dir = safe_join(CONFIGS, "text", lang)
     out = {}
     if not st_dir.is_dir():
         return out
@@ -120,12 +138,19 @@ def load_string_tables(lang="eng"):
             for sid, txt in rx.findall(raw):
                 out[sid.strip()] = txt.strip()
         except Exception:
-            pass
+            logger.debug(
+                "Could not read string table %s", xml_file, exc_info=True
+            )
     STRING_CACHE[lang] = out
     return out
 
 
 def parse_all_tm_tasks():
+    with _QUEST_LOCK:
+        return _parse_all_tm_tasks_locked()
+
+
+def _parse_all_tm_tasks_locked():
     global TASKS_CACHE
     if TASKS_CACHE is not None:
         return TASKS_CACHE
@@ -249,9 +274,24 @@ def build_campaign_graph(file_name: str):
     data = parse_all_tm_tasks()
     camp = data["campaigns"].get(file_name)
     if not camp:
-        return {"nodes": [], "edges": [], "compiled_ltx": "; Campaign not found"}
+        return {
+            "ok": False,
+            "error": f"Campaign not found: {file_name}",
+            "code": "CAMPAIGN_NOT_FOUND",
+            "file": file_name,
+            "nodes": [],
+            "edges": [],
+            "compiled_ltx": "; Campaign not found",
+            "total_tasks": 0,
+            "returned_tasks": 0,
+            "truncated": False,
+            "compiled_ltx_total_tasks": 0,
+            "compiled_ltx_returned_tasks": 0,
+            "compiled_ltx_truncated": False,
+        }
 
-    tasks = camp["tasks"][:45]  # Top 45 tasks in visual chain
+    total_tasks = len(camp["tasks"])
+    tasks = camp["tasks"][:45]  # Top 45 tasks in visual chain (see truncated flags)
     nodes = []
     edges = []
     id_to_node = {}
@@ -294,29 +334,38 @@ def build_campaign_graph(file_name: str):
             edges.append({"from": src_nid, "to": id_to_node[tasks[idx + 1]["id"]], "label": "story_flow"})
 
     # Generate compiled LTX preview
-    ltx_lines = [f"; === {camp['label']} ({file_name}) ==="]
+    ltx_lines = [f"; === {sanitize_ltx_value(camp['label'])} ({sanitize_ltx_value(file_name)}) ==="]
     for t in tasks[:15]:
-        ltx_lines.append(f"\n[{t['id']}]")
-        ltx_lines.append(f"icon = {t['icon']}")
+        ltx_lines.append(f"\n[{sanitize_ltx_value(t['id'])}]")
+        ltx_lines.append(f"icon = {sanitize_ltx_value(t['icon'])}")
         ltx_lines.append(f"storyline = {'true' if t['storyline'] else 'false'}")
-        ltx_lines.append(f"title = {t['title_id']} ; \"{t['title_en']}\"")
+        ltx_lines.append(f"title = {sanitize_ltx_value(t['title_id'])} ; \"{sanitize_ltx_value(t['title_en'])}\"")
         if t["target"]:
-            ltx_lines.append(f"target = {t['target']}")
-        ltx_lines.append(f"descr = {t['descr_id']}")
+            ltx_lines.append(f"target = {sanitize_ltx_value(t['target'])}")
+        ltx_lines.append(f"descr = {sanitize_ltx_value(t['descr_id'])}")
         if t["on_init"]:
-            ltx_lines.append(f"on_init = {t['on_init']}")
+            ltx_lines.append(f"on_init = {sanitize_ltx_value(t['on_init'])}")
         for ci, cval in enumerate(t["condlists"]):
-            ltx_lines.append(f"condlist_{ci} = {cval}")
+            ltx_lines.append(f"condlist_{ci} = {sanitize_ltx_value(cval)}")
         if t["on_complete"]:
-            ltx_lines.append(f"on_complete = {t['on_complete']}")
+            ltx_lines.append(f"on_complete = {sanitize_ltx_value(t['on_complete'])}")
 
     apply_hierarchical_dag_layout(nodes, edges, x_start=60, y_start=50, x_step=350, y_step=165)
     return {
+        "ok": True,
         "file": file_name,
         "label": camp["label"],
         "nodes": nodes,
         "edges": edges,
         "compiled_ltx": "\n".join(ltx_lines),
+        # The graph shows at most 45 tasks and the LTX preview at most
+        # 15; say so instead of silently dropping the rest (B12).
+        "total_tasks": total_tasks,
+        "returned_tasks": len(tasks),
+        "truncated": total_tasks > len(tasks),
+        "compiled_ltx_total_tasks": total_tasks,
+        "compiled_ltx_returned_tasks": min(15, len(tasks)),
+        "compiled_ltx_truncated": total_tasks > min(15, len(tasks)),
     }
 
 
@@ -365,7 +414,13 @@ def get_dialog_graph(dialog_id: str):
     rx_phr = re.compile(r'<phrase\s+id="([^"]+)"[^>]*>(.*?)</phrase>', re.S)
     rx_any_dlg = re.compile(r'<dialog\s+id="([^"]+)"[^>]*>(.*?)</dialog>', re.S)
     xml_files = sorted(gp_dir.glob("dialogs*.xml"))
-    cand_file = gp_dir / (dialog_id if dialog_id.endswith(".xml") else f"{dialog_id}.xml")
+    try:
+        cand_file = safe_join(
+            gp_dir, dialog_id if dialog_id.endswith(".xml") else f"{dialog_id}.xml"
+        )
+    except PathTraversalError:
+        logger.warning("Blocked dialog id escaping gameplay dir: %r", dialog_id)
+        cand_file = gp_dir / "__invalid_dialog__.xml"
     if cand_file.is_file():
         xml_files = [cand_file] + [f for f in xml_files if f != cand_file]
     for xf in xml_files:
@@ -416,21 +471,74 @@ def get_dialog_graph(dialog_id: str):
             for nx in nexts:
                 edges.append({"from": nid, "to": f"phr_{nx}", "label": "next"})
         apply_hierarchical_dag_layout(nodes, edges, x_start=60, y_start=50, x_step=340, y_step=145)
+        body_stripped = body.strip()
         return {
+            "ok": True,
             "file": xf.name,
             "label": f"Dialog: {dialog_id}",
             "nodes": nodes,
             "edges": edges,
-            "compiled_ltx": f"<dialog id=\"{dialog_id}\">\n" + body.strip()[:2500] + "\n</dialog>",
+            # Preview is capped at 2500 chars; flag it (B12) so nobody
+            # mistakes the preview for the full dialog XML.
+            "compiled_ltx": f"<dialog id=\"{dialog_id}\">\n" + body_stripped[:2500] + "\n</dialog>",
+            "total_phrases": len(phrases),
+            "returned_phrases": len(nodes),
+            "compiled_ltx_total_chars": len(body_stripped),
+            "compiled_ltx_returned_chars": min(2500, len(body_stripped)),
+            "compiled_ltx_truncated": len(body_stripped) > 2500,
+            "truncated": len(body_stripped) > 2500,
         }
-    return {"nodes": [], "edges": [], "compiled_ltx": "<!-- Dialog not found -->"}
+    return {
+        "ok": False,
+        "error": f"Dialog not found: {dialog_id}",
+        "code": "DIALOG_NOT_FOUND",
+        "nodes": [],
+        "edges": [],
+        "compiled_ltx": "<!-- Dialog not found -->",
+        "total_phrases": 0,
+        "returned_phrases": 0,
+        "compiled_ltx_total_chars": 0,
+        "compiled_ltx_returned_chars": 0,
+        "compiled_ltx_truncated": False,
+        "truncated": False,
+    }
 
 
 def save_quest_and_text(payload: dict):
     """Saves edited task LTX parameters AND updates string table texts in custom override JSON + XML!"""
-    custom_file = INDEX_DIR / "quests_custom_overrides.json"
-    overrides = json.loads(custom_file.read_text()) if custom_file.is_file() else {"tasks": {}, "strings": {}}
-    task_id = payload.get("task_id", "")
+    with _QUEST_LOCK:
+        return _save_quest_and_text_locked(payload)
+
+
+def _save_quest_and_text_locked(payload: dict):
+    """Persist a quest-node save in either payload schema (B02).
+
+    Legacy/internal schema: task_id + title_id/descr_id +
+    title_text/descr_text/title_ru/descr_ru.
+    Frontend save_node / zone-director schema: quest_id +
+    compiled_ltx + strings_en/strings_ru dicts.
+
+    Both land in index/quests_custom_overrides.json
+    ({"tasks": {id: {..., "compiled_ltx": ...}}, "strings": {...}} --
+    the file build_moddb_addon_zip reads) and in the custom string
+    tables configs/text/{eng,rus}/st_anomaly_studio_custom.xml.
+    A payload that stores nothing is an error, never ok:true.
+    """
+    if not isinstance(payload, dict):
+        return {"ok": False, "code": "BAD_REQUEST",
+                "error": "Quest save payload must be an object"}
+    strings_en = payload.get("strings_en")
+    strings_ru = payload.get("strings_ru")
+    for field, val in (("strings_en", strings_en), ("strings_ru", strings_ru)):
+        if val is not None and not isinstance(val, dict):
+            return {"ok": False, "code": "BAD_REQUEST",
+                    "error": f"'{field}' must be an object of string-id -> text"}
+    compiled_ltx = payload.get("compiled_ltx")
+    if compiled_ltx is not None and not isinstance(compiled_ltx, str):
+        return {"ok": False, "code": "BAD_REQUEST",
+                "error": "'compiled_ltx' must be a string"}
+
+    task_id = str(payload.get("task_id") or payload.get("quest_id") or "").strip()
     title_id = payload.get("title_id", "")
     descr_id = payload.get("descr_id", "")
     title_text = payload.get("title_text", "")
@@ -438,32 +546,112 @@ def save_quest_and_text(payload: dict):
     title_ru = payload.get("title_ru", "")
     descr_ru = payload.get("descr_ru", "")
 
-    if task_id:
-        overrides["tasks"][task_id] = payload
+    # Collect the string updates from both schemas before touching disk.
+    string_updates: dict = {}
+
+    def _add_string(sid, eng, rus):
+        sid = str(sid or "").strip()
+        if not sid:
+            return
+        entry = string_updates.setdefault(sid, {})
+        if eng:
+            entry["eng"] = str(eng)
+        if rus:
+            entry["rus"] = str(rus)
+
     if title_id and title_text:
-        overrides["strings"][title_id] = {"eng": title_text, "rus": title_ru or title_text}
-        if STRING_CACHE.get("eng"):
-            STRING_CACHE["eng"][title_id] = title_text
+        _add_string(title_id, title_text, title_ru or title_text)
     if descr_id and descr_text:
-        overrides["strings"][descr_id] = {"eng": descr_text, "rus": descr_ru or descr_text}
-        if STRING_CACHE.get("eng"):
-            STRING_CACHE["eng"][descr_id] = descr_text
+        _add_string(descr_id, descr_text, descr_ru or descr_text)
+    for sid, txt in (strings_en or {}).items():
+        if txt:
+            _add_string(sid, txt, None)
+    for sid, txt in (strings_ru or {}).items():
+        if txt:
+            _add_string(sid, None, txt)
+    # A string saved in only one language keeps the other language's
+    # previous text (merged below); a brand-new one falls back to the
+    # saved language so the XML never contains an empty <text>.
+    string_updates = {sid: e for sid, e in string_updates.items() if e}
 
-    custom_file.write_text(json.dumps(overrides, indent=2, ensure_ascii=False))
+    warnings = []
+    if compiled_ltx and not task_id:
+        warnings.append("compiled_ltx dropped: no task_id/quest_id to store it under")
+    if not task_id and not string_updates:
+        return {"ok": False, "code": "NOTHING_SAVED",
+                "error": "Nothing to save: payload has no task_id/quest_id "
+                         "and no string texts (title_text/descr_text/"
+                         "strings_en/strings_ru)"}
 
-    # Also write valid Anomaly string table XML file in configs/text/eng/st_anomaly_studio_custom.xml
-    st_out = CONFIGS / "text" / "eng" / "st_anomaly_studio_custom.xml"
-    st_out.parent.mkdir(parents=True, exist_ok=True)
-    xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>', '<string_table>']
-    for sid, svals in overrides["strings"].items():
-        if not isinstance(svals, dict):
-            continue
-        xml_lines.append(f'  <string id="{escape_xml_attr(sid)}">')
-        xml_lines.append(f'    <text>{escape_xml_text(svals.get("eng", "") or "")}</text>')
-        xml_lines.append('  </string>')
-    xml_lines.append('</string_table>')
-    st_out.write_bytes("\n".join(xml_lines).encode("cp1251", "replace"))
-    return {"ok": True, "task_id": task_id, "saved_strings": len(overrides["strings"]), "xml_path": str(st_out)}
+    custom_file = INDEX_DIR / "quests_custom_overrides.json"
+    overrides = {"tasks": {}, "strings": {}}
+    if custom_file.is_file():
+        try:
+            loaded = json.loads(custom_file.read_text())
+            if isinstance(loaded, dict):
+                overrides["tasks"] = loaded.get("tasks") if isinstance(loaded.get("tasks"), dict) else {}
+                overrides["strings"] = loaded.get("strings") if isinstance(loaded.get("strings"), dict) else {}
+            else:
+                raise ValueError("overrides file is not a JSON object")
+        except Exception:
+            # atomic_write_text(backup=True) below keeps the corrupt
+            # original as .bak instead of silently discarding it.
+            logger.warning(
+                "Custom quest overrides %s unreadable, starting fresh "
+                "(original kept as backup)", custom_file, exc_info=True,
+            )
+            warnings.append(f"Existing {custom_file.name} was unreadable; "
+                            "previous content kept in the .bak backup")
+
+    if task_id:
+        stored = dict(payload)
+        # Normalise both id spellings so every reader finds the entry.
+        stored["task_id"] = task_id
+        stored["quest_id"] = task_id
+        overrides["tasks"][task_id] = stored
+    for sid, entry in string_updates.items():
+        prev = overrides["strings"].get(sid)
+        merged = dict(prev) if isinstance(prev, dict) else {}
+        merged.update(entry)
+        merged.setdefault("eng", merged.get("rus", ""))
+        merged.setdefault("rus", merged.get("eng", ""))
+        overrides["strings"][sid] = merged
+        for lang in ("eng", "rus"):
+            if STRING_CACHE.get(lang) and merged.get(lang):
+                STRING_CACHE[lang][sid] = merged[lang]
+
+    atomic_write_text(custom_file, json.dumps(overrides, indent=2, ensure_ascii=False), backup=True)
+
+    # Also write valid Anomaly string table XML files in
+    # configs/text/{eng,rus}/st_anomaly_studio_custom.xml
+    xml_paths = {}
+    for lang in ("eng", "rus"):
+        st_out = CONFIGS / "text" / lang / "st_anomaly_studio_custom.xml"
+        xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>', '<string_table>']
+        for sid, svals in overrides["strings"].items():
+            if not isinstance(svals, dict):
+                continue
+            xml_lines.append(f'  <string id="{escape_xml_attr(sid)}">')
+            xml_lines.append(f'    <text>{escape_xml_text(svals.get(lang, "") or "")}</text>')
+            xml_lines.append('  </string>')
+        xml_lines.append('</string_table>')
+        atomic_write_bytes(st_out, "\n".join(xml_lines).encode("cp1251", "replace"))
+        xml_paths[lang] = str(st_out)
+
+    result = {
+        "ok": True,
+        "task_id": task_id,
+        "quest_id": task_id,
+        "compiled_ltx_saved": bool(task_id and compiled_ltx),
+        "saved_string_ids": sorted(string_updates),
+        "saved_strings": len(overrides["strings"]),
+        "overrides_path": str(custom_file),
+        "xml_path": xml_paths["eng"],
+        "xml_path_ru": xml_paths["rus"],
+    }
+    if warnings:
+        result["warnings"] = warnings
+    return result
 
 
 def get_loadscreen_tips():
@@ -489,7 +677,9 @@ def get_loadscreen_tips():
                 if "eng" in v: en_map[k] = v["eng"]
                 if "rus" in v: ru_map[k] = v["rus"]
         except Exception:
-            pass
+            logger.warning(
+                "Loadscreen overrides %s unreadable", custom_ls, exc_info=True
+            )
 
     tips = []
     for sid in en_map:
@@ -502,6 +692,11 @@ def get_loadscreen_tips():
 
 
 def save_loadscreen_tip(payload: dict):
+    with _QUEST_LOCK:
+        return _save_loadscreen_tip_locked(payload)
+
+
+def _save_loadscreen_tip_locked(payload: dict):
     """Saves an edited or new loading screen tip directly into ui_st_loadscreen.xml (ENG & RUS) and loadscreen_custom.json."""
     sid = str(payload.get("id", "")).strip()
     eng_txt = str(payload.get("eng", "")).strip()
@@ -516,7 +711,7 @@ def save_loadscreen_tip(payload: dict):
     custom_ls = INDEX_DIR / "loadscreen_custom.json"
     ov = json.loads(custom_ls.read_text()) if custom_ls.is_file() else {}
     ov[sid] = {"eng": eng_txt, "rus": rus_txt or eng_txt}
-    custom_ls.write_text(json.dumps(ov, indent=2, ensure_ascii=False))
+    atomic_write_text(custom_ls, json.dumps(ov, indent=2, ensure_ascii=False), backup=True)
 
     # Update ui_st_loadscreen.xml directly so Anomaly 1.5.3 shows it immediately on next load!
     for lang, new_val in [("eng", eng_txt), ("rus", rus_txt or eng_txt)]:
@@ -533,7 +728,7 @@ def save_loadscreen_tip(payload: dict):
         else:
             ins = f'\n\t<string id="{escape_xml_attr(sid)}">\n\t\t<text>{esc}</text>\n\t</string>\n</string_table>'
             raw = raw.replace("</string_table>", ins)
-        xf.write_bytes(raw.encode("cp1251", "replace"))
+        atomic_write_bytes(xf, raw.encode("cp1251", "replace"), backup=True)
     return {"ok": True, "id": sid, "eng": eng_txt, "rus": rus_txt}
 
 
@@ -557,7 +752,10 @@ def build_moddb_addon_zip(payload: dict) -> dict:
 
     included_files = []
 
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    # Build into a tmp file and replace atomically (keeping the
+    # previous export as .bak): an interrupted export never leaves a
+    # truncated zip at the download path.
+    with atomic_output_path(zip_path, backup=True) as tmp_zip, zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         # 1. Custom Quest LTX (gamedata/configs/misc/task/tm_anomaly_studio_custom.ltx)
         custom_ltx_blocks = []
         single_qid = (payload.get("single_quest_id") or "").strip()
@@ -614,15 +812,39 @@ def build_moddb_addon_zip(payload: dict) -> dict:
             })
             custom_ltx_blocks.append(compiled_ltx)
         else:
-            custom_q_file = INDEX_DIR / "quests_custom.json"
+            # Canonical store written by save_quest_and_text (B02):
+            # quests_custom_overrides.json {"tasks": {id: {...}}}.
+            # The legacy quests_custom.json ({id: {...}} at top level)
+            # is still read for old installs; overrides win per quest.
+            custom_tasks: dict = {}
+            legacy_q_file = INDEX_DIR / "quests_custom.json"
+            if legacy_q_file.is_file():
+                try:
+                    legacy = json.loads(legacy_q_file.read_text())
+                    if isinstance(legacy, dict):
+                        custom_tasks.update(legacy)
+                except Exception:
+                    logger.warning(
+                        "Legacy custom quests file %s unreadable, skipping",
+                        legacy_q_file, exc_info=True,
+                    )
+            custom_q_file = INDEX_DIR / "quests_custom_overrides.json"
             if custom_q_file.is_file():
                 try:
                     q_ov = json.loads(custom_q_file.read_text())
-                    for qid, qdata in q_ov.items():
-                        if qdata.get("compiled_ltx"):
-                            custom_ltx_blocks.append(qdata["compiled_ltx"])
+                    tasks_map = q_ov.get("tasks") if isinstance(q_ov, dict) else None
+                    if isinstance(tasks_map, dict):
+                        custom_tasks.update(tasks_map)
                 except Exception:
-                    pass
+                    logger.warning(
+                        "Custom quests file %s unreadable, skipping",
+                        custom_q_file, exc_info=True,
+                    )
+            for qid, qdata in custom_tasks.items():
+                if isinstance(qdata, dict) and qdata.get("compiled_ltx"):
+                    block = str(qdata["compiled_ltx"]).strip()
+                    if block and block not in custom_ltx_blocks:
+                        custom_ltx_blocks.append(block)
             if payload.get("compiled_ltx"):
                 block = payload["compiled_ltx"].strip()
                 if block and block not in custom_ltx_blocks:
@@ -630,7 +852,7 @@ def build_moddb_addon_zip(payload: dict) -> dict:
 
         if custom_ltx_blocks:
             ltx_content = "; =========================================================================\n"
-            ltx_content += f"; {mod_name} v{version} — Generated by Anomaly 1.5.3 Studio\n"
+            ltx_content += f"; {sanitize_ltx_value(mod_name)} v{version} — Generated by Anomaly 1.5.3 Studio\n"
             ltx_content += "; =========================================================================\n\n"
             ltx_content += "\n\n".join(custom_ltx_blocks) + "\n"
             arc_ltx = "gamedata/configs/misc/task/tm_anomaly_studio_custom.ltx"
@@ -771,6 +993,18 @@ def get_zone_director_campaign(level_name: str) -> dict:
     return lvl_data
 
 
+def _zone_safe_id(raw, fallback: str) -> str:
+    """Reduce a zone-director id/level to an LTX-safe identifier.
+
+    Entity ids and the level name end up in section headers
+    ([zd_task_<level>_<id>], [logic@zone_<id>]) and condlist function
+    arguments (%=give_task(...)%): anything outside [A-Za-z0-9_.-]
+    (newlines, brackets, '%', '=') would inject LTX structure.
+    """
+    cleaned = re.sub(r"[^A-Za-z0-9_.\-]+", "_", str(raw or "")).strip("._-")
+    return cleaned or fallback
+
+
 def compile_zone_director_to_anomaly_files(lvl_data: dict) -> dict:
     """
     Compiles Zone 3D Director (3D-Missions- & Wegpunkt-Editor) Waypoints, Trigger Zones, Task Modules, and Sync Links
@@ -779,7 +1013,7 @@ def compile_zone_director_to_anomaly_files(lvl_data: dict) -> dict:
     2) gamedata/configs/scripts/<level>/zone_mission_logic.ltx (sr_idle trigger zones & walker/patrol paths)
     3) Waypoint patrol section blocks ([walker@zone_...], path_walk, path_look)
     """
-    lvl = lvl_data.get("level", "l01_escape")
+    lvl = _zone_safe_id(lvl_data.get("level", "l01_escape"), "l01_escape")
     entities = lvl_data.get("entities", [])
     links = lvl_data.get("links", [])
     ent_map = {e["id"]: e for e in entities if "id" in e}
@@ -800,8 +1034,9 @@ def compile_zone_director_to_anomaly_files(lvl_data: dict) -> dict:
 
     for e in entities:
         etype = e.get("type", "waypoint")
-        eid = e.get("id", "zd_obj_1")
-        name = e.get("name", eid)
+        eid = _zone_safe_id(e.get("id", "zd_obj_1"), "zd_obj_1")
+        # name only appears in LTX comments: collapse newlines.
+        name = sanitize_ltx_value(e.get("name", eid))
         pos = e.get("pos", [0.0, 0.0, 0.0])
         lvid = e.get("lvid", 1)
         gvid = e.get("gvid", 1)
@@ -819,40 +1054,47 @@ def compile_zone_director_to_anomaly_files(lvl_data: dict) -> dict:
             strings_ru[title_k] = e.get("title_ru") or strings_en[title_k]
             strings_ru[descr_k] = e.get("descr_ru") or strings_en[descr_k]
 
-            next_tasks = [f"%=give_task(zd_task_{lvl}_{t['id']})%" for t in linked_targets if t.get("type") == "task"]
+            next_tasks = [f"%=give_task(zd_task_{lvl}_{_zone_safe_id(t['id'], 'zd_obj_1')})%" for t in linked_targets if t.get("type") == "task"]
             reward = e.get("on_complete") or "%=inc_faction_goodwill_to_actor(stalker:50) =reward_random_money(2500:5000)%"
             on_comp = " ".join([reward] + next_tasks).strip()
 
             tm_lines.append(f"[{t_id}]")
-            tm_lines.append(f"icon = {e.get('icon', 'ui_inGame2_Put_v_pripyat')}")
+            tm_lines.append(f"icon = {sanitize_ltx_value(e.get('icon', 'ui_inGame2_Put_v_pripyat'))}")
             tm_lines.append(f"storyline = {str(bool(e.get('storyline', True))).lower()}")
             tm_lines.append(f"prior = {int(e.get('prior', 50))}")
             tm_lines.append(f"title = {title_k}")
             tm_lines.append(f"descr = {descr_k}")
-            tm_lines.append(f"target_functor = {e.get('target_functor', 'general_fetch_task')}")
+            tm_lines.append(f"target_functor = {sanitize_ltx_value(e.get('target_functor', 'general_fetch_task'))}")
             if e.get("condlist"):
-                tm_lines.append(f"condlist_0 = {e['condlist']}")
-            tm_lines.append(f"on_complete = {on_comp}\n")
+                tm_lines.append(f"condlist_0 = {sanitize_ltx_value(e['condlist'])}")
+            tm_lines.append(f"on_complete = {sanitize_ltx_value(on_comp)}\n")
 
         elif etype == "trigger":
             # Compile to Anomaly sr_idle space_restrictor logic
-            trig_tasks = [f"%=give_task(zd_task_{lvl}_{t['id']})%" for t in linked_targets if t.get("type") == "task"]
-            info_out = e.get("infoportion") or f"+zd_trig_{lvl}_{eid}"
+            trig_tasks = [f"%=give_task(zd_task_{lvl}_{_zone_safe_id(t['id'], 'zd_obj_1')})%" for t in linked_targets if t.get("type") == "task"]
+            info_out = sanitize_ltx_value(e.get("infoportion") or f"+zd_trig_{lvl}_{eid}")
             action_str = (" " + " ".join(trig_tasks)) if trig_tasks else ""
             logic_lines.append(f"; --- Trigger Zone: {name} at ({pos[0]:.2f}, {pos[1]:.2f}, {pos[2]:.2f}) radius={radius:.1f}m (LVID={lvid}, GVID={gvid}) ---")
             logic_lines.append(f"[logic@zone_{eid}]")
             logic_lines.append(f"active = sr_idle@zone_{eid}\n")
             logic_lines.append(f"[sr_idle@zone_{eid}]")
-            cond = e.get("trigger_cond", "on_actor_inside")
+            # trigger_cond becomes an LTX *key*: only a plain
+            # identifier may pass, everything else falls back.
+            cond = str(e.get("trigger_cond", "on_actor_inside") or "")
+            if not re.fullmatch(r"[A-Za-z0-9_]+", cond):
+                logger.warning(
+                    "Invalid zone trigger_cond %r, using on_actor_inside", cond
+                )
+                cond = "on_actor_inside"
             logic_lines.append(f"{cond} = nil {{{info_out}}}{action_str}\n")
 
         elif etype == "waypoint":
             next_wps = [t for t in linked_targets if t.get("type") == "waypoint"]
-            next_wp_id = next_wps[0]["id"] if next_wps else "nil"
-            logic_lines.append(f"; --- 3D Waypoint: {name} ({ e.get('wp_behavior', 'MOVE') }) at ({pos[0]:.2f}, {pos[1]:.2f}, {pos[2]:.2f}) LVID={lvid} GVID={gvid} ---")
+            next_wp_id = _zone_safe_id(next_wps[0]["id"], "nil") if next_wps else "nil"
+            logic_lines.append(f"; --- 3D Waypoint: {name} ({sanitize_ltx_value(e.get('wp_behavior', 'MOVE'))}) at ({pos[0]:.2f}, {pos[1]:.2f}, {pos[2]:.2f}) LVID={lvid} GVID={gvid} ---")
             logic_lines.append(f"[walker@zone_{eid}]")
             logic_lines.append(f"path_walk = zone_{lvl}_{eid}_walk")
-            logic_lines.append(f"def_state_moving1 = {e.get('move_state', 'patrol')}")
+            logic_lines.append(f"def_state_moving1 = {sanitize_ltx_value(e.get('move_state', 'patrol'))}")
             logic_lines.append(f"NextWaypoint = {next_wp_id}\n")
 
     return {
@@ -865,15 +1107,21 @@ def compile_zone_director_to_anomaly_files(lvl_data: dict) -> dict:
 
 def save_zone_director_campaign(payload: dict) -> dict:
     """Saves a Zone 3D Director (3D-Missions- & Wegpunkt-Editor) campaign layout for a level and compiles it directly into Anomaly LTX + XML files."""
+    with _QUEST_LOCK:
+        return _save_zone_director_campaign_locked(payload)
+
+
+def _save_zone_director_campaign_locked(payload: dict) -> dict:
     lvl = sanitize_component(str(payload.get("level", "l01_escape")).strip(), fallback="l01_escape")
     zd_file = INDEX_DIR / "zone_director_campaigns.json"
     all_data = json.loads(zd_file.read_text()) if zd_file.is_file() else {}
     all_data[lvl] = payload
-    zd_file.write_text(json.dumps(all_data, indent=2, ensure_ascii=False))
+    atomic_write_text(zd_file, json.dumps(all_data, indent=2, ensure_ascii=False), backup=True)
 
     compiled = compile_zone_director_to_anomaly_files(payload)
 
-    # Save compiled task LTX into quests_custom.json and strings into st_anomaly_studio_custom.xml
+    # Save compiled task LTX + strings via the canonical overrides
+    # store (quests_custom_overrides.json + st_anomaly_studio_custom.xml)
     save_quest_and_text({
         "quest_id": f"zone_director_campaign_{lvl}",
         "compiled_ltx": compiled["tm_ltx"],
@@ -885,7 +1133,7 @@ def save_zone_director_campaign(payload: dict) -> dict:
     zd_scripts_dir = safe_join(INDEX_DIR, "zone_director_scripts", lvl)
     zd_scripts_dir.mkdir(parents=True, exist_ok=True)
     logic_path = zd_scripts_dir / "zone_mission_logic.ltx"
-    logic_path.write_bytes(compiled["logic_ltx"].encode("cp1251", "replace"))
+    atomic_write_bytes(logic_path, compiled["logic_ltx"].encode("cp1251", "replace"))
 
     return {
         "ok": True,

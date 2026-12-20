@@ -16,8 +16,10 @@ from __future__ import annotations
 import sys
 import copy
 import json
+import logging
 import os
 import re
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -35,6 +37,23 @@ from path_security import (  # noqa: E402
 
 import settings_service
 import db0_vfs
+from atomic_io import atomic_copy_file, atomic_write_bytes, atomic_write_text, backup_existing_file  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+# Locking model (the HTTP server and the native IPC pool call these
+# services from several threads):
+# - _LOG_LOCK guards CONSOLE_LOGS/_LOG_SEQ.
+# - _STATE_LOCK guards CURRENT_STATE, UNDO_STACK, REDO_STACK and
+#   QUEST_RUNTIME_INSTANCES.  RLock: placement/undo helpers re-enter.
+# - _AUTOSAVE_LOCK serializes autosave snapshot+write so an older
+#   snapshot can never overwrite a newer one.  It is only ever taken
+#   *without* _STATE_LOCK held (the snapshot re-acquires _STATE_LOCK
+#   briefly), and foreign callbacks (find_nearest_ai_fn, project
+#   service, VFS) are never called under _STATE_LOCK.
+_LOG_LOCK = threading.RLock()
+_STATE_LOCK = threading.RLock()
+_AUTOSAVE_LOCK = threading.RLock()
 
 STUDIO_ROOT = (Path(os.environ['ANOMALY_STUDIO_ROOT']).resolve() if os.environ.get('ANOMALY_STUDIO_ROOT') else (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent.parent))
 PROJECTS_DIR = STUDIO_ROOT / "projects"
@@ -49,41 +68,44 @@ _LOG_SEQ = 0
 
 def append_log(level: str, msg_en: str, msg_ru: Optional[str] = None, category: str = "system", details: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     global _LOG_SEQ
-    _LOG_SEQ += 1
-    ts = datetime.now().strftime("%H:%M:%S.%f")[:-3]
-    entry = {
-        "id": _LOG_SEQ,
-        "ts": ts,
-        "level": level.upper(),  # INFO, WARN, ERROR, SPAWN_CHECK
-        "category": category,
-        "msg_en": msg_en,
-        "msg_ru": msg_ru or msg_en,
-        "details": details or {},
-    }
-    CONSOLE_LOGS.append(entry)
-    if len(CONSOLE_LOGS) > 500:
-        del CONSOLE_LOGS[: len(CONSOLE_LOGS) - 500]
-    return entry
+    with _LOG_LOCK:
+        _LOG_SEQ += 1
+        ts = datetime.now().strftime("%H:%M:%S.%f")[:-3]
+        entry = {
+            "id": _LOG_SEQ,
+            "ts": ts,
+            "level": level.upper(),  # INFO, WARN, ERROR, SPAWN_CHECK
+            "category": category,
+            "msg_en": msg_en,
+            "msg_ru": msg_ru or msg_en,
+            "details": details or {},
+        }
+        CONSOLE_LOGS.append(entry)
+        if len(CONSOLE_LOGS) > 500:
+            del CONSOLE_LOGS[: len(CONSOLE_LOGS) - 500]
+        return entry
 
 
 def get_logs(since_id: int = 0, level_filter: str = "ALL") -> Dict[str, Any]:
     lvl = (level_filter or "ALL").upper()
-    items = [
-        e for e in CONSOLE_LOGS
-        if e["id"] > since_id and (lvl == "ALL" or e["level"] == lvl or (lvl == "SPAWN_CHECK" and e["category"] == "spawn_check"))
-    ]
-    return {
-        "ok": True,
-        "logs": items,
-        "latest_id": _LOG_SEQ,
-        "total_buffered": len(CONSOLE_LOGS),
-    }
+    with _LOG_LOCK:
+        items = [
+            e for e in CONSOLE_LOGS
+            if e["id"] > since_id and (lvl == "ALL" or e["level"] == lvl or (lvl == "SPAWN_CHECK" and e["category"] == "spawn_check"))
+        ]
+        return {
+            "ok": True,
+            "logs": items,
+            "latest_id": _LOG_SEQ,
+            "total_buffered": len(CONSOLE_LOGS),
+        }
 
 
 def clear_logs() -> Dict[str, Any]:
-    CONSOLE_LOGS.clear()
-    append_log("INFO", "Console log cleared.", "Журнал консоли очищен.", category="system")
-    return {"ok": True, "logs": CONSOLE_LOGS, "latest_id": _LOG_SEQ}
+    with _LOG_LOCK:
+        CONSOLE_LOGS.clear()
+        append_log("INFO", "Console log cleared.", "Журнал консоли очищен.", category="system")
+        return {"ok": True, "logs": list(CONSOLE_LOGS), "latest_id": _LOG_SEQ}
 
 
 def make_error_response(code: str, msg_en: str, msg_ru: str, hint_en: str = "", hint_ru: str = "", exc: Optional[Exception] = None) -> Dict[str, Any]:
@@ -118,112 +140,210 @@ CURRENT_STATE: Dict[str, Any] = {
 }
 
 
-def _autosave_dir(project: str = "default") -> Path:
+def _autosave_dir(project: str = "default", create: bool = True) -> Path:
     # Project name comes from the request query/state: never let it
     # traverse out of projects/ (e.g. project=../../etc).
     d = safe_join(PROJECTS_DIR, sanitize_component(project), "autosave")
-    d.mkdir(parents=True, exist_ok=True)
+    if create:
+        d.mkdir(parents=True, exist_ok=True)
     return d
 
 
-def load_autosave_state(project: str = "default") -> Dict[str, Any]:
-    global CURRENT_STATE
-    f = _autosave_dir(project) / "state_latest.json"
+def _default_state(project: str) -> Dict[str, Any]:
+    return {
+        "project": sanitize_component(project),
+        "active_level": "l01_escape",
+        "active_campaign": "tm_escape.ltx",
+        "active_dialog": "inf_trader_buy_transitions",
+        "placed_objects": [],
+        "quest_edits": {},
+        "dialog_edits": {},
+        "updated_at": "",
+    }
+
+
+def load_autosave_state(project: str = "default", apply_to_current: bool = False) -> Dict[str, Any]:
+    """Read a project's autosave state.
+
+    Read-only by default (B07): the GET /api/autosave caller passes
+    only `project`, so a plain read must neither mutate the global
+    CURRENT_STATE nor create directories.  Callers that genuinely
+    switch/restore state (project switch, startup, hot-reload) pass
+    apply_to_current=True explicitly.
+    """
+    f = _autosave_dir(project, create=False) / "state_latest.json"
+    loaded = None
     if f.is_file():
         try:
             loaded = json.loads(f.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                CURRENT_STATE.update(loaded)
         except Exception:
-            pass
-    return CURRENT_STATE
+            logger.warning(
+                "Autosave %s unreadable, keeping current state", f, exc_info=True
+            )
+    if not isinstance(loaded, dict):
+        loaded = None
+    if apply_to_current:
+        if loaded is not None:
+            with _STATE_LOCK:
+                CURRENT_STATE.update(copy.deepcopy(loaded))
+        return CURRENT_STATE
+    state = _default_state(project)
+    if loaded is not None:
+        state.update(copy.deepcopy(loaded))
+    return state
 
 
 def _persist_autosave(label_en: str = "Autosave", label_ru: str = "Автосохранение") -> None:
-    CURRENT_STATE["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    proj = CURRENT_STATE.get("project", "default")
-    f = _autosave_dir(proj) / "state_latest.json"
-    f.write_text(json.dumps(CURRENT_STATE, indent=2, ensure_ascii=False), encoding="utf-8")
+    # Snapshot under _STATE_LOCK, write under _AUTOSAVE_LOCK only:
+    # callers must not hold _STATE_LOCK here (see locking model above).
+    with _AUTOSAVE_LOCK:
+        with _STATE_LOCK:
+            CURRENT_STATE["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            proj = CURRENT_STATE.get("project", "default")
+            snapshot = copy.deepcopy(CURRENT_STATE)
+        f = _autosave_dir(proj) / "state_latest.json"
+        atomic_write_text(
+            f, json.dumps(snapshot, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
 
 
 def push_undo_snapshot(action_en: str, action_ru: str = "") -> None:
-    snap = {
-        "action_en": action_en,
-        "action_ru": action_ru or action_en,
-        "ts": datetime.now().strftime("%H:%M:%S"),
-        "state": copy.deepcopy(CURRENT_STATE),
-    }
-    UNDO_STACK.append(snap)
-    if len(UNDO_STACK) > 60:
-        UNDO_STACK.pop(0)
-    REDO_STACK.clear()
+    with _STATE_LOCK:
+        snap = {
+            "action_en": action_en,
+            "action_ru": action_ru or action_en,
+            "ts": datetime.now().strftime("%H:%M:%S"),
+            "state": copy.deepcopy(CURRENT_STATE),
+        }
+        UNDO_STACK.append(snap)
+        if len(UNDO_STACK) > 60:
+            UNDO_STACK.pop(0)
+        REDO_STACK.clear()
 
 
 def perform_undo() -> Dict[str, Any]:
     global CURRENT_STATE
-    if not UNDO_STACK:
+    with _STATE_LOCK:
+        if not UNDO_STACK:
+            empty = {
+                "ok": False, "message_en": "Nothing to undo.",
+                "message_ru": "Нет действий для отмены.",
+                "state": CURRENT_STATE, "undo_count": 0,
+                "redo_count": len(REDO_STACK),
+            }
+            last = None
+        else:
+            empty = None
+            last = UNDO_STACK.pop()
+            REDO_STACK.append({
+                "action_en": last["action_en"],
+                "action_ru": last["action_ru"],
+                "ts": datetime.now().strftime("%H:%M:%S"),
+                "state": copy.deepcopy(CURRENT_STATE),
+            })
+            CURRENT_STATE = copy.deepcopy(last["state"])
+            result = {
+                "ok": True,
+                "action_en": last["action_en"],
+                "action_ru": last["action_ru"],
+                "state": CURRENT_STATE,
+                "undo_count": len(UNDO_STACK),
+                "redo_count": len(REDO_STACK),
+            }
+    if empty is not None:
         append_log("WARN", "Undo: Nothing to undo.", "Отмена: нет действий для отмены.", category="undo")
-        return {"ok": False, "message_en": "Nothing to undo.", "message_ru": "Нет действий для отмены.", "state": CURRENT_STATE, "undo_count": 0, "redo_count": len(REDO_STACK)}
-    last = UNDO_STACK.pop()
-    REDO_STACK.append({
-        "action_en": last["action_en"],
-        "action_ru": last["action_ru"],
-        "ts": datetime.now().strftime("%H:%M:%S"),
-        "state": copy.deepcopy(CURRENT_STATE),
-    })
-    CURRENT_STATE = copy.deepcopy(last["state"])
+        return empty
     _persist_autosave()
     append_log("INFO", f"Undo applied: {last['action_en']}", f"Отменено действие: {last['action_ru']}", category="undo")
-    return {
-        "ok": True,
-        "action_en": last["action_en"],
-        "action_ru": last["action_ru"],
-        "state": CURRENT_STATE,
-        "undo_count": len(UNDO_STACK),
-        "redo_count": len(REDO_STACK),
-    }
+    return result
 
 
 def perform_redo() -> Dict[str, Any]:
     global CURRENT_STATE
-    if not REDO_STACK:
+    with _STATE_LOCK:
+        if not REDO_STACK:
+            empty = {
+                "ok": False, "message_en": "Nothing to redo.",
+                "message_ru": "Нет действий для повтора.",
+                "state": CURRENT_STATE, "undo_count": len(UNDO_STACK),
+                "redo_count": 0,
+            }
+            nxt = None
+        else:
+            empty = None
+            nxt = REDO_STACK.pop()
+            UNDO_STACK.append({
+                "action_en": nxt["action_en"],
+                "action_ru": nxt["action_ru"],
+                "ts": datetime.now().strftime("%H:%M:%S"),
+                "state": copy.deepcopy(CURRENT_STATE),
+            })
+            CURRENT_STATE = copy.deepcopy(nxt["state"])
+            result = {
+                "ok": True,
+                "action_en": nxt["action_en"],
+                "action_ru": nxt["action_ru"],
+                "state": CURRENT_STATE,
+                "undo_count": len(UNDO_STACK),
+                "redo_count": len(REDO_STACK),
+            }
+    if empty is not None:
         append_log("WARN", "Redo: Nothing to redo.", "Повтор: нет действий для повтора.", category="undo")
-        return {"ok": False, "message_en": "Nothing to redo.", "message_ru": "Нет действий для повтора.", "state": CURRENT_STATE, "undo_count": len(UNDO_STACK), "redo_count": 0}
-    nxt = REDO_STACK.pop()
-    UNDO_STACK.append({
-        "action_en": nxt["action_en"],
-        "action_ru": nxt["action_ru"],
-        "ts": datetime.now().strftime("%H:%M:%S"),
-        "state": copy.deepcopy(CURRENT_STATE),
-    })
-    CURRENT_STATE = copy.deepcopy(nxt["state"])
+        return empty
     _persist_autosave()
     append_log("INFO", f"Redo applied: {nxt['action_en']}", f"Повторено действие: {nxt['action_ru']}", category="undo")
-    return {
-        "ok": True,
-        "action_en": nxt["action_en"],
-        "action_ru": nxt["action_ru"],
-        "state": CURRENT_STATE,
-        "undo_count": len(UNDO_STACK),
-        "redo_count": len(REDO_STACK),
-    }
+    return result
 
 
 def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
-    action_en = payload.get("action_en", "Update studio state")
-    action_ru = payload.get("action_ru", "Обновление состояния студии")
-    if payload.get("record_undo", True):
-        push_undo_snapshot(action_en, action_ru)
-    for k in ("active_level", "active_campaign", "active_dialog", "placed_objects", "quest_edits", "dialog_edits"):
-        if k in payload and payload[k] is not None:
-            CURRENT_STATE[k] = payload[k]
+    # Type-validate before touching state/undo/disk (B14): a malformed
+    # payload (e.g. placed_objects as a string) must not be persisted
+    # into the autosave, where it would break every later load.
+    if not isinstance(payload, dict):
+        return make_error_response(
+            "INVALID_AUTOSAVE_PAYLOAD",
+            "Autosave payload must be an object.",
+            "Данные автосохранения должны быть объектом.",
+        )
+    problems: List[str] = []
+    for k in ("active_level", "active_campaign", "active_dialog", "action_en", "action_ru"):
+        if k in payload and payload[k] is not None and not isinstance(payload[k], str):
+            problems.append(f"'{k}' must be a string")
+    placed = payload.get("placed_objects")
+    if placed is not None:
+        if not isinstance(placed, list):
+            problems.append("'placed_objects' must be a list of objects")
+        elif not all(isinstance(o, dict) for o in placed):
+            problems.append("'placed_objects' entries must be objects")
+    for k in ("quest_edits", "dialog_edits"):
+        val = payload.get(k)
+        if val is not None:
+            if not isinstance(val, dict):
+                problems.append(f"'{k}' must be an object")
+            elif not all(isinstance(v, dict) for v in val.values()):
+                problems.append(f"'{k}' values must be objects")
+    if problems:
+        return make_error_response(
+            "INVALID_AUTOSAVE_PAYLOAD",
+            "Invalid autosave payload: " + "; ".join(problems),
+            "Некорректные данные автосохранения: " + "; ".join(problems),
+        )
+    action_en = payload.get("action_en") or "Update studio state"
+    action_ru = payload.get("action_ru") or "Обновление состояния студии"
+    with _STATE_LOCK:
+        if payload.get("record_undo", True):
+            push_undo_snapshot(action_en, action_ru)
+        for k in ("active_level", "active_campaign", "active_dialog", "placed_objects", "quest_edits", "dialog_edits"):
+            if k in payload and payload[k] is not None:
+                CURRENT_STATE[k] = copy.deepcopy(payload[k])
+        result = {
+            "ok": True,
+            "state": CURRENT_STATE,
+            "undo_count": len(UNDO_STACK),
+            "redo_count": len(REDO_STACK),
+        }
     _persist_autosave(action_en, action_ru)
-    return {
-        "ok": True,
-        "state": CURRENT_STATE,
-        "undo_count": len(UNDO_STACK),
-        "redo_count": len(REDO_STACK),
-    }
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -231,13 +351,18 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Dict[str, Any]:
     op = (body.get("op") or "list").lower()
-    level = body.get("level") or CURRENT_STATE.get("active_level") or "l01_escape"
-    CURRENT_STATE["active_level"] = level
-    objs: List[Dict[str, Any]] = CURRENT_STATE.setdefault("placed_objects", [])
-
-    if op == "list":
-        lvl_objs = [o for o in objs if o.get("level", level) == level]
-        return {"ok": True, "level": level, "objects": lvl_objs, "all_objects": objs, "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK)}
+    with _STATE_LOCK:
+        level = body.get("level") or CURRENT_STATE.get("active_level") or "l01_escape"
+        CURRENT_STATE["active_level"] = level
+        CURRENT_STATE.setdefault("placed_objects", [])
+        if op == "list":
+            objs = CURRENT_STATE["placed_objects"]
+            return {
+                "ok": True, "level": level,
+                "objects": [o for o in objs if o.get("level", level) == level],
+                "all_objects": objs,
+                "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
+            }
 
     if op == "place":
         section = (body.get("section") or "stalker_sim_ecolog").strip()
@@ -251,6 +376,7 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
         name = (body.get("name") or f"{section}_{int(time.time()*1000) % 100000}").strip()
 
         lvid, gvid = int(body.get("lvid", 0)), int(body.get("gvid", 362))
+        # Foreign callback: never call it under _STATE_LOCK.
         if find_nearest_ai_fn:
             try:
                 ai_res = find_nearest_ai_fn(level, x, y, z)
@@ -267,26 +393,36 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                         elif "y" in ai_res:
                             y = round(float(ai_res["y"]), 3)
             except Exception:
-                pass
+                logger.debug(
+                    "find_nearest_ai_fn failed for placement on %s",
+                    level, exc_info=True,
+                )
 
-        push_undo_snapshot(f"Place 3D object '{name}' ({section})", f"Размещение 3D объекта '{name}' ({section})")
-        new_obj = {
-            "id": f"obj_{int(time.time()*1000)}_{len(objs)+1}",
-            "name": name,
-            "section": section,
-            "mesh": mesh,
-            "category": category,
-            "level": level,
-            "x": x,
-            "y": y,
-            "z": z,
-            "rot_y": rot_y,
-            "scale": scale,
-            "lvid": lvid,
-            "gvid": gvid,
-            "story_id": body.get("story_id", ""),
-        }
-        objs.append(new_obj)
+        with _STATE_LOCK:
+            push_undo_snapshot(f"Place 3D object '{name}' ({section})", f"Размещение 3D объекта '{name}' ({section})")
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            new_obj = {
+                "id": f"obj_{int(time.time()*1000)}_{len(objs)+1}",
+                "name": name,
+                "section": section,
+                "mesh": mesh,
+                "category": category,
+                "level": level,
+                "x": x,
+                "y": y,
+                "z": z,
+                "rot_y": rot_y,
+                "scale": scale,
+                "lvid": lvid,
+                "gvid": gvid,
+                "story_id": body.get("story_id", ""),
+            }
+            objs.append(new_obj)
+            result = {
+                "ok": True, "object": new_obj,
+                "objects": [o for o in objs if o.get("level") == level],
+                "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
+            }
         _persist_autosave()
         append_log(
             "INFO",
@@ -294,63 +430,99 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             f"Размещён 3D объект '{name}' [{section}] в ({x}, {y}, {z}) LVID={lvid} GVID={gvid} на {level}.",
             category="placement",
         )
-        return {"ok": True, "object": new_obj, "objects": [o for o in objs if o.get("level") == level], "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK)}
+        return result
 
     if op in ("move", "update", "rotate_scale"):
         obj_id = body.get("id")
-        target = next((o for o in objs if o.get("id") == obj_id), None)
-        if not target:
-            return make_error_response("OBJ_NOT_FOUND", f"3D object not found: {obj_id}", f"3D объект не найден: {obj_id}")
-        push_undo_snapshot(f"Transform 3D object '{target['name']}'", f"Трансформация 3D объекта '{target['name']}'")
-        for k in ("x", "y", "z", "rot_y", "scale"):
-            if k in body and body[k] is not None:
-                target[k] = round(float(body[k]), 3)
-        for k in ("name", "section", "mesh", "story_id"):
-            if k in body and body[k] is not None:
-                target[k] = str(body[k]).strip()
-        if find_nearest_ai_fn and any(k in body for k in ("x", "y", "z")):
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            target = next((o for o in objs if o.get("id") == obj_id), None)
+            if not target:
+                return make_error_response("OBJ_NOT_FOUND", f"3D object not found: {obj_id}", f"3D объект не найден: {obj_id}")
+            push_undo_snapshot(f"Transform 3D object '{target['name']}'", f"Трансформация 3D объекта '{target['name']}'")
+            for k in ("x", "y", "z", "rot_y", "scale"):
+                if k in body and body[k] is not None:
+                    target[k] = round(float(body[k]), 3)
+            for k in ("name", "section", "mesh", "story_id"):
+                if k in body and body[k] is not None:
+                    target[k] = str(body[k]).strip()
+            ai_args = None
+            if find_nearest_ai_fn and any(k in body for k in ("x", "y", "z")):
+                ai_args = (target["level"], target["x"], target["y"], target["z"])
+        ai_updates: Dict[str, int] = {}
+        if ai_args is not None:
             try:
-                ai_res = find_nearest_ai_fn(target["level"], target["x"], target["y"], target["z"])
+                ai_res = find_nearest_ai_fn(*ai_args)
                 if isinstance(ai_res, dict):
                     if "level_vertex_id" in ai_res:
-                        target["lvid"] = int(ai_res["level_vertex_id"])
+                        ai_updates["lvid"] = int(ai_res["level_vertex_id"])
                     elif "vertex_id" in ai_res:
-                        target["lvid"] = int(ai_res["vertex_id"])
+                        ai_updates["lvid"] = int(ai_res["vertex_id"])
                     if "game_vertex_id" in ai_res:
-                        target["gvid"] = int(ai_res["game_vertex_id"])
+                        ai_updates["gvid"] = int(ai_res["game_vertex_id"])
             except Exception:
-                pass
+                logger.debug(
+                    "find_nearest_ai_fn failed for move of %s",
+                    obj_id, exc_info=True,
+                )
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            target = next((o for o in objs if o.get("id") == obj_id), None)
+            if not target:
+                return make_error_response("OBJ_NOT_FOUND", f"3D object not found: {obj_id}", f"3D объект не найден: {obj_id}")
+            target.update(ai_updates)
+            result = {
+                "ok": True, "object": target,
+                "objects": [o for o in objs if o.get("level") == level],
+                "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
+            }
+            log_name, log_x, log_y, log_z = target["name"], target["x"], target["y"], target["z"]
+            log_rot, log_scale, log_lvid = target["rot_y"], target["scale"], target.get("lvid", 0)
         _persist_autosave()
         append_log(
             "INFO",
-            f"Updated 3D object '{target['name']}' -> pos=({target['x']}, {target['y']}, {target['z']}) rot={target['rot_y']}° scale={target['scale']} LVID={target.get('lvid', 0)}.",
-            f"Обновлён 3D объект '{target['name']}' -> поз=({target['x']}, {target['y']}, {target['z']}) пов={target['rot_y']}° масш={target['scale']} LVID={target.get('lvid', 0)}.",
+            f"Updated 3D object '{log_name}' -> pos=({log_x}, {log_y}, {log_z}) rot={log_rot}° scale={log_scale} LVID={log_lvid}.",
+            f"Обновлён 3D объект '{log_name}' -> поз=({log_x}, {log_y}, {log_z}) пов={log_rot}° масш={log_scale} LVID={log_lvid}.",
             category="placement",
         )
-        return {"ok": True, "object": target, "objects": [o for o in objs if o.get("level") == level], "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK)}
+        return result
 
     if op == "delete":
         obj_id = body.get("id")
-        target = next((o for o in objs if o.get("id") == obj_id), None)
-        if not target:
-            return make_error_response("OBJ_NOT_FOUND", f"3D object not found: {obj_id}", f"3D объект не найден: {obj_id}")
-        push_undo_snapshot(f"Delete 3D object '{target['name']}'", f"Удаление 3D объекта '{target['name']}'")
-        CURRENT_STATE["placed_objects"] = [o for o in objs if o.get("id") != obj_id]
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            target = next((o for o in objs if o.get("id") == obj_id), None)
+            if not target:
+                return make_error_response("OBJ_NOT_FOUND", f"3D object not found: {obj_id}", f"3D объект не найден: {obj_id}")
+            push_undo_snapshot(f"Delete 3D object '{target['name']}'", f"Удаление 3D объекта '{target['name']}'")
+            CURRENT_STATE["placed_objects"] = [o for o in objs if o.get("id") != obj_id]
+            result = {
+                "ok": True, "deleted_id": obj_id,
+                "objects": [o for o in CURRENT_STATE["placed_objects"] if o.get("level") == level],
+                "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
+            }
+            target_name = target["name"]
         _persist_autosave()
         append_log(
             "INFO",
-            f"Deleted 3D object '{target['name']}' ({obj_id}) from {level}.",
-            f"Удалён 3D объект '{target['name']}' ({obj_id}) с уровня {level}.",
+            f"Deleted 3D object '{target_name}' ({obj_id}) from {level}.",
+            f"Удалён 3D объект '{target_name}' ({obj_id}) с уровня {level}.",
             category="placement",
         )
-        return {"ok": True, "deleted_id": obj_id, "objects": [o for o in CURRENT_STATE["placed_objects"] if o.get("level") == level], "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK)}
+        return result
 
     if op == "clear":
-        push_undo_snapshot(f"Clear placed objects on {level}", f"Очистка объектов на уровне {level}")
-        CURRENT_STATE["placed_objects"] = [o for o in objs if o.get("level") != level]
+        with _STATE_LOCK:
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
+            push_undo_snapshot(f"Clear placed objects on {level}", f"Очистка объектов на уровне {level}")
+            CURRENT_STATE["placed_objects"] = [o for o in objs if o.get("level") != level]
+            result = {
+                "ok": True, "objects": [],
+                "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
+            }
         _persist_autosave()
         append_log("WARN", f"Cleared all placed 3D objects on {level}.", f"Очищены все размещённые 3D объекты на {level}.", category="placement")
-        return {"ok": True, "objects": [], "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK)}
+        return result
 
     return make_error_response("INVALID_OP", f"Unknown placement op: {op}", f"Неизвестная операция размещения: {op}")
 
@@ -369,9 +541,11 @@ def run_spawn_and_load_check(payload: Dict[str, Any], quest_logic_mod=None) -> D
     """
     t0 = time.time()
     vfs = db0_vfs.get_global_vfs()
-    level = payload.get("level") or CURRENT_STATE.get("active_level") or "l01_escape"
-    campaign_file = payload.get("campaign") or CURRENT_STATE.get("active_campaign") or "tm_escape.ltx"
-    dialog_id = payload.get("dialog") or CURRENT_STATE.get("active_dialog") or "inf_trader_buy_transitions"
+    with _STATE_LOCK:
+        level = payload.get("level") or CURRENT_STATE.get("active_level") or "l01_escape"
+        campaign_file = payload.get("campaign") or CURRENT_STATE.get("active_campaign") or "tm_escape.ltx"
+        dialog_id = payload.get("dialog") or CURRENT_STATE.get("active_dialog") or "inf_trader_buy_transitions"
+        placed_snapshot = copy.deepcopy(CURRENT_STATE.get("placed_objects", []))
 
     checks: List[Dict[str, Any]] = []
 
@@ -492,7 +666,7 @@ def run_spawn_and_load_check(payload: Dict[str, Any], quest_logic_mod=None) -> D
             )
 
     # Check 5: Placed 3D Objects (Mesh existence in .db0 + LVID/GVID validity)
-    lvl_objs = [o for o in CURRENT_STATE.get("placed_objects", []) if o.get("level", level) == level]
+    lvl_objs = [o for o in placed_snapshot if o.get("level", level) == level]
     if not lvl_objs:
         rec(
             "PASS",
@@ -579,6 +753,8 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not archive_name.endswith(".db0"):
         archive_name += ".db0"
 
+    with _STATE_LOCK:
+        quest_edits_snapshot = copy.deepcopy(CURRENT_STATE.get("quest_edits", {}))
     gd_dir = safe_join(PROJECTS_DIR, project, "gamedata")
     (gd_dir / "configs" / "misc" / "task").mkdir(parents=True, exist_ok=True)
     (gd_dir / "configs" / "text" / "eng").mkdir(parents=True, exist_ok=True)
@@ -592,10 +768,11 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         f"; Timestamp: {datetime.now().isoformat()}",
         "",
     ]
-    for tid, tdata in CURRENT_STATE.get("quest_edits", {}).items():
+    for tid, tdata in quest_edits_snapshot.items():
         try:
             tid = validate_identifier(tid, "quest id")
         except ValueError:
+            logger.warning("Skipping quest edit with invalid id %r in export", tid)
             continue  # never emit a section header we cannot validate
         if not isinstance(tdata, dict):
             tdata = {}
@@ -616,7 +793,7 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         if tdata.get("on_complete"):
             ltx_lines.append(f"on_complete = {sanitize_ltx_value(tdata['on_complete'])}")
         ltx_lines.append("")
-    tasks_ltx.write_bytes("\r\n".join(ltx_lines).encode("cp1251", errors="replace"))
+    atomic_write_bytes(tasks_ltx, "\r\n".join(ltx_lines).encode("cp1251", errors="replace"))
 
     # 2. Write placed 3D objects spawn script (mod_studio_spawns_<slug>.script + project.anomaly)
     import project_service
@@ -633,7 +810,7 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
             f"    <text>Created with Anomaly Studio v0.1.1-alpha (EternalPain)</text>",
             "  </string>",
         ]
-        for tid, tdata in CURRENT_STATE.get("quest_edits", {}).items():
+        for tid, tdata in quest_edits_snapshot.items():
             t_id = tdata.get("title_id") or f"{tid}_title"
             d_id = tdata.get("descr_id") or f"{tid}_descr"
             t_val = tdata.get("title_ru" if lang == "rus" else "title_text") or tdata.get("title_text") or tid
@@ -643,18 +820,25 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
                     f'  <string id="{escape_xml_attr(sid)}"><text>{escape_xml_text(sval)}</text></string>'
                 )
         xml_lines.append("</string_table>")
-        st_xml.write_bytes("\r\n".join(xml_lines).encode("cp1251", errors="replace"))
+        atomic_write_bytes(st_xml, "\r\n".join(xml_lines).encode("cp1251", errors="replace"))
 
     EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
     custom_out_dir = Path(st.get("mods_output_path") or EXPORTS_DIR).expanduser()
     try:
         custom_out_dir.mkdir(parents=True, exist_ok=True)
     except Exception:
+        logger.warning(
+            "Custom mods output dir %s not usable, falling back to %s",
+            custom_out_dir, EXPORTS_DIR, exc_info=True,
+        )
         custom_out_dir = EXPORTS_DIR
     out_db0 = safe_join(custom_out_dir, archive_name)
+    # Keep the previous export as <stem>.bak before overwriting it;
+    # the pack itself is atomic (tmp file + os.replace in db0_vfs).
+    backup_existing_file(out_db0)
     pack_res = db0_vfs.pack_directory_to_db0(gd_dir, out_db0)
     if custom_out_dir.resolve() != EXPORTS_DIR.resolve():
-        safe_join(EXPORTS_DIR, archive_name).write_bytes(out_db0.read_bytes())
+        atomic_copy_file(out_db0, safe_join(EXPORTS_DIR, archive_name), backup=True)
 
     # Verify TOC readability immediately
     toc_entries = db0_vfs.read_db0_toc(str(out_db0))
@@ -666,7 +850,7 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         anom_mods = Path(st["anomaly_path"]) / "mods"
         if anom_mods.is_dir():
             dest = safe_join(anom_mods, archive_name)
-            dest.write_bytes(out_db0.read_bytes())
+            atomic_copy_file(out_db0, dest, backup=True)
             deployed_paths.append(str(dest))
     if target_mode in ("mo2_mod", "both") and st.get("mo2_path"):
         mo2_base = Path(st["mo2_path"])
@@ -675,7 +859,7 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
             mod_dir = safe_join(mo2_mods, sanitize_component(mod_name), "db")
             mod_dir.mkdir(parents=True, exist_ok=True)
             dest = safe_join(mod_dir, archive_name)
-            dest.write_bytes(out_db0.read_bytes())
+            atomic_copy_file(out_db0, dest, backup=True)
             deployed_paths.append(str(dest))
 
     append_log(
@@ -697,7 +881,10 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # Initialize startup log and autosave state
-load_autosave_state(settings_service.load_settings().get("active_project", "default"))
+load_autosave_state(
+    settings_service.load_settings().get("active_project", "default"),
+    apply_to_current=True,
+)
 append_log(
     "INFO",
     "Anomaly Studio v0.1.1-alpha backend initialized (EN/RU, direct .db0 VFS, Author: EternalPain).",
@@ -713,6 +900,11 @@ QUEST_RUNTIME_INSTANCES: Dict[str, Dict[str, Any]] = {}
 
 
 def get_undo_history_state() -> Dict[str, Any]:
+    with _STATE_LOCK:
+        return _undo_history_state_locked()
+
+
+def _undo_history_state_locked() -> Dict[str, Any]:
     return {
         "ok": True,
         "schema_version": "1.0.0",
@@ -759,8 +951,8 @@ def get_sdk_manifest(has_fast_cform: bool = True) -> Dict[str, Any]:
             {"method": "POST", "path": "/api/redo", "description": "Redo last undone command"},
             {"method": "POST", "path": "/api/quests/validate_graph", "description": "Validate quest/dialog graph for softlocks, cycles, orphans, and syntax"},
             {"method": "POST", "path": "/api/console_logs/exec", "description": "Execute interactive debug console commands (quest.complete, quest.reset, quest.abandon, quest.validate, vfs.reload)"},
-            {"method": "POST", "path": "/api/placement", "description": "3D Level Editor entity CRUD with CFORM/AI LVID/GVID snapping"},
-            {"method": "POST", "path": "/api/spawn_check", "description": "Full pre-flight Spawn & Load verification against .db0 VFS"},
+            {"method": "POST", "path": "/api/placement/action", "description": "3D Level Editor entity CRUD with CFORM/AI LVID/GVID snapping"},
+            {"method": "POST", "path": "/api/spawn_load_check", "description": "Full pre-flight Spawn & Load verification against .db0 VFS"},
             {"method": "POST", "path": "/api/export_db0", "description": "Compile and pack verified .db0 mod archive"},
         ],
     }
@@ -770,7 +962,9 @@ def perform_hot_reload() -> Dict[str, Any]:
     t0 = time.time()
     vfs = db0_vfs.get_global_vfs()
     vfs.build_index(force_rescan=False)
-    load_autosave_state(CURRENT_STATE.get("project", "default"))
+    with _STATE_LOCK:
+        active_project = CURRENT_STATE.get("project", "default")
+    load_autosave_state(active_project, apply_to_current=True)
     elapsed_ms = round((time.time() - t0) * 1000.0, 1)
     append_log(
         "INFO",
@@ -906,12 +1100,16 @@ def execute_debug_console_command(cmd_line: str) -> Dict[str, Any]:
         return make_error_response("EMPTY_CMD", "Empty console command.", "Пустая команда консоли.", hint_en="Type 'help' to list available SDK commands.")
     parts = raw.split()
     cmd = parts[0].lower()
-    arg = parts[1] if len(parts) > 1 else CURRENT_STATE.get("active_campaign", "esc_2_12_stalker_wolf_task_1")
+    if len(parts) > 1:
+        arg = parts[1]
+    else:
+        with _STATE_LOCK:
+            arg = CURRENT_STATE.get("active_campaign", "esc_2_12_stalker_wolf_task_1")
 
     if cmd in ("project.list", "project.info"):
         import project_service
         plist = project_service.list_projects()
-        act = plist.get("active_summary", {})
+        act = plist.get("active_summary") or {}
         m = act.get("manifest", {})
         st_cnt = act.get("stats", {})
         msg_en = f"[Project] Active: '{m.get('title')}' ({act.get('project_id')}/project.anomaly v{m.get('version')}) | 3D Objects: {st_cnt.get('placed_objects_count', 0)} | Quests: {st_cnt.get('quest_edits_count', 0)} | Total Projects: {len(plist.get('projects', []))}"
@@ -934,30 +1132,33 @@ def execute_debug_console_command(cmd_line: str) -> Dict[str, Any]:
         return {"ok": True, "command": cmd, "message_en": msg_en, "message_ru": msg_ru}
 
     if cmd == "quest.complete":
-        inst = QUEST_RUNTIME_INSTANCES.setdefault(arg, {"id": arg, "state": "Inactive", "history": []})
-        prev = inst["state"]
-        inst["state"] = "Complete"
-        inst["history"].append({"from": prev, "to": "Complete", "ts": datetime.now().strftime("%H:%M:%S")})
+        with _STATE_LOCK:
+            inst = QUEST_RUNTIME_INSTANCES.setdefault(arg, {"id": arg, "state": "Inactive", "history": []})
+            prev = inst["state"]
+            inst["state"] = "Complete"
+            inst["history"].append({"from": prev, "to": "Complete", "ts": datetime.now().strftime("%H:%M:%S")})
         msg_en = f"[QuestManager] '{arg}' state transition: {prev} -> Active -> Complete (OnQuestCompleted fired)."
         msg_ru = f"[QuestManager] '{arg}' переход состояния: {prev} -> Active -> Complete (событие OnQuestCompleted)."
         append_log("INFO", msg_en, msg_ru, category="quest_sim", details=inst)
         return {"ok": True, "command": cmd, "quest_id": arg, "instance": inst, "message_en": msg_en, "message_ru": msg_ru}
 
     if cmd == "quest.abandon":
-        inst = QUEST_RUNTIME_INSTANCES.setdefault(arg, {"id": arg, "state": "Active", "history": []})
-        prev = inst["state"]
-        inst["state"] = "Abandoned"
-        inst["history"].append({"from": prev, "to": "Abandoned", "ts": datetime.now().strftime("%H:%M:%S")})
+        with _STATE_LOCK:
+            inst = QUEST_RUNTIME_INSTANCES.setdefault(arg, {"id": arg, "state": "Active", "history": []})
+            prev = inst["state"]
+            inst["state"] = "Abandoned"
+            inst["history"].append({"from": prev, "to": "Abandoned", "ts": datetime.now().strftime("%H:%M:%S")})
         msg_en = f"[QuestManager] '{arg}' state transition: {prev} -> Abandoned (mid-objective cleanup verified, no dangling task items)."
         msg_ru = f"[QuestManager] '{arg}' переход состояния: {prev} -> Abandoned (проверка отмены задачи без зависших предметов)."
         append_log("WARN", msg_en, msg_ru, category="quest_sim", details=inst)
         return {"ok": True, "command": cmd, "quest_id": arg, "instance": inst, "message_en": msg_en, "message_ru": msg_ru}
 
     if cmd == "quest.reset":
-        inst = QUEST_RUNTIME_INSTANCES.setdefault(arg, {"id": arg, "state": "Complete", "history": []})
-        prev = inst["state"]
-        inst["state"] = "Inactive"
-        inst["history"].append({"from": prev, "to": "Inactive", "ts": datetime.now().strftime("%H:%M:%S")})
+        with _STATE_LOCK:
+            inst = QUEST_RUNTIME_INSTANCES.setdefault(arg, {"id": arg, "state": "Complete", "history": []})
+            prev = inst["state"]
+            inst["state"] = "Inactive"
+            inst["history"].append({"from": prev, "to": "Inactive", "ts": datetime.now().strftime("%H:%M:%S")})
         msg_en = f"[QuestManager] '{arg}' runtime instance reset: {prev} -> Inactive (static definition untouched)."
         msg_ru = f"[QuestManager] '{arg}' сброс состояния: {prev} -> Inactive (статическое определение не изменено)."
         append_log("INFO", msg_en, msg_ru, category="quest_sim", details=inst)

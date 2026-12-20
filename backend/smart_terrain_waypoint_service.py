@@ -7,14 +7,36 @@ Provides SDK 0.7 LevelEditor parity for Smart Terrains + Waypoint Chains:
 """
 import ctypes
 import json
+import logging
 import re
 import struct
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from path_security import PathTraversalError, safe_join, sanitize_component  # noqa: E402
+from atomic_io import atomic_write_bytes  # noqa: E402
+from path_security import (  # noqa: E402
+    PathTraversalError,
+    safe_join,
+    sanitize_component,
+    sanitize_ltx_value,
+)
+
+logger = logging.getLogger(__name__)
+
+_CACHE_LOCK = threading.RLock()
+
+# LTX section/chain names: word chars plus the @ . - used by X-Ray
+# logic sections ([walker@job], respawn@smart).  Anything else -
+# notably newlines, brackets and '=' - would inject LTX structure.
+_LTX_NAME_CLEAN_RX = re.compile(r"[^A-Za-z0-9_@.\-]+")
+
+
+def _safe_ltx_name(raw: Any, fallback: str) -> str:
+    cleaned = _LTX_NAME_CLEAN_RX.sub("_", str(raw or "")).strip("._")
+    return cleaned or fallback
 
 ROOT = Path(__file__).resolve().parent.parent
 STUDIO_DIR = ROOT
@@ -82,6 +104,10 @@ if _FAST_CFORM_SO.is_file():
         ]
         _FAST_CFORM_LIB.find_nearest_ai_node.restype = ctypes.c_uint32
     except Exception:
+        logger.warning(
+            "Native fast_cform helper %s not loadable, using Python fallback",
+            _FAST_CFORM_SO, exc_info=True,
+        )
         _FAST_CFORM_LIB = None
 
 _GVID_CACHE: dict[str, list[dict[str, Any]]] | None = None
@@ -89,6 +115,12 @@ _LEVEL_AI_CACHE: dict[str, bytes] = {}
 
 
 def _load_gvid_table() -> dict[str, list[dict[str, Any]]]:
+    global _GVID_CACHE
+    with _CACHE_LOCK:
+        return _load_gvid_table_locked()
+
+
+def _load_gvid_table_locked() -> dict[str, list[dict[str, Any]]]:
     global _GVID_CACHE
     if _GVID_CACHE is not None:
         return _GVID_CACHE
@@ -103,22 +135,29 @@ def _load_gvid_table() -> dict[str, list[dict[str, Any]]]:
                 _GVID_CACHE = raw.get("by_level", raw if isinstance(raw, dict) else {})
                 return _GVID_CACHE
             except Exception:
-                pass
+                logger.debug(
+                    "Could not read GVID table %s", candidate, exc_info=True
+                )
     _GVID_CACHE = {}
     return _GVID_CACHE
 
 
 def _load_level_ai_bytes(level_name: str) -> bytes | None:
-    if level_name in _LEVEL_AI_CACHE:
-        return _LEVEL_AI_CACHE[level_name]
-    for candidate in (
-        UNPACKED_DIR / "levels" / level_name / "level.ai",
-        ROOT / "gamedata" / "levels" / level_name / "level.ai",
-    ):
+    safe_level = sanitize_component(str(level_name), fallback="l01_escape")
+    with _CACHE_LOCK:
+        if safe_level in _LEVEL_AI_CACHE:
+            return _LEVEL_AI_CACHE[safe_level]
+    for base in (UNPACKED_DIR / "levels", ROOT / "gamedata" / "levels"):
+        try:
+            candidate = safe_join(base, safe_level, "level.ai")
+        except PathTraversalError:
+            logger.warning("Blocked level.ai path escaping %s: %r", base, level_name)
+            continue
         if candidate.is_file():
             data = candidate.read_bytes()
             if len(data) >= 56:
-                _LEVEL_AI_CACHE[level_name] = data
+                with _CACHE_LOCK:
+                    _LEVEL_AI_CACHE[safe_level] = data
                 return data
     return None
 
@@ -220,9 +259,12 @@ def resolve_lvid_and_gvid(level_name: str, pos: list[float] | tuple[float, float
 
 
 def _find_spawns_parsed_file(level_name: str, suffix: str) -> Path | None:
-    file_key = level_name.replace(":", "_")
+    file_key = sanitize_component(
+        str(level_name).replace(":", "_"), fallback="l01_escape"
+    )
+    safe_suffix = sanitize_component(str(suffix), fallback="spawns")
     for base in (STUDIO_DIR / ".studio_cache" / "spawns_parsed", TOOLS_INDEX_DIR / "spawns_parsed", RE_INDEX_DIR / "spawns_parsed"):
-        candidate = base / f"{file_key}_{suffix}.json"
+        candidate = safe_join(base, f"{file_key}_{safe_suffix}.json")
         if candidate.is_file():
             return candidate
     return None
@@ -230,9 +272,12 @@ def _find_spawns_parsed_file(level_name: str, suffix: str) -> Path | None:
 
 def _find_smart_script_dirs(level_name: str) -> list[Path]:
     dirs = []
-    short_alias = LEVEL_SCRIPT_FOLDER_ALIASES.get(level_name, re.sub(r"^[kl]\d+u?_", "", level_name))
-    for folder in dict.fromkeys([level_name, short_alias]):
-        d = SCRIPTS_DIR / folder / "smart"
+    safe_level = sanitize_component(str(level_name), fallback="l01_escape")
+    short_alias = LEVEL_SCRIPT_FOLDER_ALIASES.get(
+        safe_level, re.sub(r"^[kl]\d+u?_", "", safe_level)
+    )
+    for folder in dict.fromkeys([safe_level, sanitize_component(short_alias, fallback=safe_level)]):
+        d = safe_join(SCRIPTS_DIR, folder, "smart")
         if d.is_dir():
             dirs.append(d)
     return dirs
@@ -461,6 +506,14 @@ def _normalize_chains(payload: dict[str, Any], smart_name: str, center_pos: list
             },
         ]
 
+    # Chain names/roles land in LTX section headers ([<name>],
+    # path_walk = <name>): strip anything that could inject LTX
+    # structure (newlines, brackets, '=').
+    for chain in normalized:
+        chain["role"] = _safe_ltx_name(chain.get("role"), "patrol_walk")
+        chain["name"] = _safe_ltx_name(
+            chain.get("name"), f"{smart_name}_{chain['role']}"
+        )
     return normalized
 
 
@@ -500,6 +553,10 @@ def generate_smart_terrain_and_waypoints(payload: dict[str, Any]) -> dict[str, A
         spawn_squads = "stalker_sim_squad_novice, stalker_sim_squad_advanced"
         spawn_num = 2
 
+    respawn_sec_name = _safe_ltx_name(respawn_sec_name, f"respawn@{smart_name}")
+    spawn_subsec = _safe_ltx_name(spawn_subsec, "spawn_stalker@advanced")
+    spawn_squads = sanitize_ltx_value(spawn_squads)
+
     # Resolve center_pos LVID & GVID
     center_resolved = resolve_lvid_and_gvid(level_name, center_pos)
 
@@ -526,7 +583,9 @@ def generate_smart_terrain_and_waypoints(payload: dict[str, Any]) -> dict[str, A
             else:
                 p_pos = pt.get("position") or pt.get("pos") or [pt.get("x", center_pos[0]), pt.get("y", center_pos[1]), pt.get("z", center_pos[2])]
                 p_pos = [float(p_pos[0]), float(p_pos[1]), float(p_pos[2])]
-                p_name = pt.get("name") or f"wp{p_idx:02d}"
+                # Waypoint names may carry flags (wp00|a=patrol) but
+                # never newlines: name = <value> is a single LTX line.
+                p_name = sanitize_ltx_value(pt.get("name") or f"wp{p_idx:02d}")
                 p_flags = int(pt.get("flags", 1 if "look" in role or "sniper" in role else 0))
 
             nav = resolve_lvid_and_gvid(level_name, p_pos)
@@ -864,17 +923,14 @@ end
             (lua_rel, lua_script_content, "utf-8"),
         ):
             target = safe_join(export_root, rel_p)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(text_content.encode(enc, errors="replace"))
+            atomic_write_bytes(target, text_content.encode(enc, errors="replace"))
             written_files.append(str(target))
 
         # Also mirror into tools/_unpacked/configs/scripts/<level>/smart/ so list_level_smart_terrains sees it
         unpacked_smart = safe_join(UNPACKED_DIR, smart_rel)
         unpacked_logic = safe_join(UNPACKED_DIR, logic_rel)
-        unpacked_smart.parent.mkdir(parents=True, exist_ok=True)
-        unpacked_smart.write_bytes(smart_ltx_content.encode("cp1251", errors="replace"))
-        unpacked_logic.parent.mkdir(parents=True, exist_ok=True)
-        unpacked_logic.write_bytes(logic_ltx_content.encode("cp1251", errors="replace"))
+        atomic_write_bytes(unpacked_smart, smart_ltx_content.encode("cp1251", errors="replace"))
+        atomic_write_bytes(unpacked_logic, logic_ltx_content.encode("cp1251", errors="replace"))
 
     return {
         "ok": True,

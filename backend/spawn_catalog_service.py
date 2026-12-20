@@ -20,10 +20,19 @@ never crashes in Base Anomaly 1.5.3 or the 3D World & Quest Director.
 from __future__ import annotations
 
 import json
+import logging
 import re
+import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atomic_io import atomic_write_text  # noqa: E402
+from path_security import PathTraversalError, is_within, safe_join  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent
 UNPACKED_DIR = ROOT / ".studio_cache" / "vfs_mount"
@@ -33,6 +42,8 @@ STUDIO_INDEX_DIR = ROOT / "index"
 CATALOG_JSON_PATH = STUDIO_INDEX_DIR / "verified_spawn_catalog.json"
 
 _CATALOG_CACHE: Optional[Dict[str, Any]] = None
+# Serializes catalog load/build so concurrent requests share one scan.
+_CATALOG_LOCK = threading.RLock()
 
 REQUIRED_STALKER_SECTIONS: List[Tuple[str, str, str, int]] = [
     # (section_name, canonical_ltx_section, faction_key, tier)
@@ -242,7 +253,13 @@ def verify_mesh_exists(raw_visual: str, meshes_dir: Path = MESHES_DIR) -> Tuple[
     norm = normalize_mesh_rel_path(raw_visual)
     if not norm:
         return "", False
-    full_path = meshes_dir / norm
+    try:
+        full_path = safe_join(meshes_dir, norm)
+    except PathTraversalError:
+        # visual = ..\..\outside.ogf must not become an existence
+        # oracle (or worse) outside meshes/.
+        logger.warning("Blocked mesh path escaping meshes dir: %r", raw_visual)
+        return norm, False
     return norm, full_path.is_file()
 
 
@@ -260,7 +277,9 @@ def _load_string_tables(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, str]
                 for sid, txt in rx.findall(raw):
                     tables[lang][sid.strip()] = re.sub(r"\s+", " ", txt.strip())
             except Exception:
-                pass
+                logger.debug(
+                    "Could not read string table %s", xf, exc_info=True
+                )
     return tables["eng"], tables["rus"]
 
 
@@ -274,18 +293,29 @@ def _parse_all_ltx_configs(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, D
     source_map: Dict[str, str] = {}
     visited: set[Path] = set()
 
+    configs_root = configs_dir.resolve()
+
     def _load_file(fpath: Path) -> None:
         try:
             resolved_path = fpath.resolve()
         except Exception:
+            logger.debug("Could not resolve LTX path %s", fpath, exc_info=True)
             return
         if resolved_path in visited or not resolved_path.is_file():
+            return
+        if not is_within(resolved_path, configs_root):
+            # #include "..\..\something.ltx" in a mod config must not
+            # pull files from outside the configs tree into the catalog.
+            logger.warning(
+                "Skipping LTX file outside configs dir: %s", resolved_path
+            )
             return
         visited.add(resolved_path)
 
         try:
             raw_text = resolved_path.read_bytes().decode("cp1251", "ignore")
         except Exception:
+            logger.debug("Could not read LTX file %s", resolved_path, exc_info=True)
             return
 
         try:
@@ -302,12 +332,33 @@ def _parse_all_ltx_configs(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, D
                 m = re.search(r'"([^"]+)"', s)
                 if m:
                     inc_rel = m.group(1).replace("\\", "/")
-                    inc_target = resolved_path.parent / inc_rel
-                    if inc_target.is_file():
-                        _load_file(inc_target)
+                    if any(ch in inc_rel for ch in "*?["):
+                        # Glob include (e.g. "items\\*.ltx"): the pattern
+                        # itself must stay relative and inside configs/;
+                        # _load_file re-checks every match.
+                        if inc_rel.startswith("/") or re.match(r"^[A-Za-z]:", inc_rel):
+                            logger.warning(
+                                "Skipping absolute LTX #include %r in %s",
+                                inc_rel, resolved_path,
+                            )
+                        else:
+                            for g in sorted(resolved_path.parent.glob(inc_rel)):
+                                _load_file(g)
                     else:
-                        for g in sorted(resolved_path.parent.glob(inc_rel)):
-                            _load_file(g)
+                        try:
+                            inc_target = safe_join(resolved_path.parent, inc_rel)
+                        except PathTraversalError:
+                            # ".." that stays inside configs/ is legal in
+                            # X-Ray configs; only escaping configs/ is not.
+                            inc_target = (resolved_path.parent / inc_rel).resolve()
+                            if not is_within(inc_target, configs_root):
+                                logger.warning(
+                                    "Skipping LTX #include escaping configs dir: "
+                                    "%r in %s", inc_rel, resolved_path,
+                                )
+                                continue
+                        if inc_target.is_file():
+                            _load_file(inc_target)
                 continue
             if s.startswith("[") and "]" in s:
                 rb = s.index("]")
@@ -879,10 +930,14 @@ def _build_quest_and_loot_items(
         try:
             cost_val = int(float(kv.get("cost", "0").split()[0] or 0))
         except Exception:
+            logger.debug("Bad cost value for %s: %r", sec_name, kv.get("cost"))
             cost_val = 0
         try:
             weight_val = round(float(kv.get("inv_weight", "0").split()[0] or 0.0), 3)
         except Exception:
+            logger.debug(
+                "Bad inv_weight value for %s: %r", sec_name, kv.get("inv_weight")
+            )
             weight_val = 0.0
 
         cls_val = kv.get("class", "").strip()
@@ -1010,34 +1065,41 @@ def build_verified_spawn_catalog(save_to_disk: bool = True) -> Dict[str, Any]:
     }
 
     if save_to_disk:
-        STUDIO_INDEX_DIR.mkdir(parents=True, exist_ok=True)
-        CATALOG_JSON_PATH.write_text(
+        atomic_write_text(
+            CATALOG_JSON_PATH,
             json.dumps(catalog, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
 
-    _CATALOG_CACHE = catalog
+    with _CATALOG_LOCK:
+        _CATALOG_CACHE = catalog
     return catalog
 
 
 def _load_or_build_catalog(force_rebuild: bool = False) -> Dict[str, Any]:
     global _CATALOG_CACHE
-    if not force_rebuild and _CATALOG_CACHE is not None:
-        return _CATALOG_CACHE
-    if not force_rebuild and CATALOG_JSON_PATH.is_file():
-        try:
-            data = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
-            if (
-                isinstance(data, dict)
-                and isinstance(data.get("stalker_sections"), list)
-                and isinstance(data.get("mutant_sections"), list)
-                and isinstance(data.get("quest_and_loot_items"), list)
-            ):
-                _CATALOG_CACHE = data
-                return data
-        except Exception:
-            pass
-    return build_verified_spawn_catalog(save_to_disk=True)
+    # Hold the lock across load/build: one scan serves all waiters
+    # instead of N concurrent full config scans.
+    with _CATALOG_LOCK:
+        if not force_rebuild and _CATALOG_CACHE is not None:
+            return _CATALOG_CACHE
+        if not force_rebuild and CATALOG_JSON_PATH.is_file():
+            try:
+                data = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
+                if (
+                    isinstance(data, dict)
+                    and isinstance(data.get("stalker_sections"), list)
+                    and isinstance(data.get("mutant_sections"), list)
+                    and isinstance(data.get("quest_and_loot_items"), list)
+                ):
+                    _CATALOG_CACHE = data
+                    return data
+            except Exception:
+                logger.warning(
+                    "Spawn catalog cache %s unreadable, rebuilding",
+                    CATALOG_JSON_PATH, exc_info=True,
+                )
+        return build_verified_spawn_catalog(save_to_disk=True)
 
 
 def _matches_query(entry: Dict[str, Any], q_lower: str) -> bool:

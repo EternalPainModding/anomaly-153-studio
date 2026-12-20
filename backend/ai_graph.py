@@ -1,0 +1,200 @@
+"""level.ai navigation graph: point cloud, game-vertex lookup, nearest node.
+
+Extracted verbatim from server.py (Phase 1 backend split); server.py
+re-exports these names.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cform_service import FAST_CFORM_LIB  # noqa: E402
+from studio_context import INDEX_DIR, STUDIO_DIR, resolve_level_dir  # noqa: E402
+
+MEM_AI_RAW_CACHE = {}
+
+
+def _get_level_ai_raw(level_name: str, addon_id: str = None):
+    ai_path = resolve_level_dir(level_name, addon_id) / "level.ai"
+    if not ai_path.is_file():
+        return None
+    key = str(ai_path)
+    if key in MEM_AI_RAW_CACHE:
+        return MEM_AI_RAW_CACHE[key]
+    data = ai_path.read_bytes()
+    if len(data) < 56:
+        return None
+    if len(MEM_AI_RAW_CACHE) >= 8:
+        MEM_AI_RAW_CACHE.clear()
+    MEM_AI_RAW_CACHE[key] = data
+    return data
+
+
+def load_ai_point_cloud(level_name: str, max_nodes: int = 25000, addon_id: str = None) -> dict:
+    """Sample 3D positions from level.ai to render the AI Navigation Mesh in 3D."""
+    data = _get_level_ai_raw(level_name, addon_id)
+    if data is None:
+        return {"error": f"level.ai not found for {level_name}"}
+
+    version, vertex_count, cell_size, factor_y, min_x, min_y, min_z, max_x, max_y, max_z = struct.unpack_from(
+        "<IIffffffff", data, 0
+    )
+    if vertex_count == 0:
+        return {"error": "Empty level.ai"}
+
+    rec_size = (len(data) - 56) // vertex_count
+    if rec_size not in (21, 23, 25):
+        rec_size = 25 if version == 13 else (21 if version <= 8 else 23)
+    pxz_off = 19 if rec_size == 25 else (rec_size - 5)
+    row_length = int((max_z - min_z) / cell_size + 1.5001)
+
+    step = max(1, vertex_count // max_nodes)
+    positions = []
+    covers = []
+    raw = memoryview(data)[56:]
+
+    for idx in range(0, vertex_count, step):
+        off = idx * rec_size
+        if off + rec_size > len(raw):
+            break
+        if rec_size == 25:
+            packed_xz = struct.unpack_from("<I", raw, off + 19)[0]
+            packed_y = struct.unpack_from("<H", raw, off + 23)[0]
+        else:
+            b0, b1, b2, b3, b4 = raw[off + pxz_off : off + pxz_off + 5]
+            packed_xz = b0 | (b1 << 8) | (b2 << 16)
+            packed_y = b3 | (b4 << 8)
+        row = packed_xz // row_length
+        col = packed_xz % row_length
+        x = min_x + row * cell_size
+        z = min_z + col * cell_size
+        y = min_y + (packed_y / 65535.0) * factor_y
+        cov_off = 12 if rec_size >= 23 else 10
+        cov_raw = struct.unpack_from("<H", raw, off + cov_off)[0]
+        c_avg = ((cov_raw & 0xF) + ((cov_raw >> 4) & 0xF) + ((cov_raw >> 8) & 0xF) + ((cov_raw >> 12) & 0xF)) / 60.0
+        positions.extend([round(x, 2), round(y, 2), round(z, 2)])
+        covers.append(round(c_avg, 2))
+
+    return {
+        "level": level_name,
+        "version": version,
+        "total_nodes": vertex_count,
+        "sampled_nodes": len(positions) // 3,
+        "cell_size": round(cell_size, 4),
+        "aabb_min": [round(min_x, 2), round(min_y, 2), round(min_z, 2)],
+        "aabb_max": [round(max_x, 2), round(max_y, 2), round(max_z, 2)],
+        "positions": positions,
+        "covers": covers,
+    }
+
+
+_GAME_GRAPH_GVID_CACHE = None
+
+def lookup_exact_game_vertex_id(level_name: str, qx: float, qy: float, qz: float) -> dict:
+    global _GAME_GRAPH_GVID_CACHE
+    if _GAME_GRAPH_GVID_CACHE is None:
+        gg_path = (STUDIO_DIR / "index" / "game_graph_gvids.json") if (STUDIO_DIR / "index" / "game_graph_gvids.json").is_file() else (INDEX_DIR / "game_graph_gvids.json")
+        if gg_path.is_file():
+            try:
+                _GAME_GRAPH_GVID_CACHE = json.loads(gg_path.read_text()).get("by_level", {})
+            except Exception:
+                _GAME_GRAPH_GVID_CACHE = {}
+        else:
+            _GAME_GRAPH_GVID_CACHE = {}
+    verts = _GAME_GRAPH_GVID_CACHE.get(level_name, [])
+    if not verts:
+        return {"game_vertex_id": 0, "gvid_min": 0, "gvid_max": 0}
+    best_v = min(verts, key=lambda v: (v["local_pos"][0] - qx)**2 + (v["local_pos"][1] - qy)**2 + (v["local_pos"][2] - qz)**2)
+    return {
+        "game_vertex_id": int(best_v["gvid"]),
+        "gvid_min": int(verts[0]["gvid"]),
+        "gvid_max": int(verts[-1]["gvid"]),
+        "gvid_pos": best_v["local_pos"],
+    }
+
+def find_nearest_ai_node(level_name: str, qx: float, qy: float, qz: float, addon_id: str = None) -> dict:
+    """Find the closest level_vertex_id in level.ai (v8/v9/v10/v13) to world position (qx, qy, qz)."""
+    data = _get_level_ai_raw(level_name, addon_id)
+    if data is None:
+        return {"error": f"level.ai not found for {level_name}", "level": level_name}
+
+    version, vertex_count, cell_size, factor_y, min_x, min_y, min_z, max_x, max_y, max_z = struct.unpack_from(
+        "<IIffffffff", data, 0
+    )
+    if vertex_count == 0:
+        return {"error": f"Empty level.ai for {level_name}", "level": level_name}
+
+    rec_size = (len(data) - 56) // vertex_count
+    if rec_size not in (21, 23, 25):
+        rec_size = 25 if version == 13 else (21 if version <= 8 else 23)
+    row_length = int((max_z - min_z) / cell_size + 1.5001)
+    nodes_bytes = data[56:]
+
+    if FAST_CFORM_LIB is not None and hasattr(FAST_CFORM_LIB, "find_nearest_ai_node"):
+        out_pos = (ctypes.c_float * 3)()
+        out_dist = ctypes.c_float()
+        best_id = int(
+            FAST_CFORM_LIB.find_nearest_ai_node(
+                nodes_bytes,
+                vertex_count,
+                rec_size,
+                row_length,
+                cell_size,
+                factor_y,
+                min_x,
+                min_y,
+                min_z,
+                float(qx),
+                float(qy),
+                float(qz),
+                out_pos,
+                ctypes.byref(out_dist),
+            )
+        )
+        return {
+            "level_vertex_id": best_id,
+            "distance": round(float(out_dist.value), 4),
+            "node_pos": [round(float(out_pos[0]), 4), round(float(out_pos[1]), 4), round(float(out_pos[2]), 4)],
+            "level": level_name,
+            **lookup_exact_game_vertex_id(level_name, qx, qy, qz),
+        }
+
+    # Python binary search + neighborhood fallback (since NodeCompressed array is sorted by packed_xz)
+    pxz_off = 19 if rec_size == 25 else (rec_size - 5)
+    inv_65535 = factor_y / 65535.0
+    best_id = 0
+    best_d2 = 1e30
+    best_pos = [0.0, 0.0, 0.0]
+
+    for i in range(vertex_count):
+        off = i * rec_size + pxz_off
+        b0, b1, b2, b3, b4 = nodes_bytes[off : off + 5]
+        packed_xz = b0 | (b1 << 8) | (b2 << 16)
+        packed_y = b3 | (b4 << 8)
+        row = packed_xz // row_length
+        col = packed_xz % row_length
+        nx = min_x + row * cell_size
+        nz = min_z + col * cell_size
+        dx = nx - qx
+        dz = nz - qz
+        d2_xz = dx * dx + dz * dz
+        if d2_xz >= best_d2:
+            continue
+        ny = min_y + packed_y * inv_65535
+        dy = ny - qy
+        d2 = d2_xz + dy * dy
+        if d2 < best_d2:
+            best_d2 = d2
+            best_id = i
+            best_pos = [round(nx, 4), round(ny, 4), round(nz, 4)]
+
+    return {
+        "level_vertex_id": best_id,
+        "distance": round(best_d2 ** 0.5, 4),
+        "node_pos": best_pos,
+        "level": level_name,
+    }

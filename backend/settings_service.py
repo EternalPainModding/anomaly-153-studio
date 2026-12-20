@@ -6,16 +6,24 @@ Author / Credits: EternalPain
 """
 from __future__ import annotations
 import json
+import logging
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any, Dict, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from path_security import PathTraversalError, is_within, safe_join  # noqa: E402
+from atomic_io import atomic_copy_file, atomic_write_bytes, atomic_write_text  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+# Serializes settings read-modify-write cycles.
+_SETTINGS_LOCK = threading.RLock()
 
 # Caps against zip bombs / runaway imports from untrusted mod archives.
 MAX_IMPORT_FILES = 20000
@@ -91,31 +99,59 @@ def ensure_dirs() -> None:
 
 
 def load_settings() -> Dict[str, Any]:
-    ensure_dirs()
+    # Read-only (B07): no ensure_dirs() here, so GETs that load
+    # settings (project list, settings page, SDK manifest) create no
+    # directories.  save_settings() ensures them on explicit writes.
     detected = auto_detect_paths()
     data = dict(DEFAULT_SETTINGS)
     for k, v in detected.items():
         if v:
             data[k] = v
-    src_file = SETTINGS_FILE if SETTINGS_FILE.is_file() else (SETTINGS_TEMPLATE_FILE if SETTINGS_TEMPLATE_FILE.is_file() else None)
-    if src_file is not None:
+    warnings: List[str] = []
+    # Local (user-saved) file first; if it is corrupt, fall back to the
+    # shipped template instead of silently using bare defaults (B18).
+    candidates = [f for f in (SETTINGS_FILE, SETTINGS_TEMPLATE_FILE) if f.is_file()]
+    loaded_any = False
+    for src_file in candidates:
         try:
             loaded = json.loads(src_file.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                for k, v in loaded.items():
-                    if k in ("anomaly_path", "mo2_path", "addons_input_path", "mods_output_path") and not v:
-                        continue
-                    data[k] = v
-                if "first_run_completed" in loaded:
-                    data["first_run_completed"] = bool(loaded["first_run_completed"])
-                elif "setup_completed" in loaded:
-                    data["first_run_completed"] = bool(loaded["setup_completed"])
-                else:
-                    data["first_run_completed"] = False
-        except Exception:
-            pass
-    else:
+            if not isinstance(loaded, dict):
+                raise ValueError("settings file is not a JSON object")
+        except Exception as exc:
+            logger.warning(
+                "Settings file %s unreadable, trying next source/defaults",
+                src_file, exc_info=True,
+            )
+            warnings.append(
+                f"Settings file {src_file.name} is corrupt/unreadable "
+                f"({type(exc).__name__}: {exc}); fell back to "
+                + ("the template settings" if src_file == SETTINGS_FILE and len(candidates) > 1 else "default settings")
+            )
+            continue
+        is_local = src_file == SETTINGS_FILE
+        for k, v in loaded.items():
+            if k in ("anomaly_path", "mo2_path") and not v and is_local:
+                # Explicitly cleared by the user in their saved
+                # settings: respect the empty value instead of
+                # force-refilling it via auto-detect (B18).  In the
+                # shipped template "" just means "unset".
+                data[k] = ""
+                continue
+            if k in ("anomaly_path", "mo2_path", "addons_input_path", "mods_output_path") and not v:
+                continue
+            data[k] = v
+        if "first_run_completed" in loaded:
+            data["first_run_completed"] = bool(loaded["first_run_completed"])
+        elif "setup_completed" in loaded:
+            data["first_run_completed"] = bool(loaded["setup_completed"])
+        else:
+            data["first_run_completed"] = False
+        loaded_any = True
+        break
+    if not loaded_any:
         data["first_run_completed"] = False
+    if warnings:
+        data["settings_warnings"] = warnings
     if not data.get("addons_input_path"):
         data["addons_input_path"] = detected.get("addons_input_path") or str(ADDONS_INPUT_DIR)
     if not data.get("mods_output_path"):
@@ -145,7 +181,9 @@ def _normalize_anomaly_root(raw_path: str) -> str:
                 if child.is_dir() and (child / "db").is_dir() and any((child / "db").rglob("*.db*")):
                     return str(child)
         except Exception:
-            pass
+            logger.debug(
+                "Could not scan %s for an Anomaly install", p, exc_info=True
+            )
     return str(p)
 
 
@@ -178,11 +216,11 @@ def validate_paths(
     try:
         in_p.mkdir(parents=True, exist_ok=True)
     except Exception:
-        pass
+        logger.debug("Could not create addons input dir %s", in_p, exc_info=True)
     try:
         out_p.mkdir(parents=True, exist_ok=True)
     except Exception:
-        pass
+        logger.debug("Could not create mods output dir %s", out_p, exc_info=True)
 
     input_valid = in_p.is_dir()
     output_valid = out_p.is_dir() and os.access(str(out_p), os.W_OK)
@@ -207,9 +245,17 @@ def validate_paths(
 
 
 def save_settings(updates: Dict[str, Any] | None = None, **kwargs: Any) -> Dict[str, Any]:
+    with _SETTINGS_LOCK:
+        return _save_settings_locked(updates, **kwargs)
+
+
+def _save_settings_locked(updates: Dict[str, Any] | None = None, **kwargs: Any) -> Dict[str, Any]:
     updates = dict(updates or {})
     updates.update(kwargs)
+    ensure_dirs()  # explicit write operation (see load_settings)
     current = load_settings()
+    # Load warnings are reported to the caller, never persisted.
+    load_warnings = current.pop("settings_warnings", [])
     if updates.get("auto_detect"):
         for dk, dv in auto_detect_paths().items():
             if dv:
@@ -229,20 +275,30 @@ def save_settings(updates: Dict[str, Any] | None = None, **kwargs: Any) -> Dict[
             current[k] = updates[k]
     if current.get("anomaly_path"):
         current["anomaly_path"] = _normalize_anomaly_root(str(current["anomaly_path"]))
-    elif auto_detect_paths().get("anomaly_path"):
-        current["anomaly_path"] = auto_detect_paths()["anomaly_path"]
+    # No auto-detect refill here (B18): load_settings() already
+    # pre-fills a detected path when none was ever saved, so an empty
+    # anomaly_path at this point means the user explicitly cleared it
+    # (or nothing was detected).  Refilling would undo the clearing on
+    # any unrelated save (e.g. switching projects).  Explicit
+    # auto_detect above remains available.
     if current.get("anomaly_path"):
         current["first_run_completed"] = True
     if current.get("language") not in ("en", "ru"):
         current["language"] = "en"
-    SETTINGS_FILE.write_text(json.dumps(current, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(
+        SETTINGS_FILE, json.dumps(current, indent=2, ensure_ascii=False),
+        encoding="utf-8", backup=True,
+    )
     val = validate_paths(
         current.get("anomaly_path", ""),
         current.get("mo2_path", ""),
         current.get("addons_input_path", ""),
         current.get("mods_output_path", ""),
     )
-    return {"ok": True, "settings": current, "validation": val}
+    result: Dict[str, Any] = {"ok": True, "settings": current, "validation": val}
+    if load_warnings:
+        result["settings_warnings"] = load_warnings
+    return result
 
 
 def browse_directory_dialog(title: str = "Select Directory", initial_dir: str = "") -> Dict[str, Any]:
@@ -276,6 +332,7 @@ def browse_directory_dialog(title: str = "Select Directory", initial_dir: str = 
                 return {"ok": True, "path": chosen}
             return {"ok": False, "cancelled": True}
         except Exception as e:
+            logger.warning("Directory dialog failed: %s", e, exc_info=True)
             return {"ok": False, "error": str(e)}
     env = os.environ.copy()
     if not env.get("DISPLAY"):
@@ -293,6 +350,7 @@ def browse_directory_dialog(title: str = "Select Directory", initial_dir: str = 
                 return {"ok": True, "path": res.stdout.strip()}
             return {"ok": False, "cancelled": True}
         except Exception as e:
+            logger.warning("Directory dialog failed: %s", e, exc_info=True)
             return {"ok": False, "error": str(e)}
     try:
         import tkinter as tk
@@ -305,6 +363,7 @@ def browse_directory_dialog(title: str = "Select Directory", initial_dir: str = 
             return {"ok": True, "path": selected}
         return {"ok": False, "cancelled": True}
     except Exception as e:
+        logger.warning("Directory dialog failed: %s", e, exc_info=True)
         return {"ok": False, "error": str(e)}
 
 
@@ -424,9 +483,9 @@ def import_mod_into_project(payload: Dict[str, Any]) -> Dict[str, Any]:
                 try:
                     target = safe_join(dest_gamedata, rel.as_posix())
                 except PathTraversalError:
+                    logger.warning("Skipping import file escaping gamedata: %s", rel)
                     continue
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(f, target)
+                atomic_copy_file(f, target)
                 copied_files.append(rel.as_posix())
     elif src.is_file() and src.suffix.lower() == ".zip":
         with zipfile.ZipFile(src, "r") as zf:
@@ -443,9 +502,9 @@ def import_mod_into_project(payload: Dict[str, Any]) -> Dict[str, Any]:
                 try:
                     target = safe_join(dest_gamedata, norm)
                 except PathTraversalError:
+                    logger.warning("Skipping zip member escaping gamedata: %s", norm)
                     continue
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(zf.read(member))
+                atomic_write_bytes(target, zf.read(member))
                 copied_files.append(norm)
     elif src.is_file() and src.suffix.lower().startswith(".db"):
         entries = db0_vfs.read_db0_toc(str(src))
@@ -456,9 +515,11 @@ def import_mod_into_project(payload: Dict[str, Any]) -> Dict[str, Any]:
                 try:
                     target = safe_join(dest_gamedata, e.vfs_path)
                 except PathTraversalError:
+                    logger.warning(
+                        "Skipping db0 entry escaping gamedata: %r", e.vfs_path
+                    )
                     continue
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(db0_vfs.extract_db0_entry(e))
+                atomic_write_bytes(target, db0_vfs.extract_db0_entry(e))
                 copied_files.append(e.vfs_path)
     else:
         return {"ok": False, "error": f"Unsupported mod format: {src}"}
@@ -513,7 +574,7 @@ def list_filesystem_dirs(current_path: str = "") -> Dict[str, Any]:
                     "is_mo2_candidate": has_mo2,
                 })
     except Exception:
-        pass
+        logger.debug("Could not list directory %s", target, exc_info=True)
 
     parent = str(target.parent) if target.parent != target else str(target)
     return {

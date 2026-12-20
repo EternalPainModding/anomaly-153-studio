@@ -9,10 +9,21 @@ Author/Credits: EternalPain
 from __future__ import annotations
 
 import json
+import logging
 import re
+import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atomic_io import atomic_write_text  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+# Serializes custom_quest_templates.json read-modify-write cycles.
+_TEMPLATES_LOCK = threading.RLock()
 
 STUDIO_ROOT = Path(__file__).resolve().parent.parent
 CUSTOM_TEMPLATES_FILE = STUDIO_ROOT / "config" / "custom_quest_templates.json"
@@ -139,11 +150,19 @@ def load_custom_templates() -> List[Dict[str, Any]]:
             if isinstance(data, list):
                 return data
         except Exception:
-            pass
+            logger.warning(
+                "Custom quest templates %s unreadable",
+                CUSTOM_TEMPLATES_FILE, exc_info=True,
+            )
     return []
 
 
 def save_custom_template(payload: Dict[str, Any]) -> Dict[str, Any]:
+    with _TEMPLATES_LOCK:
+        return _save_custom_template_locked(payload)
+
+
+def _save_custom_template_locked(payload: Dict[str, Any]) -> Dict[str, Any]:
     CUSTOM_TEMPLATES_FILE.parent.mkdir(parents=True, exist_ok=True)
     custom = load_custom_templates()
     raw_name = (payload.get("name_en") or payload.get("title_en") or "Custom Quest Template").strip()
@@ -175,7 +194,11 @@ def save_custom_template(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
     custom = [c for c in custom if c.get("id") != tid]
     custom.append(entry)
-    CUSTOM_TEMPLATES_FILE.write_text(json.dumps(custom, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(
+        CUSTOM_TEMPLATES_FILE,
+        json.dumps(custom, indent=2, ensure_ascii=False),
+        encoding="utf-8", backup=True,
+    )
     return {"ok": True, "template": entry, "total_custom": len(custom)}
 
 
@@ -191,9 +214,20 @@ def get_quest_campaign_templates() -> Dict[str, Any]:
 
 
 def instantiate_quest_template(payload: Dict[str, Any]) -> Dict[str, Any]:
-    tid = payload.get("template_id", "wolf_carpark_box")
+    # An explicitly requested but unknown template is an error (B15):
+    # silently substituting the Wolf template would build the wrong
+    # quest.  Only a missing template_id keeps the historic default.
+    tid = payload.get("template_id") or "wolf_carpark_box"
     all_tpls = BUILTIN_QUEST_TEMPLATES + load_custom_templates()
-    tpl = next((t for t in all_tpls if t.get("id") == tid), BUILTIN_QUEST_TEMPLATES[0])
+    tpl = next((t for t in all_tpls if t.get("id") == tid), None)
+    if tpl is None:
+        return {
+            "ok": False,
+            "code": "TEMPLATE_NOT_FOUND",
+            "error": f"Unknown quest template: {tid}",
+            "template_id": tid,
+            "available_template_ids": [t.get("id") for t in all_tpls],
+        }
     return {
         "ok": True,
         "template_id": tid,

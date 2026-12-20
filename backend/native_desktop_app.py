@@ -11,6 +11,7 @@ For Dev/Debug or macOS/Browser mode, use `backend/server.py` (or `./AnomalyStudi
 """
 import base64
 import concurrent.futures
+import logging
 import os
 import sys
 import urllib.parse
@@ -26,6 +27,8 @@ sys.path.insert(0, str(ROOT / "backend"))
 import server as studio_server  # noqa: E402
 
 _IPC_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=6, thread_name_prefix="anomaly_ipc")
+
+logger = logging.getLogger(__name__)
 
 
 # Injected into `index.html` when running in Native `anomaly://studio/` mode so `fetch('/api/...')`
@@ -81,6 +84,10 @@ def _handle_anomaly_uri_scheme(request) -> None:
             try:
                 body_bytes = base64.b64decode(b64_str)
             except Exception:
+                logger.warning(
+                    "Undecodable IPC body for %s, treating as empty",
+                    path, exc_info=True,
+                )
                 body_bytes = b""
 
     clean_query = urllib.parse.urlencode(qs_map, doseq=True)
@@ -107,7 +114,10 @@ def _handle_anomaly_uri_scheme(request) -> None:
                 resp.set_http_headers(hdrs)
                 request.finish_with_response(resp)
             except Exception:
-                pass
+                logger.warning(
+                    "Failed to finish anomaly:// request for %s",
+                    path, exc_info=True,
+                )
             return False
 
         GLib.idle_add(_finish_on_main)
@@ -126,7 +136,7 @@ def run_native_gtk_app(self_test_ms: int = 0) -> int:
         if gtk_settings:
             gtk_settings.set_property('gtk-application-prefer-dark-theme', True)
     except Exception:
-        pass
+        logger.debug("Could not enable GTK dark theme", exc_info=True)
 
     ctx = WebKit2.WebContext.get_default()
     sec = ctx.get_security_manager()
@@ -142,7 +152,7 @@ def run_native_gtk_app(self_test_ms: int = 0) -> int:
         try:
             win.set_icon_from_file(str(icon_file))
         except Exception:
-            pass
+            logger.debug("Could not set window icon %s", icon_file, exc_info=True)
     win.connect("destroy", Gtk.main_quit)
 
     settings = WebKit2.Settings()
@@ -158,7 +168,7 @@ def run_native_gtk_app(self_test_ms: int = 0) -> int:
         rgba.parse('#0f1114')
         webview.set_background_color(rgba)
     except Exception:
-        pass
+        logger.debug("Could not set webview background color", exc_info=True)
     win.add(webview)
 
     webview.load_uri("anomaly://studio/index.html")

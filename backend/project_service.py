@@ -13,11 +13,14 @@ Base Anomaly 1.5.3 `.db0` VFS remains 100% read-only.
 Author / Credits: EternalPain
 """
 from __future__ import annotations
+import copy
 import json
+import logging
 import math
 import os
 import re
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -28,6 +31,13 @@ from path_security import escape_lua_string, safe_join  # noqa: E402
 
 import settings_service
 import v010_core_service
+from atomic_io import atomic_write_bytes, atomic_write_text  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+# Serializes manifest read-modify-write cycles.  RLock: save_manifest
+# re-enters via load_manifest.
+_MANIFEST_LOCK = threading.RLock()
 
 STUDIO_ROOT = (
     Path(os.environ["ANOMALY_STUDIO_ROOT"]).resolve()
@@ -42,12 +52,65 @@ def sanitize_project_id(raw: str) -> str:
     return s[:64] if s else "default"
 
 
-def _project_dir(project_id: str) -> Path:
+def _project_dir(project_id: str, create: bool = True) -> Path:
+    """Project directory path; only creates the tree when create=True.
+
+    Read paths (list/load/summary) must pass create=False so a plain
+    GET never materialises project trees (B07).  Explicit write
+    operations keep the historic lazy-create behaviour.
+    """
     pid = sanitize_project_id(project_id)
     d = safe_join(PROJECTS_DIR, pid)
-    for sub in ("gamedata/configs/misc/task", "gamedata/configs/text/eng", "gamedata/configs/text/rus", "gamedata/scripts", "autosave", "snapshots", "builds"):
-        (d / sub).mkdir(parents=True, exist_ok=True)
+    if create:
+        for sub in ("gamedata/configs/misc/task", "gamedata/configs/text/eng", "gamedata/configs/text/rus", "gamedata/scripts", "autosave", "snapshots", "builds"):
+            (d / sub).mkdir(parents=True, exist_ok=True)
     return d
+
+
+def _manifest_file(project_id: str) -> Path:
+    return _project_dir(project_id, create=False) / "project.anomaly"
+
+
+def _project_exists(project_id: str) -> bool:
+    """A project exists iff its manifest exists (not just a directory
+    left behind by an old read-side-effect)."""
+    return _manifest_file(project_id).is_file()
+
+
+def _project_error(code: str, message: str, http_status: int) -> Dict[str, Any]:
+    return {
+        "ok": False,
+        "code": code,
+        "error": message,
+        "message_en": message,
+        "http_status": http_status,
+    }
+
+
+def _validate_explicit_project_id(raw: Any) -> Optional[Dict[str, Any]]:
+    """Reject ids that sanitising would silently rewrite (B04).
+
+    "a b" -> "a_b" and over-long ids truncated to 64 chars collide
+    with other projects; the caller must pick the exact id instead.
+    Returns an error dict, or None when the id is exact.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return _project_error("INVALID_PROJECT_ID", "project_id must not be empty", 400)
+    if len(text) > 64:
+        return _project_error(
+            "INVALID_PROJECT_ID",
+            f"project_id '{text[:32]}...' is longer than 64 characters and would be truncated",
+            400,
+        )
+    if sanitize_project_id(text) != text:
+        return _project_error(
+            "INVALID_PROJECT_ID",
+            f"project_id '{text}' contains characters that would be rewritten to "
+            f"'{sanitize_project_id(text)}'; use that exact id or pick another",
+            400,
+        )
+    return None
 
 
 def default_manifest(project_id: str, title: str = "", version: str = "0.1.0", description: str = "") -> Dict[str, Any]:
@@ -72,9 +135,17 @@ def default_manifest(project_id: str, title: str = "", version: str = "0.1.0", d
     }
 
 
-def load_manifest(project_id: str) -> Dict[str, Any]:
+def load_manifest(project_id: str, create: bool = False) -> Dict[str, Any]:
+    """Read a manifest.  Read-only by default (B07): a missing project
+    yields the default manifest in memory without creating the tree
+    or file.  Only explicit write operations pass create=True."""
+    with _MANIFEST_LOCK:
+        return _load_manifest_locked(project_id, create=create)
+
+
+def _load_manifest_locked(project_id: str, create: bool = False) -> Dict[str, Any]:
     pid = sanitize_project_id(project_id)
-    pdir = _project_dir(pid)
+    pdir = _project_dir(pid, create=create)
     mfile = pdir / "project.anomaly"
     manifest = default_manifest(pid)
     if mfile.is_file():
@@ -83,15 +154,23 @@ def load_manifest(project_id: str) -> Dict[str, Any]:
             if isinstance(loaded, dict):
                 manifest.update(loaded)
         except Exception:
-            pass
+            logger.warning(
+                "Project manifest %s unreadable, using defaults", mfile,
+                exc_info=True,
+            )
     manifest["project_id"] = pid
     manifest["author"] = "EternalPain"
-    if not mfile.is_file():
-        mfile.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    if create and not mfile.is_file():
+        atomic_write_text(mfile, json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     return manifest
 
 
 def save_manifest(project_id: str, updates: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    with _MANIFEST_LOCK:
+        return _save_manifest_locked(project_id, updates)
+
+
+def _save_manifest_locked(project_id: str, updates: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     pid = sanitize_project_id(project_id)
     manifest = load_manifest(pid)
     if updates:
@@ -100,24 +179,34 @@ def save_manifest(project_id: str, updates: Optional[Dict[str, Any]] = None) -> 
                 manifest[k] = str(updates[k]).strip()
     manifest["author"] = "EternalPain"
     manifest["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    mfile = _project_dir(pid) / "project.anomaly"
-    mfile.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    # Explicit write operation: lazy-create the tree here (B07).
+    mfile = _project_dir(pid, create=True) / "project.anomaly"
+    atomic_write_text(
+        mfile, json.dumps(manifest, indent=2, ensure_ascii=False),
+        encoding="utf-8", backup=True,
+    )
     return manifest
 
 
 def get_project_summary(project_id: str, active_project_id: str = "default") -> Dict[str, Any]:
     pid = sanitize_project_id(project_id)
-    manifest = load_manifest(pid)
-    pdir = _project_dir(pid)
+    manifest = load_manifest(pid)  # read-only (B07)
+    pdir = _project_dir(pid, create=False)
     state_file = pdir / "autosave" / "state_latest.json"
     placed_count = 0
     quest_count = 0
     dialog_count = 0
-    if pid == active_project_id and v010_core_service.CURRENT_STATE.get("project") == pid:
-        st = v010_core_service.CURRENT_STATE
-        placed_count = len(st.get("placed_objects") or [])
-        quest_count = len(st.get("quest_edits") or {})
-        dialog_count = len(st.get("dialog_edits") or {})
+    with v010_core_service._STATE_LOCK:
+        live_state = (
+            copy.deepcopy(v010_core_service.CURRENT_STATE)
+            if pid == active_project_id
+            and v010_core_service.CURRENT_STATE.get("project") == pid
+            else None
+        )
+    if live_state is not None:
+        placed_count = len(live_state.get("placed_objects") or [])
+        quest_count = len(live_state.get("quest_edits") or {})
+        dialog_count = len(live_state.get("dialog_edits") or {})
     elif state_file.is_file():
         try:
             st = json.loads(state_file.read_text(encoding="utf-8"))
@@ -125,8 +214,12 @@ def get_project_summary(project_id: str, active_project_id: str = "default") -> 
             quest_count = len(st.get("quest_edits") or {})
             dialog_count = len(st.get("dialog_edits") or {})
         except Exception:
-            pass
-    snapshots = sorted([p.name for p in (pdir / "snapshots").glob("*.json")], reverse=True)
+            logger.debug(
+                "Autosave %s unreadable for project summary", state_file,
+                exc_info=True,
+            )
+    snap_dir = pdir / "snapshots"
+    snapshots = sorted([p.name for p in snap_dir.glob("*.json")], reverse=True) if snap_dir.is_dir() else []
     slug = re.sub(r"[^a-z0-9_]", "_", pid.lower()).strip("_") or "default"
     lua_file = pdir / "gamedata" / "scripts" / f"mod_studio_spawns_{slug}.script"
     return {
@@ -154,11 +247,17 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
     """
     st_cfg = settings_service.load_settings()
     pid = sanitize_project_id(project_id or st_cfg.get("active_project") or "default")
-    manifest = load_manifest(pid)
-    pdir = _project_dir(pid)
+    manifest = load_manifest(pid)  # read-only; preview must not create (B07)
+    pdir = _project_dir(pid, create=write_to_disk)
 
-    if v010_core_service.CURRENT_STATE.get("project") == pid:
-        state = v010_core_service.CURRENT_STATE
+    with v010_core_service._STATE_LOCK:
+        live_state = (
+            copy.deepcopy(v010_core_service.CURRENT_STATE)
+            if v010_core_service.CURRENT_STATE.get("project") == pid
+            else None
+        )
+    if live_state is not None:
+        state = live_state
     else:
         state_file = pdir / "autosave" / "state_latest.json"
         state = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {}
@@ -266,8 +365,7 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
 
     lua_code = "\r\n".join(lines)
     if write_to_disk:
-        script_path.parent.mkdir(parents=True, exist_ok=True)
-        script_path.write_bytes(lua_code.encode("cp1251", errors="replace"))
+        atomic_write_bytes(script_path, lua_code.encode("cp1251", errors="replace"))
 
     return {
         "ok": True,
@@ -280,18 +378,24 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
 
 
 def list_projects() -> Dict[str, Any]:
-    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    """List existing projects.  Strictly read-only (B07): no project
+    tree, manifest or Lua file is created by listing; the Lua script
+    is an in-memory preview (write_to_disk=False).  A project counts
+    as existing only with a manifest, so empty trees left behind by
+    older versions are not listed as switchable projects."""
     st = settings_service.load_settings()
     active_pid = sanitize_project_id(st.get("active_project") or "default")
-    _project_dir("default")
-    load_manifest("default")
-    _project_dir(active_pid)
-    load_manifest(active_pid)
 
-    pids = sorted({p.name for p in PROJECTS_DIR.iterdir() if p.is_dir() and not p.name.startswith(".")})
+    pids = []
+    if PROJECTS_DIR.is_dir():
+        pids = sorted({
+            p.name for p in PROJECTS_DIR.iterdir()
+            if p.is_dir() and not p.name.startswith(".")
+            and (p / "project.anomaly").is_file()
+        })
     items = [get_project_summary(pid, active_pid) for pid in pids]
-    active_summary = next((x for x in items if x["project_id"] == active_pid), items[0] if items else None)
-    lua_preview = generate_lua_spawn_script(active_pid, write_to_disk=True)
+    active_summary = next((x for x in items if x["project_id"] == active_pid), None)
+    lua_preview = generate_lua_spawn_script(active_pid, write_to_disk=False)
     return {
         "ok": True,
         "active_project": active_pid,
@@ -302,15 +406,51 @@ def list_projects() -> Dict[str, Any]:
 
 
 def create_project(payload: Dict[str, Any]) -> Dict[str, Any]:
-    raw_id = payload.get("project_id") or payload.get("title") or f"mod_{int(time.time())}"
+    if not isinstance(payload, dict):
+        return _project_error("BAD_REQUEST", "Project payload must be an object", 400)
+    explicit_id = payload.get("project_id")
+    if explicit_id:
+        # Lossy ids ("a b" -> "a_b", >64 chars truncated) collide
+        # with other projects: reject instead of silently rewriting.
+        err = _validate_explicit_project_id(explicit_id)
+        if err is not None:
+            return err
+    raw_id = explicit_id or payload.get("title") or f"mod_{int(time.time())}"
     pid = sanitize_project_id(raw_id)
     title = str(payload.get("title") or pid.replace("_", " ").title()).strip()
     version = str(payload.get("version") or "0.1.0").strip()
     description = str(payload.get("description") or "").strip()
 
-    pdir = _project_dir(pid)
+    # Never overwrite an existing project (B04).
+    if _project_exists(pid):
+        return _project_error(
+            "PROJECT_EXISTS",
+            f"Project '{pid}' already exists; refusing to overwrite its manifest",
+            409,
+        )
+    if PROJECTS_DIR.is_dir():
+        for existing in PROJECTS_DIR.iterdir():
+            if existing.is_dir() and existing.name != pid and existing.name.lower() == pid.lower():
+                return _project_error(
+                    "PROJECT_ID_COLLISION",
+                    f"Project id '{pid}' collides with existing project "
+                    f"'{existing.name}' (case-insensitive filesystems)",
+                    409,
+                )
+    pdir = _project_dir(pid, create=False)
+    if pdir.is_dir() and any(f.is_file() for f in pdir.rglob("*")):
+        # A directory with content but no manifest is not ours to
+        # adopt/overwrite.  An empty tree (old GET side effect) is fine.
+        return _project_error(
+            "PROJECT_EXISTS",
+            f"Directory projects/{pid} already contains files but no "
+            "project.anomaly manifest; refusing to overwrite it",
+            409,
+        )
+
+    pdir = _project_dir(pid, create=True)
     manifest = default_manifest(pid, title=title, version=version, description=description)
-    (pdir / "project.anomaly").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(pdir / "project.anomaly", json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8", backup=True)
 
     state_file = pdir / "autosave" / "state_latest.json"
     if not state_file.is_file():
@@ -324,7 +464,7 @@ def create_project(payload: Dict[str, Any]) -> Dict[str, Any]:
             "dialog_edits": {},
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
-        state_file.write_text(json.dumps(init_state, indent=2, ensure_ascii=False), encoding="utf-8")
+        atomic_write_text(state_file, json.dumps(init_state, indent=2, ensure_ascii=False), encoding="utf-8")
 
     if payload.get("switch_to", True):
         return switch_project({"project_id": pid})
@@ -339,35 +479,54 @@ def create_project(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(payload, dict):
+        return _project_error("BAD_REQUEST", "Project payload must be an object", 400)
+    if payload.get("project_id"):
+        err = _validate_explicit_project_id(payload["project_id"])
+        if err is not None:
+            return err
     target_pid = sanitize_project_id(payload.get("project_id") or "default")
+    # Switching to a nonexistent project is an error, not a silent
+    # create (B04) -- check before mutating settings/state/autosave.
+    if not _project_exists(target_pid):
+        return _project_error(
+            "PROJECT_NOT_FOUND",
+            f"Project '{target_pid}' does not exist; create it first",
+            404,
+        )
     v010_core_service._persist_autosave("Pre-switch autosave", "Автосохранение перед переключением")
 
     settings_service.save_settings({"active_project": target_pid})
-    _project_dir(target_pid)
+    _project_dir(target_pid, create=True)
     manifest = load_manifest(target_pid)
 
-    v010_core_service.UNDO_STACK.clear()
-    v010_core_service.REDO_STACK.clear()
-    v010_core_service.CURRENT_STATE.clear()
-    v010_core_service.CURRENT_STATE.update({
-        "project": target_pid,
-        "active_level": manifest.get("entry_level", "l01_escape"),
-        "active_campaign": manifest.get("entry_campaign", "tm_escape.ltx"),
-        "active_dialog": manifest.get("entry_dialog", "inf_trader_buy_transitions"),
-        "placed_objects": [],
-        "quest_edits": {},
-        "dialog_edits": {},
-        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-    })
-    v010_core_service.load_autosave_state(target_pid)
-    v010_core_service.CURRENT_STATE["project"] = target_pid
+    with v010_core_service._STATE_LOCK:
+        v010_core_service.UNDO_STACK.clear()
+        v010_core_service.REDO_STACK.clear()
+        v010_core_service.CURRENT_STATE.clear()
+        v010_core_service.CURRENT_STATE.update({
+            "project": target_pid,
+            "active_level": manifest.get("entry_level", "l01_escape"),
+            "active_campaign": manifest.get("entry_campaign", "tm_escape.ltx"),
+            "active_dialog": manifest.get("entry_dialog", "inf_trader_buy_transitions"),
+            "placed_objects": [],
+            "quest_edits": {},
+            "dialog_edits": {},
+            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        })
+        # Re-entrant: load_autosave_state re-acquires _STATE_LOCK for
+        # the update; holding it across the reset+load keeps another
+        # thread from mutating the half-switched state.
+        v010_core_service.load_autosave_state(target_pid, apply_to_current=True)
+        v010_core_service.CURRENT_STATE["project"] = target_pid
+        placed_count = len(v010_core_service.CURRENT_STATE.get("placed_objects", []))
     v010_core_service._persist_autosave()
     lua_res = generate_lua_spawn_script(target_pid, write_to_disk=True)
 
     v010_core_service.append_log(
         "INFO",
-        f"Switched active project to '{manifest.get('title', target_pid)}' ({target_pid}/project.anomaly, {len(v010_core_service.CURRENT_STATE.get('placed_objects', []))} placed 3D objects).",
-        f"Активный проект переключён на '{manifest.get('title', target_pid)}' ({target_pid}/project.anomaly, 3D объектов: {len(v010_core_service.CURRENT_STATE.get('placed_objects', []))}).",
+        f"Switched active project to '{manifest.get('title', target_pid)}' ({target_pid}/project.anomaly, {placed_count} placed 3D objects).",
+        f"Активный проект переключён на '{manifest.get('title', target_pid)}' ({target_pid}/project.anomaly, 3D объектов: {placed_count}).",
         category="project",
     )
     res = list_projects()
@@ -377,25 +536,54 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def save_project_and_snapshot(payload: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(payload, dict):
+        return _project_error("BAD_REQUEST", "Project payload must be an object", 400)
+    if payload.get("project_id"):
+        err = _validate_explicit_project_id(payload["project_id"])
+        if err is not None:
+            return err
     st = settings_service.load_settings()
-    pid = sanitize_project_id(payload.get("project_id") or st.get("active_project") or "default")
+    active_pid = sanitize_project_id(st.get("active_project") or "default")
+    pid = sanitize_project_id(payload.get("project_id") or active_pid)
+    # Only the active project may be saved (B05): saving a foreign
+    # project used to repoint CURRENT_STATE at it and persist the
+    # active project's in-memory state into the foreign autosave.
+    if pid != active_pid:
+        return _project_error(
+            "PROJECT_NOT_ACTIVE",
+            f"Project '{pid}' is not the active project ('{active_pid}'); "
+            "switch to it before saving",
+            409,
+        )
+    with v010_core_service._STATE_LOCK:
+        state_pid = v010_core_service.CURRENT_STATE.get("project")
+    if state_pid and state_pid != pid:
+        return _project_error(
+            "STATE_PROJECT_MISMATCH",
+            f"In-memory state belongs to project '{state_pid}', not "
+            f"'{pid}'; refusing to persist it into '{pid}'",
+            409,
+        )
     manifest = save_manifest(pid, payload)
-    v010_core_service.CURRENT_STATE["project"] = pid
+    with v010_core_service._STATE_LOCK:
+        v010_core_service.CURRENT_STATE["project"] = pid
     v010_core_service._persist_autosave("Project Save", "Сохранение проекта")
     lua_res = generate_lua_spawn_script(pid, write_to_disk=True)
 
     snap_file = None
     if payload.get("create_snapshot", False):
-        snap_dir = _project_dir(pid) / "snapshots"
+        snap_dir = _project_dir(pid, create=True) / "snapshots"
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         label = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(payload.get("snapshot_label") or "snapshot")).strip("_")[:32]
         snap_path = snap_dir / f"{ts}_{label or 'snap'}.json"
+        with v010_core_service._STATE_LOCK:
+            state_snapshot = copy.deepcopy(v010_core_service.CURRENT_STATE)
         snap_payload = {
             "manifest": manifest,
-            "state": v010_core_service.CURRENT_STATE,
+            "state": state_snapshot,
             "saved_at": datetime.now().isoformat(),
         }
-        snap_path.write_text(json.dumps(snap_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        atomic_write_text(snap_path, json.dumps(snap_payload, indent=2, ensure_ascii=False), encoding="utf-8")
         snap_file = snap_path.name
 
     v010_core_service.append_log(

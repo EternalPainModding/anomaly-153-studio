@@ -1,0 +1,144 @@
+"""Shared studio context: paths, local-API security constants, indexes.
+
+Extracted verbatim from server.py (Phase 1 backend split).  This module is
+the canonical home of these values; server.py re-exports them so existing
+imports (``server.ROOT``, ``server.SESSION_TOKEN``, ...) keep working.
+Importing it performs the same boot work server.py used to do inline:
+creating the texture cache dir, minting the session token, loading the
+level/spawn indexes and building the OGF/LTX lists from the .db0 VFS TOC.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import db0_vfs  # noqa: E402
+from path_security import (  # noqa: E402
+    PathTraversalError,
+    safe_join,
+    sanitize_component,
+)
+
+ROOT = Path(os.environ["ANOMALY_STUDIO_ROOT"]).resolve() if os.environ.get("ANOMALY_STUDIO_ROOT") else (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent)
+INDEX_DIR = ROOT / "index"
+UNPACKED_DIR = ROOT / ".studio_cache" / "vfs_mount"
+ADDONS_DIR = ROOT / "addons"
+STUDIO_DIR = ROOT
+FRONTEND_DIR = STUDIO_DIR / "frontend"
+TEXTURE_CACHE_DIR = STUDIO_DIR / "_tex_cache"
+TEXTURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+# --- Local API security (Phase 0) -------------------------------------------
+# The web UI and the API share one origin on 127.0.0.1.  A random per-start
+# session token is handed to the UI as an HttpOnly SameSite=Strict cookie
+# when index.html is served; every /api/* request must present it (cookie
+# or X-Studio-Token header).  Together with the Host allowlist, the Origin
+# check on POST and the removal of CORS wildcards, this stops arbitrary
+# websites in the user's browser from reading or driving the local API.
+# ANOMALY_STUDIO_TOKEN pins the token (tests / scripted local use).
+SESSION_TOKEN = os.environ.get("ANOMALY_STUDIO_TOKEN") or secrets.token_urlsafe(32)
+TOKEN_COOKIE = "anomaly_studio_token"
+MAX_BODY_BYTES = 64 * 1024 * 1024  # generous for base64 OGF/heightmap uploads
+# QA/debug endpoints (thread-blocking holds, browser report file, debug
+# console exec) are off unless explicitly enabled for local QA runs.
+QA_ENABLED = os.environ.get("ANOMALY_STUDIO_QA", "") == "1"
+# Features whose backend modules are not part of this repository.  Their
+# routes stay registered so the UI gets a clear 503 instead of a crash.
+UNAVAILABLE_FEATURES = {
+    "landscape", "sdk07", "xrai_navmesh", "static_prop_placer",
+    "hom_snd_env", "ogf_actor_editor", "dds_thm_pipeline",
+    "all_spawn_compiler", "xr_binary_compiler", "level_5layer_patcher",
+    "alao_lua_optimizer", "navmesh_cform_sync",
+}
+
+# Load pre-built master index (S.T.A.L.K.E.R. Anomaly 1.5.3)
+LEVELS_BY_ADDON = {
+    "anomaly153": json.loads((INDEX_DIR / "levels_index_anomaly153.json").read_text()) if (INDEX_DIR / "levels_index_anomaly153.json").is_file() else json.loads((INDEX_DIR / "levels_index.json").read_text()),
+}
+LEVELS_SUMMARY = LEVELS_BY_ADDON["anomaly153"]
+SPAWNS_PARSED_DIR = INDEX_DIR / "spawns_parsed" if (INDEX_DIR / "spawns_parsed").is_dir() else (STUDIO_DIR / ".studio_cache" / "spawns_parsed")
+SPAWNS_CACHE_DIR = STUDIO_DIR / ".studio_cache" / "spawns_parsed"
+
+
+def _load_spawns_summary() -> dict:
+    for p in (SPAWNS_PARSED_DIR / "_summary.json", SPAWNS_CACHE_DIR / "_summary.json"):
+        if p.is_file():
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(data.get("levels"), dict):
+                    return data
+            except Exception:
+                pass
+    # Build summary dynamically from *_spawns.json if _summary.json is missing
+    levels_map = {}
+    total_sp = 0
+    for d in (SPAWNS_PARSED_DIR, SPAWNS_CACHE_DIR):
+        if d.is_dir():
+            for fp in sorted(d.glob("*_spawns.json")):
+                lvl_key = fp.name[:-len("_spawns.json")]
+                if lvl_key not in levels_map:
+                    try:
+                        arr = json.loads(fp.read_text(encoding="utf-8"))
+                        cnt = len(arr) if isinstance(arr, list) else 0
+                    except Exception:
+                        cnt = 0
+                    levels_map[lvl_key] = {"spawns": cnt}
+                    total_sp += cnt
+    return {"total_spawns": total_sp, "levels": levels_map}
+
+
+SPAWNS_SUMMARY = _load_spawns_summary()
+
+
+def _contained(base: Path, rel: str):
+    """safe_join that returns None instead of raising (read-path lookups)."""
+    try:
+        return safe_join(base, rel)
+    except (PathTraversalError, ValueError):
+        return None
+
+
+def resolve_level_dir(level_name: str, addon_id: str = None) -> Path:
+    """Resolve a level directory from S.T.A.L.K.E.R. Anomaly 1.5.3 (on-demand mounted from packed .db0)."""
+    level_name = str(level_name or "")
+    if ":" in level_name:
+        _, level_name = level_name.split(":", 1)
+    level_name = sanitize_component(level_name, fallback="l01_escape")
+    try:
+        db0_vfs.ensure_vfs_level(level_name)
+    except Exception:
+        pass
+    return safe_join(UNPACKED_DIR, "levels", level_name)
+
+# Build fast OGF & LTX file lists directly from packed .db0 VFS TOC index
+_BOOT_VFS = db0_vfs.get_global_vfs()
+OGF_FILES = sorted(
+    k[len("meshes/"):]
+    for k in _BOOT_VFS.entries.keys()
+    if k.startswith("meshes/") and k.endswith(".ogf")
+)
+LTX_FILES = sorted(
+    k[len("configs/"):]
+    for k in _BOOT_VFS.entries.keys()
+    if k.startswith("configs/") and k.endswith(".ltx")
+)
+
+
+def get_addons_status():
+    """Return S.T.A.L.K.E.R. Anomaly 1.5.3 installation status."""
+    return [
+        {
+            "id": "anomaly153",
+            "name": "S.T.A.L.K.E.R. Anomaly 1.5.3",
+            "type": "base",
+            "path": str(UNPACKED_DIR),
+            "ready": UNPACKED_DIR.is_dir(),
+            "levels_count": len(LEVELS_SUMMARY),
+            "ogf_count": len(OGF_FILES),
+            "ltx_count": len(LTX_FILES),
+        }
+    ]
