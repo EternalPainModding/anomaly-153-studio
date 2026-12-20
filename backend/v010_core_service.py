@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from path_security import (  # noqa: E402
     escape_xml_attr,
     escape_xml_text,
@@ -58,7 +59,7 @@ _LOG_LOCK = threading.RLock()
 _STATE_LOCK = threading.RLock()
 _AUTOSAVE_LOCK = threading.RLock()
 
-STUDIO_ROOT = (Path(os.environ['ANOMALY_STUDIO_ROOT']).resolve() if os.environ.get('ANOMALY_STUDIO_ROOT') else (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent.parent))
+STUDIO_ROOT = get_studio_root()
 PROJECTS_DIR = STUDIO_ROOT / "projects"
 EXPORTS_DIR = STUDIO_ROOT / "exports"
 

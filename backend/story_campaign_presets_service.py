@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_write_text  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 # Serializes custom_quest_templates.json read-modify-write cycles.
 _TEMPLATES_LOCK = threading.RLock()
 
-STUDIO_ROOT = Path(__file__).resolve().parent.parent
+STUDIO_ROOT = get_studio_root()
 CUSTOM_TEMPLATES_FILE = STUDIO_ROOT / "config" / "custom_quest_templates.json"
 
 BUILTIN_QUEST_TEMPLATES: List[Dict[str, Any]] = [

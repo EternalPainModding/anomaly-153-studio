@@ -2,8 +2,8 @@
 """
 Anomaly 1.5.3 Studio — Verified Spawn Catalog Service
 =====================================================
-Scans unpacked S.T.A.L.K.E.R. Anomaly 1.5.3 configs (`tools/_unpacked/configs/`)
-and meshes (`tools/_unpacked/meshes/`) with full LTX `[section]:parent` inheritance
+Scans unpacked S.T.A.L.K.E.R. Anomaly 1.5.3 configs (`.studio_cache/vfs_mount/configs/`)
+and meshes (`.studio_cache/vfs_mount/meshes/`) with full LTX `[section]:parent` inheritance
 and XML character profile resolution (`npc_profile.xml` + `character_desc_*.xml`)
 to produce a 100% mesh-verified catalog of spawnable sections:
   1. `stalker_sections`     — Verified NPC sections per faction (sim_default_<faction>_0..4, etc.)
@@ -14,7 +14,7 @@ to produce a 100% mesh-verified catalog of spawnable sections:
                               inv_backpack, etc.), ammo, artefacts, devices, outfits, consumables, tools
 
 Every entry in `verified_spawn_catalog.json` is guaranteed to reference an existing `.ogf` file
-under `tools/_unpacked/meshes/` so `CModelPool::Instance_Load`
+under `.studio_cache/vfs_mount/meshes/` so `CModelPool::Instance_Load`
 never crashes in Base Anomaly 1.5.3 or the 3D World & Quest Director.
 """
 from __future__ import annotations
@@ -31,12 +31,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_write_text  # noqa: E402
 from path_security import PathTraversalError, is_within, safe_join  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = get_studio_root()
 UNPACKED_DIR = ROOT / ".studio_cache" / "vfs_mount"
 CONFIGS_DIR = UNPACKED_DIR / "configs"
 MESHES_DIR = UNPACKED_DIR / "meshes"
@@ -1069,8 +1070,8 @@ def rebuild_spawn_catalog() -> Dict[str, Any]:
 
 def build_verified_spawn_catalog(save_to_disk: bool = True) -> Dict[str, Any]:
     """
-    Scans `tools/_unpacked/configs/` and `tools/_unpacked/meshes/`, builds the complete
-    100% mesh-verified spawn catalog, and writes `anomaly_studio/index/verified_spawn_catalog.json`.
+    Scans `.studio_cache/vfs_mount/configs/` and `.studio_cache/vfs_mount/meshes/`, builds the complete
+    100% mesh-verified spawn catalog, and writes `index/verified_spawn_catalog.json`.
     """
     global _CATALOG_CACHE
 

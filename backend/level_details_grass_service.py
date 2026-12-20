@@ -13,11 +13,12 @@ import struct
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from path_security import safe_join, sanitize_component  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-ROOT = (Path(os.environ['ANOMALY_STUDIO_ROOT']).resolve() if os.environ.get('ANOMALY_STUDIO_ROOT') else (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent.parent))
+ROOT = get_studio_root()
 UNPACKED = ROOT / ".studio_cache" / "vfs_mount"
 EXPORTS = ROOT / "exports"
 

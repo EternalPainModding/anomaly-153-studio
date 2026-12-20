@@ -26,12 +26,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from path_security import PathTraversalError, is_within, safe_join, sanitize_component, sanitize_ltx_value  # noqa: E402
 from atomic_io import atomic_output_path, atomic_write_bytes, atomic_write_text  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-STUDIO_ROOT = Path(__file__).resolve().parent.parent
+STUDIO_ROOT = get_studio_root()
 NATIVE_DIR = STUDIO_ROOT / "backend" / "native"
 CACHE_DIR = STUDIO_ROOT / ".studio_cache"
 

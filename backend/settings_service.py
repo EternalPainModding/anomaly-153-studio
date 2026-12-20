@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from path_security import PathTraversalError, is_within, safe_join  # noqa: E402
+from studio_root import get_studio_root  # noqa: E402
+from path_security import PathTraversalError, is_system_path, is_within, safe_join  # noqa: E402
 from atomic_io import atomic_copy_file, atomic_write_bytes, atomic_write_text  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -30,11 +31,7 @@ _SETTINGS_LOCK = threading.RLock()
 MAX_IMPORT_FILES = 20000
 MAX_IMPORT_BYTES = 4 * 1024 * 1024 * 1024
 
-STUDIO_ROOT = (
-    Path(os.environ["ANOMALY_STUDIO_ROOT"]).resolve()
-    if os.environ.get("ANOMALY_STUDIO_ROOT")
-    else (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent)
-)
+STUDIO_ROOT = get_studio_root()
 CONFIG_DIR = STUDIO_ROOT / "config"
 SETTINGS_TEMPLATE_FILE = CONFIG_DIR / "studio_settings.json"
 SETTINGS_FILE = CONFIG_DIR / "studio_settings.local.json"
@@ -276,6 +273,15 @@ def _save_settings_locked(updates: Dict[str, Any] | None = None, **kwargs: Any) 
             current[k] = updates[k]
     if current.get("anomaly_path"):
         current["anomaly_path"] = _normalize_anomaly_root(str(current["anomaly_path"]))
+    # Configured paths become deploy/write targets later: never let a
+    # settings payload point them into a system directory.
+    for key in ("anomaly_path", "mo2_path", "addons_input_path",
+                "mods_output_path"):
+        value = str(current.get(key) or "").strip()
+        if value and is_system_path(value):
+            return {"ok": False, "code": "WRITE_TARGET_REJECTED",
+                    "error": f"Refusing {key} inside a system directory: {value}",
+                    "settings": current}
     # No auto-detect refill here (B18): load_settings() already
     # pre-fills a detected path when none was ever saved, so an empty
     # anomaly_path at this point means the user explicitly cleared it

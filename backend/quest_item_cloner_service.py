@@ -5,7 +5,7 @@ Provides:
 - Curated 100% Base-Anomaly-compatible quest item templates (:tch_quest) with verified .ogf meshes
 - One-click cloning of quest items into LTX ([<section_id>]:tch_quest), DLTX (@[<section_id>]:tch_quest),
   and string-table XML snippets (st_<section_id>_name / st_<section_id>_descr)
-- Persistent index storage in tools/_re_index/custom_quest_items.json (mirrored to _re_index/custom_quest_items.json)
+- Persistent index storage in index/custom_quest_items.json
 - Automatic gamedata bundling (<gamedata_dir>/configs/items/items/items_studio_custom.ltx,
   <gamedata_dir>/configs/mod_system_studio_quest_items.ltx, and physical .ogf copy into <gamedata_dir>/meshes/...)
   so Base-Anomaly players without unpacked db archives never hit a ModelPool crash.
@@ -20,22 +20,26 @@ from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_copy_file, atomic_write_bytes, atomic_write_text  # noqa: E402
-from path_security import PathTraversalError, safe_join, sanitize_ltx_value  # noqa: E402
+from path_security import PathTraversalError, WriteTargetError, safe_join, sanitize_ltx_value, validate_write_target  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
 # Serializes custom_quest_items.json read-modify-write cycles.
 _ITEMS_LOCK = threading.RLock()
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = get_studio_root()
 UNPACKED_DIR = ROOT / ".studio_cache" / "vfs_mount"
 UNPACKED_MESHES_DIR = UNPACKED_DIR / "meshes"
-TOOLS_RE_INDEX_DIR = ROOT / "index"
-MAIN_RE_INDEX_DIR = ROOT / "index"
+INDEX_DIR = ROOT / "index"
+# Legacy aliases: both used to point at phantom tools/_re_index trees;
+# there is exactly one store now (index/custom_quest_items.json).
+TOOLS_RE_INDEX_DIR = INDEX_DIR
+MAIN_RE_INDEX_DIR = INDEX_DIR
 
-CUSTOM_QUEST_ITEMS_PATH = TOOLS_RE_INDEX_DIR / "custom_quest_items.json"
-MIRROR_QUEST_ITEMS_PATH = MAIN_RE_INDEX_DIR / "custom_quest_items.json"
+CUSTOM_QUEST_ITEMS_PATH = INDEX_DIR / "custom_quest_items.json"
+MIRROR_QUEST_ITEMS_PATH = CUSTOM_QUEST_ITEMS_PATH
 
 VANILLA_QUEST_ITEM_TEMPLATES = [
     {
@@ -200,7 +204,7 @@ def _save_stored_items(items: list) -> str:
 def get_vanilla_quest_item_templates() -> dict:
     """
     Returns curated 100% Base-Anomaly-compatible quest item templates (:tch_quest)
-    with live mesh existence verification under tools/_unpacked/meshes/.
+    with live mesh existence verification under .studio_cache/vfs_mount/meshes/.
     Accessible via res["templates"], res["by_id"][tid], or directly via res[tid].
     """
     templates = []
@@ -308,7 +312,7 @@ def clone_quest_item_to_ltx(payload: dict) -> dict:
     """
     Clones a custom quest item from one of the 5 verified Base-Anomaly templates (:tch_quest),
     generates its LTX block, DLTX block, and string-table XML snippets, persists it in
-    tools/_re_index/custom_quest_items.json, and optionally bundles into gamedata_dir.
+    index/custom_quest_items.json, and optionally bundles into gamedata_dir.
     """
     if not isinstance(payload, dict):
         return {"ok": False, "error": "payload must be a dict"}
@@ -447,10 +451,17 @@ def bundle_quest_items_into_gamedata(gamedata_dir, items: list = None) -> dict:
     Writes all cloned quest items into:
       1. <gamedata_dir>/configs/items/items/items_studio_custom.ltx
       2. <gamedata_dir>/configs/mod_system_studio_quest_items.ltx (DLTX autoload)
-    And copies each item's .ogf mesh from tools/_unpacked/meshes/<mesh_rel_posix>
+    And copies each item's .ogf mesh from .studio_cache/vfs_mount/meshes/<mesh_rel_posix>
     to <gamedata_dir>/meshes/<mesh_rel_posix> to guarantee 100% crash-free loading in Base Anomaly 1.5.3.
     """
-    gd_path = Path(gamedata_dir).resolve()
+    try:
+        gd_path = validate_write_target(
+            gamedata_dir, allowed_roots=[ROOT],
+            purpose="quest item bundle gamedata_dir")
+    except WriteTargetError as exc:
+        return {"ok": False, "code": "WRITE_TARGET_REJECTED",
+                "error": str(exc), "gamedata_dir": str(gamedata_dir),
+                "item_count": 0, "copied_meshes": [], "missing_meshes": []}
     if items is None:
         items = _load_stored_items()
 

@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 import db0_vfs  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
@@ -23,7 +24,7 @@ from path_security import (  # noqa: E402
     sanitize_component,
 )
 
-ROOT = Path(os.environ["ANOMALY_STUDIO_ROOT"]).resolve() if os.environ.get("ANOMALY_STUDIO_ROOT") else (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent)
+ROOT = get_studio_root()
 INDEX_DIR = ROOT / "index"
 UNPACKED_DIR = ROOT / ".studio_cache" / "vfs_mount"
 ADDONS_DIR = ROOT / "addons"

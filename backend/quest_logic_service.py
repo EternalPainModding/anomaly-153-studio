@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_output_path, atomic_write_bytes, atomic_write_text  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
@@ -32,7 +33,7 @@ logger = logging.getLogger(__name__)
 # parse_all_tm_tasks via load_string_tables.
 _QUEST_LOCK = threading.RLock()
 
-ROOT = (Path(os.environ['ANOMALY_STUDIO_ROOT']).resolve() if os.environ.get('ANOMALY_STUDIO_ROOT') else (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent.parent))
+ROOT = get_studio_root()
 UNPACKED = ROOT / ".studio_cache" / "vfs_mount"
 CONFIGS = UNPACKED / "configs"
 INDEX_DIR = ROOT / "index"

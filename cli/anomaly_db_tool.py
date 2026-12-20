@@ -11,8 +11,10 @@ import logging
 import sys
 from pathlib import Path
 
-STUDIO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(STUDIO_ROOT / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+from studio_root import get_studio_root  # noqa: E402
+
+STUDIO_ROOT = get_studio_root()
 
 from db0_vfs import read_db0_toc, extract_db0_entry, pack_directory_to_db0  # noqa: E402
 from path_security import PathTraversalError, safe_join  # noqa: E402

@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ai_graph import find_nearest_ai_node  # noqa: E402
-from path_security import safe_join, sanitize_component  # noqa: E402
+from path_security import is_system_path, safe_join, sanitize_component  # noqa: E402
 from studio_context import ROOT, UNPACKED_DIR  # noqa: E402
 
 def handle_play_in_engine(body: dict) -> dict:
@@ -51,6 +51,9 @@ def handle_play_in_engine(body: dict) -> dict:
 
     # Discover Mod Organizer 2 installation directory
     custom_mo2 = str(body.get("mo2_path") or "").strip()
+    if custom_mo2 and is_system_path(custom_mo2):
+        return {"ok": False, "code": "WRITE_TARGET_REJECTED",
+                "error": f"Refusing MO2 path inside a system directory: {custom_mo2}"}
     mo2_candidates = []
     if custom_mo2:
         p_custom = Path(custom_mo2)
