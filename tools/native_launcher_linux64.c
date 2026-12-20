@@ -11,11 +11,14 @@
 static pid_t child_pid = 0;
 
 static void cleanup_handler(int sig) {
-    (void)sig;
     if (child_pid > 0) {
         kill(child_pid, SIGTERM);
+        int status = 0;
+        while (waitpid(child_pid, &status, 0) < 0) {
+            /* retry on EINTR */
+        }
     }
-    exit(0);
+    _exit(128 + sig);
 }
 
 int main(int argc, char **argv) {
@@ -52,8 +55,8 @@ int main(int argc, char **argv) {
     int has_display = (getenv("DISPLAY") != NULL || getenv("WAYLAND_DISPLAY") != NULL);
 
     if (!force_web && has_display) {
-        printf("[Anomaly Studio v0.1.1-alpha] Launching Native Desktop Application (anomaly://studio/ In-Process, 0 network ports)...\n");
-        printf("[Anomaly Studio v0.1.1-alpha] Tip: Pass '--web' or '--dev' to run the 127.0.0.1:8780 Dev/Debug & macOS Web Server edition.\n");
+        printf("[Anomaly Studio] Launching Native Desktop Application (anomaly://studio/ In-Process, 0 network ports)...\n");
+        printf("[Anomaly Studio] Tip: Pass '--web' or '--dev' to run the 127.0.0.1:8780 Dev/Debug & macOS Web Server edition.\n");
         fflush(stdout);
 
         char native_script[PATH_MAX + 64];
@@ -73,7 +76,7 @@ int main(int argc, char **argv) {
         setenv("ANOMALY_STUDIO_PORT", port, 1);
     }
 
-    printf("[Anomaly Studio v0.1.1-alpha] Starting Dev/Web Server Edition at http://127.0.0.1:%s ...\n", port);
+    printf("[Anomaly Studio] Starting Dev/Web Server Edition at http://127.0.0.1:%s ...\n", port);
     fflush(stdout);
 
     child_pid = fork();
@@ -87,13 +90,20 @@ int main(int argc, char **argv) {
 
     usleep(900000);
     if (has_display) {
-        char url_cmd[256];
-        snprintf(url_cmd, sizeof(url_cmd), "xdg-open http://127.0.0.1:%s >/dev/null 2>&1 &", port);
-        int rc = system(url_cmd);
-        (void)rc;
+        pid_t opener = fork();
+        if (opener == 0) {
+            char url[128];
+            snprintf(url, sizeof(url), "http://127.0.0.1:%s", port);
+            execlp("xdg-open", "xdg-open", url, (char *)NULL);
+            _exit(1);
+        }
     }
 
     int status = 0;
-    waitpid(child_pid, &status, 0);
-    return 0;
+    while (waitpid(child_pid, &status, 0) < 0) {
+        /* retry on EINTR */
+    }
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return 1;
 }

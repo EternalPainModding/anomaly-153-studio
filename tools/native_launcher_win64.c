@@ -11,7 +11,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
 
     SetCurrentDirectoryA(exePath);
     SetEnvironmentVariableA("ANOMALY_STUDIO_ROOT", exePath);
-    SetEnvironmentVariableA("ANOMALY_STUDIO_PORT", "8780");
+    if (!GetEnvironmentVariableA("ANOMALY_STUDIO_PORT", NULL, 0)) SetEnvironmentVariableA("ANOMALY_STUDIO_PORT", "8780");
     SetEnvironmentVariableA("PYTHONUTF8", "1");
 
     char cmdLine[MAX_PATH * 2];
@@ -27,11 +27,25 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
 
     if (!CreateProcessA(NULL, cmdLine, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, exePath, &si, &pi)) {
         snprintf(cmdLine, sizeof(cmdLine), "python \"%s\\backend\\server.py\"", exePath);
-        CreateProcessA(NULL, cmdLine, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, exePath, &si, &pi);
+        if (!CreateProcessA(NULL, cmdLine, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, exePath, &si, &pi)) {
+            MessageBoxA(NULL, "Anomaly Studio could not start its embedded Python runtime. Please extract the complete Windows archive and try again.", "Anomaly Studio", MB_OK | MB_ICONERROR);
+            return 1;
+        }
     }
 
     Sleep(1200);
-    ShellExecuteA(NULL, "open", "http://127.0.0.1:8780", NULL, NULL, SW_SHOWNORMAL);
+    DWORD exitCode = 0;
+    if (pi.hProcess && GetExitCodeProcess(pi.hProcess, &exitCode) && exitCode != STILL_ACTIVE) {
+        MessageBoxA(NULL, "Anomaly Studio server exited during startup. Please check the installation and try again.", "Anomaly Studio", MB_OK | MB_ICONERROR);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        return 1;
+    }
+    char port[16] = "8780";
+    GetEnvironmentVariableA("ANOMALY_STUDIO_PORT", port, sizeof(port));
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%s", port);
+    ShellExecuteA(NULL, "open", url, NULL, NULL, SW_SHOWNORMAL);
     if (pi.hProcess) {
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);

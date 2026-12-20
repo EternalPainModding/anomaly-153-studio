@@ -6451,3 +6451,51 @@ geöffnetem More-Menü, 0 Page-Errors, Screenshots
 Offen: einzelne Inline-Farben in seltenen Dialogen bleiben
 überstimmt statt aus dem Code entfernt; Quest-Toolbar scrollt bei
 720p horizontal (Export/More dann per Scroll erreichbar).
+
+## EXE-/Linux-Launcher-Prüfung (20.12.2026)
+
+Geprüft: `launch_anomaly_studio.sh/.bat`, native Launcher-Quellen
+(`tools/native_launcher_linux64.c`, `tools/native_launcher_win64.c`),
+Release-Builder (`cli/build_releases.py`), `backend/fast_cform.dll`,
+`backend/libfast_cform.so`, `backend/native/libxr_unpack.so`.
+
+Befunde:
+- **Keine `AnomalyStudio.exe` und kein `tools/win_runtime/` im Repo**
+  (gitignored, nur auf Nils' Maschine). Ein frischer Klon kann das
+  Windows-Archiv nicht bauen; der Builder meldet das ehrlich.
+  Die EXE selbst konnte hier nicht analysiert oder ausgeführt werden.
+- **`backend/fast_cform.dll` ist veraltet**: PE32+ x86-64, 150 KB,
+  aber 6 Packer-Exporte fehlen (`pack_f32_s8/u8/s16`,
+  `pack_indices_local_u16`, `pack_positions_u16_blocks`,
+  `pack_indices_delta_varint`); `tools/build_fast_cform.py --verify`
+  schlägt fehl. Folge: Windows nutzt langsamere Legacy-Payloads.
+  Vor 0.2 auf Windows neu bauen. Linux-`.so` verifiziert OK.
+- **Linux-Archiv baut und startet**: 3,11 MB, entpackter Server
+  Smoke-Test PASS, nativer Launcher `--web` liefert HTTP 200,
+  Shell-Launcher liefert HTTP 200. GTK-Self-Test ohne Display
+  ehrlich übersprungen.
+- **Linux-Launcher ließ verwaisten Server zurück** und meldete immer
+  Exit 0; `system("xdg-open ...")` ersetzt. Gefixt: Signal-Handler
+  beendet und wartet auf Kind, Exit-Code des Servers wird propagiert.
+- **Shell-Launcher tötete fremde Prozesse** per `fuser -k` auf dem
+  Port und meldete Erfolg auch bei Health-Timeout. Gefixt: Port
+  belegt = ehrlicher Fehler, Timeout/Startabbruch = Exit 1,
+  python3/curl-Prüfung, veraltete Versionsangabe entfernt.
+- **Windows-Launcher-Quelle**: kein Fehlerdialog, Browser öffnete
+  auch bei totem Server, Port wurde zwangsüberschrieben. Gefixt:
+  MessageBox bei Startfehler, Prozess-Lebensprüfung vor Browser,
+  vorhandener Port bleibt. Weiter offen (nur auf Windows prüfbar):
+  ANSI-Pfade (`GetModuleFileNameA`, Unicode-Pfade brechen),
+  fester 1,2-s-Sleep statt Health-Check, Server läuft nach
+  Launcher-Ende als Orphan weiter, keine Signierung.
+- **Batch-Launcher** startete eine fehlende EXE kommentarlos.
+  Gefixt: Existenzprüfung mit Fehlermeldung, CRLF.
+- Native Binaries: `libxr_unpack.so` weiterhin ohne Quelle/Hash-Doku
+  (bekannt); SHA256 am 20.12.2026: fast_cform.dll
+  `9a5c3ef7…ba8f`, libfast_cform.so `26cee8f9…0df3`,
+  libxr_unpack.so `264d911c…eb22`.
+
+Empfehlung Release-Builds: Windows-EXE + Embedded-Runtime in CI
+bauen statt nur auf Nils' Maschine, DLL neu bauen und Export-Verify
+als Gate, Launcher signieren, Health-Check statt Sleep, Unicode-API
+im Windows-Launcher. Kein Push, kein Tag.
