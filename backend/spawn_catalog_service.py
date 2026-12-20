@@ -347,7 +347,14 @@ def _parse_all_ltx_configs(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, D
                 m = re.search(r'"([^"]+)"', s)
                 if m:
                     inc_rel = m.group(1).replace("\\", "/")
-                    if any(ch in inc_rel for ch in "*?["):
+                    if "\x00" in inc_rel:
+                        # Corrupt/mutated config: a NUL byte makes path
+                        # resolution raise ValueError. Skip, never crash.
+                        logger.warning(
+                            "Skipping LTX #include with NUL byte in %s",
+                            resolved_path,
+                        )
+                    elif any(ch in inc_rel for ch in "*?["):
                         # Glob include (e.g. "items\\*.ltx"): the pattern
                         # itself must stay relative and inside configs/;
                         # _load_file re-checks every match.
