@@ -160,7 +160,7 @@
           </div>
         </div>
 
-        <div id="qValidationPanel" style="display:none;padding:7px 12px;background:#0b111e;border-bottom:1px solid #1e293b;font-size:11px;color:#cbd5e1;max-height:128px;overflow-y:auto;"></div>
+        <div id="qValidationPanel" style="display:none;padding:7px 12px;background:#0b111e;border-bottom:1px solid #1e293b;font-size:11px;color:#cbd5e1;max-height:340px;overflow-y:auto;"></div>
 
         <!-- UE5-Style Node Canvas with SVG Arrows -->
         <div id="bpViewport" style="flex:1;position:relative;overflow:auto;background-image:radial-gradient(#1e293b 1px, transparent 1px);background-size:24px 24px;">
@@ -673,6 +673,10 @@
   let _validationTimer = null;
   let _validationSignature = "";
   let _validationPanelOpen = false;
+  // Paket I: simulation playthrough assumption toggle. External
+  // info-portions (no producer in graph) block strictly by default;
+  // assuming them granted is an explicit, labelled assumption.
+  let _simAssumeExternal = false;
 
   function graphValidationSignature() {
     const nodes = (currentGraph && currentGraph.nodes) || [];
@@ -684,6 +688,7 @@
         n.item_section || ""]),
       edges.map((e) => [e.from, e.to, e.pin_type || "", e.from_pin || "", e.to_pin || ""]),
       (window.placedStudioObjects || []).map((o) => o.id),
+      _simAssumeExternal,
     ]);
   }
 
@@ -705,20 +710,53 @@
     const errs = result.error_count || 0;
     const warns = result.warn_count || 0;
     const infos = result.info_count || 0;
-    badge.textContent = errs
+    const simBlocked = ((result.simulation || {}).blocked || []).length;
+    badge.textContent = (errs
       ? `Validation: ${errs} error(s), ${warns} warning(s)`
       : warns
         ? `Validation: OK, ${warns} warning(s)`
-        : "Validation: OK";
+        : "Validation: OK") +
+      (simBlocked ? ` · Sim: ${simBlocked} blocked` : "");
     badge.style.color = errs ? "#f87171" : warns ? "#fbbf24" : "#4ade80";
     badge.style.borderColor = errs ? "#7f1d1d" : warns ? "#713f12" : "#14532d";
     const issues = (result.issues || []).filter((i) => i.severity !== "INFO");
     const sim = result.simulation || {};
-    const simLine = (sim.order || []).length
-      ? `<div style="margin-top:5px;color:#94a3b8;">Simulation order: ` +
-        sim.order.map((id) => `<span style="font-family:monospace;color:${(sim.cycle_nodes || []).includes(id) ? "#f87171" : "#cbd5e1"};">${escapeHtml(id)}</span>`).join(" → ") +
-        ((sim.cycle_nodes || []).length ? ` <span style="color:#f87171;">(cycle: no exit)</span>` : "") +
-        `</div>`
+    // Paket I: step-by-step info-portion playthrough (backend
+    // fixpoint). Fired nodes show what they grant; blocked nodes show
+    // exactly which info-portions they wait for and who should grant
+    // them; external infos (no producer in graph) are labelled as
+    // such instead of silently assumed.
+    const play = sim.playthrough || [];
+    const simLine = play.length
+      ? `<div style="margin-top:6px;border-top:1px solid #1e293b;padding-top:5px;">` +
+        `<div style="color:#cbd5e1;font-weight:700;">Simulation playthrough (info-portions): ` +
+        `${(sim.fired || []).length} fire, ${(sim.blocked || []).length} blocked` +
+        `${sim.complete ? " — complete" : ""}` +
+        `${(sim.cycle_nodes || []).length ? ` <span style="color:#f87171;">(wire cycle: ${sim.cycle_nodes.map(escapeHtml).join(", ")})</span>` : ""}</div>` +
+        `<label style="display:flex;gap:5px;align-items:center;color:#94a3b8;cursor:pointer;margin:3px 0;">` +
+        `<input type="checkbox" id="qSimAssumeExternal" ${_simAssumeExternal ? "checked" : ""}> ` +
+        `Assume external info-portions granted (${(sim.external_infos || []).length} without producer in graph${_simAssumeExternal ? " — assumed, not proven" : ""})</label>` +
+        `<div style="max-height:180px;overflow:auto;">` +
+        play.slice(0, 80).map((s) => {
+          if (s.status === "fires") {
+            return `<div style="padding:1px 0;color:#cbd5e1;"><span style="color:#4ade80;">▶ ${s.step}.</span> ` +
+              `<span class="q-sim-node" data-nid="${escapeHtml(s.node_id)}" style="font-family:monospace;cursor:pointer;text-decoration:underline dotted;">${escapeHtml(s.node_id)}</span>` +
+              `${(s.waits_for || []).length ? ` <span style="color:#94a3b8;">waits {+${s.waits_for.map(escapeHtml).join(", +")}}</span>` : ""}` +
+              `${(s.produces || []).length ? ` <span style="color:#fbbf24;">grants +${s.produces.map(escapeHtml).join(", +")}</span>` : ""}</div>`;
+          }
+          const ext = s.status === "blocked_external";
+          const waitTxt = (s.waiting_for || []).map((info) => {
+            const prod = (s.waiting_producers || {})[info];
+            return `+${escapeHtml(info)}${prod && prod.length ? ` (from ${prod.map(escapeHtml).join("/")}, blocked)` : " (external)"}`;
+          }).join(", ");
+          const negTxt = (s.blocked_by_negative || []).length
+            ? ` {-${s.blocked_by_negative.map(escapeHtml).join(", -")}} already granted` : "";
+          return `<div style="padding:1px 0;color:${ext ? "#fcd34d" : "#fca5a5"};">${ext ? "🌐" : "⛔"} ` +
+            `<span class="q-sim-node" data-nid="${escapeHtml(s.node_id)}" style="font-family:monospace;cursor:pointer;text-decoration:underline dotted;">${escapeHtml(s.node_id)}</span>` +
+            ` blocked${waitTxt ? ` waiting for ${waitTxt}` : ""}${negTxt}</div>`;
+        }).join("") +
+        (play.length > 80 ? `<div style="color:#94a3b8;">… +${play.length - 80} more nodes</div>` : "") +
+        `</div></div>`
       : "";
     const reg = result.reference_registry;
     const regLine = reg
@@ -752,6 +790,17 @@
             ?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
         }
       });
+    });
+    panel.querySelectorAll(".q-sim-node").forEach((el) => {
+      el.addEventListener("click", () => {
+        const node = (currentGraph.nodes || []).find((x) => x.id === el.dataset.nid);
+        if (node) selectBlueprintNode(node);
+      });
+    });
+    panel.querySelector("#qSimAssumeExternal")?.addEventListener("change", (ev) => {
+      _simAssumeExternal = Boolean(ev.target.checked);
+      _validationPanelOpen = true;
+      window.validateCurrentStudioGraph().catch(() => {});
     });
     // Mark node cards in place (no full re-render -> no validation loop).
     const worst = {};
@@ -807,6 +856,7 @@
         edges: (currentGraph && currentGraph.edges) || [],
         placed_objects: placed,
         spawn_refs: spawns,
+        simulation_assume_external: _simAssumeExternal,
       }),
     });
     const result = await res.json();
@@ -1259,12 +1309,14 @@
     }
     // Condition wires copy the source {...} gate into the target
     // condlist; without a source condition there is nothing honest
-    // to compile, so refuse instead of drawing a fake wire.
-    let conditionGroups = [];
+    // to compile, so refuse instead of drawing a fake wire. The
+    // compile itself (Paket I) lives in studio_quest_wire.js and
+    // records token provenance on the edge so disconnect can retract
+    // exactly what this wire added -- and nothing the author typed.
+    const wire = window.StudioQuestWire;
     if (!isDialog && pinType === "condition") {
       const srcCond = String((srcNode && (srcNode.cond_0 || srcNode.cond)) || "");
-      conditionGroups = srcCond.match(/\{[^}]*\}/g) || [];
-      if (!conditionGroups.length) {
+      if (!(srcCond.match(/\{[^}]*\}/g) || []).length) {
         (window.showStudioToast || console.log)(
           `Condition pin: "${fromId}" has no {...} condition in cond_0 to gate "${toId}" with — add one first`, true);
         return false;
@@ -1274,51 +1326,43 @@
     currentGraph.edges = currentGraph.edges || [];
     const exists = currentGraph.edges.some(
       (e) => e.from === fromId && e.to === toId && edgePinType(e) === pinType);
+    let compiled = null;
+    if (!isDialog && wire) {
+      const res = wire.compileWire(nodes, fromId, toId, pinType);
+      if (res.ok) compiled = res.compiled;
+    }
     if (!exists) {
-      currentGraph.edges.push({
+      const edge = {
         from: fromId, to: toId, pin_type: pinType,
         from_pin: `${pinType}_out`, to_pin: `${pinType}_in`,
-      });
+      };
+      if (compiled) edge.compiled = compiled;
+      currentGraph.edges.push(edge);
+    } else if (compiled) {
+      // Reconnecting an existing wire re-adds tokens the author may
+      // have deleted by hand; merge that provenance into the edge so
+      // a later disconnect still retracts exactly what wiring added.
+      const edge = currentGraph.edges.find(
+        (e) => e.from === fromId && e.to === toId &&
+               edgePinType(e) === pinType);
+      if (edge) {
+        const prev = edge.compiled || {};
+        edge.compiled = {
+          ...prev, ...compiled,
+          done_token_added: Boolean(prev.done_token_added ||
+                                    compiled.done_token_added),
+          req_token_added: Boolean(prev.req_token_added ||
+                                   compiled.req_token_added),
+          give_token_added: Boolean(prev.give_token_added ||
+                                    compiled.give_token_added),
+          condition_groups_added: Array.from(new Set([
+            ...(prev.condition_groups_added || []),
+            ...(compiled.condition_groups_added || []),
+          ])),
+        };
+      }
     }
     lastConnectedEdge = { from: fromId, to: toId, pin_type: pinType };
-    if (!isDialog && pinType === "event") {
-      if (srcNode) {
-        const doneToken = `+${fromId}_done`;
-        if (!String(srcNode.on_complete || "").includes(doneToken)) {
-          srcNode.on_complete = (String(srcNode.on_complete || "").trim() + " " + doneToken).trim();
-        }
-        srcNode.next_quest_id = toId;
-      }
-      if (dstNode) {
-        const reqToken = `{+${fromId}_done}`;
-        if (!String(dstNode.cond_0 || "").includes(`+${fromId}_done`)) {
-          dstNode.cond_0 = `${reqToken} ${dstNode.cond_0 || "complete"}`.trim();
-        }
-        dstNode.prev_quest_id = fromId;
-      }
-    } else if (!isDialog && pinType === "action") {
-      // Action wire compiles to the real give_task effect (same
-      // mechanism campaign give_task edges already used).
-      if (srcNode) {
-        const taskId = (dstNode && dstNode.task_id) || toId;
-        const giveToken = `%=give_task(${taskId})%`;
-        if (!String(srcNode.on_complete || "").includes(`give_task(${taskId})`)) {
-          srcNode.on_complete = (String(srcNode.on_complete || "").trim() + " " + giveToken).trim();
-        }
-        srcNode.next_quest_id = toId;
-      }
-      if (dstNode) dstNode.prev_quest_id = fromId;
-    } else if (!isDialog && pinType === "condition") {
-      if (dstNode) {
-        let cond = String(dstNode.cond_0 || "complete");
-        for (const group of conditionGroups) {
-          if (!cond.includes(group)) cond = `${group} ${cond}`.trim();
-        }
-        dstNode.cond_0 = cond;
-        dstNode.prev_quest_id = fromId;
-      }
-      if (srcNode) srcNode.next_quest_id = toId;
-    }
     clearActiveWireDrag();
     renderBlueprintGraph();
     if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
@@ -1340,37 +1384,144 @@
     return true;
   }
 
-  function disconnectBlueprintEdge(fromId, toId, pinType = null) {
-    if (!fromId || !toId) return false;
-    const beforeLen = (currentGraph.edges || []).length;
-    const matches = (e) => e.from === fromId && e.to === toId &&
-      (!pinType || edgePinType(e) === pinType);
-    if (!currentGraph.edges || !currentGraph.edges.some(matches)) {
-      return false;
+  // Paket I: remove edges AND retract the tokens those wires had
+  // compiled (provenance on edge.compiled; legacy/hand-typed tokens
+  // stay). Caller pushes the undo snapshot first, so edge + tokens
+  // undo as one step. Returns retracted token strings.
+  function removeBlueprintEdges(removed) {
+    const removedSet = new Set(removed);
+    currentGraph.edges = (currentGraph.edges || [])
+      .filter((e) => !removedSet.has(e));
+    let retracted = [];
+    if (window.StudioQuestWire) {
+      retracted = window.StudioQuestWire.retractWires(
+        currentGraph.nodes || [], currentGraph.edges, removed);
     }
-    pushGraphUndoState(`Disconnect ${fromId} -> ${toId}${pinType ? ` (${pinType})` : ""}`);
-    currentGraph.edges = (currentGraph.edges || []).filter((e) => !matches(e));
-    if (lastConnectedEdge && lastConnectedEdge.from === fromId && lastConnectedEdge.to === toId) {
+    if (lastConnectedEdge &&
+        removed.some((e) => e.from === lastConnectedEdge.from &&
+                            e.to === lastConnectedEdge.to)) {
       lastConnectedEdge = null;
     }
+    return retracted;
+  }
+
+  function disconnectBlueprintEdge(fromId, toId, pinType = null) {
+    if (!fromId || !toId) return false;
+    const matches = (e) => e.from === fromId && e.to === toId &&
+      (!pinType || edgePinType(e) === pinType);
+    const removed = (currentGraph.edges || []).filter(matches);
+    if (!removed.length) return false;
+    pushGraphUndoState(`Disconnect ${fromId} -> ${toId}${pinType ? ` (${pinType})` : ""}`);
+    const retracted = removeBlueprintEdges(removed);
     renderBlueprintGraph();
     if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
-    const afterLen = currentGraph.edges.length;
-    if (afterLen < beforeLen) {
-      (window.showStudioToast || console.log)(`Disconnected "${fromId}" -> "${toId}"`, false);
-      fetch("/api/console_logs/append", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          level: "INFO",
-          category: "graph",
-          msg_en: `Disconnected "${fromId}" -> "${toId}"`,
-          msg_ru: `Удалена связь "${fromId}" -> "${toId}"`,
-        }),
-      }).catch(() => {});
-    }
+    const legacy = removed.some((e) => !e.compiled);
+    const msg = `Disconnected "${fromId}" -> "${toId}"` +
+      (retracted.length
+        ? ` (retracted compiled token(s): ${retracted.join(", ")})`
+        : legacy
+          ? " (legacy wire: compiled tokens left untouched — no provenance recorded)"
+          : "");
+    (window.showStudioToast || console.log)(msg, false);
+    fetch("/api/console_logs/append", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        level: "INFO",
+        category: "graph",
+        msg_en: msg,
+        msg_ru: `Удалена связь "${fromId}" -> "${toId}"`,
+      }),
+    }).catch(() => {});
+    scheduleLiveGraphValidation();
     return true;
   }
+
+  // Paket I: one binding core for the quest inspector picker AND the
+  // 3D inspector ("bind quest to this object"). Sets bound_object_id/
+  // bound_ref and fills the guided field matching the object type
+  // (smart terrain -> target_smart, item -> item_section, else
+  // giver_id). Condlist regeneration stays with the quest inspector
+  // (guided builder closure); binding from 3D therefore reports that
+  // the quest inspector regenerates target/condlist on open/edit --
+  // it must not silently claim the condlist already matches.
+  function applyQuestBinding(n, kind, refId, obj) {
+    if (!n) return null;
+    if (!refId) {
+      delete n.bound_object_id;
+      delete n.bound_ref;
+      return { bound: false };
+    }
+    n.bound_object_id = refId;
+    if (kind === "placed") {
+      n.bound_ref = obj
+        ? { kind: "placed_object", id: obj.id, name: obj.name || obj.id,
+            section: obj.section || "", level: obj.level || "" }
+        : { kind: "placed_object", id: refId, name: refId };
+    } else {
+      n.bound_ref = { kind: "spawn", id: refId, name: refId,
+        section: (obj && (obj.section_name || obj.section)) || "",
+        level: window.currentLevel || "" };
+    }
+    const section = String(n.bound_ref.section || "");
+    const category = String((obj && obj.category) || "");
+    let guidedField = "giver_id";
+    if (section.includes("smart_terrain")) {
+      n.target_smart = n.bound_ref.name;
+      guidedField = "target_smart";
+    } else if (category === "item" || section.includes("quest_")) {
+      n.item_section = section || n.bound_ref.name;
+      guidedField = "item_section";
+    } else {
+      n.giver_id = (obj && obj.story_id) || n.bound_ref.name;
+    }
+    return { bound: true, guidedField, boundRef: n.bound_ref };
+  }
+
+  // 3D-inspector API: which quest nodes are bound to this object,
+  // bind a node directly, or jump to a node in the quest tab.
+  window.questNodesBoundTo = function (refIds) {
+    const nodes = (currentGraph && currentGraph.nodes) || [];
+    const bound = window.StudioQuestWire
+      ? window.StudioQuestWire.boundQuestNodes(nodes, refIds)
+      : [];
+    return bound.map((n) => ({
+      id: n.id,
+      title: n.title_en || n.title_text || n.title || n.id,
+      bound_object_id: n.bound_object_id || "",
+    }));
+  };
+  window.questNodesForBinding = function () {
+    return ((currentGraph && currentGraph.nodes) || [])
+      .filter((n) => n && n.id && !String(n.id).startsWith("phr_"))
+      .map((n) => ({
+        id: n.id,
+        title: n.title_en || n.title_text || n.title || n.id,
+        bound_object_id: n.bound_object_id || "",
+      }));
+  };
+  window.bindQuestNodeToObject = function (nodeId, kind, refId, obj) {
+    const n = ((currentGraph && currentGraph.nodes) || [])
+      .find((x) => x.id === nodeId);
+    if (!n || !refId) return { ok: false, error: "node_or_ref_missing" };
+    pushGraphUndoState(`Bind ${nodeId} to ${refId} (from 3D inspector)`);
+    const res = applyQuestBinding(n, kind, refId, obj || null);
+    renderBlueprintGraph();
+    scheduleLiveGraphValidation();
+    return { ok: true, node_id: nodeId, ...res };
+  };
+  window.openQuestNodeInQuestTab = function (nodeId) {
+    const n = ((currentGraph && currentGraph.nodes) || [])
+      .find((x) => x.id === nodeId);
+    if (!n) return false;
+    if (typeof window.switchTab === "function") window.switchTab("quests");
+    selectBlueprintNode(n);
+    document.querySelector(
+      `#bpNodesContainer .bp-node[data-nid="${CSS.escape(n.id)}"]`)
+      ?.scrollIntoView({ behavior: "smooth", block: "nearest",
+                         inline: "nearest" });
+    return true;
+  };
 
   function renderBlueprintGraph() {
     const container = document.getElementById("bpNodesContainer");
@@ -1495,12 +1646,13 @@
               edgePinType(e) === pinType);
           if (mine.length) {
             pushGraphUndoState(`Disconnect ${pinType} ${dir} ${n.id}`);
-            currentGraph.edges = (currentGraph.edges || []).filter(
-              (e) => !mine.includes(e));
+            const retracted = removeBlueprintEdges(mine);
             renderBlueprintGraph();
             if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
             (window.showStudioToast || console.log)(
-              `Removed ${mine.length} ${QUEST_PIN_TYPES[pinType].label} ${dir === "out" ? "outgoing" : "incoming"} link(s) ${dir === "out" ? "from" : "to"} "${n.id}"`, false);
+              `Removed ${mine.length} ${QUEST_PIN_TYPES[pinType].label} ${dir === "out" ? "outgoing" : "incoming"} link(s) ${dir === "out" ? "from" : "to"} "${n.id}"` +
+              (retracted.length ? ` (retracted: ${retracted.join(", ")})` : ""), false);
+            scheduleLiveGraphValidation();
           }
         });
       });
@@ -2302,44 +2454,22 @@
       const val = ev.target.value || "";
       pushGraphUndoState(val ? `Bind ${n.id} to ${val}` : `Unbind ${n.id}`);
       if (!val) {
-        delete n.bound_object_id;
-        delete n.bound_ref;
+        applyQuestBinding(n, null, null, null);
       } else {
         const [kind, ...rest] = val.split(":");
         const refId = rest.join(":");
-        let obj = null;
-        if (kind === "placed") {
-          obj = (window.placedStudioObjects || []).find((o) => o.id === refId) || null;
-          n.bound_object_id = refId;
-          n.bound_ref = obj
-            ? { kind: "placed_object", id: obj.id, name: obj.name || obj.id,
-                section: obj.section || "", level: obj.level || "" }
-            : { kind: "placed_object", id: refId, name: refId };
-        } else {
-          obj = (typeof currentSpawns !== "undefined" ? currentSpawns : [])
-            .find((sp) => (sp.entity_name || sp.name) === refId) || null;
-          n.bound_object_id = refId;
-          n.bound_ref = { kind: "spawn", id: refId, name: refId,
-            section: (obj && (obj.section_name || obj.section)) || "",
-            level: window.currentLevel || "" };
-        }
+        const obj = kind === "placed"
+          ? (window.placedStudioObjects || []).find((o) => o.id === refId) || null
+          : (typeof currentSpawns !== "undefined" ? currentSpawns : [])
+              .find((sp) => (sp.entity_name || sp.name) === refId) || null;
         // Fill the guided field that matches the object type, then
         // regenerate target/condlist from it (single source of truth).
-        const section = String(n.bound_ref.section || "");
-        const category = String((obj && obj.category) || "");
-        if (section.includes("smart_terrain")) {
-          n.target_smart = n.bound_ref.name;
-          const el = document.getElementById("qiTargetSmart");
-          if (el) el.value = n.target_smart;
-        } else if (category === "item" || section.includes("quest_")) {
-          n.item_section = section || n.bound_ref.name;
-          const el = document.getElementById("qiItemSec");
-          if (el) el.value = n.item_section;
-        } else {
-          n.giver_id = (obj && obj.story_id) || n.bound_ref.name;
-          const el = document.getElementById("qiGiverId");
-          if (el) el.value = n.giver_id;
-        }
+        const res = applyQuestBinding(n, kind, refId, obj);
+        const elId = { target_smart: "qiTargetSmart",
+                       item_section: "qiItemSec",
+                       giver_id: "qiGiverId" }[res.guidedField];
+        const el = elId && document.getElementById(elId);
+        if (el) el.value = n[res.guidedField];
         rebuildXrayExpressionsFromGuided();
       }
       const st = document.getElementById("qiBoundStatus");
