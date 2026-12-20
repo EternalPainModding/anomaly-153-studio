@@ -376,7 +376,7 @@
       <!-- Transform & Placement Tools -->
       <button class="btn btn-primary" id="btnModeSelect" onclick="setGizmoMode('translate')" title="Shortcut: W or 1 — SDK Move: Drag object via Gizmo or LMB across the surface" data-i18n="btn_mode_move">Move (W)</button>
       <button class="btn" id="btnModeRotate" onclick="setGizmoMode('rotate')" title="Shortcut: E or 2 — SDK Rotate: Rotate object in 3D space" data-i18n="btn_mode_rotate">Rotate (E)</button>
-      <button class="btn" id="btnModeScale" onclick="setGizmoMode('scale')" title="Shortcut: S or 4 — SDK Scale: Scale object or zone" data-i18n="btn_mode_scale">Scale (4)</button>
+      <button class="btn" id="btnModeScale" onclick="setGizmoMode('scale')" title="Shortcut: S or 4 — SDK Scale: Scale object or zone" data-i18n="btn_mode_scale">Scale (S)</button>
       <button class="btn" id="btnModePlace" onclick="setGizmoMode('place')" title="Shortcut: R or 3 — SDK Add: Click places new spawn on surface" data-i18n="btn_mode_place">Add (R)</button>
       <select id="sdkAxisLockSelect" style="width:auto;padding:4px 6px;font-size:11px;" onchange="applySdkAxisLock(this.value)" title="X-Ray SDK 0.7 Axis Constraint (X / Y / Z / ZX Plane / XYZ)">
         <option value="XYZ">Axes: XYZ</option>
@@ -403,7 +403,7 @@
       </select>
       <select id="gridSnapSelect" style="width:auto;padding:4px 7px;font-size:11px;" onchange="applyGridSnap(this.value)" title="Grid & Angle Snap">
         <option value="off" data-i18n="snap_off">Snap: Off</option>
-        <option value="0.5" data-i18n="snap_05">0.5m / 15°</option>
+        <option value="0.5" data-i18n="snap_05" selected>0.5m / 15°</option>
         <option value="1.0" data-i18n="snap_10">1.0m / 15°</option>
         <option value="15deg" data-i18n="snap_15deg">15°</option>
       </select>
@@ -413,7 +413,7 @@
     <div id="hoverTooltip" style="position:fixed;display:none;pointer-events:none;z-index:999;background:rgba(15,19,24,0.95);border:1px solid var(--accent);color:var(--text);padding:6px 10px;border-radius:5px;font-size:11px;box-shadow:0 4px 12px rgba(0,0,0,0.5);"></div>
     <div id="mapCanvas" style="flex:1; width:100%; height:100%; position:relative;"></div>
     <div class="hud-overlay" id="mapHud">
-      Arrow Keys: Camera | LMB on Object + Drag: Move on Terrain | W: Move | E: Rotate | R: Click-Spawn | G: Ground Snap | F: Focus | Ctrl+D: Clone | ?: Shortcuts
+      Arrow Keys: Camera | LMB on Object + Drag: Move on Terrain | W: Move | E: Rotate | S: Scale | R: Click-Spawn (Q/E rotate ghost) | G: Ground Snap | F: Focus | Ctrl+D: Clone | Shift+Drag: Multi-Select | ?: Shortcuts
     </div>
   </div>
 
@@ -426,7 +426,7 @@
         </label>
         <button class="btn" id="btnUndo" onclick="undoSpawnEdit()" title="Undo (Ctrl+Z) — up to 200 steps" style="padding:3px 7px;">Undo (0)</button>
         <button class="btn" id="btnRedo" onclick="redoSpawnEdit()" title="Redo (Ctrl+Y) — up to 200 steps" style="padding:3px 7px;">Redo (0)</button>
-        <button class="btn btn-primary" onclick="saveCurrentSpawns()" data-i18n="btn_save" style="padding:3px 8px;">Save</button>
+        <button class="btn btn-primary" id="btnSaveSpawns" onclick="saveCurrentSpawns()" data-i18n="btn_save" style="padding:3px 8px;">Save</button>
       </div>
     </div>
     <div class="inspector-body">
@@ -473,11 +473,11 @@
         </div>
       </div>
       <div class="field-group">
-        <label data-i18n="fld_rot">Rotation (X, Y, Z in rad)</label>
+        <label data-i18n="fld_rot">Rotation (X, Y, Z in degrees)</label>
         <div class="xyz-row">
-          <input type="number" step="0.05" id="inspRotX" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
-          <input type="number" step="0.05" id="inspRotY" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
-          <input type="number" step="0.05" id="inspRotZ" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+          <input type="number" step="1" id="inspRotX" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+          <input type="number" step="1" id="inspRotY" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+          <input type="number" step="1" id="inspRotZ" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
         </div>
       </div>
       <div class="field-group">
@@ -622,7 +622,7 @@ const I18N = {
     fld_section_name: "LTX Section Name",
     fld_visual_ogf: "3D Visual (.ogf Mesh)",
     fld_pos: "Position (X, Y, Z)",
-    fld_rot: "Rotation (X, Y, Z in rad)",
+    fld_rot: "Rotation (X, Y, Z in degrees)",
     btn_dup_spawn: "+ Duplicate Spawn Here",
     btn_del_spawn: "Delete / Del",
     btn_mode_move: "Move",
@@ -751,6 +751,24 @@ let currentLevel = "l01_escape";
 let currentSpawns = [];
 let currentPatrols = [];
 let selectedSpawnIndex = -1;
+// Level-Load-Race-Schutz: monotoner Token; nur der juengste Load darf
+// Szene/Spawns ueberschreiben. Save ist gesperrt, solange das aktuelle
+// Level nicht vollstaendig geladen ist (loadedLevelName !== currentLevel),
+// damit nie Spawns von Level A als Level B gespeichert werden.
+let levelLoadToken = 0;
+let levelLoading = false;
+let loadedLevelName = null;
+let levelBoundsCenter = null;
+let multiSelectedSpawnIndices = new Set();
+const RAD2DEG = 180 / Math.PI;
+const DEG2RAD = Math.PI / 180;
+function updateSpawnSaveButtonState() {
+  const btn = document.getElementById('btnSaveSpawns');
+  if (!btn) return;
+  const blocked = levelLoading || loadedLevelName !== currentLevel;
+  btn.disabled = blocked;
+  btn.title = blocked ? 'Save blocked until the current level finished loading' : 'Save spawns for the loaded level';
+}
 
 // Three.js Map Scene
 let mapScene, mapCamera, mapRenderer, mapControls, transformControl, raycaster, mouse;
@@ -1152,9 +1170,9 @@ function initMap3D() {
       document.getElementById('inspPosX').value = Number(o.position.x.toFixed(2));
       document.getElementById('inspPosY').value = Number(o.position.y.toFixed(2));
       document.getElementById('inspPosZ').value = Number(o.position.z.toFixed(2));
-      document.getElementById('inspRotX').value = Number(o.rotation.x.toFixed(3));
-      document.getElementById('inspRotY').value = Number(o.rotation.y.toFixed(3));
-      document.getElementById('inspRotZ').value = Number(o.rotation.z.toFixed(3));
+      document.getElementById('inspRotX').value = Number((o.rotation.x * RAD2DEG).toFixed(1));
+      document.getElementById('inspRotY').value = Number((o.rotation.y * RAD2DEG).toFixed(1));
+      document.getElementById('inspRotZ').value = Number((o.rotation.z * RAD2DEG).toFixed(1));
       return;
     }
     if (transformControl.object && selectedSpawnIndex >= 0 && currentSpawns[selectedSpawnIndex]) {
@@ -1177,13 +1195,15 @@ function initMap3D() {
       document.getElementById('inspPosX').value = sp.position[0];
       document.getElementById('inspPosY').value = sp.position[1];
       document.getElementById('inspPosZ').value = sp.position[2];
-      document.getElementById('inspRotX').value = sp.rotation[0];
-      document.getElementById('inspRotY').value = sp.rotation[1];
-      document.getElementById('inspRotZ').value = sp.rotation[2];
+      document.getElementById('inspRotX').value = Number((sp.rotation[0] * RAD2DEG).toFixed(1));
+      document.getElementById('inspRotY').value = Number((sp.rotation[1] * RAD2DEG).toFixed(1));
+      document.getElementById('inspRotZ').value = Number((sp.rotation[2] * RAD2DEG).toFixed(1));
       syncSpawn3DAndMarkerPositions(selectedSpawnIndex);
     }
   });
   mapScene.add(transformControl);
+  // Snap-Defaults vereinheitlicht: Select (0.5m) und Checkbox starten einig.
+  applyGridSnap(document.getElementById('gridSnapSelect')?.value || '0.5');
 
   // Highlight triangle mesh when clicking terrain / buildings / props
   const hlGeom = new THREE.BufferGeometry();
@@ -1219,61 +1239,50 @@ function initMap3D() {
     flyKeys[e.code] = false;
   });
 
+  // Zentraler Shortcut-Handler (einziges Ctrl+Z/Y-System; studio_v010_alpha.js
+  // registriert bewusst keinen eigenen Undo-Handler mehr).
   window.addEventListener('keydown', (e) => {
-    // Global Ctrl/Cmd Shortcuts
+    const ae = document.activeElement;
+    const isEditableTarget = Boolean(ae && (['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName) || ae.isContentEditable));
+    // In Textfeldern gilt natives Text-Undo; keine Editor-Shortcuts.
+    if (isEditableTarget) return;
+    const mapTabActive = Boolean(document.getElementById('tab-map')?.classList.contains('active'));
+
     if (e.ctrlKey || e.metaKey) {
       const k = e.key.toLowerCase();
-      if (k === 'z') {
+      if (k === 'z' || k === 'y') {
         e.preventDefault();
-        if (typeof window.triggerStudioUndo === 'function' && !document.getElementById('tab-map')?.classList.contains('active')) {
-          if (e.shiftKey) window.triggerStudioRedo();
-          else window.triggerStudioUndo();
-          return;
-        }
-        if (e.shiftKey) redoSpawnEdit();
-        else undoSpawnEdit();
-        return;
-      }
-      if (k === 'y') {
-        e.preventDefault();
-        if (typeof window.triggerStudioRedo === 'function' && !document.getElementById('tab-map')?.classList.contains('active')) {
+        const redo = k === 'y' || e.shiftKey;
+        if (mapTabActive) {
+          if (redo) redoSpawnEdit(); else undoSpawnEdit();
+        } else if (redo && typeof window.triggerStudioRedo === 'function') {
           window.triggerStudioRedo();
-          return;
+        } else if (!redo && typeof window.triggerStudioUndo === 'function') {
+          window.triggerStudioUndo();
         }
-        redoSpawnEdit();
         return;
       }
-      if (k === 'd') {
-        e.preventDefault();
-        duplicateSelectedSpawn();
-        return;
-      }
-      if (k === 's') {
-        e.preventDefault();
-        saveCurrentSpawns();
-        return;
-      }
+      if (!mapTabActive) return;
+      if (k === 'd') { e.preventDefault(); duplicateSelectedSpawn(); return; }
+      if (k === 's') { e.preventDefault(); saveCurrentSpawns(); return; }
+      return;
     }
 
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+    // Alle Single-Key-Editor-Shortcuts nur im Map-Tab.
+    if (!mapTabActive) return;
 
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       deleteSelectedSpawn();
       return;
     }
-
-    // Prevent browser page scroll when using Arrow keys / PageUp / PageDown in 3D map
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].includes(e.code)) {
       e.preventDefault();
       flyKeys[e.code] = true;
       return;
     }
-    if (e.key === 'Shift') {
-      flyKeys[e.code] = true;
-    }
+    if (e.key === 'Shift') flyKeys[e.code] = true;
 
-    // Professional Editor Single-Key Shortcuts (NO WASD camera movement!)
     const keyLower = e.key.toLowerCase();
     if (e.altKey && keyLower === 'w') {
       e.preventDefault();
@@ -1282,9 +1291,19 @@ function initMap3D() {
       return;
     }
 
+    // Q/E-Konflikt: im Place-Modus rotiert Q/E den Ghost; sonst E=Rotate, Q=Director.
+    if (editorMode === 'place' && (keyLower === 'q' || keyLower === 'e')) {
+      if (typeof window.rotateStudioGhost === 'function') {
+        window.rotateStudioGhost(keyLower === 'q' ? -15 : 15);
+      } else {
+        window.studioGhostRotY = (((window.studioGhostRotY || 0) + (keyLower === 'q' ? -15 : 15)) % 360 + 360) % 360;
+      }
+      return;
+    }
+
     if (keyLower === 'w' || e.key === '1') setGizmoMode('translate');
     else if (keyLower === 'e' || e.key === '2') setGizmoMode('rotate');
-    else if (e.key === '4') setGizmoMode('scale');
+    else if (keyLower === 's' || e.key === '4') setGizmoMode('scale');
     else if (keyLower === 'r' || e.key === '3') setGizmoMode('place');
     else if (keyLower === 'g') snapSelectedSpawnToGround();
     else if (keyLower === 'n') {
@@ -1321,6 +1340,7 @@ function initMap3D() {
     } else if (keyLower === 'h' || e.key === '?') {
       if (typeof window.toggleShortcutsModal === 'function') window.toggleShortcutsModal();
     } else if (e.key === 'Escape') {
+      if (editorMode === 'place') setGizmoMode('translate');
       if (transformControl) transformControl.detach();
       const lm = document.getElementById('layerDropdownMenu');
       if (lm) lm.style.display = 'none';
@@ -1404,6 +1424,31 @@ function initMap3D() {
 }
 
 async function loadLevel3D(levelName) {
+  const loadToken = ++levelLoadToken;
+  levelLoading = true;
+  window.__levelLoading = true;
+  if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
+  updateSpawnSaveButtonState();
+  try {
+    await loadLevel3DInner(levelName, loadToken);
+  } catch (err) {
+    if (loadToken === levelLoadToken) {
+      // Ehrlicher Fehlerzustand: alte Spawns bleiben sichtbar, aber Save
+      // bleibt gesperrt (loadedLevelName !== currentLevel).
+      const meta = document.getElementById('infoLevelMeta');
+      if (meta) meta.textContent = `Level load failed for ${levelName}: ${err.message || err} — Save is blocked until a level loads successfully.`;
+      window.showStudioToast?.(`Level load failed (${levelName}): ${err.message || err}`, true);
+    }
+  } finally {
+    if (loadToken === levelLoadToken) {
+      levelLoading = false;
+      window.__levelLoading = false;
+      updateSpawnSaveButtonState();
+    }
+  }
+}
+
+async function loadLevel3DInner(levelName, loadToken) {
   window.__level3DLoadedOnce = true;
   window.currentLevel = currentLevel = levelName;
   if (typeof window.syncEdenCampaignForLevel === 'function') window.syncEdenCampaignForLevel(levelName);
@@ -1427,18 +1472,33 @@ async function loadLevel3D(levelName) {
 
   document.getElementById('infoLevelMeta').textContent = `Loading 100% full-resolution multi-layer CFORM + satellite DDS texture for ${levelName}...`;
 
+  const lvlEnc = encodeURIComponent(levelName);
   const [cformRes, geomRes, aiRes, spRes] = await Promise.all([
-    fetch(`/api/level_cform_bin/${levelName}`),
-    fetch(`/api/level_geom/${levelName}`).catch(() => null),
-    fetch(`/api/level_ai/${levelName}?max_nodes=25000`),
-    fetch(`/api/level_spawns/${levelName}`)
+    fetch(`/api/level_cform_bin/${lvlEnc}`),
+    fetch(`/api/level_geom/${lvlEnc}`).catch(() => null),
+    fetch(`/api/level_ai/${lvlEnc}?max_nodes=25000`).catch(() => null),
+    fetch(`/api/level_spawns/${lvlEnc}`)
   ]);
-  const [cformBuf, geomBuf, aiData, spData] = await Promise.all([
+  if (loadToken !== levelLoadToken) return; // spaete Response eines alten Loads
+  // Fehler-JSON darf nie als Binaerdaten/Leerliste durchgehen.
+  if (!cformRes.ok) throw new Error(`CFORM request failed (HTTP ${cformRes.status})`);
+  if (!spRes.ok) throw new Error(`Spawn request failed (HTTP ${spRes.status})`);
+  const [cformBuf, geomBuf, aiDataRaw, spData] = await Promise.all([
     cformRes.arrayBuffer(),
     (geomRes && geomRes.ok) ? geomRes.arrayBuffer() : Promise.resolve(null),
-    aiRes.json(),
-    spRes.json()
+    (aiRes && aiRes.ok) ? aiRes.json().catch(() => null) : Promise.resolve(null),
+    spRes.json().catch(() => null)
   ]);
+  if (loadToken !== levelLoadToken) return;
+  if (!spData || !Array.isArray(spData.spawns)) {
+    throw new Error('Spawn response is not a valid spawn list');
+  }
+  if (!cformBuf || cformBuf.byteLength <= 60) {
+    throw new Error('CFORM response is empty or truncated');
+  }
+  const aiData = (aiDataRaw && Array.isArray(aiDataRaw.positions))
+    ? aiDataRaw
+    : { positions: [], covers: [], total_nodes: 0 };
 
   let minX = -200, minY = -20, minZ = -200, maxX = 200, maxY = 50, maxZ = 200;
   let totalVertices = 0, totalTriangles = 0;
@@ -1459,6 +1519,11 @@ async function loadLevel3D(levelName) {
       catCounts[c] = dv.getUint32(36 + c * 4, true);
     }
 
+    const minCformBytes = 60 + totalVertices * 24 + totalTriangles * 12;
+    if (!Number.isFinite(totalVertices) || !Number.isFinite(totalTriangles)
+        || totalVertices <= 0 || cformBuf.byteLength < minCformBytes) {
+      throw new Error('CFORM header does not match payload size');
+    }
     const vertsByteOffset = 60;
     const vertsFloatLen = totalVertices * 3;
     const colorsByteOffset = vertsByteOffset + vertsFloatLen * 4;
@@ -1565,7 +1630,7 @@ async function loadLevel3D(levelName) {
           new THREE.TextureLoader().load(
             `/api/texture/terrain_splat?level=${encodeURIComponent(levelName)}`,
             splatTex => {
-              if (window.currentLevel !== levelName) return;
+              if (loadToken !== levelLoadToken || window.currentLevel !== levelName) return;
               splatTex.wrapS = THREE.ClampToEdgeWrapping;
               splatTex.wrapT = THREE.ClampToEdgeWrapping;
               splatTex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -1575,6 +1640,7 @@ async function loadLevel3D(levelName) {
                 cformMeshes[0].material.map = splatTex;
                 cformMeshes[0].material.vertexColors = false;
                 cformMeshes[0].material.needsUpdate = true;
+                toggleMapLayers(); // Wireframe-/Layer-State nach Materialwechsel erhalten
               }
             },
             undefined,
@@ -1612,7 +1678,7 @@ async function loadLevel3D(levelName) {
               side: THREE.DoubleSide
             }));
             new THREE.TextureLoader().load(`/api/texture/level_geom_atlas?level=${encodeURIComponent(levelName)}&v=14`, atlasTex => {
-              if (window.currentLevel !== levelName || !cformMeshes[1]) return;
+              if (loadToken !== levelLoadToken || window.currentLevel !== levelName || !cformMeshes[1]) return;
               window._currentLevelGeomAtlas = atlasTex;
               const atlasImg = atlasTex.image;
               if (atlasImg && atlasImg.width >= 128 && Array.isArray(groupsMeta) && groupsMeta.length > 0) {
@@ -1654,6 +1720,7 @@ async function loadLevel3D(levelName) {
                   side: THREE.DoubleSide
                 });
               }
+              toggleMapLayers(); // Wireframe geht beim Atlas-Load nicht verloren
             }, undefined, () => console.warn('Level geom atlas failed to load for', levelName, '-- buildings stay plain grey'));
             // NOTE: no onError here used to fail silently (e.g. backend
             // 500 JSON), leaving the plain grey material with no hint.
@@ -1734,6 +1801,7 @@ async function loadLevel3D(levelName) {
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
   const cz = (minZ + maxZ) * 0.5;
+  levelBoundsCenter = [cx, cy, cz];
   mapControls.target.set(cx, cy, cz);
   mapCamera.position.set(cx, cy + 160, cz + 240);
   mapControls.update();
@@ -1741,10 +1809,13 @@ async function loadLevel3D(levelName) {
   renderSpawnList(currentSpawns);
   if (currentSpawns.length > 0) selectSpawn(0, false);
   toggleMapLayers();
+  if (loadToken !== levelLoadToken) return;
+  loadedLevelName = levelName;
+  updateSpawnSaveButtonState();
 
   // Automatically load the first batch of real textured 3D OGF models for spawns!
   if (document.getElementById('chkSpawnModels').checked) {
-    loadSpawn3DModelsBatch(35);
+    loadSpawn3DModelsBatch(35, loadToken);
   }
   if (window._realTexturesEnabled && typeof window.toggleRealTexturesAndGrass === 'function') {
     window._grassLoadedForLevel = null;
@@ -1756,7 +1827,20 @@ async function fetchOgfCached(ogfPath, levelName) {
   const key = (levelName || '') + ':' + ogfPath;
   if (!loadedOgfPromiseCache[key]) {
     const url = `/api/ogf/${encodeURIComponent(ogfPath)}` + (levelName ? `?level=${encodeURIComponent(levelName)}` : '');
-    loadedOgfPromiseCache[key] = fetch(url).then(r => r.json()).catch(() => null);
+    const promise = fetch(url)
+      .then(async (r) => {
+        const data = await r.json().catch(() => null);
+        if (!r.ok || !data || data.error) {
+          throw new Error((data && data.error) || `HTTP ${r.status}`);
+        }
+        return data;
+      })
+      .catch(() => {
+        // Fehler nicht dauerhaft cachen: naechster Versuch darf neu laden.
+        if (loadedOgfPromiseCache[key] === promise) delete loadedOgfPromiseCache[key];
+        return null;
+      });
+    loadedOgfPromiseCache[key] = promise;
   }
   return loadedOgfPromiseCache[key];
 }
@@ -1803,12 +1887,15 @@ function createThreeObjectFromOgfData(data, levelName, useTextures = true, wiref
   return group;
 }
 
-async function spawnSingle3DOgfInMap(sp, index) {
+async function spawnSingle3DOgfInMap(sp, index, loadToken = levelLoadToken) {
   if (!sp || !sp.visual || !spawnOgfGroup) return;
   if (spawnOgfGroup.children.some(c => c.userData.spawnIndex === index)) return;
-  const data = await fetchOgfCached(sp.visual, currentLevel);
+  const groupAtStart = spawnOgfGroup;
+  const levelAtStart = currentLevel;
+  const data = await fetchOgfCached(sp.visual, levelAtStart);
+  if (loadToken !== levelLoadToken || spawnOgfGroup !== groupAtStart) return;
   if (!data || data.error) return;
-  const obj = createThreeObjectFromOgfData(data, currentLevel, true, false);
+  const obj = createThreeObjectFromOgfData(data, levelAtStart, true, Boolean(document.getElementById('chkWireframe')?.checked));
   obj.position.set(sp.position[0], sp.position[1], sp.position[2]);
   const rot = sp.rotation || sp.angle;
   if (rot) {
@@ -1825,20 +1912,21 @@ async function spawnSingle3DOgfInMap(sp, index) {
   }
 }
 
-async function loadSpawn3DModelsBatch(batchSize = 25) {
-  if (!spawnOgfGroup) return;
+async function loadSpawn3DModelsBatch(batchSize = 25, loadToken = levelLoadToken) {
+  if (!spawnOgfGroup || loadToken !== levelLoadToken) return;
   let loaded = 0;
   while (spawnOgfLoadedCount < currentSpawns.length && loaded < batchSize) {
+    if (loadToken !== levelLoadToken) return;
     const idx = spawnOgfLoadedCount++;
     const sp = currentSpawns[idx];
     if (sp && sp.visual) {
       loaded++;
-      spawnSingle3DOgfInMap(sp, idx);
+      spawnSingle3DOgfInMap(sp, idx, loadToken);
     }
   }
   const isQa = new URLSearchParams(window.location.search).get('qa') === '1';
   if (!isQa && spawnOgfLoadedCount < currentSpawns.length && document.getElementById('chkSpawnModels')?.checked) {
-    setTimeout(() => loadSpawn3DModelsBatch(25), 1200);
+    setTimeout(() => loadSpawn3DModelsBatch(25, loadToken), 1200);
   }
 }
 
@@ -1899,6 +1987,7 @@ function applyGridSnap(mode) {
   } else if (mode === '15deg') {
     transformControl.setTranslationSnap(null);
     transformControl.setRotationSnap(deg15);
+    if (chk3d) chk3d.checked = false;
   } else {
     transformControl.setTranslationSnap(null);
     transformControl.setRotationSnap(null);
@@ -1945,8 +2034,9 @@ function updateSpawnMarkerHighlight() {
     const isLogic = isInvisibleLogicSpawn(sp);
     mesh.visible = (idx === selectedSpawnIndex && !hasLoadedOgf) || (!hasLoadedOgf && (!isLogic || showLogic));
     if (mesh.material) {
-      mesh.material.color.setHex(idx === selectedSpawnIndex ? 0xffffff : getSpawnMarkerBaseColor(sp));
-      mesh.material.emissive.setHex(idx === selectedSpawnIndex ? 0xe59a2e : 0x000000);
+      const inMulti = idx === selectedSpawnIndex || multiSelectedSpawnIndices.has(idx);
+      mesh.material.color.setHex(inMulti ? 0xffffff : getSpawnMarkerBaseColor(sp));
+      mesh.material.emissive.setHex(inMulti ? 0xe59a2e : 0x000000);
     }
   });
 }
@@ -1984,7 +2074,8 @@ function renderSpawnList(spawns) {
     const realIndex = currentSpawns.indexOf(sp);
     normalizeSpawnObject(sp, realIndex >= 0 ? realIndex : 0);
     const div = document.createElement('div');
-    div.className = 'list-item' + (realIndex === selectedSpawnIndex ? ' selected' : '');
+    div.className = 'list-item' + ((realIndex === selectedSpawnIndex || multiSelectedSpawnIndices.has(realIndex)) ? ' selected' : '');
+    div.dataset.spawnIndex = String(realIndex);
     const visBadge = sp.visual ? `<span style="color:var(--accent);font-size:10px;">[3D OGF]</span>` : '';
     div.innerHTML = `
       <div>
@@ -2057,9 +2148,9 @@ function alignSpawnRotationToNormal(sp, normalVec) {
   const eul = new THREE.Euler().setFromQuaternion(q, 'YXZ');
   sp.rotation = sp.angle = [Number(eul.x.toFixed(3)), Number(eul.y.toFixed(3)), Number(eul.z.toFixed(3))];
   const rx = document.getElementById('inspRotX'), ry = document.getElementById('inspRotY'), rz = document.getElementById('inspRotZ');
-  if (rx) rx.value = sp.rotation[0];
-  if (ry) ry.value = sp.rotation[1];
-  if (rz) rz.value = sp.rotation[2];
+  if (rx) rx.value = Number((sp.rotation[0] * RAD2DEG).toFixed(1));
+  if (ry) ry.value = Number((sp.rotation[1] * RAD2DEG).toFixed(1));
+  if (rz) rz.value = Number((sp.rotation[2] * RAD2DEG).toFixed(1));
 }
 
 function reattachActiveObjectToGizmo() {
@@ -2245,8 +2336,9 @@ function updateUniversalPickCard(typeLabel, coordsText, title, subtitle, deepObj
     typeof deepObj === 'string' ? deepObj : JSON.stringify(deepObj, null, 2);
 }
 
-function selectSpawn(index, flyTo = true) {
+function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   if (index < 0 || index >= currentSpawns.length) return;
+  if (!keepMultiSelection) multiSelectedSpawnIndices = new Set([index]);
   if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) { mapScene.remove(window._selectedStaticVisual.proxyGroup); window._selectedStaticVisual = null; }
   window.selectedStudioObjectId = null;
   const selPl = document.getElementById('selPlacedEntityList');
@@ -2259,9 +2351,9 @@ function selectSpawn(index, flyTo = true) {
   document.getElementById('inspPosX').value = sp.position[0];
   document.getElementById('inspPosY').value = sp.position[1];
   document.getElementById('inspPosZ').value = sp.position[2];
-  document.getElementById('inspRotX').value = sp.rotation[0];
-  document.getElementById('inspRotY').value = sp.rotation[1];
-  document.getElementById('inspRotZ').value = sp.rotation[2];
+  document.getElementById('inspRotX').value = Number((sp.rotation[0] * RAD2DEG).toFixed(1));
+  document.getElementById('inspRotY').value = Number((sp.rotation[1] * RAD2DEG).toFixed(1));
+  document.getElementById('inspRotZ').value = Number((sp.rotation[2] * RAD2DEG).toFixed(1));
   document.getElementById('inspGvid').value = sp.game_vertex_id ?? sp.graph_id ?? 0;
   document.getElementById('inspLvid').value = sp.level_vertex_id ?? sp.node_id ?? 0;
 
@@ -2284,6 +2376,13 @@ function selectSpawn(index, flyTo = true) {
   }
 
   updateSpawnMarkerHighlight();
+  // Spawn-Liste mit Auswahl synchronisieren (auch bei 3D-Klick/Marquee).
+  document.querySelectorAll('#spawnList .list-item').forEach(el => {
+    const idx = Number(el.dataset.spawnIndex);
+    const isSel = idx === index || multiSelectedSpawnIndices.has(idx);
+    el.classList.toggle('selected', isSel);
+    if (idx === index) el.scrollIntoView({ block: 'nearest' });
+  });
 
   // Attach 3D Transform Gizmo to the selected spawn's marker sphere or 3D OGF!
   if (transformControl && editorMode !== 'place') {
@@ -2302,6 +2401,42 @@ function selectSpawn(index, flyTo = true) {
     mapControls.update();
   }
 }
+
+// Echte Marquee-Mehrfachauswahl (Shift+Drag in studio_pro_tabs.js):
+// Indizes werden markiert (Liste + Marker), erster Treffer wird aktiv.
+window.getMarqueeSpawnPositions = function () {
+  return currentSpawns.map((sp, index) => ({
+    index, x: sp.position[0], y: sp.position[1], z: sp.position[2]
+  }));
+};
+window.applyMarqueeSpawnSelection = function (indices) {
+  const valid = (indices || []).filter(i => i >= 0 && i < currentSpawns.length);
+  multiSelectedSpawnIndices = new Set(valid);
+  if (valid.length > 0) {
+    selectSpawn(valid[0], false, true);
+  } else {
+    document.querySelectorAll('#spawnList .list-item').forEach(el => el.classList.remove('selected'));
+    updateSpawnMarkerHighlight();
+  }
+  window.showStudioToast?.(
+    valid.length > 0 ? `${valid.length} spawn(s) selected (marquee)` : 'Marquee: no spawns in selection',
+    valid.length === 0
+  );
+  return valid.length;
+};
+window.getSelectedSpawnPlacementSpec = function () {
+  if (window.selectedStudioObjectId && Array.isArray(window.placedStudioObjects)) {
+    const o = window.placedStudioObjects.find(x => x.id === window.selectedStudioObjectId);
+    if (o) return { section: o.section, mesh: o.mesh, category: o.category || 'item' };
+  }
+  const sp = currentSpawns[selectedSpawnIndex];
+  if (!sp) return null;
+  return {
+    section: sp.section_name || sp.section,
+    mesh: sp.visual || '',
+    category: 'spawn_clone'
+  };
+};
 
 function openSelectedSpawnInOgfViewer() {
   const vis = document.getElementById('inspVisual').value;
@@ -2390,10 +2525,15 @@ function redoSpawnEdit() {
 
 function triggerAutoSaveSpawns() {
   if (!document.getElementById('chkAutoSave')?.checked) return;
+  if (levelLoading || loadedLevelName !== currentLevel) return;
+  // An Level + Snapshot binden: ein spaeterer Levelwechsel darf diesen
+  // Snapshot nie unter dem neuen Level speichern.
+  const boundLevel = currentLevel;
+  const boundSnapshot = JSON.stringify(currentSpawns);
   if (autoSaveTimer) clearTimeout(autoSaveTimer);
   document.getElementById('saveSpawnStatus').textContent = '⏳ Live Auto-Save...';
   autoSaveTimer = setTimeout(() => {
-    saveCurrentSpawns(true);
+    saveCurrentSpawns(true, boundLevel, boundSnapshot);
   }, 450);
 }
 
@@ -2410,9 +2550,9 @@ function updateSelectedSpawnField() {
       parseFloat(document.getElementById('inspPosZ').value) || 0
     );
     pg.rotation.set(
-      parseFloat(document.getElementById('inspRotX').value) || 0,
-      parseFloat(document.getElementById('inspRotY').value) || 0,
-      parseFloat(document.getElementById('inspRotZ').value) || 0
+      (parseFloat(document.getElementById('inspRotX').value) || 0) * DEG2RAD,
+      (parseFloat(document.getElementById('inspRotY').value) || 0) * DEG2RAD,
+      (parseFloat(document.getElementById('inspRotZ').value) || 0) * DEG2RAD
     );
     if (selectionRingMesh && selectionRingMesh.visible) {
       selectionRingMesh.position.set(pg.position.x, pg.position.y, pg.position.z);
@@ -2430,10 +2570,11 @@ function updateSelectedSpawnField() {
     parseFloat(document.getElementById('inspPosY').value) || 0,
     parseFloat(document.getElementById('inspPosZ').value) || 0
   ];
+  // Inspektor zeigt Grad, Backend/Spawn-Format bleibt Radiant.
   sp.rotation = sp.angle = [
-    parseFloat(document.getElementById('inspRotX').value) || 0,
-    parseFloat(document.getElementById('inspRotY').value) || 0,
-    parseFloat(document.getElementById('inspRotZ').value) || 0
+    (parseFloat(document.getElementById('inspRotX').value) || 0) * DEG2RAD,
+    (parseFloat(document.getElementById('inspRotY').value) || 0) * DEG2RAD,
+    (parseFloat(document.getElementById('inspRotZ').value) || 0) * DEG2RAD
   ];
   normalizeSpawnObject(sp, selectedSpawnIndex);
   // Live-update 3D marker, 3D OGF model, and TransformControl gizmo without rebuilding scene!
@@ -2530,30 +2671,46 @@ function deleteSelectedSpawn() {
   triggerAutoSaveSpawns();
 }
 
-async function saveCurrentSpawns() {
-  currentSpawns.forEach((sp, i) => normalizeSpawnObject(sp, i));
+async function saveCurrentSpawns(isAuto = false, boundLevel = null, boundSnapshot = null) {
   const statusEl = document.getElementById('saveSpawnStatus');
+  const levelToSave = boundLevel || currentLevel;
+  if (!boundLevel && (levelLoading || loadedLevelName !== currentLevel)) {
+    if (statusEl) {
+      statusEl.style.color = '#f87171';
+      statusEl.textContent = 'Save blocked: current level is not fully loaded yet.';
+    }
+    return false;
+  }
+  let spawnsToSave;
+  if (boundSnapshot) {
+    try { spawnsToSave = JSON.parse(boundSnapshot); } catch (e) { return false; }
+  } else {
+    currentSpawns.forEach((sp, i) => normalizeSpawnObject(sp, i));
+    spawnsToSave = JSON.parse(JSON.stringify(currentSpawns));
+  }
   try {
     const res = await fetch('/api/save_spawns', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ level: currentLevel, spawns: currentSpawns })
+      body: JSON.stringify({ level: levelToSave, spawns: spawnsToSave })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
-      throw new Error(data.error || `HTTP ${res.status}`);
+      throw new Error(data.error || data.message_en || `HTTP ${res.status}`);
     }
-    const cnt = data.count ?? currentSpawns.length;
-    if (statusEl) {
+    const cnt = data.count ?? spawnsToSave.length;
+    if (statusEl && levelToSave === currentLevel) {
       statusEl.style.color = '';
-      statusEl.textContent = `${cnt} Spawns saved for ${currentLevel || 'level'}!`;
+      statusEl.textContent = `${cnt} Spawns saved for ${levelToSave}!`;
       setTimeout(() => statusEl.textContent = '', 4000);
     }
+    return true;
   } catch (err) {
-    if (statusEl) {
+    if (statusEl && levelToSave === currentLevel) {
       statusEl.style.color = '#f87171';
       statusEl.textContent = `Spawn save failed: ${err.message || err}`;
     }
+    return false;
   }
 }
 
@@ -3000,6 +3157,14 @@ function toggleMapLayers() {
       if (Array.isArray(cformMeshes[i].material)) cformMeshes[i].material.forEach(m => { if (m) m.wireframe = wire; }); else if (cformMeshes[i].material) cformMeshes[i].material.wireframe = wire;
     }
   }
+  // Wireframe nicht nur CFORM: auch Spawn-OGFs und platzierte Objekte.
+  const applyWire = (root) => root?.traverse?.(m => {
+    if (m.isMesh && m.material) {
+      (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => { mat.wireframe = wire; });
+    }
+  });
+  applyWire(spawnOgfGroup);
+  applyWire(window.studioPlacementGroup3D);
   if (aiPoints) aiPoints.visible = document.getElementById('chkAI').checked;
   if (spawnGroup) spawnGroup.visible = document.getElementById('chkSpawns').checked;
   if (spawnOgfGroup) spawnOgfGroup.visible = document.getElementById('chkSpawnModels').checked;
@@ -3007,8 +3172,9 @@ function toggleMapLayers() {
 }
 
 function resetCamera() {
-  mapControls.target.set(0, 0, 0);
-  mapCamera.position.set(0, 180, 260);
+  const c = levelBoundsCenter || [0, 0, 0];
+  mapControls.target.set(c[0], c[1], c[2]);
+  mapCamera.position.set(c[0], c[1] + 160, c[2] + 240);
   mapControls.update();
 }
 
@@ -3155,6 +3321,8 @@ function toggleOgfWireframe() {
 
 // === TAB 3: LTX CONFIG EDITOR ===
 let currentLtxRel = '';
+let ltxLoadedRel = '';
+let ltxLoadToken = 0;
 async function searchLtxList() {
   const q = document.getElementById('ltxSearch').value;
   const res = await fetch(`/api/ltx_list?q=${encodeURIComponent(q)}&limit=250`);
@@ -3171,25 +3339,64 @@ async function searchLtxList() {
 }
 
 async function loadLtxFile(rel) {
-  currentLtxRel = rel;
-  document.getElementById('currentLtxPath').textContent = rel;
-  const res = await fetch(`/api/ltx/${encodeURIComponent(rel)}`);
-  const data = await res.json();
-  document.getElementById('ltxEditor').value = data.content || '';
+  const token = ++ltxLoadToken;
+  const statusEl = document.getElementById('ltxSaveStatus');
+  try {
+    const res = await fetch(`/api/ltx/${encodeURIComponent(rel)}`);
+    const data = await res.json().catch(() => null);
+    if (token !== ltxLoadToken) return;
+    if (!res.ok || !data || typeof data.content !== 'string') {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    // Pfad/Editor erst nach Erfolg setzen: ein Ladefehler darf nie einen
+    // leeren Editor auf eine echte Datei zeigen (Save wuerde sie leeren).
+    currentLtxRel = rel;
+    ltxLoadedRel = rel;
+    document.getElementById('currentLtxPath').textContent = rel;
+    document.getElementById('ltxEditor').value = data.content;
+    if (statusEl) { statusEl.style.color = ''; statusEl.textContent = ''; }
+  } catch (err) {
+    if (token !== ltxLoadToken) return;
+    if (statusEl) {
+      statusEl.style.color = '#f87171';
+      statusEl.textContent = `LTX load failed (${rel}): ${err.message || err} — previous file stays open.`;
+    }
+    window.showStudioToast?.(`LTX load failed (${rel}): ${err.message || err}`, true);
+  }
 }
 
 async function saveCurrentLtx() {
-  if (!currentLtxRel) return;
+  const statusEl = document.getElementById('ltxSaveStatus');
+  if (!currentLtxRel || currentLtxRel !== ltxLoadedRel) {
+    if (statusEl) {
+      statusEl.style.color = '#f87171';
+      statusEl.textContent = 'Save blocked: no LTX file loaded successfully.';
+    }
+    return;
+  }
+  const relAtSave = currentLtxRel;
   const content = document.getElementById('ltxEditor').value;
-  const res = await fetch('/api/save_ltx', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: currentLtxRel, content })
-  });
-  const data = await res.json();
-  if (data.ok) {
-    document.getElementById('ltxSaveStatus').textContent = `Saved (${data.bytes} Bytes)`;
-    setTimeout(() => document.getElementById('ltxSaveStatus').textContent = '', 3500);
+  try {
+    const res = await fetch('/api/save_ltx', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: relAtSave, content })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || data.message_en || `HTTP ${res.status}`);
+    }
+    if (statusEl) {
+      statusEl.style.color = '';
+      statusEl.textContent = `Saved (${data.bytes} Bytes)`;
+      setTimeout(() => statusEl.textContent = '', 3500);
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.style.color = '#f87171';
+      statusEl.textContent = `Save failed (${relAtSave}): ${err.message || err}`;
+    }
+    window.showStudioToast?.(`LTX save failed: ${err.message || err}`, true);
   }
 }
 

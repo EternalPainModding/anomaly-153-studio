@@ -162,6 +162,7 @@
  let _spatialGrid = null;
  let _spatialGridLevel = null;
  let _spatialGridVertRef = null;
+ let _spatialGridVertRef1 = null;
 
  function ensureSpatialGrid() {
  const layers = syncCformLayerMeshesAlias();
@@ -169,12 +170,17 @@
  if (!m0 || !m0.geometry) return null;
  const posAttr = m0.geometry.getAttribute('position');
  if (!posAttr) return null;
+ const m1 = layers[1];
+ const posAttr1 = m1?.geometry?.getAttribute('position') || null;
  const lvl = typeof currentLevel !== 'undefined' ? currentLevel : 'l01_escape';
- if (_spatialGrid && _spatialGridLevel === lvl && _spatialGridVertRef === posAttr.array) {
+ if (_spatialGrid && _spatialGridLevel === lvl
+ && _spatialGridVertRef === posAttr.array
+ && _spatialGridVertRef1 === (posAttr1 ? posAttr1.array : null)) {
  return _spatialGrid;
  }
 
- const pos = posAttr.array;
+ const pos0 = posAttr.array;
+ const pos1 = posAttr1 ? posAttr1.array : null;
  const normAttr = m0.geometry.getAttribute('normal');
  const norm = normAttr ? normAttr.array : null;
  const cellSize = 4.0;
@@ -182,6 +188,8 @@
 
  function indexMeshTriangles(mesh, isBuilding) {
  if (!mesh || !mesh.geometry || !mesh.geometry.index) return;
+ const pos = isBuilding ? pos1 : pos0;
+ if (!pos) return;
  const idx = mesh.geometry.index.array;
  const nIdx = idx.length;
  for (let i = 0; i < nIdx; i += 3) {
@@ -216,13 +224,15 @@
  _spatialGrid = {
  cellSize,
  buckets,
- pos,
+ pos0,
+ pos1,
  norm,
  idx0: layers[0]?.geometry?.index?.array || null,
  idx1: layers[1]?.geometry?.index?.array || null
  };
  _spatialGridLevel = lvl;
- _spatialGridVertRef = pos;
+ _spatialGridVertRef = pos0;
+ _spatialGridVertRef1 = pos1;
  return _spatialGrid;
  }
 
@@ -236,7 +246,6 @@
  const cell = grid.buckets.get(key);
  if (!cell || cell.length === 0) return null;
 
- const pos = grid.pos;
  let bestY = -Infinity;
 
  for (let k = 0; k < cell.length; k++) {
@@ -244,7 +253,8 @@
  const isBld = (tag & 0x40000000) !== 0;
  const i = tag & 0x3fffffff;
  const idxArr = isBld ? grid.idx1 : grid.idx0;
- if (!idxArr) continue;
+ const pos = isBld ? grid.pos1 : grid.pos0;
+ if (!idxArr || !pos) continue;
 
  const a = idxArr[i] * 3, b = idxArr[i + 1] * 3, c = idxArr[i + 2] * 3;
  const ay = pos[a + 1], by = pos[b + 1], cy = pos[c + 1];
@@ -294,7 +304,8 @@
  if (!grid) return { x: nextX, z: nextZ, blocked: false };
  const gxCenter = Math.floor(nextX / grid.cellSize);
  const gzCenter = Math.floor(nextZ / grid.cellSize);
- const pos = grid.pos;
+ const pos = grid.pos1;
+ if (!pos) return { x: nextX, z: nextZ, blocked: false };
  const minCheckY = footY + 0.55;
  const maxCheckY = footY + pieState.eyeHeight - 0.15;
  const rSq = radius * radius;
@@ -1445,7 +1456,16 @@
  launch: !!launchNow
  })
  });
- const data = await res.json();
+ const data = await res.json().catch(() => null);
+ if (!res.ok || !data || data.ok === false) {
+ const msg = window.studioBackendError ? window.studioBackendError(data, res.status) : ('HTTP ' + res.status);
+ window.showStudioToast?.('Play-in-Engine failed: ' + msg, true);
+ const metaErr = document.getElementById('pieModalMeta');
+ if (metaErr) metaErr.textContent = 'Launch failed: ' + msg;
+ const modalErr = document.getElementById('pieEngineModal');
+ if (modalErr) modalErr.classList.add('open');
+ return data;
+ }
 
  const modal = document.getElementById('pieEngineModal');
  if (modal) {
@@ -1469,13 +1489,19 @@
  : `Direct Launch (Vanilla gamedata/)`;
  metaEl.textContent = data.launched
  ? `Launched via ${modeLabel} (PID ${data.pid}) — Level: ${data.level} | Pos: [${pos.join(', ')}] | AI-Node: #${data.level_vertex_id ?? '—'}`
+ : (launchNow && data.launch_error)
+ ? `Launch failed: ${data.launch_error} — teleport script generated for ${modeLabel}, Level: ${data.level}`
  : ` Teleport hook synchronized for ${modeLabel} — Level: ${data.level} | Pos: [${pos.join(', ')}] | AI-Node: #${data.level_vertex_id ?? '—'}`;
+ if (launchNow && data.launch_error && !data.launched) {
+ window.showStudioToast?.('Engine launch failed: ' + data.launch_error, true);
+ }
  }
  modal.classList.add('open');
  }
  return data;
  } catch (err) {
  console.error('Error calling /api/play_in_engine:', err);
+ window.showStudioToast?.('Play-in-Engine failed: ' + (err.message || err), true);
  return null;
  }
  }

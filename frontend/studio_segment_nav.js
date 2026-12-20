@@ -1,5 +1,11 @@
 
-window.showStudioToast = function(msg, isError) {
+window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
+  // Zwei Aufrufformen im Code: (msg, isError) und (title, body, isError).
+  let isError = bodyOrIsError;
+  if (typeof bodyOrIsError === "string") {
+    msg = msg + "\n" + bodyOrIsError;
+    isError = maybeIsError;
+  }
   let box = document.getElementById("studioNonBlockingToast");
   if (!box) {
     box = document.createElement("div");
@@ -436,7 +442,7 @@ window.showStudioToast = function(msg, isError) {
     const baseSection = picked.template_id;
 
     const newSection = window.prompt(
-      'New quest item section ID (created automatically as DLTX):',
+      'New quest item section ID (stored in the custom quest items index):',
       `quest_${baseSection}_custom`
     );
     if (!newSection) return;
@@ -454,8 +460,8 @@ window.showStudioToast = function(msg, isError) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           template_id: baseSection,
-          base_section: baseSection,
-          new_section: newSection.trim(),
+          section_id: newSection.trim(),
+          name_en: invName.trim(),
           inv_name: invName.trim(),
           quest_item: true,
           can_trade: false,
@@ -468,7 +474,9 @@ window.showStudioToast = function(msg, isError) {
       }
       showStudioToast(
         'Quest Item Cloned Successfully',
-        `Section: [${data.new_section || newSection}]\nBase: [${baseSection}]\nDLTX: ${data.dltx_file || 'gamedata/configs/mod_system_quest_items.ltx'}`,
+        `Section: [${data.section_id || newSection}]\nTemplate: [${data.template_id || baseSection}]` +
+          (data.index_path ? `\nIndex: ${data.index_path}` : '') +
+          (data.bundle ? `\nBundled into gamedata: ${JSON.stringify(data.bundle)}` : '\nDLTX/LTX blocks generated (bundled on export).'),
         false
       );
       window.dispatchEvent(new CustomEvent('questItemCloned', { detail: data }));
@@ -502,18 +510,24 @@ window.showStudioToast = function(msg, isError) {
           ]
         })
       });
-      const data = await resp.json();
-      if (!resp.ok || data.ok === false) {
-        throw new Error(data.error || `HTTP ${resp.status}`);
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data || !Array.isArray(data.checks)) {
+        throw new Error(window.studioBackendError(data, resp.status));
       }
-      const checksCount = Array.isArray(data.checks) ? data.checks.length : (data.total_checks || 7);
-      const passedCount = Array.isArray(data.checks)
-        ? data.checks.filter(c => c.passed !== false && c.status !== 'error').length
-        : (data.passed_checks || checksCount);
+      const summary = (data.summary && typeof data.summary === 'object') ? data.summary : {};
+      const checksCount = summary.total_checks ?? data.checks.length;
+      const passedCount = summary.passed_checks ?? data.checks.filter(c => c.ok).length;
+      const failedChecks = data.checks.filter(c => !c.ok);
+      const errorLines = (Array.isArray(data.errors) ? data.errors : [])
+        .slice(0, 5).map(e => `• ${e}`).join('\n');
       showStudioToast(
         `X-Ray Pre-Flight Typecheck (${passedCount}/${checksCount} Checks OK)`,
-        data.summary || `All ${checksCount} X-Ray Pre-Flight checks for level "${activeLevel}" completed (Auto-Start: ${autoStart ? 'ON' : 'OFF'}).`,
-        false
+        data.ok
+          ? `All checks passed for level "${activeLevel}" (${summary.warning_count ?? 0} warnings).`
+          : `Failed: ${failedChecks.map(c => c.id || c.name || 'check').join(', ') || 'unknown'}` +
+            (errorLines ? `\n${errorLines}` : '') +
+            (data.error ? `\n${data.error}` : ''),
+        !data.ok
       );
       window.dispatchEvent(new CustomEvent('xrayTypecheckCompleted', { detail: data }));
     } catch (err) {
@@ -679,7 +693,7 @@ window.showStudioToast = function(msg, isError) {
         drawer.style.cssText = 'border-left:3px solid #e59a2e; background:#141b22; margin-top:8px;';
         drawer.innerHTML = `
           <div style="font-weight:700;font-size:11px;color:#e59a2e;text-transform:uppercase;margin-bottom:6px;">
-            5-Layer Landscape & Crater Patcher
+            5-Layer Landscape & Crater Patcher (not in this build)
           </div>
         `;
         inspectorBody.appendChild(drawer);
@@ -692,7 +706,9 @@ window.showStudioToast = function(msg, isError) {
       btn.id = 'btnPatch5Layers';
       btn.className = 'btn btn-primary';
       btn.style.cssText = 'width:100%; margin-top:6px; padding:7px 10px; font-weight:700; text-align:center;';
-      btn.textContent = 'Patch 5-Layer Crater/Hill on Live Map (geom+cform+details+ai)';
+      btn.textContent = 'Patch 5-Layer Crater/Hill — not in this build (backend 503)';
+      btn.disabled = true;
+      btn.title = 'Not in this build: level_5layer_patcher backend module is missing (HTTP 503)';
       btn.addEventListener('click', triggerPatch5Layers);
       drawer.appendChild(btn);
     }
@@ -774,28 +790,41 @@ window.showStudioToast = function(msg, isError) {
       bar.id = "sdk07CoreMapActions";
       bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding:6px;background:rgba(20,26,34,0.9);border:1px solid #334155;border-radius:6px;";
       bar.innerHTML = `
-        <button id="btnNavMeshTools" type="button" style="padding:5px 9px;background:#0ea5e9;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">xrAI NavMesh-Builder (Erase/Relink/Bridge)</button>
+        <button id="btnNavMeshTools" type="button" disabled title="Not in this build (backend 503)" style="padding:5px 9px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;">xrAI NavMesh-Builder — not in this build</button>
         <button id="btnPlaceStaticProp" type="button" style="padding:5px 9px;background:#8b5cf6;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">Bake Static 3D Prop + CFORM</button>
         <button id="btnSmartWaypointBuilder" type="button" style="padding:5px 9px;background:#10b981;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">Smart-Terrain & Waypoints</button>
-        <button id="btnSpawnCatalogPicker" type="button" style="padding:5px 9px;background:#f59e0b;color:#111;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:700;">Verified Spawn Catalog (1,404)</button>
+        <button id="btnSpawnCatalogPicker" type="button" style="padding:5px 9px;background:#f59e0b;color:#111;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:700;">Verified Spawn Catalog</button>
       `;
       mapDrawer.appendChild(bar);
 
       document.getElementById("btnNavMeshTools").onclick = async () => {
-        const res = await fetch("/api/navmesh/verify_region", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({level:"l01_escape", x:-145, z:-110, radius:25})}).then(r=>r.json());
-        window.showStudioToast("xrAI NavMesh Status (l01_escape): Center LVID=" + res.center_lvid + ", GVID=" + res.center_gvid + ", Nodes=" + res.nodes_in_radius + " (Isoliert: " + res.isolated_nodes + ")");
+        window.showStudioToast("xrAI NavMesh-Builder is not in this build (backend 503).", true);
       };
       document.getElementById("btnPlaceStaticProp").onclick = async () => {
-        const res = await fetch("/api/map/place_static_prop", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({level:"l01_escape", ogf_path:"dynamics/box/konteyner_01.ogf", pos:[-145,-16.58,-110], rot:[0,0,0], scale:[1,1,1], dry_run:true})}).then(r=>r.json());
-        window.showStudioToast("Static Prop + CFORM Check: LVID=" + res.lvid + ", GVID=" + res.gvid);
+        try {
+          const res = await window.studioFetchJson("/api/map/place_static_prop", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({level: window.currentLevel || "l01_escape", ogf_path:"dynamics/box/konteyner_01.ogf", pos:[-145,-16.58,-110], rot:[0,0,0], scale:[1,1,1], dry_run:true})});
+          window.showStudioToast("Static Prop + CFORM Check: LVID=" + (res.lvid ?? "—") + ", GVID=" + (res.gvid ?? "—"));
+        } catch (err) {
+          window.showStudioToast("Static Prop check failed: " + (err.message || err), true);
+        }
       };
       document.getElementById("btnSmartWaypointBuilder").onclick = async () => {
-        const res = await fetch("/api/smart_terrains/l01_escape").then(r=>r.json());
-        window.showStudioToast("Smart-Terrains geladen: " + (res.smart_terrains ? res.smart_terrains.length : 21) + " Smarts, " + (res.total_patrols || 764) + " Patrol-Ketten.");
+        try {
+          const lvl = window.currentLevel || "l01_escape";
+          const res = await window.studioFetchJson("/api/smart_terrains/" + encodeURIComponent(lvl));
+          const smarts = Array.isArray(res.smart_terrains) ? res.smart_terrains.length : "—";
+          window.showStudioToast(`Smart-Terrains (${lvl}): ${smarts} smarts, ${res.total_patrols ?? "—"} patrol chains.`);
+        } catch (err) {
+          window.showStudioToast("Smart-Terrains failed: " + (err.message || err), true);
+        }
       };
       document.getElementById("btnSpawnCatalogPicker").onclick = async () => {
-        const res = await fetch("/api/spawns/catalog").then(r=>r.json());
-        window.showStudioToast("Verified spawn catalog loaded (100% meshes verified): " + JSON.stringify(res.counts || res.summary || "1404 Sections"));
+        try {
+          const res = await window.studioFetchJson("/api/spawns/catalog");
+          window.showStudioToast("Spawn catalog loaded: " + JSON.stringify(res.counts || res.summary || "no counts returned"));
+        } catch (err) {
+          window.showStudioToast("Spawn catalog failed: " + (err.message || err), true);
+        }
       };
     }
 
@@ -804,8 +833,10 @@ window.showStudioToast = function(msg, isError) {
       const b = document.createElement("button");
       b.id = "btnPatchOgfBinary";
       b.type = "button";
-      b.textContent = "ActorEditor: Binary Patch OGF";
-      b.style.cssText = "padding:5px 10px;background:#ec4899;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;";
+      b.textContent = "ActorEditor: Binary Patch OGF — not in this build";
+      b.disabled = true;
+      b.title = "Not in this build: no backend endpoint for binary OGF patching";
+      b.style.cssText = "padding:5px 10px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;";
       ogfToolbar.appendChild(b);
     }
 
@@ -814,8 +845,8 @@ window.showStudioToast = function(msg, isError) {
       const wrap = document.createElement("div");
       wrap.style.cssText = "display:flex;gap:8px;padding:8px;";
       wrap.innerHTML = `
-        <button id="btnGenerateThmDds" type="button" style="padding:6px 10px;background:#06b6d4;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px;font-weight:600;">Texture Pipeline: Generate .dds + binary .thm</button>
-        <button id="btnCompilePpeXr" type="button" style="padding:6px 10px;background:#a855f7;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px;font-weight:600;">Postprocess (.ppe) & .xr Chunk-Compiler</button>
+        <button id="btnGenerateThmDds" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:12px;font-weight:600;">Texture Pipeline: Generate .dds + .thm — not in this build</button>
+        <button id="btnCompilePpeXr" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:12px;font-weight:600;">Postprocess (.ppe) & .xr Compiler — not in this build</button>
       `;
       sdkTab.prepend(wrap);
     }
@@ -840,8 +871,8 @@ window.showStudioToast = function(msg, isError) {
       btn.style.background = window._realTexturesEnabled ? "#16a34a" : "#334155";
       btn.style.borderColor = window._realTexturesEnabled ? "#4ade80" : "#64748b";
       btn.innerHTML = window._realTexturesEnabled
-        ? "Original Grass & Detail Textures: ON (Satellite + Detail)"
-        : "Texture Mode: Satellite (Click for Original Grass & Detail DDS)";
+        ? "Grass (level.details): ON — terrain splat unchanged"
+        : "Grass (level.details): OFF — terrain splat unchanged";
     }
     if (chk) chk.checked = window._realTexturesEnabled;
   }
@@ -1015,7 +1046,7 @@ window.showStudioToast = function(msg, isError) {
       btn.type = "button";
       btn.className = "btn";
       btn.style.cssText = "padding:5px 10px;background:#334155;color:#f8fafc;border:1px solid #64748b;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600;";
-      btn.innerHTML = "Texture Mode: Satellite (Click for Original Grass & Detail DDS)";
+      btn.innerHTML = "Grass (level.details): OFF — terrain splat unchanged";
       btn.onclick = () => window.toggleRealTexturesAndGrass();
       mapToolbar.appendChild(btn);
     }
@@ -1025,7 +1056,7 @@ window.showStudioToast = function(msg, isError) {
     if (chkTerrain && chkTerrain.parentElement && chkTerrain.parentElement.parentElement && !document.getElementById("chkRealGrassDetails")) {
       const menuGrid = chkTerrain.parentElement.parentElement;
       const lbl = document.createElement("label");
-      lbl.innerHTML = `<input type="checkbox" id="chkRealGrassDetails" onchange="window.toggleRealTexturesAndGrass(this.checked)" /> <span>Original 3D-Gras & Detail-DDS (level.details)</span>`;
+      lbl.innerHTML = `<input type="checkbox" id="chkRealGrassDetails" onchange="window.toggleRealTexturesAndGrass(this.checked)" /> <span>3D Grass (level.details) — terrain splat unchanged</span>`;
       menuGrid.appendChild(lbl);
     }
   }

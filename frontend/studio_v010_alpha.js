@@ -43,16 +43,16 @@
       console_spawn: "Spawn & Load",
       console_clear: "Clear",
       console_copy: "Copy",
-      autosave_ready: "Autosave: ON",
-      autosave_saved: "Autosaved",
-      autosave_error: "Autosave: ERROR",
-      autosave_off: "Autosave: OFF",
+      autosave_ready: "Meta-Autosave: ON (Level/Campaign)",
+      autosave_saved: "Meta saved (Level/Campaign)",
+      autosave_error: "Meta-Autosave: ERROR",
+      autosave_off: "Meta-Autosave: OFF",
       place_bar_title: "3D Object Placement (CFORM + AI Node):",
       btn_place_obj: "Place on Terrain",
       btn_move_obj: "Move Selected",
       btn_rot_obj: "Rotate / Scale",
       btn_del_obj: "Delete Selected",
-      lbl_snap_grid: "Grid Snap (1m)",
+      lbl_snap_grid: "Grid Snap (0.5m)",
       lbl_snap_cform: "Terrain CFORM Snap",
     },
     ru: {
@@ -75,10 +75,10 @@
       console_spawn: "Спавн и Загрузка",
       console_clear: "Очистить",
       console_copy: "Копировать",
-      autosave_ready: "Автосохр.: ВКЛ",
-      autosave_saved: "Сохранено",
-      autosave_error: "Автосохр.: ОШИБКА",
-      autosave_off: "Автосохр.: ВЫКЛ",
+      autosave_ready: "Мета-автосохр.: ВКЛ (Level/Campaign)",
+      autosave_saved: "Мета сохранена (Level/Campaign)",
+      autosave_error: "Мета-автосохр.: ОШИБКА",
+      autosave_off: "Мета-автосохр.: ВЫКЛ",
       place_bar_title: "3D Размещение Объектов (CFORM + ИИ-Нода):",
       btn_place_obj: "Разместить",
       btn_move_obj: "Переместить",
@@ -305,7 +305,7 @@
       cluster.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
       cluster.innerHTML = `
         <span id="v010TechDemoBadge" title="Early Alpha / Technical Preview (v0.1.1-alpha) — For testing and evaluation. Always back up your gamedata/MO2 profile." style="font-size:10.5px;color:#fbbf24;background:#451a03;padding:3px 7px;border-radius:4px;border:1px solid #d97706;font-weight:700;letter-spacing:0.3px;">ALPHA TECH DEMO v0.1.1</span>
-        <button type="button" id="v010AutosaveBadge" title="Click to toggle Autosave ON / OFF" style="cursor:pointer;font-size:11px;color:#34d399;background:#064e3b;padding:4px 8px;border-radius:4px;border:1px solid #059669;font-weight:600;">${tr("autosave_ready")}</button>
+        <button type="button" id="v010AutosaveBadge" title="Meta-Autosave: saves only active level + campaign metadata every 15s (not spawns/quests). Click to toggle." style="cursor:pointer;font-size:11px;color:#34d399;background:#064e3b;padding:4px 8px;border-radius:4px;border:1px solid #059669;font-weight:600;">${tr("autosave_ready")}</button>
         <button class="btn" id="btnV010Undo" title="Undo (Ctrl+Z)" style="padding:4px 8px;font-size:11px;">${tr("btn_undo")}</button>
         <button class="btn" id="btnV010Redo" title="Redo (Ctrl+Y)" style="padding:4px 8px;font-size:11px;">${tr("btn_redo")}</button>
         <button class="btn primary" id="btnV010SpawnCheck" style="background:#0284c7;border-color:#38bdf8;color:#fff;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_spawn_check")}</button>
@@ -432,11 +432,15 @@
       if (raw.toLowerCase().startsWith("quest.validate") && typeof window.validateCurrentStudioGraph === "function") {
         await window.validateCurrentStudioGraph();
       } else {
-        await fetch("/api/console_logs/exec", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ command: raw }),
-        });
+        try {
+          await window.studioFetchJson("/api/console_logs/exec", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ command: raw }),
+          });
+        } catch (err) {
+          window.showStudioToast?.(`Console command failed: ${err.message || err}`, true);
+        }
       }
       if (inp) inp.value = "";
       await pollConsoleLogs();
@@ -453,17 +457,29 @@
     });
     document.getElementById("btnConsoleHotReload")?.addEventListener("click", async (e) => {
       e.stopPropagation();
-      await fetch("/api/sdk/hot_reload", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      try {
+        await window.studioFetchJson("/api/sdk/hot_reload", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        window.showStudioToast?.(window.currentLang === "ru" ? "Горячая перезагрузка VFS выполнена" : "Hot-Reload VFS complete", false);
+      } catch (err) {
+        window.showStudioToast?.(`Hot-Reload failed: ${err.message || err}`, true);
+      }
       await pollConsoleLogs();
-      window.showStudioToast?.(window.currentLang === "ru" ? "Горячая перезагрузка VFS выполнена" : "Hot-Reload VFS complete", false);
     });
 
     document.getElementById("btnConsoleClear")?.addEventListener("click", async (e) => {
       e.stopPropagation();
-      await fetch("/api/console_logs/clear", { method: "POST", body: "{}" });
-      consoleLogsCache = [];
-      lastLogId = 0;
-      renderConsoleLogs();
+      try {
+        await window.studioFetchJson("/api/console_logs/clear", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        consoleLogsCache = [];
+        lastLogId = 0;
+        renderConsoleLogs();
+      } catch (err) {
+        window.showStudioToast?.(`Console clear failed: ${err.message || err}`, true);
+      }
     });
 
     document.getElementById("btnConsoleCopy")?.addEventListener("click", (e) => {
@@ -705,8 +721,22 @@
     if (!modal.innerHTML) {
       modal.innerHTML = `<div style="background:#0f172a;border:1px solid #f5c400;border-radius:10px;padding:18px 24px;color:#f8fafc;font-size:13px;">Loading Paths & Settings...</div>`;
     }
+    let settingsLoaded = true;
+    let settingsLoadError = "";
     const [r, modsRes] = await Promise.all([
-      fetch("/api/settings").then((x) => x.json()).catch(() => ({})),
+      fetch("/api/settings")
+        .then(async (x) => {
+          const d = await x.json().catch(() => null);
+          if (!x.ok || !d || !d.settings) {
+            throw new Error(window.studioBackendError(d, x.status));
+          }
+          return d;
+        })
+        .catch((err) => {
+          settingsLoaded = false;
+          settingsLoadError = String(err.message || err);
+          return {};
+        }),
       fetch("/api/settings/importable_mods").then((x) => x.json()).catch(() => ({ mods: [] })),
     ]);
     const st = r.settings || {};
@@ -732,6 +762,14 @@
           </button>
         </div>
 
+        ${
+          !settingsLoaded
+            ? `<div style="background:#450a0a;border:1px solid #b91c1c;border-radius:8px;padding:10px 12px;font-size:12px;color:#fca5a5;">
+                <strong>Settings could not be loaded:</strong> ${escapeHtml(settingsLoadError)}<br>
+                Saving is blocked so empty fields cannot overwrite your stored paths. Close and reopen to retry.
+              </div>`
+            : ""
+        }
         ${
           showFirstRunBanner
             ? `<div style="background:#0c192c;border:1px solid #0284c7;border-radius:8px;padding:10px 12px;font-size:12px;color:#bae6fd;">
@@ -838,7 +876,7 @@
 
         <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #1e293b;">
           <button class="btn" id="btnCloseSettingsModal">${isRu ? "Закрыть" : "Close"}</button>
-          <button class="btn primary" id="btnSaveSettingsModal" style="font-weight:700;">${isRu ? "Сохранить Все Пути и Проверить" : "Save & Validate All Paths"}</button>
+          <button class="btn primary" id="btnSaveSettingsModal" style="font-weight:700;" ${settingsLoaded ? "" : "disabled title=\"Blocked: settings not loaded\""}>${isRu ? "Сохранить Все Пути и Проверить" : "Save & Validate All Paths"}</button>
         </div>
       </div>
     `;
@@ -870,13 +908,17 @@
     });
 
     document.getElementById("btnAutoDetectPaths").onclick = async () => {
-      await fetch("/api/settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ auto_detect: true }),
-      }).then((x) => x.json());
-      window.showStudioToast?.("Auto-detected paths on this machine!", false);
-      window.openStudioSettingsModal(isFirstRunPrompt);
+      try {
+        await window.studioFetchJson("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ auto_detect: true }),
+        });
+        window.showStudioToast?.("Auto-detected paths on this machine!", false);
+        window.openStudioSettingsModal(isFirstRunPrompt);
+      } catch (err) {
+        window.showStudioToast?.(`Auto-detect failed: ${err.message || err}`, true);
+      }
     };
 
     const btnImport = document.getElementById("btnImportModNow");
@@ -892,7 +934,12 @@
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mod_path: modPath, create_new_project: createNew }),
-        }).then((x) => x.json());
+        }).then(async (x) => {
+          const d = await x.json().catch(() => ({}));
+          if (!x.ok && d.ok === undefined) d.ok = false;
+          if (!x.ok && !d.error) d.error = window.studioBackendError(d, x.status);
+          return d;
+        }).catch((err) => ({ ok: false, error: String(err.message || err) }));
         await pollConsoleLogs();
         await window.refreshActiveProjectBadge();
         if (res.ok) {
@@ -911,21 +958,31 @@
 
     document.getElementById("btnCloseSettingsModal").onclick = () => (modal.style.display = "none");
     document.getElementById("btnSaveSettingsModal").onclick = async () => {
+      if (!settingsLoaded) {
+        window.showStudioToast?.("Save blocked: settings were not loaded.", true);
+        return;
+      }
       const anomaly_path = document.getElementById("inpSettingAnomalyPath").value.trim();
       const mo2_path = document.getElementById("inpSettingMo2Path").value.trim();
       const addons_input_path = document.getElementById("inpSettingAddonsInputPath").value.trim();
       const mods_output_path = document.getElementById("inpSettingModsOutputPath").value.trim();
-      const res = await fetch("/api/settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          anomaly_path,
-          mo2_path,
-          addons_input_path,
-          mods_output_path,
-          language: window.currentLang,
-        }),
-      }).then((x) => x.json());
+      let res;
+      try {
+        res = await window.studioFetchJson("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            anomaly_path,
+            mo2_path,
+            addons_input_path,
+            mods_output_path,
+            language: window.currentLang,
+          }),
+        });
+      } catch (err) {
+        window.showStudioToast?.(`Settings save failed: ${err.message || err}`, true);
+        return;
+      }
       await pollConsoleLogs();
       window.showStudioToast?.(
         res.validation?.anomaly_valid
@@ -996,7 +1053,26 @@
       modal.innerHTML = `<div style="background:#0f172a;border:1px solid #f5c400;border-radius:10px;padding:18px 24px;color:#f8fafc;font-size:13px;">Loading Project Manager...</div>`;
     }
     const isRu = window.currentLang === "ru";
-    const data = await fetch("/api/projects").then((r) => r.json()).catch(() => ({}));
+    let projectLoadError = "";
+    const data = await fetch("/api/projects")
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (!r.ok || !d || d.ok === false) throw new Error(window.studioBackendError(d, r.status));
+        return d;
+      })
+      .catch((err) => { projectLoadError = String(err.message || err); return {}; });
+    if (projectLoadError) {
+      modal.innerHTML = `<div style="width:560px;max-width:96vw;background:#0f172a;border:1px solid #b91c1c;border-radius:10px;padding:18px;color:#fca5a5;font-size:13px;">
+        <strong>Project Manager could not be loaded:</strong> ${escapeHtml(projectLoadError)}<br><br>
+        No project data is shown and nothing can be saved from this state.
+        <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
+          <button class="btn" id="btnRetryProjectModal">Retry</button>
+          <button class="btn" id="btnCloseProjectModalErr">Close</button>
+        </div></div>`;
+      document.getElementById("btnRetryProjectModal").onclick = () => window.openProjectManagerModal();
+      document.getElementById("btnCloseProjectModalErr").onclick = () => (modal.style.display = "none");
+      return;
+    }
     const act = data.active_summary || {};
     const mf = act.manifest || {};
     const luaInfo = data.lua_spawn_script || {};
@@ -1104,11 +1180,17 @@
         description: document.getElementById("inpProjDesc").value.trim(),
         create_snapshot: false,
       };
-      const res = await fetch("/api/projects/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      }).then((r) => r.json());
+      let res;
+      try {
+        res = await window.studioFetchJson("/api/projects/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } catch (err) {
+        window.showStudioToast?.(`Project save failed: ${err.message || err}`, true);
+        return;
+      }
       await pollConsoleLogs();
       await window.refreshActiveProjectBadge();
       if (res.lua_spawn_script) {
@@ -1118,19 +1200,25 @@
     };
 
     document.getElementById("btnSnapProjManifest").onclick = async () => {
-      const res = await fetch("/api/projects/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          project_id: act.project_id || "default",
-          title: document.getElementById("inpProjTitle").value.trim(),
-          version: document.getElementById("inpProjVersion").value.trim(),
-          archive_name: document.getElementById("inpProjArchive").value.trim(),
-          description: document.getElementById("inpProjDesc").value.trim(),
-          create_snapshot: true,
-          snapshot_label: "manual",
-        }),
-      }).then((r) => r.json());
+      let res;
+      try {
+        res = await window.studioFetchJson("/api/projects/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            project_id: act.project_id || "default",
+            title: document.getElementById("inpProjTitle").value.trim(),
+            version: document.getElementById("inpProjVersion").value.trim(),
+            archive_name: document.getElementById("inpProjArchive").value.trim(),
+            description: document.getElementById("inpProjDesc").value.trim(),
+            create_snapshot: true,
+            snapshot_label: "manual",
+          }),
+        });
+      } catch (err) {
+        window.showStudioToast?.(`Snapshot failed: ${err.message || err}`, true);
+        return;
+      }
       await pollConsoleLogs();
       window.showStudioToast?.(`Snapshot saved: ${res.snapshot_created || "ok"}`, false);
       window.openProjectManagerModal();
@@ -1176,11 +1264,16 @@
         window.showStudioToast?.("Please enter a Project ID", true);
         return;
       }
-      const res = await fetch("/api/projects/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project_id, title, switch_to: true }),
-      }).then((r) => r.json());
+      try {
+        await window.studioFetchJson("/api/projects/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ project_id, title, switch_to: true }),
+        });
+      } catch (err) {
+        window.showStudioToast?.(`Project create failed: ${err.message || err}`, true);
+        return;
+      }
       await pollConsoleLogs();
       await window.refreshActiveProjectBadge();
       window.refreshPlacedObjectsForLevel?.(window.currentLevel || "l01_escape");
@@ -1191,11 +1284,16 @@
     modal.querySelectorAll(".btn-switch-proj").forEach((btn) => {
       btn.onclick = async () => {
         const pid = btn.getAttribute("data-pid");
-        await fetch("/api/projects/switch", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ project_id: pid }),
-        });
+        try {
+          await window.studioFetchJson("/api/projects/switch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ project_id: pid }),
+          });
+        } catch (err) {
+          window.showStudioToast?.(`Project switch failed: ${err.message || err}`, true);
+          return;
+        }
         await pollConsoleLogs();
         await window.refreshActiveProjectBadge();
         window.refreshPlacedObjectsForLevel?.(window.currentLevel || "l01_escape");
@@ -1216,7 +1314,7 @@
         project: projId,
         mod_name: `Anomaly_Studio_${projId}`,
         archive_name: archName,
-        deploy_target: "both",
+        deploy_target: "exports",
       }),
     }).then((x) => x.json());
     await pollConsoleLogs();
@@ -1241,7 +1339,9 @@
     if (questsTabActive && typeof window.undoQuestOrDialogGraph === "function") {
       if (window.undoQuestOrDialogGraph()) return { ok: true };
     }
-    const res = await fetch("/api/undo", { method: "POST", body: "{}" }).then((x) => x.json());
+    const res = await fetch("/api/undo", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+      .then(async (x) => { const d = await x.json().catch(() => ({})); if (!x.ok && !d.message_en && !d.error) d.message_en = window.studioBackendError(d, x.status); return d; })
+      .catch((err) => ({ ok: false, message_en: String(err.message || err) }));
     await pollConsoleLogs();
     if (res.ok && res.state) {
       window.placedStudioObjects = res.state.placed_objects || [];
@@ -1260,7 +1360,9 @@
     if (questsTabActive && typeof window.redoQuestOrDialogGraph === "function") {
       if (window.redoQuestOrDialogGraph()) return { ok: true };
     }
-    const res = await fetch("/api/redo", { method: "POST", body: "{}" }).then((x) => x.json());
+    const res = await fetch("/api/redo", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+      .then(async (x) => { const d = await x.json().catch(() => ({})); if (!x.ok && !d.message_en && !d.error) d.message_en = window.studioBackendError(d, x.status); return d; })
+      .catch((err) => ({ ok: false, message_en: String(err.message || err) }));
     await pollConsoleLogs();
     if (res.ok && res.state) {
       window.placedStudioObjects = res.state.placed_objects || [];
@@ -1274,17 +1376,9 @@
     return res;
   };
 
-  window.addEventListener("keydown", (e) => {
-    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-      e.preventDefault();
-      if (e.shiftKey) window.triggerStudioRedo();
-      else window.triggerStudioUndo();
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
-      e.preventDefault();
-      window.triggerStudioRedo();
-    }
-  });
+  // Kein eigener Ctrl+Z/Y-Handler hier: der zentrale Handler in index.html
+  // entscheidet per Tab (Map = Spawn-Undo, sonst Studio-Undo). Zwei Handler
+  // wuerden sonst beide Systeme gleichzeitig ausloesen (Doppel-Undo).
 
   // Toggleable Autosave (persisted in localStorage, default ON)
   window.studioAutosaveEnabled = localStorage.getItem("anomaly_studio_autosave_enabled") !== "false";
@@ -1311,11 +1405,16 @@
   };
 
   window.runStudioAutosaveNow = async function () {
+    if (window.__levelLoading) return;
     try {
+      // Snapshot binden: Badge nur als gespeichert zeigen, wenn Level und
+      // Campaign nach dem Await noch dieselben sind.
+      const boundLevel = window.currentLevel || "l01_escape";
+      const boundCampaign = document.getElementById("qCampaignSelect")?.value || "tm_escape.ltx";
       const payload = {
         record_undo: false,
-        active_level: window.currentLevel || "l01_escape",
-        active_campaign: document.getElementById("qCampaignSelect")?.value || "tm_escape.ltx",
+        active_level: boundLevel,
+        active_campaign: boundCampaign,
       };
       localStorage.setItem("anomaly_studio_autosave_backup", JSON.stringify(payload));
       const res = await fetch("/api/autosave", {
@@ -1327,6 +1426,7 @@
       if (!res.ok || data.ok === false) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
+      if ((window.currentLevel || "l01_escape") !== boundLevel) return;
       const nowStr = new Date().toLocaleTimeString();
       window.syncAutosaveBadgeUI(nowStr);
     } catch (e) {
@@ -1340,8 +1440,8 @@
     window.syncAutosaveBadgeUI();
     window.showStudioToast?.(
       window.studioAutosaveEnabled
-        ? (window.currentLang === "ru" ? "Автосохранение включено (каждые 15 сек)" : "Autosave enabled (every 15s)")
-        : (window.currentLang === "ru" ? "Автосохранение выключено" : "Autosave disabled"),
+        ? (window.currentLang === "ru" ? "Мета-автосохранение включено (Level/Campaign, каждые 15 сек)" : "Meta-Autosave enabled (level/campaign only, every 15s)")
+        : (window.currentLang === "ru" ? "Мета-автосохранение выключено" : "Meta-Autosave disabled"),
       false
     );
     if (window.studioAutosaveEnabled) {
@@ -1367,24 +1467,23 @@
   let _currentGhostMeshPath = "";
   let _ghostLoadingPath = "";
 
-  const PRESET_TO_TOPBAR_KEY = {
-    "quest_case_01": "quest_box",
-    "device_pda_1": "pda",
-    "stalker_sim_ecolog": "ecolog",
-    "sim_default_duty_2": "stalker",
-    "wpn_ak74": "ak74",
-    "af_medusa": "medusa",
-    "inv_backpack": "stash"
-  };
-
   const TOPBAR_KEY_TO_PRESET = {
     "quest_box": "quest_case_01|dynamics\\equipments\\quest\\box_black.ogf|item",
     "pda": "device_pda_1|dynamics\\devices\\dev_pda\\dev_pda.ogf|item",
     "ecolog": "stalker_sim_ecolog|actors\\stalker_ecologist\\stalker_ecolog.ogf|npc",
-    "stalker": "sim_default_duty_2|actors\\stalker_dolg\\stalker_dolg_2.ogf|npc",
     "ak74": "wpn_ak74|dynamics\\weapons\\wpn_ak74\\wpn_ak74.ogf|weapon",
     "medusa": "af_medusa|dynamics\\artefacts\\af_medusa.ogf|artefact",
-    "stash": "inv_backpack|dynamics\\equipments\\sumka1.ogf|stash"
+    "stash": "inv_backpack|dynamics\\equipments\\sumka1.ogf|stash",
+    // Toolbar-Quick-Presets (placePresetSelect in index.html) 1:1 abbilden,
+    // sonst platzierte der Place-Modus das Default-Preset statt der Auswahl.
+    "stalker": "sim_default_stalker_0|actors/stalker_neutral/stalker_neutral_1.ogf|npc",
+    "bandit": "sim_default_bandit_0|actors/stalker_bandit/stalker_bandit_1.ogf|npc",
+    "boar": "boar_normal|monsters/boar/boar.ogf|mutant",
+    "medkit": "medkit|dynamics/devices/dev_medkit/dev_medkit.ogf|item",
+    "box": "box_wood_01|dynamics/box/box_wood_01.ogf|item",
+    "smart_terrain": "smart_terrain||logic",
+    "anomaly": "zone_mine_gravitational_weak||logic",
+    "clone": "__clone_selected__"
   };
 
   function getActivePlacementSpec() {
@@ -1394,6 +1493,18 @@
         mesh: window.quest3DPickState.itemMesh || "dynamics\\equipments\\quest\\box_black.ogf",
         category: "quest_target"
       };
+    }
+    const topSel = document.getElementById("placePresetSelect");
+    const topKey = topSel?.value;
+    if (topKey === "clone") {
+      const spec = typeof window.getSelectedSpawnPlacementSpec === "function"
+        ? window.getSelectedSpawnPlacementSpec()
+        : null;
+      return spec || { section: "", mesh: "", category: "clone", cloneUnavailable: true };
+    }
+    if (topKey && TOPBAR_KEY_TO_PRESET[topKey] && TOPBAR_KEY_TO_PRESET[topKey] !== "__clone_selected__") {
+      const [section, mesh, category] = TOPBAR_KEY_TO_PRESET[topKey].split("|");
+      return { section, mesh: mesh || "", category: category || "item" };
     }
     const selEl = document.getElementById("selPlacePreset");
     const val = selEl?.value || "quest_case_01|dynamics\\equipments\\quest\\box_black.ogf|item";
@@ -1540,19 +1651,11 @@
     }
   };
 
-  // Q/E rotation shortcut while in Place mode
-  window.addEventListener("keydown", (e) => {
-    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
-    if (window.editorMode === "place") {
-      if (e.key === "q" || e.key === "Q") {
-        window.studioGhostRotY = ((window.studioGhostRotY || 0) - 15 + 360) % 360;
-      } else if (e.key === "e" || e.key === "E") {
-        window.studioGhostRotY = ((window.studioGhostRotY || 0) + 15) % 360;
-      } else if (e.key === "Escape") {
-        if (typeof window.setGizmoMode === "function") window.setGizmoMode("translate");
-      }
-    }
-  });
+  // Q/E im Place-Modus behandelt der zentrale Shortcut-Handler in
+  // index.html (sonst wuerde E gleichzeitig Rotate-Modus + Ghost drehen).
+  window.rotateStudioGhost = function (deltaDeg) {
+    window.studioGhostRotY = (((window.studioGhostRotY || 0) + deltaDeg) % 360 + 360) % 360;
+  };
 
   function inject3DPlacementBar() {
     const mapTab = document.getElementById("tab-map");
@@ -1606,21 +1709,19 @@
         inspBody.insertBefore(bar, inspBody.children[1] || inspBody.firstChild);
 
         document.getElementById("selPlacePreset")?.addEventListener("change", (ev) => {
-          const [sec, mesh] = (ev.target.value || "").split("|");
+          const [, mesh] = (ev.target.value || "").split("|");
+          // Placement-Bar-Auswahl hat Vorrang: Toolbar-Preset zuruecksetzen,
+          // damit getActivePlacementSpec nicht die Toolbar-Auswahl nimmt.
           const topSel = document.getElementById("placePresetSelect");
-          if (topSel && PRESET_TO_TOPBAR_KEY[sec]) {
-            topSel.value = PRESET_TO_TOPBAR_KEY[sec];
-          }
+          if (topSel) topSel.value = "";
           ensureGhostMeshLoaded(mesh);
         });
 
         document.getElementById("placePresetSelect")?.addEventListener("change", (ev) => {
           const mapped = TOPBAR_KEY_TO_PRESET[ev.target.value];
-          const selEl = document.getElementById("selPlacePreset");
-          if (mapped && selEl) {
-            selEl.value = mapped;
+          if (mapped && mapped !== "__clone_selected__") {
             const [, mesh] = mapped.split("|");
-            ensureGhostMeshLoaded(mesh);
+            if (mesh) ensureGhostMeshLoaded(mesh.replace(/\//g, "\\"));
           }
         });
 
@@ -1779,7 +1880,7 @@
     setVal("inspPosY", Number((o.y || 0).toFixed(3)));
     setVal("inspPosZ", Number((o.z || 0).toFixed(3)));
     setVal("inspRotX", 0);
-    setVal("inspRotY", Number((((o.rot_y || 0) * Math.PI) / 180).toFixed(3)));
+    setVal("inspRotY", Number((o.rot_y || 0).toFixed(1))); // Grad, wie im Inspektor beschriftet
     setVal("inspRotZ", 0);
     setVal("inspGvid", o.game_vertex_id || o.gvid || 0);
     setVal("inspLvid", o.level_vertex_id || o.lvid || 0);
@@ -1839,8 +1940,9 @@
     obj.x = parseFloat(document.getElementById("inspPosX")?.value) || 0;
     obj.y = parseFloat(document.getElementById("inspPosY")?.value) || 0;
     obj.z = parseFloat(document.getElementById("inspPosZ")?.value) || 0;
-    const rotYRad = parseFloat(document.getElementById("inspRotY")?.value) || 0;
-    obj.rot_y = Number(((rotYRad * 180) / Math.PI).toFixed(1));
+    const rotYDeg = parseFloat(document.getElementById("inspRotY")?.value) || 0;
+    obj.rot_y = Number(rotYDeg.toFixed(1));
+    const rotYRad = (rotYDeg * Math.PI) / 180;
     if (window.studioPlacementGroup3D) {
       const g = window.studioPlacementGroup3D.children.find((c) => c.userData?.studioObjectId === id);
       if (g) {
@@ -1895,8 +1997,14 @@
   };
 
   window.placeStudio3DObject = async function (customParams) {
-    const val = document.getElementById("selPlacePreset")?.value || "quest_case_01|dynamics\\equipments\\quest\\box_black.ogf|item";
-    const [section, mesh, category] = val.split("|");
+    const spec = getActivePlacementSpec();
+    if (!customParams?.section && spec.cloneUnavailable) {
+      window.showStudioToast?.("Clone Selected: nothing selected to clone.", true);
+      return { ok: false, error: "clone_unavailable" };
+    }
+    const section = spec.section;
+    const mesh = spec.mesh;
+    const category = spec.category;
     const hitPt = customParams?.x !== undefined ? customParams : raycastCameraCenterTerrain();
     const snap = document.getElementById("chkGridSnap3D")?.checked;
     const cformSnap = document.getElementById("chkCformSnap3D")?.checked !== false;
@@ -1933,6 +2041,8 @@
       renderPlaced3DObjectsOnMap();
       window.refreshActiveProjectBadge?.();
       await pollConsoleLogs();
+    } else {
+      window.showStudioToast?.(`Place failed: ${window.studioBackendError(res)}`, true);
     }
     return res;
   };

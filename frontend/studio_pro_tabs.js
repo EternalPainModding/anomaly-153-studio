@@ -15,7 +15,17 @@
   let rulerActive = false;
   let rulerPoints = [];
   let rulerGroup = null;
-  let cameraBookmarks = JSON.parse(localStorage.getItem("anomaly_cam_bookmarks_v1") || "[]");
+  let cameraBookmarks = (() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem("anomaly_cam_bookmarks_v1") || "[]");
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((b) => b && typeof b.name === "string"
+        && Array.isArray(b.pos) && b.pos.length === 3 && b.pos.every(Number.isFinite)
+        && Array.isArray(b.target) && b.target.length === 3 && b.target.every(Number.isFinite));
+    } catch (e) {
+      return [];
+    }
+  })();
 
   function get3DScene() { return window.mapScene || (typeof mapScene !== "undefined" ? mapScene : null); }
   function get3DCamera() { return window.mapCamera || (typeof mapCamera !== "undefined" ? mapCamera : null); }
@@ -353,7 +363,9 @@
             <div><b>Hold Left Mouse Button on object + drag:</b> Move directly across the terrain!</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">W</kbd> or <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">1</kbd> Move Mode (3D Gizmo + Direct Terrain Drag)</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">E</kbd> or <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">2</kbd> Rotate Mode (3D Rotation Gizmo)</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">R</kbd> or <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">3</kbd> Click-Spawn (Click terrain to place new spawn)</div>
+            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">R</kbd> or <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">3</kbd> Click-Spawn (Q/E rotate ghost in place mode)</div>
+            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">S</kbd> or <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">4</kbd> Scale Mode</div>
+            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Shift</kbd> + Left-Drag — Marquee multi-select spawns</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">G</kbd> Snap selected object onto terrain ground</div>
           </div>
           <div>
@@ -366,8 +378,8 @@
           </div>
           <div>
             <h4 style="margin:0 0 6px 0;color:#38bdf8;">Tools & Viewport</h4>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Q</kbd> Toggle Zone 3D Director (Waypoints, Triggers, Quests)</div>
-            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">L</kbd> Toggle 3D Landscape & Heightmap panel</div>
+            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Q</kbd> Toggle Zone 3D Director (in place mode: rotate ghost)</div>
+            <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">L</kbd> Toggle 3D Landscape panel (not in this build)</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">M</kbd> Toggle 3D ruler (distance & elevation measurement)</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">V</kbd> Toggle layer menu | <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Z</kbd> AI-NavMesh | <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">Alt+W</kbd> Wireframe</div>
             <div><kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">H</kbd> or <kbd style="background:#1e293b;padding:2px 6px;border-radius:4px;border:1px solid #475569;">?</kbd> Open/close this shortcut window</div>
@@ -617,7 +629,7 @@
       if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
       syncGraphUndoButtons();
       (window.showStudioToast || console.log)(`Undo: ${prev.action || "Graph step"} (${graphUndoStack.length} left)`, false);
-      fetch("/api/console/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ level: "info", category: "graph", message_en: `Undo Graph: ${prev.action || "step"} (${graphUndoStack.length} remaining)`, message_ru: `Отмена (Граф): ${prev.action || "шаг"}` }) }).catch(() => {});
+      fetch("/api/console/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ level: "info", category: "graph", msg_en: `Undo Graph: ${prev.action || "step"} (${graphUndoStack.length} remaining)`, msg_ru: `Отмена (Граф): ${prev.action || "шаг"}` }) }).catch(() => {});
       return true;
     } catch (e) {
       return false;
@@ -1414,18 +1426,33 @@
     });
   }
 
-  let cachedQuestPresets = { templates: [], npcs: [], locations: [], items: [] };
-  let _questPresetsFetched = false;
+  const EMPTY_QUEST_PRESETS = { templates: [], npcs: [], locations: [], items: [] };
+  let cachedQuestPresets = null;
+  let _questPresetsPromise = null;
   async function ensureQuestPresetsLoaded() {
-    if (_questPresetsFetched) return cachedQuestPresets;
-    _questPresetsFetched = true;
-    fetch("/api/quests/campaign_templates")
-      .then((r) => r.json())
-      .then((d) => {
-        if (d && d.ok) cachedQuestPresets = d;
-      })
-      .catch(() => {});
-    return cachedQuestPresets;
+    if (cachedQuestPresets) return cachedQuestPresets;
+    if (!_questPresetsPromise) {
+      _questPresetsPromise = fetch("/api/quests/campaign_templates")
+        .then(async (r) => {
+          const d = await r.json().catch(() => null);
+          if (!r.ok || !d || d.ok === false) {
+            throw new Error(window.studioBackendError(d, r.status));
+          }
+          cachedQuestPresets = {
+            templates: Array.isArray(d.templates) ? d.templates : [],
+            npcs: Array.isArray(d.npcs) ? d.npcs : [],
+            locations: Array.isArray(d.locations) ? d.locations : [],
+            items: Array.isArray(d.items) ? d.items : [],
+          };
+          return cachedQuestPresets;
+        })
+        .catch(() => {
+          // Fehler nicht cachen: naechster Aufruf darf es erneut versuchen.
+          _questPresetsPromise = null;
+          return EMPTY_QUEST_PRESETS;
+        });
+    }
+    return _questPresetsPromise;
   }
 
   async function selectBlueprintNode(n) {
@@ -1847,6 +1874,7 @@
       const d = await r.json();
       if (d && d.ok) {
         cachedQuestPresets = null;
+        _questPresetsPromise = null;
         await selectBlueprintNode(n);
         const msgEl = document.getElementById("qiSaveMsg");
         if (msgEl) msgEl.textContent = `Saved reusable template: "${customName}"!`;
@@ -2315,7 +2343,22 @@
           mesh: st.itemMesh,
         }),
       });
-      const d = await r.json();
+      const d = await r.json().catch(() => null);
+      if (!(r.ok && d && d.ok && d.object)) {
+        const bannerErr = document.getElementById("quest3DPickBanner");
+        if (bannerErr) {
+          bannerErr.innerHTML = `
+            <span style="color:#f87171;">Pick failed: ${escapeHtml(window.studioBackendError(d, r.status))} — click terrain to retry.</span>
+            <button class="btn" id="btnCancelQuest3DPickErr" style="padding:3px 9px;font-size:11px;border-color:#f87171;color:#f87171;">Cancel (Esc)</button>
+          `;
+          document.getElementById("btnCancelQuest3DPickErr")?.addEventListener("click", () => {
+            window.quest3DPickState = null;
+            bannerErr.style.display = "none";
+          });
+        }
+        window.showStudioToast?.(`Quest 3D pick failed: ${window.studioBackendError(d, r.status)}`, true);
+        return false;
+      }
       if (d && d.ok && d.object) {
         st.questNode.spawn_x = d.object.x;
         st.questNode.spawn_y = d.object.y;
@@ -2899,10 +2942,30 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       overlay.style.height = Math.abs(cy - sy) + "px";
     });
 
-    window.addEventListener("mouseup", () => {
+    window.addEventListener("mouseup", (e) => {
       if (!boxSelecting) return;
       boxSelecting = false;
       overlay.style.display = "none";
+      // Echte Auswahl: Spawn-Positionen in Bildschirmkoordinaten projizieren
+      // und alle Treffer im Rechteck an index.html uebergeben.
+      const r = vp.getBoundingClientRect();
+      const x1 = Math.min(sx, e.clientX - r.left), x2 = Math.max(sx, e.clientX - r.left);
+      const y1 = Math.min(sy, e.clientY - r.top), y2 = Math.max(sy, e.clientY - r.top);
+      if (x2 - x1 < 4 || y2 - y1 < 4) return;
+      const cam = get3DCamera();
+      if (!cam || !window.THREE || typeof window.getMarqueeSpawnPositions !== "function") return;
+      const v = new window.THREE.Vector3();
+      const hits = [];
+      window.getMarqueeSpawnPositions().forEach((sp) => {
+        v.set(sp.x, sp.y + 1.2, sp.z).project(cam);
+        if (v.z > 1) return; // hinter der Kamera
+        const px = ((v.x + 1) / 2) * r.width;
+        const py = ((1 - v.y) / 2) * r.height;
+        if (px >= x1 && px <= x2 && py >= y1 && py <= y2) hits.push(sp.index);
+      });
+      if (typeof window.applyMarqueeSpawnSelection === "function") {
+        window.applyMarqueeSpawnSelection(hits);
+      }
     });
   }
 
@@ -3230,17 +3293,17 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     if (!insp) return;
     insp.innerHTML = `
       <div style="background:#064e3b;padding:8px 10px;border-radius:6px;margin-bottom:10px;color:#ecfdf5;font-weight:700;font-size:12px;">
-        Zone 3D Director Object: ${escapeHtml(ent.type.toUpperCase())} (${escapeHtml(ent.id)})
+        Zone 3D Director Object: ${escapeHtml(String(ent.type || "").toUpperCase())} (${escapeHtml(ent.id)})
       </div>
       <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
         <label>Label / Name:
           <input type="text" id="edName" class="search-box" value="${escapeHtml(ent.name || "")}">
         </label>
-        <div style="font-size:11px;color:#94a3b8;">3D-Pos: (${ent.pos.join(", ")}) · AI-Node LVID: <b>${ent.lvid}</b> · GVID: <b>${ent.gvid}</b></div>
+        <div style="font-size:11px;color:#94a3b8;">3D-Pos: (${(ent.pos || []).map((v) => Number(v) || 0).join(", ")}) · AI-Node LVID: <b>${Number(ent.lvid) || 0}</b> · GVID: <b>${Number(ent.gvid) || 0}</b></div>
         ${
           ent.type === "trigger"
             ? `<label>Trigger Radius (m):
-                 <input type="number" id="edRadius" class="search-box" value="${ent.radius || 12}" step="1">
+                 <input type="number" id="edRadius" class="search-box" value="${Number(ent.radius) || 12}" step="1">
                </label>
                <label>Trigger Condition (sr_idle):
                  <select id="edTrigCond" class="search-box">
@@ -3324,7 +3387,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     btn.className = "btn";
     btn.id = "btnToggleLandscape";
     btn.style.cssText = "padding:5px 10px;font-size:11px;background:rgba(56,189,248,0.14);border-color:#0284c7;color:#7dd3fc;font-weight:700;";
-    btn.textContent = "Landscape (L)"; btn.title = "Shortcut: L — 3D Terrain Sculpting, Heightmap & OpenTopoMap";
+    btn.textContent = "Landscape (L) [not in this build]"; btn.title = "Shortcut: L — Landscape backend is not in this build (503)";
     toolbar.appendChild(btn);
 
     const vp = document.getElementById("mapCanvas");
@@ -3401,6 +3464,19 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     `;
     vp.appendChild(drawer);
 
+    // Ehrlich deaktiviert: alle Landscape-Endpoints antworten in diesem
+    // Build mit 503 FEATURE_UNAVAILABLE. Keine Fake-Erfolge/Zahlen.
+    const lsNote = document.createElement("div");
+    lsNote.style.cssText = "background:#450a0a;border:1px solid #b91c1c;border-radius:6px;padding:8px 10px;font-size:11px;color:#fca5a5;margin-bottom:9px;";
+    lsNote.textContent = "Landscape tools are not in this build (backend module missing, HTTP 503). Controls are disabled.";
+    drawer.insertBefore(lsNote, drawer.children[1] || null);
+    drawer.querySelectorAll("button, input, select").forEach((el) => {
+      if (el.id !== "btnCloseLandscape") {
+        el.disabled = true;
+        el.title = "Not in this build (backend 503)";
+      }
+    });
+
     btn.addEventListener("click", () => {
       lsOpen = !lsOpen;
       drawer.style.display = lsOpen ? "block" : "none";
@@ -3436,13 +3512,16 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const out = await res.json();
-      if (out.ok) {
+      const out = await res.json().catch(() => null);
+      if (res.ok && out && out.ok) {
         lsGridRes = out.grid_res;
         lsWorldSize = out.world_size;
         lsHeights = out.heights;
         buildOrUpdateLandscapeMesh3D(out.opentopomap_texture_b64);
         if (st) st.textContent = `${out.label} loaded (${out.real_elevation_range_m[0]}m..${out.real_elevation_range_m[1]}m ASL)!`;
+      } else if (st) {
+        st.style.color = "#f87171";
+        st.textContent = `Landscape unavailable: ${window.studioBackendError(out, res.status)}`;
       }
     });
 
@@ -3464,14 +3543,17 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
             max_height: 45.0,
           }),
         });
-        const out = await res.json();
-        if (out.ok) {
+        const out = await res.json().catch(() => null);
+        const st = document.getElementById("lsStatusMsg");
+        if (res.ok && out && out.ok) {
           lsGridRes = out.grid_res;
           lsWorldSize = out.world_size;
           lsHeights = out.heights;
           buildOrUpdateLandscapeMesh3D("");
-          const st = document.getElementById("lsStatusMsg");
-          if (st) st.textContent = `Heightmap '${f.name}' importiert (${out.vertex_count} Vertices)!`;
+          if (st) st.textContent = `Heightmap '${f.name}' imported (${out.vertex_count} Vertices)!`;
+        } else if (st) {
+          st.style.color = "#f87171";
+          st.textContent = `Heightmap import unavailable: ${window.studioBackendError(out, res.status)}`;
         }
       };
       reader.readAsDataURL(f);
@@ -3489,12 +3571,15 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ preset: p, grid_res: 96, world_size: 400.0 }),
         });
-        const out = await res.json();
-        if (out.ok) {
+        const out = await res.json().catch(() => null);
+        if (res.ok && out && out.ok) {
           lsGridRes = out.grid_res;
           lsWorldSize = out.world_size;
           lsHeights = out.heights;
           buildOrUpdateLandscapeMesh3D("");
+        } else {
+          const st = document.getElementById("lsStatusMsg");
+          if (st) { st.style.color = "#f87171"; st.textContent = `Landscape preset unavailable: ${window.studioBackendError(out, res.status)}`; }
         }
       });
     });
@@ -3567,10 +3652,13 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           heights: lsHeights,
         }),
       });
-      const out = await res.json();
+      const out = await res.json().catch(() => null);
       const st = document.getElementById("lsStatusMsg");
-      if (out.ok && st) {
+      if (res.ok && out && out.ok && st) {
         st.innerHTML = `Compiled!<br>• <code>${escapeHtml(out.cform_path)}</code> (${(out.cform_bytes / 1024).toFixed(1)} KB)<br>• 16-Bit PNG: <code>${escapeHtml(out.heightmap_png)}</code>`;
+      } else if (st) {
+        st.style.color = "#f87171";
+        st.textContent = `Landscape compile unavailable: ${window.studioBackendError(out, res.status)}`;
       }
     });
   }
@@ -3670,12 +3758,12 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     if (!sdk07Data) {
       try {
         const r = await fetch("/api/sdk07/overview");
-        sdk07Data = await r.json();
-        if (sdk07Data && sdk07Data.code === "FEATURE_UNAVAILABLE") {
+        sdk07Data = await r.json().catch(() => null);
+        if (!r.ok || !sdk07Data || sdk07Data.ok === false) {
           const main = document.getElementById("sdk07MainContent");
           if (main) {
             main.textContent = "This tab is not available in this build: " +
-              "its backend module (sdk07_parity_service) is not part of the repository.";
+              window.studioBackendError(sdk07Data, r.status);
           }
           sdk07Data = null;
           return;
@@ -3756,7 +3844,11 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
 
     if (it.type === "file") {
       const r = await fetch(`/api/sdk07/inspect?path=${encodeURIComponent(it.path)}`);
-      const d = await r.json();
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d || d.ok === false) {
+        mainEl.textContent = `SDK07 inspect unavailable: ${window.studioBackendError(d, r.status)}`;
+        return;
+      }
       if (d.type === "ppe") {
         mainEl.innerHTML = `
           <h3 style="margin-top:0;color:#38bdf8;">Postprocess Effector (.PPE): ${escapeHtml(d.path)}</h3>
@@ -3844,22 +3936,22 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:10px;margin-bottom:18px;">
         <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;">
           <div style="font-size:11px;color:#94a3b8;">HLSL / Render Shaders</div>
-          <div style="font-size:22px;font-weight:800;color:#38bdf8;">${sdk07Data.shader_files_hlsl?.count || 397}</div>
+          <div style="font-size:22px;font-weight:800;color:#38bdf8;">${sdk07Data.shader_files_hlsl?.count ?? "—"}</div>
           <div style="font-size:11px;color:#64748b;">r1 / r2 / r3 (DX10/DX11)</div>
         </div>
         <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;">
           <div style="font-size:11px;color:#94a3b8;">Postprocess (.PPE) & Lanims</div>
-          <div style="font-size:22px;font-weight:800;color:#f59e0b;">${(sdk07Data.postprocess_ppe?.count || 115) + (sdk07Data.lanims_xr?.count || 192)}</div>
-          <div style="font-size:11px;color:#64748b;">${sdk07Data.postprocess_ppe?.count || 115} .ppe + ${sdk07Data.lanims_xr?.count || 192} lanims.xr</div>
+          <div style="font-size:22px;font-weight:800;color:#f59e0b;">${(typeof sdk07Data.postprocess_ppe?.count === "number" && typeof sdk07Data.lanims_xr?.count === "number") ? sdk07Data.postprocess_ppe.count + sdk07Data.lanims_xr.count : "—"}</div>
+          <div style="font-size:11px;color:#64748b;">${sdk07Data.postprocess_ppe?.count ?? "—"} .ppe + ${sdk07Data.lanims_xr?.count ?? "—"} lanims.xr</div>
         </div>
         <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;">
           <div style="font-size:11px;color:#94a3b8;">xrLC Shaders & Sound-Env</div>
-          <div style="font-size:22px;font-weight:800;color:#10b981;">${(sdk07Data.shaders_xrlc?.count || 39) + (sdk07Data.senvironment_xr?.count || 18)}</div>
-          <div style="font-size:11px;color:#64748b;">39 shaders_xrlc.xr + 18 EAX Zonen</div>
+          <div style="font-size:22px;font-weight:800;color:#10b981;">${(typeof sdk07Data.shaders_xrlc?.count === "number" && typeof sdk07Data.senvironment_xr?.count === "number") ? sdk07Data.shaders_xrlc.count + sdk07Data.senvironment_xr.count : "—"}</div>
+          <div style="font-size:11px;color:#64748b;">${sdk07Data.shaders_xrlc?.count ?? "—"} shaders_xrlc.xr + ${sdk07Data.senvironment_xr?.count ?? "—"} EAX zones</div>
         </div>
         <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;">
           <div style="font-size:11px;color:#94a3b8;">Actor Motions (.OMF)</div>
-          <div style="font-size:22px;font-weight:800;color:#a855f7;">${sdk07Data.actor_motions_omf?.count || 200}+</div>
+          <div style="font-size:22px;font-weight:800;color:#a855f7;">${sdk07Data.actor_motions_omf?.count ?? "—"}</div>
           <div style="font-size:11px;color:#64748b;">Skelett-Animationen</div>
         </div>
       </div>
@@ -3872,10 +3964,14 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
   window.runSdk07ScriptValidator = async function () {
     const mainEl = document.getElementById("sdk07MainContent");
     if (!mainEl) return;
-    mainEl.innerHTML = `<div style="color:#38bdf8;font-size:14px;">Validating 400 Lua scripts and 400 LTX configs...</div>`;
+    mainEl.innerHTML = `<div style="color:#38bdf8;font-size:14px;">Validating Lua scripts and LTX configs...</div>`;
     try {
       const r = await fetch("/api/sdk07/validate");
-      const d = await r.json();
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d || d.ok === false) {
+        mainEl.innerHTML = `<div style="color:#f43f5e;">Validator unavailable: ${escapeHtml(window.studioBackendError(d, r.status))}</div>`;
+        return;
+      }
       mainEl.innerHTML = `
         <h3 style="margin-top:0;color:#10b981;">Lua & LTX Batch Validation Result</h3>
         <div style="display:flex;gap:16px;margin-bottom:14px;">
