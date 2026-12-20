@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AN, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AP, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AM).
+(Pakete A–AP).
 
 ## Offene Blocker
 
@@ -47,6 +47,8 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AP: ehrliche Teil-Loads/Caps/Storage — `level.geom`/`level.ai`-Fehler beim Level-Load werden klassifiziert (404 = wirklich fehlend, nur Meta-Notiz; Netzwerk/5xx/invalid = Meta-Notiz + „Level partially loaded“-Toast, AI-Sampling gezählt) statt als „plain/0 AI“ durchzugehen, korrupte Partikel-Preset-Datei wird benannt (`custom_overrides_warning`) statt still zu verschwinden, Meta-Autosave speichert trotz werfendem Browser-Backup ins Backend (Toast einmal, Toggle „session only“), Quest-Bind-Dropdown nennt seinen 400-Spawn-Cap und behält den gebundenen Spawn, Typecheck-Toast zählt Fehlerzeilen über dem 5er-Cap. Suite 812 grün.
+Erledigt seit Paket AO: ehrliche Placed-/Pick-/Grass-/Modell-Fehler — Placed-Objects-Refresh toastet „may be stale“ statt Objekte des vorigen Levels stehen zu lassen, Gizmo-Commit rollt bei Netzwerk-/Non-JSON-Fehler auf die alte Position zurück, Delete/Quest-3D-Pick nennen Netzwerkfehler (Pick bleibt aktiv), Grass-Toggle nennt den Revert-Grund, fehlende Spawn-Modelle/Texturen toasten einmal statt nur Konsole, Wire-/QA-Logs laufen über den ehrlichen Append. Suite 801 grün.
 Erledigt seit Paket AN: ehrlicher Stale-/Silent-State — fehlgeschlagener Startup-Settings-Check öffnet den First-Run-Wizard nicht mehr als wäre nichts konfiguriert (Netzwerkfehler nicht mehr still), Custom-OGF-Import meldet Datei-/Netzwerk-/Non-JSON-Fehler („nothing was imported“, Button während Import deaktiviert) statt unbehandelter Rejection, SDK07-Inspect zeigt Ladezeile + Netzwerkfehler statt altem Item, Console-Poll toastet einmal pro Ausfall („may be stale“) + Recovery und nicht aufgezeichnete Log-Einträge werden benannt, Play-HUD löscht AI-Node bei Fehler/keinem Node statt stale ID (Race-Guard gegen alte Responses), Atlas-/Splat-Texturfehler toasten einmal pro Load statt nur Browser-Konsole, fehlgeschlagenes Undo-History-Seeding wird getoastet. Suite 795 grün.
 Erledigt seit Paket AM: ehrliche Overview-/Listen-/Check-/Export-/Settings-Fehler — Level-Overview-Fehler sagt nicht mehr „keine Level, Pfad setzen“, OGF-/LTX-Listen und Quest-Overview/Presets/Partikel-Katalog verkleiden Backend-Fehler nicht als Leerstand/Null-Counts/„kein Katalog“, Spawn-Check und Lua-Simulation toasten kein „undefined PASS“ mehr, Lua-Regeneration und beide DB0-Exporte melden Fehler statt still/„Compiling…“ stehen zu lassen, Ordner-Picker (inkl. ehrlicher 250er-Fußnote mit exakter Zahl), nativer Browse-Fallback, Importable-Mods-Liste, Sprach-Save und Projekt-Badge („Project: ?“ statt stale Name) sprechen. Suite 788 grün.
 Erledigt seit Paket AL: ehrliche Loads/Saves — ein fehlgeschlagener Kampagnen-/Dialog-Load (`ok:false`/Netzwerk) wird nicht mehr als leerer Graph scharf geschaltet (Reset behauptete Erfolg, nächster Edit hätte leer über echt gespeichert), sondern behält den vorherigen Graphen samt Identität und toastet den Grund; Quest-Template-/Node-/Tip-Saves, Quest-Item-Spawn, Partikel-Preset und Zone-Director-Save melden Fehler mit Backend-Grund statt still zu scheitern (letzter `alert()`-Fallback weg); Director-Entities ohne `level.ai` bekommen LVID/GVID 0 statt erfundener 1, Eden-Level-Sync meldet Fehler und retryt; Landscape-Schritte/SDK07 lassen kein „Loading…“/Null-Render stehen. Suite 780 grün.
@@ -265,6 +267,13 @@ nur lokal.
       was placed; click terrain to retry“; Grass-Toggle →
       Toast mit Grund, Toggle OFF; fehlende Spawn-Modelle/
       Texturen → ein Toast statt nur Konsole.
+      Ehrliche Teil-Loads (Paket AP): Level ohne
+      `level.geom`/`level.ai` laden → Meta-Zeile nennt es
+      („no level.geom …“/„no level.ai …“, AI-Sampling
+      gezählt); Backend während des Loads stoppen →
+      „Level partially loaded“-Toast statt stillem Plain/0-AI.
+      Quest-Node an Spawn >400 binden → Bind-Dropdown nennt
+      den Cap und behält den gebundenen Spawn.
       Ehrliche Loads/Saves (Paket AL): Backend stoppen,
       Kampagne wechseln → Toast „could not be loaded …
       previous graph kept“, alter Graph bleibt und speichert

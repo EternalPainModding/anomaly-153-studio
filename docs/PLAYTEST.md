@@ -261,6 +261,16 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    3D-Grass-Toggle ohne `level.details`/Backend → Toast mit
    Grund, Toggle wieder OFF. Fehlende Spawn-3D-Modelle/Texturen
    → ein Toast pro Level/Session statt nur Browser-Konsole.
+   **Ehrliche Teil-Loads (Paket AP):** Level ohne
+   `level.geom`/`level.ai` laden → Meta-Zeile nennt es
+   („no level.geom (plain CFORM buildings)“ / „no level.ai
+   (AI overlay empty)“, gesampelte AI-Punkte gezählt), kein
+   Fehler-Toast. Backend während eines Level-Loads stoppen →
+   Toast „Level partially loaded: … Reload the level to
+   retry“ statt stillem Plain/0-AI. Quest-Node an einen Spawn
+   jenseits der ersten 400 binden → Bind-Dropdown nennt den
+   Cap („Showing first 400 of N …“) und der gebundene Spawn
+   bleibt im Dropdown wählbar.
    **Melden, wenn:** ein Dialog wie ein Browser-`confirm`
    aussieht, „copied“/„Validation: OK“ behauptet wird,
    obwohl Backend/Clipboard nicht erreichbar waren, oder

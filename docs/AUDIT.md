@@ -5774,3 +5774,118 @@ Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
 unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup
 aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AP: Ehrliche Teil-Loads, Preset-Warnung, Storage, Caps (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
+Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
+Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
+bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
+größerer Interaktions-Umbau, History-Persistenz ein eigenes
+Restore-Konzept. Der Scan der verbliebenen `catch(() => null)`-/
+`except: pass`- und Cap-Stellen fand nach Paket AO die nächste
+Schicht derselben Fehlerklasse — Teilfehler, die als fehlende
+Daten/Leerstand durchgingen, und stille Caps:
+
+### Umgesetzt
+
+- **Level-Teil-Loads logen „keine Daten“:** `level.geom`- und
+  `level.ai`-Fetches waren `.catch(() => null)` — ein totes
+  Backend las sich exakt wie ein Level ohne diese Dateien
+  (plain Gebäude, „0 AI“, kein Grund; gesampelte AI-Punkte
+  ungezählt). Jetzt klassifiziert der Load ehrlich: HTTP 404 =
+  wirklich fehlend (nur Meta-Notiz „no level.geom (plain CFORM
+  buildings)“ / „no level.ai (AI overlay empty)“), Netzwerk/
+  5xx/leere-trunkierte/invalide Antwort = Meta-Notiz + Toast
+  „Level partially loaded: … Reload the level to retry“;
+  korrupte Geom-Payload steht jetzt auch in der Meta-Zeile
+  statt nur im transienten Toast; AI-Sampling wird gezählt
+  („AI points sampled 25,000/893,360“). Reiner Helper
+  `describeLevelPartialLoad` (Node-getestet); Cancel-Signal
+  bleibt auf allen vier Fetches (AH-Pin auf die neue
+  `_optionalFetch`-Wahrheit aktualisiert).
+- **Korrupte Partikel-Presets verschwanden still:** Der
+  Backend-Handler schluckte ein kaputtes/nicht-objektiges
+  `particles_custom.json` per `except: pass` — gespeicherte
+  Preview-Presets waren einfach weg, der Katalog sah plain
+  aus. Neuer Helper `_particles_catalog_payload`: Katalog
+  lädt weiter, Payload trägt `custom_overrides_warning`
+  (Grund + „preset file was not changed“), UI toastet und
+  zeigt die Warnung in der Liste. Speichern verweigerte das
+  Überschreiben schon vorher.
+- **Meta-Autosave hing am Browser-Backup:** Das
+  `localStorage`-Backup wurde vor dem Backend-Fetch
+  geschrieben — warf es (voll/blockiert), landete der Fehler
+  im Autosave-Catch, Badge „error“, und es wurde nirgends
+  gespeichert. Jetzt läuft der Backend-Save immer, der
+  Backup-Fehler toastet einmal pro Session („saved to the
+  backend, but the browser backup could not be written“).
+  Autosave-Toggle starb bei werfendem `setItem` (Zustand
+  geflippt, kein Toast, nichts persistiert) — jetzt
+  „session only“-Toast; das Init-`getItem` ist ebenfalls
+  abgesichert.
+- **Stille Caps benannt:** Quest-Bind-Dropdown kappte
+  Level-Spawns still bei 400 — ein gebundener Spawn dahinter
+  verschwand aus dem Select (sah „not bound“ aus). Jetzt
+  Cap-Notiz („Showing first 400 of N …“) und der gebundene
+  Spawn bleibt als Extra-Option wählbar. Typecheck-Toast
+  kappte Fehlerzeilen still bei 5 — jetzt „… +N more
+  error(s)“. Handbuch-Ehrlichkeits-Absatz erweitert.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien (`git archive`) plus Paket-AP-Änderungen
+außerhalb des Repos, kein Mount, Server nur 127.0.0.1:8809,
+danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-ap/`.
+Ehrlich: Ohne Mount lädt hier kein echtes Level (CFORM fehlt),
+der Teil-Load-Helper + Toast wurden im echten Page-Kontext
+ausgeführt, nicht über einen echten Level-Load.
+
+- Helper: missing → nur Meta-Notizen, kein Toast; error →
+  Toast „Level partially loaded: level.geom unavailable:
+  Failed to fetch …; level.ai unavailable: HTTP 500 …
+  Reload the level to retry“ (`01`); sampled →
+  „AI points sampled 25,000/893,360“.
+- Korruptes `particles_custom.json` in der QA-Kopie →
+  Warnung in Liste + Toast, Katalog (`qa_fire`) lädt (`02`).
+- `Storage.setItem` für den Backup-Key werfend gemacht →
+  `runStudioAutosaveNow()` gibt `true` zurück (Backend-Save
+  lief), Toast nennt den Backup-Fehler (`03`).
+- 0 Page-Errors, 0 Responses ≥400.
+
+### Tests
+
+Neu `tests/test_paket_ap_honest_partial_loads.py` (11 Tests):
+Teil-Load-Helper und Autosave-Kerne aus der ausgelieferten
+Datei extrahiert und echt unter Node (missing ohne Toast,
+error mit Toast, Sampling-Count; Backup-Throw blockiert den
+Backend-Save nicht, Toast genau einmal, Toggle session-only);
+Particles-Helper gegen echtes Backend in Temp-Dirs (korrupt/
+nicht-objektig → Warnung + Katalog, valide Overrides mergen
+ohne Warnung); Wiring-Pins für 404-Klassifikation, Bind-Cap/
+Extra-Option, Typecheck-Cap und Handbuch. Gesamtsuite:
+801 → **812 grün** (1 env-gated Skip, `unittest discover`,
+`TMPDIR` im Workspace), Node-Syntaxchecks aller
+`frontend/*.js` sauber. Ruff hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Teil-Load-Meta/Toast an einem Level ohne
+`level.geom`/`level.ai` und bei gestopptem Backend),
+Blocker 2 (DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
+Trash-/Originals-Rotation (Nils' Entscheidung), globale
+Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
+Backend), Drag aus der Liste, History-Persistenz über
+Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
+unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup
+aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.

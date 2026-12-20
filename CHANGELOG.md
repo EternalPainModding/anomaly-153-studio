@@ -14,6 +14,20 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Honest partial loads / caps / storage (Paket AP): a level
+  whose `level.geom`/`level.ai` overlay fails to load now says
+  so in the meta line (404 = genuinely missing, plain CFORM
+  buildings / empty AI overlay; backend/network/invalid =
+  meta note + "Level partially loaded" toast) instead of
+  reading as a level without those files, and sampled AI
+  points are counted; a corrupt saved particle-preset file is
+  named (`custom_overrides_warning`) instead of silently
+  vanishing; meta-autosave still saves to the backend when the
+  browser backup cannot be written (toast once) and the
+  autosave toggle reports "session only" when storage is
+  unavailable; the quest bind dropdown names its 400-spawn cap
+  and always keeps the bound spawn selectable, and the
+  typecheck toast counts error lines past its 5-line cap.
 - Honest placed-object/pick/grass/model failures (Paket AO):
   a failed placed-object list refresh toasts "shown objects may
   be stale" instead of silently keeping the previous level's
