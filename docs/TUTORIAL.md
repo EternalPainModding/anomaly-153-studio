@@ -6,7 +6,7 @@
 
 *The Promzone train station. This empty place will become your base.*
 
-> **Please read first:** Anomaly Studio is **alpha software**. It works, but it is not finished. Always back up your game folder, your savegames and your Mod Organizer 2 profile before you test a mod in the game.
+> **Please read first — early alpha tech demo:** Anomaly Studio is not a finished product. It can bug, crash, or lose work, and some features are incomplete. That is normal at this stage — you are testing it and giving feedback. So: back up your savegames and mods, use a separate test profile in Mod Organizer 2, save often, and please report bugs you find.
 
 You will build a small free-stalker base at the Promzone station: a trader, a mechanic, stalkers, guards, a patrol, a dialog and two quests. Then you export it as a mod and test it in the game. No experience needed. About 2–3 hours, chapter by chapter.
 
@@ -38,6 +38,8 @@ No Promzone? Use a normal game map instead, for example Cordon (`l01_escape`). E
 - [ ] I have the game and MO2 ready
 
 ## 2. Start the Studio
+
+Remember: this is an **early alpha tech demo**, not a finished product. Expect bugs, crashes and incomplete features. Back up your savegames and mods, and test in a separate MO2 profile.
 
 There are two ways to start. **Way A is easy.** Way B is for people who want the newest code.
 
@@ -133,7 +135,7 @@ The first start takes longer. The Studio builds its cache. Later starts are much
 | **4. .db0 Export & Spawn Check** | Check your work and export your mod. |
 | **5. Handbook & Shortcuts** | Help inside the Studio. |
 
-![Tab 1: dialogs and quests](tutorial-images/story-quest-builder.png)
+![Tab 1, the quest builder: task list on the left, quest boxes in the middle, Validation: OK at the top](tutorial-images/story-quest-builder.png)
 
 At the bottom is the **console**. It writes down what happens — also errors. If something does not work, look there first.
 
@@ -148,7 +150,7 @@ Two keys work everywhere: `Ctrl + Z` = undo, `Ctrl + Y` = redo.
 2. On the left is the list of maps. Search for `promzona`.
 3. Click it. Wait while it loads. The first time takes a while.
 
-![The Promzone with the train station](tutorial-images/promzone-station.png)
+![The Promzone station from above: station building in the middle, train and tracks on the left](tutorial-images/promzone-station.png)
 
 You now see the land, the buildings and the station. On the left is a list of everything that already exists on this map: campfires, doors to other maps, camps. Click an entry and the Studio shows you where it is.
 
@@ -187,7 +189,7 @@ The station already has a camp with campfires and guard paths. We will **add** o
 5. **Turn it:** press `E`. **Bigger or smaller:** press `S`.
 6. **Undo:** `Ctrl + Z`. Try it. Then `Ctrl + Y` to bring it back.
 
-![Placed and snapped to the ground](tutorial-images/placed-snapped.png)
+![The station up close, with the Placement panel: Place on Terrain, Terrain CFORM Snap, Snap to Ground](tutorial-images/placed-snapped.png)
 
 Good habits: give clear names (`station_trader`, not `object_17`) · save often · group things that belong together.
 
@@ -231,7 +233,7 @@ Our base is small and cozy, like the rookie village in Cordon:
 6. **Make the patrol route:** place the patrol person and set the loop points around the station.
 7. Keep away from anomalies and radiation. Then **save the project**.
 
-![The finished base from above](tutorial-images/station-base-layout.png)
+![Top-down plan of the finished base: trader, mechanic, guards, patrol route, campfire, stash and sleeping places](tutorial-images/station-base-layout.png)
 
 What makes a base feel alive? Reasons to stay: trader + mechanic + bed + box. People with routines. Eight people with routines beat thirty statues.
 
@@ -246,7 +248,7 @@ A dialog is a conversation: the NPC says something, you choose an answer, someth
 5. For each answer, add a short trader reply. End the dialog politely.
 6. Connect the boxes with lines. Save.
 
-![Dialogs and quests as boxes with lines](tutorial-images/story-quest-builder.png)
+![Quest boxes up close, each with title, text and connection points](tutorial-images/story-quest-builder.png)
 
 Keep it short. A working three-line dialog is better than a broken novel.
 
@@ -295,7 +297,7 @@ Lines only connect where they make sense. If a line refuses, read the message �
 4. In tab 4, run the **Spawn & Load Check**.
 5. Fix, check again, repeat — until it is green.
 
-![Tab 4: check first, then export](tutorial-images/export-spawn-check.png)
+![Tab 4, export: Run Pre-Flight Check first, then Export MO2 Mod Package](tutorial-images/export-spawn-check.png)
 
 A blocked export is not the Studio being mean. It is the Studio protecting your savegame. Read the message. It names the problem.
 
