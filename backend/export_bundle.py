@@ -481,7 +481,28 @@ def reference_validation(gd_dir: Path, level: str = "l01_escape",
                 "typechecker": None}
     try:
         import xray_typechecker_service as typechecker
-        result = typechecker.run_xray_mod_typechecker(gd_dir, level)
+        # Performance: the gate only needs the reference-integrity
+        # checks.  The advisory pickup/ALAO checks (the expensive
+        # Lua stripping over every script) stay available through
+        # the full typechecker endpoint; gate outcome is unchanged.
+        checks = [
+            typechecker.gvid_check(gd_dir, level_name=level),
+            typechecker.dialog_xml_include_check(gd_dir, level_name=level),
+            typechecker.lua_callback_check(gd_dir, level_name=level),
+            typechecker.string_table_check(gd_dir, level_name=level),
+            typechecker.ogf_visual_check(gd_dir, level_name=level),
+        ]
+        result = {
+            "ok": all(c.get("ok") for c in checks),
+            "checks": checks,
+            "summary": {
+                "total_checks": len(checks),
+                "passed_checks": sum(1 for c in checks if c.get("ok")),
+                "failed_checks": sum(1 for c in checks if not c.get("ok")),
+                "error_count": sum(len(c.get("errors", [])) for c in checks),
+                "warning_count": sum(len(c.get("warnings", [])) for c in checks),
+            },
+        }
     except Exception as exc:
         logger.warning("Typechecker failed during export gate",
                        exc_info=True)

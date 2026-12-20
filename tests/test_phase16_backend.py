@@ -513,5 +513,73 @@ class ExportCompletenessTests(unittest.TestCase):
             self.assertTrue(res["ok"], res)
 
 
+class PerformanceTests(unittest.TestCase):
+    def test_streaming_pack_is_byte_identical_and_readable(self):
+        import db0_vfs
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gd = root / "gamedata"
+            (gd / "configs").mkdir(parents=True)
+            (gd / "configs/a.ltx").write_bytes(b"[a]\n" * 1000)
+            (gd / "big.bin").write_bytes(b"y" * (2 * 1024 * 1024 + 13))
+            out1, out2 = root / "one.db0", root / "two.db0"
+            db0_vfs.pack_directory_to_db0(gd, out1)
+            db0_vfs.pack_directory_to_db0(gd, out2)
+            self.assertEqual(out1.read_bytes(), out2.read_bytes())
+            entries = {e.vfs_path: e for e in db0_vfs.read_db0_toc(str(out1))}
+            self.assertEqual(
+                db0_vfs.extract_db0_entry(entries["big.bin"]),
+                b"y" * (2 * 1024 * 1024 + 13))
+
+    def test_lua_strip_fast_paths_preserve_semantics(self):
+        import xray_typechecker_service as tc
+        code = (
+            "local a = 1 -- comment\n"
+            "local s = 'not -- comment'\n"
+            'local t = "also -- not" -- real\n'
+            "local u = 'it\\'s' -- tail\n"
+            "--[[ block\ncomment ]]\n"
+            "local b = {1, 2}\n"
+        )
+        stripped = tc._strip_lua_comments(code)
+        self.assertIn("local a = 1 ", stripped)
+        self.assertIn("'not -- comment'", stripped)
+        self.assertNotIn("real", stripped)
+        self.assertNotIn("tail", stripped)
+        self.assertEqual(len(stripped.splitlines()), len(code.splitlines()))
+        stripped2 = tc._strip_lua_comments_and_strings(code)
+        self.assertNotIn("not", stripped2)
+        self.assertIn("local b = {1, 2}", stripped2)
+
+    def test_settings_cache_invalidates_on_file_change_and_save(self):
+        import settings_service
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings_file = root / "settings.json"
+            settings_file.write_text(json.dumps({"active_project": "one"}))
+            with mock.patch.object(settings_service, "SETTINGS_FILE",
+                                   settings_file), \
+                    mock.patch.object(settings_service,
+                                      "SETTINGS_TEMPLATE_FILE",
+                                      root / "missing.json"), \
+                    mock.patch.object(settings_service, "ensure_dirs",
+                                      lambda: None):
+                settings_service._invalidate_settings_cache()
+                self.assertEqual(
+                    settings_service.load_settings()["active_project"], "one")
+                settings_file.write_text(
+                    json.dumps({"active_project": "two-longer"}))
+                self.assertEqual(
+                    settings_service.load_settings()["active_project"],
+                    "two-longer")
+                res = settings_service.save_settings(
+                    {"active_project": "three"})
+                self.assertTrue(res["ok"], res)
+                self.assertEqual(
+                    settings_service.load_settings()["active_project"],
+                    "three")
+            settings_service._invalidate_settings_cache()
+
+
 if __name__ == "__main__":
     unittest.main()

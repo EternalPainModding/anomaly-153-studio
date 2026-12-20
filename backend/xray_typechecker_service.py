@@ -79,30 +79,30 @@ def _strip_lua_comments(code: str) -> str:
     s = re.sub(r"--\[(=*)\[[\s\S]*?\]\1\]", _repl_block, code)
     out_lines = []
     for line in s.splitlines():
+        # Fast path (performance): no comment marker, nothing to strip.
+        if "--" not in line:
+            out_lines.append(line)
+            continue
         # Remove single-line comment outside simple strings
         in_sq = False
         in_dq = False
         esc = False
         cut_idx = None
-        i = 0
-        while i < len(line):
-            ch = line[i]
+        for i, ch in enumerate(line):
             if esc:
                 esc = False
-                i += 1
                 continue
             if ch == "\\":
                 esc = True
-                i += 1
                 continue
             if ch == "'" and not in_dq:
                 in_sq = not in_sq
             elif ch == '"' and not in_sq:
                 in_dq = not in_dq
-            elif ch == "-" and not in_sq and not in_dq and i + 1 < len(line) and line[i + 1] == "-":
+            elif (ch == "-" and not in_sq and not in_dq
+                    and line[i + 1:i + 2] == "-"):
                 cut_idx = i
                 break
-            i += 1
         out_lines.append(line[:cut_idx] if cut_idx is not None else line)
     return "\n".join(out_lines)
 
@@ -118,34 +118,35 @@ def _strip_lua_comments_and_strings(code: str) -> str:
     s = re.sub(r"\[(=*)\[[\s\S]*?\]\1\]", _repl_newlines, s)
     out_lines = []
     for line in s.splitlines():
+        # Fast path (performance): no strings/comments to strip.
+        if "--" not in line and "'" not in line and '"' not in line:
+            out_lines.append(line)
+            continue
         res = []
+        append = res.append
         in_sq = False
         in_dq = False
         esc = False
-        i = 0
-        while i < len(line):
-            ch = line[i]
+        for i, ch in enumerate(line):
             if esc:
                 esc = False
-                i += 1
                 continue
             if ch == "\\":
                 esc = True
-                i += 1
                 continue
-            if not in_sq and not in_dq and ch == "-" and i + 1 < len(line) and line[i + 1] == "-":
+            if (not in_sq and not in_dq and ch == "-"
+                    and line[i + 1:i + 2] == "-"):
                 break
             if ch == "'" and not in_dq:
                 in_sq = not in_sq
-                res.append(" ")
+                append(" ")
             elif ch == '"' and not in_sq:
                 in_dq = not in_dq
-                res.append(" ")
+                append(" ")
             elif in_sq or in_dq:
-                res.append(" ")
+                append(" ")
             else:
-                res.append(ch)
-            i += 1
+                append(ch)
         out_lines.append("".join(res))
     return "\n".join(out_lines)
 

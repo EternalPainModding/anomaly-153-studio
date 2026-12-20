@@ -700,14 +700,24 @@ def pack_directory_to_db0(source_dir: Path, output_db0: Path, header_prefix: str
     chunk0_header_offset = 8 + len(header_bytes)
     payload_start_offset = chunk0_header_offset + 8
 
-    payload_parts: List[bytes] = []
+    # Streaming pack (performance/memory): pass 1 computes size+CRC
+    # per file in chunks, pass 2 copies file contents in chunks.
+    # Output bytes are identical to the old in-RAM join, but peak
+    # memory no longer scales with archive size.
     toc_parts: List[bytes] = []
     cur_offset = payload_start_offset
-
+    payload_size = 0
     for rel_win, fpath in files_to_pack:
-        data = fpath.read_bytes()
-        sz = len(data)
-        crc = zlib.crc32(data) & 0xFFFFFFFF
+        sz = 0
+        crc = 0
+        with open(fpath, "rb") as in_f:
+            while True:
+                chunk = in_f.read(1024 * 1024)
+                if not chunk:
+                    break
+                sz += len(chunk)
+                crc = zlib.crc32(chunk, crc)
+        crc &= 0xFFFFFFFF
         name_bytes = rel_win.encode("cp1251", errors="replace")
         # block_size = 4(s_real) + 4(s_compr) + 4(crc) + len(name_bytes) + 4(offset)
         block_size = 16 + len(name_bytes)
@@ -717,13 +727,11 @@ def pack_directory_to_db0(source_dir: Path, output_db0: Path, header_prefix: str
             + struct.pack("<I", cur_offset)
         )
         toc_parts.append(entry_bin)
-        payload_parts.append(data)
         cur_offset += sz
+        payload_size += sz
 
-    payload_blob = b"".join(payload_parts)
     toc_blob = b"".join(toc_parts)
-
-    chunk0_header = struct.pack("<II", 0, len(payload_blob))
+    chunk0_header = struct.pack("<II", 0, payload_size)
     # Uncompressed TOC chunk (chunk_id = 1, bit 31 = 0 -> Anomaly supports uncompressed TOC natively)
     chunk1_header = struct.pack("<II", 1, len(toc_blob))
 
@@ -734,7 +742,13 @@ def pack_directory_to_db0(source_dir: Path, output_db0: Path, header_prefix: str
             out_f.write(chunk666_header)
             out_f.write(header_bytes)
             out_f.write(chunk0_header)
-            out_f.write(payload_blob)
+            for _rel_win, fpath in files_to_pack:
+                with open(fpath, "rb") as in_f:
+                    while True:
+                        chunk = in_f.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        out_f.write(chunk)
             out_f.write(chunk1_header)
             out_f.write(toc_blob)
 

@@ -141,6 +141,10 @@ from play_in_engine import handle_play_in_engine  # noqa: E402,F401
 
 
 _SPAWN_WRITE_LOCK = threading.RLock()
+# Performance: serialized /api/level_spawns responses cached by the
+# source files' (mtime_ns, size); a save_spawns changes mtime and
+# therefore invalidates naturally.
+_SPAWN_RESPONSE_CACHE = {}
 
 
 def _spawns_studio_root() -> Path:
@@ -227,6 +231,16 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass  # client went away; never try a second response
+
+    def send_json_bytes(self, body: bytes, status=200):
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def send_service_json(self, payload):
         """send_json with the HTTP status derived from the result dict."""
@@ -714,6 +728,22 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             spawn_candidates.append(sp_base)
             pt_cache = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_patrols.json")
             pt_file = pt_cache if pt_cache.is_file() else safe_join(SPAWNS_PARSED_DIR, f"{file_key}_patrols.json")
+            cache_key = None
+            try:
+                key_parts = []
+                for cand in spawn_candidates + [pt_file]:
+                    try:
+                        stat = cand.stat()
+                        key_parts.append((str(cand), stat.st_mtime_ns, stat.st_size))
+                    except OSError:
+                        key_parts.append((str(cand), None, None))
+                cache_key = (lvl, active_project, tuple(key_parts))
+                cached_body = _SPAWN_RESPONSE_CACHE.get(cache_key)
+                if cached_body is not None:
+                    self.send_json_bytes(cached_body)
+                    return
+            except Exception:
+                cache_key = None
             spawns = []
             with _SPAWN_WRITE_LOCK:
                 for cand in spawn_candidates:
@@ -744,7 +774,14 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                     return
             if isinstance(patrols, dict):
                 patrols = list(patrols.values())
-            self.send_json({"level": lvl, "spawns": spawns, "patrols": patrols})
+            body = json.dumps(
+                {"level": lvl, "spawns": spawns, "patrols": patrols},
+                ensure_ascii=False).encode("utf-8")
+            if cache_key is not None:
+                if len(_SPAWN_RESPONSE_CACHE) >= 64:
+                    _SPAWN_RESPONSE_CACHE.clear()
+                _SPAWN_RESPONSE_CACHE[cache_key] = body
+            self.send_json_bytes(body)
             return
 
         if path.startswith("/api/level_details/"):

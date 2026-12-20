@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import uuid
 import zipfile
 from pathlib import Path
@@ -27,6 +28,15 @@ logger = logging.getLogger(__name__)
 # Serializes settings read-modify-write cycles.
 _SETTINGS_LOCK = threading.RLock()
 
+# Performance: load_settings() is called on hot paths (every VFS
+# access, project-scope check, settings GET).  Cache the parsed
+# result keyed by the settings files' (mtime_ns, size); any external
+# edit or save_settings() invalidates it.  Callers get a copy.
+_SETTINGS_CACHE: Dict[str, Any] = {}
+_AUTO_DETECT_CACHE: Dict[str, Any] = {}
+_NORMALIZE_CACHE: Dict[str, Any] = {}
+_CACHE_TTL_SEC = 5.0
+
 # Caps against zip bombs / runaway imports from untrusted mod archives.
 MAX_IMPORT_FILES = 20000
 MAX_IMPORT_BYTES = 4 * 1024 * 1024 * 1024
@@ -41,7 +51,7 @@ EXPORTS_DIR = STUDIO_ROOT / "exports"
 ADDONS_INPUT_DIR = STUDIO_ROOT / "addons_input"
 
 
-def auto_detect_paths() -> Dict[str, str]:
+def _auto_detect_paths_uncached() -> Dict[str, str]:
     """Scans common user directories to pre-fill Anomaly 1.5.3, MO2, Addons Input, and Mods Output paths on first start."""
     home = Path.home()
     anom_candidates = [
@@ -78,6 +88,17 @@ def auto_detect_paths() -> Dict[str, str]:
     }
 
 
+def auto_detect_paths() -> Dict[str, str]:
+    now = time.monotonic()
+    cached = _AUTO_DETECT_CACHE.get("value")
+    if cached is not None and now - _AUTO_DETECT_CACHE.get("ts", 0) < _CACHE_TTL_SEC:
+        return dict(cached)
+    result = _auto_detect_paths_uncached()
+    _AUTO_DETECT_CACHE["value"] = dict(result)
+    _AUTO_DETECT_CACHE["ts"] = now
+    return result
+
+
 DEFAULT_SETTINGS: Dict[str, Any] = {
     "anomaly_path": "",
     "mo2_path": "",
@@ -96,7 +117,7 @@ def ensure_dirs() -> None:
         d.mkdir(parents=True, exist_ok=True)
 
 
-def load_settings() -> Dict[str, Any]:
+def _load_settings_uncached() -> Dict[str, Any]:
     # Read-only (B07): no ensure_dirs() here, so GETs that load
     # settings (project list, settings page, SDK manifest) create no
     # directories.  save_settings() ensures them on explicit writes.
@@ -159,7 +180,51 @@ def load_settings() -> Dict[str, Any]:
     return data
 
 
+def _settings_cache_key():
+    key = []
+    for path in (SETTINGS_FILE, SETTINGS_TEMPLATE_FILE):
+        try:
+            stat = path.stat()
+            key.append((str(path), stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            key.append((str(path), None, None))
+    return tuple(key)
+
+
+def load_settings() -> Dict[str, Any]:
+    key = _settings_cache_key()
+    with _SETTINGS_LOCK:
+        if _SETTINGS_CACHE.get("key") == key and "value" in _SETTINGS_CACHE:
+            return dict(_SETTINGS_CACHE["value"])
+    result = _load_settings_uncached()
+    with _SETTINGS_LOCK:
+        _SETTINGS_CACHE["key"] = key
+        _SETTINGS_CACHE["value"] = dict(result)
+    return result
+
+
+def _invalidate_settings_cache() -> None:
+    with _SETTINGS_LOCK:
+        _SETTINGS_CACHE.clear()
+        _AUTO_DETECT_CACHE.clear()
+        _NORMALIZE_CACHE.clear()
+
+
 def _normalize_anomaly_root(raw_path: str) -> str:
+    # Cached (TTL): the uncached version rglobs db/**/*.db* on every
+    # call, which get_global_vfs() does per request.
+    if raw_path:
+        now = time.monotonic()
+        cached = _NORMALIZE_CACHE.get(raw_path)
+        if cached and now - cached[0] < _CACHE_TTL_SEC:
+            return cached[1]
+        result = _normalize_anomaly_root_uncached(raw_path)
+        _NORMALIZE_CACHE[raw_path] = (now, result)
+        return result
+    return _normalize_anomaly_root_uncached(raw_path)
+
+
+def _normalize_anomaly_root_uncached(raw_path: str) -> str:
     if not raw_path:
         return ""
     p = Path(raw_path).expanduser()
@@ -296,6 +361,7 @@ def _save_settings_locked(updates: Dict[str, Any] | None = None, **kwargs: Any) 
         SETTINGS_FILE, json.dumps(current, indent=2, ensure_ascii=False),
         encoding="utf-8", backup=True,
     )
+    _invalidate_settings_cache()
     val = validate_paths(
         current.get("anomaly_path", ""),
         current.get("mo2_path", ""),
