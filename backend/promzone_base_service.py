@@ -91,7 +91,7 @@ STATION_RADIUS = 60.0
 PLACEMENTS: List[Dict[str, Any]] = [
     # --- objects -----------------------------------------------------------
     {"name": "prom_station_campfire_east", "section": "campfire",
-     "mesh": "", "category": "logic", "role": "campfire",
+     "mesh": "dynamics/campfires/fireplace_1.ogf", "category": "logic", "role": "campfire",
      "pos": [-145.0, -28.5, 16.0], "rot_y": 0.0,
      "lvid": 172427, "gvid": 5402, "story_id": "prom_station_campfire_east"},
     {"name": "prom_station_personal_box", "section": "inventory_box",

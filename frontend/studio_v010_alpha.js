@@ -3974,6 +3974,108 @@
     return res;
   };
 
+  // NPC/item placeholder silhouettes: placed objects must never be
+  // invisible just because a base-game mesh is not mounted.  The
+  // placeholder shows immediately, carries the role as a label, and
+  // is removed as soon as the real OGF model loads.
+  function placedRoleLabel(o) {
+    const s = `${o.role || ""} ${o.category || ""} ${o.section || ""} ${o.name || ""}`.toLowerCase();
+    if (s.includes("trader")) return "NPC · Trader";
+    if (s.includes("mechanic")) return "NPC · Mechanic";
+    if (s.includes("guard")) return "NPC · Guard";
+    if (s.includes("patrol")) return "NPC · Patrol";
+    if (s.includes("campfire")) return "Campfire";
+    if (s.includes("personal_box") || s.includes("inventory_box") || s.includes("stash")) return "Personal stash";
+    if (s.includes("sleep")) return "Sleeping place";
+    if (s.includes("workbench") || s.includes("toolkit")) return "Workbench";
+    if ((o.category || "") === "npc" || s.includes("stalker")) return "NPC · Stalker";
+    return (o.category || "Item").replace(/^./, (c) => c.toUpperCase());
+  }
+  function placedLabelSprite(THREE, text) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512; canvas.height = 96;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "rgba(41,45,48,0.88)";
+    ctx.fillRect(0, 0, 512, 96);
+    ctx.strokeStyle = "#c58a3a"; ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 506, 90);
+    ctx.fillStyle = "#f2ede3";
+    ctx.font = "bold 40px sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(text, 256, 50, 480);
+    const tex = new THREE.CanvasTexture(canvas);
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial(
+      { map: tex, depthTest: false, transparent: true }));
+    spr.scale.set(3.2, 0.6, 1);
+    spr.renderOrder = 995;
+    return spr;
+  }
+  function buildPlacedPlaceholder(THREE, o) {
+    const label = placedRoleLabel(o);
+    const g = new THREE.Group();
+    g.name = "PlacedPlaceholder";
+    const mat = (c) => new THREE.MeshBasicMaterial({ color: c });
+    const olive = mat(0x51583b), petrol = mat(0x174b50),
+      amber = mat(0xc58a3a), concrete = mat(0x777873),
+      graphite = mat(0x292d30);
+    const add = (geom, material, x, y, z, rx, ry, rz) => {
+      const m = new THREE.Mesh(geom, material);
+      m.position.set(x, y, z);
+      if (rx) m.rotation.x = rx;
+      if (ry) m.rotation.y = ry;
+      if (rz) m.rotation.z = rz;
+      m.userData = { studioObjectId: o.id, placedObject: o };
+      g.add(m); return m;
+    };
+    if (label.startsWith("NPC")) {
+      // Humanoid silhouette ~1.8 m: legs, torso, arms, head, backpack.
+      add(new THREE.BoxGeometry(0.18, 0.8, 0.22), graphite, -0.13, 0.4, 0);
+      add(new THREE.BoxGeometry(0.18, 0.8, 0.22), graphite, 0.13, 0.4, 0);
+      add(new THREE.BoxGeometry(0.52, 0.68, 0.3), olive, 0, 1.14, 0);
+      add(new THREE.BoxGeometry(0.14, 0.62, 0.18), olive, -0.36, 1.12, 0, 0, 0, 0.12);
+      add(new THREE.BoxGeometry(0.14, 0.62, 0.18), olive, 0.36, 1.12, 0, 0, 0, -0.12);
+      add(new THREE.SphereGeometry(0.17, 12, 10), concrete, 0, 1.66, 0);
+      add(new THREE.ConeGeometry(0.21, 0.3, 12), petrol, 0, 1.82, 0);
+      add(new THREE.BoxGeometry(0.42, 0.55, 0.2), petrol, 0, 1.18, -0.26);
+      add(new THREE.BoxGeometry(0.56, 0.1, 0.34), amber, 0, 1.46, 0);
+    } else if (label === "Campfire") {
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        add(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6), graphite,
+          Math.cos(a) * 0.22, 0.1, Math.sin(a) * 0.22,
+          Math.PI / 2.4, 0, a);
+      }
+      add(new THREE.ConeGeometry(0.34, 0.95, 10),
+        new THREE.MeshBasicMaterial({ color: 0xc58a3a, transparent: true, opacity: 0.9 }),
+        0, 0.62, 0);
+      add(new THREE.ConeGeometry(0.18, 0.6, 10),
+        new THREE.MeshBasicMaterial({ color: 0xf2c14e, transparent: true, opacity: 0.95 }),
+        0, 0.55, 0);
+    } else if (label === "Sleeping place") {
+      add(new THREE.BoxGeometry(0.75, 0.18, 2.0), petrol, 0, 0.1, 0);
+      add(new THREE.BoxGeometry(0.6, 0.14, 0.45), concrete, 0, 0.16, -0.72);
+      add(new THREE.BoxGeometry(0.78, 0.06, 0.5), amber, 0, 0.2, 0.55);
+    } else if (label === "Workbench") {
+      add(new THREE.BoxGeometry(1.5, 0.12, 0.8), concrete, 0, 0.82, 0);
+      [[-0.65, -0.3], [0.65, -0.3], [-0.65, 0.3], [0.65, 0.3]].forEach(([x, z]) =>
+        add(new THREE.BoxGeometry(0.1, 0.82, 0.1), graphite, x, 0.41, z));
+      add(new THREE.BoxGeometry(0.55, 0.28, 0.4), amber, 0.25, 1.02, 0);
+    } else {
+      // Stash / generic item: solid crate with amber lid stripe.
+      add(new THREE.BoxGeometry(0.85, 0.6, 0.65), olive, 0, 0.3, 0);
+      add(new THREE.BoxGeometry(0.9, 0.12, 0.7), petrol, 0, 0.66, 0);
+      add(new THREE.BoxGeometry(0.92, 0.08, 0.18), amber, 0, 0.45, 0);
+    }
+    const spr = placedLabelSprite(THREE, label);
+    spr.position.y = label.startsWith("NPC") ? 2.35 : 1.55;
+    spr.userData = { studioObjectId: o.id, placedObject: o };
+    g.add(spr);
+    g.traverse((c) => { c.userData = { studioObjectId: o.id, placedObject: o }; });
+    return g;
+  }
+  window.buildPlacedPlaceholder = buildPlacedPlaceholder;
+  window.placedRoleLabel = placedRoleLabel;
+
   window.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;
   function renderPlaced3DObjectsOnMap() {
     refreshPlacedGroupOptions();
@@ -4071,9 +4173,14 @@
       fallbackCage.userData = { studioObjectId: o.id, placedObject: o };
       g.add(fallbackCage);
 
+      // 2b. Visible role placeholder until the real mesh loads;
+      // kept (with label) when the mesh is missing from mounted data.
+      const placeholder = buildPlacedPlaceholder(THREE, o);
+      g.add(placeholder);
+
       // 3. Load and attach the REAL 3D .OGF Model + DDS Texture from VFS!
-      const meshPath = (o.mesh || "dynamics\\equipments\\quest\\box_black.ogf").replace(/\\/g, "/");
-      if (typeof window.fetchOgfCached === "function" && typeof window.createThreeObjectFromOgfData === "function") {
+      const meshPath = (o.mesh || "").replace(/\\/g, "/");
+      if (meshPath && typeof window.fetchOgfCached === "function" && typeof window.createThreeObjectFromOgfData === "function") {
         const placedLevel = o.level || window.currentLevel || "l01_escape";
         const placedModelFailed = () => {
           // Paket AR: placed objects silently stayed wireframe
@@ -4095,6 +4202,8 @@
             child.userData = { studioObjectId: o.id, placedObject: o };
           });
           g.add(ogfObj);
+          g.remove(placeholder);
+          window.disposeStudioObject3D?.(placeholder);
           window.toggleMapLayers?.(); // wireframe/plain also for late OGFs
           // Adjust selection box to fit real OGF bounding box
           const box = new THREE.Box3().setFromObject(ogfObj);

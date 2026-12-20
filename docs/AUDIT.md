@@ -6531,3 +6531,18 @@ Offen / nur mit Nils' echter Installation verifizierbar:
 Farbwirkung mit vollständigen Basis-Texturen, Detail-Texturen
 aus Basis-Anomaly (in New-Levels-Testdaten fehlen sie, Ersatz-
 farben greifen), Tower-/Baum-Texturen, FPS auf der APU.
+
+## NPC-/Item-Meshes im Viewer (2026-12-20)
+
+- Befund: Mesh-Pfade der Promzone-Basis waren korrekt, aber Basis-OGFs
+  fehlen in den New-Levels-Testdaten; Fallback war nur ein blasser
+  Drahtkäfig, die Basis wirkte leer. Lagerfeuer hatte gar keinen Mesh-Pfad
+  und fiel auf eine falsche Standard-Box zurück.
+- Fix: Sichtbare Rollen-Platzhalter (humanoide Silhouette für NPCs,
+  Kiste/Schlafsack/Werkbank/Lagerfeuer für Items) mit Rollen-Label,
+  sofort sichtbar und durch das echte OGF ersetzt, sobald es lädt.
+  Fehlende Meshes behalten Silhouette + Label statt Unsichtbarkeit.
+  Lagerfeuer nutzt jetzt `dynamics/campfires/fireplace_1.ogf`.
+- Verifikation: Screenshots `npc-item-meshes-2026-12-20/`, 878 Tests grün.
+- Offen: Echte Basis-Meshes erst mit Anomaly-Installation/Download
+  verifizierbar; Platzhalter sind Editor-Marker, keine Spiel-Assets.
