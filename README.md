@@ -75,7 +75,8 @@ atlas, byte-budget caches, faster cold level loads with honest
 load progress) is
 **not in a release yet** — see the `Unreleased` section of
 [`CHANGELOG.md`](CHANGELOG.md) and the honest audit/blocker list in
-[`docs/AUDIT.md`](docs/AUDIT.md). Running from source (above) gets
+[`docs/AUDIT.md`](docs/AUDIT.md) (source repository only —
+not in the slim release archive). Running from source (above) gets
 you that state; treat it as alpha and keep backups.
 
 ---
@@ -90,7 +91,8 @@ you that state; treat it as alpha and keep backups.
 ## Development & Security
 
 - **Tests:** `python3 -m unittest discover -s tests` (standard library only,
-  no game files needed). CI runs the suite plus syntax checks on Linux and
+  no game files needed; `tests/` ships in the source repository only,
+  not in the slim release archive). CI runs the suite plus syntax checks on Linux and
   Windows for Python 3.10/3.11/3.12.
 - **Local API:** the web mode binds to `127.0.0.1` only and requires a
   per-start session token; foreign websites cannot call the API. Do not
@@ -99,7 +101,7 @@ you that state; treat it as alpha and keep backups.
   hashes documented there) — the editor needs no CDN at runtime.
 - **Audit:** the full Phase 1.5 audit (findings, fixes, open risks,
   3D-editor usability, checklist for testing on a real installation)
-  lives in [`docs/AUDIT.md`](docs/AUDIT.md).
+  lives in [`docs/AUDIT.md`](docs/AUDIT.md) (source repository only).
 - **Honest status:** this is an early alpha. Some advertised modules are
   not part of the repository yet; those endpoints answer
   `FEATURE_UNAVAILABLE` instead of pretending to work. Treat foreign mods

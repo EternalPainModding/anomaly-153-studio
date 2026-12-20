@@ -6,7 +6,12 @@ for S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (Author: EternalPain).
 Hardening (Phase 1.6): the package content is an ALLOWLIST of git-tracked
 files plus the explicitly named launcher/runtime binaries. Untracked
 working-tree data (index/spawns_parsed/, local settings, caches, user
-projects) is never packed. Archives are written deterministically
+projects) is never packed. Paket U: the archive is a slim end-user
+package -- dev-only tracked files (tests/, .github/, the internal
+audit/checklist docs, the release builder/gate itself, bench/DLL-build
+tools) and the other platform's launcher/native libs are excluded;
+docs/PLAYTEST.md and tools/build_promzone_base.py stay because the
+playtest guide needs them. Archives are written deterministically
 (normalised mtimes/owners, SOURCE_DATE_EPOCH honoured) to temp files and
 atomically renamed over the previous release only after both built.
 Nothing outside the releases directory is deleted or overwritten - the
@@ -155,11 +160,45 @@ def _safe_extract_zip(archive: Path, dest: Path) -> None:
         zf.extractall(dest_resolved)  # members validated above
 
 
-def populate_common_tree(stage_root: Path, root: Path = ROOT) -> None:
+# Paket U: tracked but dev-only -- never in the end-user archive.
+# (tests/ alone was 48 files / ~0.5 MB in the Paket T archive, plus
+# .github/, the internal audit + release checklist, and the release
+# builder/gate themselves.)  Kept on purpose: docs/PLAYTEST.md,
+# docs/promzone-base.md, tools/build_promzone_base.py (playtest step),
+# cli/anomaly_db_tool.py (user-facing .db0 tool), native launcher
+# sources (provenance for the shipped binaries).
+DEV_ONLY_PREFIXES = ("tests/", ".github/")
+DEV_ONLY_FILES = {
+    ".gitignore",
+    "docs/AUDIT.md",
+    "docs/RELEASE_CHECKLIST.md",
+    "cli/build_releases.py",
+    "cli/release_gate_check.py",
+    "tools/bench_payload_compression.py",
+    "tools/build_fast_cform.py",
+}
+# The other platform's launcher/native libs do not ship either.
+PLATFORM_EXCLUDES = {
+    "linux": {"launch_anomaly_studio.bat", "backend/fast_cform.dll"},
+    "windows": {"launch_anomaly_studio.sh", "backend/libfast_cform.so",
+                "backend/native/libxr_unpack.so"},
+}
+
+
+def _is_dev_only(rel: str, target: str | None = None) -> bool:
+    if rel in DEV_ONLY_FILES or rel.startswith(DEV_ONLY_PREFIXES):
+        return True
+    return target is not None and rel in PLATFORM_EXCLUDES.get(target, ())
+
+
+def populate_common_tree(stage_root: Path, root: Path = ROOT,
+                         target: str | None = None) -> None:
     """Stage ONLY git-tracked files (allowlist) + clean default settings.
 
     Untracked data is never copied: no index/spawns_parsed/ (derived
     from game data), no local settings, no caches, no user projects.
+    Dev-only tracked files (Paket U, see DEV_ONLY_*) and the other
+    platform's launcher/libs are excluded for *target*.
     Tracked symlinks are refused - copy2 would follow them and pack
     whatever they point at.
     """
@@ -168,7 +207,7 @@ def populate_common_tree(stage_root: Path, root: Path = ROOT) -> None:
         ["git", "ls-files"], cwd=root, text=True).splitlines()
     root_resolved = root.resolve()
     for rel in tracked:
-        if rel in (".gitignore",):
+        if _is_dev_only(rel, target):
             continue
         rel_path = Path(rel)
         if rel_path.is_absolute() or ".." in rel_path.parts:
@@ -289,7 +328,7 @@ def _build_targets(targets, root: Path, releases_dir: Path) -> dict:
             tmp_p = Path(tmp)
             if "linux" in targets:
                 lin_stage = tmp_p / "linux" / "AnomalyStudio"
-                populate_common_tree(lin_stage, root=root)
+                populate_common_tree(lin_stage, root=root, target="linux")
                 compile_linux_launcher(lin_stage / "AnomalyStudio", root=root)
                 (lin_stage / "launch_anomaly_studio.sh").chmod(0o755)
                 shutil.copy2(lin_stage / "launch_anomaly_studio.sh",
@@ -298,7 +337,7 @@ def _build_targets(targets, root: Path, releases_dir: Path) -> dict:
                 write_tar_gz_deterministic(lin_stage, tmps["linux"])
             if "windows" in targets:
                 win_stage = tmp_p / "windows" / "AnomalyStudio"
-                populate_common_tree(win_stage, root=root)
+                populate_common_tree(win_stage, root=root, target="windows")
                 shutil.copy2(win_exe, win_stage / "AnomalyStudio.exe")
                 if win_bat.is_file() and not win_bat.is_symlink():
                     shutil.copy2(win_bat, win_stage / "launch_anomaly_studio.bat")
@@ -354,10 +393,16 @@ def _check_extracted_tree(label: str, rdir: Path, required, errors: list) -> Non
             errors.append(
                 f"[{label} ARCHIVE] studio_settings.json must have "
                 "first_run_completed=false!")
+    target = label.lower() if label.lower() in PLATFORM_EXCLUDES else None
     for f in rdir.rglob("*"):
         if not f.is_file():
             continue
         rel = f.relative_to(rdir).as_posix()
+        if _is_dev_only(rel, target):
+            errors.append(
+                f"[{label} ARCHIVE] Dev-only file in end-user "
+                f"archive: {rel}")
+            continue
         if f.suffix.lower() in GAME_ASSET_EXTS:
             errors.append(f"[{label} ARCHIVE] Bundled game asset: {rel}")
             continue

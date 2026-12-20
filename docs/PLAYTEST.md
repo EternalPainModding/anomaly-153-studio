@@ -270,5 +270,5 @@ persönlichen Pfade/Usernamen in Logs mitschicken — Pfade ggf. durch
 | 7 FPS im Spiel | | |
 
 Offene Punkte, die dieser Playtest **nicht** klären muss (bekannt,
-siehe `docs/RELEASE_CHECKLIST.md`): Windows-DLL-Neubau, Versions-Bump,
+siehe `docs/RELEASE_CHECKLIST.md` im Source-Repo, nicht im Archiv): Windows-DLL-Neubau, Versions-Bump,
 CI auf GitHub, Mechaniker-Reparatur-Dialog, Balancing der Quests.
