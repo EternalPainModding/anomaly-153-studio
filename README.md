@@ -31,10 +31,10 @@ Go to [**Releases (`v0.1.1-alpha`)**](https://github.com/EternalPainModding/anom
 4. Click **Save & Mount VFS**. Anomaly Studio will immediately index all 68 `.db0` archives in the background.
 
 ### 3. First Steps in the Editor
-- **Tab 1 — 3D Map & Spawn Editor:** Pick any Anomaly level (e.g. `l01_escape`), click any 3D object or spawn to inspect it, or place new objects with **Snap to Ground (`G`)** and **Surface Normal (`N`)**.
-- **Tab 2 — 3D `.OGF` Model Viewer:** Browse and preview `.ogf` models and `.dds` textures directly from the `.db0` archives.
-- **Tab 3 — LTX Config Editor** and **Tab 4 — Addons & DB0 Packer:** Edit configs, run the pre-flight/spawn checks in the Console, then export your mod as a `.db0` file or MO2 `.zip` package.
-- **Tab 5 — Quests & Dialogs:** Create or edit quests and NPC dialogs in a visual node graph, edit conditions in the right-hand Inspector, or pick 3D target coordinates directly from the map. Tabs 6–8 cover particles, shader/engine assets, and the in-app Handbook; some of those panels are previews whose backends are not in this build yet (they say so instead of faking results).
+- **Tab 1 — Story, Dialog & Quest Builder:** Create or edit quests and NPC dialogs in a visual node graph, edit conditions in the right-hand Inspector, or pick 3D target coordinates directly from the map.
+- **Tab 2 — 3D World & Eden Placement:** Pick any Anomaly level (e.g. `l01_escape`), click any 3D object or spawn to inspect it, or place new objects with **Snap to Ground (`G`)** and **Surface Normal (`N`)**.
+- **Tab 3 — 3D Asset & `.OGF` Viewer:** Browse and preview `.ogf` models and `.dds` textures directly from the `.db0` archives.
+- **Tab 4 — `.db0` Export & Spawn Check:** Run the pre-flight/spawn checks in the Console, then export your mod as a `.db0` file or MO2 `.zip` package. **Tab 5** is the in-app Handbook & Shortcuts; further editor panels (particles, shaders/engine assets, LTX) are previews whose backends are partly not in this build yet (they say so instead of faking results).
 
 <details>
 <summary><b>Running from Source (Optional — Python 3.10+)</b></summary>
@@ -54,9 +54,9 @@ python3 backend/server.py
 ## Current Features in `v0.1.1-alpha` (Tech Demo)
 
 - **Direct `.db0` Virtual File System (VFS):** Streams levels, `.ogf` meshes, `.dds` textures, `.ltx` configs, and `.xml` dialogs directly from Anomaly's `db/*.db0` archives without unpacking.
-- **Visual Quest & Dialog Graph (Tab 5):** Drag-and-drop node connections, resizable property inspector, pre-flight syntax & softlock checks, and 3D map target picker (`LVID` / `GVID`).
-- **3D Level & Placement Preview (Tab 1):** Renders `level.cform` collision geometry, `level + level.geom` textured static meshes, 3D trees, `level.ai` navigation nodes, and `.ogf` spawns with a 3D Transform Gizmo (`Move`, `Rotate`, `Scale`, `Snap to Ground [G]`, `Surface Normal [N]`, `Grid Snap`) and automatic `alife_create` Lua spawn script generation.
-- **`.OGF` Viewer & `.db0` / MO2 Exporter (Tabs 2 & 4):** Live `.ogf` + `.dds` model preview, pre-flight validation console, `Ctrl+Z` / `Ctrl+Y` Undo/Redo, crash-recovery autosave, and standalone `.db0` / `.zip` export.
+- **Visual Quest & Dialog Graph (Tab 1):** Drag-and-drop node connections, resizable property inspector, pre-flight syntax & softlock checks, and 3D map target picker (`LVID` / `GVID`).
+- **3D Level & Placement Preview (Tab 2):** Renders `level.cform` collision geometry, `level + level.geom` textured static meshes, 3D trees, `level.ai` navigation nodes, and `.ogf` spawns with a 3D Transform Gizmo (`Move`, `Rotate`, `Scale`, `Snap to Ground [G]`, `Surface Normal [N]`, `Grid Snap`) and automatic `alife_create` Lua spawn script generation.
+- **`.OGF` Viewer & `.db0` / MO2 Exporter (Tabs 3 & 4):** Live `.ogf` + `.dds` model preview, pre-flight validation console, `Ctrl+Z` / `Ctrl+Y` Undo/Redo, crash-recovery autosave, and standalone `.db0` / `.zip` export.
 - **Interface Languages:** English (`EN` primary) + Russian (`RU (Exp)` experimental preview).
 
 ---

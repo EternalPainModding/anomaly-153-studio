@@ -292,7 +292,7 @@
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:24px;">
             <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
-              <h3 style="color:#4ade80;font-size:15px;margin-top:0;">1. 3D Map & Spawn Editor</h3>
+              <h3 style="color:#4ade80;font-size:15px;margin-top:0;">Tab 2 — 3D World & Eden Placement</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
                 <li><b>Camera Controls:</b> Left-click orbit, right-click pan, scroll wheel zoom, or <code>Arrow Keys + PgUp/PgDn</code> for free flight.</li>
                 <li><b>Place Object:</b> Pick a <b>Quick-Spawn Preset</b> at the top, click <b>Place Object</b>, and click directly on the 3D terrain (automatic AI node lookup for LVID/GVID).</li>
@@ -302,9 +302,9 @@
             </div>
 
             <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
-              <h3 style="color:#38bdf8;font-size:15px;margin-top:0;">5. Quests, Storylines, Dialogs & Loadscreen Tips</h3>
+              <h3 style="color:#38bdf8;font-size:15px;margin-top:0;">Tab 1 — Story, Dialog & Quest Builder</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li>Open Tab <b>5. Quests & Dialogs</b>.</li>
+                <li>Open Tab <b>1. Story, Dialog & Quest Builder</b>.</li>
                 <li>Select a campaign at the top left, or <b>Custom graph</b> for your own nodes without a campaign. Your saved graph per campaign/dialog/custom canvas is restored on load; <b>Reset Graph…</b> returns it to the fresh config state (asks first, keeps a backup, Ctrl+Z undoes).</li>
                 <li>Click any node in the <b>visual node graph</b>: The right inspector shows the live <b>Quest Title & Description (EN / RU)</b>, preconditions (<code>condlist</code>), rewards (<code>on_complete</code>), and linked dialogs.</li>
                 <li>Under <b>Loadscreen Tips</b> you can edit all 103 loadscreen strings (<code>ls_tip_1</code> to <code>ls_tip_100</code>) or add custom tips.</li>
@@ -312,9 +312,9 @@
             </div>
 
             <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
-              <h3 style="color:#f59e0b;font-size:15px;margin-top:0;">4. Direct .db0 Mod Archive Export & Pre-Flight Check</h3>
+              <h3 style="color:#f59e0b;font-size:15px;margin-top:0;">Tab 4 — .db0 Export & Spawn Check</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li>Click <b>Export .db0</b> in the top bar or open Tab <b>4. Addons & DB0 Packer</b>.</li>
+                <li>Click <b>Export .db0</b> in the top bar or open Tab <b>4. .db0 Export & Spawn Check</b>.</li>
                 <li>The Studio packs all your modified quests, string tables, loadscreen tips, and configs <b>strictly locally</b> into a ready-to-use <code>.db0</code> or <code>.zip</code> archive under <code>exports/</code>.</li>
                 <li>The archive contains a valid Anomaly 1.5.3 <code>.db0</code> / <code>gamedata/</code> structure and <code>meta.ini</code> for <b>Mod Organizer 2 (MO2)</b>.</li>
               </ul>
