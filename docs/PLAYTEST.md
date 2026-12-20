@@ -213,6 +213,18 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    neben **Kamera-Pos** eintippen, **Save view**, Kamera
    wegbewegen, Eintrag wählen → Sprung zurück; gleicher
    Name nochmal → Verweigerung; **Delete view** löscht.
+   **Ehrliche Fehler (Paket AK):** 2+ Objekte selektieren →
+   **Delete Selected** → In-App-Dialog (kein Browser-Dialog,
+   Cancel fokussiert), Esc → Objekte bleiben; erneut +
+   **Delete** → weg, Ctrl+Z → zurück. Console-**Copy** →
+   Erfolgs-Toast nur bei Erfolg. Optional: Backend stoppen,
+   Graph editieren → „Graph not saved … retry“-Toast +
+   Badge „Validation: unavailable“; Backend starten,
+   editieren → speichert und validiert wieder.
+   **Melden, wenn:** ein Dialog wie ein Browser-`confirm`
+   aussieht, „copied“/„Validation: OK“ behauptet wird,
+   obwohl Backend/Clipboard nicht erreichbar waren, oder
+   Autosave nach einem Ausfall nie wieder speichert.
    **Melden, wenn:** Vorschau-Dateiname ≠ echte Datei,
    Warnungen fehlen oder ein Bookmark nach Browser-Neustart
    weg ist, obwohl der Toast „stored in this browser“ sagte. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt

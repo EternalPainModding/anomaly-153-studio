@@ -5157,3 +5157,138 @@ Request, Doppelklick-Schutz, Warnungen sichtbar. Vorher hartcodiert
 `1.0.0`/`EternalPain`. QA-Automation (`qa_auto`) behält den
 direkten Pfad mit den alten Defaults. 4 neue Tests, Suite 761 grün.
 Offen unverändert: Blocker 1 Playtest, 2 DLL, 3 Versions-Bump, 5 CI.
+
+## Paket AK: Ehrliche Fehler statt Fake-Erfolg (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
+Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
+Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
+bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
+größerer Interaktions-Umbau, History-Persistenz ein eigenes
+Restore-Konzept. Beim Scan nach den größten hier lösbaren
+Resten kamen echte Fehler statt Kosmetik heraus — vier
+Fake-Erfolg-/Stille-Tod-Pfade plus ein Test-/Cache-Bug:
+
+### Umgesetzt
+
+- **Graph-Autosave starb still für immer:** Ein Netzwerk-Throw
+  in `persistGraphNow` rejectete die Save-Chain selbst; der
+  Debounce-Caller schluckt Rejections, also lief danach kein
+  Autosave mehr, ohne jede Meldung. Jetzt wird der Throw
+  gefangen, einmal pro Graph-Zustand ehrlich getoastet
+  („Graph not saved … autosave will retry on the next edit“),
+  die Signatur bleibt dirty (nächster Edit/Flush retryt) und
+  die Chain bleibt am Leben. Restore eines gespeicherten
+  Graphen meldet einen Netzwerkfehler jetzt per Toast statt
+  nur in der Konsole (frischer Graph ohne Hinweis, dass ein
+  gespeicherter nicht geladen werden konnte).
+- **Validation-Badge log „OK“:** Scheiterte die Live-
+  Validierung (Netzwerk/JSON/HTTP), blieb das alte
+  „Validation: OK“ stehen und die vorab gesetzte Signatur
+  blockierte jeden Retry desselben Graphen. Jetzt:
+  Badge „Validation: unavailable“, Panel sagt „The graph was
+  not checked — this is not an OK result“, Signatur wird
+  gelöscht (Retry beim nächsten Edit/Schedule), Caller
+  bekommen ehrlich `{ok:false}` statt eines stale Resultats.
+- **Copy-Buttons behaupteten „Copied“:** Launch-Command
+  (Play-in-Engine), Quest-Snippets, Console-Log und Lua-Script
+  toasteten Erfolg unabhängig vom Clipboard-Ergebnis (fehlende
+  API oder Reject = stiller Fake-Erfolg, teils unbehandelte
+  Rejection). Neuer Shared-Helper `studioCopyText` in
+  `studio_utils.js`: Erfolg erst nach erfolgreichem Write,
+  leerer Text wird verweigert (würde das Clipboard des Users
+  leeren), Fehler landen im Toast mit manueller Alternative.
+- **Letzte native `confirm()`-Dialoge weg:** Multi-Delete und
+  LTX-Override-Delete fragen jetzt im In-App-Dialog
+  (`studioConfirm`, Shared-Utils): Titel/Message nur per
+  `textContent` (Objekt-/Dateinamen werden nie als HTML
+  geparst), Cancel ist fokussiert, Esc/Backdrop = Cancel,
+  Fokus kehrt zum Auslöser zurück, parallele Aufrufe queuen
+  statt zu stapeln, ohne DOM wird nie auto-bestätigt. Im
+  Frontend gibt es jetzt weder `prompt(` noch
+  `window.confirm(`/`window.alert(`.
+- **Cache-Registry + AJ-Test-Isolation (Fund beim Suite-Lauf):**
+  Die volle Suite (`unittest discover`) war rot
+  (`test_invalidation_clears_real_module_caches`), isoliert
+  grün. Ursache: Der AJ-Test importierte
+  `backend.quest_logic_service` — eine zweite Modulinstanz,
+  deren Cache-Invalidator die Registrierung der ersten
+  Instanz ersetzte (`register_cache_invalidator` = replace),
+  sodass deren `STRING_CACHE` nie mehr invalidiert wurde.
+  Außerdem schrieb der AJ-Test echt ins Repo
+  (`qa_aj_quest` in `index/quests_custom_overrides.json`,
+  Zip in `exports/`). Fixes: Registry behält jetzt alle
+  distinkten Invalidatoren pro Name (doppelt leeren ist
+  harmlos, einen auslassen nicht); AJ-Test importiert das
+  Top-Level-Modul wie alle anderen Suiten und schreibt nur
+  noch in ein Temp-Verzeichnis.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien außerhalb des Repos, kein Mount
+(Level-404 ehrlich), Server nur 127.0.0.1:8799, danach
+beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-ak/`.
+Ehrlich: erster QA-Lauf prüfte den Lua-Copy-Button, der ohne
+geöffnetes Projekt-Panel nicht im DOM ist (Klick ins Leere,
+kein Fake-Pass — Ergebnis war `false`/`null`); zweiter Lauf
+nutzte den echten Console-Copy-Button und lief sauber.
+
+- Validate-Request per Route abgebrochen →
+  `{ok:false, error:"Failed to fetch"}`, Badge
+  „Validation: unavailable“, Panel ehrlich (`01`); Route
+  wieder frei → Retry liefert `error_count 0`, Badge
+  „Validation: OK“ (`02`).
+- Confirm-Dialog mit HTML im Titel/Message: wörtlich als Text
+  gerendert, kein `<img>` injiziert, kein `onerror` gefeuert,
+  Cancel fokussiert (`03`), Esc → `false`, Overlay weg.
+- Echter Delete-Selected-Flow (2 Objekte selektiert): Dialog
+  nennt Zahl + Namen (HTML im Namen als Text, `04`), Cancel →
+  `{ok:false, cancelled:true}`, beide Objekte bleiben.
+- Clipboard-Write rejectet („denied by QA“) → Toast
+  „Copy failed (denied by QA) …“, kein „copied“-Fake (`05`);
+  Write ok → Log-Inhalt wirklich übergeben + Erfolgs-Toast
+  (`06`).
+- 0 Page-Errors; Responses ≥400 nur die Mount-404s ohne
+  Spieldaten (CFORM/Geom/AI/Terrain-Splat).
+
+### Tests
+
+Neu `tests/test_paket_ak_honest_failures.py` (10 Tests):
+Copy-Kern echt unter Node (leer/null/keine API/Reject/ok,
+Confirm ohne DOM = `false`); kein `window.confirm(`/`alert(`
+mehr im Frontend, Confirm-Kern text-only + Cancel-Fokus +
+Esc; Autosave-Kern aus der ausgelieferten Datei extrahiert
+und echt unter Node (Fetch-Throw → ehrlich `ok:false`, dirty,
+Retry desselben Graphen speichert, späterer Edit speichert
+weiter, genau ein Fehler-Toast); Validierungs-Kern echt unter
+Node (Throw + HTTP 500 → Badge unavailable, Panel ehrlich,
+Signatur frei, danach OK); Registry behält beide
+Invalidatoren. Gesamtsuite: 761 → **771 grün**
+(1 env-gated Skip, `unittest discover`, `TMPDIR` im
+Workspace; vorher war discover durch den AJ-/Registry-Bug
+rot), Node-Syntaxchecks aller `frontend/*.js` sauber, kein
+Index-/Exports-Dreck im Arbeitsbaum nach der Suite. Ruff
+hier nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Delete-Selected-/LTX-Delete-Dialoggefühl, Copy-Buttons
+und — falls das Backend mal weg ist — Autosave-/Validation-
+Fehlermeldungen), Blocker 2 (DLL-Neubau), Blocker 3
+(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen,
+bewusst: Gruppen-Hierarchie, Dialog-Editor-Tiefe +
+Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
+Rotation (Nils' Entscheidung), globale Stores (Migration),
+Mesh-Kanten-Align (Bounding-Boxes im Backend), Drag aus der
+Liste, History-Persistenz über Browser-Neustart (eigenes
+Restore-Konzept). Go/No-Go unverändert: **GO für
+Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
+Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+`docs/PLAYTEST.md`.

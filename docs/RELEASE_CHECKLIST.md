@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AI, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AK, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AI).
+(Pakete A–AK).
 
 ## Offene Blocker
 
@@ -47,6 +47,8 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AK: ehrliche Fehler statt Fake-Erfolg — Graph-Autosave stirbt bei einem Netzwerkfehler nicht mehr still für immer (Toast + Retry beim nächsten Edit), Live-Validierung zeigt bei Backend-Ausfall „Validation: unavailable“ statt eines stale „OK“ und retryt, Copy-Buttons (Launch-Command, Snippets, Console-Log, Lua-Script) behaupten „copied“ erst nach erfolgreichem Clipboard-Write, die letzten nativen `confirm()`-Dialoge (Multi-Delete, LTX-Override-Delete) sind In-App-Dialoge (Cancel fokussiert, Esc = Cancel, Namen als Text). Fund dabei: Cache-Registry behält jetzt alle Invalidatoren (eine doppelt geladene Modulinstanz stahl sonst die Registrierung) und der AJ-Test schreibt nicht mehr ins echte Repo. Suite 771 grün.
+Erledigt seit Paket AJ: Single-Quest-Export nutzt dasselbe Mod-Archiv-Panel wie Export-All (Name/Version/Autor editierbar, Vorschau, Warnungen; vorher hartcodiert).
 Erledigt seit Paket AI: letzte `prompt()`-Flows weg — Mod-Archiv-Panel (Name/Version/Autor editierbar statt hartcodiert, Vorschau des exakten `exports/<name>_v<version>.zip` inkl. Sanitizing-Ansage, leerer Name verweigert, Button während Export deaktiviert, Netzwerkfehler + Backend-Warnungen ehrlich in der Statuszeile; Single-Quest-Export meldet Fehler jetzt statt still zu scheitern) + Kamera-Bookmarks per Namensfeld (Save/Delete view, Duplikate verweigert, Cap 100/80, Storage-Fehler ehrlich gemeldet; Löschen ging vorher gar nicht). Im Frontend kein `prompt(` mehr.
 Erledigt seit Paket AH: Per-Objekt-Hide/Solo/Show-All (Placement-Panel, persistiert, ein Undo-Schritt, versteckte Objekte `[hidden]` in der Liste + Zähler, still exportiert, Kopien starten sichtbar) + Level-Load-Abbrechen (Cancel-Button während des Loads, AbortController auf den vier Daten-Fetches, ehrlicher Abbruch-Zustand mit Save-Sperre; gestartete Textur-Builds werden verworfen statt abgebrochen) + Quest-Item-Cloner als Panel statt drei `prompt()`-Dialogen (Vorschau der exakten Section/String-ID, leere Section verweigert, Replace wird angesagt; Bug-Fund: Anzeigename landete als `inv_name` in LTX/XML, jetzt `st_<section>_name`).
 Erledigt seit Paket AG: Plain-Texturmodus (Layers-Menü,
@@ -227,6 +229,14 @@ nur lokal.
       **Item Cloner** im Quest-Tab: Panel statt Prompts,
       Vorschau prüfen, klonen, in-game Name des Items prüfen
       (`st_<section>_name`), erneut klonen → Replace-Ansage.
+      Ehrliche Fehler/Dialoge: **Delete Selected** mit 2+
+      Objekten → In-App-Dialog (Cancel fokussiert, Esc bricht
+      ab, Objekte bleiben), erneut + **Delete** → weg, Ctrl+Z
+      zurück. Console-**Copy**-Button → „copied“ nur bei
+      Erfolg. Backend kurz stoppen, Graph editieren →
+      Autosave-Toast „Graph not saved … retry“, Badge
+      „Validation: unavailable“ (kein stale OK); Backend
+      wieder starten, editieren → speichert/validiert wieder.
       Mod-Archiv/Bookmarks: **Export All Custom (.zip)** →
       Panel, Name/Version ändern, Vorschau-Dateiname prüfen,
       exportieren (Warnungen in der Statuszeile?), Zip in MO2

@@ -14,6 +14,23 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Honest failures (Paket AK): a network hiccup during graph
+  autosave no longer kills every later autosave silently --
+  the failure is toasted once and the save retries on the
+  next edit; a failed live validation shows
+  **Validation: unavailable** instead of leaving a stale
+  "Validation: OK" badge standing (and retries instead of
+  being blocked by its own signature); copy buttons (launch
+  command, quest snippets, console log, Lua script) only
+  claim "copied" after the clipboard write really succeeded;
+  the last native `confirm()` dialogs (multi-delete, LTX
+  override delete) are in-app dialogs now (Cancel focused,
+  Esc cancels, names rendered as text).  Also fixed: the
+  cache registry keeps every invalidator instead of letting
+  a doubly-loaded module instance steal the registration,
+  and a test that wrote into the real `index/`/`exports/`
+  is isolated.  Single-quest export (Paket AJ) uses the same
+  name/version/author panel as Export All.
 - Last prompt dialogs gone (Paket AI): **Export All Custom
   (.zip)** opens a panel -- mod archive name, version and
   author are editable (they were hardcoded), the preview
