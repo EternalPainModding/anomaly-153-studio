@@ -150,5 +150,21 @@ class TestB03DialogCampaignEmptyState(unittest.TestCase):
         self.assertIn("dialogs_returned", server)
 
 
+class TestB12SmallLayout(unittest.TestCase):
+    def test_1024_keeps_row_layout_with_inflow_toolbar(self):
+        block = CSS[CSS.index("@media (max-width: 1024px)"):]
+        block = block[: block.index("@media (max-width: 760px)")]
+        self.assertNotIn("flex-direction: column", block)
+        self.assertIn("min-width: 0", block)
+        wide = CSS[CSS.index("@media (max-width: 1280px)"):]
+        wide = wide[: wide.index("@media (max-width: 1024px)")]
+        self.assertIn("position: static !important", wide)
+        self.assertIn("overflow-y: auto", wide)
+
+    def test_stacking_only_below_760(self):
+        block = CSS[CSS.index("@media (max-width: 760px)"):]
+        self.assertIn("flex-direction: column", block)
+
+
 if __name__ == "__main__":
     unittest.main()

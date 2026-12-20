@@ -55,7 +55,42 @@ header {
   .nav-btn { padding: 4px 8px !important; font-size: 11px !important; }
 }
 
+/* B-12: at 1024x700 the old breakpoint stacked sidebar (30vh) +
+   viewport (54vh) + inspector (30vh) in a column, leaving the 3D
+   viewport a narrow strip with the absolute toolbar on top of it.
+   Keep the tab layout (row) down to small widths instead: narrower
+   sidebars, toolbar in flow (scrollable, never overlaying the map),
+   HUD hidden. Only truly narrow windows stack vertically. */
+@media (max-width: 1280px) {
+  .sidebar { width: 230px !important; }
+  .sidebar-right { width: 260px !important; }
+  .viewport-toolbar {
+    position: static !important;
+    max-height: 96px;
+    overflow-y: auto;
+    flex-shrink: 0;
+  }
+  .hud-overlay { display: none !important; }
+}
+
 @media (max-width: 1024px) {
+  .sidebar { width: 200px !important; min-width: 180px; }
+  .sidebar-right { width: 225px !important; min-width: 200px; }
+  .viewport-container {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+  #mapCanvas, #ogfCanvas {
+    flex: 1 1 auto;
+    min-height: 240px;
+  }
+  .viewport-toolbar { max-height: 84px; }
+  header { padding: 4px 8px !important; }
+  .brand span.badge { display: none; }
+}
+
+@media (max-width: 760px) {
   .workspace.active {
     flex-direction: column;
     overflow-y: auto;
@@ -70,6 +105,7 @@ header {
   }
   .viewport-container {
     min-height: 54vh;
+    flex-shrink: 0;
   }
 }
 
