@@ -621,3 +621,84 @@ Frontend/Parser/CLI/Fuzz +40), `compileall` und `node --check`
 für alle Frontend-Dateien OK. Ruff: Backend-Teilbereich mit
 Ruff 0.17.8 sauber geprüft; auf der Integrations-VM nicht
 installiert, CI prüft es beim ersten Push.
+
+---
+
+## QA-Fixes 20.12.2026 (Paket A, Browser-Playtest)
+
+Quelle: QA-Bericht 20.12.2026 (New-Levels-Testdaten, kein Basis-
+Anomaly). Kein Push/Tag, Tab-Layout unverändert, nichts aus
+experimental/dev/Cursor übernommen.
+
+- **B-08 (HOCH, Blocker):** Toolbar-Preset defaultete auf
+  `clone` und überschrieb das Inspector-Preset (Quest Box), sodass
+  Platzieren ohne Auswahl scheiterte. Default ist jetzt
+  „Preset: Inspector (right)“ (`value=""`); Clone greift nur bei
+  expliziter Auswahl, sonst gilt das rechte Preset. Clone ohne
+  Auswahl meldet klar, was zu tun ist.
+- **B-09/B-10:** Placed-Objects-Liste und Inspector aktualisieren
+  jetzt synchron mit dem Klick (optimistisches Platzieren mit
+  Pending-Eintrag + Rollback bei Fehler; Move/Rotate lokal anwenden,
+  Inspector/Liste sofort syncen, bei Backend-Fehler zurückrollen).
+  Das Backend-`objects`-Array ist level-gefiltert; das bearbeitete
+  Objekt wird per Upsert nie still aus der Liste fallen gelassen.
+  Undo/Redo syncen Inspector/Liste und löschen eine veraltete
+  Auswahl.
+- **B-11:** „Undo applied“ 3× pro Klick war kein dreifaches Undo,
+  sondern `pollConsoleLogs` ohne In-Flight-Guard: Intervall-,
+  Undo- und Autosave-Poll holten mit derselben `since_id` dieselben
+  Einträge und hängten sie mehrfach an. Jetzt Single-Flight mit
+  einem gequeueten Follow-up, Dedupe per Log-ID und Generation-
+  Zähler gegen Clear-Races. Verifiziert: ein Backend-Undo = ein
+  Schritt = ein Logeintrag (Unit-Test + Live-Smoke).
+- **B-03:** Quest-Badge zeigte hartcodierte 611/1.016/103, während
+  Campaign-Select und Dialog-Liste ohne Basis-Configs leer waren.
+  Badge zeigt jetzt die echten Backend-Zähler; Campaign-Select ist
+  im Leerzustand deaktiviert mit Erklärung, Story/Dialog/Tips-Listen
+  haben ehrliche Leerzustände („No dialogs found“ + Hinweis auf
+  Settings/Basis-Pfad), Dialog-`preview`-Feld wird genutzt,
+  Trunkierung (250 von N) wird ausgewiesen. `/api/quests/overview`
+  liefert zusätzlich `base_data_available`, `dialogs_returned` und
+  `message_en`. Ohne Basis-Installation bleiben die Listen leer —
+  das ist korrekt, jetzt aber erklärt.
+- **B-12:** Bei 1024×700 stapelte der alte Breakpoint Sidebar/
+  Viewport/Inspector in eine Spalte (Viewport-Streifen, absolute
+  Toolbar über der Karte). Jetzt bleibt die Reihen-Anordnung bis
+  760 px: schmalere Sidebars, Toolbar ab 1280 px im Fluss
+  (scrollbar, kein Overlay), HUD ausgeblendet, Viewport mit
+  `min-width: 0`. Tab-Layout unverändert.
+- **B-01:** Start lädt nicht mehr blind `l01_escape`. Das
+  `available`-Flag der Level-Summary entscheidet: `l01_escape`
+  wenn gemountet, sonst erstes verfügbares Level, sonst ehrlicher
+  Leerzustand ohne Ladeversuch/404-Toast. Nicht verfügbare Level
+  sind in der Liste als „not in mounted data“ markiert.
+- **B-02:** LTX-Endpunkt unterscheidet `INVALID_LTX_PATH` (400,
+  Traversal) von `LTX_NOT_FOUND` (404, Datei fehlt in den
+  gemounteten Daten). Der Start-Ladeversuch (`w_ak74.ltx`) ist
+  still und zeigt einen ehrlichen Status statt Fehler-Toast.
+- **B-05:** OGF-Viewer zeigt bei fehlendem Modell einen Leerzustand
+  mit Pfad, Grund und nächster Aktion statt leerer Fläche;
+  Start-Ladeversuch ohne Fehler-Toast.
+- **B-06:** Mod-Import bietet keine Cache-/Helper-Ordner mehr an
+  (`[MO2]_tex_cache`, `*_cache`, `overwrite`, Separatoren) und
+  keine Ordner ohne Spielinhalt; der Import-Endpunkt lehnt
+  Cache-Ordner mit `NOT_A_MOD` ab. Der Scan ist dabei von vier
+  `rglob`-Läufen auf einen reduziert.
+- **B-07:** Grass-Label heißt „3D Grass (level.details): ON/OFF“;
+  die Erklärung (Terrain-Splat ändert sich nicht) steht im Tooltip
+  statt widersprüchlich im Button.
+
+Tests: 304 → **324 grün** (20 neue Regressionstests in
+`tests/test_qa_fixes_20261220.py`), `node --check` für alle
+Frontend-Dateien OK. Live-Smoke gegen New-Levels-Testdaten
+(127.0.0.1, Server danach beendet): Overview meldet nur die fünf
+New-Levels als `available`, Quests-Overview ehrlich
+`base_data_available: false`, LTX `LTX_NOT_FOUND`, Placement
+place/move/rotate/undo/redo/delete auf Promzone OK mit genau
+einem Undo-/Redo-Logeintrag.
+
+Offen (bewusst, braucht Nils/Basis-Installation): Browser-
+Verifikation der UI-Fixes am echten Bild (Default-Platzieren,
+1024×700-Layout, Inspector-Sync), Basis-Texturen/FPS auf der
+5600G-APU, MO2-Export und Play-in-Engine. B-04 aus dem QA-Bericht
+war nicht Teil von Paket A.
