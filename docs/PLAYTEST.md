@@ -202,7 +202,20 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    Item-Namen prüfen, erneut klonen → Replace-Ansage.
    **Melden, wenn:** versteckte Objekte im Export fehlen,
    Cancel einen halb geladenen Zustand hinterlässt oder
-   das geklonte Item in-game keinen/falschen Namen zeigt. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
+   das geklonte Item in-game keinen/falschen Namen zeigt.
+   **Mod-Archiv/Bookmarks (Paket AI):** Quest-Tab →
+   **Export All Custom (.zip)** → Panel (kein Prompt),
+   Name z. B. „Mein Mod!“ + Version ändern → Vorschau muss
+   den exakten Zip-Dateinamen zeigen (Sanitizing angesagt),
+   exportieren → Download + Statuszeile mit Größe/Dateizahl
+   (Warnungen werden gezeigt, nicht verschwiegen), Zip in
+   MO2 installieren und prüfen. Map-Tab: Bookmark-Namen
+   neben **Kamera-Pos** eintippen, **Save view**, Kamera
+   wegbewegen, Eintrag wählen → Sprung zurück; gleicher
+   Name nochmal → Verweigerung; **Delete view** löscht.
+   **Melden, wenn:** Vorschau-Dateiname ≠ echte Datei,
+   Warnungen fehlen oder ein Bookmark nach Browser-Neustart
+   weg ist, obwohl der Toast „stored in this browser“ sagte. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
    hinterher, Undo nimmt mehr/weniger als einen Schritt zurück.
 
 ## 5. FPS messen (Editor)

@@ -5011,3 +5011,139 @@ Browser-Neustart (eigenes Restore-Konzept), restliche
 Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup
 aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AI: Letzte prompt()-Flows weg — Mod-Archiv-Panel + Kamera-Bookmarks (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
+Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
+Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
+bräuchte Bounding-Boxes im Backend, History-Persistenz ein
+eigenes Restore-Konzept, Drag aus der Liste ein größerer
+Interaktions-Umbau. Der größte hier lösbare Rest war das Paar,
+das Paket AH ausdrücklich offen ließ: die letzten zwei
+`window.prompt()`-Flows (Kamera-Bookmark, Mod-Archivname).
+Beim Prüfen kamen echte Härtungslücken dazu statt nur
+Dialog-Kosmetik: Version/Autor waren hartcodiert, der exakte
+Zip-Dateiname (inkl. Sanitizing) war nirgends sichtbar, ein
+Doppelklick rannte zwei Exporte auf dieselbe Datei, ein
+Netzwerkfehler war eine unbehandelte Rejection ohne jede
+Rückmeldung, Backend-Warnungen wurden im Erfolgs-Toast
+verschwiegen, Bookmarks ließen sich nie löschen (die Liste
+wuchs nur), doppelte Namen stapelten sich ununterscheidbar,
+und ein `localStorage`-Fehler warf erst nach dem
+In-Memory-Push (Bookmark schien gespeichert, war es nicht).
+
+### Umgesetzt
+
+- **Mod-Archiv-Panel statt Prompt:** **Export All Custom
+  (.zip)** öffnet ein Panel (Name/Version/Autor editierbar,
+  vorher hartcodiert `1.0.0`/`EternalPain`), Live-Vorschau des
+  exakt geschriebenen `exports/<safe>_v<version>.zip`
+  (Sanitizing wird angesagt; die JS-Kerne spiegeln
+  `build_moddb_addon_zip` + `sanitize_component` exakt und
+  werden im Test gegen die Backend-Implementierung geprüft),
+  leerer/zu langer Name wird vor jedem Request verweigert
+  statt still durch einen Backend-Default ersetzt, leerer
+  Autor/Version werden als Backend-Default angesagt.
+  Export-Button ist während des Laufs deaktiviert
+  (Doppelklick-Race), Netzwerk-/JSON-Fehler landen in der
+  Statuszeile („Nothing was downloaded“), Ergebniszeile nennt
+  Datei/Größe/Dateizahl und zeigt Backend-Warnungen
+  (vorher verschwiegen). Gleicher Dateiname ersetzt das alte
+  Archiv — steht im Panel.
+- **Bug-Fund dabei:** Der Single-Quest-Export
+  (`exportSingleQuestMo2Zip`) gab bei `ok:false` still
+  zurück und warf bei Netzwerk-/JSON-Fehlern unbehandelt —
+  ein fehlgeschlagener Export sah exakt aus wie ein
+  erfolgreicher, der nur noch nicht heruntergeladen hatte.
+  Jetzt ehrlicher Fehler-Toast + Inspector-Zeile, Warnungen
+  werden auch dort gezeigt. Version/Autor bleiben dort
+  bewusst abgeleitet/hartcodiert (Name kommt aus der
+  Quest-ID), nur die Fehler-Ehrlichkeit ist gefixt.
+- **Kamera-Bookmarks ohne Prompt:** Namensfeld in der
+  Map-Toolbar (Enter speichert, „View N“ vorbefüllt),
+  **Save view**/**Delete view** (Löschen ging vorher gar
+  nicht), doppelte Namen werden case-insensitiv verweigert
+  statt überschrieben/gestapelt, Cap 100 Bookmarks / 80
+  Zeichen pro Name, Lade-Sanitize verwirft Junk/Duplikate
+  und kappt die Liste, `localStorage`-Fehler wird ehrlich
+  gemeldet („kept for this session only … gone after a
+  reload“ bzw. beim Löschen „may reappear“).
+- Im gesamten Frontend gibt es jetzt kein `prompt(` mehr
+  (Test pinnt das; die zwei `confirm()` für destruktive
+  Aktionen — Multi-Delete, LTX-Override-Delete — bleiben
+  bewusst). Handbuch um beide Flows ergänzt.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien außerhalb des Repos, kein Mount
+(Level-404 ehrlich), Server nur 127.0.0.1:8798, danach
+beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-ai/`.
+Ehrlich: QA-Lauf 1 scheiterte, weil das
+Erststart-Settings-Modal (kein Mount in der isolierten
+Kopie) den Klick abfing; Lauf 2 schloss es über seinen
+echten Close-Button und lief sauber.
+
+- Echter Klick auf **Export All Custom (.zip)** → Panel,
+  Name „My QA Mod!“ + Version „2.0 beta“ → Vorschau „Will
+  write exports/My_QA_Mod_v2.0_beta.zip (name/version
+  sanitized to this form)“ (`01`). Export → Download
+  `My_QA_Mod_v2.0_beta.zip`, Status „Created … (6110 bytes,
+  11 included file(s)). Warnings: Quest item mesh(es) not
+  copied …“ — die Warnungen (fehlendes OGF ohne Mount)
+  zeigt das Panel jetzt, der alte Toast verschwieg sie
+  (`02`). Leerer Name → Vorschau + Status verweigern
+  ehrlich, kein Request (`03`).
+- Single-Quest-Export mit per Route abgebrochenem
+  Export-Request → `{ok:false, error:"Failed to fetch"}` +
+  Fehler-Toast statt Stille (`04`).
+- Map-Tab: „QA Bahnhof“ ins Feld, echter **Save view**-Klick
+  → Kamera-Pos (1), Toast, localStorage enthält Position/
+  Target (`05`). Gleicher Name in anderer Schreibweise →
+  verweigert, weiter 1 Eintrag (`06`). Eintrag wählen
+  (Sprung), **Delete view** → Kamera-Pos (0),
+  localStorage `[]` (`07`).
+- 0 Page-Errors; Responses ≥400 nur die Mount-404s ohne
+  Spieldaten (CFORM/Geom/AI/Terrain-Splat).
+
+### Tests
+
+Neu `tests/test_paket_ai_prompt_panels.py` (11 Tests): kein
+`prompt(`-Aufruf mehr im gesamten Frontend; Mod-Archiv-Kern
+echt unter Node, Vorschau-Dateiname gegen die
+Backend-Sanitizer (`sanitize_component` importiert,
+`safe_name`-Regex gespiegelt) für 6 Fälle inkl.
+Pfad-/Sonderzeichen; Sanitized-Flag, Leer-/Überlängen-
+Verweigerungen, Default-Ansage; Bookmark-Validierung
+(Trim/Whitespace-Kollaps, leer, Duplikat case-insensitiv,
+80-Zeichen, 100-Cap) und Lade-Sanitize (Junk/Duplikate/
+NaN/Überlänge verworfen, Cap) echt unter Node;
+Wiring-Pins für Panel/Buttons/Disabled/Warnungen,
+Single-Quest-Fehler-Ehrlichkeit und Handbuch. Gesamtsuite:
+746 → **757 grün** (1 env-gated Skip), Node-Syntaxchecks
+aller `frontend/*.js` sauber. Ruff hier nicht installiert
+(CI prüft). Suite mit `TMPDIR` im Workspace gefahren.
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Mod-Archiv-Panel mit echtem Export/Warnungen und
+Bookmark Save/Delete an einer echten Basis), Blocker 2
+(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
+Trash-/Originals-Rotation (Nils' Entscheidung), globale
+Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
+Backend), Drag aus der Liste, History-Persistenz über
+Browser-Neustart (eigenes Restore-Konzept),
+Single-Quest-Export-Version/Autor editierbar machen
+(braucht Panel-Wiederverwendung mit Quest-Kontext).
+Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup
+aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.

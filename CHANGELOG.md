@@ -14,6 +14,20 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Last prompt dialogs gone (Paket AI): **Export All Custom
+  (.zip)** opens a panel -- mod archive name, version and
+  author are editable (they were hardcoded), the preview
+  shows the exact `exports/<name>_v<version>.zip` filename
+  including sanitizing, an empty name is refused, the export
+  button is disabled while running (a double-click used to
+  race two exports onto the same file), and failures plus
+  backend warnings land in the status line instead of being
+  silent.  The single-quest export now reports failures too
+  (it used to fail silently).  Camera bookmarks get a name
+  field with **Save view** / **Delete view** in the map
+  toolbar (deleting was impossible before, duplicate names
+  are refused, storage failures are reported honestly).
+  No `prompt()` dialogs remain in the frontend.
 - Per-object hide/solo, load cancel, cloner panel (Paket AH):
   **Hide Selected** / **Solo Selected** / **Show All** in the
   placement panel hide placed objects in 3D per object (not

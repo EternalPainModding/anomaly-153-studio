@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AH, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AI, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AH).
+(Pakete A–AI).
 
 ## Offene Blocker
 
@@ -47,6 +47,7 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AI: letzte `prompt()`-Flows weg — Mod-Archiv-Panel (Name/Version/Autor editierbar statt hartcodiert, Vorschau des exakten `exports/<name>_v<version>.zip` inkl. Sanitizing-Ansage, leerer Name verweigert, Button während Export deaktiviert, Netzwerkfehler + Backend-Warnungen ehrlich in der Statuszeile; Single-Quest-Export meldet Fehler jetzt statt still zu scheitern) + Kamera-Bookmarks per Namensfeld (Save/Delete view, Duplikate verweigert, Cap 100/80, Storage-Fehler ehrlich gemeldet; Löschen ging vorher gar nicht). Im Frontend kein `prompt(` mehr.
 Erledigt seit Paket AH: Per-Objekt-Hide/Solo/Show-All (Placement-Panel, persistiert, ein Undo-Schritt, versteckte Objekte `[hidden]` in der Liste + Zähler, still exportiert, Kopien starten sichtbar) + Level-Load-Abbrechen (Cancel-Button während des Loads, AbortController auf den vier Daten-Fetches, ehrlicher Abbruch-Zustand mit Save-Sperre; gestartete Textur-Builds werden verworfen statt abgebrochen) + Quest-Item-Cloner als Panel statt drei `prompt()`-Dialogen (Vorschau der exakten Section/String-ID, leere Section verweigert, Replace wird angesagt; Bug-Fund: Anzeigename landete als `inv_name` in LTX/XML, jetzt `st_<section>_name`).
 Erledigt seit Paket AG: Plain-Texturmodus (Layers-Menü,
 Level-Geometrie/Spawn-OGFs/platzierte Objekte ohne Texturen,
@@ -226,6 +227,12 @@ nur lokal.
       **Item Cloner** im Quest-Tab: Panel statt Prompts,
       Vorschau prüfen, klonen, in-game Name des Items prüfen
       (`st_<section>_name`), erneut klonen → Replace-Ansage.
+      Mod-Archiv/Bookmarks: **Export All Custom (.zip)** →
+      Panel, Name/Version ändern, Vorschau-Dateiname prüfen,
+      exportieren (Warnungen in der Statuszeile?), Zip in MO2
+      installieren. Kamera-Bookmark: Name eintippen, **Save
+      view**, wegbewegen, Eintrag wählen (Sprung zurück),
+      gleicher Name → Verweigerung, **Delete view**.
       Plain/Gizmo/Clipboard: Layers-Menü → **Plain (no
       textures)** an echter Level-Textur (Gebäude/Terrain/
       Spawns flach, Marker farbig), aus → Texturen exakt
