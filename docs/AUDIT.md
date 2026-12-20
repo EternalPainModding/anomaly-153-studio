@@ -6208,3 +6208,113 @@ Restore-Konzept). Go/No-Go unverändert: **GO für
 Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster
 Schritt: Abschluss-Backup aktualisieren, dann Nils' Playtest
 nach `docs/PLAYTEST.md`.
+
+## Paket AT: Korrupte Stores ehrlich, kein Überschreiben (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release). Der
+Scan nach der nächsten Schicht stiller Fehler fand die
+Datenverlust-Klasse hinter Paket AS: korrupte Store-Dateien, die
+als leer/Defaults gelesen und beim nächsten Save überschrieben
+wurden — plus einen echten Cross-Project-Leak auf dem Lesepfad.
+
+### Umgesetzt
+
+- **Korrupte Spawn-Claim-Datei leakte auf dem Lesepfad:** Paket
+  AS schloss sie nur aus dem Export aus; `GET /api/level_spawns`
+  (`backend/server.py`) zählte sie weiter als „unclaimed“ und
+  servierte den Legacy-Cache dem aktiven Projekt. Jetzt:
+  `_legacy_spawn_claim` liefert `(claim, corrupt_reason)`, nur
+  fehlende Meta (oder Meta ohne Claim) behält die Legacy-Annahme,
+  korrupt/nicht-objektförmig schließt aus + Log +
+  `legacy_spawn_claim_warning`/`warning` in der Payload (Meta-
+  Zeile zeigt die Warnung jetzt auch auf dem Parsed-Pfad), und
+  der Claim-Meta-Stat ist Teil des Response-Cache-Keys (Reparatur
+  invalidiert). **QA-Fund dabei:** Ohne `index/spawns_parsed`
+  fällt `SPAWNS_PARSED_DIR` auf den Cache-Ordner zurück — der
+  „Base“-Kandidat war dann dieselbe Legacy-Datei und umging die
+  Claim-Prüfung komplett (auch bei gültigem Fremd-Claim). Der
+  Base-Kandidat wird jetzt nur angehängt, wenn er nicht dieselbe
+  Datei ist.
+- **Korrupter Custom-Quest-Template-Store:** las sich als „keine
+  eigenen Templates“ (nur Log), der nächste Save überschrieb ihn
+  mit nur dem neuen Template. Jetzt `custom_templates_warning`
+  in der Payload + Toast beim Preset-Load, Nicht-Listen-Form ist
+  ebenfalls korrupt, Save verweigert
+  (`CUSTOM_TEMPLATES_CORRUPT`, Datei unberührt).
+- **Korrupter Custom-Quest-Item-Store:** gleiches Muster —
+  Clone/Delete überschrieben ihn, Bundle schrieb leere LTX.
+  Jetzt `store_warning` in Liste/Clone-Ergebnis, lesbarer Mirror
+  recovered benannt („recovered N item(s) from …“), ohne lesbare
+  Kopie verweigern Clone/Delete/Bundle
+  (`CUSTOM_QUEST_ITEMS_CORRUPT`, Datei unberührt).
+- **Korruptes Projekt-Manifest:** las sich still als Defaults
+  (Fake-Titel/Version/Entry-Points in der Projektliste), der
+  nächste `save_manifest` überschrieb es mit Defaults. Jetzt
+  `manifest_warning` in der Projekt-Summary + Warnzeile in der
+  Projektliste, Nicht-Objekt-Manifest loggt, `save_manifest`
+  verweigert mit benanntem Grund (POST meldet ehrlich 500 statt
+  Fake-Erfolg; Datei unberührt).
+- **Fake-ok-Fallbacks:** Fehlende Services für Custom-Items/
+  Campaign-Templates/Spawn-Katalog antworteten `ok:true` mit
+  leerer Liste — jetzt ehrlich 503 wie beim Item-Template-
+  Endpoint. Handbuch-Ehrlichkeits-Absatz erweitert.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien (`git archive`) außerhalb des Repos,
+kein Mount (First-Run-Wizard erwartet), korrupte Fixtures nur
+im Scratch (Legacy-Claim + Legacy-Spawns, Template-/Item-
+Store, Projekt-Manifest), Server nur 127.0.0.1:8813, danach
+beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-at/`.
+
+- Erster QA-Lauf fing den Same-Dir-Bypass: `foreign_spawn`
+  wurde trotz Warnung serviert → gefixt, zweiter Lauf
+  `spawn_names: []` + `legacy_spawn_claim_warning` benannt.
+- Campaign-Templates: 4 Builtins + `custom_templates_warning`,
+  Toast im Screenshot sichtbar (`02`); Custom-Items `count: 0`
+  + `store_warning`, Clone verweigert
+  (`CUSTOM_QUEST_ITEMS_CORRUPT`); `/api/projects`: `projqa` mit
+  `manifest_warning`, andere Projekte `null`.
+- Alle vier korrupten Fixtures nachher byte-identisch
+  (nichts überschrieben), Handbuch-Text vorhanden.
+- 0 Page-Errors, 0 Responses ≥400. Ehrlich: Projekt-Warnzeile
+  ist per Test-Pin geprüft, nicht im Screenshot (Wizard
+  verdeckt die Projektliste); der Toast wurde über denselben
+  `showStudioToast`-Pfad ausgelöst, den der Preset-Load nutzt.
+
+### Tests
+
+Neu `tests/test_paket_at_corrupt_stores.py` (14 Tests):
+Claim fehlend/korrupt/nicht-objekt/gültig/ohne Claim gegen
+echtes Backend, Same-Dir-Bypass als Integrationstest über
+`dispatch_inprocess_request` (korrupt + Fremd-Claim servieren
+keine Spawns), Template-/Item-Store korrupt (Warnung, Save/
+Clone/Delete-Verweigerung, Datei unberührt), Mirror-Recovery
+benannt, Manifest korrupt (Summary-Warnung, Save-Verweigerung,
+Datei unberührt) + fehlendes Manifest unverändert, Wiring-Pins
+(Frontend-Warnungen, keine Fake-ok-Fallbacks). Gesamtsuite:
+832 → **846 grün** (1 env-gated Skip, `unittest discover`,
+`TMPDIR` im Workspace), Node-Syntaxchecks aller
+`frontend/*.js` sauber. Ruff hier nicht installiert
+(CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. korrupter Claim-/Template-/Item-/Manifest-Dateien an
+echter Installation), Blocker 2 (DLL-Neubau), Blocker 3
+(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen, bewusst:
+Gruppen-Hierarchie, Dialog-Editor-Tiefe + Spawn-Katalog
+(brauchen Basis-Configs), Trash-/Originals-Rotation (Nils'
+Entscheidung), globale Stores (Migration), Mesh-Kanten-Align
+(Bounding-Boxes im Backend), Drag aus der Liste,
+History-Persistenz über Browser-Neustart (eigenes
+Restore-Konzept). Go/No-Go unverändert: **GO für
+Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
+Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+`docs/PLAYTEST.md`.

@@ -14,6 +14,18 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Honest corrupt stores, no silent overwrite (Paket AT): a
+  corrupt legacy spawn-claim file no longer leaks the legacy
+  cache into the active project on level load either
+  (`legacy_spawn_claim_warning`, excluded -- and the same-dir
+  parsed fallback that bypassed the claim check entirely is
+  fixed); corrupt custom quest-template / quest-item stores
+  and a corrupt project manifest are named
+  (`custom_templates_warning` / `store_warning` /
+  `manifest_warning`) and save/clone/delete/bundle refuse
+  instead of overwriting them with an empty/default state;
+  missing-service fallbacks answer an honest 503 instead of a
+  fake-ok empty list.
 - Honest corrupt index/meta files (Paket AS): a corrupt legacy
   spawn-claim file no longer counts as "unclaimed" and ships
   into the active project's export (warning
