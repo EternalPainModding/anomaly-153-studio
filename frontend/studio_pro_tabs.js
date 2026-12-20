@@ -682,7 +682,7 @@
         n.cond_0 || n.cond || "", n.on_init || "", n.on_complete || "",
         n.bound_object_id || "", n.target_smart || "", n.giver_id || "",
         n.item_section || ""]),
-      edges.map((e) => [e.from, e.to]),
+      edges.map((e) => [e.from, e.to, e.pin_type || "", e.from_pin || "", e.to_pin || ""]),
       (window.placedStudioObjects || []).map((o) => o.id),
     ]);
   }
@@ -720,13 +720,28 @@
         ((sim.cycle_nodes || []).length ? ` <span style="color:#f87171;">(cycle: no exit)</span>` : "") +
         `</div>`
       : "";
+    const reg = result.reference_registry;
+    const regLine = reg
+      ? (reg.available
+          ? `<div style="margin-top:5px;color:#94a3b8;">Reference registry: all.spawn ` +
+            `${reg.entity_count} entities, ${reg.level_count} levels (all levels) — ` +
+            (reg.complete
+              ? `complete for ${(reg.refs_complete_kinds || []).join(" + ")}; NPC/item/squad ids come from configs and are not proven by all.spawn.`
+              : `incomplete: ${(reg.incomplete_reasons || []).join("; ")}`) +
+            `</div>`
+          : `<div style="margin-top:5px;color:#fbbf24;">Reference registry unavailable (${escapeHtml(reg.code || "no all.spawn")}): only placed objects + current level spawns are checked.</div>`)
+      : "";
+    const mig = result.pin_migration;
+    const pinLine = mig && mig.legacy_edges_migrated
+      ? `<div style="margin-top:3px;color:#94a3b8;">Typed pins schema v2: ${mig.legacy_edges_migrated} legacy wire(s) migrated (Event/Action), no data lost.</div>`
+      : "";
     panel.innerHTML =
       (issues.length
         ? issues.map((i) =>
             `<div class="q-validation-issue" data-nid="${escapeHtml(i.node_id || "")}" title="Click to select node" style="cursor:${i.node_id ? "pointer" : "default"};padding:2px 0;color:${i.severity === "ERROR" ? "#fca5a5" : "#fcd34d"};">` +
             `${i.severity === "ERROR" ? "✕" : "⚠"} [${escapeHtml(i.code)}] ${escapeHtml(i.message_en || "")}</div>`).join("")
-        : `<div style="color:#4ade80;">No errors or warnings${infos ? ` (${infos} standalone/info)` : ""}. References: ${result.reference_count || 0} (${result.unresolved_reference_count || 0} not in placed/spawn registry — base-game refs are fine).</div>`) +
-      simLine;
+        : `<div style="color:#4ade80;">No errors or warnings${infos ? ` (${infos} standalone/info)` : ""}. References: ${result.reference_count || 0} (${result.unresolved_reference_count || 0} not in registry — config-defined NPC/item/squad refs are fine).</div>`) +
+      regLine + pinLine + simLine;
     panel.style.display = _validationPanelOpen || errs || warns ? "block" : "none";
     panel.querySelectorAll(".q-validation-issue").forEach((el) => {
       el.addEventListener("click", () => {
@@ -944,6 +959,36 @@
   }
   window.computeHierarchicalGraphLayout = computeHierarchicalGraphLayout;
 
+  // Paket H: typed quest pins (mirror of backend/quest_pin_schema.py).
+  // Event = info-portion signal (+id_done / {+id_done}, the legacy
+  // IN/OUT wiring), Condition = condlist gate, Action = effect
+  // (give_task). Only same-type pins connect; incompatible wires are
+  // prevented here and rejected by the backend validator.
+  const QUEST_PIN_TYPES = {
+    event: { label: "Event", short: "Ev", color: "#f59e0b",
+             inLabel: "Wait info", outLabel: "Done +info" },
+    condition: { label: "Condition", short: "Co", color: "#4ade80",
+                 inLabel: "Gate", outLabel: "Check" },
+    action: { label: "Action", short: "Ac", color: "#c084fc",
+              inLabel: "Started by", outLabel: "Effects" },
+  };
+  function pinsCompatible(fromPinType, toPinType) {
+    return Boolean(QUEST_PIN_TYPES[fromPinType]) &&
+      fromPinType === toPinType;
+  }
+  window.questPinsCompatible = pinsCompatible;
+  function edgePinType(e) {
+    if (e && QUEST_PIN_TYPES[e.pin_type]) return e.pin_type;
+    if (e && e.label === "give_task") return "action";
+    return "event";
+  }
+  function toastIncompatiblePins(fromType, toType) {
+    const msg = `Incompatible pins: ${QUEST_PIN_TYPES[fromType]?.label || fromType} ` +
+      `output cannot connect to ${QUEST_PIN_TYPES[toType]?.label || toType} input ` +
+      `(only same-type pins connect: Event->Event, Condition->Condition, Action->Action)`;
+    (window.showStudioToast || console.log)(msg, true);
+  }
+
   let pendingWireFromId = null;
   let wireDragState = null; // { nodeId, dir: 'out'|'in', startClientX, startClientY, curX, curY, moved, hoveredTargetId, twoClick }
   let lastConnectedEdge = null; // { from, to }
@@ -972,7 +1017,15 @@
   function findTargetNodeForWire(clientX, clientY, canvasX, canvasY, sourceNodeId, sourceDir) {
     // 1. Check DOM element directly under cursor first
     const elUnder = document.elementFromPoint(clientX, clientY);
+    if (wireDragState) wireDragState.hoveredPin = null;
     if (elUnder) {
+      const chip = elUnder.closest(".bp-pin-chip");
+      if (chip && wireDragState) {
+        wireDragState.hoveredPin = {
+          nid: chip.dataset.nid, pinType: chip.dataset.pinType,
+          dir: chip.dataset.pinDir,
+        };
+      }
       const pinIn = elUnder.closest(".bp-pin-hit-in");
       const pinOut = elUnder.closest(".bp-pin-hit-out");
       const nodeCard = elUnder.closest(".bp-node");
@@ -1032,23 +1085,23 @@
           : "0 4px 12px rgba(0,0,0,0.45)";
       }
 
-      const inPin = nodeEl.querySelector(".bp-pin-hit-in");
-      const outPin = nodeEl.querySelector(".bp-pin-hit-out");
-
-      if (inPin) {
-        const highlightIn = (activeSrcId && activeDir === "out" && nid !== activeSrcId) || (isSource && activeDir === "in");
-        const snapIn = isHoveredTarget && activeDir === "out";
-        inPin.style.borderColor = snapIn ? "#10b981" : highlightIn ? "#4ade80" : "#334155";
-        inPin.style.background = snapIn ? "rgba(16,185,129,0.35)" : highlightIn ? "rgba(74,222,128,0.18)" : "rgba(255,255,255,0.03)";
-        inPin.style.color = highlightIn ? "#4ade80" : "#94a3b8";
-      }
-      if (outPin) {
-        const highlightOut = (isSource && activeDir === "out") || (activeSrcId && activeDir === "in" && nid !== activeSrcId);
-        const snapOut = isHoveredTarget && activeDir === "in";
-        outPin.style.borderColor = snapOut ? "#10b981" : highlightOut ? "#38bdf8" : "#334155";
-        outPin.style.background = snapOut ? "rgba(16,185,129,0.35)" : highlightOut ? "rgba(56,189,248,0.28)" : "rgba(255,255,255,0.03)";
-        outPin.style.color = highlightOut ? "#38bdf8" : "#94a3b8";
-      }
+      // Paket H: while wiring, only same-type opposite-direction
+      // chips are valid targets (type color); incompatible chips dim.
+      const activePinType = wireDragState ? (wireDragState.pinType || "event") : null;
+      nodeEl.querySelectorAll(".bp-pin-chip").forEach((chip) => {
+        const type = chip.dataset.pinType;
+        const dir = chip.dataset.pinDir;
+        const color = QUEST_PIN_TYPES[type]?.color || "#94a3b8";
+        const isActiveChip = isSource && dir === activeDir && type === activePinType;
+        const isValidTarget = Boolean(activeSrcId && nid !== activeSrcId &&
+          dir !== activeDir && pinsCompatible(activePinType, type));
+        const isSnap = isHoveredTarget && isValidTarget;
+        chip.style.borderColor = isSnap ? "#10b981" : (isActiveChip || isValidTarget) ? color : "#334155";
+        chip.style.background = isSnap ? "rgba(16,185,129,0.35)"
+          : (isActiveChip || isValidTarget) ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.03)";
+        chip.style.color = (isActiveChip || isValidTarget) ? color : "#94a3b8";
+        chip.style.opacity = activeSrcId && nid !== activeSrcId && !isValidTarget ? "0.45" : "1";
+      });
     });
   }
 
@@ -1066,7 +1119,7 @@
     drawSvgEdges(activeNodeMap);
   }
 
-  function startWireConnectionGesture(nodeId, dir, ev) {
+  function startWireConnectionGesture(nodeId, dir, ev, pinType = "event") {
     ev.stopPropagation();
     ev.preventDefault();
 
@@ -1076,10 +1129,19 @@
         clearActiveWireDrag();
         return;
       }
+      const firstType = wireDragState.pinType || "event";
+      // Second click on a pin of the wrong direction/type: prevent.
+      if (dir === wireDragState.dir || !pinsCompatible(firstType, pinType)) {
+        toastIncompatiblePins(
+          wireDragState.dir === "out" ? firstType : pinType,
+          wireDragState.dir === "out" ? pinType : firstType);
+        clearActiveWireDrag();
+        return;
+      }
       const fromId = wireDragState.dir === "out" ? wireDragState.nodeId : nodeId;
       const toId = wireDragState.dir === "out" ? nodeId : wireDragState.nodeId;
       clearActiveWireDrag();
-      connectBlueprintNodes(fromId, toId);
+      connectBlueprintNodes(fromId, toId, firstType);
       return;
     }
 
@@ -1088,6 +1150,7 @@
     wireDragState = {
       nodeId,
       dir,
+      pinType,
       startClientX: ev.clientX,
       startClientY: ev.clientY,
       curX: pt.x,
@@ -1128,8 +1191,21 @@
       if (targetId && targetId !== wireDragState.nodeId) {
         const fromId = wireDragState.dir === "out" ? wireDragState.nodeId : targetId;
         const toId = wireDragState.dir === "out" ? targetId : wireDragState.nodeId;
+        const firstType = wireDragState.pinType || "event";
+        const hovered = wireDragState.hoveredPin;
+        // Dropped exactly on a pin chip: it must be the opposite
+        // direction and the same type, otherwise prevent the wire.
+        if (hovered && hovered.nid === targetId &&
+            (hovered.dir === wireDragState.dir ||
+             !pinsCompatible(firstType, hovered.pinType))) {
+          toastIncompatiblePins(
+            wireDragState.dir === "out" ? firstType : hovered.pinType,
+            wireDragState.dir === "out" ? hovered.pinType : firstType);
+          clearActiveWireDrag();
+          return;
+        }
         clearActiveWireDrag();
-        connectBlueprintNodes(fromId, toId);
+        connectBlueprintNodes(fromId, toId, firstType);
         return;
       }
 
@@ -1164,20 +1240,48 @@
   window.connectBlueprintNodes = connectBlueprintNodes;
   window.disconnectBlueprintEdge = disconnectBlueprintEdge;
 
-  function connectBlueprintNodes(fromId, toId) {
+  function connectBlueprintNodes(fromId, toId, pinType = "event") {
     if (!fromId || !toId || fromId === toId) return false;
-    pushGraphUndoState(`Connect ${fromId} -> ${toId}`);
-    currentGraph.edges = currentGraph.edges || [];
-    const exists = currentGraph.edges.some((e) => e.from === fromId && e.to === toId);
-    if (!exists) {
-      currentGraph.edges.push({ from: fromId, to: toId });
+    if (!QUEST_PIN_TYPES[pinType]) {
+      toastIncompatiblePins(pinType, pinType);
+      return false;
     }
-    lastConnectedEdge = { from: fromId, to: toId };
     const nodes = currentGraph.nodes || [];
     const srcNode = nodes.find((x) => x.id === fromId);
     const dstNode = nodes.find((x) => x.id === toId);
     const isDialog = activeSubTab === "dialogs" || String(fromId).startsWith("phr_");
-    if (!isDialog) {
+    // Dialog XML has no condlist/on_complete to compile Condition or
+    // Action wires into; only Event (next phrase) is honest there.
+    if (isDialog && pinType !== "event") {
+      (window.showStudioToast || console.log)(
+        `Incompatible pins: dialog phrases only carry Event pins (next phrase), not ${QUEST_PIN_TYPES[pinType].label}`, true);
+      return false;
+    }
+    // Condition wires copy the source {...} gate into the target
+    // condlist; without a source condition there is nothing honest
+    // to compile, so refuse instead of drawing a fake wire.
+    let conditionGroups = [];
+    if (!isDialog && pinType === "condition") {
+      const srcCond = String((srcNode && (srcNode.cond_0 || srcNode.cond)) || "");
+      conditionGroups = srcCond.match(/\{[^}]*\}/g) || [];
+      if (!conditionGroups.length) {
+        (window.showStudioToast || console.log)(
+          `Condition pin: "${fromId}" has no {...} condition in cond_0 to gate "${toId}" with — add one first`, true);
+        return false;
+      }
+    }
+    pushGraphUndoState(`Connect ${fromId} -> ${toId} (${pinType})`);
+    currentGraph.edges = currentGraph.edges || [];
+    const exists = currentGraph.edges.some(
+      (e) => e.from === fromId && e.to === toId && edgePinType(e) === pinType);
+    if (!exists) {
+      currentGraph.edges.push({
+        from: fromId, to: toId, pin_type: pinType,
+        from_pin: `${pinType}_out`, to_pin: `${pinType}_in`,
+      });
+    }
+    lastConnectedEdge = { from: fromId, to: toId, pin_type: pinType };
+    if (!isDialog && pinType === "event") {
       if (srcNode) {
         const doneToken = `+${fromId}_done`;
         if (!String(srcNode.on_complete || "").includes(doneToken)) {
@@ -1192,13 +1296,36 @@
         }
         dstNode.prev_quest_id = fromId;
       }
+    } else if (!isDialog && pinType === "action") {
+      // Action wire compiles to the real give_task effect (same
+      // mechanism campaign give_task edges already used).
+      if (srcNode) {
+        const taskId = (dstNode && dstNode.task_id) || toId;
+        const giveToken = `%=give_task(${taskId})%`;
+        if (!String(srcNode.on_complete || "").includes(`give_task(${taskId})`)) {
+          srcNode.on_complete = (String(srcNode.on_complete || "").trim() + " " + giveToken).trim();
+        }
+        srcNode.next_quest_id = toId;
+      }
+      if (dstNode) dstNode.prev_quest_id = fromId;
+    } else if (!isDialog && pinType === "condition") {
+      if (dstNode) {
+        let cond = String(dstNode.cond_0 || "complete");
+        for (const group of conditionGroups) {
+          if (!cond.includes(group)) cond = `${group} ${cond}`.trim();
+        }
+        dstNode.cond_0 = cond;
+        dstNode.prev_quest_id = fromId;
+      }
+      if (srcNode) srcNode.next_quest_id = toId;
     }
     clearActiveWireDrag();
     renderBlueprintGraph();
     if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
+    const typeLabel = QUEST_PIN_TYPES[pinType].label;
     const msg = exists
-      ? `Link "${fromId}" (OUT) -> "${toId}" (IN) active`
-      : `Connected "${fromId}" (OUT) -> "${toId}" (IN)`;
+      ? `Link "${fromId}" (${typeLabel} OUT) -> "${toId}" (${typeLabel} IN) active`
+      : `Connected "${fromId}" (${typeLabel} OUT) -> "${toId}" (${typeLabel} IN)`;
     (window.showStudioToast || console.log)(msg, false);
     fetch("/api/console_logs/append", {
       method: "POST",
@@ -1207,20 +1334,22 @@
         level: "INFO",
         category: "graph",
         msg_en: msg,
-        msg_ru: `Связь узлов: "${fromId}" (OUT) -> "${toId}" (IN)`,
+        msg_ru: `Связь узлов: "${fromId}" (${typeLabel} OUT) -> "${toId}" (${typeLabel} IN)`,
       }),
     }).catch(() => {});
     return true;
   }
 
-  function disconnectBlueprintEdge(fromId, toId) {
+  function disconnectBlueprintEdge(fromId, toId, pinType = null) {
     if (!fromId || !toId) return false;
     const beforeLen = (currentGraph.edges || []).length;
-    if (!currentGraph.edges || !currentGraph.edges.some((e) => e.from === fromId && e.to === toId)) {
+    const matches = (e) => e.from === fromId && e.to === toId &&
+      (!pinType || edgePinType(e) === pinType);
+    if (!currentGraph.edges || !currentGraph.edges.some(matches)) {
       return false;
     }
-    pushGraphUndoState(`Disconnect ${fromId} -> ${toId}`);
-    currentGraph.edges = (currentGraph.edges || []).filter((e) => !(e.from === fromId && e.to === toId));
+    pushGraphUndoState(`Disconnect ${fromId} -> ${toId}${pinType ? ` (${pinType})` : ""}`);
+    currentGraph.edges = (currentGraph.edges || []).filter((e) => !matches(e));
     if (lastConnectedEdge && lastConnectedEdge.from === fromId && lastConnectedEdge.to === toId) {
       lastConnectedEdge = null;
     }
@@ -1319,6 +1448,21 @@
           ? escapeHtml(displayBody.slice(0, 135)) + (displayBody.length > 135 ? "…" : "")
           : `<span style="color:#64748b;font-style:italic;">[Dialog Entry / Condition Gate]</span>`;
 
+      // Paket H typed pin chips: Event/Condition/Action on both
+      // sides (dialog phrases only Event -- dialog XML cannot carry
+      // condlist/effect wires). Event chips keep the legacy
+      // bp-pin-hit-in/out classes for QA/selftest compatibility.
+      const pinChip = (type, dir) => {
+        const spec = QUEST_PIN_TYPES[type];
+        const legacyCls = type === "event" ? (dir === "in" ? " bp-pin-hit-in" : " bp-pin-hit-out") : "";
+        const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${spec.color};flex:none;"></span>`;
+        const label = dir === "in" ? `${dot}${spec.short}` : `${spec.short}${dot}`;
+        return `<span class="bp-pin-chip${legacyCls}" data-nid="${escapeHtml(n.id)}" data-pin-type="${type}" data-pin-dir="${dir}" title="${spec.label} ${dir === "in" ? "IN" : "OUT"} (${dir === "in" ? spec.inLabel : spec.outLabel}) — drag or click to connect ${spec.label}->${spec.label} only (right-click disconnects ${spec.label} ${dir === "in" ? "incoming" : "outgoing"})" style="cursor:crosshair;font-size:9.5px;font-weight:700;color:#94a3b8;padding:3px 5px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #334155;display:inline-flex;align-items:center;gap:3px;">${label}</span>`;
+      };
+      const shownPinTypes = isDialogNode ? ["event"] : ["event", "condition", "action"];
+      const inChips = shownPinTypes.map((t) => pinChip(t, "in")).join("");
+      const outChips = shownPinTypes.map((t) => pinChip(t, "out")).join("");
+
       div.innerHTML = `
         <div class="bp-node-header" style="background:${hdrBg};border-left:3px solid ${hdrBorder};padding:6px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid rgba(255,255,255,0.08);cursor:grab;">
           <span style="font-size:11.5px;font-weight:700;color:#f8fafc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(headerTitle)}</span>
@@ -1327,87 +1471,71 @@
         <div class="bp-node-body" style="padding:8px 10px;display:flex;flex-direction:column;gap:6px;">
           <div style="font-size:11.5px;line-height:1.38;color:#e2e8f0;min-height:32px;max-height:50px;overflow:hidden;">${bodyTextFormatted}</div>
           ${n.bound_object_id ? `<div class="bp-bound-chip" title="Bound to placed object ${escapeHtml(n.bound_object_id)}" style="font-size:10.5px;font-weight:700;color:#fbbf24;background:rgba(245,158,11,0.14);border:1px solid #713f12;padding:2px 7px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🔗 Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}</div>` : ""}
-          <div class="bp-pin-row" style="display:flex;align-items:center;justify-content:space-between;padding-top:4px;border-top:1px solid #1e293b;user-select:none;">
-            <span class="bp-pin-hit-in" data-nid="${escapeHtml(n.id)}" title="Drag or click IN to connect incoming link (Right-click to disconnect incoming)" style="cursor:crosshair;font-size:10px;font-weight:700;color:#94a3b8;padding:3px 8px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #334155;display:inline-flex;align-items:center;gap:4px;">
-              <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#4ade80;"></span>IN
-            </span>
-            <span style="font-size:10px;color:#64748b;font-family:monospace;max-width:116px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(n.id)}">${escapeHtml(n.id)} (${n.x},${n.y})</span>
-            <span class="bp-pin-hit-out" data-nid="${escapeHtml(n.id)}" title="Drag or click OUT to another node's IN (Right-click to disconnect outgoing)" style="cursor:crosshair;font-size:10px;font-weight:700;color:#94a3b8;padding:3px 8px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #334155;display:inline-flex;align-items:center;gap:4px;">
-              OUT<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#38bdf8;"></span>
-            </span>
+          <div class="bp-pin-row" style="display:flex;align-items:center;justify-content:space-between;gap:4px;padding-top:4px;border-top:1px solid #1e293b;user-select:none;">
+            <span style="display:inline-flex;gap:3px;">${inChips}</span>
+            <span style="font-size:9.5px;color:#64748b;font-family:monospace;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(n.id)} (${n.x},${n.y})">${escapeHtml(n.id)}</span>
+            <span style="display:inline-flex;gap:3px;">${outChips}</span>
           </div>
         </div>
       `;
 
-      const outPin = div.querySelector(".bp-pin-hit-out");
-      const inPin = div.querySelector(".bp-pin-hit-in");
-
-      // Hold-and-drag OR 2-click starting from OUT pin
-      outPin?.addEventListener("mousedown", (ev) => {
-        if (ev.button !== 0) return;
-        startWireConnectionGesture(n.id, "out", ev);
+      div.querySelectorAll(".bp-pin-chip").forEach((chip) => {
+        const pinType = chip.dataset.pinType;
+        const dir = chip.dataset.pinDir;
+        chip.addEventListener("mousedown", (ev) => {
+          if (ev.button !== 0) return;
+          startWireConnectionGesture(n.id, dir, ev, pinType);
+        });
+        // Right-click disconnects wires of this pin type/direction.
+        chip.addEventListener("contextmenu", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const mine = (currentGraph.edges || []).filter(
+            (e) => (dir === "out" ? e.from === n.id : e.to === n.id) &&
+              edgePinType(e) === pinType);
+          if (mine.length) {
+            pushGraphUndoState(`Disconnect ${pinType} ${dir} ${n.id}`);
+            currentGraph.edges = (currentGraph.edges || []).filter(
+              (e) => !mine.includes(e));
+            renderBlueprintGraph();
+            if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
+            (window.showStudioToast || console.log)(
+              `Removed ${mine.length} ${QUEST_PIN_TYPES[pinType].label} ${dir === "out" ? "outgoing" : "incoming"} link(s) ${dir === "out" ? "from" : "to"} "${n.id}"`, false);
+          }
+        });
       });
 
-      // Right-click on OUT pin disconnects all outgoing links from this node
-      outPin?.addEventListener("contextmenu", (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        const outs = (currentGraph.edges || []).filter((e) => e.from === n.id);
-        if (outs.length) {
-          pushGraphUndoState(`Disconnect outgoing from ${n.id}`);
-          currentGraph.edges = (currentGraph.edges || []).filter((e) => e.from !== n.id);
-          renderBlueprintGraph();
-          if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
-          (window.showStudioToast || console.log)(`Removed ${outs.length} outgoing link(s) from "${n.id}"`, false);
-        }
-      });
-
-      // Hold-and-drag (reverse) OR 2-click starting/finishing on IN pin
-      inPin?.addEventListener("mousedown", (ev) => {
-        if (ev.button !== 0) return;
-        startWireConnectionGesture(n.id, "in", ev);
-      });
-
-      // Right-click on IN pin disconnects all incoming links to this node
-      inPin?.addEventListener("contextmenu", (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        const ins = (currentGraph.edges || []).filter((e) => e.to === n.id);
-        if (ins.length) {
-          pushGraphUndoState(`Disconnect incoming to ${n.id}`);
-          currentGraph.edges = (currentGraph.edges || []).filter((e) => e.to !== n.id);
-          renderBlueprintGraph();
-          if (selectedQuestNode) selectBlueprintNode(selectedQuestNode);
-          (window.showStudioToast || console.log)(`Removed ${ins.length} incoming link(s) to "${n.id}"`, false);
-        }
-      });
-
-      // Dropping an active wire on IN pin, OUT pin, or anywhere on the node card completes the connection
+      // Dropping an active wire anywhere on the node card completes
+      // it with the wire's pin type (dropping on a specific chip is
+      // compatibility-checked in the wire gesture itself).
       div.addEventListener("mouseup", (ev) => {
-        if (wireDragState && wireDragState.nodeId && wireDragState.nodeId !== n.id) {
+        if (wireDragState && wireDragState.nodeId && wireDragState.nodeId !== n.id &&
+            !ev.target.closest(".bp-pin-chip")) {
           ev.stopPropagation();
           const fromId = wireDragState.dir === "out" ? wireDragState.nodeId : n.id;
           const toId = wireDragState.dir === "out" ? n.id : wireDragState.nodeId;
+          const pinType = wireDragState.pinType || "event";
           clearActiveWireDrag();
-          connectBlueprintNodes(fromId, toId);
+          connectBlueprintNodes(fromId, toId, pinType);
         }
       });
 
       let dragging = false, startX = 0, startY = 0, origX = 0, origY = 0;
       div.addEventListener("click", (ev) => {
-        if (ev.target.closest(".bp-pin-hit-out") || ev.target.closest(".bp-pin-hit-in")) return;
+        if (ev.target.closest(".bp-pin-chip")) return;
         selectBlueprintNode(n);
       });
       div.addEventListener("mousedown", (ev) => {
         if (ev.button !== 0) return;
-        if (ev.target.closest(".bp-pin-hit-out") || ev.target.closest(".bp-pin-hit-in")) return;
+        if (ev.target.closest(".bp-pin-chip")) return;
         ev.stopPropagation();
         // If 2-click wire mode is active, clicking anywhere on another node bubble connects it!
         if (wireDragState && wireDragState.nodeId && wireDragState.nodeId !== n.id) {
           const fromId = wireDragState.dir === "out" ? wireDragState.nodeId : n.id;
           const toId = wireDragState.dir === "out" ? n.id : wireDragState.nodeId;
+          const pinType = wireDragState.pinType || "event";
           clearActiveWireDrag();
-          connectBlueprintNodes(fromId, toId);
+          connectBlueprintNodes(fromId, toId, pinType);
           return;
         }
         selectBlueprintNode(n);
@@ -1434,7 +1562,7 @@
           div.style.left = n.x + "px";
           div.style.top = n.y + "px";
           const coordLabel = div.querySelector(".bp-pin-row span:nth-child(2)");
-          if (coordLabel) coordLabel.textContent = `${n.id} (${n.x},${n.y})`;
+          if (coordLabel) coordLabel.textContent = `${n.id}`;
           if (!_edgeRaf) {
             _edgeRaf = requestAnimationFrame(() => {
               _edgeRaf = 0;
@@ -1512,6 +1640,8 @@
       <marker id="bpArrowDanger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
         <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#f87171"/>
       </marker>
+      ${Object.entries(QUEST_PIN_TYPES).map(([t, spec]) =>
+        `<marker id="bpArrow-${t}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="${spec.color}"/></marker>`).join("")}
     </defs>`;
 
     edges.forEach((e) => {
@@ -1524,14 +1654,16 @@
       const x2 = dst.x;
       const y2 = dst.y + PIN_Y_OFFSET;
       const path = computeBezierPathBetweenCoords(x1, y1, x2, y2, src, dst);
-      const isRecent = lastConnectedEdge && lastConnectedEdge.from === e.from && lastConnectedEdge.to === e.to;
-      const strokeColor = isRecent ? "#10b981" : "#38bdf8";
-      const markerUrl = isRecent ? "url(#bpArrowActive)" : "url(#bpArrow)";
+      const pinType = edgePinType(e);
+      const isRecent = lastConnectedEdge && lastConnectedEdge.from === e.from && lastConnectedEdge.to === e.to &&
+        (!lastConnectedEdge.pin_type || lastConnectedEdge.pin_type === pinType);
+      const strokeColor = isRecent ? "#10b981" : QUEST_PIN_TYPES[pinType].color;
+      const markerUrl = isRecent ? "url(#bpArrowActive)" : `url(#bpArrow-${pinType})`;
       const strokeW = isRecent ? "2.8" : "2.2";
 
-      html += `<g class="bp-edge-group" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}">
-        <path class="bp-edge-hit" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" d="${path}" stroke="transparent" stroke-width="14" fill="none" style="pointer-events:stroke;cursor:pointer;"><title>Click to disconnect: ${escapeHtml(e.from)} -> ${escapeHtml(e.to)}</title></path>
-        <path class="bp-edge-line" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" d="${path}" stroke="${strokeColor}" stroke-width="${strokeW}" fill="none" marker-end="${markerUrl}" opacity="0.92" style="pointer-events:none;transition:stroke 0.12s, stroke-width 0.12s;"></path>
+      html += `<g class="bp-edge-group" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-pin-type="${pinType}">
+        <path class="bp-edge-hit" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-pin-type="${pinType}" d="${path}" stroke="transparent" stroke-width="14" fill="none" style="pointer-events:stroke;cursor:pointer;"><title>${QUEST_PIN_TYPES[pinType].label} wire — click to disconnect: ${escapeHtml(e.from)} -> ${escapeHtml(e.to)}</title></path>
+        <path class="bp-edge-line" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-pin-type="${pinType}" d="${path}" stroke="${strokeColor}" stroke-width="${strokeW}" fill="none" marker-end="${markerUrl}" opacity="0.92" style="pointer-events:none;transition:stroke 0.12s, stroke-width 0.12s;"></path>
       </g>`;
     });
 
@@ -1552,7 +1684,12 @@
         y2 = srcNode.y + PIN_Y_OFFSET;
       }
       const livePath = computeBezierPathBetweenCoords(x1, y1, x2, y2, null, null);
-      html += `<path id="bpLiveDragWire" d="${livePath}" stroke="#10b981" stroke-width="2.8" stroke-dasharray="6,4" fill="none" marker-end="url(#bpArrowActive)" style="pointer-events:none;opacity:0.98;"/>`;
+      const liveType = wireDragState.pinType || "event";
+      const hoveredPin = wireDragState.hoveredPin;
+      const liveBad = hoveredPin && hoveredPin.nid !== wireDragState.nodeId &&
+        (hoveredPin.dir === wireDragState.dir || !pinsCompatible(liveType, hoveredPin.pinType));
+      const liveColor = liveBad ? "#f87171" : QUEST_PIN_TYPES[liveType].color;
+      html += `<path id="bpLiveDragWire" d="${livePath}" stroke="${liveColor}" stroke-width="2.8" stroke-dasharray="6,4" fill="none" marker-end="url(#bpArrowActive)" style="pointer-events:none;opacity:0.98;"/>`;
     }
 
     svg.innerHTML = html;
@@ -1572,14 +1709,15 @@
             lastConnectedEdge &&
             lastConnectedEdge.from === hitEl.dataset.from &&
             lastConnectedEdge.to === hitEl.dataset.to;
-          visibleLine.setAttribute("stroke", isRecent ? "#10b981" : "#38bdf8");
+          const pinType = hitEl.dataset.pinType || "event";
+          visibleLine.setAttribute("stroke", isRecent ? "#10b981" : (QUEST_PIN_TYPES[pinType]?.color || "#38bdf8"));
           visibleLine.setAttribute("stroke-width", isRecent ? "2.8" : "2.2");
-          visibleLine.setAttribute("marker-end", isRecent ? "url(#bpArrowActive)" : "url(#bpArrow)");
+          visibleLine.setAttribute("marker-end", isRecent ? "url(#bpArrowActive)" : `url(#bpArrow-${pinType})`);
         }
       });
       hitEl.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        disconnectBlueprintEdge(hitEl.dataset.from, hitEl.dataset.to);
+        disconnectBlueprintEdge(hitEl.dataset.from, hitEl.dataset.to, hitEl.dataset.pinType || null);
       });
     });
   }
@@ -1877,17 +2015,22 @@
         <textarea id="qiOnComplete" class="search-box" rows="2" style="margin-top:3px;font-family:monospace;font-size:11px;">${escapeHtml(n.on_complete || "")}</textarea>
       </label>
       <div style="background:#0b1322;border:1px solid #1e3a5f;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
-        <div style="font-size:11px;font-weight:700;color:#38bdf8;">Connect Quest Chain (OUT -> IN)</div>
-        <div style="font-size:10.5px;color:#94a3b8;">Hold & drag from <b>OUT</b> to <b>IN</b> (or click OUT then IN):</div>
+        <div style="font-size:11px;font-weight:700;color:#38bdf8;">Connect Quest Chain (typed pins)</div>
+        <div style="font-size:10.5px;color:#94a3b8;">Drag pin to pin (or click, then click): <b style="color:#f59e0b;">Ev</b> Event = info-portion chain, <b style="color:#4ade80;">Co</b> Condition = condlist gate, <b style="color:#c084fc;">Ac</b> Action = give_task effect. Only same-type pins connect.</div>
         <div style="font-size:11px;color:#cbd5e1;">
-          Connected: ${(currentGraph.edges || []).filter((e) => e.from === n.id).map((e) => `<span class="bp-unlink-pill" data-target="${escapeHtml(e.to)}" title="Click to disconnect ${escapeHtml(n.id)} -> ${escapeHtml(e.to)}" style="display:inline-flex;align-items:center;gap:4px;background:#1e293b;border:1px solid #334155;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e2e8f0;font-family:monospace;font-size:11px;">${escapeHtml(e.to)} <b style="color:#f87171;">x</b></span>`).join("") || "<span style='color:#64748b;'>None</span>"}
+          Connected: ${(currentGraph.edges || []).filter((e) => e.from === n.id).map((e) => { const pt = e.pin_type || (e.label === "give_task" ? "action" : "event"); return `<span class="bp-unlink-pill" data-target="${escapeHtml(e.to)}" data-pin-type="${pt}" title="Click to disconnect ${pt} wire ${escapeHtml(n.id)} -> ${escapeHtml(e.to)}" style="display:inline-flex;align-items:center;gap:4px;background:#1e293b;border:1px solid #334155;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e2e8f0;font-family:monospace;font-size:11px;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${QUEST_PIN_TYPES[pt].color};"></span>${escapeHtml(e.to)} <b style="color:#f87171;">x</b></span>`; }).join("") || "<span style='color:#64748b;'>None</span>"}
         </div>
         <div style="display:flex;gap:5px;">
           <select id="qiNextQuestSelect" class="search-box" style="flex:1;font-size:11px;padding:4px;">
             <option value="">-- Connect OUT to Quest (IN) --</option>
             ${(currentGraph.nodes || []).filter((x) => x.id !== n.id).map((x) => `<option value="${escapeHtml(x.id)}" ${n.next_quest_id === x.id ? "selected" : ""}>${escapeHtml(x.id)} — ${escapeHtml(x.title_en || x.title || "")}</option>`).join("")}
           </select>
-          <button class="btn" id="btnLinkNextQuest" style="padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;white-space:nowrap;">Link OUT->IN</button>
+          <select id="qiLinkPinType" class="search-box" title="Pin type for the new wire" style="width:104px;font-size:11px;padding:4px;">
+            <option value="event">Ev Event</option>
+            <option value="condition">Co Condition</option>
+            <option value="action">Ac Action</option>
+          </select>
+          <button class="btn" id="btnLinkNextQuest" style="padding:4px 9px;font-size:11px;border-color:#38bdf8;color:#38bdf8;white-space:nowrap;">Link</button>
         </div>
       </div>
       <div style="background:#0b1322;border:1px solid #713f12;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
@@ -2140,10 +2283,11 @@
       window.toggleQuestLogicGuideModal?.();
     });
 
-    body.querySelectorAll(".bp-unlink-pill").forEach((pill) => pill.addEventListener("click", () => disconnectBlueprintEdge(n.id, pill.dataset.target)));
+    body.querySelectorAll(".bp-unlink-pill").forEach((pill) => pill.addEventListener("click", () => disconnectBlueprintEdge(n.id, pill.dataset.target, pill.dataset.pinType || null)));
     document.getElementById("btnLinkNextQuest")?.addEventListener("click", () => {
       const targetId = document.getElementById("qiNextQuestSelect")?.value;
-      if (targetId) connectBlueprintNodes(n.id, targetId);
+      const pinType = document.getElementById("qiLinkPinType")?.value || "event";
+      if (targetId) connectBlueprintNodes(n.id, targetId, pinType);
     });
 
     document.getElementById("qiBoundObject")?.addEventListener("change", (ev) => {
