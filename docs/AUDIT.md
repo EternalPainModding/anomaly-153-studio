@@ -11,6 +11,9 @@
 **Stand:** Branch `refactor/phase1-5-audit` (Basis `refactor/phase1-stability`,
 davor Phase 0 Sicherheit + Phase 1 Stabilität). Kein Push. Tab-Layout
 unverändert, keine neuen Features, keine Spieldaten im Repo.
+Fortsetzung: Phase 1.6 und die Nacht-Pakete A–O stehen weiter unten
+in diesem Dokument (Branch `refactor/phase1-6-hardening`); die
+historischen Abschnitte bleiben unverändert.
 
 **Methode:** Fünf parallele Prüfungsteams (Backend-Korrektheit, Frontend/
 API-Abgleich, Sicherheit + Parser-Härtung, statische Analyse/Testabdeckung,
@@ -2405,3 +2408,197 @@ der UI nehmen) liegt bei Nils. Index-Vollständigkeit, LTX-
 Export-Weg und Texturen brauchen weiter die echte Installation.
 Nächster Schritt unverändert: Playtest an Nils' Installation
 (Blocker 1 aus Paket M), danach Release-Paket (Bump + Build).
+
+## Paket O: Positions-Quantisierung + Ladezeit + Doku-Konsistenz (20.12.2026, Nacht)
+
+### Entscheidung: Block-Quantisierung statt globalem Int16-Raster
+
+Offen aus Paket F: Positionen Float32 (Geom 54,1 MB + CFORM
+25,8 MB Promzone), Int16 gegen die Level-BBox = −40 MB bei
+~1,8 cm Schrittweite. Vermessen auf allen fünf New-Levels-Leveln
+(echte Payloads, Simulation vor dem Bau):
+
+- **Globales Uint16-Raster verworfen:** Schrittweite 16,5–20,8 mm
+  (poselok_ug am größten), Fehler bis ~10 mm/Achse. Picking,
+  Terrain-Snap und Platzierung lesen genau diese Oberflächen —
+  1 cm Versatz ist für einen Editor mit 0,5-m-Grid-Snap zwar
+  unsichtbar, aber als Fundament unnötig ungenau.
+- **Per-Draw (Geom) verworfen:** mittlere Schrittweite 0,34 mm,
+  aber map-überspannende Foliage-Draws bis 16,4 mm; CFORM hat
+  gar keine Partition (Sektoren sind in allen fünf Leveln  durchgehend 0).
+- **Große feste Blöcke verworfen:** Vertex-Reihenfolge ist nach
+  Textur gruppiert, nicht räumlich — Blöcke ab 1.024 Verts sind
+  kaum besser als global.
+- **24-Bit global verworfen:** Fehler 0,04 mm, aber nur −20 MB
+  (Promzone) bei höherer Decode-Arbeit.
+- **Gebaut: Uint16 pro 64-Vertex-Block** gegen Block-Origin/
+  Scale (24-B-Parameter-Tabelle pro Block). Blöcke, deren
+  Schrittweite 2 mm überschreiten würde (Ausdehnung > 131 m)
+  oder die eine nicht-endliche Koordinate enthalten, werden roh
+  als Float32 gespeichert (Scale-Marker −1,−1,−1) — die
+  Fehlergrenze gilt damit für **jeden** Vertex: **≤ 1 mm/Achse**
+  (Simulation: max. 0,88–1,00 mm auf allen fünf Leveln, Roh-
+  Blöcke 0–9,9 % der Verts). Dekodiert wird im Frontend zurück
+  nach Float32; Picking/Snap/Platzierung sehen dieselben
+  Oberflächen wie vorher, versetzt um höchstens 1 mm.
+
+### Format GEO4/CFR3 + Fallbacks
+
+**GEO4** (Magic `0x344F4547`, Flag Bit 1) = GEO3-Layout mit
+Positions-Parameter-Tabelle + Blockdaten statt Float32-
+Positionen; **CFR3** (Magic `0x33524643`) analog nach dem
+60-B-Header. Neuer C-Packer `pack_positions_u16_blocks` in
+`fast_cform.c` (`.so` neu gebaut und committet wie in Paket F).
+Generationen: GEO4/CFR3 (beide Packer-Sätze), GEO3/CFR2 (nur
+Paket-F-Packer, z. B. alte `fast_cform.dll` — Windows-DLL ist
+weiter nicht neu gebaut), GEO2/CFRM (keine Packer).
+`payload_decode.js` dekodiert alle drei Generationen per Magic,
+validiert Block-Tabelle (Origin endlich, Scale 0–0,1 m oder
+Roh-Marker) und alle Längen vor dem ersten Typed-Array-View;
+korrupte Tabellen/fehlendes Flag/Trunkierung werfen wie bisher
+einen klaren Fehler statt Müll zu rendern.
+
+| Größe (Promzone) | GEO3/CFR2 | GEO4/CFR3 |
+|---|---:|---:|
+| Geometrie-Payload | 124.558.538 B | **100.607.762 B** (−19 %) |
+| CFORM-Payload | 92.006.560 B | **80.879.932 B** (−12 %) |
+| Geom + CFORM | 216,6 MB | **181,5 MB** (−16 %) |
+| Geom + CFORM, alle 5 Level | 680,7 MB | **569,2 MB** (−111,5 MB) |
+| CFORM-Cache alle 5 Level | 282 MB (> 256-MB-Budget, Thrash) | **248 MB (passt)** |
+| Decode im Browser (SwiftShader) | Geom 86 ms / CFORM 31 ms (Paket F) | Geom 162 ms / CFORM 27 ms |
+
+Ehrlich: Die Positions-Dekodierung kostet im Browser ~70 ms
+extra (4,5 Mio. Verts Promzone); gespart werden 35 MB Transfer
++ Cache-RAM pro Level-Wechsel und das Cache-Thrashing beim
+Touren durch alle fünf Level. GPU-Upload bleibt Float32.
+
+CFORM-Indizes (44,8 MB Promzone) bleiben Uint32: Delta/Varint
+wäre gemessen ~13,7 MB, kostet aber Decode + Index-Validierung
+im Browser — als nächster Kandidat dokumentiert, nicht gebaut.
+
+### Ladezeit kalt/warm, alle fünf Level (diese VM, isolierte Kopie)
+
+Methode: sequenzielle Requests wie das Frontend (CFORM, Geom,
+AI, Spawns, Splat, Atlas-Seiten), Server nur 127.0.0.1.
+Kalt = frischer Server + geleerter Mount-/Textur-Cache,
+warm = gleicher Server danach. Frontend lädt CFORM/Geom/AI/
+Spawns parallel, Atlas/Splat asynchron danach — die Summen
+sind also Obergrenzen, keine gefühlte Ladezeit.
+
+| Level | Bytes vorher → nachher | kalt vorher → nachher | warm vorher → nachher |
+|---|---:|---:|---:|
+| bunker_a1 | 11,7 → 9,6 MB | 1,76 → 1,70 s | 0,20 → 0,12 s |
+| collaider | 87,4 → 73,4 MB | 17,95 → 18,21 s | 0,50 → 0,17 s |
+| grimwood | 94,7 → 79,1 MB | 7,11 → 5,79 s | 0,28 → 0,19 s |
+| poselok_ug | 301,7 → 257,0 MB | 20,83 → 20,54 s | 1,27 → 0,43 s |
+| promzona | 227,0 → 192,0 MB | 14,36 → 12,36 s | 1,08 → 0,25 s |
+
+Engpässe ehrlich benannt: **Kalt** dominieren Erst-
+Materialisierung der Texturen/Level-Dateien aus den `.db0`
+(collaider-Atlas 2 Seiten ≈ 16 s, weil dort die Texturen
+wirklich im Paket liegen; promzona-Atlas ≈ 4,4 s, viele
+Basis-Texturen fehlen), Splat-Build 1,7–1,9 s, CFORM-Build
+inkl. Mount (poselok_ug ≈ 6 s, promzona ≈ 4,6–6,6 s,
+Messrauschen), erster Spawn-Parse ≈ 0,9 s. Die Quantisierung
+ändert kalt nichts Wesentliches. **Warm** war der Engpass
+Transfer + Cache-Eviction (CFORM aller fünf Level passte
+nicht ins 256-MB-Budget → Rebuilds 0,63–0,95 s); nachher
+0,12–0,43 s sequenziell serverseitig, dazu Browser-Decode
+(s. o.) und GPU-Upload.
+
+**Fund + Fix (Ladezeit):** Addon-only-Installationen ohne
+`db/configs` (genau der New-Levels-Test-Mount) bekamen nie
+einen Mount-Versions-Marker — `ensure_core_configs_mounted`
+kehrte vorher zurück. `_mount_is_current()` blieb für immer
+False, also extrahierte und byte-verglich **jeder**
+`ensure_vfs_file`-/`ensure_vfs_level`-Zugriff bereits
+materialisierte Dateien erneut (Atlas-Wiederhol-Build
+collaider Seite 0: 4,7 s im Profil, davon 2,4 s Re-Extract
+von 207 Texturen). Jetzt wird der Marker auch ohne Core-
+Archive geschrieben (`core_archives: false`, damit ein
+veraltetes `system.ltx` einer Vorinstallation nicht als
+gemountete Core-Configs zählt); Wiederhol-Build danach
+1,70 s + 1,07 s für beide collaider-Seiten. Auf Nils'
+Vollinstallation (mit `db/configs`) ändert sich nichts.
+Verworfen: PNG-`compress_level` senken spart ~0,1 s pro
+Atlas/Splat bei +15 % Dateigröße — lohnt nicht.
+
+### Doku-Konsistenz
+
+Geprüft: `docs/AUDIT.md`, README, Handbook (Tab 5),
+CHANGELOG, INSTALL, `docs/promzone-base.md`, Server-Docstring,
+UI-Header. Gefunden + korrigiert:
+
+- **Hartcodierte Fake-Counts in der UI:** „Levels (34)“ (mit
+  Addon-Leveln sind es 39) und „OGF 3D Models (12,186)“ standen
+  fest im Header und wurden nie aktualisiert — Zahlen entfernt
+  (EN/RU), die Listen selbst zeigen die echten Einträge.
+- **Handbook:** „all 103 loadscreen strings (ls_tip_1 to
+  ls_tip_100)“ widersprach sich selbst und hängt an den
+  gemounteten Configs — jetzt ohne erfundene Zahl, mit Verweis
+  aufs echte Badge. Gleicher Fix in der Tips-Panel-Beschreibung.
+- **CHANGELOG:** Unreleased-Sektion kannte die ganze
+  Performance-Arbeit (Paket D/E/F) nicht — neue Sektion
+  „Performance & level loading“ inkl. GEO4/CFR3 und
+  Fehlergrenze. README-Unreleased-Absatz entsprechend ergänzt.
+- **Server-Docstring:** veraltete Zählungen (34 Level, 4.093
+  Spawns, 1.148 LTX, 12.186 OGF) durch installationsabhängige
+  Formulierung ersetzt.
+- AUDIT-Kopf: Stand-Zeile nennt jetzt die Fortsetzung in den
+  Paketen A–O auf `refactor/phase1-6-hardening` (historische
+  Abschnitte unverändert). INSTALL/DISCLAIMER/promzone-base
+  waren konsistent (v0.1.1-Download vs. Unreleased getrennt).
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte
+Studio-Kopie außerhalb des Repos, Testdaten-Mount
+`new-levels-053`, Server nur 127.0.0.1:8799, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-o/`.
+
+- Promzona lädt mit GEO4/CFR3 (`geomPosPacked/cformPosPacked:
+  true`, Roh-Blöcke 3.661/2.500 wie simuliert, Bytes exakt wie
+  in der Messung), 3.736,0k Tris, Overview + Bahnhof texturiert
+  (`01`/`02`): keine Löcher, keine Risse, keine Farbverschiebung
+  gegenüber Paket F. „Levels“-Header ohne Fake-Zahl.
+- Objekt am Bahnhof platziert (y=30 eingegeben → auf
+  CFORM-Oberfläche y=−13,587 gesetzt), Snap-to-Ground danach
+  stabil bei −13,587 (`03`, Lauf 1), Cleanup gelöscht.
+- 0 Page-Errors. Responses ≥400 nur Atlas/Splat-404 des
+  ersten Laufs (Server-Python ohne Pillow, wie Paket K/L/N);
+  zweiter Lauf mit Pillow texturiert. Grenze ehrlich:
+  SwiftShader-Software-Rendering, keine FPS-Aussage für die
+  5600G-APU; Basis-Texturen fehlen im Test-Mount weiterhin.
+
+### Tests
+
+`tests/test_paket_o_positions.py` (10 Tests): Block-Packer
+(Roh-Marker für breite/NaN-Blöcke, 1-mm-Grenze per
+Python-Decode, flacher Block, Einzel-Vertex, Packer-fehlt →
+None, Fehlerbudget-Konstanten), GEO4/CFR3-Header/Flags/Größen,
+Fallback-Generationen GEO3/CFR2 + GEO2/CFRM, Python-Encode →
+Node-Decode-Roundtrip inkl. NaN-Exaktheit und korrupter
+Block-Tabelle/Flag/Trunkierung (`payload_decode_node_test.js`
+erweitert), Frontend-Verdrahtung, Addon-Mount-Marker
+(Extrakt-Zähler: zweiter Zugriff ist Fast-Path).
+`tests/fast_cform_test.c`: NULL/NaN/Kapazität-Guards des neuen
+Packers unter ASan/UBSan. Paket-F-Tests pinnen jetzt explizit
+die GEO3/CFR2-Generation. Gesamtsuite: 545 → **555 grün**
+(1 env-gated Skip; zwei Last-Flakes unter parallelem
+SwiftShader — Parallel-Stress-Connection-Reset und
+Parser-Cap-Timing 6,2 s > 5 s — einzeln und im
+Wiederholungslauf grün, Muster wie Paket D).
+
+### Offene Punkte / nächster Schritt
+
+`fast_cform.dll` (Windows) neu bauen, damit auch dort
+GEO4/CFR3 statt GEO3/CFR2 serviert wird (Release-Paket).
+CFORM-Index-Varint (−31 MB Promzone gemessen) als nächster
+Payload-Kandidat mit Decode-/Validierungs-Kosten ehrlich
+abwägen. Kalt-Ladezeit bleibt Mount-/Atlas-IO; ein
+Textur-Materialisierungs-Fortschritt im UI wäre ehrlicher als
+jede weitere Format-Kompression. Nächster Schritt unverändert:
+Playtest an Nils' Installation (Blocker 1 aus Paket M —
+dort auch Ladezeit/FPS auf der 5600G und Bild mit
+Basis-Texturen), danach Release-Paket (Bump + Build + DLL).
