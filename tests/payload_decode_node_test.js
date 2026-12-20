@@ -140,4 +140,39 @@ if (fs.existsSync(path.join(dir, "geom4.bin"))) {
   }
   console.log("ok - corrupt GEO4/CFR3 payloads rejected");
 }
+// --- CFR4 delta/varint indices (Paket P, when present) ---
+if (fs.existsSync(path.join(dir, "cfr4.bin"))) {
+  const exp = expected.cform_p;
+  const c4 = decodeCform(buf("cfr4.bin"));
+  assert.strictEqual(c4.packed, true);
+  assert.strictEqual(c4.posPacked, true);
+  assert.strictEqual(c4.indexPacked, true);
+  assert.strictEqual(c4.indexBytes, exp.section_len);
+  assert.strictEqual(c4.verts, exp.verts);
+  assert.strictEqual(c4.faces, exp.faces);
+  assert.deepStrictEqual(c4.catCounts, exp.catCounts);
+  // Lossless: indices/materials/sectors exactly as encoded.
+  assert.deepStrictEqual(Array.from(c4.indices), exp.indices);
+  assert.deepStrictEqual(Array.from(c4.triMats), exp.triMats);
+  assert.deepStrictEqual(Array.from(c4.triSectors), exp.triSectors);
+  console.log("ok - CFR4 varint indices roundtrip (lossless)");
+  const off = exp.varint_off;
+  // Absurd section length, trailing byte, out-of-range delta and
+  // an overlong (6-byte) varint must all throw, never decode.
+  corrupt("cfr4.bin", (b) => { b.writeUInt32LE(99999999, off); }, decodeCform);
+  corrupt("cfr4.bin", (b) => { b.writeUInt32LE(1, off); }, decodeCform);
+  corrupt("cfr4.bin", (b) => {
+    b.writeUInt32LE(exp.section_len + 1, off);
+  }, decodeCform);
+  corrupt("cfr4.bin", (b) => {
+    b.set([0xff, 0xff, 0xff, 0xff, 0x7f], off + 4); // huge i0 delta
+  }, decodeCform);
+  corrupt("cfr4.bin", (b) => {
+    b.set([0x80, 0x80, 0x80, 0x80, 0x80, 0x01], off + 4);
+  }, decodeCform);
+  const b4 = fs.readFileSync(path.join(dir, "cfr4.bin"));
+  const truncated4 = b4.buffer.slice(b4.byteOffset, b4.byteOffset + b4.byteLength - 3);
+  assert.throws(() => decodeCform(truncated4), Error, "cfr4 truncated");
+  console.log("ok - corrupt CFR4 payloads rejected");
+}
 console.log("payload_decode_node_test: all checks passed");

@@ -87,9 +87,13 @@ def encode_geom(packers=True, pos_packer=True):
 
 
 def encode_cform(packers=True, pos_packer=True):
+    # Pin the Paket-O generation: CFR4 (Paket P varint indices) has
+    # its own tests in test_paket_p_cform_varint_coldstart.py.
     with mock.patch.object(cform_service, "PACKERS_AVAILABLE", packers), \
             mock.patch.object(cform_service, "POS_PACKER_AVAILABLE",
-                              pos_packer):
+                              pos_packer), \
+            mock.patch.object(cform_service, "VARINT_PACKER_AVAILABLE",
+                              False):
         return cform_service.encode_cform_payload(
             VERTS, 3, (-250.0, 0.0, -60.0, 254.0, 14.0, 238.0),
             [3, 0, 0, 0, 0, 0], f32(POS), f32([0.5] * (VERTS * 3)),

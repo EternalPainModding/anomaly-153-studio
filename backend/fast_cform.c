@@ -795,3 +795,81 @@ uint32_t pack_positions_u16_blocks(
     *out_raw_blocks = raw_blocks;
     return 0;
 }
+
+/*
+ * CFORM index delta/varint packing (Paket P): CFR4 indices.
+ *
+ * CFORM indices were the last full-width section: Promzone
+ * 3,735,968 faces = 44.8 MB of uint32 (CFR3 payload 80.9 MB).
+ * Measured on all five New-Levels levels, a per-triangle delta
+ * scheme needs ~13.5 MB for Promzone (-31 MB, payload -> ~49.7 MB;
+ * all five levels' CFORM cache footprint 248 MB -> ~152 MB):
+ *
+ *   per category (predictor resets at each of the 6 category
+ *   boundaries, so a corrupt stream cannot desync across them):
+ *     d0 = i0 - prev_i0, d1 = i1 - i0, d2 = i2 - i0
+ *   each zigzag-encoded (0,-1,1,-2,2 -> 0,1,2,3,4) as unsigned
+ *   LEB128 varint.  Triangle vertices are index-local, so most
+ *   deltas fit 1-2 bytes.
+ *
+ * The encoding is lossless: the frontend decodes back to the exact
+ * uint32 indices (Node bench on the real Promzone stream: ~104 ms
+ * including per-index range validation, vs a zero-copy view before;
+ * the 31 MB smaller transfer/cache is the trade).  A plain stream
+ * delta measured slightly larger (13.7 MB) and slower to decode
+ * with validation (~127 ms); block-local uint16 measured 23.8 MB.
+ *
+ * Returns 0 on success, 1 on NULL/invalid arguments, a category
+ * sum that does not match faces, any index >= verts (corrupt
+ * level.cform -- caller falls back to the CFR3 raw-index layout
+ * instead of serving a stream the decoder would reject), or
+ * insufficient capacity.  Capacity faces*12 always suffices when
+ * verts <= 4,000,000 (the Python cap): |delta| < verts, so the
+ * zigzag value is < 8,000,000 < 2^23, at most 4 varint bytes.
+ * NEW symbol like the Paket-F/O packers: an older .dll/.so without
+ * it keeps serving CFR3, which the frontend also decodes.
+ */
+static int emit_zigzag_varint(int64_t delta, uint8_t* out,
+                              uint32_t capacity, uint32_t* written) {
+    uint32_t z = delta >= 0 ? (uint32_t)(delta * 2)
+                            : (uint32_t)(-delta * 2 - 1);
+    for (;;) {
+        if (*written >= capacity) return 1;
+        uint8_t b = (uint8_t)(z & 0x7Fu);
+        z >>= 7;
+        if (z) out[(*written)++] = (uint8_t)(b | 0x80u);
+        else { out[(*written)++] = b; return 0; }
+    }
+}
+
+uint32_t pack_indices_delta_varint(
+    const uint32_t* in, uint32_t faces,
+    const uint32_t* cat_counts, uint32_t cat_count,
+    uint32_t verts, uint8_t* out, uint32_t out_capacity,
+    uint32_t* out_len
+) {
+    if (!in || !cat_counts || !out || !out_len) return 1;
+    if (faces == 0 || cat_count == 0 || verts == 0) return 1;
+    uint64_t cat_sum = 0;
+    for (uint32_t c = 0; c < cat_count; ++c) cat_sum += cat_counts[c];
+    if (cat_sum != faces) return 1;
+    uint32_t written = 0;
+    uint32_t pos = 0;
+    for (uint32_t c = 0; c < cat_count; ++c) {
+        int64_t prev_i0 = 0;
+        for (uint32_t t = 0; t < cat_counts[c]; ++t) {
+            uint32_t i0 = in[pos], i1 = in[pos + 1], i2 = in[pos + 2];
+            pos += 3;
+            if (i0 >= verts || i1 >= verts || i2 >= verts) return 1;
+            if (emit_zigzag_varint((int64_t)i0 - prev_i0, out,
+                                   out_capacity, &written)) return 1;
+            if (emit_zigzag_varint((int64_t)i1 - (int64_t)i0, out,
+                                   out_capacity, &written)) return 1;
+            if (emit_zigzag_varint((int64_t)i2 - (int64_t)i0, out,
+                                   out_capacity, &written)) return 1;
+            prev_i0 = i0;
+        }
+    }
+    *out_len = written;
+    return 0;
+}

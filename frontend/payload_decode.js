@@ -32,6 +32,14 @@
  *   CFR3 (Paket O): as CFR2, but positions block-quantised as in
  *     GEO4 (table + block data right after the header).
  *     Promzone: 92.0 MB -> ~80.9 MB.
+ *   CFR4 (Paket P): as CFR3, but indices are delta/varint coded
+ *     (uint32 section length, then per category: zigzag LEB128
+ *     deltas d0 = i0 - prev_i0, d1 = i1 - i0, d2 = i2 - i0, then
+ *     padding to a 2-byte boundary before materials/sectors).
+ *     Lossless -- decoded back to the exact uint32 indices, every
+ *     index range-validated.  Promzone: 80.9 MB -> ~49.7 MB
+ *     (indices 44.8 MB -> ~13.5 MB) for ~104 ms decode (Node bench
+ *     on the real stream, validation included).
  *
  * Every length is validated against the header before any typed-array
  * view is created; a truncated or inconsistent payload throws an
@@ -50,6 +58,7 @@
   var CFORM_MAGIC_V1 = 0x4d524643; // "CFRM"
   var CFORM_MAGIC_V2 = 0x32524643; // "CFR2"
   var CFORM_MAGIC_V3 = 0x33524643; // "CFR3"
+  var CFORM_MAGIC_V4 = 0x34524643; // "CFR4"
   // Paket O position blocks: must match POS_BLOCK_VERTS /
   // POS_MAX_STEP_M in backend/cform_service.py.  The decoder accepts
   // steps up to POS_STEP_SANITY_M (encoder cap is 2 mm) so a future
@@ -251,12 +260,70 @@
     };
   }
 
+  // Decode a Paket-P CFR4 index section: uint32 byte length, then
+  // per category zigzag-LEB128 deltas (d0 = i0 - prev_i0,
+  // d1 = i1 - i0, d2 = i2 - i0; predictor resets per category).
+  // Every varint is length-capped, every decoded index must be in
+  // [0, verts), and the stream must end exactly at the declared
+  // section length -- a corrupt payload throws instead of handing
+  // out-of-range indices to the renderer/picking.  Returns
+  // { indices, endOff } with endOff past the 2-byte padding.
+  function decodeVarintIndices(buf, off, faces, catCounts, verts) {
+    if (off + 4 > buf.byteLength) fail('CFORM varint index section is truncated');
+    var dv = new DataView(buf);
+    var sectionLen = dv.getUint32(off, true);
+    // 1..5 bytes per index (encoder emits at most 4 under the
+    // backend vertex cap; 5 keeps a future cap raise decodable).
+    if (sectionLen < faces * 3 || sectionLen > faces * 15) {
+      fail('CFORM varint index section length is implausible: ' + sectionLen);
+    }
+    var start = off + 4;
+    var end = start + sectionLen;
+    if (end > buf.byteLength) fail('CFORM varint index section overruns the payload');
+    var bytes = new Uint8Array(buf, start, sectionLen);
+    var indices = new Uint32Array(faces * 3);
+    var p = 0;
+    var pos = 0;
+    function readDelta() {
+      var z = 0, mult = 1, b, n = 0;
+      do {
+        if (p >= sectionLen || ++n > 5) fail('CFORM varint index stream is corrupt');
+        b = bytes[p++];
+        z += (b & 127) * mult;
+        mult *= 128;
+      } while (b & 128);
+      // Arithmetic zigzag (bitwise would overflow past 2^31).
+      return (z % 2 === 1) ? -((z + 1) / 2) : z / 2;
+    }
+    for (var c = 0; c < catCounts.length; c++) {
+      var prevI0 = 0;
+      for (var t = 0; t < catCounts[c]; t++) {
+        var i0 = prevI0 + readDelta();
+        var i1 = i0 + readDelta();
+        var i2 = i0 + readDelta();
+        prevI0 = i0;
+        if (i0 < 0 || i0 >= verts || i1 < 0 || i1 >= verts
+            || i2 < 0 || i2 >= verts) {
+          fail('CFORM varint index out of range');
+        }
+        indices[pos++] = i0;
+        indices[pos++] = i1;
+        indices[pos++] = i2;
+      }
+    }
+    if (p !== sectionLen) fail('CFORM varint index stream has trailing bytes');
+    return {
+      indices: indices, indexBytes: sectionLen,
+      endOff: end + (sectionLen & 1),
+    };
+  }
+
   function decodeCform(buf) {
     if (!buf || buf.byteLength <= 60) fail('CFORM response is empty or truncated');
     var dv = new DataView(buf);
     var magic = dv.getUint32(0, true);
     if (magic !== CFORM_MAGIC_V1 && magic !== CFORM_MAGIC_V2
-        && magic !== CFORM_MAGIC_V3) {
+        && magic !== CFORM_MAGIC_V3 && magic !== CFORM_MAGIC_V4) {
       fail('unknown CFORM magic 0x' + magic.toString(16));
     }
     var verts = dv.getUint32(4, true);
@@ -275,8 +342,10 @@
       catSum += catCounts[c];
     }
     if (catSum !== faces) fail('CFORM category counts do not add up to the face count');
-    var packed = (magic === CFORM_MAGIC_V2 || magic === CFORM_MAGIC_V3);
-    var posBlocks = (magic === CFORM_MAGIC_V3);
+    var packed = (magic === CFORM_MAGIC_V2 || magic === CFORM_MAGIC_V3
+      || magic === CFORM_MAGIC_V4);
+    var posBlocks = (magic === CFORM_MAGIC_V3 || magic === CFORM_MAGIC_V4);
+    var varintIndices = (magic === CFORM_MAGIC_V4);
     var posInfo = null;
     var positions;
     var colorsOff;
@@ -295,18 +364,28 @@
     } else {
       indicesOff = colorsOff + verts * 12;
     }
-    var expected = indicesOff + faces * 12 + faces * 2 + faces * 2;
+    var indices, matsOff, indexBytes = faces * 12;
+    if (varintIndices) {
+      var decoded = decodeVarintIndices(buf, indicesOff, faces,
+                                        catCounts, verts);
+      indices = decoded.indices;
+      indexBytes = decoded.indexBytes;
+      matsOff = decoded.endOff;
+    } else {
+      matsOff = indicesOff + faces * 12;
+    }
+    var expected = matsOff + faces * 2 + faces * 2;
     if (buf.byteLength < expected) fail('CFORM payload is truncated');
     if (!posBlocks) positions = new Float32Array(buf, 60, verts * 3);
     var colors = packed
       ? new Uint8Array(buf, colorsOff, verts * 3)
       : new Float32Array(buf, colorsOff, verts * 3);
-    var indices = new Uint32Array(buf, indicesOff, faces * 3);
-    var matsOff = indicesOff + faces * 12;
+    if (!varintIndices) indices = new Uint32Array(buf, indicesOff, faces * 3);
     return {
       packed: packed, posPacked: posBlocks,
       posRawBlocks: posInfo ? posInfo.rawBlocks : 0,
       posMaxStep: posInfo ? posInfo.maxStep : 0,
+      indexPacked: varintIndices, indexBytes: indexBytes,
       verts: verts, faces: faces, bbox: bbox,
       catCounts: catCounts, positions: positions, colors: colors,
       colorsNormalised: packed, indices: indices,

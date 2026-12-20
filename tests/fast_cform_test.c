@@ -23,6 +23,9 @@ uint32_t extract_level_geom_draws(
 uint32_t pack_positions_u16_blocks(
     const float *, uint32_t, uint32_t, float, float *, uint8_t *,
     uint32_t, uint32_t *, uint32_t *);
+uint32_t pack_indices_delta_varint(
+    const uint32_t *, uint32_t, const uint32_t *, uint32_t, uint32_t,
+    uint8_t *, uint32_t, uint32_t *);
 
 static int failures = 0;
 #define CHECK(cond, name) do { \
@@ -129,6 +132,39 @@ int main(void) {
         CHECK(pack_positions_u16_blocks(nanpos, 2, 64, 0.002f, params, data,
               sizeof(data), &len, &raw) == 0 && raw == 1
               && params[3] == -1.0f, "pos blocks NaN raw");
+    }
+
+    /* pack_indices_delta_varint guards (Paket P). */
+    {
+        uint32_t idx[6] = {0, 1, 2, 299, 298, 297};
+        uint32_t cats[6] = {1, 1, 0, 0, 0, 0};
+        uint8_t data[72];
+        uint32_t len = 0;
+        CHECK(pack_indices_delta_varint(idx, 2, cats, 6, 300, data,
+              sizeof(data), &len) == 0 && len > 0 && len < 24,
+              "varint indices pack");
+        /* Category reset: second tri i0=299 from prev 0, zigzag 598
+         * = 0xD6 0x04 LEB128; first tri is 00 02 04. */
+        CHECK(data[0] == 0 && data[1] == 2 && data[2] == 4
+              && data[3] == 0xD6 && data[4] == 0x04,
+              "varint zigzag bytes + category reset");
+        CHECK(pack_indices_delta_varint(NULL, 2, cats, 6, 300, data,
+              sizeof(data), &len) == 1, "varint NULL in");
+        CHECK(pack_indices_delta_varint(idx, 2, NULL, 6, 300, data,
+              sizeof(data), &len) == 1, "varint NULL cats");
+        CHECK(pack_indices_delta_varint(idx, 0, cats, 6, 300, data,
+              sizeof(data), &len) == 1, "varint zero faces");
+        CHECK(pack_indices_delta_varint(idx, 2, cats, 6, 0, data,
+              sizeof(data), &len) == 1, "varint zero verts");
+        uint32_t bad_cats[6] = {1, 0, 0, 0, 0, 0};
+        CHECK(pack_indices_delta_varint(idx, 2, bad_cats, 6, 300, data,
+              sizeof(data), &len) == 1, "varint cat sum mismatch");
+        uint32_t oob[3] = {0, 1, 300};
+        uint32_t one_cat[6] = {1, 0, 0, 0, 0, 0};
+        CHECK(pack_indices_delta_varint(oob, 1, one_cat, 6, 300, data,
+              sizeof(data), &len) == 1, "varint index out of range");
+        CHECK(pack_indices_delta_varint(idx, 2, cats, 6, 300, data,
+              2, &len) == 1, "varint capacity");
     }
 
     printf(failures ? "FAST_CFORM_TESTS_FAIL %d\n" : "FAST_CFORM_TESTS_PASS\n", failures);

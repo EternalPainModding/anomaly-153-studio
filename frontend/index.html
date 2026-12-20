@@ -1617,6 +1617,7 @@ async function loadLevel3DInner(levelName, loadToken) {
       cform: Math.round(performance.now() - _decodeT0),
       cformPacked: cform.packed, cformBytes: cformBuf.byteLength,
       cformPosPacked: cform.posPacked, cformPosRawBlocks: cform.posRawBlocks,
+      cformIndexPacked: cform.indexPacked, cformIndexBytes: cform.indexBytes,
     });
 
     // Ensure all terrain triangles (catCounts[0]) have consistent upward-facing winding (ny >= 0) before computing smooth vertex normals!

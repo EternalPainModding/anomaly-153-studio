@@ -207,10 +207,36 @@ if FAST_CFORM_LIB is not None:
             _CFORM_NAME,
         )
 
+# Paket P index varint packer: again a separate optional symbol, so
+# a library with the Paket-F/O packers but without this one still
+# serves CFR3 (raw uint32 indices) instead of dropping a generation.
+VARINT_PACKER_AVAILABLE = False
+if FAST_CFORM_LIB is not None:
+    try:
+        FAST_CFORM_LIB.pack_indices_delta_varint.argtypes = [
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint8),
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        FAST_CFORM_LIB.pack_indices_delta_varint.restype = ctypes.c_uint32
+        VARINT_PACKER_AVAILABLE = True
+    except AttributeError:
+        logger.info(
+            "%s has no Paket-P index varint packer; serving CFR3 "
+            "payloads with raw uint32 indices",
+            _CFORM_NAME,
+        )
+
 # Wire-format magics (little-endian FourCCs).  GEO2/CFRM are the
-# legacy all-float layouts; GEO3/CFR2 are the packed Paket-F layouts
-# and GEO4/CFR3 add Paket-O block-quantised positions; all are
-# documented in docs/AUDIT.md and frontend/payload_decode.js.
+# legacy all-float layouts; GEO3/CFR2 are the packed Paket-F layouts,
+# GEO4/CFR3 add Paket-O block-quantised positions and CFR4 adds
+# Paket-P delta/varint indices; all are documented in
+# docs/AUDIT.md and frontend/payload_decode.js.
 GEOM_MAGIC_V2 = 0x324F4547  # "GEO2"
 GEOM_MAGIC_V3 = 0x334F4547  # "GEO3"
 GEOM_MAGIC_V4 = 0x344F4547  # "GEO4"
@@ -219,6 +245,7 @@ GEOM_FLAG_POS_U16_BLOCKS = 2
 CFORM_MAGIC_V1 = 0x4D524643  # "CFRM"
 CFORM_MAGIC_V2 = 0x32524643  # "CFR2"
 CFORM_MAGIC_V3 = 0x33524643  # "CFR3"
+CFORM_MAGIC_V4 = 0x34524643  # "CFR4"
 # GEO3 UVs are int16 at this scale: source UVs are SHORT2/1024 (trees
 # /2048) in [-32, 33], so scale 512 covers [-64, 64] with a worst-case
 # decode error of 1/1024 (0.125 px in a 128px atlas tile).
@@ -303,24 +330,58 @@ def pack_positions_blocks(pos_array, vert_count: int):
     return bytes(params), bytes(data)[: out_len.value], raw_blocks.value
 
 
+def pack_indices_varint(index_array, facecount: int, cat_counts,
+                        vertcount: int):
+    """CFORM indices -> Paket-P delta/varint bytes, or None.
+
+    Per category (predictor reset at each boundary):
+    d0 = i0 - prev_i0, d1 = i1 - i0, d2 = i2 - i0, each zigzag +
+    unsigned LEB128.  Lossless; measured Promzone 44.8 MB raw ->
+    ~13.5 MB.  Returns None when the native packer is unavailable
+    or rejects the input (category sum != faces, an index >=
+    vertcount, capacity) -- callers then serve CFR3 raw indices."""
+    if not VARINT_PACKER_AVAILABLE or facecount <= 0 or vertcount <= 0:
+        return None
+    if len(cat_counts) != 6 or sum(cat_counts) != facecount:
+        return None
+    if any(c < 0 for c in cat_counts):
+        return None
+    cats = (ctypes.c_uint32 * 6)(*cat_counts)
+    # |delta| < vertcount <= MAX_CFORM_VERTICES, so the zigzag value
+    # is < 2^23 and 4 varint bytes per index always suffice.
+    capacity = facecount * 12
+    data = (ctypes.c_uint8 * capacity)()
+    out_len = ctypes.c_uint32()
+    rc = FAST_CFORM_LIB.pack_indices_delta_varint(
+        index_array, facecount, cats, 6, vertcount,
+        data, capacity, ctypes.byref(out_len))
+    if rc != 0 or out_len.value > capacity:
+        return None
+    return bytes(data)[: out_len.value]
+
+
 def encode_cform_payload(vertcount, facecount, bbox, cat_counts,
                          verts, colors, indices, tri_mats, tri_sectors):
-    """Serialise a CFORM payload (Paket F + O).
+    """Serialise a CFORM payload (Paket F + O + P).
 
-    CFR3 (current, both packer generations available): 60-byte
+    CFR4 (current, all packer generations available): 60-byte
     header (magic, verts, faces, bbox 6f, category counts 6I),
     position parameter table + block data (Paket O: uint16x3 per
     64-vertex block, raw float32 blocks where the step would exceed
     2 mm; decode error <= 1 mm per axis), colours uint8x3
     (normalised; measured Promzone range 0.10-0.94, decode error
-    <= 1/510), zero padding to a 4-byte boundary, indices
-    uint32x3, tri materials uint16, tri sectors uint16.  Indices
-    stay full width (2.1M verts cannot use uint16; delta/varint
-    indices are measured but not built -- see AUDIT Paket O).
+    <= 1/510), zero padding to a 4-byte boundary, uint32 varint
+    section length, delta/varint indices (Paket P: per-triangle
+    zigzag LEB128 deltas, predictor reset per category; lossless,
+    Promzone 44.8 -> ~13.5 MB, payload 80.9 -> ~49.7 MB), zero
+    padding to a 2-byte boundary, tri materials uint16, tri
+    sectors uint16.
 
+    CFR3 (no varint packer, or it rejected the indices): as CFR4
+    but indices uint32x3 with no length prefix/padding.
     CFR2 (Paket-F packers only): positions float32x3, rest as CFR3.
     CFRM (legacy fallback): same header, colours float32x3, no
-    padding.  The frontend decodes all three by magic."""
+    padding.  The frontend decodes all four by magic."""
     packed_colors = pack_floats("u8", colors, vertcount * 3, 255.0)
     if packed_colors is None:
         # Legacy layout (also when packing failed despite the
@@ -350,17 +411,40 @@ def encode_cform_payload(vertcount, facecount, bbox, cat_counts,
     else:
         magic = CFORM_MAGIC_V2
         pos_section = bytes(verts)[: vertcount * 12]
+    pad = (4 - ((60 + len(pos_section) + vertcount * 3) & 3)) & 3
+    # CFR4 only on top of CFR3 positions: a library generation with
+    # the varint packer but without the position packer does not
+    # exist (symbols were added F -> O -> P), and keeping one index
+    # layout per magic keeps the decoder's generation table simple.
+    varint_bytes = None
+    if packed_pos is not None:
+        varint_bytes = pack_indices_varint(
+            indices, facecount, cat_counts, vertcount)
+        if varint_bytes is None and VARINT_PACKER_AVAILABLE:
+            logger.warning(
+                "CFORM index varint packing rejected (faces=%d "
+                "verts=%d cats=%r); serving CFR3 raw indices",
+                facecount, vertcount, list(cat_counts),
+            )
+    if varint_bytes is not None:
+        magic = CFORM_MAGIC_V4
+        index_section = (
+            struct.pack("<I", len(varint_bytes))
+            + varint_bytes
+            + b"\x00" * (len(varint_bytes) & 1)
+        )
+    else:
+        index_section = bytes(indices)[: facecount * 12]
     header = struct.pack(
         "<IIIffffffIIIIII", magic,
         vertcount, facecount, *bbox, *cat_counts,
     )
-    pad = (4 - ((60 + len(pos_section) + vertcount * 3) & 3)) & 3
     return (
         header
         + pos_section
         + color_bytes
         + b"\x00" * pad
-        + bytes(indices)[: facecount * 12]
+        + index_section
         + bytes(tri_mats)[: facecount * 2]
         + bytes(tri_sectors)[: facecount * 2]
     )
