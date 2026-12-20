@@ -731,7 +731,11 @@
       ? `<div style="margin-top:6px;border-top:1px solid #1e293b;padding-top:5px;">` +
         `<div style="color:#cbd5e1;font-weight:700;">Simulation playthrough (info-portions): ` +
         `${(sim.fired || []).length} fire, ${(sim.blocked || []).length} blocked` +
-        `${sim.complete ? " — complete" : ""}` +
+        `${sim.complete ? (sim.proven_complete ? " — complete (proven)" : " — complete on info-portions only") : ""}` +
+        ((sim.functor_gates && Object.keys(sim.functor_gates).length)
+          ? ` <span style="color:#fcd34d;">⚙ functor gates not evaluated (${Object.values(sim.functor_gates).flat().length})</span>` : "") +
+        ((sim.external_task_starts || []).length
+          ? ` <span style="color:#94a3b8;">give_task → ${sim.external_task_starts.map((t) => escapeHtml(t.task) + (t.resolved ? "" : " (unresolved)")).join(", ")}</span>` : "") +
         `${(sim.cycle_nodes || []).length ? ` <span style="color:#f87171;">(wire cycle: ${sim.cycle_nodes.map(escapeHtml).join(", ")})</span>` : ""}</div>` +
         `<label style="display:flex;gap:5px;align-items:center;color:#94a3b8;cursor:pointer;margin:3px 0;">` +
         `<input type="checkbox" id="qSimAssumeExternal" ${_simAssumeExternal ? "checked" : ""}> ` +
@@ -747,27 +751,42 @@
           const ext = s.status === "blocked_external";
           const waitTxt = (s.waiting_for || []).map((info) => {
             const prod = (s.waiting_producers || {})[info];
-            return `+${escapeHtml(info)}${prod && prod.length ? ` (from ${prod.map(escapeHtml).join("/")}, blocked)` : " (external)"}`;
+            const extProd = (sim.external_infos_with_producer || []).includes(info);
+            return `+${escapeHtml(info)}${prod && prod.length ? ` (from ${prod.map(escapeHtml).join("/")}, blocked)` : extProd ? " (external, granted by mounted config/dialog)" : " (external, no producer found)"}`;
           }).join(", ");
+          const taskTxt = (s.waiting_task_givers || []).length
+            ? ` waiting for give_task from ${s.waiting_task_givers.map(escapeHtml).join("/")}` : "";
           const negTxt = (s.blocked_by_negative || []).length
             ? ` {-${s.blocked_by_negative.map(escapeHtml).join(", -")}} already granted` : "";
           return `<div style="padding:1px 0;color:${ext ? "#fcd34d" : "#fca5a5"};">${ext ? "🌐" : "⛔"} ` +
             `<span class="q-sim-node" data-nid="${escapeHtml(s.node_id)}" style="font-family:monospace;cursor:pointer;text-decoration:underline dotted;">${escapeHtml(s.node_id)}</span>` +
-            ` blocked${waitTxt ? ` waiting for ${waitTxt}` : ""}${negTxt}</div>`;
+            ` blocked${waitTxt ? ` waiting for ${waitTxt}` : ""}${taskTxt}${negTxt}</div>`;
         }).join("") +
         (play.length > 80 ? `<div style="color:#94a3b8;">… +${play.length - 80} more nodes</div>` : "") +
         `</div></div>`
       : "";
     const reg = result.reference_registry;
+    const cfg = reg && reg.config_index;
+    const cfgLine = cfg
+      ? (cfg.available
+          ? ` Config index: ${cfg.files_read} files, ` +
+            `${(cfg.counts || {}).npc || 0} NPC / ${(cfg.counts || {}).item || 0} item / ` +
+            `${(cfg.counts || {}).squad || 0} squad / ${(cfg.counts || {}).task || 0} task / ` +
+            `${(cfg.counts || {}).dialog || 0} dialog / ${(cfg.counts || {}).string || 0} string ids` +
+            ((cfg.refs_complete_kinds || []).length
+              ? ` (complete for ${cfg.refs_complete_kinds.join(" + ")})`
+              : ` (addon/partial mount — resolves what it contains, proves nothing complete; missing vanilla refs are not errors)`) + `.`
+          : ` Config index unavailable.`)
+      : "";
     const regLine = reg
       ? (reg.available
           ? `<div style="margin-top:5px;color:#94a3b8;">Reference registry: all.spawn ` +
             `${reg.entity_count} entities, ${reg.level_count} levels (all levels) — ` +
             (reg.complete
-              ? `complete for ${(reg.refs_complete_kinds || []).join(" + ")}; NPC/item/squad ids come from configs and are not proven by all.spawn.`
+              ? `complete for ${(result.refs_complete_kinds || reg.refs_complete_kinds || []).join(" + ") || "nothing"}.`
               : `incomplete: ${(reg.incomplete_reasons || []).join("; ")}`) +
-            `</div>`
-          : `<div style="margin-top:5px;color:#fbbf24;">Reference registry unavailable (${escapeHtml(reg.code || "no all.spawn")}): only placed objects + current level spawns are checked.</div>`)
+            cfgLine + `</div>`
+          : `<div style="margin-top:5px;color:#fbbf24;">Reference registry unavailable (${escapeHtml(reg.code || "no all.spawn")}): only placed objects + current level spawns are checked.${cfgLine}</div>`)
       : "";
     const mig = result.pin_migration;
     const pinLine = mig && mig.legacy_edges_migrated

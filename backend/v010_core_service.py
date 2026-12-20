@@ -1479,6 +1479,11 @@ def perform_hot_reload() -> Dict[str, Any]:
     t0 = time.time()
     vfs = db0_vfs.get_global_vfs()
     vfs.build_index(force_rescan=False)
+    try:
+        import config_index_service
+        config_index_service.clear_cache()
+    except Exception:
+        pass
     db0_vfs.ensure_core_configs_mounted(vfs)
     from cache_registry import invalidate_caches
     cache_report = invalidate_caches("hot_reload")
@@ -1514,12 +1519,21 @@ _REF_FUNCTORS = {
     "squad_exist": ("smart_terrain", 0),
     "actor_on_level": ("level", 0),
     "create_squad": ("squad", 0),
+    "give_task": ("task", 0),
 }
 _CONDLIST_FIELDS = ("target_functor", "target", "cond_0", "cond",
                     "condlist_0", "on_init", "on_complete",
                     "precondition", "action")
 _REF_TOKEN = re.compile(r"^[A-Za-z0-9_.\-]+$")
 _FUNCTOR_CALL = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\(([^()]*)\)")
+# tm_*.ltx target_functor values are engine function names, not world
+# references (the studio builder instead stores condlist+targets in
+# target_functor; those plain tokens stay references).
+_TARGET_FUNCTOR_NAMES = {
+    "general_fetch_task", "general_bounty_task",
+    "assault_task_target_functor", "fetch_task_target_functor",
+    "bounty_task_target_functor", "surge_task_target_functor",
+}
 
 
 def extract_quest_references(node: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -1561,6 +1575,9 @@ def extract_quest_references(node: Dict[str, Any]) -> List[Dict[str, Any]]:
             plain = re.sub(r"\{[^}]*\}", " ", val)
             plain = re.sub(r"%[^%]*%", " ", plain)
             for tok in re.split(r"[,\s]+", plain):
+                if field == "target_functor" and \
+                        tok in _TARGET_FUNCTOR_NAMES:
+                    continue
                 add(tok, "target", field)
     for field, kind in (("target_smart", "smart_terrain"),
                         ("giver_id", "npc"), ("giver", "npc"),
@@ -1570,24 +1587,68 @@ def extract_quest_references(node: Dict[str, Any]) -> List[Dict[str, Any]]:
     return refs
 
 
-def _known_reference_ids(payload: Dict[str, Any]) -> set:
-    known = set()
+# Which known_refs buckets may resolve a reference of each kind.
+# "target" is deliberately broad (plain target tokens mix NPC, smart
+# and item names); typed kinds are strict so e.g. an item section
+# named like an NPC cannot fake-resolve a talking_to_actor() ref.
+_KIND_SOURCES = {
+    "npc": ("npc", "profile"),
+    "item": ("item",),
+    "squad": ("squad",),
+    "smart_terrain": ("smart_terrain",),
+    "level": ("level",),
+    "task": ("task",),
+    "dialog": ("dialog",),
+    "string": ("string",),
+    "target": ("target", "npc", "profile", "smart_terrain", "item",
+               "squad", "section", "level", "task", "dialog"),
+    "bound_object": None,  # any bucket
+}
+
+
+def _known_by_kind(payload: Dict[str, Any]):
+    """Return (generic_ids, {kind: ids}) from a validate payload.
+
+    Generic ids (placed objects, spawn refs, list-form known_refs)
+    resolve any kind -- they are the caller's own objects.  Dict-form
+    known_refs resolve only their declared kinds (Paket J).
+    """
+    generic = set()
+    by_kind: Dict[str, set] = {}
     raw = payload.get("known_refs")
     if isinstance(raw, dict):
-        for vals in raw.values():
+        for kind, vals in raw.items():
             if isinstance(vals, (list, tuple, set)):
-                known.update(str(v) for v in vals if v)
+                by_kind[str(kind)] = {str(v) for v in vals if v}
     elif isinstance(raw, (list, tuple, set)):
-        known.update(str(v) for v in raw if v)
+        generic.update(str(v) for v in raw if v)
     for key in ("placed_objects", "spawn_refs"):
         for obj in payload.get(key) or []:
             if isinstance(obj, dict):
                 for f in ("id", "name", "entity_name", "section",
                           "section_name", "story_id"):
                     if obj.get(f):
-                        known.add(str(obj[f]))
+                        generic.add(str(obj[f]))
             elif obj:
-                known.add(str(obj))
+                generic.add(str(obj))
+    return generic, by_kind
+
+
+def _ref_resolved(ref: str, kind: str, generic: set,
+                  by_kind: Dict[str, set]) -> bool:
+    if ref in generic:
+        return True
+    sources = _KIND_SOURCES.get(kind, (kind,))
+    if sources is None:
+        return any(ref in vals for vals in by_kind.values())
+    return any(ref in by_kind.get(src, ()) for src in sources)
+
+
+def _known_reference_ids(payload: Dict[str, Any]) -> set:
+    generic, by_kind = _known_by_kind(payload)
+    known = set(generic)
+    for vals in by_kind.values():
+        known.update(vals)
     return known
 
 
@@ -1741,7 +1802,7 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
     # become errors when the caller declares its registry complete
     # (refs_complete) -- a partial placed-object list must not flag
     # every vanilla NPC the base game provides.
-    known = _known_reference_ids(payload)
+    known_generic, known_by_kind = _known_by_kind(payload)
     # Bound-object existence is judged against the caller's own
     # placed/spawn lists; a server-enriched all.spawn register
     # (reference_registry + known_refs) only *resolves* bindings
@@ -1766,7 +1827,8 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
         if isinstance(bound_ref, dict) and bound_ref.get("id"):
             bound_ids.append(str(bound_ref["id"]))
         for bid in dict.fromkeys(bound_ids):
-            resolved = bid in known
+            resolved = _ref_resolved(bid, "bound_object",
+                                     known_generic, known_by_kind)
             references.append({"node_id": nid, "ref": bid,
                                "kind": "bound_object",
                                "field": "bound_object_id",
@@ -1778,7 +1840,9 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                       f"Узел '{nid}' привязан к отсутствующему объекту "
                       f"'{bid}'.", node_id=nid, ref=bid)
         for r in extract_quest_references(n):
-            resolved = r["ref"] in known
+            resolved = _ref_resolved(r["ref"], r["kind"],
+                                     known_generic, known_by_kind) \
+                or (r["kind"] == "task" and r["ref"] in node_ids)
             references.append({"node_id": nid, **r, "resolved": resolved})
             if (refs_complete or r["kind"] in refs_complete_kinds) \
                     and not resolved:
@@ -1797,11 +1861,26 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
     # outside the graph.
     info_flow = quest_pin_schema.info_portion_flow(nodes)
     _by_id = {str(n.get("id")): n for n in nodes if n.get("id")}
+    _external_producers = {str(i) for i in
+                           (payload.get("external_info_producers")
+                            or [])}
     for info in info_flow["without_producer"]:
         for nid in info_flow["consumed"][info]:
             node = _by_id.get(nid, {})
             custom = bool(node.get("custom")) or \
                 nid.startswith("custom_")
+            # Paket J: a mounted config/dialog grants this info --
+            # proven external producer, so INFO even for custom
+            # nodes instead of a "forgot the producer" warning.
+            if info in _external_producers:
+                issue("INFO", "INFO_EXTERNAL_PRODUCER",
+                      f"Node '{nid}' waits for info-portion "
+                      f"'{info}', granted by a mounted "
+                      "config/dialog outside this graph.",
+                      f"Узел '{nid}' ждёт инфопорцию '{info}' "
+                      "из внешнего конфига/диалога.",
+                      node_id=nid, ref=info)
+                continue
             issue("WARN" if custom else "INFO",
                   "INFO_WITHOUT_PRODUCER",
                   f"Node '{nid}' waits for info-portion '{info}', "
@@ -1861,6 +1940,73 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
         for nid in consumers:
             forbids_by.setdefault(nid, []).append(info)
     external_infos = sorted(info_flow["without_producer"])
+    # Paket J: give_task start conditions.  A node whose task is
+    # started by another node's on_complete/action (or an Action
+    # wire) cannot fire before at least one giver fired -- in the
+    # engine the task simply does not exist before give_task runs.
+    # Multiple givers are OR (any one starts it).  give_task targets
+    # outside the graph are external task starts, reported with
+    # whether the task id resolved in the registry.
+    task_givers: Dict[str, List[str]] = {}
+    external_task_starts: List[Dict[str, Any]] = []
+
+    def _note_give_task(source: str, target: str) -> None:
+        if not target or target == source:
+            return
+        if target in node_ids:
+            givers = task_givers.setdefault(target, [])
+            if source not in givers:
+                givers.append(source)
+        else:
+            entry = {"from": source, "task": target,
+                     "resolved": _ref_resolved(
+                         target, "task", known_generic, known_by_kind)}
+            if entry not in external_task_starts:
+                external_task_starts.append(entry)
+
+    for n in nodes:
+        nid = str(n.get("id") or "")
+        if not nid:
+            continue
+        for field in ("on_complete", "action", "on_init"):
+            for fname, args in _FUNCTOR_CALL.findall(
+                    str(n.get(field) or "")):
+                if fname == "give_task":
+                    _note_give_task(
+                        nid, args.split(":")[0].strip().strip("\"'"))
+    for e in edges:
+        if e.get("pin_type") == "action" or \
+                e.get("label") == "give_task":
+            _note_give_task(str(e.get("from", "")),
+                            str(e.get("to", "")))
+    # Functor gates {=functor(...)} / {!functor(...)}: the simulation
+    # cannot evaluate engine functors, so they are listed per node
+    # and a playthrough that relied on ignoring them is never
+    # reported as proven complete.
+    functor_gates: Dict[str, List[str]] = {}
+    for n in nodes:
+        nid = str(n.get("id") or "")
+        if not nid:
+            continue
+        gates = []
+        for field in ("cond_0", "cond", "condlist_0", "target",
+                      "target_functor", "precondition"):
+            for group in re.findall(r"\{([^}]*)\}",
+                                    str(n.get(field) or "")):
+                for fname, args in _FUNCTOR_CALL.findall(group):
+                    label = f"{fname}({args})" if args else fname
+                    if label not in gates:
+                        gates.append(label)
+        if gates:
+            functor_gates[nid] = gates
+    # External infos a mounted config/dialog actually grants (Paket J
+    # config index): still external to the graph, but no longer
+    # "nobody produces this" -- the UI labels the difference.
+    external_producers = {str(i) for i in
+                          (payload.get("external_info_producers")
+                           or [])}
+    external_with_producer = sorted(
+        i for i in external_infos if i in external_producers)
     granted = set(external_infos) if assume_external else set()
     declared = [str(n.get("id")) for n in nodes if n.get("id")]
     # {-info} gates only hold *before* the info is granted, so nodes
@@ -1877,9 +2023,12 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
         for nid in declared:
             if nid in fired_set:
                 continue
+            givers = task_givers.get(nid, [])
             if all(info in granted for info in waits_by.get(nid, [])) \
                     and not any(info in granted
-                                for info in forbids_by.get(nid, [])):
+                                for info in forbids_by.get(nid, [])) \
+                    and (not givers
+                         or any(g in fired_set for g in givers)):
                 fired.append(nid)
                 fired_set.add(nid)
                 granted.update(produced_by.get(nid, []))
@@ -1895,6 +2044,8 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
                 if i in info_flow["without_producer"]),
             "produces": sorted(produced_by.get(nid, [])),
             "granted_before": sorted(granted_so_far),
+            "task_started_by": sorted(task_givers.get(nid, [])),
+            "functor_gates": functor_gates.get(nid, []),
         })
         granted_so_far.update(produced_by.get(nid, []))
     blocked: List[str] = []
@@ -1911,8 +2062,12 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
         playthrough.append({
             "step": None, "node_id": nid,
             "status": ("blocked_external"
-                       if waiting and len(external_waiting) == len(waiting)
-                       and not neg_blocked else "blocked"),
+                       if waiting
+                       and len(external_waiting) == len(waiting)
+                       and not neg_blocked
+                       and not [g for g in task_givers.get(nid, [])
+                                if g not in fired_set]
+                       else "blocked"),
             "waits_for": sorted(waits_by.get(nid, [])),
             "waiting_for": waiting,
             "external_waiting": external_waiting,
@@ -1922,6 +2077,11 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
             "blocked_by_negative": neg_blocked,
             "produces": sorted(produced_by.get(nid, [])),
             "granted_before": sorted(granted),
+            "task_started_by": sorted(task_givers.get(nid, [])),
+            "waiting_task_givers": sorted(
+                g for g in task_givers.get(nid, [])
+                if g not in fired_set),
+            "functor_gates": functor_gates.get(nid, []),
         })
     step_by_node = {s["node_id"]: s for s in playthrough}
     simulation = {
@@ -1943,6 +2103,14 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
         "blocked": blocked,
         "assume_external": assume_external,
         "external_infos": external_infos,
+        "external_infos_with_producer": external_with_producer,
+        "task_givers": {k: sorted(v)
+                        for k, v in sorted(task_givers.items())},
+        "external_task_starts": external_task_starts,
+        "functor_gates": functor_gates,
+        "functor_truth": "not_evaluated",
+        "proven_complete": bool(declared) and not blocked
+        and not functor_gates and not external_infos,
         "granted_infos": sorted(granted),
         "complete": bool(declared) and not blocked,
     }
