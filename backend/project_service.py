@@ -22,6 +22,7 @@ import re
 import sys
 import threading
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -260,9 +261,47 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
         state = live_state
     else:
         state_file = pdir / "autosave" / "state_latest.json"
-        state = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {}
+        if state_file.is_file():
+            try:
+                state = json.loads(state_file.read_text(encoding="utf-8"))
+                if not isinstance(state, dict):
+                    raise ValueError("autosave state is not a JSON object")
+            except Exception as exc:
+                # Never overwrite the spawn script with an empty table
+                # just because the autosave is corrupt (audit fix).
+                logger.warning(
+                    "Autosave %s corrupt, refusing Lua generation",
+                    state_file, exc_info=True)
+                slug_err = re.sub(r"[^a-z0-9_]", "_", pid.lower()).strip("_") or "default"
+                return {
+                    "ok": False,
+                    "code": "CORRUPT_AUTOSAVE_STATE",
+                    "error": f"Autosave state for project '{pid}' is corrupt "
+                             f"({type(exc).__name__}: {exc}); Lua spawn script "
+                             "was not overwritten",
+                    "project_id": pid,
+                    "script_rel": f"gamedata/scripts/mod_studio_spawns_{slug_err}.script",
+                    "script_path": str(pdir / "gamedata" / "scripts" / f"mod_studio_spawns_{slug_err}.script"),
+                    "entity_count": 0,
+                    "lua_code": "",
+                }
+        else:
+            state = {}
 
-    placed: List[Dict[str, Any]] = state.get("placed_objects") or []
+    placed_raw = state.get("placed_objects") or []
+    if not isinstance(placed_raw, list):
+        placed_raw = []
+    # Only valid (dict) entries are indexed, compactly from 1 (audit
+    # fix: junk entries used to leave holes in SPAWN_TABLE, which
+    # stops Lua's # operator / ipairs-style iteration early, and
+    # entity_count counted the junk too).
+    placed: List[Dict[str, Any]] = [o for o in placed_raw if isinstance(o, dict)]
+    skipped_junk = len(placed_raw) - len(placed)
+    lua_warnings: List[str] = []
+    if skipped_junk:
+        lua_warnings.append(
+            f"{skipped_junk} invalid placed-object entr"
+            f"{'y' if skipped_junk == 1 else 'ies'} skipped in Lua generation")
     slug = re.sub(r"[^a-z0-9_]", "_", pid.lower()).strip("_") or "default"
     script_rel = f"scripts/mod_studio_spawns_{slug}.script"
     script_path = pdir / "gamedata" / script_rel
@@ -292,13 +331,25 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
             return default
         return v if math.isfinite(v) else default
 
+    seen_ids = set()
     for idx, o in enumerate(placed, 1):
-        if not isinstance(o, dict):
-            continue
         # All strings go through escape_lua_string inside double quotes;
         # stripping single quotes (the old approach) allowed breakout via
         # backslashes and newlines.
-        obj_id = escape_lua_string(o.get("id") or f"obj_{idx}")
+        raw_id = str(o.get("id") or f"obj_{idx}")
+        # Duplicate ids silently suppress spawns in-game (the storage
+        # key already exists), so make them unique instead (audit fix).
+        obj_id_raw = raw_id
+        suffix = 2
+        while obj_id_raw in seen_ids:
+            obj_id_raw = f"{raw_id}__{suffix}"
+            suffix += 1
+        if obj_id_raw != raw_id:
+            lua_warnings.append(
+                f"Duplicate placed-object id '{raw_id}' renamed to "
+                f"'{obj_id_raw}' in Lua generation so both objects spawn")
+        seen_ids.add(obj_id_raw)
+        obj_id = escape_lua_string(obj_id_raw)
         name = escape_lua_string(o.get("name") or o.get("id") or f"obj_{idx}")
         sec = escape_lua_string(o.get("section") or "stalker_sim_ecolog")
         lvl = escape_lua_string(o.get("level") or "l01_escape")
@@ -367,7 +418,7 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
     if write_to_disk:
         atomic_write_bytes(script_path, lua_code.encode("cp1251", errors="replace"))
 
-    return {
+    result = {
         "ok": True,
         "project_id": pid,
         "script_rel": f"gamedata/{script_rel}",
@@ -375,6 +426,9 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
         "entity_count": len(placed),
         "lua_code": "\n".join(lines),
     }
+    if lua_warnings:
+        result["warnings"] = lua_warnings
+    return result
 
 
 def list_projects() -> Dict[str, Any]:
@@ -494,6 +548,25 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
             f"Project '{target_pid}' does not exist; create it first",
             404,
         )
+    # Audit fix: a corrupt target state_latest.json must be preserved
+    # as .corrupt-<ts> BEFORE the switch resets state and persists an
+    # empty default over it.  If the backup itself fails, abort the
+    # switch instead of destroying the only copy.
+    corrupt_info = v010_core_service.quarantine_corrupt_autosave(target_pid)
+    switch_warnings: List[str] = []
+    if corrupt_info is not None:
+        if not corrupt_info.get("backup_path"):
+            return _project_error(
+                "CORRUPT_AUTOSAVE_STATE",
+                f"Autosave state of project '{target_pid}' is corrupt "
+                f"({corrupt_info['problem']}) and could not be backed up; "
+                "switch aborted so it is not overwritten",
+                409,
+            )
+        switch_warnings.append(
+            f"Autosave state of project '{target_pid}' was corrupt "
+            f"({corrupt_info['problem']}); original preserved as "
+            f"{corrupt_info['backup_path']} and defaults were loaded")
     v010_core_service._persist_autosave("Pre-switch autosave", "Автосохранение перед переключением")
 
     settings_service.save_settings({"active_project": target_pid})
@@ -517,7 +590,8 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
         # Re-entrant: load_autosave_state re-acquires _STATE_LOCK for
         # the update; holding it across the reset+load keeps another
         # thread from mutating the half-switched state.
-        v010_core_service.load_autosave_state(target_pid, apply_to_current=True)
+        v010_core_service.load_autosave_state(
+            target_pid, apply_to_current=True, _quarantine_corrupt=False)
         v010_core_service.CURRENT_STATE["project"] = target_pid
         placed_count = len(v010_core_service.CURRENT_STATE.get("placed_objects", []))
     v010_core_service._persist_autosave()
@@ -532,6 +606,8 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     res = list_projects()
     res["state"] = v010_core_service.CURRENT_STATE
     res["lua_spawn_script"] = lua_res
+    if switch_warnings:
+        res["warnings"] = switch_warnings
     return res
 
 
@@ -573,9 +649,14 @@ def save_project_and_snapshot(payload: Dict[str, Any]) -> Dict[str, Any]:
     snap_file = None
     if payload.get("create_snapshot", False):
         snap_dir = _project_dir(pid, create=True) / "snapshots"
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        # Millisecond + UUID suffix (audit fix: second-resolution
+        # names collided for two snapshots within the same second,
+        # silently overwriting the first).
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
         label = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(payload.get("snapshot_label") or "snapshot")).strip("_")[:32]
-        snap_path = snap_dir / f"{ts}_{label or 'snap'}.json"
+        snap_path = snap_dir / f"{ts}_{uuid.uuid4().hex[:8]}_{label or 'snap'}.json"
+        while snap_path.exists():
+            snap_path = snap_dir / f"{ts}_{uuid.uuid4().hex[:8]}_{label or 'snap'}.json"
         with v010_core_service._STATE_LOCK:
             state_snapshot = copy.deepcopy(v010_core_service.CURRENT_STATE)
         snap_payload = {

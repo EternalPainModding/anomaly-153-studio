@@ -41,6 +41,14 @@ STRING_CACHE = {"eng": {}, "rus": {}}
 TASKS_CACHE = None
 
 
+def invalidate_tasks_cache() -> None:
+    """Drop the parsed-campaign cache (audit fix: TASKS_CACHE was
+    never invalidated, so quest saves stayed invisible until restart).
+    Caller must hold _QUEST_LOCK or accept a benign race."""
+    global TASKS_CACHE
+    TASKS_CACHE = None
+
+
 
 def clean_stalker_color_codes(text: str) -> str:
     if not text:
@@ -539,40 +547,42 @@ def _save_quest_and_text_locked(payload: dict):
                 "error": "'compiled_ltx' must be a string"}
 
     task_id = str(payload.get("task_id") or payload.get("quest_id") or "").strip()
-    title_id = payload.get("title_id", "")
-    descr_id = payload.get("descr_id", "")
-    title_text = payload.get("title_text", "")
-    descr_text = payload.get("descr_text", "")
-    title_ru = payload.get("title_ru", "")
-    descr_ru = payload.get("descr_ru", "")
 
-    # Collect the string updates from both schemas before touching disk.
+    # Collect string updates AND deletions from both schemas before
+    # touching disk.  Audit fix: an explicitly empty string means
+    # "delete this text" -- previously empty strings were dropped on
+    # the floor, so a text could never be cleared again.
+    # string_updates[sid][lang] = new text, or None = delete that lang.
     string_updates: dict = {}
 
-    def _add_string(sid, eng, rus):
+    def _set_string(sid, lang, txt):
         sid = str(sid or "").strip()
         if not sid:
             return
         entry = string_updates.setdefault(sid, {})
-        if eng:
-            entry["eng"] = str(eng)
-        if rus:
-            entry["rus"] = str(rus)
+        entry[lang] = str(txt) if txt else None
 
-    if title_id and title_text:
-        _add_string(title_id, title_text, title_ru or title_text)
-    if descr_id and descr_text:
-        _add_string(descr_id, descr_text, descr_ru or descr_text)
+    # Legacy schema: only fields actually present in the payload act;
+    # an absent title_ru still falls back to the English text for a
+    # brand-new string (merged below), a present-but-empty one deletes.
+    for id_field, eng_field, ru_field in (
+            ("title_id", "title_text", "title_ru"),
+            ("descr_id", "descr_text", "descr_ru")):
+        sid = payload.get(id_field)
+        if not sid:
+            continue
+        if eng_field in payload:
+            _set_string(sid, "eng", payload.get(eng_field))
+        if ru_field in payload:
+            _set_string(sid, "rus", payload.get(ru_field))
+        elif eng_field in payload and payload.get(eng_field):
+            # Historic fallback: no Russian text supplied at all.
+            entry = string_updates.setdefault(str(sid).strip(), {})
+            entry.setdefault("rus_fallback", str(payload.get(eng_field)))
     for sid, txt in (strings_en or {}).items():
-        if txt:
-            _add_string(sid, txt, None)
+        _set_string(sid, "eng", txt)
     for sid, txt in (strings_ru or {}).items():
-        if txt:
-            _add_string(sid, None, txt)
-    # A string saved in only one language keeps the other language's
-    # previous text (merged below); a brand-new one falls back to the
-    # saved language so the XML never contains an empty <text>.
-    string_updates = {sid: e for sid, e in string_updates.items() if e}
+        _set_string(sid, "rus", txt)
 
     warnings = []
     if compiled_ltx and not task_id:
@@ -604,21 +614,48 @@ def _save_quest_and_text_locked(payload: dict):
                             "previous content kept in the .bak backup")
 
     if task_id:
-        stored = dict(payload)
+        # Merge into the existing entry (audit fix: replacing it
+        # wholesale lost previously saved fields such as compiled_ltx
+        # whenever a later save only touched e.g. the title).
+        prev_task = overrides["tasks"].get(task_id)
+        stored = dict(prev_task) if isinstance(prev_task, dict) else {}
+        for key, value in payload.items():
+            if value is None or (isinstance(value, str) and value == ""):
+                # Explicitly empty = delete the stored field.
+                stored.pop(key, None)
+            else:
+                stored[key] = value
         # Normalise both id spellings so every reader finds the entry.
         stored["task_id"] = task_id
         stored["quest_id"] = task_id
         overrides["tasks"][task_id] = stored
+
+    deleted_string_ids = []
     for sid, entry in string_updates.items():
         prev = overrides["strings"].get(sid)
         merged = dict(prev) if isinstance(prev, dict) else {}
-        merged.update(entry)
-        merged.setdefault("eng", merged.get("rus", ""))
-        merged.setdefault("rus", merged.get("eng", ""))
-        overrides["strings"][sid] = merged
-        for lang in ("eng", "rus"):
-            if STRING_CACHE.get(lang) and merged.get(lang):
-                STRING_CACHE[lang][sid] = merged[lang]
+        fallback_ru = entry.pop("rus_fallback", None)
+        for lang, txt in entry.items():
+            if txt is None:
+                merged.pop(lang, None)
+            else:
+                merged[lang] = txt
+        if fallback_ru and "rus" not in merged and "rus" not in entry:
+            merged["rus"] = fallback_ru
+        # A brand-new string saved in only one language falls back to
+        # that language for the other, so the XML never contains an
+        # empty <text> -- but an explicit deletion is honoured.
+        if not isinstance(prev, dict):
+            if "eng" in merged and "rus" not in merged and "rus" not in entry:
+                merged["rus"] = merged["eng"]
+            if "rus" in merged and "eng" not in merged and "eng" not in entry:
+                merged["eng"] = merged["rus"]
+        merged = {k: v for k, v in merged.items() if v}
+        if merged:
+            overrides["strings"][sid] = merged
+        else:
+            overrides["strings"].pop(sid, None)
+            deleted_string_ids.append(sid)
 
     atomic_write_text(custom_file, json.dumps(overrides, indent=2, ensure_ascii=False), backup=True)
 
@@ -638,12 +675,32 @@ def _save_quest_and_text_locked(payload: dict):
         atomic_write_bytes(st_out, "\n".join(xml_lines).encode("cp1251", "replace"))
         xml_paths[lang] = str(st_out)
 
+    # Caches are updated only AFTER the disk writes succeeded (audit
+    # fix: STRING_CACHE used to be mutated before the write, so a
+    # failed write left cache and disk disagreeing), and the parsed
+    # campaign cache is invalidated so the save becomes visible.
+    for sid in string_updates:
+        current = overrides["strings"].get(sid)
+        for lang in ("eng", "rus"):
+            if not STRING_CACHE.get(lang):
+                # Cache not loaded yet: leave it empty so the next
+                # load_string_tables() reads the full tables from
+                # disk instead of only the just-saved strings.
+                continue
+            if isinstance(current, dict) and current.get(lang):
+                STRING_CACHE[lang][sid] = current[lang]
+            else:
+                STRING_CACHE[lang].pop(sid, None)
+    invalidate_tasks_cache()
+
     result = {
         "ok": True,
         "task_id": task_id,
         "quest_id": task_id,
         "compiled_ltx_saved": bool(task_id and compiled_ltx),
-        "saved_string_ids": sorted(string_updates),
+        "saved_string_ids": sorted(
+            sid for sid in string_updates if sid not in deleted_string_ids),
+        "deleted_string_ids": sorted(deleted_string_ids),
         "saved_strings": len(overrides["strings"]),
         "overrides_path": str(custom_file),
         "xml_path": xml_paths["eng"],
@@ -736,173 +793,222 @@ def build_moddb_addon_zip(payload: dict) -> dict:
     """
     Packages all custom quests, dialogs, string tables, loading screen tips, and modified LTX/Spawn files
     into a clean ModDB / Mod Organizer 2 (MO2) / JSGME ready .zip archive with gamedata/ hierarchy.
+
+    Audit fix: everything is validated and collected BEFORE the zip is
+    opened.  Previously an error return inside the atomic_output_path
+    block (e.g. an invalid single_quest_id) exited the context
+    normally and replaced a good previous export with an empty zip,
+    and corrupt quest overrides silently produced a quest-less zip
+    with ok:true.  Now corrupt quest sources abort with ok:false
+    before anything is written, failures during writing propagate as
+    exceptions (atomic_output_path then keeps the old export), and
+    warnings are reported in the result.
     """
     import zipfile, time
-    mod_name = payload.get("mod_name", "Anomaly_Studio_Custom_Addon").strip()
+    if not isinstance(payload, dict):
+        return {"ok": False, "error": "Export payload must be an object"}
+    for field in ("mod_name", "version", "author", "description",
+                  "single_quest_id", "compiled_ltx"):
+        if payload.get(field) is not None and not isinstance(payload[field], str):
+            return {"ok": False, "error": f"'{field}' must be a string"}
+    mod_name = (payload.get("mod_name") or "Anomaly_Studio_Custom_Addon").strip()
     safe_name = re.sub(r'[^A-Za-z0-9_\-]+', '_', mod_name).strip('_') or "Anomaly_Studio_Addon"
-    version = payload.get("version", "1.0.0").strip()
-    author = payload.get("author", "EternalPain / EternalPain  / Anomaly Studio 1.5.3").strip()
-    description = payload.get("description", "Created with S.T.A.L.K.E.R. Anomaly 1.5.3 Studio").strip()
+    version = (payload.get("version") or "1.0.0").strip()
+    author = (payload.get("author") or "EternalPain / EternalPain  / Anomaly Studio 1.5.3").strip()
+    description = (payload.get("description") or "Created with S.T.A.L.K.E.R. Anomaly 1.5.3 Studio").strip()
 
     exports_dir = ROOT / "exports"
-    exports_dir.mkdir(parents=True, exist_ok=True)
     version = sanitize_component(version, fallback="1.0.0")
     zip_filename = f"{safe_name}_v{version}.zip"
     zip_path = safe_join(exports_dir, zip_filename)
 
-    included_files = []
-
-    # Build into a tmp file and replace atomically (keeping the
-    # previous export as .bak): an interrupted export never leaves a
-    # truncated zip at the download path.
-    with atomic_output_path(zip_path, backup=True) as tmp_zip, zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        # 1. Custom Quest LTX (gamedata/configs/misc/task/tm_anomaly_studio_custom.ltx)
-        custom_ltx_blocks = []
-        single_qid = (payload.get("single_quest_id") or "").strip()
-        single_qnode = payload.get("single_quest_node")
-        if single_qid and isinstance(single_qnode, dict):
-            # Export strictly the requested single quest (plus its inline string table & custom 3D spawns)
-            t_id = single_qnode.get("title") or f"st_{single_qid}_title"
-            d_id = single_qnode.get("descr") or f"st_{single_qid}_descr"
-            t_en = single_qnode.get("title_text") or single_qnode.get("title") or single_qid
-            t_ru = single_qnode.get("title_ru") or t_en
-            d_en = single_qnode.get("descr_text") or single_qnode.get("descr") or ""
-            d_ru = single_qnode.get("descr_ru") or d_en
-            icon = single_qnode.get("icon") or "ui_inGame2_Put_v_pripyat"
-            prior = single_qnode.get("prior", 25)
-            storyline = "true" if single_qnode.get("storyline") else "false"
-            target = single_qnode.get("target_functor") or "esc_smart_terrain_7_11"
-            status_f = single_qnode.get("status_functor") or "fetch_task_Need_return"
-            cond0 = single_qnode.get("condlist_0") or "complete"
-            on_init = single_qnode.get("on_init") or ""
-            on_comp = single_qnode.get("on_complete") or "%=reward_random_money(4500:6000)%"
-            on_fail = single_qnode.get("on_fail") or ""
-
+    warnings = []
+    # ---- Collect & validate everything before opening the zip ----
+    custom_ltx_blocks = []
+    single_qid = (payload.get("single_quest_id") or "").strip()
+    single_qnode = payload.get("single_quest_node")
+    if single_qid:
+        try:
+            single_qid = validate_identifier(single_qid, "quest id")
+        except ValueError:
+            return {"ok": False, "error": "Invalid single_quest_id"}
+        if not isinstance(single_qnode, dict):
+            return {"ok": False,
+                    "error": "single_quest_node must be an object when "
+                             "single_quest_id is given"}
+    if single_qid and isinstance(single_qnode, dict):
+        # Export strictly the requested single quest (plus its inline string table & custom 3D spawns)
+        t_id = single_qnode.get("title") or f"st_{single_qid}_title"
+        d_id = single_qnode.get("descr") or f"st_{single_qid}_descr"
+        t_en = single_qnode.get("title_text") or single_qnode.get("title") or single_qid
+        t_ru = single_qnode.get("title_ru") or t_en
+        d_en = single_qnode.get("descr_text") or single_qnode.get("descr") or ""
+        d_ru = single_qnode.get("descr_ru") or d_en
+        icon = single_qnode.get("icon") or "ui_inGame2_Put_v_pripyat"
+        prior = single_qnode.get("prior", 25)
+        storyline = "true" if single_qnode.get("storyline") else "false"
+        target = single_qnode.get("target_functor") or "esc_smart_terrain_7_11"
+        status_f = single_qnode.get("status_functor") or "fetch_task_Need_return"
+        cond0 = single_qnode.get("condlist_0") or "complete"
+        on_init = single_qnode.get("on_init") or ""
+        on_comp = single_qnode.get("on_complete") or "%=reward_random_money(4500:6000)%"
+        on_fail = single_qnode.get("on_fail") or ""
+        try:
+            prior = int(prior)
+        except (TypeError, ValueError):
+            prior = 25
+        compiled_ltx = (
+            f"[{single_qid}]\n"
+            f"icon = {sanitize_ltx_value(icon)}\n"
+            f"storyline = {storyline}\n"
+            f"prior = {prior}\n"
+            f"title = {sanitize_ltx_value(t_id)}\n"
+            f"descr = {sanitize_ltx_value(d_id)}\n"
+            f"target = {sanitize_ltx_value(target)}\n"
+            f"status_functor = {sanitize_ltx_value(status_f)}\n"
+            f"condlist_0 = {sanitize_ltx_value(cond0)}\n"
+            + (f"on_init = {sanitize_ltx_value(on_init)}\n" if on_init else "")
+            + f"on_complete = {sanitize_ltx_value(on_comp)}\n"
+            + (f"on_fail = {sanitize_ltx_value(on_fail)}\n" if on_fail else "")
+        )
+        save_res = save_quest_and_text({
+            "task_id": single_qid,
+            "title_id": t_id,
+            "descr_id": d_id,
+            "title_text": t_en,
+            "descr_text": d_en,
+            "title_ru": t_ru,
+            "descr_ru": d_ru,
+            "compiled_ltx": compiled_ltx,
+        })
+        if not save_res.get("ok"):
+            return {"ok": False,
+                    "error": "Saving the quest before export failed: "
+                             + str(save_res.get("error", save_res))}
+        warnings.extend(save_res.get("warnings", []))
+        custom_ltx_blocks.append(compiled_ltx)
+    else:
+        # Canonical store written by save_quest_and_text (B02):
+        # quests_custom_overrides.json {"tasks": {id: {...}}}.
+        # The legacy quests_custom.json ({id: {...}} at top level)
+        # is still read for old installs; overrides win per quest.
+        # A corrupt quest source aborts the export (ok:false) instead
+        # of silently shipping a zip without those quests.
+        custom_tasks: dict = {}
+        legacy_q_file = INDEX_DIR / "quests_custom.json"
+        if legacy_q_file.is_file():
             try:
-                single_qid = validate_identifier(single_qid, "quest id")
-            except ValueError:
-                return {"ok": False, "error": "Invalid single_quest_id"}
+                legacy = json.loads(legacy_q_file.read_text())
+                if not isinstance(legacy, dict):
+                    raise ValueError("legacy quests file is not a JSON object")
+                custom_tasks.update(legacy)
+            except Exception as exc:
+                logger.warning(
+                    "Legacy custom quests file %s unreadable, aborting export",
+                    legacy_q_file, exc_info=True,
+                )
+                return {"ok": False,
+                        "error": f"Custom quests file {legacy_q_file.name} is "
+                                 f"corrupt ({type(exc).__name__}: {exc}); "
+                                 "export aborted so no quests are lost silently"}
+        custom_q_file = INDEX_DIR / "quests_custom_overrides.json"
+        if custom_q_file.is_file():
             try:
-                prior = int(prior)
-            except (TypeError, ValueError):
-                prior = 25
-            compiled_ltx = (
-                f"[{single_qid}]\n"
-                f"icon = {sanitize_ltx_value(icon)}\n"
-                f"storyline = {storyline}\n"
-                f"prior = {prior}\n"
-                f"title = {sanitize_ltx_value(t_id)}\n"
-                f"descr = {sanitize_ltx_value(d_id)}\n"
-                f"target = {sanitize_ltx_value(target)}\n"
-                f"status_functor = {sanitize_ltx_value(status_f)}\n"
-                f"condlist_0 = {sanitize_ltx_value(cond0)}\n"
-                + (f"on_init = {sanitize_ltx_value(on_init)}\n" if on_init else "")
-                + f"on_complete = {sanitize_ltx_value(on_comp)}\n"
-                + (f"on_fail = {sanitize_ltx_value(on_fail)}\n" if on_fail else "")
-            )
-            save_quest_and_text({
-                "task_id": single_qid,
-                "title_id": t_id,
-                "descr_id": d_id,
-                "title_text": t_en,
-                "descr_text": d_en,
-                "title_ru": t_ru,
-                "descr_ru": d_ru,
-                "compiled_ltx": compiled_ltx,
-            })
-            custom_ltx_blocks.append(compiled_ltx)
-        else:
-            # Canonical store written by save_quest_and_text (B02):
-            # quests_custom_overrides.json {"tasks": {id: {...}}}.
-            # The legacy quests_custom.json ({id: {...}} at top level)
-            # is still read for old installs; overrides win per quest.
-            custom_tasks: dict = {}
-            legacy_q_file = INDEX_DIR / "quests_custom.json"
-            if legacy_q_file.is_file():
-                try:
-                    legacy = json.loads(legacy_q_file.read_text())
-                    if isinstance(legacy, dict):
-                        custom_tasks.update(legacy)
-                except Exception:
-                    logger.warning(
-                        "Legacy custom quests file %s unreadable, skipping",
-                        legacy_q_file, exc_info=True,
-                    )
-            custom_q_file = INDEX_DIR / "quests_custom_overrides.json"
-            if custom_q_file.is_file():
-                try:
-                    q_ov = json.loads(custom_q_file.read_text())
-                    tasks_map = q_ov.get("tasks") if isinstance(q_ov, dict) else None
-                    if isinstance(tasks_map, dict):
-                        custom_tasks.update(tasks_map)
-                except Exception:
-                    logger.warning(
-                        "Custom quests file %s unreadable, skipping",
-                        custom_q_file, exc_info=True,
-                    )
-            for qid, qdata in custom_tasks.items():
-                if isinstance(qdata, dict) and qdata.get("compiled_ltx"):
-                    block = str(qdata["compiled_ltx"]).strip()
-                    if block and block not in custom_ltx_blocks:
-                        custom_ltx_blocks.append(block)
-            if payload.get("compiled_ltx"):
-                block = payload["compiled_ltx"].strip()
+                q_ov = json.loads(custom_q_file.read_text())
+                tasks_map = q_ov.get("tasks") if isinstance(q_ov, dict) else None
+                if not isinstance(tasks_map, dict):
+                    raise ValueError("overrides file has no 'tasks' object")
+                custom_tasks.update(tasks_map)
+            except Exception as exc:
+                logger.warning(
+                    "Custom quests file %s unreadable, aborting export",
+                    custom_q_file, exc_info=True,
+                )
+                return {"ok": False,
+                        "error": f"Custom quest overrides {custom_q_file.name} "
+                                 f"are corrupt ({type(exc).__name__}: {exc}); "
+                                 "export aborted so no quests are lost silently"}
+        for qid, qdata in custom_tasks.items():
+            if isinstance(qdata, dict) and qdata.get("compiled_ltx"):
+                block = str(qdata["compiled_ltx"]).strip()
                 if block and block not in custom_ltx_blocks:
                     custom_ltx_blocks.append(block)
+            elif isinstance(qdata, dict):
+                warnings.append(
+                    f"Quest '{qid}' has no compiled_ltx and is not "
+                    "included in the export")
+        if payload.get("compiled_ltx"):
+            block = payload["compiled_ltx"].strip()
+            if block and block not in custom_ltx_blocks:
+                custom_ltx_blocks.append(block)
+    if not custom_ltx_blocks:
+        warnings.append("No quest LTX blocks were included in the export")
 
-        if custom_ltx_blocks:
-            ltx_content = "; =========================================================================\n"
-            ltx_content += f"; {sanitize_ltx_value(mod_name)} v{version} — Generated by Anomaly 1.5.3 Studio\n"
-            ltx_content += "; =========================================================================\n\n"
-            ltx_content += "\n\n".join(custom_ltx_blocks) + "\n"
-            arc_ltx = "gamedata/configs/misc/task/tm_anomaly_studio_custom.ltx"
-            zf.writestr(arc_ltx, ltx_content.encode("cp1251", "replace"))
-            included_files.append(arc_ltx)
-
-        # 2. Custom String Table XMLs (gamedata/configs/text/eng & rus/st_anomaly_studio_custom.xml)
+    # Files to copy verbatim, collected (and readability-checked)
+    # before the zip is opened.
+    files_to_include = []  # (source_path, arcname)
+    for lang in ("eng", "rus"):
+        st_file = CONFIGS / "text" / lang / "st_anomaly_studio_custom.xml"
+        if st_file.is_file():
+            files_to_include.append(
+                (st_file, f"gamedata/configs/text/{lang}/st_anomaly_studio_custom.xml"))
+    custom_ls = INDEX_DIR / "loadscreen_custom.json"
+    if custom_ls.is_file() or payload.get("include_loadscreen"):
+        if custom_ls.is_file():
+            try:
+                json.loads(custom_ls.read_text())
+            except Exception as exc:
+                warnings.append(
+                    f"Loadscreen overrides {custom_ls.name} are corrupt "
+                    f"({type(exc).__name__}: {exc}); loadscreen tips may be stale")
         for lang in ("eng", "rus"):
-            st_file = CONFIGS / "text" / lang / "st_anomaly_studio_custom.xml"
-            if st_file.is_file():
-                arc_st = f"gamedata/configs/text/{lang}/st_anomaly_studio_custom.xml"
-                zf.write(st_file, arc_st)
-                included_files.append(arc_st)
+            ls_file = CONFIGS / "text" / lang / "ui_st_loadscreen.xml"
+            if ls_file.is_file():
+                files_to_include.append(
+                    (ls_file, f"gamedata/configs/text/{lang}/ui_st_loadscreen.xml"))
+    zd_scripts_root = INDEX_DIR / "zone_director_scripts"
+    if zd_scripts_root.is_dir():
+        for lf in sorted(zd_scripts_root.glob("*/*.ltx")):
+            files_to_include.append(
+                (lf, f"gamedata/configs/scripts/{lf.parent.name}/{lf.name}"))
+    custom_ls_root = INDEX_DIR / "custom_landscapes"
+    if custom_ls_root.is_dir():
+        for cf in sorted(custom_ls_root.glob("*/level.cform")):
+            if cf.parent.name != "l99_test_valley":
+                files_to_include.append(
+                    (cf, f"gamedata/levels/{cf.parent.name}/level.cform"))
+    custom_p = INDEX_DIR / "particles_custom.json"
+    if custom_p.is_file():
+        files_to_include.append(
+            (custom_p, "gamedata/particles/particles_studio_overrides.json"))
+    for src_file, _arc in files_to_include:
+        try:
+            with open(src_file, "rb") as fh:
+                fh.read(1)
+        except Exception as exc:
+            return {"ok": False,
+                    "error": f"Export source file unreadable: {src_file} ({exc})"}
 
-        # 3. Loading Screen Tips (if customized in loadscreen_custom.json, include gamedata/configs/text/{eng,rus}/ui_st_loadscreen.xml)
-        custom_ls = INDEX_DIR / "loadscreen_custom.json"
-        if custom_ls.is_file() or payload.get("include_loadscreen"):
-            for lang in ("eng", "rus"):
-                ls_file = CONFIGS / "text" / lang / "ui_st_loadscreen.xml"
-                if ls_file.is_file():
-                    arc_ls = f"gamedata/configs/text/{lang}/ui_st_loadscreen.xml"
-                    zf.write(ls_file, arc_ls)
-                    included_files.append(arc_ls)
-
-        # 3b. Zone 3D Director Mission Logic Scripts (gamedata/configs/scripts/<level>/zone_mission_logic.ltx)
-        zd_scripts_root = INDEX_DIR / "zone_director_scripts"
-        if zd_scripts_root.is_dir():
-            for lf in sorted(zd_scripts_root.glob("*/*.ltx")):
-                arc_sc = f"gamedata/configs/scripts/{lf.parent.name}/{lf.name}"
-                zf.write(lf, arc_sc)
-                included_files.append(arc_sc)
-
-                # 3c. Custom Sculpted / Imported Landscapes (gamedata/levels/<level>/level.cform)
-        custom_ls_root = INDEX_DIR / "custom_landscapes"
-        if custom_ls_root.is_dir():
-            for cf in sorted(custom_ls_root.glob("*/level.cform")):
-                if cf.parent.name != "l99_test_valley":
-                    arc_cf = f"gamedata/levels/{cf.parent.name}/level.cform"
-                    zf.write(cf, arc_cf)
-                    included_files.append(arc_cf)
-
-        # 4. Custom Particles (if customized)
-        custom_p = INDEX_DIR / "particles_custom.json"
-        if custom_p.is_file():
-            arc_p = "gamedata/particles/particles_studio_overrides.json"
-            zf.write(custom_p, arc_p)
-            included_files.append(arc_p)
-
-        # 5. Mod Organizer 2 (MO2) meta.ini
-        meta_ini = f"""[General]
+    included_files = []
+    exports_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        # Build into a tmp file and replace atomically (keeping the
+        # previous export as .bak).  NO early returns inside this
+        # block: any failure raises, atomic_output_path discards the
+        # tmp file, and the previous export stays untouched.
+        with atomic_output_path(zip_path, backup=True) as tmp_zip, zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            if custom_ltx_blocks:
+                ltx_content = "; =========================================================================\n"
+                ltx_content += f"; {sanitize_ltx_value(mod_name)} v{version} — Generated by Anomaly 1.5.3 Studio\n"
+                ltx_content += "; =========================================================================\n\n"
+                ltx_content += "\n\n".join(custom_ltx_blocks) + "\n"
+                arc_ltx = "gamedata/configs/misc/task/tm_anomaly_studio_custom.ltx"
+                zf.writestr(arc_ltx, ltx_content.encode("cp1251", "replace"))
+                included_files.append(arc_ltx)
+            for src_file, arc_name in files_to_include:
+                zf.write(src_file, arc_name)
+                included_files.append(arc_name)
+            meta_ini = f"""[General]
 gameName=stalkeranomaly
 modid=0
 version={version}
@@ -912,11 +1018,9 @@ installationFile={zip_filename}
 comments="{sanitize_ltx_value(description).replace(chr(34), chr(39))}"
 notes="Exported directly from Anomaly 1.5.3 Studio ({sanitize_ltx_value(author).replace(chr(34), chr(39))})"
 """
-        zf.writestr("meta.ini", meta_ini.encode("utf-8"))
-        included_files.append("meta.ini")
-
-        # 6. ModDB Ready README (DE / EN / RU)
-        readme = f"""===========================================================================
+            zf.writestr("meta.ini", meta_ini.encode("utf-8"))
+            included_files.append("meta.ini")
+            readme = f"""===========================================================================
 {mod_name} (v{version})
 Author: {author}
 Target Compatibility: S.T.A.L.K.E.R. Anomaly 1.5.3 (100% Native Compatible)
@@ -966,18 +1070,25 @@ CREDITS & ACKNOWLEDGMENTS
 
 Included Files ({len(included_files) + 1}):
 """ + "\n".join(f" - {p}" for p in included_files) + "\n"
+            zf.writestr("README_ModDB.txt", readme.encode("utf-8"))
+            included_files.append("README_ModDB.txt")
+    except Exception as exc:
+        logger.warning("ModDB zip export failed: %s", exc, exc_info=True)
+        return {"ok": False, "error": f"Zip export failed: {exc}",
+                "warnings": warnings}
 
-        zf.writestr("README_ModDB.txt", readme.encode("utf-8"))
-        included_files.append("README_ModDB.txt")
-
-    return {
+    result = {
         "ok": True,
         "zip_filename": zip_filename,
         "zip_path": str(zip_path),
         "download_url": f"/api/quests/download_mod/{zip_filename}",
         "size_bytes": zip_path.stat().st_size,
         "included_files": included_files,
+        "quest_blocks_included": len(custom_ltx_blocks),
     }
+    if warnings:
+        result["warnings"] = warnings
+    return result
 
 
 def get_zone_director_campaign(level_name: str) -> dict:

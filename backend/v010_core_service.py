@@ -17,10 +17,13 @@ import sys
 import copy
 import json
 import logging
+import math
 import os
 import re
+import shutil
 import threading
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -162,7 +165,60 @@ def _default_state(project: str) -> Dict[str, Any]:
     }
 
 
-def load_autosave_state(project: str = "default", apply_to_current: bool = False) -> Dict[str, Any]:
+def _autosave_state_problem(loaded: Any) -> Optional[str]:
+    """None if *loaded* is a usable state dict, else the problem."""
+    if not isinstance(loaded, dict):
+        return "autosave state is not a JSON object"
+    if "placed_objects" in loaded and not isinstance(loaded["placed_objects"], list):
+        return "'placed_objects' is not a list"
+    for k in ("quest_edits", "dialog_edits"):
+        if k in loaded and not isinstance(loaded[k], dict):
+            return f"'{k}' is not an object"
+    return None
+
+
+def quarantine_corrupt_autosave(project: str) -> Optional[Dict[str, Any]]:
+    """If the project's state_latest.json exists but is corrupt, copy it
+    to state_latest.json.corrupt-<ts>-<uuid> BEFORE anything overwrites
+    it (audit fix: a project switch used to replace a corrupt autosave
+    with an empty default, destroying the only copy).
+
+    Returns None when there is no corrupt file, else a dict with
+    'problem' and 'backup_path' (backup_path is None when the backup
+    copy itself failed -- callers must then abort instead of
+    overwriting)."""
+    f = _autosave_dir(project, create=False) / "state_latest.json"
+    if not f.is_file():
+        return None
+    try:
+        loaded = json.loads(f.read_text(encoding="utf-8"))
+        problem = _autosave_state_problem(loaded)
+    except Exception as exc:
+        problem = f"{type(exc).__name__}: {exc}"
+    if problem is None:
+        return None
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
+    backup = f.with_name(f"{f.name}.corrupt-{ts}-{uuid.uuid4().hex[:8]}")
+    try:
+        shutil.copy2(f, backup)
+    except Exception:
+        logger.error("Could not back up corrupt autosave %s", f, exc_info=True)
+        return {"problem": problem, "backup_path": None, "path": str(f)}
+    logger.warning(
+        "Corrupt autosave %s (%s) preserved as %s", f, problem, backup)
+    append_log(
+        "WARN",
+        f"Corrupt autosave for project '{project}' ({problem}); "
+        f"original preserved as {backup.name} before loading defaults.",
+        f"Повреждённое автосохранение проекта '{project}' ({problem}); "
+        f"оригинал сохранён как {backup.name}.",
+        category="autosave",
+    )
+    return {"problem": problem, "backup_path": str(backup), "path": str(f)}
+
+
+def load_autosave_state(project: str = "default", apply_to_current: bool = False,
+                        _quarantine_corrupt: bool = True) -> Dict[str, Any]:
     """Read a project's autosave state.
 
     Read-only by default (B07): the GET /api/autosave caller passes
@@ -170,6 +226,10 @@ def load_autosave_state(project: str = "default", apply_to_current: bool = False
     CURRENT_STATE nor create directories.  Callers that genuinely
     switch/restore state (project switch, startup, hot-reload) pass
     apply_to_current=True explicitly.
+
+    A corrupt state file is quarantined to a .corrupt-<ts> copy before
+    defaults are applied, so a later _persist_autosave() can never
+    silently destroy the only (possibly recoverable) copy.
     """
     f = _autosave_dir(project, create=False) / "state_latest.json"
     loaded = None
@@ -180,8 +240,12 @@ def load_autosave_state(project: str = "default", apply_to_current: bool = False
             logger.warning(
                 "Autosave %s unreadable, keeping current state", f, exc_info=True
             )
-    if not isinstance(loaded, dict):
-        loaded = None
+            loaded = None
+        if loaded is not None and _autosave_state_problem(loaded) is not None:
+            logger.warning("Autosave %s has invalid shape, ignoring", f)
+            loaded = None
+        if loaded is None and apply_to_current and _quarantine_corrupt:
+            quarantine_corrupt_autosave(project)
     if apply_to_current:
         if loaded is not None:
             with _STATE_LOCK:
@@ -222,7 +286,6 @@ def push_undo_snapshot(action_en: str, action_ru: str = "") -> None:
 
 
 def perform_undo() -> Dict[str, Any]:
-    global CURRENT_STATE
     with _STATE_LOCK:
         if not UNDO_STACK:
             empty = {
@@ -241,7 +304,12 @@ def perform_undo() -> Dict[str, Any]:
                 "ts": datetime.now().strftime("%H:%M:%S"),
                 "state": copy.deepcopy(CURRENT_STATE),
             })
-            CURRENT_STATE = copy.deepcopy(last["state"])
+            # In-place restore: other modules/callers may hold a
+            # reference to CURRENT_STATE; rebinding would leave them
+            # looking at stale state (audit fix).
+            restored = copy.deepcopy(last["state"])
+            CURRENT_STATE.clear()
+            CURRENT_STATE.update(restored)
             result = {
                 "ok": True,
                 "action_en": last["action_en"],
@@ -259,7 +327,6 @@ def perform_undo() -> Dict[str, Any]:
 
 
 def perform_redo() -> Dict[str, Any]:
-    global CURRENT_STATE
     with _STATE_LOCK:
         if not REDO_STACK:
             empty = {
@@ -278,7 +345,9 @@ def perform_redo() -> Dict[str, Any]:
                 "ts": datetime.now().strftime("%H:%M:%S"),
                 "state": copy.deepcopy(CURRENT_STATE),
             })
-            CURRENT_STATE = copy.deepcopy(nxt["state"])
+            restored = copy.deepcopy(nxt["state"])
+            CURRENT_STATE.clear()
+            CURRENT_STATE.update(restored)
             result = {
                 "ok": True,
                 "action_en": nxt["action_en"],
@@ -306,7 +375,7 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
             "Данные автосохранения должны быть объектом.",
         )
     problems: List[str] = []
-    for k in ("active_level", "active_campaign", "active_dialog", "action_en", "action_ru"):
+    for k in ("project", "active_level", "active_campaign", "active_dialog", "action_en", "action_ru"):
         if k in payload and payload[k] is not None and not isinstance(payload[k], str):
             problems.append(f"'{k}' must be a string")
     placed = payload.get("placed_objects")
@@ -328,16 +397,38 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
             "Invalid autosave payload: " + "; ".join(problems),
             "Некорректные данные автосохранения: " + "; ".join(problems),
         )
+    # A payload naming a different project than the active in-memory
+    # state is rejected (audit fix): applying it would persist one
+    # project's edits into another project's autosave.
+    payload_project = payload.get("project")
+    if payload_project:
+        with _STATE_LOCK:
+            active_project = CURRENT_STATE.get("project", "default")
+        if sanitize_component(payload_project) != sanitize_component(str(active_project)):
+            return make_error_response(
+                "AUTOSAVE_PROJECT_MISMATCH",
+                f"Autosave payload is for project '{payload_project}' but "
+                f"the active project is '{active_project}'; refusing to apply it.",
+                f"Автосохранение относится к проекту '{payload_project}', "
+                f"а активный проект — '{active_project}'; применение отклонено.",
+            )
     action_en = payload.get("action_en") or "Update studio state"
     action_ru = payload.get("action_ru") or "Обновление состояния студии"
+    keys = ("active_level", "active_campaign", "active_dialog",
+            "placed_objects", "quest_edits", "dialog_edits")
     with _STATE_LOCK:
-        if payload.get("record_undo", True):
+        updates = {k: copy.deepcopy(payload[k]) for k in keys
+                   if k in payload and payload[k] is not None}
+        # No actual change -> no undo snapshot (audit fix: periodic
+        # autosaves used to consume the undo history with no-ops).
+        changed = any(CURRENT_STATE.get(k) != v for k, v in updates.items())
+        if changed and payload.get("record_undo", True):
             push_undo_snapshot(action_en, action_ru)
-        for k in ("active_level", "active_campaign", "active_dialog", "placed_objects", "quest_edits", "dialog_edits"):
-            if k in payload and payload[k] is not None:
-                CURRENT_STATE[k] = copy.deepcopy(payload[k])
+        if changed:
+            CURRENT_STATE.update(updates)
         result = {
             "ok": True,
+            "changed": changed,
             "state": CURRENT_STATE,
             "undo_count": len(UNDO_STACK),
             "redo_count": len(REDO_STACK),
@@ -349,33 +440,109 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 3. 3D PLACEMENT CRUD (Place, Select, Move, Rotate/Scale, Delete)
 # ---------------------------------------------------------------------------
+_PLACEMENT_OPS = ("list", "place", "move", "update", "rotate_scale", "delete", "clear")
+
+
+def _placement_number(body: Dict[str, Any], key: str, default: float,
+                      problems: List[str]) -> float:
+    raw = body.get(key, default)
+    if isinstance(raw, bool) or raw is None:
+        problems.append(f"'{key}' must be a number")
+        return default
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        problems.append(f"'{key}' must be a number")
+        return default
+    if not math.isfinite(val):
+        problems.append(f"'{key}' must be finite")
+        return default
+    return val
+
+
+def _placement_int(body: Dict[str, Any], key: str, default: int,
+                   problems: List[str]) -> int:
+    raw = body.get(key, default)
+    if isinstance(raw, bool) or raw is None:
+        problems.append(f"'{key}' must be an integer")
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        problems.append(f"'{key}' must be an integer")
+        return default
+
+
+def _placement_str(body: Dict[str, Any], key: str, default: str,
+                   problems: List[str]) -> str:
+    raw = body.get(key, default)
+    if raw is None:
+        return default
+    if not isinstance(raw, str):
+        problems.append(f"'{key}' must be a string")
+        return default
+    return raw.strip() or default
+
+
 def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Dict[str, Any]:
-    op = (body.get("op") or "list").lower()
+    """Placement CRUD.  Audit fix: EVERYTHING is validated before any
+    mutation or undo snapshot -- an unknown op or a bad coordinate
+    must not change active_level, move an object halfway (x applied,
+    y rejected), consume an undo slot, or raise a 500."""
+    if not isinstance(body, dict):
+        return make_error_response(
+            "INVALID_PLACEMENT_PAYLOAD", "Placement payload must be an object.",
+            "Данные размещения должны быть объектом.")
+    op_raw = body.get("op") or "list"
+    if not isinstance(op_raw, str) or op_raw.lower() not in _PLACEMENT_OPS:
+        return make_error_response(
+            "INVALID_OP", f"Unknown placement op: {op_raw}",
+            f"Неизвестная операция размещения: {op_raw}")
+    op = op_raw.lower()
+    problems: List[str] = []
+    level = _placement_str(body, "level", "", problems)
+    if problems:
+        return make_error_response(
+            "INVALID_PLACEMENT_PAYLOAD",
+            "Invalid placement payload: " + "; ".join(problems),
+            "Некорректные данные размещения: " + "; ".join(problems))
     with _STATE_LOCK:
-        level = body.get("level") or CURRENT_STATE.get("active_level") or "l01_escape"
-        CURRENT_STATE["active_level"] = level
-        CURRENT_STATE.setdefault("placed_objects", [])
-        if op == "list":
-            objs = CURRENT_STATE["placed_objects"]
+        level = level or CURRENT_STATE.get("active_level") or "l01_escape"
+        objs_snapshot = CURRENT_STATE.get("placed_objects") or []
+
+    if op == "list":
+        with _STATE_LOCK:
+            CURRENT_STATE["active_level"] = level
+            objs = CURRENT_STATE.setdefault("placed_objects", [])
             return {
                 "ok": True, "level": level,
-                "objects": [o for o in objs if o.get("level", level) == level],
+                "objects": [o for o in objs if isinstance(o, dict) and o.get("level", level) == level],
                 "all_objects": objs,
                 "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
             }
 
     if op == "place":
-        section = (body.get("section") or "stalker_sim_ecolog").strip()
-        mesh = (body.get("mesh") or "actors\\stalker_ecologist\\stalker_ecolog.ogf").strip()
-        category = (body.get("category") or "npc").strip()
-        x = round(float(body.get("x", -145.0)), 3)
-        y = round(float(body.get("y", -19.8)), 3)
-        z = round(float(body.get("z", -145.0)), 3)
-        rot_y = round(float(body.get("rot_y", 0.0)), 2)
-        scale = round(float(body.get("scale", 1.0)), 3)
-        name = (body.get("name") or f"{section}_{int(time.time()*1000) % 100000}").strip()
-
-        lvid, gvid = int(body.get("lvid", 0)), int(body.get("gvid", 362))
+        section = _placement_str(body, "section", "stalker_sim_ecolog", problems)
+        mesh = _placement_str(body, "mesh", "actors\\stalker_ecologist\\stalker_ecolog.ogf", problems)
+        category = _placement_str(body, "category", "npc", problems)
+        x = round(_placement_number(body, "x", -145.0, problems), 3)
+        y = round(_placement_number(body, "y", -19.8, problems), 3)
+        z = round(_placement_number(body, "z", -145.0, problems), 3)
+        rot_y = round(_placement_number(body, "rot_y", 0.0, problems), 2)
+        scale = round(_placement_number(body, "scale", 1.0, problems), 3)
+        lvid = _placement_int(body, "lvid", 0, problems)
+        gvid = _placement_int(body, "gvid", 362, problems)
+        story_id = _placement_str(body, "story_id", "", problems)
+        # UUID suffix: name/id can never collide, even for objects
+        # placed within the same millisecond or after deletions
+        # (the old obj_<ms>_<len+1> scheme collided in both cases).
+        uid = uuid.uuid4().hex
+        name = _placement_str(body, "name", f"{section}_{uid[:8]}", problems)
+        if problems:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                "Invalid placement payload: " + "; ".join(problems),
+                "Некорректные данные размещения: " + "; ".join(problems))
         # Foreign callback: never call it under _STATE_LOCK.
         if find_nearest_ai_fn:
             try:
@@ -388,39 +555,38 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                     if "game_vertex_id" in ai_res:
                         gvid = int(ai_res["game_vertex_id"])
                     if body.get("snap_to_ai_y", False):
+                        cand = None
                         if "node_pos" in ai_res and len(ai_res["node_pos"]) >= 2:
-                            y = round(float(ai_res["node_pos"][1]), 3)
+                            cand = float(ai_res["node_pos"][1])
                         elif "y" in ai_res:
-                            y = round(float(ai_res["y"]), 3)
+                            cand = float(ai_res["y"])
+                        if cand is not None and math.isfinite(cand):
+                            y = round(cand, 3)
             except Exception:
                 logger.debug(
                     "find_nearest_ai_fn failed for placement on %s",
                     level, exc_info=True,
                 )
-
         with _STATE_LOCK:
+            CURRENT_STATE["active_level"] = level
             push_undo_snapshot(f"Place 3D object '{name}' ({section})", f"Размещение 3D объекта '{name}' ({section})")
             objs = CURRENT_STATE.setdefault("placed_objects", [])
             new_obj = {
-                "id": f"obj_{int(time.time()*1000)}_{len(objs)+1}",
+                "id": f"obj_{uid}",
                 "name": name,
                 "section": section,
                 "mesh": mesh,
                 "category": category,
                 "level": level,
-                "x": x,
-                "y": y,
-                "z": z,
-                "rot_y": rot_y,
-                "scale": scale,
-                "lvid": lvid,
-                "gvid": gvid,
-                "story_id": body.get("story_id", ""),
+                "x": x, "y": y, "z": z,
+                "rot_y": rot_y, "scale": scale,
+                "lvid": lvid, "gvid": gvid,
+                "story_id": story_id,
             }
             objs.append(new_obj)
             result = {
                 "ok": True, "object": new_obj,
-                "objects": [o for o in objs if o.get("level") == level],
+                "objects": [o for o in objs if isinstance(o, dict) and o.get("level") == level],
                 "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
             }
         _persist_autosave()
@@ -434,21 +600,41 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
 
     if op in ("move", "update", "rotate_scale"):
         obj_id = body.get("id")
+        if not isinstance(obj_id, str) or not obj_id:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD", "Placement 'id' must be a non-empty string.",
+                "Поле 'id' размещения должно быть непустой строкой.")
+        # Validate every incoming field BEFORE snapshot/mutation, so
+        # e.g. {x: 5, y: "bad"} cannot half-move the object.
+        updates: Dict[str, Any] = {}
+        for k in ("x", "y", "z", "rot_y", "scale"):
+            if k in body and body[k] is not None:
+                updates[k] = round(_placement_number(body, k, 0.0, problems), 3)
+        for k in ("name", "section", "mesh", "story_id"):
+            if k in body and body[k] is not None:
+                if not isinstance(body[k], str):
+                    problems.append(f"'{k}' must be a string")
+                else:
+                    updates[k] = body[k].strip()
+        if problems:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD",
+                "Invalid placement payload: " + "; ".join(problems),
+                "Некорректные данные размещения: " + "; ".join(problems))
         with _STATE_LOCK:
             objs = CURRENT_STATE.setdefault("placed_objects", [])
-            target = next((o for o in objs if o.get("id") == obj_id), None)
+            target = next((o for o in objs if isinstance(o, dict) and o.get("id") == obj_id), None)
             if not target:
                 return make_error_response("OBJ_NOT_FOUND", f"3D object not found: {obj_id}", f"3D объект не найден: {obj_id}")
-            push_undo_snapshot(f"Transform 3D object '{target['name']}'", f"Трансформация 3D объекта '{target['name']}'")
-            for k in ("x", "y", "z", "rot_y", "scale"):
-                if k in body and body[k] is not None:
-                    target[k] = round(float(body[k]), 3)
-            for k in ("name", "section", "mesh", "story_id"):
-                if k in body and body[k] is not None:
-                    target[k] = str(body[k]).strip()
+            changed = any(target.get(k) != v for k, v in updates.items())
+            if changed:
+                CURRENT_STATE["active_level"] = level
+                push_undo_snapshot(f"Transform 3D object '{target.get('name', obj_id)}'", f"Трансформация 3D объекта '{target.get('name', obj_id)}'")
+                target.update(updates)
             ai_args = None
-            if find_nearest_ai_fn and any(k in body for k in ("x", "y", "z")):
-                ai_args = (target["level"], target["x"], target["y"], target["z"])
+            if changed and find_nearest_ai_fn and any(k in updates for k in ("x", "y", "z")):
+                ai_args = (target.get("level", level), target.get("x", 0.0),
+                           target.get("y", 0.0), target.get("z", 0.0))
         ai_updates: Dict[str, int] = {}
         if ai_args is not None:
             try:
@@ -467,41 +653,50 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                 )
         with _STATE_LOCK:
             objs = CURRENT_STATE.setdefault("placed_objects", [])
-            target = next((o for o in objs if o.get("id") == obj_id), None)
+            target = next((o for o in objs if isinstance(o, dict) and o.get("id") == obj_id), None)
             if not target:
                 return make_error_response("OBJ_NOT_FOUND", f"3D object not found: {obj_id}", f"3D объект не найден: {obj_id}")
-            target.update(ai_updates)
+            if ai_updates:
+                target.update(ai_updates)
             result = {
-                "ok": True, "object": target,
-                "objects": [o for o in objs if o.get("level") == level],
+                "ok": True, "object": target, "changed": changed,
+                "objects": [o for o in objs if isinstance(o, dict) and o.get("level") == level],
                 "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
             }
-            log_name, log_x, log_y, log_z = target["name"], target["x"], target["y"], target["z"]
-            log_rot, log_scale, log_lvid = target["rot_y"], target["scale"], target.get("lvid", 0)
-        _persist_autosave()
-        append_log(
-            "INFO",
-            f"Updated 3D object '{log_name}' -> pos=({log_x}, {log_y}, {log_z}) rot={log_rot}° scale={log_scale} LVID={log_lvid}.",
-            f"Обновлён 3D объект '{log_name}' -> поз=({log_x}, {log_y}, {log_z}) пов={log_rot}° масш={log_scale} LVID={log_lvid}.",
-            category="placement",
-        )
+            log_name = target.get("name", obj_id)
+            log_x, log_y, log_z = target.get("x", 0), target.get("y", 0), target.get("z", 0)
+            log_rot, log_scale = target.get("rot_y", 0), target.get("scale", 1)
+            log_lvid = target.get("lvid", 0)
+        if changed:
+            _persist_autosave()
+            append_log(
+                "INFO",
+                f"Updated 3D object '{log_name}' -> pos=({log_x}, {log_y}, {log_z}) rot={log_rot}° scale={log_scale} LVID={log_lvid}.",
+                f"Обновлён 3D объект '{log_name}' -> поз=({log_x}, {log_y}, {log_z}) пов={log_rot}° масш={log_scale} LVID={log_lvid}.",
+                category="placement",
+            )
         return result
 
     if op == "delete":
         obj_id = body.get("id")
+        if not isinstance(obj_id, str) or not obj_id:
+            return make_error_response(
+                "INVALID_PLACEMENT_PAYLOAD", "Placement 'id' must be a non-empty string.",
+                "Поле 'id' размещения должно быть непустой строкой.")
         with _STATE_LOCK:
             objs = CURRENT_STATE.setdefault("placed_objects", [])
-            target = next((o for o in objs if o.get("id") == obj_id), None)
+            target = next((o for o in objs if isinstance(o, dict) and o.get("id") == obj_id), None)
             if not target:
                 return make_error_response("OBJ_NOT_FOUND", f"3D object not found: {obj_id}", f"3D объект не найден: {obj_id}")
-            push_undo_snapshot(f"Delete 3D object '{target['name']}'", f"Удаление 3D объекта '{target['name']}'")
-            CURRENT_STATE["placed_objects"] = [o for o in objs if o.get("id") != obj_id]
+            CURRENT_STATE["active_level"] = level
+            push_undo_snapshot(f"Delete 3D object '{target.get('name', obj_id)}'", f"Удаление 3D объекта '{target.get('name', obj_id)}'")
+            CURRENT_STATE["placed_objects"] = [o for o in objs if not (isinstance(o, dict) and o.get("id") == obj_id)]
             result = {
                 "ok": True, "deleted_id": obj_id,
-                "objects": [o for o in CURRENT_STATE["placed_objects"] if o.get("level") == level],
+                "objects": [o for o in CURRENT_STATE["placed_objects"] if isinstance(o, dict) and o.get("level") == level],
                 "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
             }
-            target_name = target["name"]
+            target_name = target.get("name", obj_id)
         _persist_autosave()
         append_log(
             "INFO",
@@ -514,10 +709,18 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
     if op == "clear":
         with _STATE_LOCK:
             objs = CURRENT_STATE.setdefault("placed_objects", [])
+            remaining = [o for o in objs if not (isinstance(o, dict) and o.get("level") == level)]
+            if len(remaining) == len(objs):
+                # Nothing to clear: no undo snapshot, no mutation.
+                return {
+                    "ok": True, "objects": [], "changed": False,
+                    "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
+                }
+            CURRENT_STATE["active_level"] = level
             push_undo_snapshot(f"Clear placed objects on {level}", f"Очистка объектов на уровне {level}")
-            CURRENT_STATE["placed_objects"] = [o for o in objs if o.get("level") != level]
+            CURRENT_STATE["placed_objects"] = remaining
             result = {
-                "ok": True, "objects": [],
+                "ok": True, "objects": [], "changed": True,
                 "undo_count": len(UNDO_STACK), "redo_count": len(REDO_STACK),
             }
         _persist_autosave()
@@ -735,6 +938,67 @@ def run_spawn_and_load_check(payload: Dict[str, Any], quest_logic_mod=None) -> D
 # ---------------------------------------------------------------------------
 # 5. WORKING .DB0 EXPORT FOR USER INSTALLS (Anomaly /mods/ + MO2 /mods/<mod>/db/)
 # ---------------------------------------------------------------------------
+def _validate_quest_edits_for_export(quest_edits: Dict[str, Any]) -> Dict[str, Any]:
+    """Quest-graph validation gate for the .db0 export (audit fix).
+
+    Builds a graph from the edited quests (edges = give_task(...) to
+    other *edited* quests; references to vanilla quests are not
+    dangling) and runs validate_quest_or_dialog_graph on it.
+    Condlist syntax errors and exit-less cycles are real ERRORs that
+    block the export; invalid quest ids / non-object entries (which
+    the exporter skips) are reported as WARNings instead of being
+    dropped silently."""
+    issues: List[Dict[str, Any]] = []
+    nodes: List[Dict[str, Any]] = []
+    edges: List[Dict[str, Any]] = []
+    valid_ids = set()
+    for tid, tdata in quest_edits.items():
+        try:
+            valid_ids.add(validate_identifier(tid, "quest id"))
+        except (ValueError, TypeError):
+            issues.append({
+                "severity": "WARN", "code": "INVALID_QUEST_ID",
+                "node_id": str(tid),
+                "message_en": f"Quest edit with invalid id {tid!r} is skipped in the export.",
+                "message_ru": f"Правка квеста с некорректным id {tid!r} пропущена при экспорте.",
+            })
+            continue
+        if not isinstance(tdata, dict):
+            issues.append({
+                "severity": "WARN", "code": "INVALID_QUEST_EDIT",
+                "node_id": str(tid),
+                "message_en": f"Quest edit '{tid}' is not an object; exported with defaults.",
+                "message_ru": f"Правка квеста '{tid}' не является объектом; экспортируется со значениями по умолчанию.",
+            })
+            tdata = {}
+        nodes.append({
+            "id": tid,
+            "on_complete": str(tdata.get("on_complete") or ""),
+            "on_init": str(tdata.get("on_init") or ""),
+            "precondition": str(tdata.get("precondition") or ""),
+            "cond_0": str(tdata.get("condlist_0") or tdata.get("cond_0") or ""),
+            "target_functor": str(tdata.get("target") or ""),
+        })
+    for node in nodes:
+        for field in ("on_complete", "on_init"):
+            for target in re.findall(r"give_task\(([A-Za-z0-9_]+)\)", node[field]):
+                if target in valid_ids:
+                    edges.append({"from": node["id"], "to": target})
+    graph = validate_quest_or_dialog_graph(
+        {"id": "export_quest_edits", "nodes": nodes, "edges": edges})
+    issues.extend(graph.get("issues", []))
+    errors = [i for i in issues if i.get("severity") == "ERROR"]
+    warnings = [i for i in issues if i.get("severity") != "ERROR"]
+    return {
+        "ok": not errors,
+        "error_count": len(errors),
+        "warn_count": len(warnings),
+        "errors": errors,
+        "warnings": warnings,
+        "issues": issues,
+    }
+
+
 def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     Compiles active project quests, string tables, and placed 3D objects into
@@ -755,6 +1019,67 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     with _STATE_LOCK:
         quest_edits_snapshot = copy.deepcopy(CURRENT_STATE.get("quest_edits", {}))
+    if not isinstance(quest_edits_snapshot, dict):
+        quest_edits_snapshot = {}
+
+    # Export gate (audit fix): validate the quest graph BEFORE writing
+    # anything; real errors block the export unless force=true.
+    validation = _validate_quest_edits_for_export(quest_edits_snapshot)
+    if validation["error_count"] and not payload.get("force"):
+        append_log(
+            "ERROR",
+            f"Export blocked by quest-graph validation: "
+            f"{validation['error_count']} error(s), {validation['warn_count']} warning(s). "
+            "Fix them or export with force=true.",
+            f"Экспорт заблокирован проверкой графа квестов: "
+            f"{validation['error_count']} ошибок, {validation['warn_count']} предупреждений.",
+            category="export",
+        )
+        return {
+            "ok": False,
+            "code": "EXPORT_VALIDATION_FAILED",
+            "error": "Quest-graph validation failed; export blocked "
+                     "(pass force=true to export anyway)",
+            "validation": validation,
+            "validation_warnings": validation["warnings"],
+            "warnings": validation["warnings"],
+        }
+
+    # Deploy targets are validated up front too: requesting a deploy
+    # without a valid target path is an error, never a silent ok:true
+    # that deployed nowhere.
+    target_mode = payload.get("deploy_target", "exports")
+    if target_mode not in ("exports", "anomaly_mods", "mo2_mod", "both"):
+        return {
+            "ok": False, "code": "INVALID_DEPLOY_TARGET",
+            "error": f"Unknown deploy_target: {target_mode!r}",
+            "validation": validation,
+            "validation_warnings": validation["warnings"],
+        }
+    deploy_problems: List[str] = []
+    if target_mode in ("anomaly_mods", "both"):
+        anom_path = st.get("anomaly_path") or ""
+        if not anom_path or not (Path(anom_path) / "mods").is_dir():
+            deploy_problems.append(
+                f"anomaly_mods deploy requested but "
+                f"'{anom_path or '(unset)'}/mods' is not an existing directory")
+    if target_mode in ("mo2_mod", "both"):
+        mo2_path = st.get("mo2_path") or ""
+        mo2_ok = bool(mo2_path) and (
+            (Path(mo2_path) / "mods").is_dir() or Path(mo2_path).is_dir())
+        if not mo2_ok:
+            deploy_problems.append(
+                f"mo2_mod deploy requested but MO2 path "
+                f"'{mo2_path or '(unset)'}' is not an existing directory")
+    if deploy_problems:
+        return {
+            "ok": False, "code": "DEPLOY_TARGET_INVALID",
+            "error": "; ".join(deploy_problems),
+            "validation": validation,
+            "validation_warnings": validation["warnings"],
+            "warnings": validation["warnings"],
+        }
+
     gd_dir = safe_join(PROJECTS_DIR, project, "gamedata")
     (gd_dir / "configs" / "misc" / "task").mkdir(parents=True, exist_ok=True)
     (gd_dir / "configs" / "text" / "eng").mkdir(parents=True, exist_ok=True)
@@ -845,7 +1170,7 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
     deployed_paths = [str(out_db0)]
 
     # Optional deploy to Anomaly /mods/ or MO2 /mods/<mod>/db/
-    target_mode = payload.get("deploy_target", "exports")  # exports, anomaly_mods, mo2_mod
+    # (target_mode and paths were validated before anything was written)
     if target_mode in ("anomaly_mods", "both") and st.get("anomaly_path"):
         anom_mods = Path(st["anomaly_path"]) / "mods"
         if anom_mods.is_dir():
@@ -877,6 +1202,9 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         "verified_toc_count": len(toc_entries),
         "verified_files": [e.vfs_path for e in toc_entries],
         "elapsed_ms": pack_res["elapsed_ms"],
+        "validation": validation,
+        "validation_warnings": validation["warnings"],
+        "warnings": validation["warnings"],
     }
 
 

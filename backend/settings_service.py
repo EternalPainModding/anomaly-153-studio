@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import uuid
 import zipfile
 from pathlib import Path
 from typing import Any, Dict, List
@@ -436,93 +437,216 @@ def import_mod_into_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     Imports an existing MO2 mod or Addon (folder, .zip, or .db0) into a Studio project's `gamedata/`
     workspace (either into the currently active project or as a newly created project).
+
+    Safety (audit fix): the format is validated *before* any project is
+    created, a failed create_project aborts the import (never overwrites
+    an existing project), the import never switches the active project,
+    and all files are first extracted into a staging directory.  Only
+    when staging succeeded completely are files committed into the
+    project gamedata, with overwritten files backed up so a commit
+    failure rolls back to the exact previous state.  ZIP members are
+    streamed in chunks and the size budget counts actual bytes read,
+    never the (forgeable) header sizes, and nothing is loaded whole
+    into RAM.
     """
     import project_service
     import v010_core_service
     import db0_vfs
 
-    mod_path_str = (payload.get("mod_path") or "").strip()
-    if not mod_path_str:
+    if not isinstance(payload, dict):
+        return {"ok": False, "error": "Import payload must be an object"}
+    mod_path_str = payload.get("mod_path")
+    if not isinstance(mod_path_str, str) or not mod_path_str.strip():
         return {"ok": False, "error": "Missing mod_path"}
-    src = Path(mod_path_str).expanduser().resolve()
+    src = Path(mod_path_str.strip()).expanduser().resolve()
     if not src.exists():
         return {"ok": False, "error": f"Mod path not found: {src}"}
 
+    # 1. Validate the format (and that the archive is readable) BEFORE
+    # creating/switching anything, so a bad archive cannot leave a
+    # half-created project behind or hijack the active project.
+    fmt = None
+    db0_entries = None
+    if src.is_dir():
+        fmt = "folder"
+    elif src.is_file() and src.suffix.lower() == ".zip":
+        fmt = "zip"
+        try:
+            with zipfile.ZipFile(src, "r") as zf:
+                zf.infolist()
+        except Exception as exc:
+            return {"ok": False, "error": f"Invalid zip archive: {exc}"}
+    elif src.is_file() and src.suffix.lower().startswith(".db"):
+        fmt = "db0"
+        try:
+            db0_entries = db0_vfs.read_db0_toc(str(src))
+        except Exception as exc:
+            return {"ok": False, "error": f"Invalid .db0 archive: {exc}"}
+        if not db0_entries:
+            return {"ok": False, "error": f"No readable entries in .db0 archive: {src}"}
+    else:
+        return {"ok": False, "error": f"Unsupported mod format: {src}"}
+
     create_new = bool(payload.get("create_new_project", False))
     st = load_settings()
+    created_project = False
     if create_new:
         proj_id = project_service.sanitize_project_id(src.stem)
-        project_service.create_project({
+        # switch_to=False: importing must not change the active
+        # project; check the result and abort instead of importing
+        # into (overwriting) an existing project on failure.
+        create_res = project_service.create_project({
             "project_id": proj_id,
             "title": src.stem.replace("_", " "),
             "description": f"Imported from {src}",
+            "switch_to": False,
         })
+        if not create_res.get("ok"):
+            return {
+                "ok": False,
+                "code": create_res.get("code", "PROJECT_CREATE_FAILED"),
+                "error": create_res.get(
+                    "error", f"Could not create project '{proj_id}' for import"),
+                "project_id": proj_id,
+            }
+        created_project = True
     else:
         proj_id = project_service.sanitize_project_id(payload.get("project_id") or st.get("active_project") or "default")
 
     dest_gamedata = safe_join(PROJECTS_DIR, proj_id, "gamedata")
-    dest_gamedata.mkdir(parents=True, exist_ok=True)
     copied_files: List[str] = []
     total_bytes = 0
+    staging_dir = safe_join(
+        PROJECTS_DIR, f".import-staging-{uuid.uuid4().hex}")
+    staging_gamedata = staging_dir / "gamedata"
 
-    def _budget(nbytes: int) -> bool:
+    def _budget_file() -> bool:
+        return len(copied_files) < MAX_IMPORT_FILES
+
+    def _budget_bytes(nbytes: int) -> bool:
         nonlocal total_bytes
         total_bytes += max(0, nbytes)
-        return len(copied_files) < MAX_IMPORT_FILES and total_bytes <= MAX_IMPORT_BYTES
+        return total_bytes <= MAX_IMPORT_BYTES
 
-    if src.is_dir():
-        src_root = src / "gamedata" if (src / "gamedata").is_dir() else src
-        for f in sorted(src_root.rglob("*")):
-            if f.is_file() and not f.name.startswith(".") and f.name != "meta.ini":
-                # Never follow symlinks out of the mod folder.
-                if not is_within(f, src_root):
-                    continue
-                rel = f.relative_to(src_root)
-                if not _budget(f.stat().st_size):
-                    return {"ok": False, "error": "Import exceeds size/file-count limit"}
+    def _rollback_created_project() -> None:
+        if created_project:
+            shutil.rmtree(safe_join(PROJECTS_DIR, proj_id), ignore_errors=True)
+
+    try:
+        staging_gamedata.mkdir(parents=True, exist_ok=True)
+        if fmt == "folder":
+            src_root = src / "gamedata" if (src / "gamedata").is_dir() else src
+            for f in sorted(src_root.rglob("*")):
+                if f.is_file() and not f.name.startswith(".") and f.name != "meta.ini":
+                    # Never follow symlinks out of the mod folder.
+                    if not is_within(f, src_root):
+                        continue
+                    rel = f.relative_to(src_root)
+                    if not _budget_file():
+                        raise ValueError("Import exceeds size/file-count limit")
+                    try:
+                        target = safe_join(staging_gamedata, rel.as_posix())
+                    except PathTraversalError:
+                        logger.warning("Skipping import file escaping gamedata: %s", rel)
+                        continue
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    # Streamed copy; budget on actual bytes copied.
+                    written = 0
+                    with open(f, "rb") as fin, open(target, "wb") as fout:
+                        while True:
+                            chunk = fin.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            written += len(chunk)
+                            if not _budget_bytes(len(chunk)):
+                                raise ValueError("Import exceeds size/file-count limit")
+                            fout.write(chunk)
+                    copied_files.append(rel.as_posix())
+        elif fmt == "zip":
+            with zipfile.ZipFile(src, "r") as zf:
+                for member in zf.infolist():
+                    if member.is_dir():
+                        continue
+                    norm = member.filename.replace("\\", "/").lstrip("/")
+                    if norm.lower().startswith("gamedata/"):
+                        norm = norm[len("gamedata/"):]
+                    if not norm or norm.startswith(".") or norm == "meta.ini":
+                        continue
+                    if not _budget_file():
+                        raise ValueError("Import exceeds size/file-count limit")
+                    try:
+                        target = safe_join(staging_gamedata, norm)
+                    except PathTraversalError:
+                        logger.warning("Skipping zip member escaping gamedata: %s", norm)
+                        continue
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    # Stream the member; the budget counts bytes
+                    # actually decompressed, so a lying header
+                    # (zip bomb) aborts mid-stream instead of
+                    # filling RAM/disk via zf.read().
+                    with zf.open(member, "r") as fin, open(target, "wb") as fout:
+                        while True:
+                            chunk = fin.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            if not _budget_bytes(len(chunk)):
+                                raise ValueError("Import exceeds size/file-count limit")
+                            fout.write(chunk)
+                    copied_files.append(norm)
+        else:  # db0
+            for e in db0_entries or []:
+                if e.size_real > 0:
+                    if not _budget_file() or not _budget_bytes(e.size_real):
+                        raise ValueError("Import exceeds size/file-count limit")
+                    try:
+                        target = safe_join(staging_gamedata, e.vfs_path)
+                    except PathTraversalError:
+                        logger.warning(
+                            "Skipping db0 entry escaping gamedata: %r", e.vfs_path
+                        )
+                        continue
+                    data = db0_vfs.extract_db0_entry(e)
+                    if len(data) != e.size_real and not _budget_bytes(
+                            max(0, len(data) - e.size_real)):
+                        raise ValueError("Import exceeds size/file-count limit")
+                    atomic_write_bytes(target, data)
+                    copied_files.append(e.vfs_path)
+
+        # 2. Commit staging -> project gamedata with rollback: every
+        # overwritten file is backed up first, every newly added file
+        # is tracked, so any failure restores the previous state.
+        dest_gamedata.mkdir(parents=True, exist_ok=True)
+        backup_dir = staging_dir / "rollback"
+        added: List[Path] = []
+        overwritten: List = []  # (dest_path, backup_path)
+        try:
+            for rel in copied_files:
+                staged = safe_join(staging_gamedata, rel)
+                dest = safe_join(dest_gamedata, rel)
+                if dest.is_file():
+                    backup = safe_join(backup_dir, rel)
+                    backup.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(dest, backup)
+                    overwritten.append((dest, backup))
+                else:
+                    added.append(dest)
+                atomic_copy_file(staged, dest)
+        except Exception:
+            for dest in added:
+                dest.unlink(missing_ok=True)
+            for dest, backup in overwritten:
                 try:
-                    target = safe_join(dest_gamedata, rel.as_posix())
-                except PathTraversalError:
-                    logger.warning("Skipping import file escaping gamedata: %s", rel)
-                    continue
-                atomic_copy_file(f, target)
-                copied_files.append(rel.as_posix())
-    elif src.is_file() and src.suffix.lower() == ".zip":
-        with zipfile.ZipFile(src, "r") as zf:
-            for member in zf.infolist():
-                if member.is_dir():
-                    continue
-                norm = member.filename.replace("\\", "/").lstrip("/")
-                if norm.lower().startswith("gamedata/"):
-                    norm = norm[len("gamedata/"):]
-                if not norm or norm.startswith(".") or norm == "meta.ini":
-                    continue
-                if not _budget(member.file_size):
-                    return {"ok": False, "error": "Import exceeds size/file-count limit"}
-                try:
-                    target = safe_join(dest_gamedata, norm)
-                except PathTraversalError:
-                    logger.warning("Skipping zip member escaping gamedata: %s", norm)
-                    continue
-                atomic_write_bytes(target, zf.read(member))
-                copied_files.append(norm)
-    elif src.is_file() and src.suffix.lower().startswith(".db"):
-        entries = db0_vfs.read_db0_toc(str(src))
-        for e in entries:
-            if e.size_real > 0:
-                if not _budget(e.size_real):
-                    return {"ok": False, "error": "Import exceeds size/file-count limit"}
-                try:
-                    target = safe_join(dest_gamedata, e.vfs_path)
-                except PathTraversalError:
-                    logger.warning(
-                        "Skipping db0 entry escaping gamedata: %r", e.vfs_path
-                    )
-                    continue
-                atomic_write_bytes(target, db0_vfs.extract_db0_entry(e))
-                copied_files.append(e.vfs_path)
-    else:
-        return {"ok": False, "error": f"Unsupported mod format: {src}"}
+                    atomic_copy_file(backup, dest)
+                except Exception:
+                    logger.error(
+                        "Import rollback failed restoring %s", dest, exc_info=True)
+            raise
+    except Exception as exc:
+        logger.warning("Mod import failed, rolled back: %s", exc, exc_info=True)
+        _rollback_created_project()
+        return {"ok": False, "error": f"Import failed: {exc}", "project_id": proj_id}
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
 
     v010_core_service.append_log(
         "INFO",

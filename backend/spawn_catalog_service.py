@@ -19,8 +19,10 @@ never crashes in Base Anomaly 1.5.3 or the 3D World & Quest Director.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -988,6 +990,83 @@ def _build_quest_and_loot_items(
     return items_list
 
 
+def _catalog_source_signature() -> str:
+    """Fingerprint of the catalog sources (configs + meshes roots).
+
+    Audit fix: the cache carried no signature, so a catalog built
+    before the game data was mounted (empty!) was served forever.
+    The signature covers the root paths, the config file set
+    (count/size/newest mtime) and mesh-root presence, so mounting or
+    updating the game data invalidates memory and disk caches."""
+    h = hashlib.sha256()
+    h.update(str(CONFIGS_DIR).encode())
+    h.update(str(MESHES_DIR).encode())
+    count = 0
+    total_size = 0
+    newest = 0
+    if CONFIGS_DIR.is_dir():
+        for dirpath, _dirnames, filenames in os.walk(CONFIGS_DIR):
+            for name in filenames:
+                if name.lower().endswith((".ltx", ".xml")):
+                    try:
+                        st = os.stat(os.path.join(dirpath, name))
+                    except OSError:
+                        continue
+                    count += 1
+                    total_size += st.st_size
+                    newest = max(newest, st.st_mtime_ns)
+    h.update(f"configs:{count}:{total_size}:{newest}".encode())
+    if MESHES_DIR.is_dir():
+        try:
+            subdirs = sorted(
+                (d.name, d.stat().st_mtime_ns)
+                for d in MESHES_DIR.iterdir() if d.is_dir())
+        except OSError:
+            subdirs = []
+        h.update(f"meshes:{subdirs}".encode())
+    else:
+        h.update(b"meshes:missing")
+    return h.hexdigest()
+
+
+def _catalog_total(catalog: Any) -> int:
+    if not isinstance(catalog, dict):
+        return 0
+    counts = catalog.get("counts")
+    if isinstance(counts, dict) and isinstance(counts.get("total"), int):
+        return counts["total"]
+    total = 0
+    for key in ("stalker_sections", "mutant_sections", "quest_and_loot_items"):
+        val = catalog.get(key)
+        if isinstance(val, list):
+            total += len(val)
+    return total
+
+
+def invalidate_spawn_catalog_cache(remove_disk_cache: bool = False) -> Dict[str, Any]:
+    """Drop the in-memory catalog cache (and optionally the on-disk
+    cache file) so the next request rebuilds from the current game
+    data.  Audit fix: there was no way to force a rebuild."""
+    global _CATALOG_CACHE
+    with _CATALOG_LOCK:
+        _CATALOG_CACHE = None
+        removed = False
+        if remove_disk_cache and CATALOG_JSON_PATH.is_file():
+            try:
+                CATALOG_JSON_PATH.unlink()
+                removed = True
+            except OSError:
+                logger.warning(
+                    "Could not remove spawn catalog cache %s",
+                    CATALOG_JSON_PATH, exc_info=True)
+    return {"ok": True, "invalidated": True, "disk_cache_removed": removed}
+
+
+def rebuild_spawn_catalog() -> Dict[str, Any]:
+    """Force a fresh catalog build, ignoring memory/disk caches."""
+    return _load_or_build_catalog(force_rebuild=True)
+
+
 def build_verified_spawn_catalog(save_to_disk: bool = True) -> Dict[str, Any]:
     """
     Scans `tools/_unpacked/configs/` and `tools/_unpacked/meshes/`, builds the complete
@@ -1038,13 +1117,16 @@ def build_verified_spawn_catalog(save_to_disk: bool = True) -> Dict[str, Any]:
         by_faction[fac] = by_faction.get(fac, 0) + 1
 
     all_entries = stalker_sections + mutant_sections + quest_and_loot_items
-    all_verified = all(
+    # all() of an empty list is True -- an empty catalog must never be
+    # reported as "100% verified" (audit fix).
+    all_verified = bool(all_entries) and all(
         bool(e.get("mesh_exists")) and (MESHES_DIR / e["visual"]).is_file()
         for e in all_entries
     )
+    is_empty = not all_entries
 
     catalog: Dict[str, Any] = {
-        "ok": True,
+        "ok": not is_empty,
         "schema_version": "1.0.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "configs_root": str(CONFIGS_DIR),
@@ -1062,7 +1144,20 @@ def build_verified_spawn_catalog(save_to_disk: bool = True) -> Dict[str, Any]:
         "stalker_sections": stalker_sections,
         "mutant_sections": mutant_sections,
         "quest_and_loot_items": quest_and_loot_items,
+        "source_signature": _catalog_source_signature(),
     }
+    if is_empty:
+        catalog["error"] = (
+            "Spawn catalog is empty: no verified sections found. "
+            f"Configs root '{CONFIGS_DIR}' / meshes root '{MESHES_DIR}' "
+            "are probably missing or not mounted yet; the empty result "
+            "was NOT cached, so it rebuilds once game data is available.")
+        catalog["warnings"] = [catalog["error"]]
+        logger.warning("Spawn catalog built empty (configs=%s meshes=%s); not caching",
+                       CONFIGS_DIR, MESHES_DIR)
+        with _CATALOG_LOCK:
+            _CATALOG_CACHE = None
+        return catalog
 
     if save_to_disk:
         atomic_write_text(
@@ -1081,8 +1176,12 @@ def _load_or_build_catalog(force_rebuild: bool = False) -> Dict[str, Any]:
     # Hold the lock across load/build: one scan serves all waiters
     # instead of N concurrent full config scans.
     with _CATALOG_LOCK:
+        signature = _catalog_source_signature()
         if not force_rebuild and _CATALOG_CACHE is not None:
-            return _CATALOG_CACHE
+            if (_catalog_total(_CATALOG_CACHE) > 0
+                    and _CATALOG_CACHE.get("source_signature") == signature):
+                return _CATALOG_CACHE
+            _CATALOG_CACHE = None  # stale signature or empty: rebuild
         if not force_rebuild and CATALOG_JSON_PATH.is_file():
             try:
                 data = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
@@ -1091,9 +1190,13 @@ def _load_or_build_catalog(force_rebuild: bool = False) -> Dict[str, Any]:
                     and isinstance(data.get("stalker_sections"), list)
                     and isinstance(data.get("mutant_sections"), list)
                     and isinstance(data.get("quest_and_loot_items"), list)
+                    and _catalog_total(data) > 0
+                    and data.get("source_signature") == signature
                 ):
                     _CATALOG_CACHE = data
                     return data
+                # Empty or signature-less/mismatched disk cache: ignore
+                # it and rebuild instead of serving it forever.
             except Exception:
                 logger.warning(
                     "Spawn catalog cache %s unreadable, rebuilding",
@@ -1132,7 +1235,7 @@ def _matches_query(entry: Dict[str, Any], q_lower: str) -> bool:
     return False
 
 
-def get_verified_spawn_catalog(category: str = None, query: str = "") -> dict:
+def get_verified_spawn_catalog(category: str = None, query: str = "", force_rebuild: bool = False) -> dict:
     """
     Returns the 100% mesh-verified spawn catalog for the 3D World & Quest Director.
 
@@ -1149,7 +1252,7 @@ def get_verified_spawn_catalog(category: str = None, query: str = "") -> dict:
         query: Optional case-insensitive search substring matched against section ID,
                visual `.ogf` path, faction, species, sub_category, inv_name, and DE/EN/RU labels.
     """
-    base_catalog = _load_or_build_catalog(force_rebuild=False)
+    base_catalog = _load_or_build_catalog(force_rebuild=force_rebuild)
     cat_norm = (category or "").strip().lower()
     q_norm = (query or "").strip().lower()
 
@@ -1246,14 +1349,18 @@ def get_verified_spawn_catalog(category: str = None, query: str = "") -> dict:
         sc = it.get("sub_category", "other")
         by_sub_cat[sc] = by_sub_cat.get(sc, 0) + 1
 
-    return {
-        "ok": True,
+    base_total = _catalog_total(base_catalog)
+    result = {
+        # Honest status (audit fix): an empty base catalog is an
+        # error, not ok:true with "100% verified".  A filter/query
+        # that merely matches nothing stays ok.
+        "ok": base_total > 0,
         "category_filter": category,
         "query": query,
         "index_path": str(CATALOG_JSON_PATH),
         "configs_root": str(CONFIGS_DIR),
         "meshes_root": str(MESHES_DIR),
-        "all_meshes_verified": base_catalog.get("all_meshes_verified", True),
+        "all_meshes_verified": bool(base_catalog.get("all_meshes_verified")) and base_total > 0,
         "counts": {
             "stalker_sections": len(stalkers),
             "mutant_sections": len(mutants),
@@ -1267,6 +1374,11 @@ def get_verified_spawn_catalog(category: str = None, query: str = "") -> dict:
         "items": combined,
         "by_section": by_section,
     }
+    if base_total == 0:
+        result["error"] = base_catalog.get(
+            "error", "Spawn catalog is empty: no verified sections found")
+        result["warnings"] = base_catalog.get("warnings", [result["error"]])
+    return result
 
 
 if __name__ == "__main__":
