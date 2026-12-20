@@ -3762,7 +3762,14 @@ async function loadLtxFile(rel, opts = null) {
     ltxLoadedRel = rel;
     document.getElementById('currentLtxPath').textContent = rel;
     document.getElementById('ltxEditor').value = data.content;
-    if (statusEl) { statusEl.style.color = ''; statusEl.textContent = ''; }
+    if (statusEl) {
+      statusEl.style.color = '';
+      // Paket U: say when the file came from the saved project
+      // override (that copy is what the export ships).
+      statusEl.textContent = data.source === 'project_override'
+        ? `Project override (project '${data.project || ''}') — exports as ${data.export_path || ('gamedata/configs/' + rel)}`
+        : '';
+    }
   } catch (err) {
     if (token !== ltxLoadToken) return;
     if (statusEl) {
@@ -3800,8 +3807,13 @@ async function saveCurrentLtx() {
     }
     if (statusEl) {
       statusEl.style.color = '';
-      statusEl.textContent = `Saved (${data.bytes} Bytes)`;
-      setTimeout(() => statusEl.textContent = '', 3500);
+      // Paket U: persistent, honest save receipt -- the edit lives
+      // in the project and ships in the export at this path.  It
+      // used to vanish after 3.5 s and only ever reached the mount
+      // cache, so exports silently missed LTX edits.
+      statusEl.textContent = data.export_path
+        ? `Saved to project '${data.project || ''}' (${data.bytes} Bytes) — exports as ${data.export_path}`
+        : `Saved (${data.bytes} Bytes)`;
     }
   } catch (err) {
     if (statusEl) {

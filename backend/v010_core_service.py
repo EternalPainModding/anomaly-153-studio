@@ -2204,6 +2204,7 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         "bundle": {k: bundle_report[k] for k in (
             "spawn_override_levels", "spawn_override_count",
             "quest_item_count", "quest_item_sections", "missing_meshes",
+            "ltx_override_count", "ltx_override_files",
             "written_files")},
         "typechecker": reference["typechecker"],
         "spawn_check": (

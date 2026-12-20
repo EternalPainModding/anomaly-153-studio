@@ -994,6 +994,24 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             })
             return
 
+        if path == "/api/ltx_overrides":
+            # Paket U: what the LTX editor saved into the active
+            # project (and what the export will ship).
+            import export_bundle
+            active_project = project_scope.active_project_id()
+            collected = export_bundle.collect_ltx_overrides(
+                ROOT, active_project)
+            self.send_json({
+                "ok": not collected["errors"],
+                "project": active_project,
+                "count": len(collected["files"]),
+                "files": [{k: f[k] for k in
+                           ("path", "export_path", "bytes")}
+                          for f in collected["files"]],
+                "errors": collected["errors"],
+            })
+            return
+
         if path.startswith("/api/ltx/"):
             rel = unquote(path[len("/api/ltx/"):])
             try:
@@ -1002,6 +1020,22 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json(
                     {"ok": False, "code": "INVALID_LTX_PATH",
                      "error": f"Invalid LTX path: {rel}"}, 400)
+                return
+            # Paket U: a saved project override is the user's latest
+            # edit and wins over the mount cache (which a mount
+            # refresh may reset); say which source served the file.
+            import export_bundle
+            active_project = project_scope.active_project_id()
+            override = export_bundle.load_ltx_override(
+                ROOT, active_project, rel)
+            if override is not None:
+                self.send_json({
+                    "path": rel,
+                    "content": override.decode("cp1251", "replace"),
+                    "source": "project_override",
+                    "project": active_project,
+                    "export_path": f"gamedata/configs/{rel}",
+                })
                 return
             if not ltx_path.is_file():
                 # B-02: the path is fine, the file is simply not in the
@@ -1014,7 +1048,8 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                     404)
                 return
             content = ltx_path.read_bytes().decode("cp1251", "replace")
-            self.send_json({"path": rel, "content": content})
+            self.send_json({"path": rel, "content": content,
+                            "source": "mounted"})
             return
 
         if path.startswith("/api/"):
@@ -1468,20 +1503,57 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/save_ltx":
-            rel = str(body.get("path", ""))
-            content = str(body.get("content", ""))
+            rel = body.get("path", "")
+            content = body.get("content", "")
+            if not isinstance(rel, str) or not isinstance(content, str):
+                self.send_json(
+                    {"ok": False, "code": "BAD_REQUEST",
+                     "error": "'path' and 'content' must be strings"}, 400)
+                return
             if not rel.lower().endswith(".ltx"):
-                self.send_json({"error": "Only .ltx files can be saved here"}, 400)
+                self.send_json(
+                    {"ok": False, "code": "INVALID_LTX_PATH",
+                     "error": "Only .ltx files can be saved here"}, 400)
                 return
             try:
                 ltx_path = safe_join(UNPACKED_DIR / "configs", rel)
             except PathTraversalError:
-                self.send_json({"error": "Invalid path"}, 400)
+                self.send_json(
+                    {"ok": False, "code": "INVALID_LTX_PATH",
+                     "error": "Invalid path"}, 400)
                 return
-            ltx_path.parent.mkdir(parents=True, exist_ok=True)
-            with _SPAWN_WRITE_LOCK:
-                atomic_write_bytes(ltx_path, content.encode("cp1251", "replace"), backup=True)
-            self.send_json({"ok": True, "path": rel, "bytes": ltx_path.stat().st_size})
+            # Paket U: the durable copy is the project override
+            # (projects/<id>/ltx_overrides/configs/<rel>) -- that is
+            # what the .db0/MO2 export ships.  The mount-cache copy
+            # stays so the config index/editor see the edit at once,
+            # but a save that only reached the cache used to vanish
+            # from the export silently.  Project first, honest error
+            # if either write fails.
+            import export_bundle
+            active_project = project_scope.active_project_id()
+            data = content.encode("cp1251", "replace")
+            try:
+                with _SPAWN_WRITE_LOCK:
+                    saved = export_bundle.save_ltx_override(
+                        ROOT, active_project, rel, data)
+                    ltx_path.parent.mkdir(parents=True, exist_ok=True)
+                    atomic_write_bytes(ltx_path, data, backup=True)
+            except (ValueError, PathTraversalError) as exc:
+                self.send_json(
+                    {"ok": False, "code": "INVALID_LTX_PATH",
+                     "error": str(exc)}, 400)
+                return
+            except OSError as exc:
+                self.send_json(
+                    {"ok": False, "code": "LTX_SAVE_FAILED",
+                     "error": f"LTX save failed: {exc}"}, 500)
+                return
+            self.send_json({
+                "ok": True, "path": rel, "bytes": saved["bytes"],
+                "project": active_project,
+                "export_path": saved["export_path"],
+                "stored_in_project": True,
+            })
             return
 
         if path == "/api/save_spawns":

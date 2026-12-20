@@ -1,4 +1,4 @@
-"""Export completeness: spawn overrides + cloned quest items.
+"""Export completeness: spawn overrides, quest items, LTX overrides.
 
 Audit P0: the .db0/MO2 export contained quests and placed objects
 but neither the level spawn overrides (``*_spawns.json`` cache) nor
@@ -22,6 +22,11 @@ Data-format assumptions (from the existing code, no new formats):
   missing and copies the mesh from the VFS mount when present.  A
   missing mesh copy is a warning: ``visual`` points at a vanilla
   mesh the game archives provide.
+- LTX-editor saves (Paket U) are project overrides under
+  ``projects/<id>/ltx_overrides/configs/<rel>.ltx`` and ship as
+  ``gamedata/configs/<rel>.ltx``.  Before Paket U they were written
+  only into the VFS mount cache, so an export silently shipped
+  without the edit (and a mount refresh moved it to a backup dir).
 """
 from __future__ import annotations
 
@@ -320,6 +325,101 @@ def collect_quest_items(root: Path, project: str) -> Dict[str, Any]:
     return {"items": items, "warnings": warnings, "errors": errors}
 
 
+# --- LTX-editor overrides (Paket U) -----------------------------------
+# Caps mirror parser_caps.MAX_TEXT_BYTES (16 MiB per LTX file); the
+# count/total caps keep a hand-filled override tree from turning an
+# export into an unbounded copy job.  Exceeding them is an export
+# error, never a silent truncation.
+LTX_OVERRIDE_MAX_FILE_BYTES = 16 * 1024 * 1024
+LTX_OVERRIDE_MAX_FILES = 512
+LTX_OVERRIDE_MAX_TOTAL_BYTES = 64 * 1024 * 1024
+
+
+def ltx_override_dir(root: Path, project: str) -> Path:
+    return safe_join(Path(root), "projects", sanitize_component(project),
+                     "ltx_overrides", "configs")
+
+
+def _validate_ltx_rel(rel: str) -> str:
+    rel = str(rel or "").replace("\\", "/").strip().lstrip("/")
+    if not rel.lower().endswith(".ltx"):
+        raise ValueError("Only .ltx files can be saved here")
+    if not rel[:-4] or rel.endswith("/.ltx"):
+        raise ValueError(f"Invalid LTX path: {rel!r}")
+    return rel
+
+
+def save_ltx_override(root: Path, project: str, rel: str,
+                      data: bytes) -> Dict[str, Any]:
+    """Persist one LTX-editor save as a project override.
+
+    Returns {path, export_path, bytes, project}; raises ValueError
+    for a bad path/oversize and PathTraversalError for escapes."""
+    rel = _validate_ltx_rel(rel)
+    if len(data) > LTX_OVERRIDE_MAX_FILE_BYTES:
+        raise ValueError(
+            f"LTX content exceeds {LTX_OVERRIDE_MAX_FILE_BYTES} bytes")
+    target = safe_join(ltx_override_dir(root, project), rel)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(target, data, backup=True)
+    return {"path": rel, "export_path": f"gamedata/configs/{rel}",
+            "bytes": len(data), "project": project}
+
+
+def load_ltx_override(root: Path, project: str,
+                      rel: str) -> Optional[bytes]:
+    """Project override bytes for *rel*, or None if none saved."""
+    try:
+        rel = _validate_ltx_rel(rel)
+        target = safe_join(ltx_override_dir(root, project), rel)
+    except (ValueError, PathTraversalError):
+        return None
+    if target.is_file() and not target.is_symlink():
+        return target.read_bytes()
+    return None
+
+
+def collect_ltx_overrides(root: Path, project: str) -> Dict[str, Any]:
+    """List this project's LTX overrides (sorted, capped, honest)."""
+    warnings: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    files: List[Dict[str, Any]] = []
+    base = ltx_override_dir(root, project)
+    if base.is_dir():
+        total = 0
+        for fp in sorted(base.rglob("*.ltx")):
+            rel = fp.relative_to(base).as_posix()
+            if fp.is_symlink() or not fp.is_file():
+                errors.append(_error(
+                    "LTX_OVERRIDE_NOT_REGULAR",
+                    f"LTX override '{rel}' is not a regular file; "
+                    "export blocked instead of following it"))
+                continue
+            size = fp.stat().st_size
+            if size > LTX_OVERRIDE_MAX_FILE_BYTES:
+                errors.append(_error(
+                    "LTX_OVERRIDE_TOO_LARGE",
+                    f"LTX override '{rel}' is {size} bytes "
+                    f"(cap {LTX_OVERRIDE_MAX_FILE_BYTES}); "
+                    "export blocked"))
+                continue
+            total += size
+            files.append({"path": rel,
+                          "export_path": f"gamedata/configs/{rel}",
+                          "bytes": size, "_src": fp})
+        if len(files) > LTX_OVERRIDE_MAX_FILES:
+            errors.append(_error(
+                "LTX_OVERRIDE_TOO_MANY",
+                f"{len(files)} LTX overrides exceed the cap of "
+                f"{LTX_OVERRIDE_MAX_FILES}; export blocked"))
+        if total > LTX_OVERRIDE_MAX_TOTAL_BYTES:
+            errors.append(_error(
+                "LTX_OVERRIDE_TOTAL_TOO_LARGE",
+                f"LTX overrides total {total} bytes (cap "
+                f"{LTX_OVERRIDE_MAX_TOTAL_BYTES}); export blocked"))
+    return {"files": files, "warnings": warnings, "errors": errors}
+
+
 def bundle_into_gamedata(root: Path, project: str,
                          gd_dir: Path) -> Dict[str, Any]:
     """Write spawn-override script + quest items into *gd_dir*.
@@ -436,7 +536,36 @@ def bundle_into_gamedata(root: Path, project: str,
                     target,
                     "\n".join(xml_lines).encode("cp1251", errors="replace"))
                 written.append(rel)
+    # LTX-editor overrides (Paket U): the user's explicit edit of a
+    # config file ships at its real gamedata path in both export
+    # routes (.db0 and MO2 zip share this bundle).  If a generated
+    # file already sits at that path with different content, the
+    # explicit edit wins and the overwrite is a loud warning --
+    # never silent either way.
+    ltx = collect_ltx_overrides(root, project)
+    warnings.extend(ltx["warnings"])
+    errors.extend(ltx["errors"])
+    ltx_files: List[str] = []
+    if not ltx["errors"]:
+        for entry in ltx["files"]:
+            rel = f"configs/{entry['path']}"
+            target = safe_join(gd_dir, rel)
+            data = entry["_src"].read_bytes()
+            if target.is_file() and target.read_bytes() != data:
+                warnings.append(_warn(
+                    "LTX_OVERRIDE_OVERWRITES_GENERATED",
+                    f"LTX override '{entry['path']}' overwrites a "
+                    f"different generated/existing '{rel}' in the "
+                    "export; your LTX-editor version ships. Rename "
+                    "or remove the override if that is not intended"))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_bytes(target, data)
+            written.append(rel)
+            ltx_files.append(rel)
+
     return {
+        "ltx_override_count": len(ltx_files),
+        "ltx_override_files": ltx_files,
         "spawn_override_levels": {
             lvl: {"added": len(d["added"]), "changed": len(d["changed"]),
                   "deleted": len(d["deleted"]), "total": d["total"]}
