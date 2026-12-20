@@ -28,8 +28,26 @@ class SingleQuestPanelTests(unittest.TestCase):
         self.assertIn("panel._buildPayload = null", JS[start:start + 800])
 
     def test_backend_accepts_version_author(self):
-        from backend.quest_logic_service import build_moddb_addon_zip
-        out = build_moddb_addon_zip({
+        # Paket AK: import the top-level module like every other
+        # suite (backend.quest_logic_service loads a second module
+        # instance whose cache invalidator stole the registration)
+        # and redirect all writes to a temp dir -- this test used
+        # to write qa_aj_quest into the real index/ overrides and
+        # a zip into the real exports/.
+        import sys
+        import tempfile
+        sys.path.insert(0, str(ROOT / "backend"))
+        import quest_logic_service as quest
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        for name, value in (("ROOT", root),
+                            ("INDEX_DIR", root / "index"),
+                            ("CONFIGS", root / "configs")):
+            old = getattr(quest, name)
+            setattr(quest, name, value)
+            self.addCleanup(setattr, quest, name, old)
+        out = quest.build_moddb_addon_zip({
             "mod_name": "QA AJ Quest", "version": "2.5 beta",
             "author": "Nils", "single_quest_id": "qa_aj_quest",
             "single_quest_node": {"id": "qa_aj_quest",

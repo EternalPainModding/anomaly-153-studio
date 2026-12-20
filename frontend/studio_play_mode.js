@@ -817,12 +817,16 @@
  document.getElementById('pieMo2ProfileSelect').onchange = refreshPreviewFromSelectors;
  document.getElementById('pieMo2PathInput').onchange = refreshPreviewFromSelectors;
 
- document.getElementById('pieModalCopyBtn').onclick = () => {
+ document.getElementById('pieModalCopyBtn').onclick = async () => {
  const cmdText = document.getElementById('pieModalCmdBox').textContent || '';
- if (navigator.clipboard) {
- navigator.clipboard.writeText(cmdText).catch(() => {});
- }
  const btn = document.getElementById('pieModalCopyBtn');
+ // Paket AK: only claim "copied" after the write succeeded.
+ const res = await window.studioCopyText(cmdText);
+ if (!res.ok) {
+ (window.showStudioToast || console.error)(
+ `Copy failed (${res.error}) — select the command text and copy it manually.`, true);
+ return;
+ }
  btn.textContent = t('modal_copied');
  setTimeout(() => { btn.textContent = t('modal_copy_btn'); }, 2000);
  };

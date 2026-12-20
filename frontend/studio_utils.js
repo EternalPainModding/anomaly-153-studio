@@ -110,7 +110,129 @@
     };
   }
   if (global) global.createLruCache = createLruCache;
+
+  /**
+   * Copy text to the system clipboard, honestly (Paket AK).
+   * Resolves {ok:true} only after the clipboard write actually
+   * succeeded; a missing clipboard API (insecure context, old
+   * browser) or a rejected write resolves {ok:false, error}
+   * instead of letting callers toast "Copied" for a copy that
+   * never happened.  Empty text is refused: copying "" would
+   * silently wipe the user's clipboard.  The clipboard object
+   * is injectable for tests.
+   */
+  async function studioCopyText(text, clipboard) {
+    const value = text === null || text === undefined ? "" : String(text);
+    if (!value) return { ok: false, error: "nothing to copy (empty text)" };
+    const clip = clipboard !== undefined ? clipboard
+      : (typeof navigator !== "undefined" ? navigator.clipboard : null);
+    if (!clip || typeof clip.writeText !== "function") {
+      return { ok: false,
+               error: "clipboard API unavailable in this browser/context" };
+    }
+    try {
+      await clip.writeText(value);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  if (global) global.studioCopyText = studioCopyText;
+
+  /**
+   * In-app confirmation for destructive actions (Paket AK):
+   * replaces the last native confirm dialogs so the
+   * wording, focus and keyboard behaviour match the rest of
+   * the studio (and headless QA can drive it).  Message/title
+   * go through textContent only -- object/file names in them
+   * must never be parsed as HTML.  Cancel is the focused
+   * default, Esc and backdrop click cancel, focus returns to
+   * the element that opened it.  Concurrent calls queue
+   * instead of stacking.  Without a DOM it resolves false:
+   * a destructive action is never auto-confirmed.
+   */
+  let _confirmChain = Promise.resolve();
+  function studioConfirm(options) {
+    const opts = options || {};
+    const run = () => new Promise((resolve) => {
+      if (typeof document === "undefined" || !document.body) {
+        resolve(false);
+        return;
+      }
+      const previouslyFocused = document.activeElement;
+      const overlay = document.createElement("div");
+      overlay.id = "studioConfirmOverlay";
+      overlay.style.cssText = "position:fixed;inset:0;z-index:100000;"
+        + "background:rgba(2,6,16,0.72);display:flex;"
+        + "align-items:center;justify-content:center;";
+      const box = document.createElement("div");
+      box.setAttribute("role", "alertdialog");
+      box.setAttribute("aria-modal", "true");
+      box.style.cssText = "background:#0f172a;border:1px solid #ef4444;"
+        + "border-radius:10px;padding:16px 18px;width:min(480px,92vw);"
+        + "color:#e2e8f0;display:flex;flex-direction:column;gap:10px;";
+      const title = document.createElement("div");
+      title.id = "studioConfirmTitle";
+      title.style.cssText = "font-weight:700;font-size:14px;color:#f87171;";
+      title.textContent = String(opts.title || "Are you sure?");
+      const message = document.createElement("div");
+      message.id = "studioConfirmMessage";
+      message.style.cssText = "font-size:12px;color:#cbd5e1;"
+        + "white-space:pre-wrap;word-break:break-word;";
+      message.textContent = String(opts.message || "");
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;justify-content:flex-end;";
+      const cancelBtn = document.createElement("button");
+      cancelBtn.id = "studioConfirmCancel";
+      cancelBtn.className = "btn";
+      cancelBtn.textContent = String(opts.cancelLabel || "Cancel");
+      const okBtn = document.createElement("button");
+      okBtn.id = "studioConfirmOk";
+      okBtn.className = "btn";
+      okBtn.style.cssText = "border-color:#ef4444;color:#f87171;";
+      okBtn.textContent = String(opts.confirmLabel || "Confirm");
+      row.appendChild(cancelBtn);
+      row.appendChild(okBtn);
+      box.appendChild(title);
+      box.appendChild(message);
+      box.appendChild(row);
+      overlay.appendChild(box);
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener("keydown", onKey, true);
+        overlay.remove();
+        if (previouslyFocused
+            && typeof previouslyFocused.focus === "function") {
+          try { previouslyFocused.focus(); } catch (e) { /* gone */ }
+        }
+        resolve(value);
+      };
+      const onKey = (ev) => {
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          finish(false);
+        }
+      };
+      cancelBtn.addEventListener("click", () => finish(false));
+      okBtn.addEventListener("click", () => finish(true));
+      overlay.addEventListener("click", (ev) => {
+        if (ev.target === overlay) finish(false);
+      });
+      document.addEventListener("keydown", onKey, true);
+      document.body.appendChild(overlay);
+      cancelBtn.focus();
+    });
+    const result = _confirmChain.then(run, run);
+    _confirmChain = result.then(() => undefined, () => undefined);
+    return result;
+  }
+  if (global) global.studioConfirm = studioConfirm;
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { escapeHtml, studioBackendError, studioFetchJson, createLruCache };
+    module.exports = { escapeHtml, studioBackendError, studioFetchJson,
+                       createLruCache, studioCopyText, studioConfirm };
   }
 })(typeof window !== "undefined" ? window : null);

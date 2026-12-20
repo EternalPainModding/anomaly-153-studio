@@ -488,13 +488,17 @@
       }
     });
 
-    document.getElementById("btnConsoleCopy")?.addEventListener("click", (e) => {
+    document.getElementById("btnConsoleCopy")?.addEventListener("click", async (e) => {
       e.stopPropagation();
       const text = consoleLogsCache
         .map((l) => `[${l.ts}] [${l.level}] ${window.currentLang === "ru" ? l.msg_ru : l.msg_en}`)
         .join("\n");
-      navigator.clipboard?.writeText(text);
-      window.showStudioToast?.(window.currentLang === "ru" ? "Журнал скопирован в буфер обмена" : "Console log copied to clipboard", false);
+      // Paket AK: only claim success after the write succeeded.
+      const res = await window.studioCopyText(text);
+      window.showStudioToast?.(res.ok
+        ? (window.currentLang === "ru" ? "Журнал скопирован в буфер обмена" : "Console log copied to clipboard")
+        : `Copy failed (${res.error}) — console log not copied.`,
+        !res.ok);
     });
 
     document.getElementById("btnConsoleCollapse")?.addEventListener("click", (e) => {
@@ -1298,10 +1302,13 @@
       }
     };
 
-    document.getElementById("btnCopyLuaSpawn").onclick = () => {
+    document.getElementById("btnCopyLuaSpawn").onclick = async () => {
       const code = document.getElementById("txtLuaSpawnPreview")?.value || "";
-      navigator.clipboard?.writeText(code);
-      window.showStudioToast?.("Copied Lua spawn script to clipboard!", false);
+      const res = await window.studioCopyText(code);
+      window.showStudioToast?.(res.ok
+        ? "Copied Lua spawn script to clipboard!"
+        : `Copy failed (${res.error}) — select the script text and copy it manually.`,
+        !res.ok);
     };
 
     document.getElementById("btnCreateNewProj").onclick = async () => {
@@ -3573,9 +3580,12 @@
       .map((o) => o.name || o.id);
     const shown = names.slice(0, 10).join(", ")
       + (names.length > 10 ? `, … (+${names.length - 10} more)` : "");
-    if (!window.confirm(
-        `Delete ${ids.length} placed object(s)?\n${shown}\n`
-        + "One undo step (Ctrl+Z) restores them.")) {
+    const confirmed = await window.studioConfirm({
+      title: `Delete ${ids.length} placed object(s)?`,
+      message: `${shown}\nOne undo step (Ctrl+Z) restores them.`,
+      confirmLabel: "Delete",
+    });
+    if (!confirmed) {
       return { ok: false, cancelled: true };
     }
     const res = await placedGroupOp("group_delete", { ids });

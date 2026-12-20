@@ -4478,14 +4478,16 @@ async function deleteLtxOverride(f) {
     ? 'The mount cache is restored to the pre-edit original.'
     : 'No pre-edit snapshot exists for this legacy override, so the '
       + 'mount cache still shows the edit until the next remount.';
-  const ok = window.confirm(
-    `Delete LTX override "${f.path}"?\n\n`
-    + `It will no longer be exported as ${f.export_path}. `
-    + 'The file is moved to the project trash (not erased) and '
-    + 'Undo can restore it.\n'
-    + cacheLine
-    + (isOpen ? '\nThe editor reloads this file; unsaved editor '
-      + 'changes are lost.' : ''));
+  const ok = await window.studioConfirm({
+    title: `Delete LTX override "${f.path}"?`,
+    message: `It will no longer be exported as ${f.export_path}. `
+      + 'The file is moved to the project trash (not erased) and '
+      + 'Undo can restore it.\n'
+      + cacheLine
+      + (isOpen ? '\nThe editor reloads this file; unsaved editor '
+        + 'changes are lost.' : ''),
+    confirmLabel: 'Delete override',
+  });
   if (!ok) return;
   try {
     const res = await fetch('/api/ltx_overrides/delete', {

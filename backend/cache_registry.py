@@ -24,15 +24,27 @@ from typing import Callable, Dict, List
 logger = logging.getLogger(__name__)
 
 _LOCK = threading.RLock()
-_INVALIDATORS: Dict[str, Callable[[], None]] = {}
+_INVALIDATORS: Dict[str, List[Callable[[], None]]] = {}
 _GENERATION = 0
 _LOCAL = threading.local()
 
 
 def register_cache_invalidator(name: str, fn: Callable[[], None]) -> None:
-    """Register (or replace) the invalidator for cache *name*."""
+    """Register an invalidator for cache *name*.
+
+    Paket AK: registering used to replace the previous callback.
+    When the same module is loaded twice under two names (e.g.
+    ``quest_logic_service`` and ``backend.quest_logic_service`` in
+    tests), the second instance silently stole the registration
+    and the first instance's cache was never invalidated again --
+    stale data until restart, and a full-suite failure that
+    passed in isolation.  Keep every distinct callback; clearing
+    a cache twice is harmless, missing one is not.
+    """
     with _LOCK:
-        _INVALIDATORS[str(name)] = fn
+        callbacks = _INVALIDATORS.setdefault(str(name), [])
+        if fn not in callbacks:
+            callbacks.append(fn)
 
 
 def registered_caches() -> List[str]:
@@ -61,8 +73,10 @@ def invalidate_caches(reason: str = "", exclude=()) -> Dict[str, object]:
         _GENERATION += 1
         generation = _GENERATION
         excluded = {str(name) for name in (exclude or ())}
-        callbacks = [(name, fn) for name, fn in _INVALIDATORS.items()
-                     if name not in excluded]
+        callbacks = [(name, fn)
+                     for name, fns in _INVALIDATORS.items()
+                     if name not in excluded
+                     for fn in fns]
     invalidated: List[str] = []
     errors: Dict[str, str] = {}
     _LOCAL.running = True
@@ -70,7 +84,8 @@ def invalidate_caches(reason: str = "", exclude=()) -> Dict[str, object]:
         for name, fn in callbacks:
             try:
                 fn()
-                invalidated.append(name)
+                if name not in invalidated:
+                    invalidated.append(name)
             except Exception as exc:  # one bad cache must not block the rest
                 logger.warning(
                     "Cache invalidator %s failed (reason=%s)",

@@ -600,6 +600,7 @@
                 <li>Click any node in the <b>visual node graph</b>: The right inspector shows the live <b>Quest Title & Description (EN / RU)</b>, preconditions (<code>condlist</code>), rewards (<code>on_complete</code>), and linked dialogs.</li>
                 <li><b>Export All Custom (.zip)</b> (quest toolbar) opens a panel -- set mod archive name, version and author and check the preview line (exact <code>exports/&lt;name&gt;_v&lt;version&gt;.zip</code> filename, sanitizing announced) before exporting; an existing archive with the same filename is replaced, warnings are shown in the panel, and a failed export says so instead of downloading nothing silently.</li>
                 <li><b>Item Cloner</b> (quest toolbar) opens a panel -- pick a verified quest-item template, set the new section ID and inventory display name, and check the preview line (exact section and <code>inv_name = st_&lt;section&gt;_name</code> string id) before cloning. Cloning an existing section ID replaces that custom item, and the result line says so.</li>
+                <li><b>Honest failures:</b> if graph autosave or live validation cannot reach the backend, the toast/badge say so (<b>Validation: unavailable</b> is not an OK) and both retry on the next edit -- a failed save never silently stops later saves. Copy buttons (console log, Lua script, quest snippets, launch command) only claim "copied" after the clipboard write really succeeded. Destructive actions ask in an in-app dialog (Cancel is focused, Esc cancels).</li>
                 <li>Under <b>Loadscreen Tips</b> you can edit the loadscreen strings from the mounted configs (<code>ls_header</code>, <code>ls_tip_1</code> ..) or add custom tips; the badge shows the real count.</li>
               </ul>
             </div>
@@ -1129,11 +1130,29 @@
       const payload = graphPersistPayload();
       const signature = JSON.stringify(payload);
       if (signature === _graphPersistSignature) return null;
-      const res = await fetch("/api/quests/graph", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      // Paket AK: a network throw here used to reject the chain
+      // itself, so every later autosave silently never ran again
+      // (the debounce caller swallows rejections).  Catch it,
+      // report once per graph state like an HTTP failure, keep
+      // the signature dirty so the next edit/flush retries, and
+      // resolve so the chain stays alive.
+      let res;
+      try {
+        res = await fetch("/api/quests/graph", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } catch (e) {
+        const msg = `Graph not saved (${payload.kind}:${payload.graph_id}): `
+          + `${(e && e.message) || e} — autosave will retry on the next edit.`;
+        console.error(msg, e);
+        if (_graphPersistErrorSignature !== signature) {
+          _graphPersistErrorSignature = signature;
+          (window.showStudioToast || console.error)(msg, true);
+        }
+        return { ok: false, error: String((e && e.message) || e) };
+      }
       const out = await res.json().catch(() => ({}));
       if (!res.ok || out.ok === false) {
         const msg = `Graph not saved (${payload.kind}:${payload.graph_id}): ` +
@@ -1219,7 +1238,13 @@
         return false;
       }
     } catch (e) {
+      // Paket AK: was console-only -- the author saw a fresh
+      // graph with no hint that a saved one failed to load.
       console.error("Persisted graph load failed:", e);
+      (window.showStudioToast || console.error)(
+        `Saved ${kind} graph '${graphId}' could not be loaded `
+        + `(${(e && e.message) || e}) — showing the fresh config `
+        + "graph; the saved graph was not touched.", true);
       return false;
     }
     if (!out.found || !out.graph) return false;
@@ -1653,7 +1678,8 @@
   window.renderGraphValidation = renderGraphValidation;
 
   window.validateCurrentStudioGraph = async function () {
-    _validationSignature = graphValidationSignature();
+    const signature = graphValidationSignature();
+    _validationSignature = signature;
     const placed = (window.placedStudioObjects || []).map((o) => ({
       id: o.id, name: o.name, section: o.section,
       story_id: o.story_id, level: o.level,
@@ -1667,19 +1693,50 @@
         name: sp.entity_name || sp.name, section: sp.section_name || sp.section,
         story_id: sp.story_id,
       }));
-    const res = await fetch("/api/quests/validate_graph", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: (currentGraph && (currentGraph.id || currentGraph.campaign)) || "active_graph",
-        nodes: (currentGraph && currentGraph.nodes) || [],
-        edges: (currentGraph && currentGraph.edges) || [],
-        placed_objects: placed,
-        spawn_refs: spawns,
-        simulation_assume_external: _simAssumeExternal,
-      }),
-    });
-    const result = await res.json();
+    // Paket AK: a network/JSON failure used to throw into
+    // callers that swallow it, leaving the previous "Validation:
+    // OK" badge standing for a graph that was never checked --
+    // and the pre-set signature blocked any retry of the same
+    // graph.  Now the badge/panel say unavailable, the signature
+    // is cleared so the next schedule retries, and callers get
+    // an honest {ok:false} instead of a stale result.
+    let result;
+    try {
+      const res = await fetch("/api/quests/validate_graph", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: (currentGraph && (currentGraph.id || currentGraph.campaign)) || "active_graph",
+          nodes: (currentGraph && currentGraph.nodes) || [],
+          edges: (currentGraph && currentGraph.edges) || [],
+          placed_objects: placed,
+          spawn_refs: spawns,
+          simulation_assume_external: _simAssumeExternal,
+        }),
+      });
+      result = await res.json().catch(() => null);
+      if (!res.ok || !result || typeof result.error_count !== "number") {
+        throw new Error((result && result.error) || `HTTP ${res.status}`);
+      }
+    } catch (e) {
+      if (_validationSignature === signature) _validationSignature = "";
+      const msg = String((e && e.message) || e);
+      const badge = document.getElementById("qValidationBadge");
+      const panel = document.getElementById("qValidationPanel");
+      if (badge) {
+        badge.textContent = "Validation: unavailable";
+        badge.style.color = "#f87171";
+        badge.style.borderColor = "#7f1d1d";
+      }
+      if (panel) {
+        panel.textContent = `Validation could not run (${msg}). `
+          + "The graph was not checked — this is not an OK result. "
+          + "It retries on the next edit.";
+        panel.style.display = "block";
+      }
+      console.error("Graph validation failed:", e);
+      return { ok: false, error: msg };
+    }
     renderGraphValidation(result);
     return result;
   };
@@ -4253,10 +4310,14 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           });
         });
         gm.querySelectorAll(".qguide-cmd").forEach((card) => {
-          card.addEventListener("click", () => {
+          card.addEventListener("click", async () => {
             const snip = card.getAttribute("data-snippet") || "";
-            if (navigator.clipboard && snip) navigator.clipboard.writeText(snip).catch(() => {});
-            (window.showStudioToast || console.log)(`Copied snippet to clipboard: ${snip}`, false);
+            // Paket AK: honest copy result, no fake "Copied".
+            const res = await window.studioCopyText(snip);
+            (window.showStudioToast || console.log)(res.ok
+              ? `Copied snippet to clipboard: ${snip}`
+              : `Copy failed (${res.error}) — snippet not copied: ${snip}`,
+              !res.ok);
           });
         });
       }
