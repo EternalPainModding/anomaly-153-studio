@@ -14,6 +14,22 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Honest corrupt index/meta files (Paket AS): a corrupt legacy
+  spawn-claim file no longer counts as "unclaimed" and ships
+  into the active project's export (warning
+  `SPAWN_OVERRIDE_LEGACY_META_CORRUPT`, excluded -- owner
+  unknown); a corrupt game-graph GVID index reports
+  `gvid_index_status`/`gvid_unavailable_reason` instead of
+  silently giving every placement GVID 0, and malformed index
+  entries are skipped+counted instead of crashing; the export
+  gate names its `l01_escape` fallback when the active level is
+  unreadable; the spawns summary names its 512-file cap
+  (`truncated_files`); a corrupt project autosave flags the
+  project-list counts (`stats_warning`) instead of showing 0,
+  and the snapshot list names its 15-entry cap; a corrupt VFS
+  mount marker logs the forced remount once; Play-mode audio
+  failures and tab-switch handler failures toast once instead
+  of staying silent.
 - Honest Play-in-Engine MO2 sync / model failures (Paket AR):
   the MO2 live-mod sync no longer swallows write failures or a
   missing `modlist.txt` (`except: pass`) while the UI claimed

@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AR, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AS, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AR).
+(Pakete A–AS).
 
 ## Offene Blocker
 
@@ -47,6 +47,7 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AS: korrupte Index-/Meta-Dateien ehrlich — korrupte Legacy-Spawn-Claim-Datei zählt nicht mehr als „unclaimed“ und landet nicht im Export des aktiven Projekts (Warnung `SPAWN_OVERRIDE_LEGACY_META_CORRUPT`, ausgeschlossen), korrupter GVID-Index meldet `gvid_index_status`/`gvid_unavailable_reason` statt still GVID 0 (fehlerhafte Einträge gezählt übersprungen statt Crash), Export-Gate nennt den `l01_escape`-Fallback bei unlesbarem aktivem Level, Spawns-Summary nennt ihren 512er-Cap (`truncated_files`), korruptes Projekt-Autosave flaggt die Counts (`stats_warning` + Warnzeile) statt 0, Snapshot-15er-Cap benannt, korrupter VFS-Mount-Marker loggt den Remount einmal, Play-Mode-Audio- und Tab-Switch-Fehler toasten einmal statt still. Suite 832 grün.
 Erledigt seit Paket AR: ehrlicher MO2-PIE-Sync — der Live-Mod-Sync schluckt Schreibfehler/fehlende `modlist.txt` nicht mehr per `except: pass`, während die UI „Teleport hook synchronized“ behauptete (Payload `mo2_synced`/`mo2_sync_error`, Meta „NOT synchronized“ + Toast, Launch bei Sync-Fehler verweigert statt stale Teleport-Hook); fehlgeschlagene Placed-/Ghost-Modelle toasten einmal statt still Wireframe-Käfig/Ring zu bleiben; Pointer-Lock-Verweigerung im Play-Mode nennt den Drag-Look-Fallback; Gizmo-World/Local-Pref läuft über den Storage-Helfer (Session-only-Toast statt stillem Vergessen). Suite 822 grün.
 Erledigt seit Paket AQ: Storage-feste Prefs + geloggte Stille — blockiertes/volles Browser-Storage tötet die UI nicht mehr (Sprach-Init, Inspector-Breite, Play-in-Engine-Prefs über gemeinsamen `studioStorageGet/Set`-Helfer, ein „session only“-Toast pro Session, auch wenn der erste Fehler vor dem Toast-System anfällt), OGF-Texturliste nennt ihren 30er-Cap (`textures_total`/`textures_truncated`), korrupte Spawn-Summary-Dateien loggen statt still 0 zu zählen, sechs `except: pass`-Stellen (VFS-Textur-Lookup/-Dekodierung, Textur-/Atlas-Cache-Schreiben, Terrain-Maske, Export-Gate-Templates, Hot-Reload-Config-Clear, OGF-VFS-Ensure) loggen jetzt den Grund. Suite 817 grün.
 Erledigt seit Paket AP: ehrliche Teil-Loads/Caps/Storage — `level.geom`/`level.ai`-Fehler beim Level-Load werden klassifiziert (404 = wirklich fehlend, nur Meta-Notiz; Netzwerk/5xx/invalid = Meta-Notiz + „Level partially loaded“-Toast, AI-Sampling gezählt) statt als „plain/0 AI“ durchzugehen, korrupte Partikel-Preset-Datei wird benannt (`custom_overrides_warning`) statt still zu verschwinden, Meta-Autosave speichert trotz werfendem Browser-Backup ins Backend (Toast einmal, Toggle „session only“), Quest-Bind-Dropdown nennt seinen 400-Spawn-Cap und behält den gebundenen Spawn, Typecheck-Toast zählt Fehlerzeilen über dem 5er-Cap. Suite 812 grün.

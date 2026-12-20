@@ -6096,3 +6096,115 @@ Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
 unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup
 aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket AS: Korrupte Index-/Meta-Dateien ehrlich (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release). Der
+Scan nach der nächsten Schicht stiller Fehler fand diesmal
+korrupte Index-/Meta-Dateien, die still degradierten — die
+größte mit Export-Wirkung: eine korrupte Legacy-Spawn-Claim-
+Datei zählte als „unclaimed“ und landete im Export des aktiven
+Projekts, auch wenn sie einem anderen Projekt gehörte.
+
+### Umgesetzt
+
+- **Korrupte Spawn-Claim-Datei ≠ unclaimed:**
+  `collect_spawn_overrides` (`backend/export_bundle.py`) fing
+  jeden Meta-Lesefehler als `claim = None` und nahm die
+  Legacy-Datei per Migrations-Annahme in den Export des aktiven
+  Projekts auf. Jetzt: korrupte/nicht-objektförmige Meta →
+  Warnung `SPAWN_OVERRIDE_LEGACY_META_CORRUPT`, Datei
+  ausgeschlossen (Besitzer unbekannt); fehlende Meta behält die
+  dokumentierte Legacy-Annahme samt Warnung; Claim eines
+  anderen Projekts bleibt still ausgeschlossen.
+- **Korrupter GVID-Index = still GVID 0:**
+  `lookup_exact_game_vertex_id` (`backend/ai_graph.py`) schluckte
+  jeden Lesefehler als leeren Cache — jede Platzierung bekam
+  GVID 0, ununterscheidbar von „Level ohne Game-Vertices“;
+  fehlerhafte Einträge crashen den Lookup. Jetzt Log-Warnung,
+  Payload trägt `gvid_index_status`
+  (`ok`/`missing`/`corrupt: …`/`ok (N malformed entries
+  skipped)`) und bei GVID 0 `gvid_unavailable_reason`;
+  fehlerhafte Einträge werden gezählt übersprungen statt zu
+  crashen.
+- **Export-Gate validierte still gegen falsches Level:** War
+  das aktive Level nicht lesbar, fiel
+  `backend/quest_logic_service.py` kommentarlos auf
+  `l01_escape` zurück — GVID-Fehler konnten als Pass durchgehen
+  (oder umgekehrt). Jetzt Log-Warnung + Export-Warnung „export
+  validation ran against l01_escape“.
+- **Stille Caps/Counts:** Spawns-Summary
+  (`backend/studio_context.py`) droppte `*_spawns.json` über
+  dem 512er-Cap kommentarlos — jetzt Log + `truncated_files`
+  in der Summary. Projekt-Summary
+  (`backend/project_service.py`): korruptes Autosave las sich
+  als „0 Objekte/0 Quests“ (nur Debug-Log) — jetzt
+  `stats_warning` in der Payload + gelbe Warnzeile in der
+  Projektliste; Snapshot-Liste nennt ihren 15er-Cap
+  (`snapshots_returned`/`snapshots_truncated`).
+- **Korrupter VFS-Mount-Marker** (`backend/db0_vfs.py`) erzwang
+  still einen vollen Remount — jetzt Log-Warnung, einmal pro
+  Marker-Version (Cache-Schlüssel mtime+size), kein Spam.
+- **Frontend:** Play-Mode-Audio-Fehler (kein AudioContext,
+  Konstruktor-Throw, `resume()`-Rejection, Beep-/Click-Throw)
+  waren leere Catches — Geiger/Taschenlampen-Klick blieben
+  stumm ohne Erklärung. Jetzt ein Toast pro Session
+  („Play-mode sound unavailable …“). Tab-Switch-Handler-Fehler
+  (`studio_pro_tabs.js` leerer Catch, `studio_segment_nav.js`
+  nur Konsole) toasten einmal, dass die Fallback-Navigation
+  benutzt wurde. Handbuch-Ehrlichkeits-Absatz erweitert.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien (`git archive`) außerhalb des Repos,
+kein Mount (First-Run-Wizard erwartet), korrupte Fixtures nur
+im Scratch (GVID-Index, Legacy-Claim-Meta, Projekt-Autosave,
+17 Snapshots), Server nur 127.0.0.1:8812, danach beendet.
+Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-as/`.
+
+- Korrupter GVID-Index → `gvid_index_status: "corrupt:
+  JSONDecodeError …"` + `gvid_unavailable_reason` statt plain 0.
+- Korrupte Claim-Meta → `levels: {}`, Warnung
+  `SPAWN_OVERRIDE_LEGACY_META_CORRUPT` (kein Unclaimed-Import).
+- `/api/projects` im Browser: `projqa` mit `stats_warning`
+  („autosave unreadable … counts … not the real project
+  size“), `snapshots_returned: 15`, `snapshots_truncated: true`.
+- Audio-Helper zweimal → ein Toast, im Screenshot sichtbar
+  (`02`); Handbuch-Text vorhanden (`03`).
+- 0 Page-Errors, 0 Responses ≥400. Ehrlich: Tab-Fallback-Toast
+  und Projekt-Warnzeile sind per Test-Pin/Node geprüft, nicht
+  im Screenshot (Wizard verdeckt die Projektliste).
+
+### Tests
+
+Neu `tests/test_paket_as_corrupt_indexes.py` (10 Tests):
+GVID-Index korrupt/fehlend/fehlerhafte Einträge gegen echtes
+Backend in Temp-Dirs, Legacy-Claim korrupt/fehlend/fremd,
+Summary-512er-Cap mit 513 Dateien, Mount-Marker-Log einmal,
+Projekt-Autosave/Snapshot-Cap, Audio-Helper echt unter Node
+(zwei Aufrufe → ein Toast), Wiring-Pins. Gesamtsuite:
+822 → **832 grün** (1 env-gated Skip, `unittest discover`,
+`TMPDIR` im Workspace, da `/tmp` voll war — nichts gelöscht),
+Node-Syntaxchecks aller `frontend/*.js` sauber. Ruff hier
+nicht installiert (CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. korrupter Index-/Claim-/Autosave-Dateien an echter
+Installation), Blocker 2 (DLL-Neubau), Blocker 3
+(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen,
+bewusst: Gruppen-Hierarchie, Dialog-Editor-Tiefe +
+Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
+Rotation (Nils' Entscheidung), globale Stores (Migration),
+Mesh-Kanten-Align (Bounding-Boxes im Backend), Drag aus der
+Liste, History-Persistenz über Browser-Neustart (eigenes
+Restore-Konzept). Go/No-Go unverändert: **GO für
+Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster
+Schritt: Abschluss-Backup aktualisieren, dann Nils' Playtest
+nach `docs/PLAYTEST.md`.
