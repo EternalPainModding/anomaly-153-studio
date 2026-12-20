@@ -237,5 +237,56 @@ class DllBuildPrepTest(unittest.TestCase):
         self.assertIn("--verify", checklist)
 
 
+class ZlibDecisionTest(unittest.TestCase):
+    """Paket R measured zlib payload compression and discarded it:
+    Promzone GEO5+CFR4 128.8 -> 59.2 MB (zlib1), but browser
+    fetch+decode on loopback got slower, not faster (identity
+    219 ms vs HTTP gzip 494 ms vs manual DecompressionStream
+    612 ms, median of 5, both payloads parallel; server compress
+    +2.1 s cold).  The studio only serves 127.0.0.1 / zero-socket,
+    so there is no network leg for compression to win back.
+    No GEO6/CFR5, no async decoder -- these tests pin that
+    decision so a future change has to update the AUDIT numbers
+    instead of silently flipping the format."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import bench_payload_compression
+        cls.bench = bench_payload_compression
+
+    def test_measure_payload_roundtrip_and_ratio(self):
+        data = (b"GEO5" + bytes(range(256)) * 64) * 16
+        measured = self.bench.measure_payload(data, levels=(1, 6))
+        self.assertEqual(measured["raw_bytes"], len(data))
+        for level in (1, 6):
+            row = measured["levels"][level]
+            self.assertLess(row["bytes"], len(data))
+            self.assertGreater(row["ratio"], 0)
+            self.assertLess(row["ratio"], 1)
+
+    def test_loopback_verdict_honest_both_ways(self):
+        slower = self.bench.loopback_verdict(219, 494)
+        self.assertIn("NOT faster", slower)
+        faster = self.bench.loopback_verdict(494, 219)
+        self.assertIn("worth building", faster)
+
+    def test_no_zlib_payload_format_shipped(self):
+        decoder = (ROOT / "frontend" / "payload_decode.js").read_text()
+        self.assertNotIn("DecompressionStream", decoder)
+        server = (ROOT / "backend" / "server.py").read_text()
+        self.assertNotIn("Content-Encoding", server)
+        # Current generations stay GEO5/CFR4 (legacy GEO2/CFRM
+        # fallbacks for the old DLL remain decodable).
+        self.assertIn("GEO5", decoder)
+        self.assertIn("CFR4", decoder)
+
+    def test_server_is_loopback_only(self):
+        # The premise of the zlib decision: no network transport.
+        server = (ROOT / "backend" / "server.py").read_text()
+        self.assertIn('ThreadingHTTPServer(("127.0.0.1", port)',
+                      server)
+
+
 if __name__ == "__main__":
     unittest.main()
