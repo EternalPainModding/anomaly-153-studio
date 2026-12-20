@@ -72,3 +72,62 @@ class N01PlacedObjectsOnLevelLoadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MultiPageAtlasTests(unittest.TestCase):
+    """Paket E: >256 textures must keep their geometry (pages)."""
+
+    def test_page_constants(self):
+        import level_geometry as geom
+
+        self.assertEqual(geom.ATLAS_PAGE_TILES, 16 * 16)
+        self.assertEqual(
+            geom.ATLAS_TILE_CAP,
+            geom.ATLAS_PAGE_TILES * geom.ATLAS_MAX_PAGES)
+        self.assertGreaterEqual(geom.ATLAS_TILE_CAP, 575)  # Promzone
+
+    def test_backend_pages_and_local_tile_index(self):
+        src = (ROOT / "backend" / "level_geometry.py").read_text()
+        # Draw spec carries the page-local tile (C extractor emits
+        # page-local aTile); groups carry global tile + page.
+        self.assertIn("t_idx % ATLAS_PAGE_TILES", src)
+        self.assertIn('"page": t_idx // ATLAS_PAGE_TILES', src)
+        self.assertIn('"atlas_pages"', src)
+        # Alpha flag uses the atlas RGBA heuristic (single
+        # alphaTest material per page is then exact).
+        self.assertIn("is_alpha = is_alpha_texture(tex)", src)
+
+    def test_atlas_builder_page_slicing_and_bounds(self):
+        import level_geometry as geom
+
+        saved = dict(geom.MEM_LEVEL_GEOM_TEX_LIST)
+        try:
+            geom.MEM_LEVEL_GEOM_TEX_LIST["fake"] = [
+                f"tex/{i}" for i in range(300)]
+            # Page past the texture count / invalid pages: honest
+            # None, no exception, no fake atlas.
+            self.assertIsNone(geom.build_level_geom_atlas_png("fake", page=2))
+            self.assertIsNone(geom.build_level_geom_atlas_png("fake", page=-1))
+            self.assertIsNone(
+                geom.build_level_geom_atlas_png(
+                    "fake", page=geom.ATLAS_MAX_PAGES))
+        finally:
+            geom.MEM_LEVEL_GEOM_TEX_LIST.clear()
+            geom.MEM_LEVEL_GEOM_TEX_LIST.update(saved)
+
+    def test_server_page_param_and_header(self):
+        src = (ROOT / "backend" / "server.py").read_text()
+        self.assertIn('qs.get("page"', src)
+        self.assertIn("page=atlas_page", src)
+        self.assertIn(";pages=", src)
+
+    def test_frontend_atlas_shader_one_material_per_page(self):
+        index = read("index.html")
+        self.assertIn("page=${page}", index)
+        self.assertIn("attribute vec2 aTile;", index)
+        self.assertIn("textureGrad(map, atlasUv, gradX, gradY)", index)
+        self.assertIn("customProgramCacheKey", index)
+        # The old per-texture canvas slicing (256 textures/materials)
+        # is gone.
+        self.assertNotIn("tileCanvas", index)
+        self.assertNotIn("CanvasTexture(tileCanvas)", index)

@@ -62,7 +62,12 @@ class GeomCacheBudgetTests(unittest.TestCase):
         self.assertEqual(geom.MEM_LEVEL_GEOM_TEX_STATS, {})
 
     def test_atlas_cap_constant_matches_atlas_grid(self):
-        self.assertEqual(geom.ATLAS_TILE_CAP, 16 * 16)
+        # Paket E: one page is the old 16x16 atlas; the cap is now
+        # pages x page size instead of a single page.
+        self.assertEqual(geom.ATLAS_PAGE_TILES, 16 * 16)
+        self.assertEqual(
+            geom.ATLAS_TILE_CAP,
+            geom.ATLAS_PAGE_TILES * geom.ATLAS_MAX_PAGES)
 
 
 class AtlasCapHonestyTests(unittest.TestCase):

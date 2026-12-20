@@ -1768,51 +1768,97 @@ async function loadLevel3DInner(levelName, loadToken) {
               color: 0xb8c2cc,
               side: THREE.DoubleSide
             }));
-            new THREE.TextureLoader().load(`/api/texture/level_geom_atlas?level=${encodeURIComponent(levelName)}&v=14`, atlasTex => {
-              if (loadToken !== levelLoadToken || window.currentLevel !== levelName || !cformMeshes[1]) return;
-              window._currentLevelGeomAtlas = atlasTex;
-              const atlasImg = atlasTex.image;
-              if (atlasImg && atlasImg.width >= 128 && Array.isArray(groupsMeta) && groupsMeta.length > 0) {
-                const tileSz = Math.floor(atlasImg.width / 16) || 128;
-                const matArray = [];
-                realGeom.clearGroups();
-                for (let gi = 0; gi < groupsMeta.length; gi++) {
-                  const g = groupsMeta[gi];
-                  const tIdx = (typeof g.tile_idx === 'number') ? g.tile_idx : gi;
-                  const col = tIdx & 15;
-                  const row = tIdx >> 4;
-                  const tileCanvas = document.createElement('canvas');
-                  tileCanvas.width = tileSz;
-                  tileCanvas.height = tileSz;
-                  const ctx2d = tileCanvas.getContext('2d');
-                  ctx2d.drawImage(atlasImg, col * tileSz, row * tileSz, tileSz, tileSz, 0, 0, tileSz, tileSz);
-                  const tileTex = new THREE.CanvasTexture(tileCanvas);
-                  tileTex.wrapS = THREE.RepeatWrapping;
-                  tileTex.wrapT = THREE.RepeatWrapping;
-                  tileTex.flipY = true; // native extractor emits v'=1-v
-                  tileTex.anisotropy = 8;
-                  tileTex.generateMipmaps = true;
-                  tileTex.minFilter = THREE.LinearMipmapLinearFilter;
-                  tileTex.magFilter = THREE.LinearFilter;
-                  tileTex.needsUpdate = true;
-                  matArray.push(new THREE.MeshLambertMaterial({
-                    map: tileTex,
-                    color: 0xffffff,
-                    side: THREE.DoubleSide,
-                    alphaTest: g.alpha ? 0.35 : 0.0
-                  }));
-                  realGeom.addGroup(g.start, g.count, gi);
-                }
-                cformMeshes[1].material = matArray;
-              } else {
-                cformMeshes[1].material = new THREE.MeshLambertMaterial({
-                  map: atlasTex,
-                  color: 0xffffff,
-                  side: THREE.DoubleSide
-                });
+            // Paket E: multi-page atlas + aTile shader. One material
+            // (and draw call) per 256-texture atlas page instead of
+            // one sliced CanvasTexture + material group per texture
+            // (Promzone: 3 pages / 575 textures, was 256 groups and
+            // 319 textures dropped with their geometry). Groups are
+            // ordered by tile index, so each page is one contiguous
+            // index range. aTile (page-local col, 15-row) comes from
+            // the native extractor; fract(uv) repeats inside the tile.
+            const pageRanges = [];
+            if (hasTileAttr && Array.isArray(groupsMeta)) {
+              for (const g of groupsMeta) {
+                const page = (typeof g.page === 'number') ? g.page
+                  : Math.floor(((typeof g.tile_idx === 'number') ? g.tile_idx : 0) / 256);
+                if (!pageRanges[page]) pageRanges[page] = { start: g.start, count: 0 };
+                pageRanges[page].count += g.count;
               }
-              toggleMapLayers(); // Wireframe geht beim Atlas-Load nicht verloren
-            }, undefined, () => console.warn('Level geom atlas failed to load for', levelName, '-- buildings stay plain grey'));
+            }
+            if (pageRanges.length > 0) {
+              realGeom.clearGroups();
+              const matArray = pageRanges.map(() => new THREE.MeshLambertMaterial({
+                color: 0xb8c2cc, side: THREE.DoubleSide
+              }));
+              pageRanges.forEach((range, page) => {
+                if (range) realGeom.addGroup(range.start, range.count, page);
+              });
+              cformMeshes[1].material = matArray;
+              window._currentLevelGeomAtlasPages = [];
+              window._currentLevelGeomAtlasPageCount = pageRanges.length;
+              pageRanges.forEach((range, page) => {
+                if (!range) return;
+                new THREE.TextureLoader().load(
+                  `/api/texture/level_geom_atlas?level=${encodeURIComponent(levelName)}&page=${page}&v=15`,
+                  atlasTex => {
+                    if (loadToken !== levelLoadToken || window.currentLevel !== levelName
+                        || !cformMeshes[1] || cformMeshes[1].material !== matArray) return;
+                    atlasTex.wrapS = THREE.ClampToEdgeWrapping;
+                    atlasTex.wrapT = THREE.ClampToEdgeWrapping;
+                    atlasTex.flipY = true; // extractor emits v'=1-v, aTile row is pre-flipped
+                    atlasTex.anisotropy = 8;
+                    atlasTex.generateMipmaps = true;
+                    atlasTex.minFilter = THREE.LinearMipmapLinearFilter;
+                    atlasTex.magFilter = THREE.LinearFilter;
+                    const mat = new THREE.MeshLambertMaterial({
+                      map: atlasTex,
+                      color: 0xffffff,
+                      side: THREE.DoubleSide,
+                      // Opaque atlas tiles have alpha=255 (backend
+                      // converts them to RGB); only cutout tiles keep
+                      // a mask, so one alphaTest is exact per page.
+                      alphaTest: 0.35
+                    });
+                    mat.extensions = { derivatives: true };
+                    mat.onBeforeCompile = (shader) => {
+                      shader.vertexShader = 'attribute vec2 aTile;\nvarying vec2 vTile;\n'
+                        + shader.vertexShader.replace(
+                          '#include <uv_vertex>',
+                          '#include <uv_vertex>\n vTile = aTile;');
+                      shader.fragmentShader = 'varying vec2 vTile;\n'
+                        + shader.fragmentShader.replace(
+                          '#include <map_fragment>', [
+                            '#ifdef USE_MAP',
+                            // Half-texel inset keeps base-level sampling
+                            // inside the 128px tile.
+                            ' vec2 tileUv = clamp(fract(vUv), vec2(0.00390625), vec2(0.99609375));',
+                            ' vec2 atlasUv = (vTile + tileUv) * 0.0625;',
+                            // Gradients from the unwrapped uv (fract()
+                            // derivatives explode at repeat seams),
+                            // clamped to ~LOD 5 so distant sampling
+                            // cannot average neighbouring tiles in.
+                            ' vec2 gradX = dFdx(vUv) * 0.0625;',
+                            ' vec2 gradY = dFdy(vUv) * 0.0625;',
+                            ' float gradLen = max(length(gradX), length(gradY));',
+                            ' if (gradLen > 0.015625) { float gs = 0.015625 / gradLen; gradX *= gs; gradY *= gs; }',
+                            '#if __VERSION__ >= 300',
+                            ' vec4 sampledDiffuseColor = textureGrad(map, atlasUv, gradX, gradY);',
+                            '#else',
+                            ' vec4 sampledDiffuseColor = texture2D(map, atlasUv);',
+                            '#endif',
+                            ' diffuseColor *= mapTexelToLinear(sampledDiffuseColor);',
+                            '#endif'
+                          ].join('\n'));
+                    };
+                    mat.customProgramCacheKey = () => 'level-geom-atlas-v1';
+                    matArray[page] = mat;
+                    window._currentLevelGeomAtlasPages[page] = atlasTex;
+                    if (page === 0) window._currentLevelGeomAtlas = atlasTex;
+                    toggleMapLayers(); // Wireframe geht beim Atlas-Load nicht verloren
+                  }, undefined,
+                  () => console.warn('Level geom atlas page', page, 'failed to load for', levelName, '-- that page stays plain grey'));
+              });
+            }
             // NOTE: no onError here used to fail silently (e.g. backend
             // 500 JSON), leaving the plain grey material with no hint.
           } else {

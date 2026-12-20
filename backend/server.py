@@ -718,7 +718,13 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if tex_rel == "terrain_splat":
                 res = build_level_terrain_splat_png(level_name or "l01_escape")
             elif tex_rel == "level_geom_atlas":
-                res = build_level_geom_atlas_png(level_name or "l01_escape")
+                # Paket E: multi-page atlas; ?page=N selects the
+                # 256-texture slice (invalid pages 404 honestly).
+                try:
+                    atlas_page = int(qs.get("page", ["0"])[0])
+                except (TypeError, ValueError):
+                    atlas_page = -1
+                res = build_level_geom_atlas_png(level_name or "l01_escape", page=atlas_page)
             else:
                 res = load_texture_bytes(tex_rel, level_name)
             if not res:
@@ -742,9 +748,9 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(len(payload)))
-            # Honest atlas-cap accounting (Paket D): textures beyond
-            # the 256-tile atlas are dropped with their geometry;
-            # the UI must be able to say so instead of hiding it.
+            # Honest atlas-cap accounting (Paket D/E): textures
+            # beyond the multi-page atlas cap are dropped with
+            # their geometry; the UI must be able to say so.
             tex_stats = MEM_LEVEL_GEOM_TEX_STATS.get(lvl) or {}
             if tex_stats:
                 self.send_header(
@@ -752,7 +758,8 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                     f"kept={tex_stats.get('textures_kept', 0)}"
                     f";total={tex_stats.get('textures_total', 0)}"
                     f";dropped={tex_stats.get('textures_dropped', 0)}"
-                    f";dropped_indices={tex_stats.get('dropped_indices', 0)}",
+                    f";dropped_indices={tex_stats.get('dropped_indices', 0)}"
+                    f";pages={tex_stats.get('atlas_pages', 1)}",
                 )
             self.end_headers()
             self.wfile.write(payload)

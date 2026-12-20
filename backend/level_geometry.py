@@ -45,7 +45,15 @@ MEM_LEVEL_GEOM_TEX_LIST = {}
 # honestly instead of silently missing from the 3D view.
 MEM_LEVEL_GEOM_TEX_STATS = {}
 MAX_GEOM_CACHE_BYTES = 512 * 1024 * 1024
-ATLAS_TILE_CAP = 256  # 16x16 tiles of 128px in a 2048x2048 atlas
+# Multi-page atlas (Paket E): each page is a 2048x2048 atlas with a
+# 16x16 grid of 128px tiles (256 textures).  Levels with more
+# textures get more pages instead of dropping geometry past tile
+# 256 (Promzone: 575 textures = 3 pages).  The page cap is the
+# honest bound: past it, textures are dropped and reported via
+# MEM_LEVEL_GEOM_TEX_STATS / X-Studio-Geom-Textures as before.
+ATLAS_PAGE_TILES = 256  # 16x16 tiles of 128px in a 2048x2048 page
+ATLAS_MAX_PAGES = 8
+ATLAS_TILE_CAP = ATLAS_PAGE_TILES * ATLAS_MAX_PAGES
 
 
 def geom_cache_get(level_name: str) -> bytes | None:
@@ -297,7 +305,7 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
         total_v = 0
         total_i = 0
         zero_xform = (ctypes.c_float * 16)(*([0.0] * 16))
-        for t_idx, tex in enumerate(ordered_tex[:ATLAS_TILE_CAP]):
+        for t_idx, tex in enumerate(ordered_tex[:ATLAS_TILE_CAP]):  # global tile index
             glist = buckets[tex]
             draws_meta = []
             grp_start_idx = cur_idx
@@ -323,21 +331,22 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
                 xf = g[6]
                 if xf is not None:
                     xf_arr = (ctypes.c_float * 16)(*xf)
-                    all_draws.append(_GeomDrawSpec(g[0], g[1], g[2], g[3], g[4], g[5], t_idx, 1, xf_arr))
+                    all_draws.append(_GeomDrawSpec(g[0], g[1], g[2], g[3], g[4], g[5], t_idx % ATLAS_PAGE_TILES, 1, xf_arr))
                 else:
-                    all_draws.append(_GeomDrawSpec(g[0], g[1], g[2], g[3], g[4], g[5], t_idx, 0, zero_xform))
-            t_low = tex.lower()
-            is_alpha = any(k in t_low for k in ("bushes", "frond", "spruce", "pine", "birch", "poplar", "oak", "fuflo", "vetka", "setka", "rabica", "kamish", "ivy", "leaf")) and not any(k in t_low for k in ("bark", "spil", "cap"))
-            groups_meta.append({"tex": tex, "start": grp_start_idx, "count": grp_i, "tile_idx": t_idx, "alpha": is_alpha, "draws": draws_meta})
+                    all_draws.append(_GeomDrawSpec(g[0], g[1], g[2], g[3], g[4], g[5], t_idx % ATLAS_PAGE_TILES, 0, zero_xform))
+            is_alpha = is_alpha_texture(tex)
+            groups_meta.append({"tex": tex, "start": grp_start_idx, "count": grp_i, "tile_idx": t_idx, "page": t_idx // ATLAS_PAGE_TILES, "alpha": is_alpha, "draws": draws_meta})
         MEM_LEVEL_GEOM_TEX_LIST[level_name] = ordered_tex[:ATLAS_TILE_CAP]
         dropped_tex = ordered_tex[ATLAS_TILE_CAP:]
         dropped_idx = sum(sum(g[5] for g in buckets[t]) for t in dropped_tex)
+        kept = min(len(ordered_tex), ATLAS_TILE_CAP)
         MEM_LEVEL_GEOM_TEX_STATS[level_name] = {
             "textures_total": len(ordered_tex),
-            "textures_kept": min(len(ordered_tex), ATLAS_TILE_CAP),
+            "textures_kept": kept,
             "textures_dropped": len(dropped_tex),
             "dropped_indices": dropped_idx,
             "atlas_tile_cap": ATLAS_TILE_CAP,
+            "atlas_pages": (kept + ATLAS_PAGE_TILES - 1) // ATLAS_PAGE_TILES,
         }
         if dropped_tex:
             logger.warning(
@@ -402,18 +411,24 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
         return None
 
 
-def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
-    """Build a 2048x2048 16x16 texture atlas containing up to 256 exact DDS building/prop textures for this level."""
+def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, str] | None:
+    """Build one 2048x2048 16x16 atlas page (256 DDS textures).
+
+    ``page`` selects the slice of the level's texture list; page 0
+    holds tiles 0-255, page 1 tiles 256-511, and so on (Paket E).
+    Returns None for pages past the level's texture count."""
     # NOTE: Image used to be referenced without being imported here, so
     # every atlas build without a pre-existing disk cache died with
     # NameError (500 JSON to TextureLoader -> buildings stayed plain).
     if Image is None:
         logger.warning("[atlas] Pillow not installed -- level textures unavailable")
         return None
-    cache_key = f"level_geom_atlas_v9:{level_name}"
+    if not isinstance(page, int) or page < 0 or page >= ATLAS_MAX_PAGES:
+        return None
+    cache_key = f"level_geom_atlas_v10:{level_name}:{page}"
     if cache_key in MEM_TEX_CACHE:
         return MEM_TEX_CACHE[cache_key]
-    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v9_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}.png"
+    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v10_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}_p{page}.png"
     if disk_cache.is_file() and disk_cache.stat().st_size <= MAX_ATLAS_DDS_BYTES:
         data = disk_cache.read_bytes()
         if _png_bytes_ok(data):
@@ -425,6 +440,7 @@ def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
         if level_name not in MEM_LEVEL_GEOM_TEX_LIST:
             load_level_geom_binary_payload(level_name)
         tex_list = MEM_LEVEL_GEOM_TEX_LIST.get(level_name, [])
+        tex_list = tex_list[page * ATLAS_PAGE_TILES:(page + 1) * ATLAS_PAGE_TILES]
         if not tex_list:
             return None
         TILE = 128
@@ -432,7 +448,7 @@ def build_level_geom_atlas_png(level_name: str) -> tuple[bytes, str] | None:
         atlas = Image.new("RGBA", (TILE * GRID, TILE * GRID), (150, 146, 138, 255))
         lut_bright = [min(255, int(v * 1.38 + 10)) for v in range(256)]
         lut_ident = list(range(256))
-        for idx, tex_rel in enumerate(tex_list[:ATLAS_TILE_CAP]):
+        for idx, tex_rel in enumerate(tex_list):
             col = idx & 15
             row = idx >> 4
             clean = normalize_tex_rel(tex_rel)
