@@ -673,6 +673,16 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             })
             return
 
+        if path == "/api/quests/graph":
+            # Paket L: persisted whole quest/dialog graph of the
+            # active project (found:false = none saved yet, corrupt
+            # entries are an honest 409, never silently replaced).
+            self.send_service_json(v010_core_service.load_graph_payload(
+                qs.get("kind", ["quest"])[0],
+                qs.get("graph_id", ["custom"])[0],
+                project=qs.get("project", [None])[0]))
+            return
+
         if path.startswith("/api/quests/campaign/"):
             fname = unquote(path.split("/api/quests/campaign/")[1])
             self.send_service_json(quest_logic_service.build_campaign_graph(fname))
@@ -1084,6 +1094,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             "/api/quests/instantiate_template", "/api/quests/save_template",
             "/api/quest_templates/save_custom", "/api/quests/save_node",
             "/api/quests/save", "/api/quests/export_mod", "/api/eden/save",
+            "/api/quests/graph",
             "/api/save_loadscreen_tip", "/api/save_ltx", "/api/save_spawns",
             "/api/pack_db",
         }
@@ -1095,6 +1106,13 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/sdk/hot_reload":
             self.send_json(v010_core_service.perform_hot_reload())
+            return
+
+        if path == "/api/quests/graph":
+            # Paket L: persist the whole authoring graph (kinds,
+            # positions, typed wires, provenance) per project.
+            self.send_service_json(
+                v010_core_service.save_graph_payload(body))
             return
 
         if path == "/api/quests/validate_graph":
@@ -1220,7 +1238,9 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/export_db0":
             res = v010_core_service.export_project_to_db0(body)
-            self.send_json(res, 200 if res.get("ok") else 400)
+            self.send_json(
+                res, 200 if res.get("ok")
+                else int(res.get("http_status") or 400))
             return
 
         if path == "/api/save_particle":

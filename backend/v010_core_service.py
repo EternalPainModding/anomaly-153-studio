@@ -41,6 +41,7 @@ from path_security import (  # noqa: E402
 
 import settings_service
 import db0_vfs
+import graph_persistence
 import quest_pin_schema
 from atomic_io import atomic_copy_file, atomic_write_bytes, atomic_write_text, backup_existing_file  # noqa: E402
 
@@ -171,6 +172,9 @@ CURRENT_STATE: Dict[str, Any] = {
     "placed_objects": [],
     "quest_edits": {},
     "dialog_edits": {},
+    # Paket L: whole quest/dialog authoring graphs per project,
+    # keyed "<kind>:<graph_id>" (see graph_persistence).
+    "graphs": {},
     "updated_at": "",
 }
 
@@ -193,6 +197,7 @@ def _default_state(project: str) -> Dict[str, Any]:
         "placed_objects": [],
         "quest_edits": {},
         "dialog_edits": {},
+        "graphs": {},
         "updated_at": "",
     }
 
@@ -203,7 +208,7 @@ def _autosave_state_problem(loaded: Any) -> Optional[str]:
         return "autosave state is not a JSON object"
     if "placed_objects" in loaded and not isinstance(loaded["placed_objects"], list):
         return "'placed_objects' is not a list"
-    for k in ("quest_edits", "dialog_edits"):
+    for k in ("quest_edits", "dialog_edits", "graphs"):
         if k in loaded and not isinstance(loaded[k], dict):
             return f"'{k}' is not an object"
     return None
@@ -282,6 +287,10 @@ def load_autosave_state(project: str = "default", apply_to_current: bool = False
         if loaded is not None:
             with _STATE_LOCK:
                 CURRENT_STATE.update(copy.deepcopy(loaded))
+                if "graphs" not in loaded:
+                    # Pre-Paket-L state: no persisted graphs.  Reset
+                    # instead of leaking the previous project's.
+                    CURRENT_STATE["graphs"] = {}
         return CURRENT_STATE
     state = _default_state(project)
     if loaded is not None:
@@ -298,8 +307,12 @@ def _persist_autosave(label_en: str = "Autosave", label_ru: str = "Автосо�
             proj = CURRENT_STATE.get("project", "default")
             snapshot = copy.deepcopy(CURRENT_STATE)
         f = _autosave_dir(proj) / "state_latest.json"
+        # Atomic + .bak backup (Paket L): the autosave now carries
+        # whole authoring graphs, so the previous state must survive
+        # every write as state_latest.bak.
         atomic_write_text(
-            f, json.dumps(snapshot, indent=2, ensure_ascii=False), encoding="utf-8"
+            f, json.dumps(snapshot, indent=2, ensure_ascii=False),
+            encoding="utf-8", backup=True,
         )
 
 
@@ -423,6 +436,14 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
                 problems.append(f"'{k}' must be an object")
             elif not all(isinstance(v, dict) for v in val.values()):
                 problems.append(f"'{k}' values must be objects")
+    graphs_payload = payload.get("graphs")
+    if graphs_payload is not None:
+        if not isinstance(graphs_payload, dict):
+            problems.append("'graphs' must be an object")
+        else:
+            for gkey, gentry in graphs_payload.items():
+                for problem in graph_persistence.validate_graph_entry(gentry):
+                    problems.append(f"graphs[{gkey!r}]: {problem}")
     if problems:
         return make_error_response(
             "INVALID_AUTOSAVE_PAYLOAD",
@@ -452,7 +473,7 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     action_en = payload.get("action_en") or "Update studio state"
     action_ru = payload.get("action_ru") or "Обновление состояния студии"
     keys = ("active_level", "active_campaign", "active_dialog",
-            "placed_objects", "quest_edits", "dialog_edits")
+            "placed_objects", "quest_edits", "dialog_edits", "graphs")
     with _STATE_LOCK:
         previous_level = CURRENT_STATE.get("active_level")
         updates = {k: copy.deepcopy(payload[k]) for k in keys
@@ -482,6 +503,155 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         from cache_registry import invalidate_caches
         invalidate_caches("level_change", exclude=("vfs_ensured_levels",))
     return result
+
+
+
+# ---------------------------------------------------------------------------
+# 2b. WHOLE-GRAPH PERSISTENCE (Paket L)
+# ---------------------------------------------------------------------------
+def save_graph_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Persist one quest/dialog authoring graph for the active project.
+
+    The graph (node kinds, positions, typed wires, compiled_into /
+    edge-compiled provenance) lands in CURRENT_STATE["graphs"] and
+    in the project autosave state file (atomic write + .bak backup
+    via _persist_autosave), so a browser reload -- or a server
+    restart -- restores exactly this graph.  Structurally invalid
+    payloads are rejected with every problem listed and nothing is
+    written; semantic authoring errors (invalid expressions) are
+    stored verbatim for the validator to flag.  No backend undo
+    snapshot: graph undo/redo lives in the frontend history, whose
+    restores re-save through here.
+    """
+    if not isinstance(payload, dict):
+        return {"ok": False, "code": "BAD_REQUEST", "http_status": 400,
+                "error": "Graph payload must be an object"}
+    guard_error = check_payload_project_guard(payload)
+    if guard_error is not None:
+        guard_error.setdefault("http_status", 409)
+        return guard_error
+    entry = {
+        "schema_version": graph_persistence.GRAPH_SCHEMA_VERSION,
+        "kind": payload.get("kind"),
+        "graph_id": payload.get("graph_id"),
+        "label": payload.get("label") or "",
+        "layout_mode": payload.get("layout_mode") or "serpentine",
+        "selected_id": payload.get("selected_id"),
+        "nodes": payload.get("nodes"),
+        "edges": payload.get("edges"),
+    }
+    problems = graph_persistence.validate_graph_entry(entry)
+    if problems:
+        return {
+            "ok": False, "code": "INVALID_GRAPH", "http_status": 400,
+            "error": "Graph not saved: " + "; ".join(problems),
+            "problems": problems,
+        }
+    with _STATE_LOCK:
+        project = str(CURRENT_STATE.get("project") or "default")
+        graphs = CURRENT_STATE.get("graphs")
+        if not isinstance(graphs, dict):
+            graphs = {}
+        key = graph_persistence.graph_key(entry["kind"], entry["graph_id"])
+        previous = graphs.get(key)
+        previous_problems = (
+            graph_persistence.validate_graph_entry(previous)
+            if previous is not None else [])
+        stored = graph_persistence.normalize_graph_entry(
+            entry, project=project,
+            updated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        graphs[key] = stored
+        CURRENT_STATE["graphs"] = graphs
+        generation = _PROJECT_GENERATION
+    _persist_autosave("Save quest/dialog graph", "Сохранение графа")
+    result = {
+        "ok": True,
+        "project": project,
+        "project_generation": generation,
+        "graph": stored,
+        "summary": graph_persistence.entry_summary(stored),
+    }
+    if previous_problems:
+        # The corrupt entry is replaced only now, explicitly, and
+        # the pre-write state survives as state_latest.bak.
+        result["warnings"] = [
+            "Previously stored graph was corrupt ("
+            + "; ".join(previous_problems)
+            + "); it was replaced and the old autosave state is kept "
+              "as state_latest.bak"]
+    return result
+
+
+def load_graph_payload(kind: Any, graph_id: Any,
+                       project: Any = None) -> Dict[str, Any]:
+    """Persisted graph for the active project, read from disk.
+
+    Reading the autosave file (not just memory) proves the graph
+    survived persistence and surfaces on-disk corruption honestly:
+    a corrupt entry yields CORRUPT_GRAPH_STATE with the problems
+    and is left untouched on disk.  No entry (including pre-Paket-L
+    states) is a clean ``found: False``.
+    """
+    problems = graph_persistence.validate_graph_identity(kind, graph_id)
+    if problems:
+        return {"ok": False, "code": "BAD_REQUEST", "http_status": 400,
+                "error": "; ".join(problems), "problems": problems}
+    with _STATE_LOCK:
+        active_project = str(CURRENT_STATE.get("project") or "default")
+        generation = _PROJECT_GENERATION
+    if project and sanitize_component(str(project)) != \
+            sanitize_component(active_project):
+        return {
+            "ok": False, "code": "PROJECT_MISMATCH", "http_status": 409,
+            "error": f"Graph request is for project '{project}' but "
+                     f"the active project is '{active_project}'; "
+                     "switch projects before loading its graphs",
+            "active_project": active_project,
+            "project_generation": generation,
+        }
+    state_file = _autosave_dir(active_project, create=False) / \
+        "state_latest.json"
+    if not state_file.is_file():
+        return {"ok": True, "found": False, "graph": None,
+                "project": active_project,
+                "project_generation": generation,
+                "kind": kind, "graph_id": graph_id}
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {
+            "ok": False, "code": "CORRUPT_GRAPH_STATE",
+            "http_status": 409,
+            "error": f"Autosave state of project '{active_project}' "
+                     f"is corrupt ({type(exc).__name__}: {exc}); "
+                     "persisted graph not loaded and file left "
+                     "untouched",
+            "problems": [f"{type(exc).__name__}: {exc}"],
+            "project": active_project,
+        }
+    entry, problems = graph_persistence.extract_entry(state, kind, graph_id)
+    if problems:
+        return {
+            "ok": False, "code": "CORRUPT_GRAPH_STATE",
+            "http_status": 409,
+            "error": f"Persisted {kind} graph '{graph_id}' of project "
+                     f"'{active_project}' is corrupt: "
+                     + "; ".join(problems)
+                     + ". It was not loaded or overwritten; fix or "
+                       "remove it in state_latest.json (the .bak "
+                       "backup holds the previous state).",
+            "problems": problems,
+            "project": active_project,
+            "kind": kind, "graph_id": graph_id,
+        }
+    return {
+        "ok": True, "found": entry is not None, "graph": entry,
+        "summary": (graph_persistence.entry_summary(entry)
+                    if entry is not None else None),
+        "project": active_project,
+        "project_generation": generation,
+        "kind": kind, "graph_id": graph_id,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1089,18 +1259,41 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         state_project = str(CURRENT_STATE.get("project") or "default")
         quest_edits_snapshot = copy.deepcopy(CURRENT_STATE.get("quest_edits", {}))
         active_level = str(CURRENT_STATE.get("active_level") or "l01_escape")
+    # Export project gate (Paket L): an unknown project (no
+    # project.anomaly manifest and not the active in-memory project)
+    # is an honest error, never a silently created project tree with
+    # an empty export.  force=true overrides validation, not this.
+    # The active project may export before its first manifest save
+    # (first-run "default"); save_manifest below materialises it.
+    manifest_file = safe_join(PROJECTS_DIR, project, "project.anomaly")
+    if project != state_project and not manifest_file.is_file():
+        append_log(
+            "ERROR",
+            f"Export refused: project '{project}' does not exist "
+            f"(no project.anomaly manifest; active project is "
+            f"'{state_project}'). Create or switch to it first.",
+            f"Экспорт отклонён: проект '{project}' не существует.",
+            category="export",
+        )
+        return {
+            "ok": False,
+            "code": "PROJECT_NOT_FOUND",
+            "http_status": 404,
+            "error": f"Project '{project}' does not exist (no "
+                     f"projects/{project}/project.anomaly manifest "
+                     f"and it is not the active project "
+                     f"'{state_project}'); refusing to create it "
+                     "silently and export an empty archive. Create "
+                     "the project first or export the active one.",
+            "project": project,
+            "active_project": state_project,
+        }
     if project != state_project:
         # Exporting a non-active project must use *its* autosave, not
         # the active project's in-memory quest edits (data leak).
         state_file = safe_join(PROJECTS_DIR, project, "autosave",
                                "state_latest.json")
-        manifest_file = safe_join(PROJECTS_DIR, project, "project.anomaly")
-        if not state_file.is_file() and not manifest_file.is_file():
-            # Not a real project (e.g. sanitized traversal name):
-            # keep the in-memory state instead of exporting empty.
-            pass
-        else:
-            quest_edits_snapshot = {}
+        quest_edits_snapshot = {}
         if state_file.is_file():
             try:
                 loaded_state = json.loads(state_file.read_text(encoding="utf-8"))

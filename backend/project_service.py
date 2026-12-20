@@ -194,6 +194,7 @@ def get_project_summary(project_id: str, active_project_id: str = "default") -> 
     placed_count = 0
     quest_count = 0
     dialog_count = 0
+    graph_count = 0
     with v010_core_service._STATE_LOCK:
         live_state = (
             copy.deepcopy(v010_core_service.CURRENT_STATE)
@@ -205,12 +206,14 @@ def get_project_summary(project_id: str, active_project_id: str = "default") -> 
         placed_count = len(live_state.get("placed_objects") or [])
         quest_count = len(live_state.get("quest_edits") or {})
         dialog_count = len(live_state.get("dialog_edits") or {})
+        graph_count = len(live_state.get("graphs") or {})
     elif state_file.is_file():
         try:
             st = json.loads(state_file.read_text(encoding="utf-8"))
             placed_count = len(st.get("placed_objects") or [])
             quest_count = len(st.get("quest_edits") or {})
             dialog_count = len(st.get("dialog_edits") or {})
+            graph_count = len(st.get("graphs") or {})
         except Exception:
             logger.debug(
                 "Autosave %s unreadable for project summary", state_file,
@@ -232,6 +235,7 @@ def get_project_summary(project_id: str, active_project_id: str = "default") -> 
             "placed_objects_count": placed_count,
             "quest_edits_count": quest_count,
             "dialog_edits_count": dialog_count,
+            "graphs_count": graph_count,
             "snapshots_count": len(snapshots),
         },
         "snapshots": snapshots[:15],
@@ -520,6 +524,7 @@ def create_project(payload: Dict[str, Any]) -> Dict[str, Any]:
             "placed_objects": [],
             "quest_edits": {},
             "dialog_edits": {},
+            "graphs": {},
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
         atomic_write_text(state_file, json.dumps(init_state, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -592,6 +597,7 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
             "placed_objects": [],
             "quest_edits": {},
             "dialog_edits": {},
+            "graphs": {},
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         })
         # Re-entrant: load_autosave_state re-acquires _STATE_LOCK for
