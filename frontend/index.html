@@ -364,7 +364,7 @@
           <label><input type="checkbox" id="chkTrees" onchange="toggleMapLayers()" /> <span data-i18n="lbl_trees">Trees (CFORM)</span></label>
           <label><input type="checkbox" id="chkBushes" onchange="toggleMapLayers()" /> <span data-i18n="lbl_bushes">Bushes (Collision)</span></label>
           <label><input type="checkbox" id="chkBorders" onchange="toggleMapLayers()" /> <span data-i18n="lbl_borders">Fake-Walls</span></label>
-          <label><input type="checkbox" id="chkAI" onchange="toggleMapLayers()" /> <span data-i18n="lbl_ai">AI-NavMesh (Z)</span></label>
+          <label><input type="checkbox" id="chkAI" onchange="toggleMapLayers()" /> <span data-i18n="lbl_ai" title="View only: shows level.ai nodes. Building/editing the navmesh (xrAI) is not in this build.">AI nodes, view only (Z)</span></label>
           <label><input type="checkbox" id="chkSpawns" checked onchange="toggleMapLayers()" /> <span data-i18n="lbl_spawns">Spawns (Visual)</span></label>
           <label><input type="checkbox" id="chkLogicZones" onchange="rebuildSpawnMarkers()" title="Toggle invisible logic zones (space_restrictor, smart_terrain, camp_zone) for clicking" /> <span>Clickable Logic Zones</span></label>
           <label><input type="checkbox" id="chkSpawnModels" checked onchange="onToggleSpawnModels()" /> <span data-i18n="lbl_spawn_ogf">3D Spawn-OGFs</span></label>
@@ -528,7 +528,7 @@
 <!-- TAB 3: LTX CONFIG EDITOR -->
 <div id="tab-ltx" class="workspace">
   <div class="sidebar">
-    <div class="panel-header"><span data-i18n="ltx_files_header">LTX Configs (1.148)</span></div>
+    <div class="panel-header"><span id="ltxFilesHeader" data-i18n="ltx_files_header">LTX Configs</span></div>
     <div class="search-box">
       <input type="text" id="ltxSearch" data-i18n-placeholder="search_ltx" placeholder="Search config (e.g. w_ak74, m_stalker)..." oninput="searchLtxList()" />
     </div>
@@ -612,7 +612,7 @@ const I18N = {
     lbl_trees: "Trees (CFORM)",
     lbl_bushes: "Bushes (Collision)",
     lbl_borders: "Fake Walls",
-    lbl_ai: "AI NavMesh",
+    lbl_ai: "AI nodes, view only (Z)",
     lbl_spawns: "Spawns",
     lbl_spawn_ogf: "3D Spawn OGFs",
     lbl_patrols: "Patrols",
@@ -650,7 +650,7 @@ const I18N = {
     search_ogf: "Search model (e.g. ak74, stalker, boar)...",
     lbl_real_dds: "Real .DDS Textures",
     ogf_meta_header: "OGF Mesh, UV & Bone Details",
-    ltx_files_header: "LTX Configs (1,148)",
+    ltx_files_header: "LTX Configs",
     search_ltx: "Search config (e.g. w_ak74, m_stalker)...",
     btn_save_ltx: "Save LTX File",
     addons_title: "Mounted .db0 VFS & Game Profile Status",
@@ -717,7 +717,7 @@ const I18N = {
     search_ogf: "Поиск модели (напр. ak74, stalker, boar)...",
     lbl_real_dds: "Реальные .DDS текстуры",
     ogf_meta_header: "Детали меша, UV и костей OGF",
-    ltx_files_header: "Конфиги LTX (1 148)",
+    ltx_files_header: "Конфиги LTX",
     search_ltx: "Поиск конфига (напр. w_ak74, m_stalker)...",
     btn_save_ltx: "Сохранить файл LTX",
     addons_title: "Модульный менеджер аддонов (Строго раздельно)",
@@ -3578,8 +3578,15 @@ async function searchLtxList() {
   const res = await fetch(`/api/ltx_list?q=${encodeURIComponent(q)}&limit=250`);
   const data = await res.json();
   const matches = (data && Array.isArray(data.matches)) ? data.matches : [];
+  const header = document.getElementById('ltxFilesHeader');
+  if (header) {
+    header.textContent = matches.length >= 250
+      ? 'LTX Configs (250 shown, refine search)'
+      : `LTX Configs (${matches.length})`;
+  }
   const container = document.getElementById('ltxList');
-  container.innerHTML = '';
+  container.innerHTML = matches.length ? ''
+    : '<div class="list-item" style="color:#94a3b8;">No LTX files in the mounted data match. Mount a full Anomaly installation in Settings for base-game configs.</div>';
   matches.forEach(rel => {
     const div = document.createElement('div');
     div.className = 'list-item';

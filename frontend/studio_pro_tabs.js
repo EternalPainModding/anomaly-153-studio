@@ -223,7 +223,7 @@
     bodyEl.appendChild(pQuests);
 
     // =====================================================================
-    // TAB 6: 3D PARTICLE EDITOR (particles.xr — 2,370 Effects)
+    // TAB 6: PARTICLE PREVIEW (2D approximation, no particles.xr editor)
     // =====================================================================
     const pParticles = document.createElement("div");
     pParticles.id = "tab-particles";
@@ -233,7 +233,7 @@
         <div class="search-box">
           <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Particle Category (particles.xr):</label>
           <select id="ptCategorySelect" class="search-box" style="margin-bottom:6px;">
-            <option value="">All 37 Categories (2,370 Effects)</option>
+            <option value="">Particle catalog not loaded yet</option>
           </select>
           <input type="text" id="ptSearchInput" class="search-box" placeholder="Search particles (e.g. anomaly2, fire, electro)...">
         </div>
@@ -241,10 +241,10 @@
       </div>
       <div class="viewport-container" style="position:relative;background:#06090e;">
         <div class="toolbar" style="justify-content:space-between;">
-          <span id="ptActiveTitle" style="font-weight:700;color:#38bdf8;font-size:13px;">3D Particle Preview (Live WebGL Emitter)</span>
+          <span id="ptActiveTitle" style="font-weight:700;color:#38bdf8;font-size:13px;">Particle Preview (2D approximation)</span>
           <div style="display:flex;gap:6px;">
-            <button class="btn" id="btnPtBurst">Test Impulse / Burst</button>
-            <button class="btn primary" id="btnPtSave">Save Particle Preset</button>
+            <button class="btn" id="btnPtBurst" title="Local preview only: bursts particles on this canvas, nothing in the game">Preview Burst (local)</button>
+            <button class="btn primary" id="btnPtSave" title="Stores the preview parameters locally (index/particles_custom.json) and exports them as a JSON note. This does NOT edit particles.xr and has no in-game effect.">Save Preview Preset (local only)</button>
           </div>
         </div>
         <div id="ptCanvasWrap" style="flex:1;position:relative;display:flex;align-items:center;justify-content:center;">
@@ -273,6 +273,7 @@
           </div>
           <label style="font-size:12px;">Color / Glow:<input type="color" id="ptColorPicker" value="#38bdf8" style="width:100%;height:34px;margin-top:4px;border:none;background:none;"></label>
           <div id="ptSaveStatus" style="font-size:12px;color:#4ade80;"></div>
+          <div id="ptPreviewNote" style="font-size:11px;color:#fbbf24;background:#451a03;border:1px solid #d97706;border-radius:6px;padding:7px;">Preview only: the emitter is a 2D canvas approximation and its parameters are guessed from the effect name, not read from particles.xr. Saving stores a local preset (exported as a JSON note) and does not change the game.</div>
         </div>
       </div>
     `;
@@ -308,6 +309,15 @@
                 <li>Select a campaign at the top left, or <b>Custom graph</b> for your own nodes without a campaign. Your saved graph per campaign/dialog/custom canvas is restored on load; <b>Reset Graph…</b> returns it to the fresh config state (asks first, keeps a backup, Ctrl+Z undoes).</li>
                 <li>Click any node in the <b>visual node graph</b>: The right inspector shows the live <b>Quest Title & Description (EN / RU)</b>, preconditions (<code>condlist</code>), rewards (<code>on_complete</code>), and linked dialogs.</li>
                 <li>Under <b>Loadscreen Tips</b> you can edit all 103 loadscreen strings (<code>ls_tip_1</code> to <code>ls_tip_100</code>) or add custom tips.</li>
+              </ul>
+            </div>
+
+            <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
+              <h3 style="color:#38bdf8;font-size:15px;margin-top:0;">Placed-Object Groups (Tab 2)</h3>
+              <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
+                <li><b>Multi-select:</b> Ctrl/Cmd+click (or Shift+click) in the placed-objects list, then <b>Set Group</b> assigns all selected at once. Move/rotate/delete need a single selection.</li>
+                <li><b>Hide / Lock:</b> pick a group in the group filter, then use <b>Hide group in 3D</b> / <b>Lock group</b>. Both persist per level+group and are editor-only: hidden/locked objects still export. Locked objects cannot be moved, renamed, reassigned or deleted until unlocked.</li>
+                <li><b>Preview panels:</b> particle, shader/engine-asset and landscape panels are previews without a working backend in this build; their controls are disabled or labelled preview-only. The LTX editor (lab) reads/saves real files.</li>
               </ul>
             </div>
 
@@ -352,14 +362,15 @@
       <div class="sidebar" style="width:350px;">
         <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;">
           <span>Shaders, PPE & Engine Assets</span>
-          <span class="badge" style="background:#f5c400;color:#111315;">Monolith Engine</span>
+          <span class="badge" style="background:#f5c400;color:#111315;" title="Preview: read-only index if present; inspect/validate/compile backends are not in this build (HTTP 503)">Preview</span>
         </div>
         <div class="search-box" style="display:grid;grid-template-columns:1fr 1fr;gap:5px;border-bottom:1px solid var(--border);padding-bottom:10px;">
-          <button class="btn primary" id="sdkSubShaders" onclick="window.switchSdk07Sub('shaders')" style="font-size:11px;padding:6px;">ShaderEditor (397)</button>
-          <button class="btn" id="sdkSubPpe" onclick="window.switchSdk07Sub('ppe')" style="font-size:11px;padding:6px;">Postprocess & Env (325)</button>
+          <button class="btn primary" id="sdkSubShaders" onclick="window.switchSdk07Sub('shaders')" style="font-size:11px;padding:6px;">Shaders (read-only)</button>
+          <button class="btn" id="sdkSubPpe" onclick="window.switchSdk07Sub('ppe')" style="font-size:11px;padding:6px;">Postprocess & Env</button>
           <button class="btn" id="sdkSubOmf" onclick="window.switchSdk07Sub('omf')" style="font-size:11px;padding:6px;">Actor Motions (.omf)</button>
-          <button class="btn" id="sdkSubDiag" onclick="window.switchSdk07Sub('diag')" style="font-size:11px;padding:6px;">ScriptDebugger & xrLC</button>
+          <button class="btn" id="sdkSubDiag" onclick="window.switchSdk07Sub('diag')" style="font-size:11px;padding:6px;">Validator (not in build)</button>
         </div>
+        <div style="font-size:11px;color:#fbbf24;background:#451a03;border-bottom:1px solid #d97706;padding:7px 10px;">Preview only: this tab shows a prebuilt index file if one is present. Inspecting files, the Lua/LTX validator and all compilers are not in this build (HTTP 503) and nothing here edits engine assets.</div>
         <div class="search-box">
           <input type="text" id="sdk07SearchInput" placeholder="Search shader, .ppe, lanim, .omf, material..." oninput="window.renderSdk07List()" />
         </div>
@@ -3964,7 +3975,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
   }
 
   // =========================================================================
-  // TAB 6: 3D PARTICLE EDITOR LOGIC (2,370 Effects)
+  // TAB 6: PARTICLE PREVIEW LOGIC (approximation only)
   // =========================================================================
   let ptAnimId = null;
   let ptParticles = [];
@@ -3986,10 +3997,26 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       renderParticlesSidebar();
       if (particlesData.particles && particlesData.particles[0]) {
         selectParticleEffect(particlesData.particles[0]);
+      } else {
+        // No particles_index.json in this build/mount: say so
+        // instead of showing invented category/effect counts.
+        selectedParticle = null;
+        const titleEl = document.getElementById("ptActiveTitle");
+        if (titleEl) titleEl.textContent =
+          "Particle Preview — no catalog in this build";
+        const listEl = document.getElementById("ptItemList");
+        if (listEl) listEl.innerHTML =
+          '<div class="list-item" style="color:#94a3b8;">No particle catalog (index/particles_index.json) in this build, so there are no effects to preview. This tab is a preview shell, not a particles.xr editor.</div>';
+        const catSel2 = document.getElementById("ptCategorySelect");
+        if (catSel2) catSel2.innerHTML =
+          '<option value="">No particle catalog in this build</option>';
       }
       startParticleCanvasLoop();
     } catch (e) {
       console.error("Failed to load particles:", e);
+      const listEl = document.getElementById("ptItemList");
+      if (listEl) listEl.innerHTML =
+        '<div class="list-item" style="color:#f87171;">Particle catalog failed to load (backend error). Nothing is previewed.</div>';
     }
   }
 
@@ -4026,7 +4053,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     const nameField = document.getElementById("ptNameField");
     const titleEl = document.getElementById("ptActiveTitle");
     if (nameField) nameField.value = p.name;
-    if (titleEl) titleEl.textContent = `3D Particle Emitter: ${p.name}`;
+    if (titleEl) titleEl.textContent = `Particle Preview (approximation): ${p.name}`;
 
     // Derive deterministic visual preset from effect name
     const n = p.name.toLowerCase();
@@ -4080,8 +4107,11 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         ctx.stroke();
       }
 
-      // Spawn new particles
-      const toSpawn = Math.max(1, Math.round(ptConfig.rate / 30));
+      // Spawn new particles (only with a selected effect; without
+      // a catalog the canvas stays empty instead of faking one.
+      // The local Preview Burst button still works.)
+      const toSpawn = selectedParticle
+        ? Math.max(1, Math.round(ptConfig.rate / 30)) : 0;
       for (let i = 0; i < toSpawn && ptParticles.length < ptConfig.max; i++) {
         const angle = Math.random() * Math.PI * 2;
         const spread = (Math.random() - 0.5) * ptConfig.speed * 1.6;
@@ -4163,7 +4193,12 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     });
 
     document.getElementById("btnPtSave")?.addEventListener("click", async () => {
-      if (!selectedParticle) return;
+      if (!selectedParticle) {
+        const st0 = document.getElementById("ptSaveStatus");
+        if (st0) st0.textContent =
+          "Nothing to save: no particle effect selected (no catalog in this build).";
+        return;
+      }
       const res = await fetch("/api/save_particle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -4178,7 +4213,9 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       });
       const out = await res.json();
       const st = document.getElementById("ptSaveStatus");
-      if (st) st.textContent = out.ok ? `Saved (${selectedParticle.name})` : "Error";
+      if (st) st.textContent = out.ok
+          ? `Preview preset stored locally for ${selectedParticle.name} (JSON note on export; particles.xr unchanged, no in-game effect).`
+          : `Save failed: ${window.studioBackendError ? window.studioBackendError(out, res.status) : "backend error"}`;
     });
   }
 
@@ -5135,9 +5172,18 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         if (!r.ok || !sdk07Data || sdk07Data.ok === false) {
           const main = document.getElementById("sdk07MainContent");
           if (main) {
-            main.textContent = "This tab is not available in this build: " +
-              window.studioBackendError(sdk07Data, r.status);
+            main.textContent = "This preview tab is not available in this build (no index/sdk07_parity_index.json): " +
+              window.studioBackendError(sdk07Data, r.status) +
+              ". The controls are disabled; nothing here can edit engine assets.";
           }
+          ["sdkSubShaders", "sdkSubPpe", "sdkSubOmf", "sdkSubDiag",
+           "sdk07SearchInput"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) {
+              el.disabled = true;
+              el.title = "Not available in this build (backend 503)";
+            }
+          });
           sdk07Data = null;
           return;
         }
@@ -5157,6 +5203,12 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     });
     window.renderSdk07List();
     if (mode === "diag") {
+      if (!sdk07Data) {
+        const main = document.getElementById("sdk07MainContent");
+        if (main) main.textContent =
+          "Validator is not in this build (backend 503).";
+        return;
+      }
       window.runSdk07ScriptValidator();
     } else {
       window.renderSdk07OverviewDashboard();
@@ -5304,7 +5356,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           <h2 style="margin:0;color:#f8fafc;font-size:18px;">Monolith Engine Assets — Shaders, Postprocess (.PPE), Motions & Validator</h2>
           <div style="font-size:12px;color:#94a3b8;margin-top:4px;">Inspect Anomaly 1.5.3 shaders, postprocess effectors (.ppe), light animations (lanims.xr), sound environments, and skeletal motions (.omf)</div>
         </div>
-        <button class="btn primary" onclick="window.runSdk07ScriptValidator()">Run Lua & LTX Batch Validator</button>
+        <button class="btn primary" disabled title="Not in this build: /api/sdk07/validate backend module is missing (HTTP 503). Use the Spawn & Load Check / typechecker in the export tab instead.">Lua & LTX Batch Validator — not in this build</button>
       </div>
       <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:10px;margin-bottom:18px;">
         <div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:12px;">

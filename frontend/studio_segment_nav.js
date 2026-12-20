@@ -791,7 +791,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding:6px;background:rgba(20,26,34,0.9);border:1px solid #334155;border-radius:6px;";
       bar.innerHTML = `
         <button id="btnNavMeshTools" type="button" disabled title="Not in this build (backend 503)" style="padding:5px 9px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;">xrAI NavMesh-Builder — not in this build</button>
-        <button id="btnPlaceStaticProp" type="button" style="padding:5px 9px;background:#8b5cf6;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">Bake Static 3D Prop + CFORM</button>
+        <button id="btnPlaceStaticProp" type="button" disabled title="Not in this build: static_prop_placer backend module is missing (HTTP 503). Placed objects export via Lua spawns instead." style="padding:5px 9px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;">Bake Static 3D Prop + CFORM — not in this build</button>
         <button id="btnSmartWaypointBuilder" type="button" style="padding:5px 9px;background:#10b981;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">Smart-Terrain & Waypoints</button>
         <button id="btnSpawnCatalogPicker" type="button" style="padding:5px 9px;background:#f59e0b;color:#111;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:700;">Verified Spawn Catalog</button>
       `;
@@ -843,7 +843,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     const sdkTab = document.getElementById("tab-sdk07");
     if (sdkTab && !document.getElementById("btnGenerateThmDds")) {
       const wrap = document.createElement("div");
-      wrap.style.cssText = "display:flex;gap:8px;padding:8px;";
+      wrap.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:8px;width:250px;flex:none;align-self:flex-start;";
       wrap.innerHTML = `
         <button id="btnGenerateThmDds" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:12px;font-weight:600;">Texture Pipeline: Generate .dds + .thm — not in this build</button>
         <button id="btnCompilePpeXr" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#334155;color:#94a3b8;border:none;border-radius:4px;cursor:not-allowed;font-size:12px;font-weight:600;">Postprocess (.ppe) & .xr Compiler — not in this build</button>
