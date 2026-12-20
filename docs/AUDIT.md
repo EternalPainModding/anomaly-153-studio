@@ -1498,3 +1498,126 @@ platzierte Objekte und Bindung aus dem 3D-Inspector bleiben offen
 (Paket G). Simulation ist weiterhin Reihenfolge+Referenzen, kein
 Durchspielen mit Info-Portion-Zustand (Produzenten-Daten dafür
 liegen jetzt in `info_portions` bereit).
+
+## Paket I: Editor-Suche/Gruppen + 3D-Bindung + Simulations-Durchspielen (20.12.2026, Nacht)
+
+### Suche/Filter + Gruppen für platzierte Objekte
+
+3D-Tab (Placement-Bar rechts, Tab-Layout unverändert): Multi-Token-
+Suche über Name/ID/Section/Typ (Category)/Gruppe/Mesh/Story-ID/
+Level, Gruppen-Filter-Dropdown mit Zählern (inkl. „Ungrouped"),
+Liste nach Gruppen mit `optgroup`-Überschriften und
+„(gefiltert von gesamt)"-Zähler. „Hide non-matching in 3D" ist der
+Layer-Filter: Nicht-Treffer werden im Viewport ausgeblendet (nicht
+gelöscht). Gruppen sind persistierbar: neues Feld `group` am
+platzierten Objekt (Backend `handle_placement_action`, Place +
+Update, validiert: String, max. 64 Zeichen, Ablehnung ohne Mutation/
+Undo-Verbrauch; Autosave/Projekt-State trägt es mit). „Set Group"
+weist dem selektierten Objekt die Gruppe zu (undo-bar über die
+Placed-History), neue Platzierungen übernehmen den Feldwert.
+Spawn-Suche links jetzt ebenfalls Multi-Token (Name/Section/Visual/
+Story-ID/Source). Ehrliche Grenze: Gruppen sind ein flaches Label
+pro Objekt, keine verschachtelten Layer mit eigener Sichtbarkeit/
+Sperre; der Layer-Filter ist sitzungsbezogen, nicht persistiert.
+
+### Quest-Bindung aus dem 3D-Inspector
+
+„Quest Binding"-Box in der Placement-Bar: zeigt für das selektierte
+platzierte Objekt (oder den selektierten Level-Spawn) die gebundenen
+Quest-Knoten (Klick öffnet den Knoten im Quest-Tab) und bindet einen
+gewählten Knoten direkt an die Auswahl. Ein Bindungs-Kern
+(`applyQuestBinding`) für Quest-Inspector-Picker und 3D-Box: setzt
+`bound_object_id/bound_ref` und füllt je nach Typ
+Giver/Smart-Terrain/Item, undo-bar, Live-Validierung läuft sofort.
+Ehrliche Grenze: Target/Condlist regeneriert der geführte Builder
+im Quest-Inspector — der Toast sagt das ausdrücklich („open the
+quest inspector to regenerate target/condlist, then Save"), statt
+eine bereits passende Condlist zu behaupten. Ohne geladenen Graphen
+sagt die Box das, statt leer zu wirken.
+
+### Simulations-Durchspielen mit Info-Portion-Zustand
+
+Validator (`validate_quest_or_dialog_graph`) spielt den Graphen
+jetzt durch: Fixpunkt über die Deklarationsreihenfolge, ein Knoten
+feuert, wenn alle `{+info}`-Gates von bereits gefeuerten Knoten
+gewährt wurden und kein `{-info}`-Gate verletzt ist; Feuern gewährt
+die eigenen `+info`-Portionen. `{-info}`-Knoten werden pro Runde
+vorrangig geplant (sie dürfen legitim vor dem Produzenten laufen,
+sonst meldete die Reihenfolge eine falsche Blockade). Ergebnis in
+`simulation.playthrough`: Schrittfolge mit Waits/Grants, blockierte
+Knoten mit `waiting_for`, Produzenten (`waiting_producers`) bzw.
+`blocked_external` für Infos ohne Produzenten im Graphen. Externe
+Infos blockieren strikt; `simulation_assume_external` (Checkbox im
+Panel) zählt sie als gewährt und wird als Annahme beschriftet
+(„assumed, not proven"), nie stillschweigend. Panel zeigt
+▶-Schritte/⛔/🌐-Blockaden klickbar, Badge zählt „Sim: N blocked".
+Nebenbefund gefixt: `info_portion_flow` übersah Consumer hinter dem
+ersten in einer Gruppe (`{+a_done +b_done}` — nur die erste Info
+trägt das `{`); jetzt wird gruppenweise geparst, inkl. `{-info}`.
+Grenzen: eine mögliche Reihenfolge, keine Interleavings; Action-
+Wires (`give_task`) und Functor-Conditions (`{=actor_has_item}`)
+werden nicht simuliert — nur Info-Portion-Zustand.
+
+### Disconnect nimmt kompilierte Tokens zurück
+
+Neues reines Modul `frontend/studio_quest_wire.js` (Node-getestet
+wie `studio_history.js`): Connect kompiliert wie bisher, zeichnet
+aber Provenienz auf der Kante auf (`edge.compiled`: welche Tokens
+die Wire *hinzugefügt* hat). Disconnect (Wire-Klick, Unlink-Pill,
+Rechtsklick auf Pin-Chip) entfernt Kante + genau diese Tokens in
+einem Undo-Schritt: Event `+<id>_done`/`{+<id>_done}`, Action
+`%=give_task(<id>)%`, Condition die kopierten `{...}`-Gruppen;
+leere Condlist fällt auf `complete` zurück, `next/prev_quest_id`
+wird geräumt. Geteilte Tokens überleben, solange eine andere Wire
+sie braucht, und die Provenienz wandert auf die verbleibende Wire
+(sonst wäre das Token beim letzten Disconnect nie rücknehmbar —
+Node-Test fand das). Handgetippte Tokens, in größere Gruppen
+gemergte Gates und Legacy-Kanten ohne Provenienz bleiben
+unangetastet; der Toast sagt, was zurückgenommen wurde bzw. dass
+es eine Legacy-Wire war. Reconnect einer bestehenden Wire merged
+die Provenienz (von Hand gelöschte Tokens werden wieder
+rücknehmbar).
+
+### Sichtprüfung
+
+Screenshots: `~/workspace/your_files/playtest-2026-12-20/paket-i/`
+(Headless Chromium/SwiftShader, Server nur 127.0.0.1:8793, danach
+beendet; 0 Page-Errors, 0 Responses ≥ 400; Objekte/Knoten nur im
+Browser geseedet, nichts persistiert): `01` Suche „prom npc" →
+1 von 3, Gruppenfeld „Promzone Base", Bindungs-Box; `02`
+Simulation: 2 feuern (mit Grants), `custom_quest_3` 🌐 blockiert
+auf externem `+promzone_gate_open`, Assume-Checkbox; `03` nach
+Disconnect Toast „retracted compiled token(s):
+{+custom_quest_1_done}" (`+custom_quest_1_done` blieb korrekt
+stehen, weil der geführte Builder es schon vor der Wire geschrieben
+hatte — keine Provenienz, kein Eingriff), Simulation zeigt Knoten
+2 jetzt ohne Wait; `04` Bindung aus dem 3D-Inspector:
+`prom_trader` 🔗 `custom_quest_1`, Toast mit ehrlichem
+Regenerier-Hinweis.
+
+### Tests
+
+`tests/test_paket_i_editor_sim.py` (18 Tests) +
+`tests/quest_wire_node_test.js` (12 Node-Checks): Simulations-
+Kette/Grants, externes Blocken strikt vs. Assume-Annahme,
+Info-Zyklus mit Produzenten, `{-info}` vor Produzent und blockiert
+bei angenommener externer Info, Self-Wait, Multi-Info-Gruppen,
+Legacy-Simulations-Keys unverändert, Gruppen-Persistenz
+(Place/Update/List/Ungrouped) und Ablehnung ohne Mutation,
+Frontend-Verdrahtung; Node: Compile-Provenienz, Retract aller drei
+Pin-Typen, geteilte Tokens + Provenienz-Transfer, handgetippte/
+Legacy-/gemergte Tokens unangetastet, Suche/Gruppen/Bound-Lookup.
+Gesamtsuite: 433 → **451 grün** (1 env-gated Skip).
+
+### Offene Punkte / nächster Schritt
+
+Gruppen sind flach und der Layer-Filter sitzungsbezogen (keine
+persistierte Sichtbarkeit/Sperre pro Gruppe, keine Multi-Select-
+Gruppenzuweisung). Bindung aus 3D regeneriert die Condlist erst im
+Quest-Inspector. Simulation kennt keine `give_task`-Startbedingungen
+und keine Functor-Wahrheiten; externe Infos bleiben Annahme oder
+Blockade, bis ein Dialog-/Skript-Produzenten-Index existiert.
+Legacy-Wires ohne Provenienz behalten ihre Tokens beim Disconnect
+(bewusst). Nächster Schritt: Playtest an Nils' Installation
+(Gruppen/Bindung/Simulation im echten Projekt) oder Config-Index
+für NPC/Item/Squad-Referenzen (Paket H).
