@@ -6499,3 +6499,35 @@ Empfehlung Release-Builds: Windows-EXE + Embedded-Runtime in CI
 bauen statt nur auf Nils' Maschine, DLL neu bauen und Export-Verify
 als Gate, Launcher signieren, Health-Check statt Sleep, Unicode-API
 im Windows-Launcher. Kein Push, kein Tag.
+
+## SDK-Viewer-Fix (20.12.2026, Nils: „die SDK macht's halt korrekt")
+
+Umgesetzt nach `sdk-viewer-analyse-2026-12-20.md` und
+`viewer-regression-011-2026-12-20.md`:
+
+- **P0 Farbe:** Atlas-LUT ×1,38 und Detail-/Gebäude-LUTs entfernt,
+  sRGB-Ausgabe + ACES-Tonemapping, Editor-Lichter reduziert.
+- **P0 Ehrlichkeit:** Fehlende Atlas-Texturen sind Amber/Beton-
+  Schachbrett statt beige Tarnung, gezählt im `X-Studio-Atlas`-
+  Header und per Toast gemeldet. FPS unter 1 heißt `<1 FPS (ms)`.
+- **P0 Plain:** Echter View-Modus mit Kategorie-Farben, keine
+  Neon-Vertexfarben; Terrain-Shader-Material wird getauscht.
+- **P1 Terrain-Shader:** Farbkarte × RGBA-Maske × vier Detail-
+  Texturen im GPU-Shader mit normalisierten Gewichten statt
+  Splat-PNG-Baking (Splat bleibt Fallback ohne Terrain-Set).
+  Detail-Zuordnung ist Fallback-Default; `shaders.xr` wird noch
+  nicht geparst — ehrlich offen.
+- **P1 Alpha-Wahrheit:** `.thm`-Sidecar (Chunk 0x0812,
+  flBinaryAlpha/flHasAlpha, Detail-/Bump-Namen) schlägt die
+  Dateinamen-Heuristik, die nur noch Fallback ohne `.thm` ist.
+- **P1 Atlas:** 256-px-Kacheln (4096-px-Seiten) statt 128 px,
+  Cap-Accounting unverändert ehrlich.
+- **P2 Vegetation/LOD:** Baum-Aus­dünnung per Hartcode-Bereichen
+  und Hash entfernt — alle Bäume. MT_LOD (mtype 6) wird mit
+  Transform aufgenommen statt still verworfen. Distanz-LOD-
+  Stufen und Wind-Shader bleiben offen.
+
+Offen / nur mit Nils' echter Installation verifizierbar:
+Farbwirkung mit vollständigen Basis-Texturen, Detail-Texturen
+aus Basis-Anomaly (in New-Levels-Testdaten fehlen sie, Ersatz-
+farben greifen), Tower-/Baum-Texturen, FPS auf der APU.

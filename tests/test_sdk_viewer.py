@@ -75,8 +75,8 @@ class AtlasHonestyTests(unittest.TestCase):
     def test_missing_tile_is_checker_not_beige(self):
         tile = geom._missing_texture_tile(256)
         colors = set(tile.convert("RGB").getdata())
-        self.assertIn((197, 58, 138), colors)   # magenta
-        self.assertIn((119, 120, 115), colors)  # concrete grey
+        self.assertIn((160, 110, 55), colors)   # amber
+        self.assertIn((90, 92, 88), colors)  # concrete grey
         self.assertNotIn((150, 146, 138), colors)
 
     def test_no_brightness_lut_in_backend(self):
@@ -119,9 +119,15 @@ class FrontendInvariantTests(unittest.TestCase):
         self.assertIn("plainCategoryColors", self.index)
         self.assertNotIn("terrainMat.vertexColors = true", self.index)
 
+    def test_all_trees_and_lod_included(self):
+        src = (ROOT / "backend" / "level_geometry.py").read_text(
+            encoding="utf-8")
+        self.assertNotIn("in_key_area", src)
+        self.assertIn("mtype not in (0, 2, 6, 7, 11)", src)
+
     def test_atlas_missing_header_shown(self):
         self.assertIn("X-Studio-Atlas", self.index)
-        self.assertIn("magenta checker tiles", self.index)
+        self.assertIn("amber checker tiles", self.index)
 
 
 if __name__ == "__main__":

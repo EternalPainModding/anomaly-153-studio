@@ -466,9 +466,10 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
                     xform_16 = struct.unpack_from("<16f", ssub, 0)
                 elif scid == 21 and len(ssub) == 24:
                     gcont = struct.unpack_from("<6I", ssub, 0)
-            # 7/11 are tree visuals handled below; the old (0, 2)
-            # filter made that whole branch unreachable.
-            if not gcont or mtype not in (0, 2, 7, 11):
+            # 7/11 are tree visuals, 6 is MT_LOD (billboard LOD for
+            # towers/trees); the old (0, 2) filter made the tree
+            # branch unreachable and dropped LOD geometry silently.
+            if not gcont or mtype not in (0, 2, 6, 7, 11):
                 continue
             if xform_16 is not None and not all(math.isfinite(v) for v in xform_16):
                 continue
@@ -476,20 +477,14 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
                 bbox_6 = None
             if mtype in (2, 11) and swi_s0 is not None and gcont[3] < len(ib_slices) and gcont[4] + swi_s0[0] + swi_s0[1] <= len(ib_slices[gcont[3]]):
                 gcont = (gcont[0], gcont[1], gcont[2], gcont[3], gcont[4] + swi_s0[0], swi_s0[1])
-            if mtype in (7, 11):
+            if mtype in (6, 7, 11):
                 if xform_16 is None:
                     continue
                 tx, ty, tz = xform_16[12], xform_16[13], xform_16[14]
                 tree_pos_key = (round(tx, 1), round(ty, 1), round(tz, 1))
-                in_key_area = (
-                    (-265.0 <= tx <= -125.0 and -210.0 <= tz <= -75.0) or
-                    (-85.0 <= tx <= 60.0 and 220.0 <= tz <= 360.0) or
-                    (-130.0 <= tx <= -20.0 and 100.0 <= tz <= 210.0)
-                )
-                if not in_key_area:
-                    h_val = ((int(round(tx)) * 73856093) ^ (int(round(tz)) * 19349663)) & 0xFFFFFFFF
-                    if (h_val % 6) != 0:
-                        continue
+                # SDK way: every tree/LOD instance is shown.  The
+                # old hardcoded key areas + hash thinning silently
+                # dropped five of six trees outside three boxes.
                 dedup_key = (gcont, tree_pos_key)
                 if dedup_key in seen_gcont:
                     continue
@@ -516,7 +511,7 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
             low = base_tex.lower()
             if any(k in low for k in ("terrain", "fake", "glow", "fx_", "sky", "water", "forrestwall", "antennatrees")):
                 continue
-            buckets.setdefault(base_tex, []).append((gcont[0], gcont[1], gcont[2], gcont[3], gcont[4], gcont[5], xform_16 if mtype in (7, 11) else None, bbox_6))
+            buckets.setdefault(base_tex, []).append((gcont[0], gcont[1], gcont[2], gcont[3], gcont[4], gcont[5], xform_16 if mtype in (6, 7, 11) else None, bbox_6))
 
         ordered_tex = sorted(buckets.keys(), key=lambda t: -sum(g[5] for g in buckets[t]))
         all_draws = []
@@ -703,10 +698,10 @@ def _prepare_atlas_tile(tex_rel, level_name):
 
 
 def _missing_texture_tile(tile_px: int):
-    """Magenta/grey checker for textures absent from mounted data."""
-    tile = Image.new("RGBA", (tile_px, tile_px), (119, 120, 115, 255))
+    """Amber/concrete checker for textures absent from mounted data."""
+    tile = Image.new("RGBA", (tile_px, tile_px), (90, 92, 88, 255))
     cell = max(8, tile_px // 8)
-    magenta = Image.new("RGBA", (cell, cell), (197, 58, 138, 255))
+    magenta = Image.new("RGBA", (cell, cell), (160, 110, 55, 255))
     for y in range(0, tile_px, cell):
         for x in range(0, tile_px, cell):
             if ((x // cell) + (y // cell)) % 2 == 0:
@@ -728,10 +723,10 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
         return None
     if not isinstance(page, int) or page < 0 or page >= ATLAS_MAX_PAGES:
         return None
-    cache_key = f"level_geom_atlas_v11:{level_name}:{page}"
+    cache_key = f"level_geom_atlas_v12:{level_name}:{page}"
     if cache_key in MEM_TEX_CACHE:
         return MEM_TEX_CACHE[cache_key]
-    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v11_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}_p{page}.png"
+    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v12_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}_p{page}.png"
     if disk_cache.is_file() and disk_cache.stat().st_size <= MAX_ATLAS_DDS_BYTES:
         data = disk_cache.read_bytes()
         if _png_bytes_ok(data):
@@ -767,7 +762,7 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
             if tile_im is not None:
                 atlas.paste(tile_im, ((idx & 15) * TILE, (idx >> 4) * TILE))
             else:
-                # Honest placeholder: magenta/grey checker, counted
+                # Honest placeholder: amber/concrete checker, counted
                 # in the stats/header instead of beige camouflage.
                 missing += 1
                 atlas.paste(missing_tile,

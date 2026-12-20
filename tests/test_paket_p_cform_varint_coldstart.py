@@ -332,17 +332,17 @@ class ColdStartBackendTests(unittest.TestCase):
                 tp.MEM_TEX_CACHE.clear()
             self.assertIsNotNone(res)
             atlas = tp.Image.open(io.BytesIO(res[0]))
-            self.assertEqual(atlas.size, (2048, 2048))
+            self.assertEqual(atlas.size, (4096, 4096))
             # Dominant channel per slot proves tile order survived
             # parallel preparation.
             for i, rgb in enumerate(colors):
-                px = atlas.getpixel((i * 128 + 64, 64))
+                px = atlas.getpixel((i * 256 + 128, 128))
                 self.assertEqual(max(range(3), key=lambda k: px[k]),
                                  max(range(3), key=lambda k: rgb[k]),
                                  f"slot {i}")
-            # Missing texture slot stays atlas background.
-            self.assertEqual(atlas.getpixel((4 * 128 + 64, 64))[:3],
-                             (150, 146, 138))
+            # Missing texture slot is the honest amber checker.
+            self.assertIn(atlas.getpixel((4 * 256 + 128, 128))[:3],
+                          ((160, 110, 55), (90, 92, 88)))
 
     def test_resolve_fast_path_uses_ensured_dest(self):
         import texture_pipeline as tp

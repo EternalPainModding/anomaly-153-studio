@@ -1271,7 +1271,7 @@ function initMap3D() {
   // of LUT-brightened textures under three strong lights.
   mapRenderer.outputEncoding = THREE.sRGBEncoding;
   mapRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-  mapRenderer.toneMappingExposure = 1.15;
+  mapRenderer.toneMappingExposure = 1.25;
   mapRenderer.setSize(initMw, initMh, false);
   mapRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   mapRenderer.domElement.style.cssText = 'width:100%;height:100%;display:block;';
@@ -1296,14 +1296,14 @@ function initMap3D() {
   // Ctrl/Cmd+LMB drag (OrbitControls modifier behaviour).
   mapControls.mouseButtons.RIGHT = -1;
 
-  const hemiLight = new THREE.HemisphereLight(0xe9e7de, 0x2a3228, 0.55);
+  const hemiLight = new THREE.HemisphereLight(0xe9e7de, 0x3a4234, 1.0);
   mapScene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight(0xfff4e0, 0.55);
+  const dirLight = new THREE.DirectionalLight(0xfff4e0, 0.8);
   dirLight.position.set(300, 600, 250);
   mapScene.add(dirLight);
 
-  const dirLight2 = new THREE.DirectionalLight(0x8ab8b8, 0.22);
+  const dirLight2 = new THREE.DirectionalLight(0x8ab8b8, 0.3);
   dirLight2.position.set(-300, 400, -250);
   mapScene.add(dirLight2);
 
@@ -2012,8 +2012,10 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
         polygonOffset: true,
         polygonOffsetFactor: 2,
         polygonOffsetUnits: 2,
-        uniforms: THREE.UniformsUtils.merge([
-          THREE.UniformsLib.fog,
+        // NOTE: UniformsUtils.merge clones textures without
+        // needsUpdate -> black terrain.  Clone only fog uniforms.
+        uniforms: Object.assign(
+          THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
           {
             baseMap: { value: baseTex },
             maskMap: { value: maskTex },
@@ -2022,8 +2024,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
             detailB: { value: detailTex[2] },
             detailA: { value: detailTex[3] },
             detailRepeat: { value: new THREE.Vector2(40, 40) },
-          },
-        ]),
+          }),
         vertexShader: [
           'varying vec2 vUvT;',
           '#include <fog_pars_vertex>',
@@ -2056,7 +2057,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
           '    + texture2D(detailA, duv).rgb * w.a;',
           // Engine: colour x 2 x detail, plus editor exposure so
           // the pre-lit base map reads at editor brightness.
-          '  vec3 col = base.rgb * detail * 6.0;',
+          '  vec3 col = base.rgb * detail * 1.5;',
           '  gl_FragColor = vec4(col, 1.0);',
           '  #include <tonemapping_fragment>',
           '  #include <encodings_fragment>',
@@ -2248,7 +2249,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
                 window._atlasMissingToastShown = true;
                 window.showStudioToast?.(
                   `${mm[1]} of ${mm[2]} level textures are missing in the mounted data `
-                  + '(magenta checker tiles). Connect a full Anomaly installation to fix.', true);
+                  + '(amber checker tiles). Connect a full Anomaly installation to fix.', true);
               }
               if (!res.ok) throw new Error(`atlas HTTP ${res.status}`);
               return res.blob();
@@ -2270,6 +2271,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
               const mat = new THREE.MeshLambertMaterial({
                 map: atlasTex,
                 color: 0xffffff,
+                emissive: 0x141810,
                 side: THREE.DoubleSide,
                 // Opaque atlas tiles have alpha=255 (backend
                 // converts them to RGB); only cutout tiles keep
@@ -4244,11 +4246,11 @@ function toggleMapLayers() {
   // (terrain olive-grey, buildings warm grey, water petrol,
   // trees/bushes olive, fake-walls amber-grey), never the neon
   // CFORM vertex colours.
-  const plainCategoryColors = [0x6b705c, 0xa8a294, 0x174b50, 0x51583b, 0x5c6248, 0x8a7a52];
+  const plainCategoryColors = [0x454a3a, 0x6f6a5c, 0x174b50, 0x39402c, 0x424834, 0x5f533a];
   const applyViewMode = (mat, category) => {
     if (!mat) return;
     mat.wireframe = wire;
-    applyPlainToMaterial(mat, plain, plainCategoryColors[category]);
+    applyPlainToMaterial(mat, plain, plainCategoryColors[category] || 0x55554e);
   };
   // Terrain shader material has no map to stash: swap materials.
   const terrainMesh = cformMeshes[0];
@@ -4313,7 +4315,7 @@ function initOgf3D() {
   ogfRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   ogfRenderer.outputEncoding = THREE.sRGBEncoding;
   ogfRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-  ogfRenderer.toneMappingExposure = 1.15;
+  ogfRenderer.toneMappingExposure = 1.25;
   ogfRenderer.setSize(initOw, initOh, false);
   ogfRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   ogfRenderer.domElement.style.cssText = 'width:100%;height:100%;display:block;';

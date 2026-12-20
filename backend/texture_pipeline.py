@@ -364,7 +364,7 @@ def load_texture_bytes(tex_rel: str, level_name: str = None) -> tuple[bytes, str
 
     clean = normalize_tex_rel(tex_rel)
     safe_name = sanitize_component(clean.replace("/", "_"))
-    disk_cache = TEXTURE_CACHE_DIR / f"{safe_name}_{cache_key[4:16]}_v8.png"
+    disk_cache = TEXTURE_CACHE_DIR / f"{safe_name}_{cache_key[4:16]}_v9.png"
     if disk_cache.is_file():
         data = disk_cache.read_bytes()
         if _png_bytes_ok(data):
@@ -402,7 +402,7 @@ def load_texture_bytes(tex_rel: str, level_name: str = None) -> tuple[bytes, str
         # building curves (x1.58..x2.8) blew buildings out to white
         # and made terrain neon; sRGB output in the frontend is
         # the colour pipeline now.
-        if is_alpha_texture(clean, level_name):
+        if is_alpha_texture(clean, level_name) or clean.lower().endswith('_mask'):
             if len(bands) >= 4:
                 im = Image.merge("RGBA", bands[:4])
             elif len(bands) == 3:
