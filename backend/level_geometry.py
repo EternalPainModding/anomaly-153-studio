@@ -511,17 +511,33 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
             low = base_tex.lower()
             if any(k in low for k in ("terrain", "fake", "glow", "fx_", "sky", "water", "forrestwall", "antennatrees")):
                 continue
-            buckets.setdefault(base_tex, []).append((gcont[0], gcont[1], gcont[2], gcont[3], gcont[4], gcont[5], xform_16 if mtype in (6, 7, 11) else None, bbox_6))
+            buckets.setdefault(base_tex, []).append((gcont[0], gcont[1], gcont[2], gcont[3], gcont[4], gcont[5], xform_16 if mtype in (6, 7, 11) else None, bbox_6, mtype))
 
-        ordered_tex = sorted(buckets.keys(), key=lambda t: -sum(g[5] for g in buckets[t]))
+        # Budget priority (2026-12-20 black-station diagnosis):
+        # sorting textures by index count descending let tree/LOD
+        # meshes (mtype 6/7/11, millions of indices) eat the whole
+        # 24M index cap; small building textures (roof/floor/walls)
+        # fell out completely and the station rendered as a hole
+        # showing the scene background.  Static geometry (mtype
+        # 0/2: buildings, props) is budgeted first, vegetation/LOD
+        # fills the remainder.  Within a class, smaller textures
+        # first so more distinct materials survive the cap.
+        def _tex_priority(tex):
+            draws = buckets[tex]
+            static = any(g[8] in (0, 2) for g in draws)
+            return (0 if static else 1, sum(g[5] for g in draws))
+        ordered_tex = sorted(buckets.keys(), key=_tex_priority)
         all_draws = []
         groups_meta = []
         cur_idx = 0
         total_v = 0
         total_i = 0
         zero_xform = (ctypes.c_float * 16)(*([0.0] * 16))
+        cap_dropped_draws = 0
+        cap_dropped_indices = 0
         for t_idx, tex in enumerate(ordered_tex[:ATLAS_TILE_CAP]):  # global tile index
-            glist = buckets[tex]
+            glist = sorted(buckets[tex],
+                           key=lambda g: (0 if g[8] in (0, 2) else 1, g[5]))
             draws_meta = []
             grp_start_idx = cur_idx
             grp_i = 0
@@ -533,8 +549,13 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
                     or total_v + g[2] > MAX_GEOM_TOTAL_VERTICES
                     or total_i + g[5] > MAX_GEOM_TOTAL_INDICES
                 ):
-                    logger.warning("level.geom output cap reached, dropping remaining draws")
-                    break
+                    # Honest accounting: cap-dropped geometry must
+                    # be visible in stats/header, not only in a log
+                    # line (it hid the black station hole behind
+                    # atlas missing=0).
+                    cap_dropped_draws += 1
+                    cap_dropped_indices += g[5]
+                    continue
                 d_start = cur_idx
                 d_cnt = g[5]
                 cur_idx += d_cnt
@@ -559,7 +580,9 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
             "textures_total": len(ordered_tex),
             "textures_kept": kept,
             "textures_dropped": len(dropped_tex),
-            "dropped_indices": dropped_idx,
+            "dropped_indices": dropped_idx + cap_dropped_indices,
+            "cap_dropped_draws": cap_dropped_draws,
+            "cap_dropped_indices": cap_dropped_indices,
             "atlas_tile_cap": ATLAS_TILE_CAP,
             "atlas_pages": (kept + ATLAS_PAGE_TILES - 1) // ATLAS_PAGE_TILES,
         }
@@ -709,6 +732,35 @@ def _missing_texture_tile(tile_px: int):
     return tile
 
 
+def _atlas_mount_token() -> str:
+    """Mount identity for atlas cache keys.
+
+    The atlas is a function of the mounted installation: the same
+    level built against addon-only data has checker tiles where the
+    full installation has real textures.  Keying the disk cache by
+    level+page alone served a stale checker atlas after switching
+    anomaly_path, while the stats header defaulted to missing=0 --
+    dishonest in both directions (2026-12-20 campfire/checker
+    diagnosis).  Lazy import avoids a module cycle; any failure
+    falls back to a constant token (old behaviour, still correct
+    within one mount)."""
+    try:
+        import db0_vfs
+        # Never build the VFS just for a cache key (that made unit
+        # tests index a real installation).  Use the already-known
+        # mount version, else hash the configured paths.
+        if db0_vfs._MOUNT_VERSION_CURRENT:
+            return db0_vfs._MOUNT_VERSION_CURRENT
+        import hashlib
+        import settings_service
+        s = settings_service.load_settings()
+        payload = f"{s.get('anomaly_path','')}|{s.get('mo2_path','')}"
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    except Exception:
+        logger.warning("atlas mount token unavailable", exc_info=True)
+    return "nomount"
+
+
 def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, str] | None:
     """Build one 4096x4096 16x16 atlas page (256 DDS textures).
 
@@ -723,13 +775,30 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
         return None
     if not isinstance(page, int) or page < 0 or page >= ATLAS_MAX_PAGES:
         return None
-    cache_key = f"level_geom_atlas_v12:{level_name}:{page}"
+    mount_token = _atlas_mount_token()
+    cache_key = f"level_geom_atlas_v13:{mount_token}:{level_name}:{page}"
     if cache_key in MEM_TEX_CACHE:
         return MEM_TEX_CACHE[cache_key]
-    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v12_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}_p{page}.png"
+    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v13_{mount_token}_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}_p{page}.png"
+    stats_sidecar = disk_cache.with_suffix(".stats.json")
     if disk_cache.is_file() and disk_cache.stat().st_size <= MAX_ATLAS_DDS_BYTES:
         data = disk_cache.read_bytes()
         if _png_bytes_ok(data):
+            # Restore honest missing-tile stats written at build
+            # time; without them the header defaults to missing=0
+            # even for a checker-filled atlas.
+            try:
+                saved = json.loads(stats_sidecar.read_text(encoding="utf-8"))
+                stats = MEM_LEVEL_GEOM_TEX_STATS.setdefault(level_name, {})
+                by_page = stats.setdefault("atlas_missing_by_page", {})
+                by_page[page] = int(saved.get("missing", 0))
+                stats["atlas_missing"] = sum(by_page.values())
+                stats["atlas_tiles_built"] = int(
+                    saved.get("tiles_built", stats.get("atlas_tiles_built", 0)))
+            except Exception:
+                logger.warning(
+                    "Atlas stats sidecar unreadable for %s; missing "
+                    "count unknown for cached page", disk_cache)
             res = (data, "image/png")
             if len(MEM_TEX_CACHE) < 256:
                 MEM_TEX_CACHE[cache_key] = res
@@ -782,6 +851,11 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
         try:
             TEXTURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
             _atomic_write(disk_cache, png_bytes)
+            _atomic_write(stats_sidecar, json.dumps({
+                "missing": missing,
+                "tiles_built": MEM_LEVEL_GEOM_TEX_STATS.get(
+                    level_name, {}).get("atlas_tiles_built", 0),
+            }).encode("utf-8"))
         except Exception:
             # Paket AQ: was silent; atlas still served from RAM
             # but rebuilds (seconds) on every cold load.

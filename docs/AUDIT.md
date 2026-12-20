@@ -6582,3 +6582,36 @@ Screenshots: `real-data-test-2026-12-20/` (11 Bilder).
   im Test gemockt.
 - Offen: FPS/Farben auf Nils' APU, Campfire-Checker, schwarze
   Stationsfläche, Basis nie in Engine gelaufen.
+
+## Schwarze Stationsfläche + Campfire-Checker (2026-12-20)
+
+- **Schwarze Fläche = Loch, kein Material:** Pixel exakt
+  Szenen-Hintergrund (0x202326), texturiert und plain identisch.
+  Ursache: Geometrie-Budget. Texturen waren nach Index-Anzahl
+  absteigend sortiert; Baum-/LOD-Meshes (mtype 6/7/11) fraßen den
+  24M-Index-Cap allein (Promzona gesamt 35,4M Indizes), kleine
+  Gebäude-Texturen (roof/floor/walls) fielen komplett raus, Terrain
+  unterm Gebäude ist engine-seitig ausgeschnitten -> Hintergrund.
+  Fix: Statik (mtype 0/2) wird zuerst budgetiert, Vegetation/LOD
+  füllt den Rest; innerhalb der Klasse kleine Texturen zuerst.
+  Cap-verworfene Draws/Indizes werden jetzt in Stats/Header gezählt
+  statt nur geloggt (Atlas missing=0 kaschierte das Loch).
+- **Campfire:** Zwei Bugs. (1) Platziertes Campfire trug im State
+  ein Ecolog-NPC-Mesh: leeres `mesh` wurde per Placement-Default
+  still zu `stalker_ecolog.ogf`. Fix: explizit leeres Mesh bleibt
+  leer (Platzhalter), nur fehlender Key behält NPC-Default. Basis
+  unter kombiniertem Mount neu angewendet, State trägt jetzt
+  `dynamics/campfires/fireplace_1.ogf`. (2) Amber Checker-Box war
+  Level-Geometrie aus stale Atlas-Disk-Cache (Addon-Daten) ohne
+  Mount-Bindung, Stats meldeten trotzdem missing=0. Fix: Atlas-
+  Cache-Key enthält Mount-Version (v13), Missing-Stats als Sidecar
+  auch bei Cache-Hit ehrlich.
+- **Nebenbefund Flora-Alpha:** Einige Flora-.thm ohne Alpha-Flags
+  trotz bimodalem DDS-Cutout renderten als schwarze Karten
+  (Akazie 69 % Schwarzpixel). Flora-Name-Hint schlägt jetzt das
+  fehlende Flag, Bark/Trunk bleiben opak.
+- Tests: `tests/test_station_campfire_fix.py` (7 neu).
+  Screenshots: `station-campfire-fix-2026-12-20/`.
+- Offen: Cap verwirft weiterhin Vegetations-Geometrie bei großen
+  Levels (jetzt ehrlich gezählt); FPS/APU und Engine-Lauf der
+  Basis unverifiziert.

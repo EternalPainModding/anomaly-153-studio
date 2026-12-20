@@ -111,7 +111,16 @@ def is_alpha_texture(tex_rel: str, level_name: str = None) -> bool:
         if thm["has_alpha"]:
             low = str(tex_rel or "").lower()
             return not any(k in low for k in _ALPHA_TEX_EXCLUDE)
-        return False
+        # Some flora .thm files carry neither alpha flag although
+        # the DDS alpha is a bimodal 0/255 cutout with RGB=0 in the
+        # transparent area (trees_vetka_akacia_green: 69% black
+        # pixels rendered as opaque black cards, 2026-12-20).
+        # A flora name hint wins over the missing flag; bark/trunk
+        # exclusions still apply.
+        low = str(tex_rel or "").lower()
+        if any(k in low for k in _ALPHA_TEX_EXCLUDE):
+            return False
+        return any(k in low for k in _ALPHA_TEX_HINTS)
     low = str(tex_rel or "").lower()
     if any(k in low for k in _ALPHA_TEX_EXCLUDE):
         return False

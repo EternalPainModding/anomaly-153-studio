@@ -44,11 +44,13 @@ class ThmParserTests(unittest.TestCase):
         self.assertIsNone(tp.parse_thm_params(b"x" * (2 * 1024 * 1024)))
 
     def test_thm_alpha_truth_beats_name_heuristic(self):
-        # Name says foliage, .thm says no alpha -> SDK truth wins.
+        # Name says foliage, .thm says no alpha -> flora hint wins
+        # (some flora .thm lack alpha flags despite bimodal DDS
+        # cutout; opaque rendering gave black cards, 2026-12-20).
         tp._THM_CACHE["x:trees/leaf"] = {
             "binary_alpha": False, "has_alpha": False}
         try:
-            self.assertFalse(tp.is_alpha_texture("trees/leaf", "x"))
+            self.assertTrue(tp.is_alpha_texture("trees/leaf", "x"))
         finally:
             tp._THM_CACHE.pop("x:trees/leaf", None)
         # Name says bark, .thm says binary alpha -> cutout.

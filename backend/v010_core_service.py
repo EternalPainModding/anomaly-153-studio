@@ -1281,7 +1281,17 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
 
     if op == "place":
         section = _placement_str(body, "section", "stalker_sim_ecolog", problems)
-        mesh = _placement_str(body, "mesh", "actors\\stalker_ecologist\\stalker_ecolog.ogf", problems)
+        # Explicit empty mesh means "no mesh" (logic objects like
+        # campfires): it must stay empty so the role placeholder
+        # shows.  The old _placement_str default silently turned
+        # "" into an ecologist NPC mesh, so the station campfire
+        # rendered as a scientist (2026-12-20 diagnosis).  Only a
+        # *missing* mesh key keeps the NPC default for the manual
+        # place flow.
+        if "mesh" in body and isinstance(body.get("mesh"), str):
+            mesh = body["mesh"].strip()
+        else:
+            mesh = _placement_str(body, "mesh", "actors\\stalker_ecologist\\stalker_ecolog.ogf", problems)
         category = _placement_str(body, "category", "npc", problems)
         x = round(_placement_number(body, "x", -145.0, problems), 3)
         y = round(_placement_number(body, "y", -19.8, problems), 3)
