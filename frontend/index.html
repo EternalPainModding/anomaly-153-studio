@@ -411,7 +411,7 @@
       <!-- Transform & Placement Tools -->
       <button class="btn btn-primary" id="btnModeSelect" onclick="setGizmoMode('translate')" title="Shortcut: W or 1 — SDK Move: Drag object via Gizmo or LMB across the surface" data-i18n="btn_mode_move">Move (W)</button>
       <button class="btn" id="btnModeRotate" onclick="setGizmoMode('rotate')" title="Shortcut: E or 2 — SDK Rotate: Rotate object in 3D space" data-i18n="btn_mode_rotate">Rotate (E)</button>
-      <button class="btn" id="btnModeScale" onclick="setGizmoMode('scale')" title="Shortcut: S or 4 — SDK Scale: Scale object or zone" data-i18n="btn_mode_scale">Scale (S)</button>
+      <button class="btn" id="btnModeScale" onclick="setGizmoMode('scale')" title="Shortcut: S or 4 — SDK Scale: Scale object or zone (editor-only for placed objects: the engine spawn has no scale, they spawn at scale 1 in-game)" data-i18n="btn_mode_scale">Scale (S)</button>
       <button class="btn" id="btnModePlace" onclick="setGizmoMode('place')" title="Shortcut: R or 3 — SDK Add: Click places new spawn on surface" data-i18n="btn_mode_place">Add (R)</button>
       <select id="sdkAxisLockSelect" style="width:auto;padding:4px 6px;font-size:11px;" onchange="applySdkAxisLock(this.value)" title="X-Ray SDK 0.7 Axis Constraint (X / Y / Z / ZX Plane / XYZ)">
         <option value="XYZ">Axes: XYZ</option>

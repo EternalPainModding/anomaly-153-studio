@@ -196,6 +196,13 @@ MAX_GROUP_MOVE_DELTA = 10_000.0
 # (-180, 180]).  Ten full turns is authoring headroom, not a typo
 # amplifier; bigger values are refused, nothing changes.
 MAX_GROUP_ROTATE_DEG = 3_600.0
+# Paket AA: editor scale bounds.  Scale is editor-only (the engine
+# spawn record / alife_create has position+angle, no scale), but it
+# still must stay a sane positive factor: 0/negative/huge values
+# made objects invisible or viewport-breaking and were persisted
+# silently.  Refused before mutation/undo, like the other caps.
+MIN_PLACED_SCALE = 0.05
+MAX_PLACED_SCALE = 20.0
 MAX_GROUP_STATE_LEVELS = 256
 MAX_GROUPS_PER_LEVEL = 512
 GROUP_NAME_MAX = 64
@@ -1220,6 +1227,11 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
         z = round(_placement_number(body, "z", -145.0, problems), 3)
         rot_y = round(_placement_number(body, "rot_y", 0.0, problems), 2)
         scale = round(_placement_number(body, "scale", 1.0, problems), 3)
+        if not MIN_PLACED_SCALE <= scale <= MAX_PLACED_SCALE:
+            problems.append(
+                f"'scale' must be between {MIN_PLACED_SCALE:g} and "
+                f"{MAX_PLACED_SCALE:g} (editor-only factor; the engine "
+                "spawn has no scale, objects spawn at scale 1 in-game)")
         lvid = _placement_int(body, "lvid", 0, problems)
         gvid = _placement_int(body, "gvid", 362, problems)
         story_id = _placement_str(body, "story_id", "", problems)
@@ -1334,6 +1346,13 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
         for k in ("x", "y", "z", "rot_y", "scale"):
             if k in body and body[k] is not None:
                 updates[k] = round(_placement_number(body, k, 0.0, problems), 3)
+        if "scale" in updates and not (
+                MIN_PLACED_SCALE <= updates["scale"]
+                <= MAX_PLACED_SCALE):
+            problems.append(
+                f"'scale' must be between {MIN_PLACED_SCALE:g} and "
+                f"{MAX_PLACED_SCALE:g} (editor-only factor; the engine "
+                "spawn has no scale, objects spawn at scale 1 in-game)")
         for k in ("name", "section", "mesh", "story_id", "group",
                   "category"):
             if k in body and body[k] is not None:
@@ -2717,6 +2736,20 @@ def export_project_to_db0(payload: Dict[str, Any]) -> Dict[str, Any]:
         bundle_root, project, gd_dir)
     gate_errors = list(bundle_report["errors"])
     gate_warnings = list(bundle_report["warnings"])
+    # Paket AA: placed-object Lua warnings (above all editor scale
+    # != 1, which the engine spawn cannot express) used to be
+    # dropped here -- the export reported success while scaled
+    # objects silently spawned at scale 1 in-game.
+    for lua_warning in lua_gen.get("warnings") or []:
+        gate_warnings.append({
+            "severity": "WARN",
+            "code": ("PLACED_SCALE_NOT_EXPORTABLE"
+                     if lua_gen.get("scale_not_exported_count")
+                     and "scale" in str(lua_warning)
+                     else "PLACED_LUA_WARNING"),
+            "message_en": str(lua_warning),
+            "message_ru": str(lua_warning),
+        })
     vfs = db0_vfs.get_global_vfs()
     reference = export_bundle.reference_validation(
         gd_dir, level=active_level, vfs=vfs)

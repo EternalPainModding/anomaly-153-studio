@@ -333,6 +333,15 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
         return v if math.isfinite(v) else default
 
     seen_ids = set()
+    # Paket AA: editor scale cannot land in the export honestly.
+    # The engine spawn record carries position+angle only and
+    # alife_create(section, pos, lvid, gvid) + se_obj.angle is the
+    # whole spawn pattern (no set_scale/visual_scale anywhere in
+    # the addon test data or this repo).  Inventing a Lua scale
+    # field would be a fake.  Instead every scale != 1 (and every
+    # invalid legacy scale) is named in a warning + a header
+    # comment in the generated script, so nothing is lost silently.
+    scale_not_exported: List[Dict[str, Any]] = []
     for idx, o in enumerate(placed, 1):
         # All strings go through escape_lua_string inside double quotes;
         # stripping single quotes (the old approach) allowed breakout via
@@ -368,11 +377,49 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
         lvid = int(_num(o.get("lvid")))
         gvid = int(_num(o.get("gvid")))
         story_id = escape_lua_string(str(o.get("story_id") or "").strip())
+        raw_scale = o.get("scale", 1.0)
+        if isinstance(raw_scale, bool):
+            scale_val = None
+        else:
+            try:
+                scale_val = float(raw_scale)
+            except (TypeError, ValueError):
+                scale_val = None
+            if scale_val is not None and not math.isfinite(scale_val):
+                scale_val = None
+        if scale_val is None or abs(scale_val - 1.0) > 0.0005:
+            scale_not_exported.append({
+                "name": str(o.get("name") or o.get("id")
+                            or f"obj_{idx}"),
+                "level": str(o.get("level") or ""),
+                "scale": (round(scale_val, 3)
+                          if scale_val is not None else None),
+            })
         lines.append(
             f'    [{idx}] = {{ id = "{obj_id}", name = "{name}", section = "{sec}", level = "{lvl}", '
             f'x = {x}, y = {y}, z = {z}, lvid = {lvid}, gvid = {gvid}, yaw_rad = {rot_rad}, story_id = "{story_id}" }},'
         )
 
+    if scale_not_exported:
+        shown = ", ".join(
+            f"{e['name']} (scale "
+            f"{e['scale'] if e['scale'] is not None else 'invalid'})"
+            for e in scale_not_exported[:10])
+        more = (f" and {len(scale_not_exported) - 10} more"
+                if len(scale_not_exported) > 10 else "")
+        lua_warnings.append(
+            f"{len(scale_not_exported)} placed object(s) have "
+            "editor scale != 1, which the engine spawn cannot "
+            "express (alife_create has position/angle only, no "
+            "scale); they will spawn at scale 1 in-game: "
+            f"{shown}{more}")
+        lines[6:6] = [
+            f"-- WARNING: {len(scale_not_exported)} placed "
+            "object(s) have editor scale != 1; the engine spawn "
+            "has no scale,",
+            "-- so they spawn at scale 1 in-game (scale is "
+            "editor-only, see docs/AUDIT.md Paket AA).",
+        ]
     lines.extend([
         "}",
         "",
@@ -435,6 +482,8 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
     }
     if lua_warnings:
         result["warnings"] = lua_warnings
+    result["scale_not_exported_count"] = len(scale_not_exported)
+    result["scale_not_exported"] = scale_not_exported[:50]
     return result
 
 
@@ -726,6 +775,9 @@ def simulate_lua_spawn_script(project_id: Optional[str] = None) -> Dict[str, Any
                      "(pip install 'anomaly-153-studio[lua-sim]').",
             "project_id": pid,
             "entity_count": gen.get("entity_count", 0),
+            "warnings": gen.get("warnings") or [],
+            "scale_not_exported_count":
+                gen.get("scale_not_exported_count", 0),
         }
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
 
@@ -861,4 +913,8 @@ def simulate_lua_spawn_script(project_id: Optional[str] = None) -> Dict[str, Any
         "spawned_entities": spawned_list,
         "lua_printf_logs": sim_logs,
         "lua_code": lua_code,
+        "warnings": gen.get("warnings") or [],
+        "scale_not_exported_count":
+            gen.get("scale_not_exported_count", 0),
+        "scale_not_exported": gen.get("scale_not_exported") or [],
     }

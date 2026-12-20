@@ -1065,12 +1065,14 @@
       const badge = document.getElementById("lblLuaPlacerStatus3D");
       if (badge && res) {
         badge.style.display = "block";
-        badge.textContent = `[${res.lua_vm || "Lua VM"}] PASS: ${res.spawned_first_update}/${res.expected_count} ALife entities spawned (0 reload duplicates) -> ${res.script_rel}`;
+        badge.textContent = `[${res.lua_vm || "Lua VM"}] PASS: ${res.spawned_first_update}/${res.expected_count} ALife entities spawned (0 reload duplicates) -> ${res.script_rel}`
+          + ((res.warnings || []).length ? ` | WARNING: ${res.warnings.join(" ")}` : "");
       }
       if (res && res.ok) {
         window.showStudioToast?.(
-          `Lua Placer [${res.lua_vm}]: ${res.spawned_first_update} ALife entities spawned, 0 duplicates on reload!`,
-          false
+          `Lua Placer [${res.lua_vm}]: ${res.spawned_first_update} ALife entities spawned, 0 duplicates on reload!`
+            + ((res.warnings || []).length ? ` WARNING: ${res.warnings.join(" ")}` : ""),
+          Boolean((res.warnings || []).length)
         );
       } else {
         window.showStudioToast?.("Lua Placer simulation warning", true);
@@ -1290,7 +1292,9 @@
       if (res.ok) {
         document.getElementById("txtLuaSpawnPreview").value = res.lua_code || "";
         document.getElementById("lblLuaScriptRelPath").textContent = `${res.script_rel} (${res.entity_count} entities)`;
-        window.showStudioToast?.(`Generated ${res.script_rel} (${res.entity_count} entities)`, false);
+        window.showStudioToast?.(`Generated ${res.script_rel} (${res.entity_count} entities)`
+          + ((res.warnings || []).length ? ` WARNING: ${res.warnings.join(" ")}` : ""),
+          Boolean((res.warnings || []).length));
       }
     };
 
@@ -1831,7 +1835,7 @@
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
             <button class="btn primary" id="btnPlace3DObj" style="padding:5px 8px;font-size:11px;" title="Place 3D object right onto terrain at camera crosshair">${tr("btn_place_obj")}</button>
             <button class="btn" id="btnMove3DObj" style="padding:5px 8px;font-size:11px;">${tr("btn_move_obj")}</button>
-            <button class="btn" id="btnRot3DObj" style="padding:5px 8px;font-size:11px;">${tr("btn_rot_obj")}</button>
+            <button class="btn" id="btnRot3DObj" style="padding:5px 8px;font-size:11px;" title="Rotate +45 deg and scale x1.15 (single selection). Warning: scale is editor-only -- the engine spawn has no scale, the object spawns at scale 1 in-game.">${tr("btn_rot_obj")}</button>
             <button class="btn" id="btnDel3DObj" style="padding:5px 8px;font-size:11px;border-color:#ef4444;color:#f87171;">${tr("btn_del_obj")}</button>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
@@ -1853,6 +1857,7 @@
             <option value="">-- Placed Objects (0) --</option>
           </select>
           <div id="lblPlacedSelection" style="font-size:10.5px;color:#94a3b8;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
+          <div id="lblPlacedScaleWarning" style="display:none;font-size:10.5px;color:#fbbf24;border:1px solid #713f12;background:#1c1206;border-radius:4px;padding:4px 6px;"></div>
           <label style="display:inline-flex;align-items:center;gap:5px;color:#94a3b8;cursor:pointer;font-size:11px;" title="Layer filter: non-matching placed objects are hidden in the 3D viewport (not deleted)">
             <input type="checkbox" id="chkPlacedHideFiltered"> Hide non-matching in 3D (layer filter)
           </label>
@@ -2458,6 +2463,11 @@
       if (res.changed) window.recordPlacedObjectHistory?.(`Rotate/scale placed object '${obj.name || obj.id}'`);
       syncPlacedObjectUI(res.object || obj);
       window.refreshActiveProjectBadge?.();
+      if (Math.abs((obj.scale || 1) - 1) > 0.0005) {
+        window.showStudioToast?.(
+          `Scale is now ${obj.scale} (editor-only: the engine spawn has no scale, this object spawns at scale 1 in-game).`,
+          true);
+      }
       await pollConsoleLogs();
     } else {
       Object.assign(obj, prev);
@@ -2678,7 +2688,22 @@
         ? "No placed object selected. Ctrl/Cmd+click in the list for multi-select."
         : ids.length === 1
           ? "1 placed object selected."
-          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Duplicate and Delete Selected apply to all; scale needs a single selection.`;
+          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Duplicate and Delete Selected apply to all; scale needs a single selection and is editor-only (spawns at scale 1 in-game).`;
+    }
+    // Paket AA: scale != 1 never reaches the engine spawn
+    // (alife_create has position/angle only).  Say so where the
+    // objects are, with the exact count, instead of letting the
+    // viewport promise a size the game will not have.
+    const scaleWarn = document.getElementById("lblPlacedScaleWarning");
+    if (scaleWarn) {
+      const scaled = (window.placedStudioObjects || []).filter((o) => {
+        const sc = Number(o.scale);
+        return !Number.isFinite(sc) || Math.abs(sc - 1) > 0.0005;
+      });
+      scaleWarn.style.display = scaled.length ? "block" : "none";
+      scaleWarn.textContent = scaled.length
+        ? `Warning: ${scaled.length} placed object(s) here have editor scale != 1. Scale is editor-only -- the engine spawn has no scale, so they spawn at scale 1 in-game (export warns too).`
+        : "";
     }
     const btn = document.getElementById("btnSetPlacedGroup");
     if (btn) {
