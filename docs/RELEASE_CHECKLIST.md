@@ -1,11 +1,11 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AG, 20.12.2026)
+# Release-Checkliste v0.2.0-alpha (Stand Paket AH, 20.12.2026)
 
 Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
 abgehakt sind.** Code, Tests und Doku sind vorbereitet
 (Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
 Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
 Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AF).
+(Pakete A–AH).
 
 ## Offene Blocker
 
@@ -47,6 +47,7 @@ Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
    Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
    nicht.
 
+Erledigt seit Paket AH: Per-Objekt-Hide/Solo/Show-All (Placement-Panel, persistiert, ein Undo-Schritt, versteckte Objekte `[hidden]` in der Liste + Zähler, still exportiert, Kopien starten sichtbar) + Level-Load-Abbrechen (Cancel-Button während des Loads, AbortController auf den vier Daten-Fetches, ehrlicher Abbruch-Zustand mit Save-Sperre; gestartete Textur-Builds werden verworfen statt abgebrochen) + Quest-Item-Cloner als Panel statt drei `prompt()`-Dialogen (Vorschau der exakten Section/String-ID, leere Section verweigert, Replace wird angesagt; Bug-Fund: Anzeigename landete als `inv_name` in LTX/XML, jetzt `st_<section>_name`).
 Erledigt seit Paket AG: Plain-Texturmodus (Layers-Menü,
 Level-Geometrie/Spawn-OGFs/platzierte Objekte ohne Texturen,
 exakter Restore, Marker/Ringe/Ghost ehrlich ausgenommen,
@@ -216,6 +217,15 @@ nur lokal.
       AI-Rebind-Zahl, `story_id` auf Kopien leer; Level
       wechseln und erneut Ctrl+V → Basis im anderen Level,
       Toast nennt Quell-Level.
+      Hide/Solo/Cancel/Cloner: 3 Objekte selektieren,
+      **Hide Selected** (Liste zeigt `[hidden]` + Zähler,
+      Export enthält sie weiter), **Solo Selected** auf ein
+      verstecktes Objekt, **Show All**. Kaltstart-Load eines
+      großen Levels mit **Cancel load** abbrechen (Meta sagt
+      Abbruch + Save-Sperre, danach Level normal laden).
+      **Item Cloner** im Quest-Tab: Panel statt Prompts,
+      Vorschau prüfen, klonen, in-game Name des Items prüfen
+      (`st_<section>_name`), erneut klonen → Replace-Ansage.
       Plain/Gizmo/Clipboard: Layers-Menü → **Plain (no
       textures)** an echter Level-Textur (Gebäude/Terrain/
       Spawns flach, Marker farbig), aus → Texturen exakt

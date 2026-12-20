@@ -4861,3 +4861,153 @@ Restore-Konzept). Go/No-Go unverändert: **GO für
 Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
 Abschluss-Backup aktualisieren, dann Nils' Playtest nach
 `docs/PLAYTEST.md`.
+
+## Paket AH: Per-Objekt-Hide/Solo + Level-Load-Abbrechen + Cloner-Panel (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Release-Blocker brauchen weiter Nils' Maschine (Playtest,
+Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
+Gruppen-Hierarchie/Global-Stores sind Konzept/Migration,
+Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
+Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
+bräuchte Bounding-Boxes im Backend, History-Persistenz ein
+eigenes Restore-Konzept, Drag aus der Liste ein größerer
+Interaktions-Umbau. Die größten hier lösbaren Reste waren zwei
+P1-Zeilen der Audit-Tabellen plus eine P2-Zeile:
+(1) „Lade-Pipeline mit Progress/Abbrechen“ — Progress gibt es
+seit Paket P, Abbrechen fehlte komplett (ein Kaltstart-Load
+lief bis zum Ende oder Fehler, egal was man tat);
+(2) „Quest-Item-Flow ohne Prompts“ — der Cloner waren drei
+gestapelte `window.prompt()`-Dialoge ohne Vorschau, was
+geschrieben wird; (3) Layer-Zeile „keine Per-Objekt-Hide/Solo“
+— verstecken ging nur pro Gruppe.
+
+### Umgesetzt
+
+- **Per-Objekt-Hide/Solo/Show-All** (Backend-Op
+  `object_visibility`, Modi hide/show/solo/show_all, atomar wie
+  die anderen Gruppen-Ops): `hidden=true` steht am Objekt
+  (fehlend = sichtbar), persistiert im Autosave, ein
+  Undo-Schritt stellt die Sichtbarkeit des ganzen Levels
+  wieder her. Editor-only wie Gruppen-Hide: versteckte Objekte
+  bleiben in der Liste (Suffix `[hidden]`, exakte Zähler-Zeile
+  im Panel) und in jedem Export. Sichtbarkeit ist eine
+  Ansichtseinstellung, gesperrte Gruppen verweigern sie nicht
+  (Gruppen-Hide kann eine gesperrte Gruppe schon verstecken).
+  Alle IDs werden vor Mutation/Undo validiert (existiert,
+  gleiches Level, Modus gültig); No-op ohne Undo-Verbrauch mit
+  ehrlichem `changed_count 0`; Solo berührt andere Level nie.
+  Kopien starten sichtbar (Duplicate/Array poppen `hidden`,
+  Paste/Copy-Snapshot führen das Feld gar nicht) — eine gerade
+  gemachte Kopie darf nicht unsichtbar sein, weil die Quelle
+  versteckt war. Lade-Sanitize: nur `hidden=true` überlebt,
+  Junk degradiert zu sichtbar statt ein unauffindbares Objekt
+  zu verstecken; Autosave-Payload mit Nicht-Bool wird
+  abgelehnt. UI: **Hide Selected / Solo Selected / Show All**
+  im Placement-Panel mit Selektions-Zählern, kein
+  optimistisches Verstecken (Viewport ändert sich erst nach
+  Backend-Bestätigung), Toast nennt changed/hidden exakt.
+- **Level-Load-Abbrechen:** **Cancel load**-Button an der
+  Level-Meta-Zeile, nur während eines Loads sichtbar.
+  `AbortController` stoppt die vier Level-Daten-Fetches
+  (CFORM/Geom/AI/Spawns inkl. Body-Download); ein Abbruch
+  mitten im Body wird als Abbruch gemeldet, nicht als kaputte
+  Spawn-Liste. Ehrliche Grenze in Tooltip/Handbuch: schon
+  gestartete Textur-Builds (TextureLoader hat kein Abort)
+  können serverseitig zu Ende laufen und werden per
+  Load-Token verworfen; der Viewport wurde fürs neue Level
+  schon geleert, Save bleibt gesperrt, bis ein Level
+  erfolgreich lädt — Meta-Zeile und Toast sagen genau das,
+  statt ein halb geladenes Level zu behaupten.
+- **Cloner-Panel statt Prompts:** Template-Select, Section-ID,
+  Anzeigename, Live-Vorschau der exakt geschriebenen Section
+  und String-ID (`inv_name = st_<section>_name`, Sanitizing
+  wird angesagt), leere Section wird verweigert statt still
+  durch einen Backend-Default ersetzt, Ergebnis-Zeile nennt
+  Section/Template/`inv_name` und sagt ehrlich, wenn ein
+  vorhandenes Custom-Item ersetzt wurde (`replaced`).
+  **Bug-Fund dabei:** der alte Prompt-Flow schickte den
+  Anzeigenamen als `inv_name` — der landete wörtlich in der
+  LTX (`inv_name = Quest-Item (foo)`) und als XML-String-ID,
+  wo eine String-ID hingehört. Das Panel schickt nur noch
+  `name_en`; der Backend-Default `st_<section>_name` greift.
+  In `studio_segment_nav.js` gibt es kein `window.prompt`
+  mehr (die anderen Prompt-Stellen — Kamera-Bookmark,
+  Mod-Archivname in `studio_pro_tabs.js` — bleiben bewusst
+  offen, kleinerer Nutzen).
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+der getrackten Dateien außerhalb des Repos, kein Mount
+(Level-404 ehrlich), Server nur 127.0.0.1:8797, danach
+beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-ah/`.
+Ehrlich: QA-Lauf 1 scheiterte am Cancel-Teil, weil der
+Playwright-Route-Hold den CFORM-Fetch nicht hielt (Load
+scheiterte vorher ehrlich mit 404, Button war schon weg);
+Lauf 2 hielt den Fetch per In-Page-Stub (nie auflösend,
+Reject bei Abort wie ein langsamer Request) und lief sauber;
+in Lauf 2 war Solo noch ein No-op (das selektierte Objekt war
+schon das einzig Sichtbare), deshalb Lauf 3 mit Solo auf ein
+verstecktes Objekt — erst der beweist den Übergang.
+
+- 3 Objekte per API platziert, a+b in der echten Liste
+  selektiert, echter Hide-Klick → a+b `[hidden]` in der Liste,
+  Zähler-Zeile „2 placed object(s) hidden…“, nur 1 Objekt in
+  3D, Toast exakt (`01`). Solo auf das versteckte a → a
+  sichtbar, b+c versteckt, 1 in 3D (`02`). Show All → 0
+  versteckt, 3 in 3D, Zähler-Zeile weg (`03`).
+- Item Cloner per echtem Button: Panel mit Template-Select,
+  Section „My QA Case!“ → Vorschau „Will write [my_qa_case] …
+  inv_name = st_my_qa_case_name (section ID was sanitized…)“
+  (`04`), Clone → Status nennt Section + `inv_name` (`05`),
+  zweiter Clone → „Replaced the existing custom item with
+  this section ID.“
+- Load mit gehaltenem CFORM-Fetch: Cancel-Button sichtbar
+  (`06`), echter Klick → Meta „Level load cancelled
+  (l01_escape) — viewport cleared, Save is blocked…“, Toast,
+  `__levelLoading === false`, Button weg (`07`).
+- 0 Page-Errors; Responses ≥400 nur die Mount-404s ohne
+  Spieldaten (CFORM/Geom/AI/Terrain-Splat).
+
+### Tests
+
+Neu `tests/test_paket_ah_visibility_cancel_cloner.py`
+(10 Tests): Hide/Show/Solo/Show-All inkl. No-op ohne Undo,
+Solo lässt andere Level in Ruhe, ein Undo stellt die
+Sichtbarkeit wieder her; 6 Verweigerungen ohne Mutation/Undo
+(Modus falsch/fehlend, leere IDs, fehlend, falsches Level,
+Nicht-String-ID); Duplicate-Kopie startet sichtbar;
+Lade-Sanitize (nur `true` überlebt) + Payload-Ablehnung;
+Quest-Wire-Logik echt unter Node (Per-Objekt- + Gruppen-Hide,
+Junk-Wert bleibt sichtbar); Cloner-Validierung echt unter
+Node (Sanitize wie Backend, `inv_name`-Ableitung, leere
+Section/fehlendes Template verweigert) inkl. Abwesenheit von
+`window.prompt(` und des alten `inv_name`-Payloads;
+Wiring-Pins für Buttons/Cancel (alle vier Fetches tragen das
+Signal) und Handbuch. Gesamtsuite: 736 → **746 grün**
+(1 env-gated Skip), Node-Syntaxchecks aller `frontend/*.js`
+sauber. Ruff hier nicht installiert (CI prüft). Suite mit
+`TMPDIR` im Workspace gefahren (`/tmp`-tmpfs weiter voll,
+siehe Paket AG; nichts Fremdes gelöscht).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Hide/Solo an einer echten Basis, Cancel bei einem
+echten Kaltstart-Load mit Atlas-Build und Cloner-Panel mit
+echtem Template — in-game prüfen, ob das geklonte Item mit
+`st_<section>_name` seinen Namen zeigt), Blocker 2
+(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
+Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
+Trash-/Originals-Rotation (Nils' Entscheidung), globale
+Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
+Backend), Drag aus der Liste, History-Persistenz über
+Browser-Neustart (eigenes Restore-Konzept), restliche
+`prompt()`-Stellen (Kamera-Bookmark, Mod-Archivname).
+Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup
+aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.

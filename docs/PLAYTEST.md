@@ -187,7 +187,22 @@ Tab „2. 3D World & Eden Placement“ öffnen.
    Browser komplett neu starten, Studio öffnen, `Strg+V`:
    Clipboard und Gizmo-Local sind noch da. **Melden, wenn:**
    Plain etwas Graues zurücklässt oder das Clipboard nach
-   Neustart leer ist. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
+   Neustart leer ist.
+   **Hide/Solo/Cancel/Cloner (Paket AH):** 3 Objekte
+   selektieren, **Hide Selected** → Liste zeigt
+   `[hidden]` + Zähler-Zeile, Objekte sind in 3D weg,
+   Export enthält sie weiter. **Solo Selected** auf ein
+   verstecktes Objekt → nur das ist sichtbar, **Show
+   All** → alles zurück, Undo stellt die Sichtbarkeit
+   wieder her. Großes Level kalt laden und mit **Cancel
+   load** abbrechen → Meta sagt Abbruch + Save-Sperre,
+   danach Level normal laden. **Item Cloner** im
+   Quest-Tab → Panel (keine Prompt-Dialoge), Vorschau
+   der Section/String-ID prüfen, klonen, in-game den
+   Item-Namen prüfen, erneut klonen → Replace-Ansage.
+   **Melden, wenn:** versteckte Objekte im Export fehlen,
+   Cancel einen halb geladenen Zustand hinterlässt oder
+   das geklonte Item in-game keinen/falschen Namen zeigt. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
    hinterher, Undo nimmt mehr/weniger als einen Schritt zurück.
 
 ## 5. FPS messen (Editor)

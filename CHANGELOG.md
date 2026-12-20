@@ -14,6 +14,24 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Per-object hide/solo, load cancel, cloner panel (Paket AH):
+  **Hide Selected** / **Solo Selected** / **Show All** in the
+  placement panel hide placed objects in 3D per object (not
+  just per group) -- persisted, one undo step, hidden objects
+  are marked `[hidden]` in the list with an exact count and
+  still export; copies start visible.  While a level loads,
+  **Cancel load** stops the level-data download (texture
+  builds already started on the server may finish in the
+  background and are discarded; Save stays blocked until a
+  level loads successfully, and the meta line says so).  The
+  **Quest Item Cloner** is a real panel now instead of three
+  stacked `prompt()` dialogs: template picker, section ID and
+  display name with a preview of the exact section and
+  `inv_name = st_<section>_name` string id that will be
+  written, empty sections are refused, and replacing an
+  existing custom item is reported.  Bug found on the way:
+  the old prompt flow sent the display name as `inv_name`,
+  which landed verbatim in the LTX and as the XML string id.
 - Plain mode, gizmo axes, clipboard persistence (Paket AG):
   **Layers & Visibility** gains **Plain (no textures)** --
   level geometry, spawn OGFs and placed objects render flat
