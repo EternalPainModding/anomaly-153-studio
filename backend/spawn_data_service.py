@@ -377,7 +377,10 @@ def level_spawns(level_name: str) -> Dict[str, Any]:
                     key, _, value = line.partition("=")
                     if key.strip().lower() == "path":
                         referenced.add(value.strip())
-        by_name = {p["name"]: p for p in all_result["patrols"]}
+        by_name = all_result.get("_patrol_by_name")
+        if by_name is None:
+            by_name = {p["name"]: p for p in all_result["patrols"]}
+            all_result["_patrol_by_name"] = by_name
         patrols = [by_name[name] for name in sorted(referenced)
                    if name in by_name]
         missing_patrols = sorted(referenced - set(by_name))

@@ -702,3 +702,166 @@ Verifikation der UI-Fixes am echten Bild (Default-Platzieren,
 1024×700-Layout, Inspector-Sync), Basis-Texturen/FPS auf der
 5600G-APU, MO2-Export und Play-in-Engine. B-04 aus dem QA-Bericht
 war nicht Teil von Paket A.
+
+## Paket B: all.spawn-/level.spawn-Leseparser (20.12.2026, Nacht)
+
+Ziel laut Nachtplan: Spawns, GVIDs und Übergänge sichtbar machen, damit
+die Promzone-Bahnhof-Basis nicht blind neben der vorhandenen Bevölkerung
+gebaut wird. **Nur Lesen/Sichtbarmachen — kein Spawn-Compiler, kein
+Schreiben von all.spawn in diesem Paket.** Tab-Layout unverändert,
+keine Spieldaten im Repo, kein Push.
+
+### Ausgangslage (Recherche im eigenen Code)
+
+- Es gab **keinen** all.spawn-/level.spawn-Parser: `/api/all_spawn/inspect`
+  war ein 503-Stub (`all_spawn_compiler` in `UNAVAILABLE_FEATURES`),
+  `/api/level_spawns/<level>` las nur JSON-Caches und meldete ehrlich
+  „all.spawn/level.spawn are not parsed by this endpoint yet“.
+- Vorhanden und wiederverwendet: `spawn_catalog` (LTX-Section-Katalog,
+  keine Spawn-Dateien), `index/game_graph_gvids.json` (GVID-Tabelle nur
+  für die 34 Basis-Level, ohne New Levels), `ai_graph` (level.ai/LVID),
+  db0-VFS (lose + gepackte Dateien), Spawn-Liste/3D-Marker/Patrol-Linien
+  in der UI.
+- Testdaten New Levels 0.53 (außerhalb des Repos, nur lesend):
+  lose `gamedata/spawns/all.spawn` (119.963.756 Bytes, vollständige
+  Anomaly-1.5.3-Spawn-Datei inkl. New Levels), lose
+  `levels/bunker_a1/level.spawn`, `level.spawn` für promzona/grimwood/
+  poselok_ug/collaider gepackt in den jeweiligen `*_levels.db0`.
+
+### Format (empirisch verifiziert, Details im Modul-Docstring)
+
+`backend/spawn_parser.py` dokumentiert das Format vollständig. Kurzform:
+Chunk-Strom (`u32 id, u32 size`, Kompressions-Flag wird abgelehnt statt
+geraten). all.spawn: Chunk 0 Header (Version 10, Spawn-/Graph-GUID,
+Entity-/Level-Zähler), Chunk 1 ALife-Objekte (21.623 Records,
+CSE-Serialisierung mit Section/Name/Position/Winkel, object_id,
+spawn_id, game_vertex_id, level_vertex_id, flags, custom_data,
+story_id), Chunk 2 Positions-Records (146.624 × Position+LVID+Float,
+**Semantik unbestätigt** — nur Form/Zähler geprüft, nicht interpretiert),
+Chunk 3 Patrouillen (16.633 Pfade, 31.354 Punkte mit Name/Position/LVID),
+Chunk 4 Game Graph (39 Level inkl. promzona/grimwood/poselok_ug/
+bunker_a1/collaider, 6.114 Vertices mit Level-Zuordnung, LVID, lokaler/
+globaler Position; Kanten/Todespunkte dahinter werden vermessen, aber
+**nicht dekodiert**). level.spawn ist ein flacher Entity-Chunk-Strom;
+`graph_point`-Entities haben dort keinen ALife-Kopf (sie sind die
+Game-Graph-Vertices: Promzona 215 graph_points = 215 Graph-Vertices) und
+werden als solche ehrlich ausgewiesen statt mit erfundenen GVIDs.
+Level-Changer-Ziele (dest_level, dest_graph_point, dest GVID/LVID,
+Position/Winkel) werden dekodiert und gegen den Game Graph validiert:
+**144/144 Changer** der Testdaten lösen auf ein Ziel auf, dessen GVID
+wirklich zum genannten Ziel-Level gehört. Unklare Felder bleiben als
+`*_raw`/unbenannt dokumentiert statt geraten (u. a. Chunk-2-Semantik,
+einige Wrapper-/Shape-Bytes, Graph-Tail).
+
+### Sicherheit / Ehrlichkeit
+
+Spawn-Dateien sind unvertraute Mod-Eingaben: grenzgeprüfter Reader,
+Datei-/Entity-/Patrol-/Vertex-/String-Caps, exakte Chunk-Konsumierung
+(kein stilles Teil-Parsen), Zähler-Abgleich Header↔Chunk↔Records,
+Finite-Float-Prüfung. Jeder Strukturfehler ist ein `SpawnParseError`
+mit stabilem Code + Byte-Offset; die API liefert ehrliche Fehler
+(z. B. `ALL_SPAWN_NOT_FOUND` 404, Parser-Codes 400) statt leerer
+Fake-Erfolge. Keine Schreibzugriffe auf Originale, kein Materialisieren
+in den Mount-Cache; lose `gamedata/` gewinnt vor `.db0` wie im Spiel.
+
+### API + UI
+
+- `GET /api/all_spawn/inspect` (optional `?patrol_query=&patrol_limit=`):
+  Header/Chunks, Entities pro Level, Section-Zähler, Changer-Zähler,
+  Patrouillen, Graph-Level mit GVID-Bereichen, Warnungen, Parse-Zeit.
+- `GET /api/parsed_spawns/<level>`: Entities des Levels aus all.spawn
+  (Level über GVID→Graph-Vertex aufgelöst) plus level.spawn-only
+  Entities (v. a. graph_points), klar per `source` gekennzeichnet,
+  inkl. Level-Changern, Section-Zählern und den Patrouillen, die die
+  Entities per `custom_data` (`path = …`) referenzieren — keine
+  Namenspräfix-Raterei.
+- `GET /api/level_transitions/<level>`: ausgehende/eingehende
+  Level-Changer mit Ziel-GVID/LVID/Position plus Graph-Vertices des Levels.
+- `GET /api/level_spawns/<level>` fällt auf die geparsten Daten zurück,
+  wenn kein User-/Projekt-Spawn-Cache existiert; ein vorhandener Cache
+  (auch leer, B01) gewinnt immer, `?source=parsed` erzwingt die
+  geparste Ansicht. Bestehende Save-/Cache-Semantik unverändert.
+- UI (Tab-Layout unverändert): Spawn-Liste zeigt GVID/LVID, Changer-Ziel
+  (`→ level`) und Quelle; Inspector/Pick-Card zeigen GVID/LVID bzw.
+  Transition-Ziel; Meta-Zeile nennt Spawn-Quelle („parsed
+  all.spawn/level.spawn, read-only“) und Transition-Zahl. Null-GVID/LVID
+  wird nicht mehr zu 0 verfälscht.
+
+### Echte Zahlen (New Levels 0.53, nur lesend)
+
+| Level | all.spawn-Entities | level.spawn gesamt | davon zusätzlich | Changer (all.spawn) | Graph-Vertices (GVID) |
+|---|---:|---:|---:|---:|---|
+| promzona | 759 | 971 | 216 | 4 | 215 (5345–5559) |
+| grimwood | 597 | 617 | 246 | 3 | 164 |
+| poselok_ug | 1.026 | 734 | 440 | 4 | 311 |
+| bunker_a1 | 88 | 69 | 8 | 2 | 10 |
+| collaider | 491 | 533 | 96 | 2 | 69 |
+
+Promzona-Übergänge: → l07_military (`mil_actor_start_from_tc`),
+→ k02_trucks_cemetery (`tc_actor_start_from_military`), → collaider,
+→ bunker_a1; eingehend u. a. aus collaider/bunker_a1. Größte
+Section-Gruppen in Promzona: lights_hanging_lamp 95,
+zone_field_radioactive_average 74, breakable_object 55,
+zone_mine_electric_average 53, inventory_box 35; dazu 15 smart_terrain
+und 11 campfire als vorhandene Bevölkerung/Infrastruktur für die Basis.
+Auffällig: grimwood/poselok_ug/collaider haben in ihrer level.spawn
+**keine** Level-Changer (nur in der kompilierten all.spawn) — wer nur
+level.spawn liest, sieht deren Übergänge nicht.
+
+### Performance (gemessen, diese VM)
+
+all.spawn kalt parsen ≈ 0,74–0,82 s (120 MB, 21.623 Entities,
+16.633 Patrouillen, 6.114 Vertices); level.spawn 1–13 ms je Level;
+warme Level-Payload ≈ 60–90 ms (Summary-Aufbau), warmes Inspect
+≈ 10 ms. Ergebnis-Cache per Datei-Identität (Pfad/mtime/Größe bzw.
+Archiv/Offset/CRC); rohe Bytes > 16 MB werden nicht neben der
+geparsten Form gehalten.
+
+### Tests
+
+`tests/test_spawn_parser.py`: 19 neue Tests — synthetische Fixtures
+(all.spawn/level.spawn/graph_point/Changer/Patrouillen), kaputte
+Eingaben (leer, Müll, Chunk-Overrun, komprimierter Chunk, Zähler-
+Mismatch, unterminierte Strings, Inf-Position, Record-ID-Mismatch),
+deterministisches Mutations-Fuzzing (300 Fälle: nur Parse oder
+`SpawnParseError`, nie Crash/Hänger), Service-Verhalten (lose vor
+db0, fehlende/korrupte Dateien, level.spawn-only-Fallback, ungültige
+Level-Namen), Server-Route `?source=parsed` gegen den Response-Cache
+(Live-Smoke-Fund) und env-gated Echte-Daten-Test
+(`ANOMALY_STUDIO_SPAWN_TESTDATA`, read-only; mit New Levels bestanden).
+Gesamtsuite: 324 → **343 grün** (1 env-gated Skip ohne Testdaten).
+Live-Smoke gegen 127.0.0.1 (Server danach beendet): Inspect 200
+(21.623 Entities), parsed Promzona 975 Spawns/4 Changer, Grimwood
+über level_spawns-Fallback 843 Spawns, Transitions Promzona 4 raus/
+4 rein/215 Vertices, Promzona-Cache (leer) gewinnt ohne
+`?source=parsed` wie vorgesehen.
+
+### Grenzen / offene Punkte
+
+- Kein Schreiben/Kompilieren von all.spawn oder level.spawn (bewusst
+  nicht Teil von Paket B); geparste Spawns sind in der UI read-only
+  gekennzeichnet, Editieren läuft weiter über den Projekt-Cache.
+- Klassen-spezifische CSE-Tails (außer Level-Changer) bleiben opak:
+  Smart-Terrain-/Zonen-/NPC-Details stehen nur als custom_data/Section
+  zur Verfügung, nicht feldweise dekodiert.
+- Chunk 2 (146.624 Positions-Records) und Graph-Tail (Kanten/
+  Todespunkte, ~107,6 MB) sind vermessen, aber nicht interpretiert.
+- Patrouillen haben keine GVID; Level-Zuordnung nur über
+  custom_data-Referenzen der Entities, nicht über Namen.
+- Browser-Verifikation der UI-Anzeige am echten Bild steht noch aus
+  (wie Paket A; Headless-Grenze), ebenso Test an Nils' Basis-Installation
+  (dort liegt all.spawn ggf. gepackt statt lose — VFS-Pfad ist getestet,
+  aber nicht an echten Basis-Archiven).
+
+### Was jetzt für Basis/Quests möglich ist
+
+Die vorhandene Bevölkerung ist sichtbar: Smart Terrains, Campfires,
+Zonen, Changer und Graph-Vertices pro Level mit echten GVIDs/LVIDs und
+Positionen — die Bahnhof-Basis in Promzone kann gegen die 759
+vorhandenen Entities, 15 Smart Terrains und 4 Übergänge geplant
+werden statt blind. Quest-/Dialog-Validatoren können GVID/LVID- und
+Changer-Ziele gegen den echten Graphen prüfen. Nächster Schritt
+Richtung Basis: Promzona-Bahnhof-Umgebung aus den geparsten Daten
+auswerten (Smart Terrains/Campfires/Patrouillen im Bahnhofsbereich,
+freie GVIDs/LVIDs für neue Spawns bestimmen), dann Basis-Showcase
+mit dem Studio bauen (Paket C).
