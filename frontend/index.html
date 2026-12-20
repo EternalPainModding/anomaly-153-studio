@@ -1306,9 +1306,11 @@ function initMap3D() {
   // 3D Transform Gizmo (Move / Rotate selected spawn directly in 3D!)
   window.transformControl = transformControl = new THREE.TransformControls(mapCamera, mapRenderer.domElement);
   transformControl.setSize(0.85);
-  // Paket AG: remembered gizmo space (world/local); a blocked
-  // localStorage just means the world default, never a crash.
-  try { applyGizmoSpace(localStorage.getItem('anomaly_studio_gizmo_space') || 'world'); } catch (e) { applyGizmoSpace('world'); }
+  // Paket AG/AR: remembered gizmo space (world/local) via the
+  // shared storage helper -- blocked storage means the world
+  // default plus the one session-only toast, never a crash and
+  // never a silently forgotten preference.
+  applyGizmoSpace(window.studioStorageGet('anomaly_studio_gizmo_space', 'world') || 'world');
   window._transformDragging = false;
   window._lastTransformDragEnd = 0;
   transformControl.addEventListener('dragging-changed', (event) => {
@@ -4082,7 +4084,7 @@ function applyGizmoSpace(value) {
     if (typeof transformControl.setSpace === 'function') transformControl.setSpace(space);
     else transformControl.space = space;
   }
-  try { localStorage.setItem('anomaly_studio_gizmo_space', space); } catch (e) { /* session-only then */ }
+  window.studioStorageSet('anomaly_studio_gizmo_space', space);
   return space;
 }
 window.applyGizmoSpace = applyGizmoSpace;

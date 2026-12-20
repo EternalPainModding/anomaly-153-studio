@@ -1934,6 +1934,19 @@
     _ghostLoadingPath = normPath;
     try {
       const data = await window.fetchOgfCached(normPath, window.currentLevel || "l01_escape");
+      if (!data || data.error) {
+        // Paket AR: the ghost silently stayed a ring/arrow when
+        // its mesh could not load -- name it once per mesh.
+        const seen = window._ghostModelToastSeen
+          || (window._ghostModelToastSeen = new Set());
+        if (!seen.has(normPath)) {
+          seen.add(normPath);
+          window.showStudioToast?.(
+            `Placement ghost model could not be loaded (${normPath}) -- ` +
+            "showing the ring/arrow placeholder; placement still works.",
+            true);
+        }
+      }
       if (data && !data.error && window.studioGhostGroup3D) {
         const holder = window.studioGhostGroup3D.getObjectByName("GhostOgfHolder");
         if (holder) {
@@ -4059,8 +4072,21 @@
       // 3. Load and attach the REAL 3D .OGF Model + DDS Texture from VFS!
       const meshPath = (o.mesh || "dynamics\\equipments\\quest\\box_black.ogf").replace(/\\/g, "/");
       if (typeof window.fetchOgfCached === "function" && typeof window.createThreeObjectFromOgfData === "function") {
-        window.fetchOgfCached(meshPath, o.level || window.currentLevel || "l01_escape").then((data) => {
-          if (!data || data.error) return;
+        const placedLevel = o.level || window.currentLevel || "l01_escape";
+        const placedModelFailed = () => {
+          // Paket AR: placed objects silently stayed wireframe
+          // cages when their model failed (spawn models already
+          // toast since Paket AO).  Once per level, not per object.
+          if (window._placedModelToastLevel !== placedLevel) {
+            window._placedModelToastLevel = placedLevel;
+            window.showStudioToast?.(
+              "Some placed-object models failed to load -- affected " +
+              "objects show a wireframe cage placeholder. See console.",
+              true);
+          }
+        };
+        window.fetchOgfCached(meshPath, placedLevel).then((data) => {
+          if (!data || data.error) { placedModelFailed(); return; }
           const ogfObj = window.createThreeObjectFromOgfData(data, o.level || window.currentLevel || "l01_escape", true, false);
           ogfObj.userData = { studioObjectId: o.id, placedObject: o };
           ogfObj.traverse((child) => {
@@ -4085,6 +4111,9 @@
             fallbackCage.material = isSel ? shared.cageMatSelLoaded
               : isMulti ? shared.cageMatMultiLoaded : shared.cageMatHidden;
           }
+        }).catch((err) => {
+          console.warn("Placed-object model failed:", meshPath, err);
+          placedModelFailed();
         });
       }
 

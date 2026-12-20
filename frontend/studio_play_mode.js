@@ -364,6 +364,26 @@
  return { x: outX, z: outZ, blocked };
  }
 
+ // Paket AR: pointer-lock failures were swallowed (sync throw
+ // and, in Chrome, a rejected promise) -- Play mode then had no
+ // mouse-look and no explanation.  Name it once per session; the
+ // drag-look fallback keeps working either way.
+ function requestStudioPointerLock(canvas) {
+ if (!canvas || !canvas.requestPointerLock) return;
+ const failed = () => {
+ if (window._pointerLockToastShown) return;
+ window._pointerLockToastShown = true;
+ window.showStudioToast?.(
+ 'Pointer lock unavailable -- hold and drag the mouse to look around in Play mode.',
+ true);
+ };
+ try {
+ const pending = canvas.requestPointerLock();
+ if (pending && typeof pending.catch === 'function') pending.catch(failed);
+ } catch (e) { failed(); }
+ }
+ window.requestStudioPointerLock = requestStudioPointerLock;
+
  function ensureAudioContext() {
  if (pieState.geigerMuted) return null;
  if (!pieState.audioCtx) {
@@ -1006,12 +1026,7 @@
  if (hud) hud.classList.add('visible');
 
  // Request PointerLock on the 3D canvas
- const canvas = mapRenderer.domElement;
- if (canvas && canvas.requestPointerLock) {
- try {
- canvas.requestPointerLock();
- } catch (e) {}
- }
+ requestStudioPointerLock(mapRenderer.domElement);
 
  queryNearestAiNode(true);
  updateAnomalyProximity(0);
@@ -1508,13 +1523,21 @@
  const modeLabel = data.launch_mode === 'mo2'
  ? `Mod Organizer 2 (Profile: ${data.mo2_profile || 'Default'}, +ZZZ_Anomaly_Studio_Live_PIE)`
  : `Direct Launch (Vanilla gamedata/)`;
+ // Paket AR: a failed MO2 live-mod sync must never read as
+ // "synchronized" (the backend now reports mo2_sync_error and
+ // refuses to launch into a stale teleport hook).
+ const mo2SyncFailed = data.launch_mode === 'mo2' && data.mo2_sync_error;
  metaEl.textContent = data.launched
  ? `Launched via ${modeLabel} (PID ${data.pid}) — Level: ${data.level} | Pos: [${pos.join(', ')}] | AI-Node: #${data.level_vertex_id ?? '—'}`
  : (launchNow && data.launch_error)
- ? `Launch failed: ${data.launch_error} — teleport script generated for ${modeLabel}, Level: ${data.level}`
+ ? `Launch failed: ${data.launch_error} — Level: ${data.level}`
+ : mo2SyncFailed
+ ? `MO2 live-mod sync failed: ${data.mo2_sync_error} — teleport hook NOT synchronized for ${modeLabel}, Level: ${data.level}`
  : ` Teleport hook synchronized for ${modeLabel} — Level: ${data.level} | Pos: [${pos.join(', ')}] | AI-Node: #${data.level_vertex_id ?? '—'}`;
  if (launchNow && data.launch_error && !data.launched) {
  window.showStudioToast?.('Engine launch failed: ' + data.launch_error, true);
+ } else if (mo2SyncFailed) {
+ window.showStudioToast?.('MO2 live-mod sync failed: ' + data.mo2_sync_error, true);
  }
  }
  modal.classList.add('open');
@@ -1621,8 +1644,8 @@
  if (!pieState.active) return;
  const canvas = mapRenderer?.domElement;
  if (e.target === canvas) {
- if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
- try { canvas.requestPointerLock(); } catch (err) {}
+ if (document.pointerLockElement !== canvas) {
+ requestStudioPointerLock(canvas);
  }
  if (e.button === 0) {
  pieState.draggingLook = true;

@@ -106,6 +106,8 @@ let transformControl = {space: "world",
   setSpace(s) { this.space = s; }};
 let stored = {};
 global.localStorage = {setItem(k, v) { stored[k] = v; }};
+// Paket AR: persistence goes through studioStorageSet now.
+global.window = {studioStorageSet(k, v) { stored[k] = v; return true; }};
 global.document = {getElementById: () => sel};
 let sel = {value: "world"};
 """ + self.core + """

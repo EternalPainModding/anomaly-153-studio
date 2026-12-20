@@ -5,6 +5,7 @@ re-exports ``handle_play_in_engine``.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import subprocess
@@ -15,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ai_graph import find_nearest_ai_node  # noqa: E402
 from path_security import is_system_path, safe_join, sanitize_component  # noqa: E402
 from studio_context import ROOT, UNPACKED_DIR  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 def handle_play_in_engine(body: dict) -> dict:
     """Generate auto-teleport/debug startup script and optionally launch S.T.A.L.K.E.R. Anomaly directly or via Mod Organizer 2 (MO2 USVFS)."""
@@ -145,6 +148,13 @@ def handle_play_in_engine(body: dict) -> dict:
 
     mo2_live_mod_name = "ZZZ_Anomaly_Studio_Live_PIE"
     mo2_live_mod_dir = mo2_dir / "mods" / mo2_live_mod_name
+    # Paket AR: this sync used to end in `except Exception: pass`
+    # while the payload/UI claimed "Teleport hook synchronized" --
+    # a failed write (read-only MO2 folder, missing modlist) meant
+    # the game launched with a stale or missing teleport hook and
+    # nobody said so.  Record the outcome honestly instead.
+    mo2_synced = False
+    mo2_sync_error = None
     if mo2_dir.is_dir():
         try:
             mo2_ltx = mo2_live_mod_dir / "gamedata" / "configs" / "scripts" / "studio_play_here.ltx"
@@ -171,7 +181,12 @@ def handle_play_in_engine(body: dict) -> dict:
             modlist_file = safe_join(mo2_dir, "profiles",
                                      sanitize_component(selected_profile, fallback="Default"),
                                      "modlist.txt")
-            if modlist_file.is_file():
+            if not modlist_file.is_file():
+                mo2_sync_error = (
+                    f"modlist.txt not found for profile "
+                    f"'{selected_profile}' -- the live mod files were "
+                    "written but the mod is not enabled in MO2")
+            else:
                 lines = modlist_file.read_text(encoding="utf-8", errors="ignore").splitlines()
                 entry = f"+{mo2_live_mod_name}"
                 if not any(ln.strip().lstrip("+-") == mo2_live_mod_name for ln in lines):
@@ -180,8 +195,11 @@ def handle_play_in_engine(body: dict) -> dict:
                         insert_idx += 1
                     lines.insert(insert_idx, entry)
                     modlist_file.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
-        except Exception:
-            pass
+                mo2_synced = True
+        except Exception as exc:
+            mo2_sync_error = f"{type(exc).__name__}: {exc}"
+            logger.warning("MO2 live-mod sync failed for %s",
+                           mo2_live_mod_dir, exc_info=True)
 
     bin_candidates = [
         ROOT / "bin" / "AnomalyDX11AVX.exe",
@@ -238,8 +256,17 @@ def handle_play_in_engine(body: dict) -> dict:
     pid = None
     launch_error = None
     if bool(body.get("launch", False)):
+        if launch_mode == "mo2" and mo2_available and mo2_sync_error:
+            # Launching now would run a stale/missing teleport hook
+            # while looking like a fresh Play-in-Engine start.
+            launch_error = (
+                f"Not launched: MO2 live-mod sync failed "
+                f"({mo2_sync_error}); launching would use a stale "
+                "teleport hook. Fix the MO2 folder/profile and retry.")
         try:
-            if (runner in ("native", "flatpak") or wine_bin) and target_exists:
+            if launch_error:
+                pass
+            elif (runner in ("native", "flatpak") or wine_bin) and target_exists:
                 env_launch = os.environ.copy()
                 env_launch.setdefault("DISPLAY", ":0")
                 proc = subprocess.Popen(
@@ -269,6 +296,8 @@ def handle_play_in_engine(body: dict) -> dict:
         "mo2_profile": selected_profile,
         "mo2_executable": mo2_exec_title,
         "mo2_live_mod": str(mo2_live_mod_dir),
+        "mo2_synced": mo2_synced,
+        "mo2_sync_error": mo2_sync_error,
         "position": [round(px, 3), round(py, 3), round(pz, 3)],
         "direction": [round(dx, 3), round(dy, 3), round(dz, 3)],
         "level_vertex_id": lvid,
