@@ -114,7 +114,9 @@ def load_ai_point_cloud(level_name: str, max_nodes: int = 25000, addon_id: str =
     pxz_off = 19 if rec_size == 25 else (rec_size - 5)
     max_nodes = max(1, min(int(max_nodes or 1), 250_000))
 
-    step = max(1, vertex_count // max_nodes)
+    # Ceil division: floor step sampled 25,525 nodes for
+    # max_nodes=25,000 on Promzone (893,360 AI vertices).
+    step = max(1, -(-vertex_count // max_nodes))
     positions = []
     covers = []
     raw = memoryview(data)[56:]

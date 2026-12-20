@@ -120,23 +120,29 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
                     pos += 4
                     stride = sum(sz_map.get(e[1], 4) for e in elems)
                     uv_off = 24
+                    uv_size = 4
                     for (e_off, e_type, e_usage, e_uidx) in elems:
                         if e_usage == 5 and e_uidx == 0:
                             uv_off = e_off
+                            uv_size = sz_map.get(e_type, 4)
                             break
                     if stride <= 0 or v_cnt > (len(sub) - pos) // stride:
                         raise ValueError(
                             f"vertex buffer overruns chunk: v_cnt={v_cnt} stride={stride} remaining={len(sub) - pos}"
                         )
                     # uv_off comes from the file; the C extractor reads
-                    # two floats there, so it must lie inside the stride.
-                    if stride == 32 and uv_off + 8 <= stride:
+                    # two int16 there (SHORT2 UVs), so the declared UV
+                    # element must lie inside the stride.  Requiring
+                    # uv_off+8 dropped every buffer whose SHORT2 UV
+                    # sits at offset 28 of a 32-byte stride (12 of 64
+                    # VBs in Promzone = missing geometry).
+                    if stride == 32 and uv_off + max(4, uv_size) <= stride:
                         vb_slices.append((ctypes.c_uint8 * (v_cnt * 32)).from_buffer_copy(sub, pos))
                     else:
                         if stride == 32:
                             logger.warning("Dropping VB with uv_off=%d outside stride %d", uv_off, stride)
                         vb_slices.append(None)
-                    vb_uv_offs.append(min(uv_off, stride - 8) if stride >= 8 else 0)
+                    vb_uv_offs.append(min(uv_off, stride - 4) if stride >= 4 else 0)
                     pos += v_cnt * stride
             elif gcid == 10 and len(sub) >= 4:
                 cnt = struct.unpack_from("<I", sub, 0)[0]

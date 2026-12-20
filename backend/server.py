@@ -99,6 +99,7 @@ from studio_context import (  # noqa: E402,F401
     _contained,
     _load_spawns_summary,
     get_addons_status,
+    merged_levels_summary,
     resolve_level_dir,
 )
 from texture_pipeline import (  # noqa: E402,F401
@@ -610,9 +611,10 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/overview":
             gm_file = INDEX_DIR / "gamemtl_materials.json"
             gamemtl = json.loads(gm_file.read_text(encoding="utf-8")) if gm_file.is_file() else {}
+            merged_levels = merged_levels_summary()
             self.send_json({
-                "levels": LEVELS_SUMMARY,
-                "levels_by_addon": LEVELS_BY_ADDON,
+                "levels": merged_levels,
+                "levels_by_addon": {"anomaly153": merged_levels},
                 "spawns_summary": SPAWNS_SUMMARY,
                 "ogf_count": len(OGF_FILES),
                 "ltx_count": len(LTX_FILES),
@@ -696,7 +698,21 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                     return
             if isinstance(patrols, dict):
                 patrols = list(patrols.values())
-            self.send_json({"level": lvl, "spawns": spawns, "patrols": patrols})
+            payload = {"level": lvl, "spawns": spawns, "patrols": patrols}
+            if not sp_cache.is_file() and not sp_base.is_file():
+                # No parsed spawn data for this level: an empty list
+                # must not pretend "level has no spawns" (addon levels
+                # ship all.spawn/level.spawn, which this path does not
+                # parse yet).  Stay 200 so geometry loading continues,
+                # but say so honestly.
+                payload["spawns_source"] = "none"
+                payload["warning"] = (
+                    f"No parsed spawn data for {lvl}; "
+                    "all.spawn/level.spawn are not parsed by this endpoint yet"
+                )
+            else:
+                payload["spawns_source"] = "parsed_cache"
+            self.send_json(payload)
             return
 
         if path.startswith("/api/level_details/"):
@@ -716,7 +732,10 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             max_nodes = self.parse_int(qs, "max_nodes", 25000, min_value=1, max_value=1000000)
             if max_nodes is None:
                 return
-            self.send_json(load_ai_point_cloud(lvl, max_nodes=max_nodes, addon_id=addon_id))
+            ai_payload = load_ai_point_cloud(lvl, max_nodes=max_nodes, addon_id=addon_id)
+            # Error body with HTTP 200 was a fake-ok; frontend already
+            # treats non-ok AI responses as "no AI overlay".
+            self.send_json(ai_payload, status=404 if "error" in ai_payload else 200)
             return
 
         if path.startswith("/api/nearest_ai_node/"):

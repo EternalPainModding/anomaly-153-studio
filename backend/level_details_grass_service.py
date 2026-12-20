@@ -44,7 +44,10 @@ def load_level_details_grass(level_name: str = "l01_escape", max_instances: int 
     ]
     det_path = next((c for c in candidates if c.is_file()), None)
     if not det_path:
-        return {"ok": True, "underground_no_details": True, "level": level_name, "version": 3, "elevation_range": [0.0, 0.0], "atlas_texture": "build_details", "meshes": [], "slots_sampled": 0, "total_slots": 0, "positions": [], "scales": [], "rotations": [], "mesh_indices": [], "colors": [], "message": f"Underground/indoor level {level_name} has no 3D grass (level.details)."}
+        # Honest "no data": claiming ok/underground for every missing
+        # file labelled outdoor addon levels (Promzone) as indoor and
+        # hid mount failures behind a fake success.
+        return {"ok": False, "underground_no_details": False, "level": level_name, "version": 3, "elevation_range": [0.0, 0.0], "atlas_texture": "build_details", "meshes": [], "slots_sampled": 0, "total_slots": 0, "positions": [], "scales": [], "rotations": [], "mesh_indices": [], "colors": [], "message": f"No level.details found for {level_name} (level not mounted or has no 3D grass).", "error": f"level.details not found for {level_name}"}
 
     try:
         if det_path.stat().st_size > MAX_DETAILS_FILE_BYTES:

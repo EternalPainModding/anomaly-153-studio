@@ -27,7 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from path_security import PathTraversalError, is_within, safe_join, sanitize_component, sanitize_ltx_value  # noqa: E402
-from atomic_io import atomic_output_path, atomic_write_bytes, atomic_write_text  # noqa: E402
+from atomic_io import atomic_copy_file, atomic_output_path, atomic_write_bytes, atomic_write_text  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -345,6 +345,15 @@ def parse_toc_bytes(toc: bytes, archive_path: str, prefix: str) -> List[Db0Entry
         raw_name = toc[p + 12 : p + 12 + name_len].decode("cp1251", errors="replace").rstrip("\x00")
         offset = struct.unpack_from("<I", toc, p + 12 + name_len)[0]
         rel = normalize_vfs_path(raw_name)
+        # Some packers (e.g. New Levels) store explicit directory
+        # entries ("levels/promzona/").  They are not files: keeping
+        # them made the mount materialize a 0-byte *file* named like
+        # the level directory, after which every real level file
+        # failed with NotADirectory and the level silently 404'd.
+        # Zero-byte *files* (no trailing slash) stay real entries.
+        if not rel or rel.endswith("/"):
+            p += bsz
+            continue
         if prefix and not rel.startswith(prefix + "/"):
             vfs_path = f"{prefix}/{rel}" if rel else prefix
         else:
@@ -470,6 +479,16 @@ class AnomalyDb0VFS:
         self.total_archives = 0
         self.scan_ms = 0.0
         self._text_cache: Dict[str, str] = {}
+        # Derived lookup indexes (level -> entries, texture suffix ->
+        # entry), built lazily once per index generation.  Without
+        # them ensure_vfs_level() and the texture fallback scanned
+        # every VFS entry per call: at vanilla scale (~100k entries)
+        # one texture miss cost ~19 ms, so an atlas build with 256
+        # mostly-missing textures burned ~5 s on pure scanning.
+        self._generation = 0
+        self._derived_key: Optional[Tuple[int, int]] = None
+        self._level_map: Dict[str, List[Tuple[str, Db0Entry]]] = {}
+        self._tex_suffix_map: Dict[str, str] = {}
         # Guards entries/archive_counts/_text_cache.  RLock because
         # read_text() re-enters via read_bytes() on the same thread.
         self._lock = threading.RLock()
@@ -489,6 +508,8 @@ class AnomalyDb0VFS:
         self.entries.clear()
         self.archive_counts.clear()
         self._text_cache.clear()
+        self._generation += 1
+        self._derived_key = None
 
         from settings_service import _normalize_anomaly_root
         if self.anomaly_path:
@@ -496,7 +517,11 @@ class AnomalyDb0VFS:
         anom_root = Path(self.anomaly_path) if self.anomaly_path else Path("")
         db_dir = anom_root / "db"
         mods_dir = anom_root / "mods"
-        if not self.anomaly_path or (not db_dir.is_dir() and not list(anom_root.glob("*.db*"))):
+        if not self.anomaly_path or (
+            not db_dir.is_dir()
+            and not list(anom_root.glob("*.db*"))
+            and not (anom_root / "gamedata").is_dir()
+        ):
             self._log(
                 "ERROR",
                 f"Anomaly db/ directory not found at: {db_dir}",
@@ -517,12 +542,17 @@ class AnomalyDb0VFS:
 
         # Check fast signature cache
         sig = [(p, os.path.getsize(p), int(os.path.getmtime(p))) for p in db_files if os.path.isfile(p)]
-        if not force_rescan and cache_file.is_file():
+        if sig and not force_rescan and cache_file.is_file():
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
                 if cached.get("sig") == [list(x) for x in sig]:
                     for item in cached.get("entries", [])[:MAX_VFS_ENTRIES]:
                         e = Db0Entry(*item)
+                        # Caches written before directory entries were
+                        # filtered still contain them; never resurrect
+                        # a "levels/<name>/" pseudo-file from cache.
+                        if not e.vfs_path or e.vfs_path.endswith("/"):
+                            continue
                         self.entries[e.vfs_path] = e
                     self.archive_counts = cached.get("archive_counts", {})
                     self.total_archives = len(sig)
@@ -632,6 +662,47 @@ class AnomalyDb0VFS:
             if len(self._text_cache) < 2048:
                 self._text_cache[cache_key] = txt
         return txt
+
+    def _derived_indexes(self) -> None:
+        """Build level/texture lookup maps once per index generation.
+
+        Caller must hold ``self._lock``.  First entry wins for texture
+        suffixes, matching the old linear-scan order exactly.
+        """
+        key = (self._generation, len(self.entries))
+        if self._derived_key == key:
+            return
+        level_map: Dict[str, List[Tuple[str, Db0Entry]]] = {}
+        tex_map: Dict[str, str] = {}
+        for k, entry in self.entries.items():
+            if k.startswith("levels/"):
+                parts = k.split("/", 2)
+                if len(parts) == 3 and parts[1]:
+                    level_map.setdefault(parts[1], []).append((k, entry))
+            elif k.startswith("textures/") and k.endswith(".dds"):
+                rel = k[len("textures/"):]
+                tex_map.setdefault("/" + rel, k)
+                tex_map.setdefault("/" + rel.rsplit("/", 1)[-1], k)
+        self._level_map = level_map
+        self._tex_suffix_map = tex_map
+        self._derived_key = key
+
+    def level_entries(self, level_lower: str) -> List[Tuple[str, Db0Entry]]:
+        with self._lock:
+            self._derived_indexes()
+            return list(self._level_map.get(level_lower, ()))
+
+    def find_texture_entry(self, clean_lower: str) -> Optional[str]:
+        """VFS key for a texture rel-path, full-path match preferred
+        over a bare basename match (same order as the old scan)."""
+        with self._lock:
+            self._derived_indexes()
+            hit = self._tex_suffix_map.get("/" + clean_lower + ".dds")
+            if hit is not None:
+                return hit
+            return self._tex_suffix_map.get(
+                "/" + clean_lower.rsplit("/", 1)[-1] + ".dds"
+            )
 
     def list_matching(self, prefix: str = "", suffix: str = "", limit: int = 5000) -> List[str]:
         pref = normalize_vfs_path(prefix)
@@ -761,6 +832,95 @@ def get_vfs_mount_dir() -> Path:
     return VFS_MOUNT_DIR
 
 
+def _repair_mount_dest(mount: Path, dest: Path) -> bool:
+    """Repair a broken materialization below the managed mount dir.
+
+    Directory TOC entries used to be written as 0-byte files, so e.g.
+    ``vfs_mount/levels/promzona`` can exist as a file where a directory
+    belongs (and vice versa an empty directory where a file belongs).
+    The mount dir is a pure cache, so removing such blockers is safe.
+    Returns False when a non-empty directory blocks a file path.
+    """
+    try:
+        rel = dest.relative_to(mount)
+    except ValueError:
+        return False
+    cur = mount
+    for part in rel.parts[:-1]:
+        cur = cur / part
+        if cur.is_symlink() or cur.is_file():
+            logger.warning("Removing broken mount blocker file %s", cur)
+            cur.unlink()
+    if dest.is_dir() and not dest.is_symlink():
+        try:
+            dest.rmdir()  # only succeeds when empty
+        except OSError:
+            logger.warning("Mount dest %s is a non-empty directory", dest)
+            return False
+    return True
+
+
+def _loose_gamedata_file(vfs: AnomalyDb0VFS, norm: str) -> Optional[Path]:
+    """Loose ``<anomaly>/gamedata/<norm>`` file, contained, or None.
+
+    Addons such as New Levels ship part of their data loose next to
+    ``db/mods/*.db0`` (e.g. ``gamedata/levels/bunker_a1`` exists only
+    loose).  The VFS index only covers packed archives, so without
+    this fallback those levels/textures were invisible to the studio
+    even though the game loads them.
+    """
+    if not vfs.anomaly_path or not norm or norm.endswith("/"):
+        return None
+    base = Path(vfs.anomaly_path) / "gamedata"
+    if not base.is_dir():
+        return None
+    try:
+        cand = safe_join(base, norm)
+    except PathTraversalError:
+        return None
+    if cand.is_file() and is_within(cand, base):
+        return cand
+    return None
+
+
+_LEVEL_MARKERS = ("level", "level.cform", "level.ai", "level.geom")
+
+
+def discover_levels(
+    vfs: Optional[AnomalyDb0VFS] = None,
+) -> List[Dict[str, Any]]:
+    """Levels actually present in the mounted installation.
+
+    The shipped ``levels_index_*.json`` only knows the 34 base levels;
+    addon levels from ``db/mods/*.db0`` (Promzone & co.) or loose
+    ``gamedata/levels/`` never appeared in the level list and could
+    not be selected at all.  A level counts as present when at least
+    one core level file exists packed or loose.
+    """
+    if vfs is None:
+        vfs = get_global_vfs()
+    found: Dict[str, set] = {}
+    with vfs._lock:
+        vfs._derived_indexes()
+        level_map = dict(vfs._level_map)
+    for name, items in level_map.items():
+        if any(k.rsplit("/", 1)[-1] in _LEVEL_MARKERS and k.count("/") == 2
+               for k, _e in items):
+            found.setdefault(name, set()).add("db0")
+    if vfs.anomaly_path:
+        loose_root = Path(vfs.anomaly_path) / "gamedata" / "levels"
+        if loose_root.is_dir():
+            for child in sorted(loose_root.iterdir()):
+                if not child.is_dir() or child.is_symlink():
+                    continue
+                if any((child / m).is_file() for m in _LEVEL_MARKERS):
+                    found.setdefault(child.name.lower(), set()).add("loose")
+    return [
+        {"level": name, "sources": sorted(found[name])}
+        for name in sorted(found)
+    ]
+
+
 def get_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str] = None) -> AnomalyDb0VFS:
     global _GLOBAL_VFS
     from settings_service import load_settings, _normalize_anomaly_root
@@ -834,7 +994,7 @@ def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
                             e.vfs_path,
                         )
                         continue
-                    if not dest.is_file():
+                    if not dest.is_file() and _repair_mount_dest(mount, dest):
                         atomic_write_bytes(dest, extract_db0_entry(e))
                         total_bytes += max(0, e.size_real)
                     count += 1
@@ -856,13 +1016,25 @@ def ensure_vfs_file(rel_path: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path:
         vfs = get_global_vfs()
     with vfs._lock:
         entry = vfs.entries.get(norm)
-    if entry is not None:
+    if entry is not None and not norm.endswith("/"):
         # Includes zero-byte entries: materialize an empty file so
         # existence checks downstream tell the truth.
         data = extract_db0_entry(entry)
         with _MOUNT_LOCK:
-            if not dest.is_file() or (entry.size_real > 0 and dest.stat().st_size == 0):
+            if _repair_mount_dest(mount, dest) and (
+                not dest.is_file()
+                or (entry.size_real > 0 and dest.stat().st_size == 0)
+            ):
                 atomic_write_bytes(dest, data)
+        return dest
+    # Loose gamedata fallback (addon data shipped unpacked).
+    loose = _loose_gamedata_file(vfs, norm)
+    if loose is not None and loose.stat().st_size <= MAX_ENTRY_SIZE:
+        with _MOUNT_LOCK:
+            if _repair_mount_dest(mount, dest) and (
+                not dest.is_file() or dest.stat().st_size == 0
+            ):
+                atomic_copy_file(loose, dest)
     return dest
 
 
@@ -879,14 +1051,15 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
         return lvl_dir
     if vfs is None:
         vfs = get_global_vfs()
-    prefix = f"levels/{safe_level.lower()}/"
-    with vfs._lock:
-        items = list(vfs.entries.items())
+    items = vfs.level_entries(safe_level.lower())
     mounted = 0
     mounted_bytes = 0
     with _MOUNT_LOCK:
+        # A previous broken mount may have left lvl_dir as a 0-byte
+        # file (directory TOC entry); repair before writing into it.
+        _repair_mount_dest(mount, lvl_dir / ".keep")
         for k, entry in items:
-            if k.startswith(prefix):
+            if not k.endswith("/"):
                 if mounted >= MAX_MOUNT_FILES or mounted_bytes + max(0, entry.size_real) > MAX_MOUNT_TOTAL_BYTES:
                     logger.warning("Level mount budget exhausted at %r", k)
                     break
@@ -900,8 +1073,44 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
                         "Skipping archive entry escaping mount dir: %r", k
                     )
                     continue
-                if not dest.is_file():
+                if not dest.is_file() and _repair_mount_dest(mount, dest):
                     atomic_write_bytes(dest, extract_db0_entry(entry))
                     mounted_bytes += max(0, entry.size_real)
                 mounted += 1
+        # Loose gamedata/levels/<level> fallback: some addon levels
+        # exist only unpacked (bunker_a1), others ship loose
+        # overrides next to the packed archive.  Copy what is still
+        # missing; packed files already materialized win here (the
+        # mount-cache invalidation concept is a separate topic).
+        if vfs.anomaly_path:
+            loose_dir = (
+                Path(vfs.anomaly_path) / "gamedata" / "levels" / safe_level.lower()
+            )
+            if loose_dir.is_dir() and not loose_dir.is_symlink():
+                for src in sorted(loose_dir.rglob("*")):
+                    if not src.is_file() or src.is_symlink():
+                        continue
+                    rel = src.relative_to(loose_dir).as_posix().lower()
+                    if rel.endswith(".dds") and (
+                        "/lmap#" in f"/{rel}" or "level_lods" in rel
+                    ):
+                        continue
+                    size = src.stat().st_size
+                    if (
+                        mounted >= MAX_MOUNT_FILES
+                        or mounted_bytes + size > MAX_MOUNT_TOTAL_BYTES
+                        or size > MAX_ENTRY_SIZE
+                    ):
+                        logger.warning(
+                            "Loose level mount budget exhausted at %r", rel
+                        )
+                        break
+                    try:
+                        dest = safe_join(lvl_dir, rel)
+                    except PathTraversalError:
+                        continue
+                    if not dest.is_file() and _repair_mount_dest(mount, dest):
+                        atomic_copy_file(src, dest)
+                        mounted_bytes += size
+                    mounted += 1
     return lvl_dir

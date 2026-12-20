@@ -10,10 +10,13 @@ level/spawn indexes and building the OGF/LTX lists from the .db0 VFS TOC.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
 import sys
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import db0_vfs  # noqa: E402
@@ -111,7 +114,9 @@ def resolve_level_dir(level_name: str, addon_id: str = None) -> Path:
     try:
         db0_vfs.ensure_vfs_level(level_name)
     except Exception:
-        pass
+        # Never swallow silently: a failed mount used to surface only
+        # as an unexplained 404 for every level file (Promzone).
+        logger.exception("ensure_vfs_level failed for %s", level_name)
     return safe_join(UNPACKED_DIR, "levels", level_name)
 
 # Build fast OGF & LTX file lists directly from packed .db0 VFS TOC index
@@ -126,6 +131,39 @@ LTX_FILES = sorted(
     for k in _BOOT_VFS.entries.keys()
     if k.startswith("configs/") and k.endswith(".ltx")
 )
+
+
+def merged_levels_summary():
+    """Static base-level index merged with levels actually present.
+
+    The shipped index knows only the 34 base levels; addon levels in
+    ``db/mods/*.db0`` or loose ``gamedata/levels/`` (New Levels:
+    promzona, collaider, grimwood, poselok_ug, bunker_a1) never
+    appeared in the UI and could not be selected.  Static entries get
+    an honest ``available`` flag for the current installation.
+    """
+    try:
+        discovered = {d["level"]: d for d in db0_vfs.discover_levels()}
+    except Exception:
+        logger.exception("discover_levels failed")
+        discovered = {}
+    merged = []
+    seen = set()
+    for entry in LEVELS_SUMMARY:
+        name = str(entry.get("level", "")).lower()
+        seen.add(name)
+        merged.append(
+            dict(entry, available=name in discovered,
+                 sources=discovered.get(name, {}).get("sources", []))
+        )
+    for name in sorted(discovered):
+        if name not in seen:
+            merged.append(
+                {"level": name, "addon": "anomaly153", "available": True,
+                 "discovered": True,
+                 "sources": discovered[name].get("sources", [])}
+            )
+    return merged
 
 
 def get_addons_status():

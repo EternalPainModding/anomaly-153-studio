@@ -176,14 +176,13 @@ def resolve_dds_path(tex_rel: str, level_name: str = None) -> Path | None:
     # from a different folder.
     try:
         vfs = db0_vfs.get_global_vfs()
-        full_suffix = f"/{clean.lower()}.dds"
-        base_suffix = f"/{Path(clean).name.lower()}.dds"
-        for suffix in (full_suffix, base_suffix):
-            for k in vfs.entries.keys():
-                if k.startswith("textures/") and k.endswith(suffix):
-                    hit = db0_vfs.ensure_vfs_file(k, vfs)
-                    if hit is not None and Path(hit).is_file():
-                        return hit
+        # Indexed lookup (full-path match preferred over basename,
+        # same order as the former linear scan over all entries).
+        k = vfs.find_texture_entry(clean.lower())
+        if k is not None:
+            hit = db0_vfs.ensure_vfs_file(k, vfs)
+            if hit is not None and Path(hit).is_file():
+                return hit
     except Exception:
         pass
     return None
@@ -397,6 +396,14 @@ def build_level_terrain_splat_png(level_name: str) -> tuple[bytes, str] | None:
             return (data, "image/png")
 
     if not dds_candidates:
+        # A level that does not exist / did not mount must 404, not
+        # receive a fake concrete texture (that hid the Promzone
+        # mount failure behind an HTTP 200 PNG).
+        lvl_dir = terrain_dir.parent
+        if not (lvl_dir / "level.cform").is_file() and not (
+            lvl_dir / "level"
+        ).is_file():
+            return None
         # [ISSUE-03] Clean concrete/bunker fallback texture for the 10 underground/indoor levels (e.g. l04u_labx18, labx8)
         im_ug = Image.new("RGB", (512, 512), (82, 84, 80))
         buf = io.BytesIO()
