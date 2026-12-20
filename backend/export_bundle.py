@@ -30,6 +30,7 @@ Data-format assumptions (from the existing code, no new formats):
 """
 from __future__ import annotations
 
+import difflib
 import json
 import logging
 import math
@@ -474,6 +475,140 @@ def collect_ltx_overrides(root: Path, project: str) -> Dict[str, Any]:
                 f"LTX overrides total {total} bytes (cap "
                 f"{LTX_OVERRIDE_MAX_TOTAL_BYTES}); export blocked"))
     return {"files": files, "warnings": warnings, "errors": errors}
+
+
+# Diff view (Paket W): unified diff of a project override against
+# its pre-edit snapshot.  The output is capped so a hand-filled
+# 16 MiB override cannot turn the LTX tab into an unbounded render
+# job; counts stay exact for every diff we do compute, and the
+# cases we refuse (no snapshot, binary content, absurd line counts)
+# say so instead of faking a diff against the mount cache -- the
+# cache may already contain the edit, so diffing against it would
+# lie about what changed.
+LTX_DIFF_MAX_LINES = 2000
+LTX_DIFF_MAX_INPUT_LINES = 50000
+
+
+def ltx_override_diff(root: Path, project: str,
+                      rel: str) -> Dict[str, Any]:
+    """Unified diff: pre-edit snapshot (original) vs. override.
+
+    Raises ValueError for a bad path and LtxOverrideNotFound when
+    no override exists.  A legacy override without a snapshot
+    returns ``diff_available: False`` with the reason -- never a
+    diff against the mount cache.  Text is decoded as cp1251 with
+    replacement, exactly like the editor load path."""
+    rel = _validate_ltx_rel(rel)
+    override = load_ltx_override(root, project, rel)
+    if override is None:
+        raise LtxOverrideNotFound(f"No LTX override saved for {rel}")
+    result: Dict[str, Any] = {
+        "path": rel,
+        "export_path": f"gamedata/configs/{rel}",
+        "project": project,
+        "override_bytes": len(override),
+        "has_original": False,
+        "diff_available": False,
+        "identical": False,
+        "added_lines": None,
+        "removed_lines": None,
+        "diff": "",
+        "diff_truncated": False,
+        "reason": "",
+    }
+    original = load_ltx_original(root, project, rel)
+    if original is None:
+        result["reason"] = (
+            "No pre-edit snapshot exists for this legacy override "
+            "(saved before snapshots were taken), so there is no "
+            "honest original to diff against. The mount cache is "
+            "not used as a substitute: it may already contain "
+            "this edit.")
+        return result
+    result["has_original"] = True
+    result["original_bytes"] = len(original)
+    result["identical"] = original == override
+    if b"\x00" in original or b"\x00" in override:
+        result["reason"] = (
+            "Original or override contains NUL bytes (not plain "
+            "LTX text); no text diff is shown.")
+        return result
+    orig_lines = original.decode("cp1251", "replace").splitlines()
+    over_lines = override.decode("cp1251", "replace").splitlines()
+    result["original_lines"] = len(orig_lines)
+    result["override_lines"] = len(over_lines)
+    if max(len(orig_lines), len(over_lines)) > LTX_DIFF_MAX_INPUT_LINES:
+        result["reason"] = (
+            f"File has more than {LTX_DIFF_MAX_INPUT_LINES} lines; "
+            "diff refused instead of risking a pathological "
+            "comparison. Byte counts and identity above are exact.")
+        return result
+    added = removed = 0
+    shown: List[str] = []
+    truncated = False
+    for line in difflib.unified_diff(
+            orig_lines, over_lines,
+            fromfile=f"original (pre-edit snapshot) configs/{rel}",
+            tofile=f"project override configs/{rel}",
+            lineterm="", n=3):
+        if line.startswith("+") and not line.startswith("+++"):
+            added += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            removed += 1
+        if len(shown) < LTX_DIFF_MAX_LINES:
+            shown.append(line)
+        else:
+            truncated = True
+    result.update({
+        "diff_available": True,
+        "added_lines": added,
+        "removed_lines": removed,
+        "diff": "\n".join(shown),
+        "diff_truncated": truncated,
+    })
+    if truncated:
+        result["reason"] = (
+            f"Diff display truncated to the first "
+            f"{LTX_DIFF_MAX_LINES} lines; the added/removed counts "
+            "cover the whole file.")
+    return result
+
+
+def _ltx_tree_stats(base: Path, cap: int = 10000) -> Dict[str, Any]:
+    """File/byte totals under *base* without following symlinks.
+
+    Paket W: trash and originals grow without rotation by design
+    (nothing is auto-deleted); making the growth visible is the
+    honest half of that decision.  The scan is capped and says so
+    instead of walking an unbounded hand-filled tree."""
+    files = total = 0
+    truncated = False
+    if base.is_dir() and not base.is_symlink():
+        for dirpath, dirnames, filenames in os.walk(
+                base, followlinks=False):
+            dirnames[:] = [d for d in dirnames
+                           if not (Path(dirpath) / d).is_symlink()]
+            for name in filenames:
+                fp = Path(dirpath) / name
+                if fp.is_symlink() or not fp.is_file():
+                    continue
+                if files >= cap:
+                    truncated = True
+                    break
+                files += 1
+                total += fp.stat().st_size
+            if truncated:
+                break
+    return {"files": files, "bytes": total, "truncated": truncated}
+
+
+def ltx_override_storage(root: Path, project: str) -> Dict[str, Any]:
+    """Sizes of the override side trees (trash + originals)."""
+    return {
+        "trash": _ltx_tree_stats(ltx_trash_dir(root, project)),
+        "originals": _ltx_tree_stats(
+            ltx_original_dir(root, project).parent),
+    }
 
 
 _LTX_TRASH_TOKEN_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{8}$")

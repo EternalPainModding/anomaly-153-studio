@@ -1010,7 +1010,44 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                             "has_original")}
                           for f in collected["files"]],
                 "errors": collected["errors"],
+                # Paket W: trash/originals grow without rotation
+                # by design (nothing auto-deleted); report the
+                # sizes so the growth is visible, not silent.
+                "storage": export_bundle.ltx_override_storage(
+                    ROOT, active_project),
             })
+            return
+
+        if path == "/api/ltx_overrides/diff":
+            # Paket W: unified diff of one override against its
+            # pre-edit snapshot.  Legacy overrides without a
+            # snapshot return diff_available=false with the reason
+            # (200 -- the override exists, only the original is
+            # missing); a missing override is an honest 404.
+            import export_bundle
+            rel = (qs.get("path", [""])[0] or "").strip()
+            if not rel:
+                self.send_json(
+                    {"ok": False, "code": "BAD_REQUEST",
+                     "error": "'path' query parameter is required"},
+                    400)
+                return
+            active_project = project_scope.active_project_id()
+            try:
+                result = export_bundle.ltx_override_diff(
+                    ROOT, active_project, rel)
+            except export_bundle.LtxOverrideNotFound as exc:
+                self.send_json(
+                    {"ok": False, "code": "LTX_OVERRIDE_NOT_FOUND",
+                     "error": str(exc)}, 404)
+                return
+            except (ValueError, PathTraversalError) as exc:
+                self.send_json(
+                    {"ok": False, "code": "INVALID_LTX_PATH",
+                     "error": str(exc)}, 400)
+                return
+            result["ok"] = True
+            self.send_json(result)
             return
 
         if path.startswith("/api/ltx/"):
