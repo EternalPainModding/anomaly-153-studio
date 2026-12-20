@@ -14,6 +14,17 @@ All notable changes to this project are documented in this file.
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ### Security & stability
+- Group multi-move (Paket X): a multi-selection can now be
+  shifted by a ΔX/ΔY/ΔZ delta atomically (one undo step, locked
+  groups refuse the whole move, AI ids rebound and counted
+  honestly); rotate/scale stay single-object. The config index
+  now reads LTX-editor overrides at the highest priority --
+  before, reference validation judged the pre-edit configs even
+  though the override ships in the export -- and LTX
+  save/delete/restore invalidate it. `config_index` and
+  `spawn_data` joined the central cache-invalidation registry,
+  and the project-generation guard now also covers
+  `import_mod` and `export_db0`.
 - LTX override diff view (Paket W): every project override in
   the LTX tab has a Diff button showing a unified diff against
   its pre-edit snapshot (+/- counts, capped display, exact

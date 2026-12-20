@@ -3680,3 +3680,122 @@ ist jetzt sichtbar, gelöscht wird weiter nichts automatisch).
 Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
 Tag/Release.** Nächster Schritt: Abschluss-Backup aktualisieren
 (Checkliste unten), dann Nils' Playtest nach `docs/PLAYTEST.md`.
+
+## Paket X: Gruppen-Multi-Move + Cache-/Guard-Lücken (20.12.2026, Nacht)
+
+### Priorisierung (ehrlich)
+
+Kandidaten waren Gruppen-Multi-Move, Dialog-Editor-Tiefe,
+Spawn-Katalog, Cache-Invalidierung und Projekt-Lock. Prüfung
+zuerst: Cache-Registry (B17) und Projekt-Generations-Guard
+existieren seit Phase 1.6 — aber mit echten Restlücken (unten).
+Dialog-Tiefe und Spawn-Katalog bleiben ohne Nils' Basis-Configs
+nicht ehrlich validierbar (0 Kampagnen/Dialoge in den Testdaten)
+und wurden bewusst nicht angefasst. Größtes lösbares Feature:
+Multi-Move — Multi-Select + Set Group gab es seit Paket N,
+Verschieben ging nur einzeln.
+
+### Gruppen-Multi-Move (`group_move`)
+
+- **Backend:** neue Placement-Op `group_move` (ids + dx/dy/dz in
+  Metern, Cap ±10.000 m/Achse, max. 1.000 IDs): atomar wie
+  `group_assign` — jede ID wird vor Mutation/Undo validiert
+  (existiert, gleiches Level, numerische Position, keine
+  gesperrte Gruppe), sonst verweigert der ganze Move ohne
+  Teilverschiebung. Ein Undo-Schritt für alle, Null-Delta ist
+  ehrlicher No-op ohne Undo-Verbrauch (auch bei Lock),
+  LVID/GVID-Rebind pro Objekt außerhalb des State-Locks mit
+  ehrlichem `ai_rebound`-Zähler statt stiller Annahme.
+  Rotation/Scale bleiben Einzelobjekt (kein Pivot-Konzept —
+  ehrlich so beschriftet, keine Gruppen-Hierarchie).
+- **UI:** ΔX/ΔY/ΔZ-Zeile + „Move Selected (N)“ im bestehenden
+  Placement-Panel (Tab-Layout unverändert), Auswahl-Label und
+  Hilfe-Texte angepasst („Set Group and Move Selected apply to
+  all; rotate/delete need a single selection“). Kein
+  optimistisches lokales Verschieben: bei Verweigerung zeigt
+  der Viewport die unverschobene Wahrheit. Fund in der
+  Sichtprüfung: Number-Inputs schnitten Werte durch die
+  Spinner ab — jetzt Text+`inputmode=decimal`, Parsing bleibt
+  strikt numerisch.
+
+### Cache-Invalidierung: zwei Registry-Lücken + blinder Index
+
+- `config_index` und `spawn_data` waren **nicht** in der
+  zentralen Cache-Registry (B17): nur Hot-Reload leerte den
+  Config-Index, ein Projektwechsel auf ein Projekt ohne
+  `gamedata/` (gleicher Cache-Key) servierte den alten Index
+  bis zum Neustart. Beide sind jetzt registriert;
+  Levelwechsel nimmt sie aus (nicht level-scoped, sonst
+  Config-Rescan/all.spawn-Reparse pro Levelwechsel),
+  Projekt-/Pfadwechsel und Hot-Reload droppen sie.
+- **Größerer Fund:** Der Config-Index las LTX-Editor-Overrides
+  gar nicht (nur project/gamedata > loose > VFS; der
+  Mount-Cache wird vom Index ebenfalls nicht gelesen, anders
+  als ein Server-Kommentar behauptete). Referenz-Validierung
+  urteilte also über den Pre-Edit-Stand, obwohl der Override
+  im Export gewinnt. Jetzt: Overrides zuerst (Origin
+  `project_override`, spiegelt die Export-Priorität), und
+  LTX-Save/Delete/Restore leeren den Index. Grenze ehrlich:
+  Hand-Edits im Override-Ordner sieht der Index erst nach
+  Hot-Reload/Projektwechsel (kein Datei-Watcher).
+
+### Projekt-Lock: Guard-Lücken geschlossen
+
+Der Generations-Guard kannte zwei projekt-schreibende Routen
+nicht: `/api/settings/import_mod` (importiert ins aktive
+Projekt) und `/api/export_db0` (exportiert das aktive Projekt).
+Ein vor einem Projektwechsel komponierter Request hätte ins
+neue Projekt importiert bzw. es exportiert. Beide stehen jetzt
+im Guard (Payloads ohne Projekt-/Generations-Felder passieren
+weiter, rückwärtskompatibel). Kein neues Locking-Modell —
+der Guard bleibt das Konzept, nur vollständig.
+
+### Sichtprüfung
+
+Headless Chromium (Playwright, SwiftShader), isolierte Kopie
+aus `git archive HEAD` außerhalb des Repos, kein Mount
+(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8794,
+danach beendet. Screenshots + `qa-results.json`:
+`~/workspace/your_files/playtest-2026-12-20/paket-x/`.
+
+- 3 Objekte per API platziert, Reload, alle 3 in der echten
+  Liste multi-selektiert („Move Selected (3)“, Label ehrlich,
+  `01`), Δ (10, 1.5, -2) eingetragen, echter Button-Klick →
+  Positionen exakt (10/12/14, 1.5, -2), Toast „Moved 3
+  object(s) … AI ids rebound for 0“ (kein AI-Graph ohne Mount,
+  ehrlich 0) (`02`).
+- Gruppe per API gesperrt, Move erneut geklickt → 400,
+  Positionen unverändert (`03`).
+- LTX-Override per API gespeichert → `GET /api/config_index`:
+  `origins: {project_override: 1}`, Quelle nennt die neue
+  Priorität. 0 Page-Errors; Responses ≥400 nur die
+  Mount-404s + der absichtliche Lock-400. Ehrlich: erster
+  QA-Lauf scheiterte, weil der Start-Tab nicht Map ist
+  (Panel unsichtbar) — zweiter Lauf mit `switchTab('map')`.
+
+### Tests
+
+`tests/test_paket_x_multimove_cache_guard.py` (10 Tests):
+Multi-Move atomar + ein Undo + Redo, Null-Delta-No-op,
+10 Verweigerungs-Fälle ohne Mutation/Undo (fehlend, falsches
+Level, leer/falscher Typ, NaN/Inf/Bool, Delta-/ID-Cap),
+Lock verweigert ganz, korrupte Position verweigert,
+AI-Rebind ehrlich gezählt (0 bei Fehler, 2 bei Erfolg),
+Override schattet Projekt im Index, Registry enthält und
+leert beide Caches, Frontend-/Server-Wiring inkl. Guard.
+Gesamtsuite: 653 → **663 grün** (1 env-gated Skip),
+Node-Syntaxchecks sauber. Ruff hier nicht installiert
+(CI prüft).
+
+### Offene Punkte / nächster Schritt
+
+Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
+inkl. Multi-Move + LTX-Override im Config-Index), Blocker 2
+(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
+(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie/
+Rotation um Pivot, Dialog-Editor-Tiefe + Spawn-Katalog
+(brauchen Basis-Configs), Trash-/Originals-Rotation (Nils'
+Entscheidung), globale Stores (Migration). Go/No-Go
+unverändert: **GO für Alpha-Vorbereitung, No-Go für
+Tag/Release.** Nächster Schritt: Abschluss-Backup
+aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
