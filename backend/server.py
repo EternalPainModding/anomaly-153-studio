@@ -38,6 +38,7 @@ import db0_vfs
 import v010_core_service
 import project_service
 import spawn_data_service
+import config_index_service
 try:
     import level_details_grass_service
 except Exception as _exc:  # present in repo: surface real errors
@@ -593,8 +594,16 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/all_spawn/reference_registry":
-            self.send_service_json(spawn_data_service.registry_summary(
-                spawn_data_service.reference_registry()))
+            # Combined registry summary: all.spawn (smart/level) +
+            # config index (npc/item/squad/task/dialog/string).
+            self.send_service_json(
+                spawn_data_service.combined_reference_registry()
+                ["summary"])
+            return
+
+        if path == "/api/config_index":
+            self.send_service_json(config_index_service.index_summary(
+                config_index_service.config_index()))
             return
 
         if path.startswith("/api/level_transitions/"):

@@ -576,14 +576,70 @@ def registry_summary(registry: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in registry.items() if k != "known_refs"}
 
 
+def combined_reference_registry() -> Dict[str, Any]:
+    """all.spawn registry merged with the Paket J config index.
+
+    all.spawn proves smart_terrain/level; the config index proves
+    npc/item/squad/task/dialog/string/profile/section only when the
+    mount is a full installation (core vanilla anchors present, no
+    skipped files -- see config_index_service).  Either source may be
+    unavailable; the other still resolves what it can, and
+    completeness never exceeds what a source actually proved.
+    """
+    registry = reference_registry()
+    try:
+        import config_index_service
+        config = config_index_service.config_index()
+        config_summary = config_index_service.index_summary(config)
+    except Exception as exc:  # index must never break validation
+        logger.warning("config index unavailable", exc_info=True)
+        config = {"available": False, "known_refs": {},
+                  "refs_complete_kinds": [], "info_producers": []}
+        config_summary = {"available": False, "error": str(exc)}
+    known: Dict[str, List[str]] = {}
+    for source in (registry, config):
+        for kind, values in (source.get("known_refs") or {}).items():
+            merged = set(known.get(kind, [])) | set(values)
+            known[kind] = sorted(merged)
+    complete_kinds = sorted(
+        set(registry.get("refs_complete_kinds") or [])
+        | set(config.get("refs_complete_kinds") or []))
+    summary = registry_summary(registry)
+    summary["config_index"] = config_summary
+    summary["refs_complete_kinds"] = complete_kinds
+    summary["combined_counts"] = {k: len(v) for k, v in known.items()}
+    not_proven = dict(registry.get("not_proven_kinds") or {})
+    for kind in complete_kinds:
+        not_proven.pop(kind, None)
+    if config.get("available") and not config.get(
+            "refs_complete_kinds"):
+        for kind in ("npc", "item", "squad", "task", "dialog",
+                     "string"):
+            not_proven.setdefault(
+                kind, "config index present but mount is not a "
+                      "proven full installation")
+    summary["not_proven_kinds"] = not_proven
+    return {
+        "available": bool(registry.get("available")
+                          or config.get("available")),
+        "known_refs": known,
+        "refs_complete_kinds": complete_kinds,
+        "external_info_producers": config.get("info_producers", []),
+        "summary": summary,
+    }
+
+
 def enrich_validation_payload(body: Any) -> Any:
-    """Attach the all.spawn registry to a validate_graph payload.
+    """Attach the combined reference registry to a validate payload.
 
     Caller-supplied ``known_refs``/``refs_complete`` always win;
-    ``use_spawn_registry: false`` opts out.  When all.spawn is
-    unavailable the payload still validates, with the registry
-    honestly reported as unavailable (partial-registry semantics
-    from Paket G: unresolved refs are reported, not errors).
+    ``use_spawn_registry: false`` opts out.  When neither all.spawn
+    nor configs are available the payload still validates, with the
+    registry honestly reported as unavailable (partial-registry
+    semantics from Paket G: unresolved refs are reported, not
+    errors).  Config info-portion producers ride along so the
+    simulation can label external infos that a mounted dialog/config
+    actually grants.
     """
     if not isinstance(body, dict):
         return body
@@ -591,12 +647,15 @@ def enrich_validation_payload(body: Any) -> Any:
         return body
     if "known_refs" in body or body.get("refs_complete"):
         return body
-    registry = reference_registry()
+    combined = combined_reference_registry()
     enriched = dict(body)
-    enriched["reference_registry"] = registry_summary(registry)
-    if registry.get("available"):
-        enriched["known_refs"] = registry["known_refs"]
+    enriched["reference_registry"] = combined["summary"]
+    if combined["available"]:
+        enriched["known_refs"] = combined["known_refs"]
         if "refs_complete_kinds" not in enriched:
             enriched["refs_complete_kinds"] = \
-                registry["refs_complete_kinds"]
+                combined["refs_complete_kinds"]
+        if "external_info_producers" not in enriched:
+            enriched["external_info_producers"] = \
+                combined["external_info_producers"]
     return enriched
