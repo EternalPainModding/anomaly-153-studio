@@ -592,6 +592,11 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 patrol_limit=patrol_limit))
             return
 
+        if path == "/api/all_spawn/reference_registry":
+            self.send_service_json(spawn_data_service.registry_summary(
+                spawn_data_service.reference_registry()))
+            return
+
         if path.startswith("/api/level_transitions/"):
             lvl = unquote(path.split("/api/level_transitions/")[1])
             self.send_service_json(
@@ -1084,6 +1089,10 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/quests/validate_graph":
+            # Paket H: enrich with the cross-level all.spawn
+            # reference registry unless the caller supplied its own
+            # registry or opted out (use_spawn_registry: false).
+            body = spawn_data_service.enrich_validation_payload(body)
             self.send_json(v010_core_service.validate_quest_or_dialog_graph(body))
             return
 

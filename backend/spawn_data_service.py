@@ -37,6 +37,13 @@ logger = logging.getLogger(__name__)
 _CACHE: Dict[Tuple[Any, ...], Any] = {}
 _CACHE_LOCK = threading.RLock()
 _CACHE_MAX_ENTRIES = 24
+_REGISTRY_CACHE: Dict[str, Any] = {}
+# Serializes cold parses: without it, N parallel validate_graph
+# requests each parsed the ~115 MB all.spawn at once (Paket H
+# registry enrichment made validate_graph a parse trigger) and
+# timed out under GIL contention.  RLock: level_spawns calls
+# _parsed twice sequentially, never nested, but stay safe.
+_PARSE_LOCK = threading.RLock()
 
 _LEVEL_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
@@ -61,6 +68,7 @@ def _cache_put(key: Tuple[Any, ...], value: Any) -> None:
 def clear_cache() -> None:
     with _CACHE_LOCK:
         _CACHE.clear()
+    _REGISTRY_CACHE.clear()
 
 
 def _loose_file(anomaly_path: str, rel: str) -> Optional[Path]:
@@ -147,6 +155,13 @@ def _read_spawn_bytes(rel: str) -> Tuple[Optional[bytes], Dict[str, Any]]:
 def _parsed(rel: str, kind: str,
             level_name: Optional[str] = None) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
     """Parse (cached) or return (None, error_dict)."""
+    with _PARSE_LOCK:
+        return _parsed_locked(rel, kind, level_name)
+
+
+def _parsed_locked(rel: str, kind: str,
+                   level_name: Optional[str] = None
+                   ) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
     data, info = _read_spawn_bytes(rel)
     if data is None:
         return None, info
@@ -441,3 +456,147 @@ def level_spawns(level_name: str) -> Dict[str, Any]:
         "warnings": warnings,
         "read_only": True,
     }
+
+
+# ---------------------------------------------------------------------------
+# Paket H: level-crossing quest reference registry from all.spawn
+# ---------------------------------------------------------------------------
+
+
+def reference_registry() -> Dict[str, Any]:
+    """Cross-level name registry for quest reference validation.
+
+    Built from the parsed all.spawn: every entity name/section,
+    smart-terrain names, game-graph level names, patrol names and
+    numeric story ids, across *all* levels (the Paket G registry
+    only knew placed objects + the current level's spawns, so a
+    quest bound to an NPC on another level looked deleted).
+
+    Completeness is honest and per kind: all.spawn *proves* the
+    smart_terrain and level namespaces (554 smarts / 39 levels in
+    the New Levels test data, count-verified by the parser), so a
+    missing smart/level is a real error when the parse is clean.
+    It does NOT prove npc/item/squad/target: NPC character ids
+    (e.g. ``esc_2_12_stalker_wolf``), item sections and squad
+    sections live in configs and simulation, not in all.spawn, so
+    those kinds resolve when present but never error when absent.
+    Any parser warning (GUID/level-count mismatch, unknown chunks,
+    missing graph) or unresolved entity level downgrades the whole
+    registry to incomplete instead of claiming proof it lacks.
+    """
+    result, info = get_all_spawn()
+    if result is None:
+        return {"ok": False, "available": False,
+                "code": info.get("code"),
+                "error": info.get("error"),
+                "refs_complete_kinds": [],
+                "incomplete_reasons": [
+                    f"all.spawn unavailable: {info.get('error')}"]}
+    header = result.get("header") or {}
+    cache_key = (header.get("spawn_guid"), header.get("entity_count"),
+                 result.get("size_bytes"))
+    cached = _REGISTRY_CACHE.get("registry")
+    if cached is not None and _REGISTRY_CACHE.get("key") == cache_key:
+        return cached
+
+    entities = result["entities"]
+    graph = result.get("graph") or {}
+    levels = [lvl["name"] for lvl in graph.get("levels", [])]
+    names = sorted({e["name"] for e in entities if e.get("name")})
+    sections = sorted({e["section"] for e in entities
+                       if e.get("section")})
+    smarts = sorted({e["name"] for e in entities
+                     if e.get("section") == "smart_terrain"
+                     and e.get("name")})
+    patrols = sorted({p["name"] for p in result.get("patrols", [])
+                      if p.get("name")})
+    story_ids = sorted({str(e["story_id"]) for e in entities
+                        if e.get("story_id") is not None})
+    unresolved = sum(1 for e in entities if not e.get("level"))
+
+    reasons: List[str] = []
+    if not graph:
+        reasons.append("all.spawn has no game graph chunk; level "
+                       "names cannot be proven")
+    reasons.extend(result.get("warnings") or [])
+    if unresolved:
+        reasons.append(
+            f"{unresolved} entities have no resolved level "
+            "(GVID outside the game graph); spawn/graph mismatch")
+    if header.get("entity_count") != len(entities):
+        reasons.append(
+            f"header entity_count={header.get('entity_count')} but "
+            f"{len(entities)} entities parsed")
+    if graph and header.get("level_count") != len(levels):
+        reasons.append(
+            f"header level_count={header.get('level_count')} but "
+            f"graph lists {len(levels)} levels")
+    complete = not reasons
+    registry = {
+        "ok": True,
+        "available": True,
+        "source": result.get("source"),
+        "entity_count": len(entities),
+        "level_count": len(levels),
+        "unresolved_level_entities": unresolved,
+        "counts": {"names": len(names), "sections": len(sections),
+                   "smart_terrains": len(smarts),
+                   "levels": len(levels), "patrols": len(patrols),
+                   "story_ids": len(story_ids)},
+        "known_refs": {
+            "smart_terrain": smarts,
+            "level": levels,
+            "npc": names,
+            "target": names,
+            "section": sections,
+            "patrol": patrols,
+            "story_id": story_ids,
+        },
+        # Only these kinds may become MISSING_REFERENCE errors.
+        "refs_complete_kinds": (["smart_terrain", "level"]
+                                if complete else []),
+        "complete": complete,
+        "incomplete_reasons": reasons,
+        "not_proven_kinds": {
+            "npc": "character ids live in configs/simulation, "
+                   "not only in all.spawn",
+            "item": "item sections live in configs",
+            "squad": "squad sections live in configs",
+            "target": "plain targets mix NPC/smart/item names",
+        },
+        "warnings": result.get("warnings") or [],
+    }
+    _REGISTRY_CACHE["key"] = cache_key
+    _REGISTRY_CACHE["registry"] = registry
+    return registry
+
+
+def registry_summary(registry: Dict[str, Any]) -> Dict[str, Any]:
+    """Registry without the (large) name lists, for API responses."""
+    return {k: v for k, v in registry.items() if k != "known_refs"}
+
+
+def enrich_validation_payload(body: Any) -> Any:
+    """Attach the all.spawn registry to a validate_graph payload.
+
+    Caller-supplied ``known_refs``/``refs_complete`` always win;
+    ``use_spawn_registry: false`` opts out.  When all.spawn is
+    unavailable the payload still validates, with the registry
+    honestly reported as unavailable (partial-registry semantics
+    from Paket G: unresolved refs are reported, not errors).
+    """
+    if not isinstance(body, dict):
+        return body
+    if body.get("use_spawn_registry") is False:
+        return body
+    if "known_refs" in body or body.get("refs_complete"):
+        return body
+    registry = reference_registry()
+    enriched = dict(body)
+    enriched["reference_registry"] = registry_summary(registry)
+    if registry.get("available"):
+        enriched["known_refs"] = registry["known_refs"]
+        if "refs_complete_kinds" not in enriched:
+            enriched["refs_complete_kinds"] = \
+                registry["refs_complete_kinds"]
+    return enriched
