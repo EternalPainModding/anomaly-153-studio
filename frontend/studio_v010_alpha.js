@@ -2335,15 +2335,23 @@
   };
 
   window.refreshPlacedObjectsForLevel = function (levelName) {
-    fetch("/api/placement/action", {
+    const level = levelName || window.currentLevel || "l01_escape";
+    return fetch("/api/placement/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ op: "list", level: levelName || window.currentLevel || "l01_escape" }),
+      body: JSON.stringify({ op: "list", level }),
     })
       .then((r) => r.json())
       .then((d) => {
+        // Stale guard (N-01): a slow list response for a level the
+        // user already left must not overwrite the current list.
+        if (window.currentLevel && window.currentLevel !== level) return;
         if (d.objects) {
           window.placedStudioObjects = d.objects;
+          if (window.selectedStudioObjectId &&
+              !d.objects.some((o) => o.id === window.selectedStudioObjectId)) {
+            window.selectedStudioObjectId = null;
+          }
           renderPlaced3DObjectsOnMap();
         }
       })
@@ -2628,19 +2636,9 @@
           })
           .catch(() => {});
       }
-      fetch("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ op: "list", level: window.currentLevel || "l01_escape" }),
-      })
-        .then((r) => r.json())
-        .then((d) => {
-          if (d.objects) {
-            window.placedStudioObjects = d.objects;
-            renderPlaced3DObjectsOnMap();
-          }
-        })
-        .catch(() => {});
+      // N-01: same refresh path as level loads (with stale guard);
+      // the level load itself refreshes again for the real level.
+      window.refreshPlacedObjectsForLevel?.(window.currentLevel || "l01_escape");
     }, 350);
 
     setInterval(pollConsoleLogs, 2500);

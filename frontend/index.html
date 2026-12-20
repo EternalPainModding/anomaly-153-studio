@@ -1906,6 +1906,10 @@ async function loadLevel3DInner(levelName, loadToken) {
   if (loadToken !== levelLoadToken) return;
   loadedLevelName = levelName;
   updateSpawnSaveButtonState();
+  // N-01: placed objects live in backend state; without this fetch the
+  // list showed the init-time level's objects (usually 0) until the
+  // first place on the new level returned the real list.
+  window.refreshPlacedObjectsForLevel?.(levelName);
 
   // Automatically load the first batch of real textured 3D OGF models for spawns!
   if (document.getElementById('chkSpawnModels').checked) {
