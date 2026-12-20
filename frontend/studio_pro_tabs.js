@@ -29,17 +29,269 @@
   let rulerActive = false;
   let rulerPoints = [];
   let rulerGroup = null;
+  // Paket AI: the last two window.prompt flows (camera bookmark,
+  // mod-archive export) are gone.  The validation cores below are
+  // pure so tests can execute them under Node; they mirror the
+  // backend sanitizers exactly instead of guessing what will be
+  // written (quest_logic_service.build_moddb_addon_zip +
+  // path_security.sanitize_component).
+  const CAM_BOOKMARK_MAX = 100;
+  const CAM_BOOKMARK_NAME_MAX = 80;
+
+  function cameraBookmarkSanitizeList(parsed) {
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const b of parsed) {
+      if (!b || typeof b.name !== "string") continue;
+      const name = b.name.trim().replace(/\s+/g, " ");
+      if (!name || name.length > CAM_BOOKMARK_NAME_MAX) continue;
+      if (!Array.isArray(b.pos) || b.pos.length !== 3
+          || !b.pos.every(Number.isFinite)) continue;
+      if (!Array.isArray(b.target) || b.target.length !== 3
+          || !b.target.every(Number.isFinite)) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ name, pos: b.pos.slice(), target: b.target.slice() });
+      if (out.length >= CAM_BOOKMARK_MAX) break;
+    }
+    return out;
+  }
+
+  function cameraBookmarkValidateName(raw, existingNames) {
+    const name = String(raw || "").trim().replace(/\s+/g, " ");
+    if (!name) {
+      return { ok: false,
+        error: "Bookmark name is empty -- type one first. Nothing was saved." };
+    }
+    if (name.length > CAM_BOOKMARK_NAME_MAX) {
+      return { ok: false,
+        error: `Bookmark name is ${name.length} characters (max ${CAM_BOOKMARK_NAME_MAX}). Nothing was saved.` };
+    }
+    if ((existingNames || []).some(
+        (n) => String(n).toLowerCase() === name.toLowerCase())) {
+      return { ok: false,
+        error: `A camera bookmark named "${name}" already exists -- pick another name or delete the old one. Nothing was overwritten.` };
+    }
+    if ((existingNames || []).length >= CAM_BOOKMARK_MAX) {
+      return { ok: false,
+        error: `Already ${CAM_BOOKMARK_MAX} camera bookmarks -- delete one first. Nothing was saved.` };
+    }
+    return { ok: true, name };
+  }
+
+  function modArchiveSanitizeName(raw) {
+    // Mirror of build_moddb_addon_zip safe_name, minus its
+    // empty-string fallback: the panel refuses emptiness itself.
+    return String(raw || "").trim()
+      .replace(/[^A-Za-z0-9_\-]+/g, "_").replace(/^_+|_+$/g, "");
+  }
+
+  function modArchiveSanitizeVersion(raw) {
+    // Mirror of sanitize_component(version, fallback="1.0.0")
+    // after the backend's (version or "1.0.0").strip().
+    let text = String(raw || "").trim() || "1.0.0";
+    text = text.replace(/\\/g, "/").split("/").pop().trim();
+    text = text.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._]+|[._]+$/g, "");
+    if (!text || text === "." || text === "..") return "1.0.0";
+    return text.slice(0, 128);
+  }
+
+  function modArchiveValidateInput(nameRaw, versionRaw, authorRaw) {
+    const modName = String(nameRaw || "").trim();
+    if (!modName) {
+      return { ok: false,
+        error: "Mod archive name is empty -- enter one. Nothing was exported." };
+    }
+    if (modName.length > 128) {
+      return { ok: false,
+        error: `Mod archive name is ${modName.length} characters (backend max 128). Nothing was exported.` };
+    }
+    const author = String(authorRaw || "").trim();
+    if (author.length > 4096) {
+      return { ok: false,
+        error: `Author is ${author.length} characters (backend max 4096). Nothing was exported.` };
+    }
+    const safeName = modArchiveSanitizeName(modName)
+      || "Anomaly_Studio_Addon";
+    const version = modArchiveSanitizeVersion(versionRaw);
+    return {
+      ok: true, modName, safeName, version, author,
+      zipFilename: `${safeName}_v${version}.zip`,
+      sanitized: safeName !== modName
+        || version !== (String(versionRaw || "").trim() || "1.0.0"),
+      authorDefaulted: !author,
+    };
+  }
+
   let cameraBookmarks = (() => {
     try {
-      const parsed = JSON.parse(localStorage.getItem("anomaly_cam_bookmarks_v1") || "[]");
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter((b) => b && typeof b.name === "string"
-        && Array.isArray(b.pos) && b.pos.length === 3 && b.pos.every(Number.isFinite)
-        && Array.isArray(b.target) && b.target.length === 3 && b.target.every(Number.isFinite));
+      return cameraBookmarkSanitizeList(
+        JSON.parse(localStorage.getItem("anomaly_cam_bookmarks_v1") || "[]"));
     } catch (e) {
       return [];
     }
   })();
+
+  function persistCameraBookmarks() {
+    try {
+      localStorage.setItem(
+        "anomaly_cam_bookmarks_v1", JSON.stringify(cameraBookmarks));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Paket AI: mod-archive export panel instead of a window.prompt
+  // with hardcoded version/author.  Preview shows the exact zip
+  // filename the backend will write under exports/ (sanitizing
+  // announced), empty/overlong names are refused before any
+  // request, the export button is disabled while running (a
+  // double-click used to race two exports onto the same file),
+  // and network/JSON failures land in the status line instead of
+  // an unhandled rejection with no feedback.
+  function ensureModArchivePanel() {
+    let panel = document.getElementById("modArchivePanel");
+    if (panel) return panel;
+    panel = document.createElement("div");
+    panel.id = "modArchivePanel";
+    panel.style.cssText = "display:none;position:fixed;inset:0;z-index:100000;"
+      + "background:rgba(2,6,16,0.72);align-items:center;justify-content:center;";
+    panel.innerHTML = `
+      <div style="background:#0f172a;border:1px solid #10b981;border-radius:10px;
+                  padding:16px 18px;width:min(480px,92vw);color:#e2e8f0;
+                  display:flex;flex-direction:column;gap:8px;">
+        <div style="font-weight:700;font-size:14px;color:#34d399;">Export All Custom (.zip)</div>
+        <div style="font-size:11px;color:#94a3b8;">
+          Packages all custom quests, dialogs, string tables and 3D
+          spawns into a Mod Organizer 2 / ModDB ready .zip under
+          <code>exports/</code> (local only, then downloaded).
+          An existing archive with the same filename is replaced.
+        </div>
+        <label style="font-size:11px;color:#cbd5e1;">Mod archive name
+          <input type="text" id="inpModArchiveName" class="search-box" maxlength="128"
+                 value="Anomaly_153_Custom_Quest_Mod"
+                 style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
+        </label>
+        <label style="font-size:11px;color:#cbd5e1;">Version
+          <input type="text" id="inpModArchiveVersion" class="search-box" maxlength="128"
+                 value="1.0.0"
+                 style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
+        </label>
+        <label style="font-size:11px;color:#cbd5e1;">Author (readme / meta.ini)
+          <input type="text" id="inpModArchiveAuthor" class="search-box" maxlength="4096"
+                 value="EternalPain"
+                 style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
+        </label>
+        <div id="lblModArchivePreview" style="font-size:11px;color:#94a3b8;font-family:monospace;"></div>
+        <div id="lblModArchiveStatus" style="font-size:11px;color:#cbd5e1;"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" class="btn" id="btnModArchiveClose" style="padding:5px 10px;font-size:12px;">Close</button>
+          <button type="button" class="btn primary" id="btnModArchiveExport" style="padding:5px 10px;font-size:12px;">Export .zip</button>
+        </div>
+      </div>`;
+    document.body.appendChild(panel);
+
+    const inpName = panel.querySelector("#inpModArchiveName");
+    const inpVersion = panel.querySelector("#inpModArchiveVersion");
+    const inpAuthor = panel.querySelector("#inpModArchiveAuthor");
+    const preview = panel.querySelector("#lblModArchivePreview");
+    const status = panel.querySelector("#lblModArchiveStatus");
+    const exportBtn = panel.querySelector("#btnModArchiveExport");
+    const validate = () => modArchiveValidateInput(
+      inpName.value, inpVersion.value, inpAuthor.value);
+    const refreshPreview = () => {
+      const v = validate();
+      preview.textContent = v.ok
+        ? `Will write exports/${v.zipFilename}`
+          + (v.sanitized ? " (name/version sanitized to this form)" : "")
+          + (v.authorDefaulted
+            ? " -- author empty, backend default author is used" : "")
+        : v.error;
+    };
+    panel._refreshModArchivePreview = refreshPreview;
+    [inpName, inpVersion, inpAuthor].forEach((el) =>
+      el.addEventListener("input", refreshPreview));
+    const close = () => { panel.style.display = "none"; };
+    panel.querySelector("#btnModArchiveClose")
+      .addEventListener("click", close);
+    panel.addEventListener("click", (ev) => {
+      if (ev.target === panel) close();
+    });
+    panel.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") close();
+    });
+    exportBtn.addEventListener("click", async () => {
+      const v = validate();
+      if (!v.ok) {
+        status.textContent = v.error;
+        status.style.color = "#f87171";
+        return;
+      }
+      exportBtn.disabled = true;
+      status.textContent = "Exporting…";
+      status.style.color = "#cbd5e1";
+      try {
+        const res = await fetch("/api/quests/export_mod", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mod_name: v.modName,
+            version: v.version,
+            author: v.author,
+            include_loadscreen: true,
+          }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok || !out.ok || !out.download_url) {
+          throw new Error(out.error || `HTTP ${res.status}`);
+        }
+        const a = document.createElement("a");
+        a.href = out.download_url;
+        a.download = out.zip_filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        const warnings = Array.isArray(out.warnings) ? out.warnings : [];
+        const fileCount = Array.isArray(out.included_files)
+          ? out.included_files.length : 0;
+        status.textContent =
+          `Created exports/${out.zip_filename} (${out.size_bytes} bytes, `
+          + `${fileCount} included file(s)).`
+          + (warnings.length
+            ? ` Warnings: ${warnings.join("; ")}` : "");
+        status.style.color = warnings.length ? "#facc15" : "#7ee787";
+        (window.showStudioToast || console.log)(
+          `Local mod archive created: exports/${out.zip_filename} `
+          + `(${out.size_bytes} bytes, ${fileCount} file(s))`
+          + (warnings.length
+            ? `\nWarnings: ${warnings.join("; ")}` : ""),
+          warnings.length > 0);
+      } catch (err) {
+        status.textContent =
+          `Mod archive export failed: ${err.message || err}. `
+          + "Nothing was downloaded.";
+        status.style.color = "#f87171";
+        (window.showStudioToast || console.error)(
+          `Mod archive export failed: ${err.message || err}`, true);
+      } finally {
+        exportBtn.disabled = false;
+      }
+    });
+    refreshPreview();
+    return panel;
+  }
+
+  function openModArchivePanel() {
+    const panel = ensureModArchivePanel();
+    panel.style.display = "flex";
+    panel._refreshModArchivePreview?.();
+    const inp = panel.querySelector("#inpModArchiveName");
+    inp.focus();
+    inp.select();
+  }
 
   function get3DScene() { return window.mapScene || (typeof mapScene !== "undefined" ? mapScene : null); }
   function get3DCamera() { return window.mapCamera || (typeof mapCamera !== "undefined" ? mapCamera : null); }
@@ -295,7 +547,7 @@
             <div style="background:#111826;border:1px solid #1f2a3c;border-radius:8px;padding:16px;">
               <h3 style="color:#4ade80;font-size:15px;margin-top:0;">Tab 2 — 3D World & Eden Placement</h3>
               <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li><b>Camera Controls:</b> Left-click orbit, Ctrl/Cmd+left-drag pan, scroll wheel zoom, <code>Arrow Keys + PgUp/PgDn</code> for free flight, or Eden-style: <b>hold right mouse button</b> to look around with the mouse while <code>WASD</code> flies and <code>Q/E</code> sink/rise (Shift = fast). Without RMB held, W/E/S/Q keep their gizmo/director meanings. While a level loads, the inspector shows the phase, elapsed time and pending textures, and <b>Cancel load</b> stops the level-data download (texture builds already started on the server may finish in the background and are discarded; Save stays blocked until a level loads successfully). The <b>History</b> panel in the right inspector lists every undo/redo step (placed objects, spawns, graph, visuals) -- click an entry to jump straight there; if a step in between refuses, the toast says how many of the requested steps were applied.</li>
+                <li><b>Camera Controls:</b> Left-click orbit, Ctrl/Cmd+left-drag pan, scroll wheel zoom, <code>Arrow Keys + PgUp/PgDn</code> for free flight, or Eden-style: <b>hold right mouse button</b> to look around with the mouse while <code>WASD</code> flies and <code>Q/E</code> sink/rise (Shift = fast). Without RMB held, W/E/S/Q keep their gizmo/director meanings. While a level loads, the inspector shows the phase, elapsed time and pending textures, and <b>Cancel load</b> stops the level-data download (texture builds already started on the server may finish in the background and are discarded; Save stays blocked until a level loads successfully). Camera bookmarks: type a name next to <b>Kamera-Pos</b> and click <b>Save view</b> (Enter works too; duplicate names are refused, nothing is overwritten), pick an entry to jump there, <b>Delete view</b> removes the selected one -- stored in this browser only. The <b>History</b> panel in the right inspector lists every undo/redo step (placed objects, spawns, graph, visuals) -- click an entry to jump straight there; if a step in between refuses, the toast says how many of the requested steps were applied.</li>
                 <li><b>Place Object:</b> Pick a <b>Quick-Spawn Preset</b> at the top, click <b>Place Object</b>, and click directly on the 3D terrain (automatic AI node lookup for LVID/GVID).</li>
                 <li><b>Multi-Select & Ruler:</b> <code>Shift + Left-Drag</code> draws a marquee selection box; <code>3D Ruler</code> measures distances in meters; <code>Ctrl+Z / Ctrl+Y</code> provides <b>200-step Undo/Redo</b>.</li>
                 <li><b>View modes & gizmo axes:</b> <b>Layers & Visibility</b> has <b>Wireframe (Alt+W)</b> and <b>Plain (no textures)</b> -- plain hides textures on level geometry, spawn OGFs and placed objects (flat colours, terrain vertex colours) so shapes stay readable; markers/rings keep their colours and switching back restores the exact textures. The <b>Gizmo: World/Local</b> select switches the transform gizmo between map axes and the selected object's own rotated axes (scale is always local); the choice is remembered in this browser.</li>
@@ -309,6 +561,7 @@
                 <li>Open Tab <b>1. Story, Dialog & Quest Builder</b>.</li>
                 <li>Select a campaign at the top left, or <b>Custom graph</b> for your own nodes without a campaign. Your saved graph per campaign/dialog/custom canvas is restored on load; <b>Reset Graph…</b> returns it to the fresh config state (asks first, keeps a backup, Ctrl+Z undoes).</li>
                 <li>Click any node in the <b>visual node graph</b>: The right inspector shows the live <b>Quest Title & Description (EN / RU)</b>, preconditions (<code>condlist</code>), rewards (<code>on_complete</code>), and linked dialogs.</li>
+                <li><b>Export All Custom (.zip)</b> (quest toolbar) opens a panel -- set mod archive name, version and author and check the preview line (exact <code>exports/&lt;name&gt;_v&lt;version&gt;.zip</code> filename, sanitizing announced) before exporting; an existing archive with the same filename is replaced, warnings are shown in the panel, and a failed export says so instead of downloading nothing silently.</li>
                 <li><b>Item Cloner</b> (quest toolbar) opens a panel -- pick a verified quest-item template, set the new section ID and inventory display name, and check the preview line (exact section and <code>inv_name = st_&lt;section&gt;_name</code> string id) before cloning. Cloning an existing section ID replaces that custom item, and the result line says so.</li>
                 <li>Under <b>Loadscreen Tips</b> you can edit the loadscreen strings from the mounted configs (<code>ls_header</code>, <code>ls_tip_1</code> ..) or add custom tips; the badge shows the real count.</li>
               </ul>
@@ -3636,50 +3889,67 @@
       const liveOnComp = document.getElementById("qiOnComplete")?.value ?? (qn.on_complete || "%=reward_random_money(4500:6000)%");
 
       const safeModName = `MO2_Quest_${liveId.replace(/[^A-Za-z0-9_\-]+/g, "_")}`;
-      const res = await fetch("/api/quests/export_mod", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mod_name: safeModName,
-          version: "1.0.0",
-          author: "EternalPain",
-          description: `Standalone S.T.A.L.K.E.R. Anomaly 1.5.3 Quest Addon: ${liveTitleEn} (${liveId})`,
-          single_quest_id: liveId,
-          single_quest_node: {
-            id: liveId,
-            title: qn.title_id || `st_${liveId}_title`,
-            title_text: liveTitleEn,
-            title_ru: liveTitleRu,
-            descr: qn.descr_id || `st_${liveId}_descr`,
-            descr_text: liveDescrEn,
-            descr_ru: liveDescrRu,
-            icon: qn.icon || "ui_inGame2_Put_v_pripyat",
-            prior: qn.prior || 25,
-            storyline: Boolean(qn.storyline),
-            target_functor: liveTarget,
-            status_functor: qn.status_functor || "fetch_task_Need_return",
-            condlist_0: liveCond0,
-            on_init: qn.on_init || "",
-            on_complete: liveOnComp,
-            on_fail: qn.on_fail || "",
-          },
-        }),
-      });
-      const out = await res.json();
-      if (out && out.ok && out.download_url) {
-        if (!new URLSearchParams(window.location.search).get("qa_auto")) {
-          const a = document.createElement("a");
-          a.href = out.download_url;
-          a.download = out.zip_filename;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
+      // Paket AI: honest failure -- this used to return silently
+      // on ok:false and throw unhandled on network/JSON errors,
+      // so a failed export looked exactly like a successful one
+      // that just had not downloaded yet.
+      let out;
+      try {
+        const res = await fetch("/api/quests/export_mod", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mod_name: safeModName,
+            version: "1.0.0",
+            author: "EternalPain",
+            description: `Standalone S.T.A.L.K.E.R. Anomaly 1.5.3 Quest Addon: ${liveTitleEn} (${liveId})`,
+            single_quest_id: liveId,
+            single_quest_node: {
+              id: liveId,
+              title: qn.title_id || `st_${liveId}_title`,
+              title_text: liveTitleEn,
+              title_ru: liveTitleRu,
+              descr: qn.descr_id || `st_${liveId}_descr`,
+              descr_text: liveDescrEn,
+              descr_ru: liveDescrRu,
+              icon: qn.icon || "ui_inGame2_Put_v_pripyat",
+              prior: qn.prior || 25,
+              storyline: Boolean(qn.storyline),
+              target_functor: liveTarget,
+              status_functor: qn.status_functor || "fetch_task_Need_return",
+              condlist_0: liveCond0,
+              on_init: qn.on_init || "",
+              on_complete: liveOnComp,
+              on_fail: qn.on_fail || "",
+            },
+          }),
+        });
+        out = await res.json().catch(() => ({}));
+        if (!res.ok || !out.ok || !out.download_url) {
+          throw new Error(out.error || `HTTP ${res.status}`);
         }
-        const msg = `Exported MO2/ModDB .zip: ${out.zip_filename} (${out.size_bytes} bytes, saved in exports/${out.zip_filename})`;
+      } catch (err) {
+        const msg = `Single-quest export failed: ${err.message || err}. `
+          + "Nothing was downloaded.";
         const msgEl = document.getElementById("qiSaveMsg");
         if (msgEl) msgEl.textContent = msg;
-        (window.showStudioToast || console.log)(msg, false);
+        (window.showStudioToast || console.error)(msg, true);
+        return { ok: false, error: String(err.message || err) };
       }
+      if (!new URLSearchParams(window.location.search).get("qa_auto")) {
+        const a = document.createElement("a");
+        a.href = out.download_url;
+        a.download = out.zip_filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      const warnings = Array.isArray(out.warnings) ? out.warnings : [];
+      const msg = `Exported MO2/ModDB .zip: ${out.zip_filename} (${out.size_bytes} bytes, saved in exports/${out.zip_filename})`
+        + (warnings.length ? ` Warnings: ${warnings.join("; ")}` : "");
+      const msgEl = document.getElementById("qiSaveMsg");
+      if (msgEl) msgEl.textContent = msg;
+      (window.showStudioToast || console.log)(msg, warnings.length > 0);
       return out;
     };
 
@@ -3955,33 +4225,10 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       window.exportSingleQuestMo2Zip();
     });
 
-    // 1-Click Local Mod Archive (.zip) Output (NO upload, strictly local disk + browser download)
-    document.getElementById("btnExportModZip")?.addEventListener("click", async () => {
-      const modName = prompt("Local Mod Archive Name (saved under exports/):", "Anomaly_153_Custom_Quest_Mod");
-      if (!modName) return;
-      const res = await fetch("/api/quests/export_mod", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mod_name: modName,
-          version: "1.0.0",
-          author: "EternalPain",
-          include_loadscreen: true,
-        }),
-      });
-      const out = await res.json();
-      if (out.ok && out.download_url) {
-        const a = document.createElement("a");
-        a.href = out.download_url;
-        a.download = out.zip_filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        (window.showStudioToast || alert)(`Local mod archive created!\n\nFile: ${out.zip_path}\nSize: ${out.size_bytes} bytes\nIncluded files:\n- ${out.included_files.join("\n- ")}`);
-      } else {
-        // Paket R: honest failure instead of silent nothing.
-        (window.showStudioToast || alert)(`Mod archive export failed: ${out.error || ("HTTP " + res.status)}`, true);
-      }
+    // Paket AI: panel instead of window.prompt (see
+    // ensureModArchivePanel).  Local disk + browser download only.
+    document.getElementById("btnExportModZip")?.addEventListener("click", () => {
+      openModArchivePanel();
     });
   }
 
@@ -4247,10 +4494,12 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     wrap.style.alignItems = "center";
     wrap.innerHTML = `
       <button class="btn" id="btn3DRuler" title="3D Ruler: Click two points on the map to measure distance in meters" style="padding:5px 9px;font-size:12px;">Ruler: <span id="rulerDistText">Off</span></button>
-      <select id="camBookmarkSelect" class="search-box" style="width:135px;padding:4px 6px;font-size:11px;margin:0;">
+      <select id="camBookmarkSelect" class="search-box" style="width:135px;padding:4px 6px;font-size:11px;margin:0;" title="Jump to a saved camera bookmark (stored in this browser)">
         <option value="">Kamera-Lesezeichen...</option>
       </select>
-      <button class="btn" id="btnSaveCamBookmark" title="Bookmark current 3D camera position" style="padding:4px 7px;font-size:11px;"></button>
+      <input type="text" id="inpCamBookmarkName" class="search-box" maxlength="80" placeholder="Bookmark name" title="Name for the next camera bookmark (Enter saves)" style="width:110px;padding:4px 6px;font-size:11px;margin:0;">
+      <button class="btn" id="btnSaveCamBookmark" title="Save current 3D camera position under the name on the left" style="padding:4px 7px;font-size:11px;">Save view</button>
+      <button class="btn" id="btnDeleteCamBookmark" title="Delete the camera bookmark selected in the Kamera-Pos list" style="padding:4px 7px;font-size:11px;" disabled>Delete view</button>
 
     `;
     toolbar.appendChild(wrap);
@@ -4298,23 +4547,84 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       sel.innerHTML =
         `<option value="">Kamera-Pos (${cameraBookmarks.length})...</option>` +
         cameraBookmarks.map((b, i) => `<option value="${i}">${escapeHtml(b.name)}</option>`).join("");
+      const delBtn = document.getElementById("btnDeleteCamBookmark");
+      if (delBtn) delBtn.disabled = sel.value === "";
     }
     refreshBookmarkDropdown();
+    const bookmarkNameInput = document.getElementById("inpCamBookmarkName");
+    if (bookmarkNameInput && !bookmarkNameInput.value) {
+      bookmarkNameInput.value = `View ${cameraBookmarks.length + 1}`;
+    }
 
-    document.getElementById("btnSaveCamBookmark")?.addEventListener("click", () => {
-      if (!get3DCamera() || !get3DControls()) return;
-      const name = prompt("Camera bookmark name:", `View ${cameraBookmarks.length + 1}`);
-      if (!name) return;
+    // Paket AI: inline name field instead of window.prompt.
+    // Duplicate names refuse instead of silently stacking two
+    // indistinguishable entries, bookmarks can finally be deleted
+    // (the list only ever grew), and a localStorage failure is
+    // reported instead of throwing after the in-memory push.
+    function saveCameraBookmark() {
+      const toast = window.showStudioToast || console.log;
+      if (!get3DCamera() || !get3DControls()) {
+        toast("Camera bookmark: 3D camera is not ready yet -- "
+          + "load a level first. Nothing was saved.", true);
+        return;
+      }
+      const v = cameraBookmarkValidateName(
+        bookmarkNameInput ? bookmarkNameInput.value : "",
+        cameraBookmarks.map((b) => b.name));
+      if (!v.ok) {
+        toast(v.error, true);
+        return;
+      }
       cameraBookmarks.push({
-        name,
+        name: v.name,
         pos: [get3DCamera().position.x, get3DCamera().position.y, get3DCamera().position.z],
         target: [get3DControls().target.x, get3DControls().target.y, get3DControls().target.z],
       });
-      localStorage.setItem("anomaly_cam_bookmarks_v1", JSON.stringify(cameraBookmarks));
+      const persisted = persistCameraBookmarks();
       refreshBookmarkDropdown();
+      if (bookmarkNameInput) {
+        bookmarkNameInput.value = `View ${cameraBookmarks.length + 1}`;
+      }
+      toast(persisted
+        ? `Camera bookmark "${v.name}" saved (${cameraBookmarks.length} total, stored in this browser).`
+        : `Camera bookmark "${v.name}" kept for this session only -- `
+          + "browser storage refused it (full or blocked), so it "
+          + "will be gone after a reload.",
+        !persisted);
+    }
+    document.getElementById("btnSaveCamBookmark")
+      ?.addEventListener("click", saveCameraBookmark);
+    bookmarkNameInput?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        saveCameraBookmark();
+      }
     });
 
+    document.getElementById("btnDeleteCamBookmark")
+      ?.addEventListener("click", () => {
+        const toast = window.showStudioToast || console.log;
+        const sel = document.getElementById("camBookmarkSelect");
+        const idx = sel ? parseInt(sel.value, 10) : NaN;
+        if (isNaN(idx) || !cameraBookmarks[idx]) {
+          toast("Delete camera bookmark: select one in the "
+            + "Kamera-Pos list first. Nothing was deleted.", true);
+          return;
+        }
+        const removed = cameraBookmarks.splice(idx, 1)[0];
+        const persisted = persistCameraBookmarks();
+        refreshBookmarkDropdown();
+        toast(persisted
+          ? `Camera bookmark "${removed.name}" deleted (${cameraBookmarks.length} left).`
+          : `Camera bookmark "${removed.name}" deleted for this `
+            + "session only -- browser storage refused the update, "
+            + "so it may reappear after a reload.",
+          !persisted);
+      });
+
     document.getElementById("camBookmarkSelect")?.addEventListener("change", (e) => {
+      const delBtn = document.getElementById("btnDeleteCamBookmark");
+      if (delBtn) delBtn.disabled = e.target.value === "";
       const idx = parseInt(e.target.value, 10);
       if (isNaN(idx) || !cameraBookmarks[idx] || !get3DCamera() || !get3DControls()) return;
       const b = cameraBookmarks[idx];
