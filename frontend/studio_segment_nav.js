@@ -662,8 +662,12 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       const checksCount = summary.total_checks ?? data.checks.length;
       const passedCount = summary.passed_checks ?? data.checks.filter(c => c.ok).length;
       const failedChecks = data.checks.filter(c => !c.ok);
-      const errorLines = (Array.isArray(data.errors) ? data.errors : [])
-        .slice(0, 5).map(e => `• ${e}`).join('\n');
+      const allErrorLines = Array.isArray(data.errors) ? data.errors : [];
+      // Paket AP: the 5-line cap was silent.
+      const errorLines = allErrorLines.slice(0, 5)
+        .map(e => `• ${e}`).join('\n')
+        + (allErrorLines.length > 5
+          ? `\n• … +${allErrorLines.length - 5} more error(s)` : '');
       showStudioToast(
         `X-Ray Pre-Flight Typecheck (${passedCount}/${checksCount} Checks OK)`,
         data.ok

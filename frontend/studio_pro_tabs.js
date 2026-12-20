@@ -600,7 +600,7 @@
                 <li>Click any node in the <b>visual node graph</b>: The right inspector shows the live <b>Quest Title & Description (EN / RU)</b>, preconditions (<code>condlist</code>), rewards (<code>on_complete</code>), and linked dialogs.</li>
                 <li><b>Export All Custom (.zip)</b> (quest toolbar) opens a panel -- set mod archive name, version and author and check the preview line (exact <code>exports/&lt;name&gt;_v&lt;version&gt;.zip</code> filename, sanitizing announced) before exporting; an existing archive with the same filename is replaced, warnings are shown in the panel, and a failed export says so instead of downloading nothing silently.</li>
                 <li><b>Item Cloner</b> (quest toolbar) opens a panel -- pick a verified quest-item template, set the new section ID and inventory display name, and check the preview line (exact section and <code>inv_name = st_&lt;section&gt;_name</code> string id) before cloning. Cloning an existing section ID replaces that custom item, and the result line says so.</li>
-                <li><b>Honest failures:</b> if graph autosave or live validation cannot reach the backend, the toast/badge say so (<b>Validation: unavailable</b> is not an OK) and both retry on the next edit -- a failed save never silently stops later saves. Copy buttons (console log, Lua script, quest snippets, launch command) only claim "copied" after the clipboard write really succeeded. Destructive actions ask in an in-app dialog (Cancel is focused, Esc cancels). If a campaign/dialog graph, quest-node/template/tip save, quest-item spawn, particle preset, Zone Director save or landscape step fails, the status line/toast names the backend error and nothing is claimed saved; a failed graph load keeps the previous graph (and its identity) instead of showing an empty canvas. Zone Director entities placed without a mounted <code>level.ai</code> get LVID/GVID 0 (no AI ids) -- never invented ids. The same rule covers the level overview, OGF/LTX lists, quest overview/presets, particle catalog, settings folder/mod lists, Spawn &amp; Load Check, Lua placer simulation/regeneration and .db0 export: a backend error is named as one and never dressed up as an empty list, a zero count, a PASS or a stuck "Compiling..." -- and the project badge shows "Project: ?" instead of a possibly stale project name. A failed settings check at startup does not open the first-run wizard as if nothing were configured, a failed custom-OGF import or SDK07 inspect says so instead of doing nothing / keeping the previous item on screen, console-log outages toast once (shown logs may be stale) and unrecorded log entries are named, a failed undo-history seed is toasted, failed level atlas/splat textures toast once per load instead of only logging to the browser console, and the Play-mode HUD clears its AI node instead of keeping a stale id. Placed-object list refreshes, gizmo transforms (rolled back on failure), placed-object delete and quest 3D picks name backend/network failures instead of keeping stale objects, a diverged position or a silent click; the 3D-grass toggle names why it turned itself back off; failed spawn 3D models and model textures toast once instead of only logging to the browser console.</li>
+                <li><b>Honest failures:</b> if graph autosave or live validation cannot reach the backend, the toast/badge say so (<b>Validation: unavailable</b> is not an OK) and both retry on the next edit -- a failed save never silently stops later saves. Copy buttons (console log, Lua script, quest snippets, launch command) only claim "copied" after the clipboard write really succeeded. Destructive actions ask in an in-app dialog (Cancel is focused, Esc cancels). If a campaign/dialog graph, quest-node/template/tip save, quest-item spawn, particle preset, Zone Director save or landscape step fails, the status line/toast names the backend error and nothing is claimed saved; a failed graph load keeps the previous graph (and its identity) instead of showing an empty canvas. Zone Director entities placed without a mounted <code>level.ai</code> get LVID/GVID 0 (no AI ids) -- never invented ids. The same rule covers the level overview, OGF/LTX lists, quest overview/presets, particle catalog, settings folder/mod lists, Spawn &amp; Load Check, Lua placer simulation/regeneration and .db0 export: a backend error is named as one and never dressed up as an empty list, a zero count, a PASS or a stuck "Compiling..." -- and the project badge shows "Project: ?" instead of a possibly stale project name. A failed settings check at startup does not open the first-run wizard as if nothing were configured, a failed custom-OGF import or SDK07 inspect says so instead of doing nothing / keeping the previous item on screen, console-log outages toast once (shown logs may be stale) and unrecorded log entries are named, a failed undo-history seed is toasted, failed level atlas/splat textures toast once per load instead of only logging to the browser console, and the Play-mode HUD clears its AI node instead of keeping a stale id. Placed-object list refreshes, gizmo transforms (rolled back on failure), placed-object delete and quest 3D picks name backend/network failures instead of keeping stale objects, a diverged position or a silent click; the 3D-grass toggle names why it turned itself back off; failed spawn 3D models and model textures toast once instead of only logging to the browser console. A level that loads without <code>level.geom</code>/<code>level.ai</code> says so in the meta line (plain CFORM buildings / empty AI overlay, sampled AI points counted), and a backend/network failure of those overlays toasts instead of reading as missing data; corrupt saved particle presets are named instead of silently vanishing; a meta-autosave whose browser backup cannot be written still saves to the backend and says the backup failed; the quest bind dropdown names its 400-spawn cap and always keeps the bound spawn selectable.</li>
                 <li>Under <b>Loadscreen Tips</b> you can edit the loadscreen strings from the mounted configs (<code>ls_header</code>, <code>ls_tip_1</code> ..) or add custom tips; the badge shows the real count.</li>
               </ul>
             </div>
@@ -3216,8 +3216,21 @@
     const curStash = n.reward_stash !== false;
     // Paket G: bind this quest node to a placed object / level spawn.
     const boundPlaced = window.placedStudioObjects || [];
-    const boundSpawns = (typeof currentSpawns !== "undefined" && Array.isArray(currentSpawns)
-      ? currentSpawns : []).slice(0, 400);
+    const allBoundSpawns = (typeof currentSpawns !== "undefined" && Array.isArray(currentSpawns)
+      ? currentSpawns : []);
+    const boundSpawns = allBoundSpawns.slice(0, 400);
+    // Paket AP: the 400 cap was silent -- a bound spawn past it
+    // vanished from the dropdown (select showed "not bound").
+    // Keep the bound spawn as an extra option and say the cap.
+    const boundSpawnExtra = n.bound_object_id
+      && !boundSpawns.some((sp) => (sp.entity_name || sp.name) === n.bound_object_id)
+      ? allBoundSpawns.find((sp) => (sp.entity_name || sp.name) === n.bound_object_id)
+      : null;
+    if (boundSpawnExtra) boundSpawns.push(boundSpawnExtra);
+    const boundSpawnNote = allBoundSpawns.length > 400
+      ? ` Showing first 400 of ${allBoundSpawns.length} level spawns in the dropdown`
+        + (boundSpawnExtra ? " (plus the currently bound spawn)." : ".")
+      : "";
     const boundOptions =
       boundPlaced.map((o) =>
         `<option value="placed:${escapeHtml(o.id)}" ${n.bound_object_id === o.id ? "selected" : ""}>${escapeHtml(o.name || o.id)} [${escapeHtml(o.section || "")}${o.level ? " @ " + escapeHtml(o.level) : ""}]</option>`).join("") +
@@ -3377,7 +3390,7 @@
       </div>
       <div style="background:#0b1322;border:1px solid #713f12;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
         <div style="font-size:11px;font-weight:700;color:#fbbf24;">Bind to Placed Object / NPC / Place (3D Editor)</div>
-        <div style="font-size:10.5px;color:#94a3b8;">Binding fills giver / smart terrain / item from the object and is live-validated: deleting the object flags this node immediately.${boundPlaced.length || boundSpawns.length ? "" : " No placed objects or level spawns loaded yet — place something in the 3D tab first."}</div>
+        <div style="font-size:10.5px;color:#94a3b8;">Binding fills giver / smart terrain / item from the object and is live-validated: deleting the object flags this node immediately.${boundPlaced.length || boundSpawns.length ? "" : " No placed objects or level spawns loaded yet — place something in the 3D tab first."}${boundSpawnNote}</div>
         <select id="qiBoundObject" class="search-box" style="font-size:11px;padding:4px;">
           <option value="">-- Not bound --</option>
           ${boundOptions}
@@ -4472,6 +4485,12 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         throw new Error(window.studioBackendError(data, res.status));
       }
       particlesData = data;
+      // Paket AP: corrupt saved presets used to vanish silently
+      // server-side; the catalog now carries the warning.
+      if (data.custom_overrides_warning) {
+        (window.showStudioToast || console.error)(
+          data.custom_overrides_warning, true);
+      }
       const catSel = document.getElementById("ptCategorySelect");
       if (catSel && particlesData.categories) {
         catSel.innerHTML =
@@ -4521,7 +4540,10 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       .filter((p) => (!cat || p.category === cat) && (!q || p.name.toLowerCase().includes(q)));
     const filtered = matching.slice(0, 300);
 
-    listEl.innerHTML = (matching.length === 0
+    listEl.innerHTML = (particlesData.custom_overrides_warning
+      ? '<div class="list-item" style="color:#fbbf24;">'
+        + escapeHtml(particlesData.custom_overrides_warning) + '</div>'
+      : "") + (matching.length === 0
       ? '<div class="list-item" style="color:#94a3b8;">No particles match the category/search.</div>'
       : "") + filtered
       .map(

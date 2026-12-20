@@ -204,6 +204,49 @@ def _service_status(payload) -> int:
     return 400
 
 
+def _particles_catalog_payload(index_dir=None):
+    """Particle catalog + saved preview-preset overrides.
+
+    Paket AP: a corrupt/non-object particles_custom.json used to be
+    swallowed (except: pass) -- saved presets silently vanished and
+    the catalog looked like the plain index.  The catalog still
+    loads (it is a preview), but the payload now carries
+    ``custom_overrides_warning`` so the UI can name it.  Saving
+    already refuses to overwrite a corrupt store (POST handler).
+    """
+    idx = Path(index_dir) if index_dir is not None else INDEX_DIR
+    p_idx = idx / "particles_index.json"
+    data = (json.loads(p_idx.read_text(encoding="utf-8"))
+            if p_idx.is_file()
+            else {"total": 0, "categories": [], "particles": []})
+    if not isinstance(data, dict) or not isinstance(
+            data.get("particles"), list):
+        raise ValueError("particles_index.json is not a catalog object")
+    custom_p = idx / "particles_custom.json"
+    if custom_p.is_file():
+        try:
+            ov = json.loads(custom_p.read_text(encoding="utf-8"))
+            if not isinstance(ov, dict):
+                raise ValueError("particles_custom.json is not an object")
+            ov = project_scope.scoped_mapping(
+                ov, project_scope.active_project_id())
+            for particle in data["particles"]:
+                if not isinstance(particle, dict):
+                    continue
+                name = particle.get("name")
+                if name in ov and isinstance(ov[name], dict):
+                    merged = {k: v for k, v in ov[name].items()
+                              if k != project_scope.PROJECT_TAG}
+                    particle.update(merged)
+        except Exception as exc:
+            data["custom_overrides_warning"] = (
+                "Saved particle preview presets could not be loaded "
+                f"({type(exc).__name__}: {exc}); showing the plain "
+                "catalog without them. The preset file was not "
+                "changed.")
+    return data
+
+
 class StudioRequestHandler(SimpleHTTPRequestHandler):
     # The native desktop app dispatches in-process (no socket); that path
     # is trusted by construction and skips token/host checks.
@@ -550,25 +593,10 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/particles":
-            p_idx = INDEX_DIR / "particles_index.json"
-            data = json.loads(p_idx.read_text()) if p_idx.is_file() else {"total": 0, "categories": [], "particles": []}
-            custom_p = INDEX_DIR / "particles_custom.json"
-            if custom_p.is_file():
-                try:
-                    ov = json.loads(custom_p.read_text())
-                    if isinstance(ov, dict):
-                        ov = project_scope.scoped_mapping(
-                            ov, project_scope.active_project_id())
-                    else:
-                        ov = {}
-                    for p in data.get("particles", []):
-                        if p["name"] in ov and isinstance(ov[p["name"]], dict):
-                            merged = {k: v for k, v in ov[p["name"]].items()
-                                      if k != project_scope.PROJECT_TAG}
-                            p.update(merged)
-                except Exception:
-                    pass
-            self.send_json(data)
+            # Paket AP: corrupt preset overrides surface as
+            # custom_overrides_warning instead of silently
+            # vanishing (see _particles_catalog_payload).
+            self.send_json(_particles_catalog_payload())
             return
 
         if path.startswith("/api/hom_snd/"):

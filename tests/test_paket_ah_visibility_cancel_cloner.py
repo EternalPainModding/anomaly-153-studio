@@ -272,8 +272,12 @@ console.log(JSON.stringify([
                       "Level load cancelled",
                       "_throwIfCancelled"):
             self.assertIn(token, index)
-        # All four level-data fetches carry the signal.
-        self.assertEqual(index.count("{ signal: loadSignal }"), 4)
+        # All four level-data fetches carry the signal: CFORM and
+        # spawns directly, geom/AI via the Paket AP _optionalFetch
+        # helper (one signal site covering both).
+        self.assertEqual(index.count("{ signal: loadSignal }"), 3)
+        self.assertIn("_optionalFetch(`/api/level_geom/", index)
+        self.assertIn("_optionalFetch(`/api/level_ai/", index)
 
     def test_handbook_mentions_new_controls(self):
         pro = read("studio_pro_tabs.js")

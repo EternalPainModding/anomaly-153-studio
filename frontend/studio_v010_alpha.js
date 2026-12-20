@@ -1716,7 +1716,13 @@
   // ruft triggerStudioUndo/Redo tab-unabhaengig auf die eine History.
 
   // Toggleable Autosave (persisted in localStorage, default ON)
-  window.studioAutosaveEnabled = localStorage.getItem("anomaly_studio_autosave_enabled") !== "false";
+  // Paket AP: localStorage can throw (blocked/full); that must
+  // neither kill this script nor block the backend autosave.
+  try {
+    window.studioAutosaveEnabled = localStorage.getItem("anomaly_studio_autosave_enabled") !== "false";
+  } catch (e) {
+    window.studioAutosaveEnabled = true;
+  }
 
   window.syncAutosaveBadgeUI = function (lastTimeStr, isError) {
     const badge = document.getElementById("v010AutosaveBadge");
@@ -1751,7 +1757,16 @@
         active_level: boundLevel,
         active_campaign: boundCampaign,
       };
-      localStorage.setItem("anomaly_studio_autosave_backup", JSON.stringify(payload));
+      // Paket AP: the browser backup is secondary -- if writing
+      // it throws, the backend autosave must still run (before,
+      // the throw landed in the catch below, the badge showed
+      // "error" and nothing was saved anywhere).
+      let backupFailed = false;
+      try {
+        localStorage.setItem("anomaly_studio_autosave_backup", JSON.stringify(payload));
+      } catch (e) {
+        backupFailed = true;
+      }
       const res = await fetch("/api/autosave", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1764,20 +1779,37 @@
       if ((window.currentLevel || "l01_escape") !== boundLevel) return;
       const nowStr = new Date().toLocaleTimeString();
       window.syncAutosaveBadgeUI(nowStr);
+      if (backupFailed && !window._autosaveBackupToastShown) {
+        window._autosaveBackupToastShown = true;
+        window.showStudioToast?.(
+          "Meta-autosave saved to the backend, but the browser "
+          + "backup could not be written (storage blocked/full).",
+          true);
+      }
+      return true;
     } catch (e) {
       window.syncAutosaveBadgeUI(null, true);
+      return false;
     }
   };
 
   window.toggleStudioAutosave = function (forceState) {
     window.studioAutosaveEnabled = typeof forceState === "boolean" ? forceState : !window.studioAutosaveEnabled;
-    localStorage.setItem("anomaly_studio_autosave_enabled", window.studioAutosaveEnabled ? "true" : "false");
+    // Paket AP: a throwing setItem used to kill the toggle
+    // handler (state flipped, no toast, nothing persisted).
+    let persisted = true;
+    try {
+      localStorage.setItem("anomaly_studio_autosave_enabled", window.studioAutosaveEnabled ? "true" : "false");
+    } catch (e) {
+      persisted = false;
+    }
     window.syncAutosaveBadgeUI();
     window.showStudioToast?.(
-      window.studioAutosaveEnabled
+      (window.studioAutosaveEnabled
         ? (window.currentLang === "ru" ? "Мета-автосохранение включено (Level/Campaign, каждые 15 сек)" : "Meta-Autosave enabled (level/campaign only, every 15s)")
-        : (window.currentLang === "ru" ? "Мета-автосохранение выключено" : "Meta-Autosave disabled"),
-      false
+        : (window.currentLang === "ru" ? "Мета-автосохранение выключено" : "Meta-Autosave disabled"))
+        + (persisted ? "" : " (session only -- browser storage unavailable, this choice will not survive a restart)"),
+      !persisted
     );
     if (window.studioAutosaveEnabled) {
       window.runStudioAutosaveNow();
