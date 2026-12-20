@@ -1073,15 +1073,32 @@
  const y = pieState.footPos.y.toFixed(2);
  const z = pieState.footPos.z.toFixed(2);
 
+ const seq = (pieState._aiQuerySeq = (pieState._aiQuerySeq || 0) + 1);
  fetch(`/api/nearest_ai_node/${encodeURIComponent(lvl)}?x=${x}&y=${y}&z=${z}`)
- .then(r => r.json())
+ .then(async r => {
+ const data = await r.json().catch(() => null);
+ if (!r.ok || !data || data.error) {
+ throw new Error((data && data.error) || `HTTP ${r.status}`);
+ }
+ return data;
+ })
  .then(data => {
- if (data && data.level_vertex_id !== undefined && data.level_vertex_id >= 0) {
+ if (seq !== pieState._aiQuerySeq) return; // stale response
+ if (data.level_vertex_id !== undefined && data.level_vertex_id >= 0) {
  pieState.currentAiNodeId = `${data.level_vertex_id}`;
  pieState.currentAiNodeDist = Number(data.distance || 0);
+ } else {
+ // Paket AN: no node here -- do not keep showing the last one.
+ pieState.currentAiNodeId = '—';
+ pieState.currentAiNodeDist = 0;
  }
  })
- .catch(() => {});
+ .catch(() => {
+ // Paket AN: was silent with the stale node id/dist in the HUD.
+ if (seq !== pieState._aiQuerySeq) return;
+ pieState.currentAiNodeId = '—';
+ pieState.currentAiNodeDist = 0;
+ });
  }
 
  function isAnomalySpawn(sp) {

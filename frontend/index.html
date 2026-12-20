@@ -1849,6 +1849,16 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
   const _metaEl = document.getElementById('infoLevelMeta');
   const _loadT0 = performance.now();
   let _pendingTextures = 0;
+  let _texFailures = 0; // Paket AN: console-only before
+  const _texFailed = (what) => {
+    _texFailures++;
+    console.warn(what, 'failed to load for', levelName);
+    if (_texFailures === 1 && loadToken === levelLoadToken) {
+      window.showStudioToast?.(
+        `Some level textures failed to load (${levelName}) -- `
+        + 'affected geometry stays plain/grey. See console.', true);
+    }
+  };
   let _finalMetaText = null;
   const _elapsedSec = () => ((performance.now() - _loadT0) / 1000).toFixed(1);
   const _showLoadPhase = (phase) => {
@@ -1895,7 +1905,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
       (tex) => resolve(tex),
       undefined,
       () => {
-        console.warn('Terrain splat texture failed to load for', levelName, '-- terrain stays plain/vertex-coloured');
+        _texFailed('Terrain splat texture');
         resolve(null);
       });
   });
@@ -2099,7 +2109,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
             }, undefined,
             () => {
               _textureDone();
-              console.warn('Level geom atlas page', page, 'failed to load for', levelName, '-- that page stays plain grey');
+              _texFailed(`Level geom atlas page ${page}`);
             });
         });
       }

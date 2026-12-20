@@ -580,6 +580,7 @@
   // Now: single-flight with one queued follow-up (a caller that needs
   // fresh logs after its own action still gets them), entries are
   // deduped by id, and a clear invalidates in-flight responses.
+  let _consolePollOutage = false; // Paket AN: toast once per outage
   function pollConsoleLogs() {
     if (_pollInFlight) {
       _pollQueued = true;
@@ -591,8 +592,12 @@
           _pollQueued = false;
           const generation = _logGeneration;
           const r = await fetch(`/api/console_logs?since_id=${lastLogId}`);
-          if (!r.ok) return;
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
           const data = await r.json();
+          if (_consolePollOutage) {
+            _consolePollOutage = false;
+            window.showStudioToast?.("Console log connection restored.", false);
+          }
           if (generation !== _logGeneration) continue;
           if (data && data.boot_id) {
             if (!window._studioBootId) window._studioBootId = data.boot_id;
@@ -613,6 +618,14 @@
           }
         } while (_pollQueued);
       } catch (e) {
+        // Paket AN: was silent -- the console kept showing stale
+        // logs as if current while the backend was gone.
+        if (!_consolePollOutage) {
+          _consolePollOutage = true;
+          window.showStudioToast?.(
+            `Console logs unavailable (${(e && e.message) || e}) -- `
+            + "shown logs may be stale; polling continues.", true);
+        }
       } finally {
         _pollInFlight = null;
       }
@@ -622,13 +635,24 @@
 
   window.appendStudioLog = async function (level, msg_en, msg_ru, category = "ui") {
     try {
-      await fetch("/api/console_logs/append", {
+      const r = await fetch("/api/console_logs/append", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ level, msg_en, msg_ru: msg_ru || msg_en, category }),
       });
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d || d.ok === false) {
+        throw new Error(window.studioBackendError(d, r.status));
+      }
       await pollConsoleLogs();
-    } catch (e) {}
+      return true;
+    } catch (e) {
+      // Paket AN: was silent (and never checked ok) -- the log
+      // entry vanished while the caller assumed it was recorded.
+      window.showStudioToast?.(
+        `Console log entry was NOT recorded (${(e && e.message) || e}).`, true);
+      return false;
+    }
   };
 
   // -------------------------------------------------------------------------
@@ -1612,7 +1636,9 @@
     try {
       const res = await fetch("/api/undo_state");
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data || !data.ok) return false;
+      if (!res.ok || !data || !data.ok) {
+        throw new Error(window.studioBackendError(data, res.status));
+      }
       const mk = (cmd) => ({
         kind: "placed",
         label: cmd.action_en || "Placed object edit",
@@ -1625,6 +1651,11 @@
         redo: (data.redo_commands || []).map(mk),
       });
     } catch (e) {
+      // Paket AN: was silent -- Ctrl+Z then covered only new edits
+      // with no hint that the backend history never seeded.
+      window.showStudioToast?.(
+        `Undo history could not be loaded (${(e && e.message) || e}) -- `
+        + "Ctrl+Z covers new edits only until reload.", true);
       return false;
     }
   };
@@ -2292,6 +2323,9 @@
             return;
           }
           const relPath = (document.getElementById("inpCustomOgfRelPath")?.value || `dynamics/equipments/quest/${f.name}`).trim();
+          const btn = document.getElementById("btnUploadCustomOgf");
+          if (btn) btn.disabled = true;
+          try {
           const buf = await f.arrayBuffer();
           let binary = "";
           const bytes = new Uint8Array(buf);
@@ -2302,13 +2336,22 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ rel_path: relPath, filename: f.name, base64_data: b64 }),
           });
-          const d = await r.json();
-          if (d && d.ok) {
+          const d = await r.json().catch(() => null);
+          if (r.ok && d && d.ok) {
             window.showStudioToast?.(`Imported custom OGF: ${d.rel_path} (${d.vertex_count} verts, ${d.face_count} tris)`, false);
             if (typeof window.searchOgfList === "function") await window.searchOgfList();
             if (typeof window.loadOgfModel === "function") await window.loadOgfModel(d.rel_path);
           } else {
-            window.showStudioToast?.(`OGF Import Error: ${d?.error || "Invalid format"}`, true);
+            window.showStudioToast?.(
+              `OGF import failed: ${window.studioBackendError(d, r.status)} -- nothing was imported.`, true);
+          }
+          } catch (e) {
+            // Paket AN: file-read/network/non-JSON failures were
+            // unhandled rejections -- the click did nothing visible.
+            window.showStudioToast?.(
+              `OGF import failed (${(e && e.message) || e}) -- nothing was imported.`, true);
+          } finally {
+            if (btn) btn.disabled = false;
           }
         });
       }
@@ -4107,13 +4150,26 @@
       // First-Launch Path Setup Wizard check (skipped during automated headless QA runs)
       if (!new URLSearchParams(window.location.search).get("qa_auto")) {
         fetch("/api/settings")
-          .then((r) => r.json())
+          .then(async (r) => {
+            const d = await r.json().catch(() => null);
+            if (!r.ok || !d || !d.settings) {
+              throw new Error(window.studioBackendError(d, r.status));
+            }
+            return d;
+          })
           .then((d) => {
-            if (d && (!d.settings?.first_run_completed || !d.validation?.anomaly_valid)) {
+            if (!d.settings.first_run_completed || !d.validation?.anomaly_valid) {
               window.openStudioSettingsModal(true);
             }
           })
-          .catch(() => {});
+          .catch((e) => {
+            // Paket AN: an ok:false body used to open the first-run
+            // wizard as if nothing was configured, and a network
+            // failure was silent.
+            window.showStudioToast?.(
+              `Settings could not be loaded (${(e && e.message) || e}) -- `
+              + "setup state unknown, wizard not opened.", true);
+          });
       }
       // N-01: same refresh path as level loads (with stale guard);
       // the level load itself refreshes again for the real level.
