@@ -84,5 +84,49 @@ class TestB09B10ImmediateUiSync(unittest.TestCase):
         self.assertIn("window.selectedStudioObjectId = null", fn)
 
 
+class TestB11UndoLogDuplicates(unittest.TestCase):
+    def test_poll_is_single_flight_and_dedupes_by_id(self):
+        fn = V010[V010.index("function pollConsoleLogs()"):]
+        fn = fn[: fn.index("window.appendStudioLog")]
+        self.assertIn("_pollInFlight", fn)
+        self.assertIn("_pollQueued", fn)
+        self.assertIn("l.id > lastLogId", fn)
+        self.assertIn("_logGeneration", fn)
+
+    def test_one_backend_undo_is_one_step_and_one_log_entry(self):
+        import sys
+        import tempfile
+        from unittest import mock
+
+        sys.path.insert(0, str(ROOT / "backend"))
+        import v010_core_service as v010
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = {
+                "project": "default",
+                "active_level": "l01_escape",
+                "placed_objects": [{"id": "o1", "level": "l01_escape"}],
+            }
+            with mock.patch.object(v010, "CURRENT_STATE", dict(state)), \
+                 mock.patch.object(v010, "UNDO_STACK", []), \
+                 mock.patch.object(v010, "REDO_STACK", []), \
+                 mock.patch.object(v010, "CONSOLE_LOGS", []), \
+                 mock.patch.object(v010, "PROJECTS_DIR", pathlib.Path(tmp)):
+                v010.push_undo_snapshot("Place 3D object 'o1'")
+                v010.CURRENT_STATE["placed_objects"] = []
+                res = v010.perform_undo()
+                self.assertTrue(res["ok"])
+                self.assertEqual(len(v010.UNDO_STACK), 0)
+                self.assertEqual(len(v010.REDO_STACK), 1)
+                undo_logs = [l for l in v010.CONSOLE_LOGS
+                             if l["msg_en"].startswith("Undo applied")]
+                self.assertEqual(len(undo_logs), 1)
+                res = v010.perform_redo()
+                self.assertTrue(res["ok"])
+                redo_logs = [l for l in v010.CONSOLE_LOGS
+                             if l["msg_en"].startswith("Redo applied")]
+                self.assertEqual(len(redo_logs), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -378,6 +378,10 @@
   let consoleLogsCache = [];
   let consoleFilter = "ALL";
   let lastLogId = 0;
+  // B-11: poll single-flight state (see pollConsoleLogs).
+  let _pollInFlight = null;
+  let _pollQueued = false;
+  let _logGeneration = 0;
   let consoleCollapsed = false;
 
   function injectConsolePanel() {
@@ -476,7 +480,9 @@
         });
         consoleLogsCache = [];
         lastLogId = 0;
+        _logGeneration += 1; // discard any pre-clear poll still in flight
         renderConsoleLogs();
+        await pollConsoleLogs();
       } catch (err) {
         window.showStudioToast?.(`Console clear failed: ${err.message || err}`, true);
       }
@@ -556,26 +562,51 @@
     body.scrollTop = body.scrollHeight;
   }
 
-  async function pollConsoleLogs() {
-    try {
-      const r = await fetch(`/api/console_logs?since_id=${lastLogId}`);
-      if (!r.ok) return;
-      const data = await r.json();
-      if (data && data.boot_id) {
-        if (!window._studioBootId) window._studioBootId = data.boot_id;
-        else if (window._studioBootId !== data.boot_id) {
-          window._studioBootId = data.boot_id;
-          window.location.reload();
-          return;
-        }
+  // B-11 root cause: pollConsoleLogs had no in-flight guard, so the
+  // 2.5s interval poll, the undo handler's poll and the autosave poll
+  // could all fetch with the same since_id and each append the same
+  // entries ("Undo applied" 3x per click; the undo itself ran once).
+  // Now: single-flight with one queued follow-up (a caller that needs
+  // fresh logs after its own action still gets them), entries are
+  // deduped by id, and a clear invalidates in-flight responses.
+  function pollConsoleLogs() {
+    if (_pollInFlight) {
+      _pollQueued = true;
+      return _pollInFlight;
+    }
+    _pollInFlight = (async () => {
+      try {
+        do {
+          _pollQueued = false;
+          const generation = _logGeneration;
+          const r = await fetch(`/api/console_logs?since_id=${lastLogId}`);
+          if (!r.ok) return;
+          const data = await r.json();
+          if (generation !== _logGeneration) continue;
+          if (data && data.boot_id) {
+            if (!window._studioBootId) window._studioBootId = data.boot_id;
+            else if (window._studioBootId !== data.boot_id) {
+              window._studioBootId = data.boot_id;
+              window.location.reload();
+              return;
+            }
+          }
+          const fresh = (data.logs || []).filter((l) => l.id > lastLogId);
+          if (fresh.length) {
+            consoleLogsCache.push(...fresh);
+            if (consoleLogsCache.length > 500) consoleLogsCache.splice(0, consoleLogsCache.length - 500);
+            renderConsoleLogs();
+          }
+          if (data.latest_id && data.latest_id > lastLogId) {
+            lastLogId = data.latest_id;
+          }
+        } while (_pollQueued);
+      } catch (e) {
+      } finally {
+        _pollInFlight = null;
       }
-      if (data.logs && data.logs.length) {
-        consoleLogsCache.push(...data.logs);
-        if (consoleLogsCache.length > 500) consoleLogsCache.splice(0, consoleLogsCache.length - 500);
-        lastLogId = data.latest_id || lastLogId;
-        renderConsoleLogs();
-      }
-    } catch (e) {}
+    })();
+    return _pollInFlight;
   }
 
   window.appendStudioLog = async function (level, msg_en, msg_ru, category = "ui") {
