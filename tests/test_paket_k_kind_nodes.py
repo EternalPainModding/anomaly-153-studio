@@ -390,6 +390,28 @@ class TestKindPersistence(unittest.TestCase):
         self.assertTrue(res["compiled_ltx_saved"])
 
 
+class TestExportGateKinds(unittest.TestCase):
+    def test_invalid_kind_expr_blocks_export_gate(self):
+        gate = v010._validate_quest_edits_for_export({
+            "custom_condition_1": {
+                "node_kind": "condition",
+                "condition_expr": "medkit"},
+            "custom_quest_1": {"condlist_0": "complete"},
+        })
+        self.assertFalse(gate["ok"])
+        self.assertIn("CONDITION_EXPR_INVALID",
+                      [i["code"] for i in gate["errors"]])
+
+    def test_valid_kind_edit_passes_export_gate(self):
+        gate = v010._validate_quest_edits_for_export({
+            "custom_action_1": {
+                "node_kind": "action",
+                "action_expr": "%=reward_random_money(1:2)%"},
+            "custom_quest_1": {"condlist_0": "complete"},
+        })
+        self.assertTrue(gate["ok"], gate["issues"])
+
+
 class TestFrontendWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

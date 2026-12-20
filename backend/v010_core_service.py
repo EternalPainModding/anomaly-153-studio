@@ -1035,6 +1035,11 @@ def _validate_quest_edits_for_export(quest_edits: Dict[str, Any]) -> Dict[str, A
             tdata = {}
         nodes.append({
             "id": tid,
+            # Paket K: kind-node edits validate as kind nodes
+            # (expression grammar), not as empty quests.
+            "node_kind": str(tdata.get("node_kind") or ""),
+            "condition_expr": str(tdata.get("condition_expr") or ""),
+            "action_expr": str(tdata.get("action_expr") or ""),
             "on_complete": str(tdata.get("on_complete") or ""),
             "on_init": str(tdata.get("on_init") or ""),
             "precondition": str(tdata.get("precondition") or ""),
