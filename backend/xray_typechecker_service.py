@@ -37,6 +37,12 @@ from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from atomic_io import atomic_copy_file  # noqa: E402
+from parser_caps import (  # noqa: E402
+    MAX_INCLUDE_DEPTH,
+    glob_capped,
+    read_text_capped,
+    strip_xml_comments,
+)
 from path_security import PathTraversalError, safe_join, sanitize_component  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -70,12 +76,54 @@ def _resolve_gamedata_dir(gamedata_dir: Union[str, Path]) -> Path:
     return p
 
 
+def _strip_lua_long_brackets(code: str, include_strings: bool) -> str:
+    """Replace Lua long-bracket comments (and optionally long strings)
+    with their newlines, in near-linear time.
+
+    The previous lazy regex rescans to EOF for every unclosed opener
+    (quadratic on pathological scripts). Failed closer searches are
+    memoised per '=' count, and absurd '=' runs (>64) are not treated
+    as long brackets at all.
+    """
+    out: List[str] = []
+    pos = 0
+    failed_eq: set = set()
+    n = len(code)
+    while pos < n:
+        cand = code.find("[", pos)
+        if cand == -1:
+            out.append(code[pos:])
+            break
+        is_comment = cand >= 2 and code[cand - 2:cand] == "--"
+        if not is_comment and not include_strings:
+            out.append(code[pos:cand + 1])
+            pos = cand + 1
+            continue
+        eq = 0
+        while cand + 1 + eq < n and code[cand + 1 + eq] == "=":
+            eq += 1
+        if eq > 64 or cand + 1 + eq >= n or code[cand + 1 + eq] != "[":
+            out.append(code[pos:cand + 1])
+            pos = cand + 1
+            continue
+        start = cand - 2 if is_comment else cand
+        body_start = cand + 2 + eq
+        closer = "]" + "=" * eq + "]"
+        end = -1 if eq in failed_eq else code.find(closer, body_start)
+        if end == -1:
+            failed_eq.add(eq)
+            out.append(code[pos:cand + 1])
+            pos = cand + 1
+            continue
+        out.append(code[pos:start])
+        out.append("\n" * code.count("\n", start, end + len(closer)))
+        pos = end + len(closer)
+    return "".join(out)
+
+
 def _strip_lua_comments(code: str) -> str:
     """Removes Lua block comments `--[[ ... ]]` and single-line comments `--...` while keeping line count."""
-    def _repl_block(m: re.Match) -> str:
-        return "\n" * m.group(0).count("\n")
-
-    s = re.sub(r"--\[(=*)\[[\s\S]*?\]\1\]", _repl_block, code)
+    s = _strip_lua_long_brackets(code, include_strings=False)
     out_lines = []
     for line in s.splitlines():
         # Remove single-line comment outside simple strings
@@ -108,13 +156,8 @@ def _strip_lua_comments(code: str) -> str:
 
 def _strip_lua_comments_and_strings(code: str) -> str:
     """Removes Lua comments and string contents (preserving newlines) for bracket/keyword balance checking."""
-    def _repl_newlines(m: re.Match) -> str:
-        return "\n" * m.group(0).count("\n")
-
-    # Strip block comments first
-    s = re.sub(r"--\[(=*)\[[\s\S]*?\]\1\]", _repl_newlines, code)
-    # Strip long bracket strings [[ ... ]] or [=[ ... ]=]
-    s = re.sub(r"\[(=*)\[[\s\S]*?\]\1\]", _repl_newlines, s)
+    # Strip block comments and long bracket strings [[ ... ]] / [=[ ... ]=]
+    s = _strip_lua_long_brackets(code, include_strings=True)
     out_lines = []
     for line in s.splitlines():
         res = []
@@ -169,7 +212,7 @@ def _load_gvid_index_locked() -> Dict[str, Any]:
     for cand in candidates:
         if cand.is_file():
             try:
-                raw_data = json.loads(cand.read_text(encoding="utf-8", errors="ignore"))
+                raw_data = json.loads(read_text_capped(cand, encoding="utf-8") or "{}")
                 break
             except Exception:
                 logger.debug(
@@ -265,8 +308,8 @@ def gvid_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape") -
         rx_alife_create = re.compile(
             r"(?:alife_create|alife\(\)\s*:\s*create)\s*\(\s*[^,]+,\s*vector\(\)\s*:\s*set\([^)]*\)\s*,\s*\d+\s*,\s*(\d+)\s*\)"
         )
-        for sf in sorted(scripts_dir.glob("*.script")):
-            raw = sf.read_text(encoding="utf-8", errors="ignore")
+        for sf in glob_capped(scripts_dir, "*.script"):
+            raw = (read_text_capped(sf, encoding="utf-8") or "")
             clean = _strip_lua_comments(raw)
             for lineno, line in enumerate(clean.splitlines(), start=1):
                 found_in_line: List[int] = []
@@ -297,8 +340,8 @@ def gvid_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape") -
     configs_dir = gd_dir / "configs"
     if configs_dir.is_dir():
         rx_ltx_gvid = re.compile(r"^\s*(?:game_vertex_id|gvid|graph_id)\s*=\s*(\d+)\b", re.I)
-        for lf in sorted(configs_dir.rglob("*.ltx")):
-            raw = lf.read_text(encoding="cp1251", errors="ignore")
+        for lf in glob_capped(configs_dir, "*.ltx", recursive=True):
+            raw = (read_text_capped(lf, encoding="cp1251") or "")
             rel_path = lf.relative_to(gd_dir)
             for lineno, line in enumerate(raw.splitlines(), start=1):
                 code_part = line.split(";", 1)[0]
@@ -342,16 +385,21 @@ def _collect_dialogs_from_xml_with_includes(
     xml_path: Path,
     gd_configs: Path,
     visited: Optional[Set[Path]] = None,
+    depth: int = 0,
 ) -> Tuple[Set[str], List[str]]:
     if visited is None:
         visited = set()
+    if depth > MAX_INCLUDE_DEPTH:
+        return set(), [f"{xml_path.name} -> #include-Kette tiefer als {MAX_INCLUDE_DEPTH} (Parser-Cap)"]
     resolved = xml_path.resolve()
     if resolved in visited or not xml_path.is_file():
         return set(), []
     visited.add(resolved)
 
-    raw = xml_path.read_text(encoding="cp1251", errors="ignore")
-    raw_no_comments = re.sub(r"<!--[\s\S]*?-->", "", raw)
+    raw = read_text_capped(xml_path, encoding="cp1251")
+    if raw is None:
+        return set(), [f"{xml_path.name} -> Datei zu gross/unlesbar (Parser-Cap)"]
+    raw_no_comments = strip_xml_comments(raw)
 
     dialog_ids = set(
         m.strip()
@@ -365,11 +413,11 @@ def _collect_dialogs_from_xml_with_includes(
         cand_mod = _contained(gd_configs, inc_rel)
         cand_unpacked = _contained(UNPACKED_CONFIGS_DIR, inc_rel)
         if cand_mod is not None and cand_mod.is_file():
-            sub_ids, sub_missing = _collect_dialogs_from_xml_with_includes(cand_mod, gd_configs, visited)
+            sub_ids, sub_missing = _collect_dialogs_from_xml_with_includes(cand_mod, gd_configs, visited, depth + 1)
             dialog_ids.update(sub_ids)
             missing_includes.extend(sub_missing)
         elif cand_unpacked is not None and cand_unpacked.is_file():
-            sub_ids, sub_missing = _collect_dialogs_from_xml_with_includes(cand_unpacked, gd_configs, visited)
+            sub_ids, sub_missing = _collect_dialogs_from_xml_with_includes(cand_unpacked, gd_configs, visited, depth + 1)
             dialog_ids.update(sub_ids)
             missing_includes.extend(sub_missing)
         else:
@@ -391,8 +439,8 @@ def dialog_xml_include_check(gamedata_dir: Union[str, Path], level_name: str = "
     # 2a. Extract all dialog_list:add("...") in scripts
     if scripts_dir.is_dir():
         rx_add = re.compile(r'dialog_list\s*:\s*add\s*\(\s*["\']([^"\']+)["\']\s*\)')
-        for sf in sorted(scripts_dir.glob("*.script")):
-            clean = _strip_lua_comments(sf.read_text(encoding="utf-8", errors="ignore"))
+        for sf in glob_capped(scripts_dir, "*.script"):
+            clean = _strip_lua_comments((read_text_capped(sf, encoding="utf-8") or ""))
             has_hook = "on_specific_character_dialog_list" in clean
             for lineno, line in enumerate(clean.splitlines(), start=1):
                 for m in rx_add.finditer(line):
@@ -413,8 +461,8 @@ def dialog_xml_include_check(gamedata_dir: Union[str, Path], level_name: str = "
     all_mod_gp_ids: Dict[str, str] = {}
 
     if gp_dir.is_dir():
-        for xf in sorted(gp_dir.glob("*.xml")):
-            raw_nc = re.sub(r"<!--[\s\S]*?-->", "", xf.read_text(encoding="cp1251", errors="ignore"))
+        for xf in glob_capped(gp_dir, "*.xml"):
+            raw_nc = strip_xml_comments((read_text_capped(xf, encoding="cp1251") or ""))
             for did in re.findall(r'<dialog\s+id\s*=\s*["\']([^"\']+)["\']', raw_nc):
                 all_mod_gp_ids[did.strip()] = xf.name
 
@@ -441,8 +489,8 @@ def dialog_xml_include_check(gamedata_dir: Union[str, Path], level_name: str = "
     if UNPACKED_CONFIGS_DIR.is_dir():
         unp_gp = UNPACKED_CONFIGS_DIR / "gameplay"
         if unp_gp.is_dir():
-            for xf in sorted(unp_gp.glob("dialogs*.xml")):
-                raw_nc = re.sub(r"<!--[\s\S]*?-->", "", xf.read_text(encoding="cp1251", errors="ignore"))
+            for xf in glob_capped(unp_gp, "dialogs*.xml"):
+                raw_nc = strip_xml_comments((read_text_capped(xf, encoding="cp1251") or ""))
                 for did in re.findall(r'<dialog\s+id\s*=\s*["\']([^"\']+)["\']', raw_nc):
                     vanilla_ids.add(did.strip())
 
@@ -485,7 +533,7 @@ def dialog_xml_include_check(gamedata_dir: Union[str, Path], level_name: str = "
 def _script_has_function(script_path: Path, func_name: str, module_name: str) -> bool:
     if not script_path.is_file():
         return False
-    clean = _strip_lua_comments(script_path.read_text(encoding="utf-8", errors="ignore"))
+    clean = _strip_lua_comments((read_text_capped(script_path, encoding="utf-8") or ""))
     patterns = [
         rf"\bfunction\s+{re.escape(func_name)}\s*\(",
         rf"\bfunction\s+{re.escape(module_name)}\s*\.\s*{re.escape(func_name)}\s*\(",
@@ -505,8 +553,8 @@ def lua_callback_check(gamedata_dir: Union[str, Path], level_name: str = "l01_es
 
     if gp_dir.is_dir():
         rx_tag = re.compile(r"<(action|precondition)>\s*([^<]+?)\s*</\1>", re.I)
-        for xf in sorted(gp_dir.rglob("*.xml")):
-            raw_nc = re.sub(r"<!--[\s\S]*?-->", "", xf.read_text(encoding="cp1251", errors="ignore"))
+        for xf in glob_capped(gp_dir, "*.xml", recursive=True):
+            raw_nc = strip_xml_comments((read_text_capped(xf, encoding="cp1251") or ""))
             rel_xml = xf.relative_to(gd_dir)
             for m in rx_tag.finditer(raw_nc):
                 tag_type = m.group(1).lower()
@@ -582,9 +630,9 @@ def _load_vanilla_eng_string_ids_locked() -> Set[str]:
     eng_dir = UNPACKED_CONFIGS_DIR / "text" / "eng"
     if eng_dir.is_dir():
         rx = re.compile(r'<string\s+id\s*=\s*["\']([^"\']+)["\']')
-        for xf in eng_dir.glob("*.xml"):
+        for xf in glob_capped(eng_dir, "*.xml"):
             try:
-                raw = xf.read_text(encoding="cp1251", errors="ignore")
+                raw = (read_text_capped(xf, encoding="cp1251") or "")
                 ids.update(m.strip() for m in rx.findall(raw))
             except Exception:
                 logger.debug(
@@ -625,8 +673,8 @@ def string_table_check(gamedata_dir: Union[str, Path], level_name: str = "l01_es
     mod_string_ids: Set[str] = set()
     rx_str_id = re.compile(r'<string\s+id\s*=\s*["\']([^"\']+)["\']')
     if eng_dir.is_dir():
-        for xf in sorted(eng_dir.glob("*.xml")):
-            raw_nc = re.sub(r"<!--[\s\S]*?-->", "", xf.read_text(encoding="cp1251", errors="ignore"))
+        for xf in glob_capped(eng_dir, "*.xml"):
+            raw_nc = strip_xml_comments((read_text_capped(xf, encoding="cp1251") or ""))
             mod_string_ids.update(m.strip() for m in rx_str_id.findall(raw_nc))
 
     vanilla_string_ids = _load_vanilla_eng_string_ids()
@@ -636,8 +684,8 @@ def string_table_check(gamedata_dir: Union[str, Path], level_name: str = "l01_es
     # 4a. Collect <text>...</text> in Dialog XMLs (gamedata/configs/gameplay/**/*.xml)
     if gp_dir.is_dir():
         rx_text = re.compile(r"<text>\s*([^<]+?)\s*</text>", re.I)
-        for xf in sorted(gp_dir.rglob("*.xml")):
-            raw_nc = re.sub(r"<!--[\s\S]*?-->", "", xf.read_text(encoding="cp1251", errors="ignore"))
+        for xf in glob_capped(gp_dir, "*.xml", recursive=True):
+            raw_nc = strip_xml_comments((read_text_capped(xf, encoding="cp1251") or ""))
             rel_xml = xf.relative_to(gd_dir)
             for m in rx_text.finditer(raw_nc):
                 tid = m.group(1).strip()
@@ -663,8 +711,8 @@ def string_table_check(gamedata_dir: Union[str, Path], level_name: str = "l01_es
     # 4b. Collect title, descr, inv_name, inv_name_short, description in gamedata/configs/**/*.ltx
     if configs_dir.is_dir():
         rx_ltx_key = re.compile(r"^\s*(title|descr|inv_name|inv_name_short|description)\s*=\s*(.+)$", re.I)
-        for lf in sorted(configs_dir.rglob("*.ltx")):
-            raw = lf.read_text(encoding="cp1251", errors="ignore")
+        for lf in glob_capped(configs_dir, "*.ltx", recursive=True):
+            raw = (read_text_capped(lf, encoding="cp1251") or "")
             rel_ltx = lf.relative_to(gd_dir)
             for lineno, line in enumerate(raw.splitlines(), start=1):
                 code_part = line.split(";", 1)[0].strip()
@@ -718,8 +766,8 @@ def ogf_visual_check(gamedata_dir: Union[str, Path], level_name: str = "l01_esca
 
     if configs_dir.is_dir():
         rx_vis = re.compile(r"^\s*visual\s*=\s*([^\s;]+)", re.I)
-        for lf in sorted(configs_dir.rglob("*.ltx")):
-            raw = lf.read_text(encoding="cp1251", errors="ignore")
+        for lf in glob_capped(configs_dir, "*.ltx", recursive=True):
+            raw = (read_text_capped(lf, encoding="cp1251") or "")
             rel_ltx = lf.relative_to(gd_dir)
             for lineno, line in enumerate(raw.splitlines(), start=1):
                 code_part = line.split(";", 1)[0].strip()
@@ -799,10 +847,10 @@ def pickup_callback_check(gamedata_dir: Union[str, Path], level_name: str = "l01
 
     has_any_item_take = False
     has_any_story_reg = False
-    script_files = sorted(scripts_dir.glob("*.script")) if scripts_dir.is_dir() else []
+    script_files = glob_capped(scripts_dir, "*.script") if scripts_dir.is_dir() else []
 
     for sf in script_files:
-        clean = _strip_lua_comments(sf.read_text(encoding="utf-8", errors="ignore"))
+        clean = _strip_lua_comments((read_text_capped(sf, encoding="utf-8") or ""))
         has_take = "actor_on_item_take" in clean
         has_story_reg = bool(re.search(r"story_objects\s*\.\s*register", clean))
         spawns_entities = bool(re.search(r"\b(?:alife_create|alife\(\)\s*:\s*create)\s*\(", clean))
@@ -856,8 +904,8 @@ def alao_lua_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape
     file_results: List[Dict[str, Any]] = []
 
     if scripts_dir.is_dir():
-        for sf in sorted(scripts_dir.glob("*.script")):
-            raw = sf.read_text(encoding="utf-8", errors="ignore")
+        for sf in glob_capped(scripts_dir, "*.script"):
+            raw = (read_text_capped(sf, encoding="utf-8") or "")
             clean_code = _strip_lua_comments(raw)
             structural = _strip_lua_comments_and_strings(raw)
 
