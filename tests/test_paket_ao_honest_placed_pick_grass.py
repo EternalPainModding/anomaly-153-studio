@@ -51,7 +51,7 @@ class TestPlacedObjectHonesty(unittest.TestCase):
     def test_refresh_delete_gizmo_cores_under_node(self):
         v010 = read("studio_v010_alpha.js")
         gizmo = extract(
-            v010, "  window.commitStudioObjectGizmoTransform = async",
+            v010, "  function findPlacedThreeGroup(objectId)",
             "  // B-09/B-10: one synchronous")
         delete_refresh = extract(
             v010, "  window.deleteSelectedStudio3DObject",
@@ -60,6 +60,7 @@ class TestPlacedObjectHonesty(unittest.TestCase):
 let toasts = [];
 let fetchImpl = null;
 global.fetch = (...a) => fetchImpl(...a);
+global.document = {{ getElementById: () => null }};
 global.window = {{
   currentLevel: "l01_escape",
   placedStudioObjects: [{{id: "o1", x: 1, y: 2, z: 3,
@@ -69,10 +70,8 @@ global.window = {{
   showStudioToast: (m, e) => toasts.push([m, e]),
   studioBackendError: (d, s) =>
     (d && (d.error || d.message_en)) || ("HTTP " + s),
-  syncStudioObjectGizmoLive: (g) => {{
-    const o = window.placedStudioObjects[0];
-    o.x = 99; o.y = 99; o.z = 99; o.rot_y = 180; o.scale = 2;
-  }},
+  syncStudioObjectGizmoLive: () => {{}},
+  selectionRingMesh: null,
   recordPlacedObjectHistory: () => {{}},
   refreshActiveProjectBadge: () => {{}},
 }};
@@ -81,11 +80,26 @@ const syncPlacedGroupState = () => {{}};
 const renderPlaced3DObjectsOnMap = () => {{}};
 const syncInspectorToStudioObject = () => {{}};
 const pollConsoleLogs = async () => {{}};
+const effectiveSelectedPlacedIds = () => window.selectedStudioObjectIds || [];
+const filteredPlacedObjects = () => window.placedStudioObjects || [];
+const groupStateSuffix = () => "";
+const refreshPlacedGroupOptions = () => {{}};
+const escapeHtml = (s) => String(s);
+const isPlacedLockedUI = () => false;
 {gizmo}
 {delete_refresh}
 (async () => {{
   const out = {{}};
-  const group = {{userData: {{studioObjectId: "o1"}}}};
+  const mkVec = (x, y, z) => ({{
+    x, y, z,
+    set(nx, ny, nz) {{ this.x = nx; this.y = ny; this.z = nz; }},
+  }});
+  const group = {{
+    userData: {{studioObjectId: "o1"}},
+    position: mkVec(99, 99, 99),
+    rotation: {{y: Math.PI}},
+    scale: mkVec(2, 2, 2),
+  }};
   // gizmo commit, network dead: rollback + toast, no rejection
   fetchImpl = async () => {{ throw new Error("Failed to fetch"); }};
   let res = await window.commitStudioObjectGizmoTransform(group);
@@ -98,7 +112,10 @@ const pollConsoleLogs = async () => {{}};
   res = await window.commitStudioObjectGizmoTransform(group);
   out.gizmoErr = [res.ok, window.placedStudioObjects[0].x,
                   toasts[toasts.length - 1][0]];
-  // gizmo commit success keeps the new transform
+  // gizmo commit success reads the group pose (rollback paths reset it)
+  group.position.set(99, 99, 99);
+  group.rotation.y = Math.PI;
+  group.scale.set(2, 2, 2);
   fetchImpl = async () => ({{ok: true, status: 200,
     json: async () => ({{ok: true, changed: true}})}});
   res = await window.commitStudioObjectGizmoTransform(group);

@@ -60,10 +60,10 @@ class TestHistoryWiring(unittest.TestCase):
         self.assertNotIn("let redoStack", self.index)
 
     def test_all_worlds_record_into_one_history(self):
-        # spawn + visual snapshots (index), graph snapshots (pro tabs),
-        # placed-object commands (v010 + quest-item placement in pro tabs)
+        # spawn snapshots (index); static level visuals are inspect-only,
+        # graph snapshots (pro tabs), placed-object commands (v010 + pro tabs)
         self.assertIn('kind: \'spawn\'', self.index)
-        self.assertIn("kind: 'visual'", self.index)
+        self.assertIn("if (window._selectedStaticVisual?.proxyGroup) return;", self.index)
         self.assertIn('kind: "graph"', self.pro)
         self.assertIn('kind: "placed"', self.v010)
         self.assertGreaterEqual(self.pro.count("recordPlacedObjectHistory"), 2)
