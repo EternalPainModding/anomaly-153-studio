@@ -56,6 +56,11 @@ from placement_validation import (  # noqa: E402
     _placement_targets,
     normalize_placement_category,
 )
+from console_log import (  # noqa: E402
+    CONSOLE_LOGS,
+    _LOG_LOCK,
+    _LOG_SEQ,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +74,6 @@ logger = logging.getLogger(__name__)
 #   *without* _STATE_LOCK held (the snapshot re-acquires _STATE_LOCK
 #   briefly), and foreign callbacks (find_nearest_ai_fn, project
 #   service, VFS) are never called under _STATE_LOCK.
-_LOG_LOCK = threading.RLock()
 _STATE_LOCK = threading.RLock()
 _AUTOSAVE_LOCK = threading.RLock()
 
@@ -79,12 +83,17 @@ EXPORTS_DIR = STUDIO_ROOT / "exports"
 
 # ---------------------------------------------------------------------------
 # 1. CONSOLE / LOG PANEL RING BUFFER (EN + RU)
+#
+# Backward-compatibility shim: the implementation lives in
+# backend/console_log.py, but these functions are defined in this module's
+# scope so they close over v010_core_service's own module-level
+# CONSOLE_LOGS/_LOG_SEQ/_LOG_LOCK.  That keeps the names patchable via
+# mock.patch.object(v010, "NAME") (used by tests/test_qa_fixes_20261220.py).
 # ---------------------------------------------------------------------------
-CONSOLE_LOGS: List[Dict[str, Any]] = []
-_LOG_SEQ = 0
 
 
 def append_log(level: str, msg_en: str, msg_ru: Optional[str] = None, category: str = "system", details: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Append an entry to the console log ring buffer (max 500 entries)."""
     global _LOG_SEQ
     with _LOG_LOCK:
         _LOG_SEQ += 1
@@ -105,6 +114,7 @@ def append_log(level: str, msg_en: str, msg_ru: Optional[str] = None, category: 
 
 
 def get_logs(since_id: int = 0, level_filter: str = "ALL") -> Dict[str, Any]:
+    """Return log entries with id > since_id, optionally filtered by level."""
     lvl = (level_filter or "ALL").upper()
     with _LOG_LOCK:
         items = [
@@ -120,6 +130,7 @@ def get_logs(since_id: int = 0, level_filter: str = "ALL") -> Dict[str, Any]:
 
 
 def clear_logs() -> Dict[str, Any]:
+    """Clear the console log ring buffer and record an INFO entry."""
     with _LOG_LOCK:
         CONSOLE_LOGS.clear()
         append_log("INFO", "Console log cleared.", "Журнал консоли очищен.", category="system")
@@ -127,6 +138,7 @@ def clear_logs() -> Dict[str, Any]:
 
 
 def make_error_response(code: str, msg_en: str, msg_ru: str, hint_en: str = "", hint_ru: str = "", exc: Optional[Exception] = None) -> Dict[str, Any]:
+    """Build a structured error dict and append an ERROR entry to the log."""
     detail = f" ({type(exc).__name__}: {exc})" if exc else ""
     append_log("ERROR", f"[{code}] {msg_en}{detail}", f"[{code}] {msg_ru}{detail}", category="error")
     return {
