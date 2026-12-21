@@ -12,7 +12,6 @@ Build **Anomaly Studio** into a **feature-complete, cohesive, release-grade Modd
    - If that item is large (e.g. a full monolith split), mark it `[~]` and complete one clean, self-contained vertical slice of **that exact item** per round until it is 100% done, then mark it `[x]` before moving to the next item.
 5. Every item must honor **End-to-End Coherence**: shared Project State, shared VFS/MO2 & Config/Reference Index, shared Undo/Redo, consistent English UI (`docs/UI_DESIGN_SYSTEM.md`), and clean flow into Pre-Flight Validation and `.db0`/MO2 Export — zero disconnected silos.
 
-6. **SDK Ergonomics Benchmark:** When building or polishing any editor tab, benchmark workflow ergonomics and practical modding parity against **X-Ray SDK 0.7 / X-Ray SDK FE** (Level, Actor/OGF, Spawn/Waypoint, LTX workflows) and modern SDKs (Creation Kit / Godot: instant search/filter, reliable gizmos & snapping, universal undo/redo, clear diagnostics) — deliver their real modding power without legacy crashes, raw-file unpack bloat, or out-of-scope geometry/lightmap compilers.
 
 ## Anti-Drift & Hard Engineering Rules
 1. **No over-engineering:** No pointless micro-wrappers or speculative abstractions. Every change must deliver real stability, bugfixes, modularity (<400–500 lines where practical), or SDK capability.
