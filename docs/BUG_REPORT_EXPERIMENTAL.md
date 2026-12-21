@@ -20,8 +20,8 @@ This report records symptoms, verified root causes on current `experimental` cod
 
 **Fix (verified)**
 
-- Keep the proxy **surface hidden** until the user drags; show only the selection wireframe box at rest.
-- On drag, show the proxy surface with stronger `polygonOffset` (`-4`) so it draws in front of the level mesh without duplicating visible coplanar shells at selection time.
+- Static level visuals are **inspect-only**: selection shows a wireframe bounding box with `depthTest: false` (no coplanar proxy surface over `cformMeshes[1]`).
+- Do not attach `TransformControls` to static level geometry; it is baked `level.geom` and cannot be moved or saved.
 - Raise the minimum dynamic near plane from `0.05` to `0.1`.
 
 **Deferred:** `logarithmicDepthBuffer` — not enabled; near/far clamp was sufficient for the reported flicker without a renderer-wide change.
@@ -80,7 +80,7 @@ This report records symptoms, verified root causes on current `experimental` cod
 | Checked-in `fast_cform.dll` / `libfast_cform.so` | **Deferred** — required for offline use and release/test expectations; rebuild documented in `tools/build_fast_cform.py` |
 | Z-mirror handedness (`scale.z = -1`) | **Deferred** — display-only flip risks controls, raycasts, and tests; values remain engine-accurate |
 | Move tooltip ("LMB across the surface") | **Fixed** — tooltip matches gizmo move |
-| Static visual proxy triggers spawn undo/autosave | **Fixed** — static proxy drags no longer call `pushUndoSnapshot` / autosave on release |
+| Static level visual move/drag UX | **Fixed** — static geometry is view-only (wireframe highlight, read-only inspector); no gizmo, undo, or ground snap |
 
 ---
 
@@ -97,7 +97,7 @@ node --check syntax on frontend/index.html inline script (via test_audit_fronten
 
 ## 5. Prioritized checklist (v0.2.0-alpha readiness)
 
-1. [x] Selection flicker — proxy surface hidden at rest; offset on drag; near plane floor 0.1
+1. [x] Selection flicker — wireframe-only static highlight; no movable proxy; near plane floor 0.1
 2. [x] Undo wipes spawn OGFs (2.2)
 3. [x] Gizmo rollback + lock guard (2.1)
 4. [x] Gizmo re-attach mid-drag (2.3)

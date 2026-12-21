@@ -12,7 +12,7 @@
 
      kind "spawn"   snapshot of currentSpawns      (recordSnapshot)
      kind "graph"   snapshot of quest/dialog graph (recordSnapshot)
-     kind "visual"  snapshot of a static visual transform (recordSnapshot)
+     kind "visual"  legacy; static level visuals are inspect-only (no new entries)
      kind "placed"  command delegating to the backend undo stack, which
                     stays the storage for placed-object state; this
                     history only decides *when* it is popped, so a placed

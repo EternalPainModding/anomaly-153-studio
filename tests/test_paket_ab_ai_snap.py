@@ -138,7 +138,7 @@ class TestFrontendWiring(unittest.TestCase):
         self.assertIn("AI-Node Snap failed", self.index)
         self.assertIn("selection changed, nothing moved", self.index)
         self.assertIn("off the navmesh, nothing moved", self.index)
-        self.assertIn("not static visuals", self.index)
+        self.assertIn("level.geom geometry is read-only", self.index)
         self.assertIn("No ground hit below", self.index)
 
     def test_shortcuts_tab_documents_ai_snap_key(self):

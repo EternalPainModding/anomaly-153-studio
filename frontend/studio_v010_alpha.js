@@ -2553,6 +2553,7 @@
     }
     const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
     if (obj) {
+      window.applyInspectorTransformFieldsReadOnly?.(false);
       syncInspectorToStudioObject(obj);
       if (typeof window.updateUniversalPickCard === "function") {
         window.updateUniversalPickCard(

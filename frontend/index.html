@@ -1361,7 +1361,6 @@ function initMap3D() {
     mapControls.enabled = !event.value;
     const dragObj = transformControl.object;
     const isStudioPlaced = Boolean(dragObj?.userData?.studioObjectId);
-    const isStaticProxy = Boolean(dragObj?.userData?.isStaticLevelVisual);
     if (isStudioPlaced) {
       if (event.value) {
         if (typeof window.beginStudioObjectGizmoDrag === 'function') {
@@ -1374,13 +1373,6 @@ function initMap3D() {
         }
       } else if (typeof window.commitStudioObjectGizmoTransform === 'function') {
         window.commitStudioObjectGizmoTransform(dragObj);
-      }
-      return;
-    }
-    if (isStaticProxy) {
-      setStaticLevelVisualProxyDragging(isStaticProxy, Boolean(event.value));
-      if (event.value) {
-        return;
       }
       return;
     }
@@ -1401,7 +1393,7 @@ function initMap3D() {
     const autoGround = Boolean(document.getElementById('chkCformSnap3D')?.checked || document.getElementById('chkSdkNormalAlign')?.checked || document.getElementById('chkSdkVertexSnap')?.checked);
     if (isHorizDrag && autoGround && transformControl.object && typeof raycastGroundAt === 'function') {
       const o = transformControl.object;
-      const halfH = o.userData?.isStaticLevelVisual ? (((o.userData.bboxSize && o.userData.bboxSize[1]) || 1.0) * 0.5) : (o.userData?.isMarkerSphere ? 1.2 : 0);
+      const halfH = o.userData?.isMarkerSphere ? 1.2 : 0;
       const hit = raycastGroundAt(o.position.x, o.position.y - halfH, o.position.z);
       if (hit) {
         o.position.y = Number((hit.point.y + halfH).toFixed(3));
@@ -1415,16 +1407,6 @@ function initMap3D() {
       if (typeof window.syncStudioObjectGizmoLive === 'function') {
         window.syncStudioObjectGizmoLive(transformControl.object);
       }
-      return;
-    }
-    if (transformControl.object && transformControl.object.userData?.isStaticLevelVisual) {
-      const o = transformControl.object;
-      document.getElementById('inspPosX').value = Number(o.position.x.toFixed(2));
-      document.getElementById('inspPosY').value = Number(o.position.y.toFixed(2));
-      document.getElementById('inspPosZ').value = Number(o.position.z.toFixed(2));
-      document.getElementById('inspRotX').value = Number((o.rotation.x * RAD2DEG).toFixed(1));
-      document.getElementById('inspRotY').value = Number((o.rotation.y * RAD2DEG).toFixed(1));
-      document.getElementById('inspRotZ').value = Number((o.rotation.z * RAD2DEG).toFixed(1));
       return;
     }
     if (transformControl.object && selectedSpawnIndex >= 0 && currentSpawns[selectedSpawnIndex]) {
@@ -3175,10 +3157,6 @@ function reattachActiveObjectToGizmo() {
     const g = window.studioPlacementGroup3D.children.find(c => c.userData?.studioObjectId === window.selectedStudioObjectId);
     if (g) { transformControl.attach(g); return; }
   }
-  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) {
-    transformControl.attach(window._selectedStaticVisual.proxyGroup);
-    return;
-  }
   if (selectedSpawnIndex >= 0) {
     selectSpawn(selectedSpawnIndex, false);
   }
@@ -3353,35 +3331,11 @@ async function snapSelectedSpawnToGround() {
     }
   }
 
-  // Case 2: Static 3D Level Object (proxyGroup).  AI snap does
-  // not apply to static visuals (not persisted, no spawn) --
-  // say so instead of silently grid-snapping under an AI label.
-  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) {
-    if (aiSnap) {
-      window.showStudioToast?.('AI-Node Snap applies to placed objects/spawns, not static visuals -- ground snap only', false);
-    }
-    const pg = window._selectedStaticVisual.proxyGroup;
-    const halfH = ((window._selectedStaticVisual.bboxSize && window._selectedStaticVisual.bboxSize[1]) || 1.0) * 0.5;
-    let sx = gridStep > 0 ? Math.round(pg.position.x / gridStep) * gridStep : pg.position.x;
-    let sz = gridStep > 0 ? Math.round(pg.position.z / gridStep) * gridStep : pg.position.z;
-    const hit = raycastGroundAt(sx, pg.position.y - halfH, sz);
-    if (hit) {
-      pushUndoSnapshot('Snap static visual to ground');
-      pg.position.set(Number(sx.toFixed(3)), Number((hit.point.y + halfH).toFixed(3)), Number(sz.toFixed(3)));
-      if (normalAlign && hit.face) {
-        alignThreeObjectToNormal(pg, hit.face.normal, pg.rotation.y);
-      }
-      document.getElementById('inspPosX').value = Number(pg.position.x.toFixed(2));
-      document.getElementById('inspPosY').value = Number(pg.position.y.toFixed(2));
-      document.getElementById('inspPosZ').value = Number(pg.position.z.toFixed(2));
-      if (selectionRingMesh) {
-        selectionRingMesh.position.set(pg.position.x, hit.point.y + 0.08, pg.position.z);
-        selectionRingMesh.visible = true;
-      }
-      window.showStudioToast?.(`Snapped static 3D visual '${window._selectedStaticVisual.name}' to ground at Y=${hit.point.y.toFixed(2)}m`, false);
-    } else {
-      window.showStudioToast?.(`No ground hit below '${window._selectedStaticVisual.name}' -- nothing moved`, true);
-    }
+  if (window._selectedStaticVisual?.proxyGroup) {
+    window.showStudioToast?.(
+      'Static level.geom geometry is read-only and cannot be moved. Edit spawns or placed Studio objects instead.',
+      true
+    );
     return;
   }
 
@@ -3435,6 +3389,7 @@ function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   const selPl = document.getElementById('selPlacedEntityList');
   if (selPl) selPl.value = '';
   selectedSpawnIndex = index;
+  applyInspectorTransformFieldsReadOnly(false);
   // Paket I: quest-binding box follows the spawn selection.
   if (typeof window.refreshPlacedQuestBinding === 'function') {
     window.refreshPlacedQuestBinding();
@@ -3552,38 +3507,6 @@ function updateUndoRedoButtons() {
   window.syncStudioHistoryButtons?.();
 }
 
-function captureStaticVisualTransform() {
-  const sv = window._selectedStaticVisual;
-  if (!sv || !sv.proxyGroup) return null;
-  const pg = sv.proxyGroup;
-  return {
-    name: sv.name,
-    position: [pg.position.x, pg.position.y, pg.position.z],
-    rotation: [pg.rotation.x, pg.rotation.y, pg.rotation.z],
-    scale: [pg.scale.x, pg.scale.y, pg.scale.z],
-  };
-}
-
-function restoreStaticVisualTransform(snap) {
-  const sv = window._selectedStaticVisual;
-  // The proxy is rebuilt on every pick; if the user picked something else
-  // since, restoring into the wrong visual would corrupt it. Refuse
-  // honestly (entry stays) instead of guessing.
-  if (!sv || !sv.proxyGroup || !snap || sv.name !== snap.name) {
-    throw new Error('Static visual is no longer selected; re-select it to undo this transform.');
-  }
-  const pg = sv.proxyGroup;
-  pg.position.set(snap.position[0], snap.position[1], snap.position[2]);
-  pg.rotation.set(snap.rotation[0], snap.rotation[1], snap.rotation[2]);
-  pg.scale.set(snap.scale[0], snap.scale[1], snap.scale[2]);
-  document.getElementById('inspPosX').value = Number(pg.position.x.toFixed(2));
-  document.getElementById('inspPosY').value = Number(pg.position.y.toFixed(2));
-  document.getElementById('inspPosZ').value = Number(pg.position.z.toFixed(2));
-  if (selectionRingMesh && selectionRingMesh.visible) {
-    selectionRingMesh.position.set(pg.position.x, pg.position.y, pg.position.z);
-  }
-}
-
 function applySpawnSnapshot(snap) {
   currentSpawns = JSON.parse(snap).map((sp, i) => normalizeSpawnObject(sp, i));
   if (transformControl) transformControl.detach();
@@ -3603,25 +3526,12 @@ function applySpawnSnapshot(snap) {
 
 // Records the pre-edit state in the ONE studio history. Dispatches by
 // what is actually selected: a placed object records via its backend
-// commit (coalesced there), a static visual snapshots its transform,
-// otherwise the spawn list is snapshotted. Previously inspector focus
-// always pushed a spawn snapshot, even for placed/visual edits.
+// commit (coalesced there); static level visuals are inspect-only;
+// otherwise the spawn list is snapshotted.
 function pushUndoSnapshot(label = 'Spawn edit') {
   if (!window.studioHistory) return;
   if (window.selectedStudioObjectId) return;
-  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) {
-    const before = captureStaticVisualTransform();
-    if (before) {
-      window.studioHistory.recordSnapshot({
-        kind: 'visual',
-        label: label === 'Spawn edit' ? `Edit static visual ${before.name}` : label,
-        before,
-        capture: captureStaticVisualTransform,
-        restore: restoreStaticVisualTransform,
-      });
-    }
-    return;
-  }
+  if (window._selectedStaticVisual?.proxyGroup) return;
   window.studioHistory.recordSnapshot({
     kind: 'spawn',
     label,
@@ -3676,23 +3586,7 @@ function updateSelectedSpawnField() {
     window.updateStudioObjectFromInspector();
     return;
   }
-  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) {
-    const pg = window._selectedStaticVisual.proxyGroup;
-    pg.position.set(
-      parseFloat(document.getElementById('inspPosX').value) || 0,
-      parseFloat(document.getElementById('inspPosY').value) || 0,
-      parseFloat(document.getElementById('inspPosZ').value) || 0
-    );
-    pg.rotation.set(
-      (parseFloat(document.getElementById('inspRotX').value) || 0) * DEG2RAD,
-      (parseFloat(document.getElementById('inspRotY').value) || 0) * DEG2RAD,
-      (parseFloat(document.getElementById('inspRotZ').value) || 0) * DEG2RAD
-    );
-    if (selectionRingMesh && selectionRingMesh.visible) {
-      selectionRingMesh.position.set(pg.position.x, pg.position.y, pg.position.z);
-    }
-    return;
-  }
+  if (window._selectedStaticVisual?.proxyGroup) return;
   if (selectedSpawnIndex < 0 || !currentSpawns[selectedSpawnIndex]) return;
   const sp = currentSpawns[selectedSpawnIndex];
   const ename = document.getElementById('inspName').value || `spawn_${sp.idx ?? selectedSpawnIndex}`;
@@ -3861,24 +3755,17 @@ const CAT_NAMES = [
 window._selectedStaticVisual = null;
 window._staticVisualSelectionBox = null;
 
-function setStaticLevelVisualProxyDragging(proxyGroup, dragging) {
-  if (!proxyGroup || !proxyGroup.userData?.isStaticLevelVisual) return;
-  const surfaceMesh = proxyGroup.userData.proxySurfaceMesh;
-  if (!surfaceMesh) return;
-  if (dragging) {
-    surfaceMesh.visible = true;
-    if (surfaceMesh.material) {
-      surfaceMesh.material.polygonOffset = true;
-      surfaceMesh.material.polygonOffsetFactor = -4;
-      surfaceMesh.material.polygonOffsetUnits = -4;
-      surfaceMesh.material.depthWrite = true;
-      surfaceMesh.material.needsUpdate = true;
-    }
-    surfaceMesh.renderOrder = 12;
-  } else {
-    surfaceMesh.visible = false;
-  }
+const STATIC_LEVEL_GEOM_READ_ONLY_NOTICE =
+  'Read-only: static level.geom geometry is baked into the level and cannot be moved or saved. Use spawns or placed Studio objects for movable content.';
+
+function applyInspectorTransformFieldsReadOnly(readOnly) {
+  const ids = ['inspName', 'inspSection', 'inspPosX', 'inspPosY', 'inspPosZ', 'inspRotX', 'inspRotY', 'inspRotZ'];
+  ids.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.readOnly = readOnly;
+  });
 }
+window.applyInspectorTransformFieldsReadOnly = applyInspectorTransformFieldsReadOnly;
 
 function selectStaticLevelVisualFromHit(hit) {
   if (!hit || !hit.object || hit.faceIndex === undefined) return false;
@@ -4030,19 +3917,6 @@ function selectStaticLevelVisualFromHit(hit) {
   }
   selectedSpawnIndex = -1;
 
-  const subGeom = new THREE.BufferGeometry();
-  subGeom.setAttribute('position', new THREE.Float32BufferAttribute(subPos, 3));
-  if (subNorm.length) subGeom.setAttribute('normal', new THREE.Float32BufferAttribute(subNorm, 3));
-  if (subUv.length) subGeom.setAttribute('uv', new THREE.Float32BufferAttribute(subUv, 2));
-  subGeom.setIndex(subIdx);
-
-  const srcMat = Array.isArray(hit.object.material) ? hit.object.material[foundGroup.groupIndex] : hit.object.material;
-  const proxyMat = srcMat ? srcMat.clone() : new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
-  proxyMat.polygonOffset = true;
-  proxyMat.polygonOffsetFactor = -4;
-  proxyMat.polygonOffsetUnits = -4;
-  const proxyMesh = new THREE.Mesh(subGeom, proxyMat);
-  proxyMesh.visible = false;
   const boxWire = new THREE.Mesh(
     new THREE.BoxGeometry(sx + 0.08, sy + 0.08, sz + 0.08),
     new THREE.MeshBasicMaterial({ color: 0x7d8a5f, wireframe: true, transparent: true, opacity: 0.9, depthTest: false })
@@ -4060,11 +3934,8 @@ function selectStaticLevelVisualFromHit(hit) {
     dStart,
     dCount,
     triangles: triCount,
-    origCenter: [cx, cy, cz],
     bboxSize: [sx, sy, sz]
   };
-  proxyGroup.userData.proxySurfaceMesh = proxyMesh;
-  proxyGroup.add(proxyMesh);
   proxyGroup.add(boxWire);
   mapScene.add(proxyGroup);
 
@@ -4075,10 +3946,10 @@ function selectStaticLevelVisualFromHit(hit) {
     dStart,
     dCount,
     triangles: triCount,
-    origCenter: [cx, cy, cz],
     bboxSize: [sx, sy, sz]
   };
 
+  applyInspectorTransformFieldsReadOnly(true);
   document.getElementById('inspName').value = objName;
   document.getElementById('inspSection').value = 'static_level_visual';
   document.getElementById('inspVisual').value = `textures/${foundGroup.tex}.dds`;
@@ -4089,11 +3960,16 @@ function selectStaticLevelVisualFromHit(hit) {
   document.getElementById('inspRotY').value = 0;
   document.getElementById('inspRotZ').value = 0;
 
+  const statusEl = document.getElementById('saveSpawnStatus');
+  if (statusEl) {
+    statusEl.style.color = 'var(--text-muted)';
+    statusEl.textContent = STATIC_LEVEL_GEOM_READ_ONLY_NOTICE;
+  }
   updateUniversalPickCard(
-    'STATIC 3D LEVEL OBJECT (SDK 0.7)',
+    'STATIC LEVEL GEOMETRY (read-only)',
     `${cx.toFixed(2)}, ${cy.toFixed(2)}, ${cz.toFixed(2)}`,
     `${objName} [${foundGroup.tex}]`,
-    `Tris: ${triCount} · Size: ${sx.toFixed(1)}×${sy.toFixed(1)}×${sz.toFixed(1)}m · Texture: ${foundGroup.tex}.dds`,
+    `${STATIC_LEVEL_GEOM_READ_ONLY_NOTICE} Tris: ${triCount}; size ${sx.toFixed(1)} x ${sy.toFixed(1)} x ${sz.toFixed(1)} m; texture ${foundGroup.tex}.dds.`,
     {
       type: 'static_level_visual',
       name: objName,
@@ -4108,10 +3984,7 @@ function selectStaticLevelVisualFromHit(hit) {
     selectionRingMesh.position.set(cx, minY + 0.08, cz);
     selectionRingMesh.visible = true;
   }
-  if (transformControl && editorMode !== 'place') {
-    transformControl.attach(proxyGroup);
-    transformControl.setMode(editorMode === 'rotate' ? 'rotate' : (editorMode === 'scale' ? 'scale' : 'translate'));
-  }
+  if (transformControl) transformControl.detach();
   return true;
 }
 
