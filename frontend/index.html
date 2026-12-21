@@ -1831,10 +1831,9 @@ async function loadLevel3D(levelName) {
     if (loadToken === levelLoadToken) {
       const meta = document.getElementById('infoLevelMeta');
       if (abortRef.cancelled || (err && err.name === 'AbortError')) {
-        // Ehrlicher Abbruch-Zustand: der Viewport wurde für das
-        // neue Level schon geleert, es gibt kein halb geladenes
-        // Level zu retten -- Save bleibt gesperrt, bis ein Level
-        // erfolgreich lädt.
+        // Honest abort state: viewport already cleared for the
+        // new level, no half-loaded level to save -- Save stays
+        // blocked until a level loads successfully.
         if (meta) meta.textContent = `Level load cancelled (${levelName}) — viewport cleared, Save is blocked until a level loads successfully. Pick a level to load again.`;
         window.showStudioToast?.(`Level load cancelled (${levelName}). Save stays blocked until a level loads successfully.`, false);
       } else {
