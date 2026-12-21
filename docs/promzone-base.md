@@ -140,7 +140,7 @@ gab es in den verfügbaren Daten kein verifiziertes Muster.
 | Task-Registrierung | `configs/misc/task/tm_prom_station.ltx` | Muster wie New Levels `tm_poselok_ug.ltx`; Engine-Scan nicht hier verifizierbar |
 | Dialog-Registrierung | DLTX `mod_system_prom_station.ltx`: `![dialogs] >files = dialogs_prom_station` | Muster wie `mod_system_new_levels_npcs.ltx` |
 | NPC-Profile | `![profiles] >files/>specific_characters_files`, `character_desc_/npc_profile_prom_station.xml` | dito |
-| Simulation | DLTX `mod_simulation_prom_station.ltx`: `[prom_9] stalker_sim_squad_novice = 1` (Freedom-Eintrag bleibt, `max_population = 2` passt) | Merge-Semantik nicht in Engine geprüft |
+| Simulation | DLTX `mod_simulation_prom_station.ltx`: `![prom_9] stalker_sim_squad_novice = 1` (DLTX-Override, prom_9 existiert bereits in simulation.ltx; plain = Duplicate-Section-Crash, im Playtest 21.12.2026 gefunden) (Freedom-Eintrag bleibt, `max_population = 2` passt) | Merge-Semantik nicht in Engine geprüft |
 | Smart Terrain | vorhandenes prom_9 (Campfires, Animpoints, Surge Hide, Guard-Patrouillen) | wiederverwendet |
 | Fraktion | `community = stalker` (frei/neutral), Goodwill `stalker` | — |
 | PDA-Marker/Texte | `target`/`target_functor`, EN+RU String Tables | — |
@@ -195,3 +195,8 @@ Softlock-Graph, Dialog-Bundles, Smart-Design, Standort-Analyse mit
 synthetischem Parser-Fixture, Export-Tree + Gate, Gate-Blockade ohne
 Lua, stabile Spawn-IDs, GVID-Check unbekanntes/bekanntes Level).
 Gesamtsuite: 343 → **359 grün** (1 env-gated Skip ohne Testdaten).
+
+Playtest-Crash 21.12.2026: Duplicate section 'prom_9' (plain
+statt DLTX-Override `![prom_9]`) — Root Cause und Regeln in
+`docs/dltx-override-rules.md`, Regressionstest
+`tests/test_dltx_simulation_override.py`.

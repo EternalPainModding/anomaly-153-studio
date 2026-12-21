@@ -891,8 +891,11 @@ def _render_simulation_patch() -> str:
         "; (Yuzhniy station) smart terrain.  DLTX merge pattern from\n"
         "; New Levels' mod_simulation_newlevels.ltx; the existing\n"
         "; Freedom squad entry is left untouched.  prom_9\n"
-        "; max_population = 2 fits Freedom + loners.\n"
-        "[prom_9]\n"
+        "; max_population = 2 fits Freedom + loners.  The ! is\n"
+        "; mandatory DLTX override syntax: prom_9 already exists\n"
+        "; in simulation.ltx (New Levels), a plain [prom_9] makes\n"
+        "; the engine abort with a duplicate-section error.\n"
+        "![prom_9]\n"
         "stalker_sim_squad_novice = 1\n"
     )
 

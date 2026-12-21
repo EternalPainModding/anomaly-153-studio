@@ -673,12 +673,34 @@ def _render_npc_profile() -> str:
     return "\n".join(lines) + "\n"
 
 
+# Sections already present in simulation.ltx once New Levels'
+# mod_simulation_newlevels.ltx is merged (verified against
+# New Levels 0.53).  DLTX requires ![section] to modify one of
+# these; a plain duplicate aborts the engine ("Duplicate section
+# ... wasn't marked as override").  Sections not listed here are
+# new and must stay plain -- prom_11..prom_14 have props entries
+# but no simulation.ltx entry yet.
+EXISTING_SIMULATION_SECTIONS = frozenset({
+    "prom_9", "grim_2",
+    "posug_1", "posug_2", "posug_10", "posug_13", "posug_14",
+    "posug_16", "posug_17", "posug_22", "posug_23", "posug_28",
+    "posug_32", "posug_35", "posug_36", "posug_37",
+    "collaider_1", "collaider_2", "collaider_3", "collaider_5",
+    "collaider_6",
+})
+
+
 def _render_simulation_patch() -> str:
     lines = ["; Living Promzone ecosystem (Garbage density).",
              "; Additive simulation squads; Redemption smarts "
-             "(prom_1/5/6/7/8/10/15) untouched.", ""]
+             "(prom_1/5/6/7/8/10/15) untouched.",
+             "; prom_11..prom_14 are new simulation.ltx sections, "
+             "so plain;",
+             "; existing sections would need the DLTX ![section] "
+             "override form.", ""]
     for smart, entries in ECOSYSTEM_SIMULATION.items():
-        lines.append(f"[{smart}]")
+        prefix = "!" if smart in EXISTING_SIMULATION_SECTIONS else ""
+        lines.append(f"{prefix}[{smart}]")
         lines += entries + [""]
     return "\n".join(lines)
 

@@ -103,3 +103,7 @@ Quest-/Dialog-Graph, Smart-Terrain-Design, Referenz-Gate
   engine-seitig dagegen — im Playtest beobachten).
 - Eskort-Quest bewusst nicht gebaut (kein verifiziertes Muster),
   Recon/Verteidigung/Bounty decken die Hooks ab.
+
+DLTX-Override-Regeln (prom_11–14 plain in simulation.ltx, aber
+`![...]` in den Props; Playtest-Crash prom_9 am 21.12.2026):
+`docs/dltx-override-rules.md`.

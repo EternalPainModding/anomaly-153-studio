@@ -174,7 +174,10 @@ class TestExport(unittest.TestCase):
             self.assertIn("pt4 =", logic)
             sim = (gd / "configs/misc/mod_simulation_prom_station.ltx") \
                 .read_text(encoding="cp1251")
-            self.assertIn("[prom_9]", sim)
+            # prom_9 exists in simulation.ltx (New Levels): DLTX
+            # override form is mandatory, plain duplicate crashes.
+            self.assertIn("![prom_9]", sim)
+            self.assertNotIn("\n[prom_9]", sim)
             self.assertIn("stalker_sim_squad_novice = 1", sim)
             # No all.spawn / game data in the export.
             self.assertFalse(any(p.suffix in (".spawn", ".db0", ".ogf")
