@@ -84,12 +84,12 @@ class TestStudioContextIndexTolerance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             d = pathlib.Path(td)
             self.assertEqual(studio_context._load_levels_index(d), [])
-            (d / "levels_index_anomaly153.json").write_text("{corrupt")
+            (d / "levels_index_anomaly153.json").write_text("{corrupt", encoding="utf-8")
             (d / "levels_index.json").write_text(
-                '{"levels": [{"level": "l01_escape"}]}')
+                '{"levels": [{"level": "l01_escape"}]}', encoding="utf-8")
             self.assertEqual(studio_context._load_levels_index(d),
                              [{"level": "l01_escape"}])
-            (d / "levels_index.json").write_text('["not", "a", "dict"]')
+            (d / "levels_index.json").write_text('["not", "a", "dict"]', encoding="utf-8")
             self.assertEqual(studio_context._load_levels_index(d), [])
 
 

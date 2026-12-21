@@ -72,24 +72,24 @@ class GeomCacheBudgetTests(unittest.TestCase):
 
 class AtlasCapHonestyTests(unittest.TestCase):
     def test_backend_records_and_logs_dropped_textures(self):
-        src = (ROOT / "backend" / "level_geometry.py").read_text()
+        src = (ROOT / "backend" / "level_geometry.py").read_text(encoding="utf-8")
         self.assertIn("MEM_LEVEL_GEOM_TEX_STATS[level_name]", src)
         self.assertIn("atlas cap for %s", src)
         self.assertIn("dropped_indices", src)
 
     def test_server_sends_texture_header(self):
-        src = (ROOT / "backend" / "server.py").read_text()
+        src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
         self.assertIn("X-Studio-Geom-Textures", src)
 
     def test_frontend_warns_on_dropped_textures(self):
-        src = (ROOT / "frontend" / "index.html").read_text()
+        src = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
         self.assertIn("X-Studio-Geom-Textures", src)
         self.assertIn("Atlas cap:", src)
 
 
 class StartupNo404Tests(unittest.TestCase):
     def test_default_ogf_ltx_only_loaded_when_mounted(self):
-        src = (ROOT / "frontend" / "index.html").read_text()
+        src = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
         self.assertIn("ogfMatches.includes(defaultOgf)", src)
         self.assertIn("ltxMatches.includes(defaultLtx)", src)
         # The old unconditional auto-loads are gone.
@@ -99,7 +99,7 @@ class StartupNo404Tests(unittest.TestCase):
         self.assertNotIn("await loadLtxFile('weapons/w_ak74.ltx'", src)
 
     def test_search_lists_return_matches(self):
-        src = (ROOT / "frontend" / "index.html").read_text()
+        src = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
         self.assertGreaterEqual(src.count("return matches;"), 2)
 
 

@@ -238,12 +238,12 @@ class TestLevelsIndexShape(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             (d / "levels_index_anomaly153.json").write_text(
-                json.dumps({"levels": [{"level": "l01_escape"}, "junk"]}))
+                json.dumps({"levels": [{"level": "l01_escape"}, "junk"]}), encoding="utf-8")
             self.assertEqual(
                 studio_context._load_levels_index(d),
                 [{"level": "l01_escape"}])
-            (d / "levels_index_anomaly153.json").write_text('{"nope": 1}')
-            (d / "levels_index.json").write_text('[{"level": "promzona"}]')
+            (d / "levels_index_anomaly153.json").write_text('{"nope": 1}', encoding="utf-8")
+            (d / "levels_index.json").write_text('[{"level": "promzona"}]', encoding="utf-8")
             self.assertEqual(
                 studio_context._load_levels_index(d),
                 [{"level": "promzona"}])

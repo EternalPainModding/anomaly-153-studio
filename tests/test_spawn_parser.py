@@ -343,7 +343,7 @@ class ServerRouteTests(unittest.TestCase):
             parsed_dir = Path(td) / "parsed"
             cache.mkdir()
             parsed_dir.mkdir()
-            (cache / "promzona_spawns.json").write_text("[]")
+            (cache / "promzona_spawns.json").write_text("[]", encoding="utf-8")
             fake = {"ok": True, "level": "promzona",
                     "spawns": [{"name": "x"}], "patrols": [],
                     "sources": {}, "level_changers": [],

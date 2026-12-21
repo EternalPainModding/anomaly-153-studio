@@ -104,7 +104,7 @@ class QuestSaveNodeTests(IsolatedStudioTestCase):
         self.assertTrue(res["compiled_ltx_saved"])
 
         overrides = json.loads(
-            (quest.INDEX_DIR / "quests_custom_overrides.json").read_text())
+            (quest.INDEX_DIR / "quests_custom_overrides.json").read_text(encoding="utf-8"))
         self.assertEqual(
             overrides["tasks"]["my_quest"]["compiled_ltx"],
             self.FRONTEND_PAYLOAD["compiled_ltx"])
@@ -135,7 +135,7 @@ class QuestSaveNodeTests(IsolatedStudioTestCase):
         })
         self.assertTrue(res["ok"], res)
         overrides = json.loads(
-            (quest.INDEX_DIR / "quests_custom_overrides.json").read_text())
+            (quest.INDEX_DIR / "quests_custom_overrides.json").read_text(encoding="utf-8"))
         self.assertIn("old_quest", overrides["tasks"])
         self.assertEqual(overrides["strings"]["st_old_title"]["rus"], "Stary")
 
@@ -155,7 +155,7 @@ class QuestSaveNodeTests(IsolatedStudioTestCase):
         })
         self.assertTrue(res["ok"], res)
         overrides = json.loads(
-            (quest.INDEX_DIR / "quests_custom_overrides.json").read_text())
+            (quest.INDEX_DIR / "quests_custom_overrides.json").read_text(encoding="utf-8"))
         entry = overrides["tasks"]["zone_director_campaign_l01_escape"]
         self.assertIn("zd_task_l01_escape_t1", entry["compiled_ltx"])
         self.assertTrue(overrides["strings"])
@@ -173,7 +173,7 @@ class ProjectCreateSwitchTests(IsolatedStudioTestCase):
         self.assertFalse(again["ok"])
         self.assertEqual(again["code"], "PROJECT_EXISTS")
         manifest = json.loads(
-            (self.root / "projects/alpha/project.anomaly").read_text())
+            (self.root / "projects/alpha/project.anomaly").read_text(encoding="utf-8"))
         self.assertEqual(manifest["title"], "Alpha")
 
     def test_switch_to_nonexistent_project_is_rejected(self):
@@ -218,7 +218,7 @@ class ProjectSaveForeignTests(IsolatedStudioTestCase):
             {"project_id": "beta", "title": "Beta", "switch_to": True})
         v010.CURRENT_STATE["placed_objects"] = [{"id": "beta_obj"}]
         alpha_autosave_before = (
-            self.root / "projects/alpha/autosave/state_latest.json").read_text()
+            self.root / "projects/alpha/autosave/state_latest.json").read_text(encoding="utf-8")
 
         res = project_service.save_project_and_snapshot(
             {"project_id": "alpha", "title": "Hijack", "create_snapshot": True})
@@ -226,10 +226,10 @@ class ProjectSaveForeignTests(IsolatedStudioTestCase):
         self.assertEqual(res["code"], "PROJECT_NOT_ACTIVE")
         self.assertEqual(v010.CURRENT_STATE["project"], "beta")
         self.assertEqual(
-            (self.root / "projects/alpha/autosave/state_latest.json").read_text(),
+            (self.root / "projects/alpha/autosave/state_latest.json").read_text(encoding="utf-8"),
             alpha_autosave_before)
         manifest = json.loads(
-            (self.root / "projects/alpha/project.anomaly").read_text())
+            (self.root / "projects/alpha/project.anomaly").read_text(encoding="utf-8"))
         self.assertEqual(manifest["title"], "Alpha")
 
     def test_active_save_still_works(self):
@@ -270,7 +270,7 @@ class ReadOnlyListingTests(IsolatedStudioTestCase):
         other = self.root / "projects/other/autosave"
         other.mkdir(parents=True)
         (other / "state_latest.json").write_text(json.dumps(
-            {"project": "other", "placed_objects": [{"id": "x"}]}))
+            {"project": "other", "placed_objects": [{"id": "x"}]}), encoding="utf-8")
         v010.CURRENT_STATE.update({"project": "alpha", "placed_objects": []})
 
         state = v010.load_autosave_state("other")
@@ -287,7 +287,7 @@ class ReadOnlyListingTests(IsolatedStudioTestCase):
         other = self.root / "projects/other/autosave"
         other.mkdir(parents=True)
         (other / "state_latest.json").write_text(json.dumps(
-            {"project": "other", "placed_objects": [{"id": "x"}]}))
+            {"project": "other", "placed_objects": [{"id": "x"}]}), encoding="utf-8")
         v010.load_autosave_state("other", apply_to_current=True)
         self.assertEqual(v010.CURRENT_STATE["project"], "other")
 
@@ -337,7 +337,7 @@ class AutosaveValidationTests(IsolatedStudioTestCase):
         })
         self.assertTrue(res["ok"], res)
         saved = json.loads(
-            (self.root / "projects/alpha/autosave/state_latest.json").read_text())
+            (self.root / "projects/alpha/autosave/state_latest.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["placed_objects"], [{"id": "o1"}])
 
 

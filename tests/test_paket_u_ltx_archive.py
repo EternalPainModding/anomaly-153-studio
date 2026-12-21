@@ -118,12 +118,12 @@ class TestLtxOverrides(unittest.TestCase):
             self.assertEqual(report["ltx_override_count"], 0)
 
     def test_server_and_frontend_wiring(self):
-        server = (ROOT / "backend/server.py").read_text()
+        server = (ROOT / "backend/server.py").read_text(encoding="utf-8")
         self.assertIn("save_ltx_override", server)
         self.assertIn('"/api/ltx_overrides"', server)
         self.assertIn('"stored_in_project": True', server)
         self.assertIn('"source": "project_override"', server)
-        index = (ROOT / "frontend/index.html").read_text()
+        index = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
         self.assertIn("exports as ${data.export_path}", index)
         self.assertIn("Project override (project", index)
 
@@ -185,12 +185,12 @@ class TestSlimArchive(unittest.TestCase):
             "backend/libfast_cform.so": "ELF",
             "backend/native/libxr_unpack.so": "ELF",
             "tools/native_launcher_linux64.c": (
-                ROOT / "tools/native_launcher_linux64.c").read_text(),
+                ROOT / "tools/native_launcher_linux64.c").read_text(encoding="utf-8"),
         }
         for rel, text in files.items():
             fp = repo / rel
             fp.parent.mkdir(parents=True, exist_ok=True)
-            fp.write_text(text)
+            fp.write_text(text, encoding="utf-8")
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
         subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
         return repo
@@ -232,15 +232,15 @@ class TestSlimArchive(unittest.TestCase):
             (root / "config").mkdir(parents=True)
             (root / "config/studio_settings.json").write_text(json.dumps(
                 {"anomaly_path": "", "mo2_path": "",
-                 "first_run_completed": False}))
+                 "first_run_completed": False}), encoding="utf-8")
             (root / "tests").mkdir()
-            (root / "tests/test_x.py").write_text("x")
+            (root / "tests/test_x.py").write_text("x", encoding="utf-8")
             errors = []
             build_releases._check_extracted_tree("LINUX", root, [], errors)
             self.assertTrue(any("Dev-only" in e for e in errors), errors)
 
     def test_readme_honest_about_archive_contents(self):
-        readme = (ROOT / "README.md").read_text()
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("not in the slim release archive", readme)
 
 

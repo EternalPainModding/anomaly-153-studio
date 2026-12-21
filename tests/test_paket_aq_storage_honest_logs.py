@@ -83,7 +83,7 @@ console.log(JSON.stringify(out));
 
 class TestBackendHonesty(unittest.TestCase):
     def test_ogf_texture_cap_counted(self):
-        src = (ROOT / "backend" / "ogf_geometry.py").read_text()
+        src = (ROOT / "backend" / "ogf_geometry.py").read_text(encoding="utf-8")
         self.assertIn('"textures_total": len(textures)', src)
         self.assertIn('"textures_truncated": len(textures) > 30', src)
 
@@ -91,9 +91,9 @@ class TestBackendHonesty(unittest.TestCase):
         import studio_context
         with tempfile.TemporaryDirectory() as td:
             d = pathlib.Path(td)
-            (d / "good_spawns.json").write_text("[1, 2, 3]")
-            (d / "bad_spawns.json").write_text("{not json")
-            (d / "obj_spawns.json").write_text('{"a": 1}')
+            (d / "good_spawns.json").write_text("[1, 2, 3]", encoding="utf-8")
+            (d / "bad_spawns.json").write_text("{not json", encoding="utf-8")
+            (d / "obj_spawns.json").write_text('{"a": 1}', encoding="utf-8")
             old = (studio_context.SPAWNS_PARSED_DIR,
                    studio_context.SPAWNS_CACHE_DIR)
             studio_context.SPAWNS_PARSED_DIR = d
@@ -129,7 +129,7 @@ class TestBackendHonesty(unittest.TestCase):
                 "ensure_vfs_file failed for meshes/"],
         }
         for rel, needles in checks.items():
-            src = (ROOT / rel).read_text()
+            src = (ROOT / rel).read_text(encoding="utf-8")
             for needle in needles:
                 self.assertIn(needle, src, f"{rel}: {needle}")
 

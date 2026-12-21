@@ -30,9 +30,9 @@ class TestParserCapsCore(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             d = pathlib.Path(td)
             for i in range(50):
-                (d / f"f{i:03d}.ltx").write_text("[s]\n")
+                (d / f"f{i:03d}.ltx").write_text("[s]\n", encoding="utf-8")
             (d / "sub").mkdir()
-            (d / "sub" / "deep.ltx").write_text("[s]\n")
+            (d / "sub" / "deep.ltx").write_text("[s]\n", encoding="utf-8")
             self.assertEqual(len(parser_caps.glob_capped(d, "*.ltx", limit=10)), 10)
             self.assertEqual(
                 len(parser_caps.glob_capped(d, "*.ltx", recursive=True)), 51)
@@ -62,8 +62,8 @@ class TestSpawnCatalogCaps(unittest.TestCase):
             depth = parser_caps.MAX_INCLUDE_DEPTH + 8
             for i in range(depth):
                 nxt = f'#include "f{i + 1}.ltx"\n' if i + 1 < depth else ""
-                (cfg / f"f{i}.ltx").write_text(f"{nxt}[sec_{i}]\nk = {i}\n")
-            (cfg / "system.ltx").write_text('#include "f0.ltx"\n[root]\nk = 0\n')
+                (cfg / f"f{i}.ltx").write_text(f"{nxt}[sec_{i}]\nk = {i}\n", encoding="utf-8")
+            (cfg / "system.ltx").write_text('#include "f0.ltx"\n[root]\nk = 0\n', encoding="utf-8")
             resolved, _parents, _src = spawn_catalog_service._parse_all_ltx_configs(cfg)
             self.assertIn("root", resolved)
             self.assertIn("sec_0", resolved)
@@ -76,9 +76,9 @@ class TestSpawnCatalogCaps(unittest.TestCase):
             cfg = self._configs(td)
             outside = pathlib.Path(td) / "outside"
             outside.mkdir()
-            (outside / "secret.ltx").write_text("[secret_sec]\nk = 1\n")
+            (outside / "secret.ltx").write_text("[secret_sec]\nk = 1\n", encoding="utf-8")
             (cfg / "system.ltx").write_text(
-                '#include "../outside/*.ltx"\n[root]\nk = 0\n')
+                '#include "../outside/*.ltx"\n[root]\nk = 0\n', encoding="utf-8")
             resolved, _p, _s = spawn_catalog_service._parse_all_ltx_configs(cfg)
             self.assertIn("root", resolved)
             self.assertNotIn("secret_sec", resolved)
@@ -92,7 +92,7 @@ class TestSpawnCatalogCaps(unittest.TestCase):
             lines.append("[chain_0]\nx = 0\n")
             for i in range(1, parser_caps.MAX_PARENT_DEPTH + 20):
                 lines.append(f"[chain_{i}]:chain_{i - 1}\nx = {i}\n")
-            (cfg / "system.ltx").write_text("".join(lines))
+            (cfg / "system.ltx").write_text("".join(lines), encoding="utf-8")
             resolved, _p, _s = spawn_catalog_service._parse_all_ltx_configs(cfg)
             # Diamond inheritance merges; later parent wins on conflicts
             # (right -> base b=2 overwrites left b=20, existing semantics).
@@ -104,8 +104,8 @@ class TestSpawnCatalogCaps(unittest.TestCase):
     def test_oversized_ltx_skipped_not_truncated(self):
         with tempfile.TemporaryDirectory() as td:
             cfg = self._configs(td)
-            (cfg / "system.ltx").write_text("[root]\nk = 0\n")
-            (cfg / "big.ltx").write_text("[big_sec]\nk = 1\n" + ";pad\n" * 100)
+            (cfg / "system.ltx").write_text("[root]\nk = 0\n", encoding="utf-8")
+            (cfg / "big.ltx").write_text("[big_sec]\nk = 1\n" + ";pad\n" * 100, encoding="utf-8")
             real = parser_caps.read_text_capped
             with mock.patch.object(
                 spawn_catalog_service, "read_text_capped",
@@ -148,13 +148,13 @@ class TestXrayCaps(unittest.TestCase):
             for i in range(depth):
                 nxt = f'#include "gameplay/d{i + 1}.xml"\n' if i + 1 < depth else ""
                 (gp / f"d{i}.xml").write_text(
-                    f'{nxt}<dialog id="dlg_{i}"></dialog>\n')
+                    f'{nxt}<dialog id="dlg_{i}"></dialog>\n', encoding="utf-8")
             ids, missing = xray._collect_dialogs_from_xml_with_includes(
                 gp / "d0.xml", cfg)
             self.assertIn("dlg_0", ids)
             self.assertTrue(any("Parser-Cap" in m for m in missing), missing)
             big = gp / "big.xml"
-            big.write_text('<dialog id="big"></dialog>' + " " * 4096)
+            big.write_text('<dialog id="big"></dialog>' + " " * 4096, encoding="utf-8")
             real = parser_caps.read_text_capped
             with mock.patch.object(
                 xray, "read_text_capped",
@@ -173,7 +173,7 @@ class TestQuestCaps(unittest.TestCase):
             valid = ('<dialog id="good"><phrase id="0"><text>hi</text>'
                      "</phrase></dialog>\n")
             evil = "".join(f'<dialog id="evil_{i}">' for i in range(5000))
-            (gp / "dialogs_test.xml").write_text(valid + evil)
+            (gp / "dialogs_test.xml").write_text(valid + evil, encoding="utf-8")
             with mock.patch.object(quest_logic_service, "CONFIGS", pathlib.Path(td)):
                 start = time.monotonic()
                 dialogs = quest_logic_service.list_all_dialogs()

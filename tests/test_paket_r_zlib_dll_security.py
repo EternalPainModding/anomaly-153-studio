@@ -157,12 +157,12 @@ class DllBuildPrepTest(unittest.TestCase):
 
     def test_expected_exports_match_c_source(self):
         import re
-        source = (ROOT / "backend" / "fast_cform.c").read_text()
+        source = (ROOT / "backend" / "fast_cform.c").read_text(encoding="utf-8")
         defined = set(re.findall(
             r"^uint32_t\s+(\w+)\s*\(", source, re.MULTILINE))
         self.assertEqual(set(self.build.EXPECTED_EXPORTS), defined)
         # And every export is bound by the backend via ctypes.
-        backend = (ROOT / "backend" / "cform_service.py").read_text()
+        backend = (ROOT / "backend" / "cform_service.py").read_text(encoding="utf-8")
         for name in self.build.EXPECTED_EXPORTS:
             self.assertIn(name, backend)
 
@@ -232,7 +232,7 @@ class DllBuildPrepTest(unittest.TestCase):
         self.assertEqual(rc, 2)
 
     def test_release_checklist_documents_build(self):
-        checklist = (ROOT / "docs" / "RELEASE_CHECKLIST.md").read_text()
+        checklist = (ROOT / "docs" / "RELEASE_CHECKLIST.md").read_text(encoding="utf-8")
         self.assertIn("tools/build_fast_cform.py", checklist)
         self.assertIn("--verify", checklist)
 
@@ -241,10 +241,10 @@ class ExportHttpStatusTest(unittest.TestCase):
     def test_zip_export_failure_is_not_http_200(self):
         # Route-level pin (found in Paket R browser QA: the zip
         # export answered 200 with ok:false).
-        server = (ROOT / "backend" / "server.py").read_text()
+        server = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
         block = server.split('if path == "/api/quests/export_mod":')[1][:400]
         self.assertIn("200 if res.get", block)
-        frontend = (ROOT / "frontend" / "studio_pro_tabs.js").read_text()
+        frontend = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(encoding="utf-8")
         self.assertIn("Mod archive export failed", frontend)
 
 
@@ -283,9 +283,9 @@ class ZlibDecisionTest(unittest.TestCase):
         self.assertIn("worth building", faster)
 
     def test_no_zlib_payload_format_shipped(self):
-        decoder = (ROOT / "frontend" / "payload_decode.js").read_text()
+        decoder = (ROOT / "frontend" / "payload_decode.js").read_text(encoding="utf-8")
         self.assertNotIn("DecompressionStream", decoder)
-        server = (ROOT / "backend" / "server.py").read_text()
+        server = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
         self.assertNotIn("Content-Encoding", server)
         # Current generations stay GEO5/CFR4 (legacy GEO2/CFRM
         # fallbacks for the old DLL remain decodable).
@@ -294,7 +294,7 @@ class ZlibDecisionTest(unittest.TestCase):
 
     def test_server_is_loopback_only(self):
         # The premise of the zlib decision: no network transport.
-        server = (ROOT / "backend" / "server.py").read_text()
+        server = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
         self.assertIn('ThreadingHTTPServer(("127.0.0.1", port)',
                       server)
 

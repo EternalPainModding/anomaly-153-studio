@@ -111,8 +111,8 @@ class TestParticlesOverridesWarning(unittest.TestCase):
             idx = pathlib.Path(td)
             (idx / "particles_index.json").write_text(json.dumps({
                 "total": 1, "categories": [],
-                "particles": [{"name": "fire", "color": "#111"}]}))
-            (idx / "particles_custom.json").write_text("{broken")
+                "particles": [{"name": "fire", "color": "#111"}]}), encoding="utf-8")
+            (idx / "particles_custom.json").write_text("{broken", encoding="utf-8")
             data = server._particles_catalog_payload(idx)
             self.assertEqual(data["particles"][0]["color"], "#111")
             self.assertIn("could not be loaded",
@@ -123,7 +123,7 @@ class TestParticlesOverridesWarning(unittest.TestCase):
         import server
         with tempfile.TemporaryDirectory() as td:
             idx = pathlib.Path(td)
-            (idx / "particles_custom.json").write_text("[1, 2]")
+            (idx / "particles_custom.json").write_text("[1, 2]", encoding="utf-8")
             data = server._particles_catalog_payload(idx)
             self.assertEqual(data["particles"], [])
             self.assertIn("custom_overrides_warning", data)
@@ -134,9 +134,9 @@ class TestParticlesOverridesWarning(unittest.TestCase):
             idx = pathlib.Path(td)
             (idx / "particles_index.json").write_text(json.dumps({
                 "total": 1, "categories": [],
-                "particles": [{"name": "fire", "color": "#111"}]}))
+                "particles": [{"name": "fire", "color": "#111"}]}), encoding="utf-8")
             (idx / "particles_custom.json").write_text(json.dumps(
-                {"fire": {"color": "#f00"}}))
+                {"fire": {"color": "#f00"}}), encoding="utf-8")
             data = server._particles_catalog_payload(idx)
             self.assertEqual(data["particles"][0]["color"], "#f00")
             self.assertNotIn("custom_overrides_warning", data)

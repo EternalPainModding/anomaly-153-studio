@@ -249,7 +249,7 @@ class FrontendDecoderRoundtripTests(unittest.TestCase):
             (td / "cfrm.bin").write_bytes(paket_f.encode_cform(packed=False))
             (td / "geom4.bin").write_bytes(encode_geom())
             (td / "cfr3.bin").write_bytes(encode_cform())
-            (td / "expected.json").write_text(json.dumps(expected))
+            (td / "expected.json").write_text(json.dumps(expected), encoding="utf-8")
             result = subprocess.run(
                 ["node", str(ROOT / "tests" / "payload_decode_node_test.js"),
                  str(td)],
@@ -286,7 +286,7 @@ class AddonMountMarkerTests(unittest.TestCase):
                 vfs.build_index()
                 db0_vfs.ensure_core_configs_mounted(vfs)
                 marker = json.loads(
-                    (mount / db0_vfs._MOUNT_MARKER_NAME).read_text())
+                    (mount / db0_vfs._MOUNT_MARKER_NAME).read_text(encoding="utf-8"))
                 self.assertIs(marker["core_archives"], False)
                 self.assertTrue(db0_vfs._mount_is_current(mount, vfs))
                 self.assertFalse(db0_vfs._core_configs_mounted(mount, vfs))

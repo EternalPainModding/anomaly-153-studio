@@ -87,7 +87,7 @@ class MultiPageAtlasTests(unittest.TestCase):
         self.assertGreaterEqual(geom.ATLAS_TILE_CAP, 575)  # Promzone
 
     def test_backend_pages_and_local_tile_index(self):
-        src = (ROOT / "backend" / "level_geometry.py").read_text()
+        src = (ROOT / "backend" / "level_geometry.py").read_text(encoding="utf-8")
         # Draw spec carries the page-local tile (C extractor emits
         # page-local aTile); groups carry global tile + page.
         self.assertIn("t_idx % ATLAS_PAGE_TILES", src)
@@ -116,7 +116,7 @@ class MultiPageAtlasTests(unittest.TestCase):
             geom.MEM_LEVEL_GEOM_TEX_LIST.update(saved)
 
     def test_server_page_param_and_header(self):
-        src = (ROOT / "backend" / "server.py").read_text()
+        src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
         self.assertIn('qs.get("page"', src)
         self.assertIn("page=atlas_page", src)
         self.assertIn(";pages=", src)

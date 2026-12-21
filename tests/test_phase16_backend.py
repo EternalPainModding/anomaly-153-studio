@@ -159,7 +159,7 @@ class MountVersioningTests(unittest.TestCase):
         import db0_vfs
         gd = root / "gamedata_src"
         (gd / "configs").mkdir(parents=True)
-        (gd / "configs" / "system.ltx").write_text(system_ltx)
+        (gd / "configs" / "system.ltx").write_text(system_ltx, encoding="utf-8")
         db_dir = root / "db" / "configs"
         db_dir.mkdir(parents=True)
         db0_vfs.pack_directory_to_db0(gd, db_dir / "configs.db0")
@@ -177,17 +177,17 @@ class MountVersioningTests(unittest.TestCase):
                 vfs_a = db0_vfs.AnomalyDb0VFS(str(inst_a))
                 vfs_a.build_index()
                 db0_vfs.ensure_core_configs_mounted(vfs_a)
-                self.assertIn("[old]", (mount / "configs/system.ltx").read_text())
+                self.assertIn("[old]", (mount / "configs/system.ltx").read_text(encoding="utf-8"))
                 # User edit inside the mount (save_ltx style).
-                (mount / "configs/system.ltx").write_text("[user_edit]\n")
+                (mount / "configs/system.ltx").write_text("[user_edit]\n", encoding="utf-8")
                 # Switch installation: mount must refresh, edit preserved.
                 vfs_b = db0_vfs.AnomalyDb0VFS(str(inst_b))
                 vfs_b.build_index()
                 db0_vfs.ensure_core_configs_mounted(vfs_b)
-                self.assertIn("[new]", (mount / "configs/system.ltx").read_text())
+                self.assertIn("[new]", (mount / "configs/system.ltx").read_text(encoding="utf-8"))
                 backups = list((tmp / "cache" / "vfs_mount_backups").rglob("system.ltx"))
                 self.assertEqual(len(backups), 1)
-                self.assertIn("[user_edit]", backups[0].read_text())
+                self.assertIn("[user_edit]", backups[0].read_text(encoding="utf-8"))
                 # Same version again: no rewrite, no new backup.
                 db0_vfs.ensure_core_configs_mounted(vfs_b)
                 backups = list((tmp / "cache" / "vfs_mount_backups").rglob("system.ltx"))
@@ -205,11 +205,11 @@ class MountVersioningTests(unittest.TestCase):
                 vfs_a = db0_vfs.AnomalyDb0VFS(str(inst_a)); vfs_a.build_index()
                 db0_vfs.ensure_core_configs_mounted(vfs_a)
                 dest = db0_vfs.ensure_vfs_file("configs/system.ltx", vfs_a)
-                self.assertIn("[old]", dest.read_text())
+                self.assertIn("[old]", dest.read_text(encoding="utf-8"))
                 vfs_b = db0_vfs.AnomalyDb0VFS(str(inst_b)); vfs_b.build_index()
                 db0_vfs.ensure_core_configs_mounted(vfs_b)
                 dest = db0_vfs.ensure_vfs_file("configs/system.ltx", vfs_b)
-                self.assertIn("[new]", dest.read_text())
+                self.assertIn("[new]", dest.read_text(encoding="utf-8"))
 
 
 class ProjectScopeTests(unittest.TestCase):
@@ -231,7 +231,7 @@ class ProjectScopeTests(unittest.TestCase):
         import project_scope
         with tempfile.TemporaryDirectory() as tmp:
             store = Path(tmp) / "store.json"
-            store.write_text(json.dumps({"x": {"v": 1}}))
+            store.write_text(json.dumps({"x": {"v": 1}}), encoding="utf-8")
             entries = [{"v": 1}, {"v": 2, "_project": "other"}]
             backup = project_scope.backup_before_migration(store)
             self.assertTrue(backup.is_file())
@@ -264,17 +264,17 @@ class ProjectScopeTests(unittest.TestCase):
                 self.addCleanup(patcher.stop)
             (root / "config").mkdir(parents=True)
             (root / "config/settings.json").write_text(
-                json.dumps({"active_project": "alpha"}))
+                json.dumps({"active_project": "alpha"}), encoding="utf-8")
             quest.save_quest_and_text({
                 "task_id": "alpha_quest", "title_id": "st_a_title",
                 "title_text": "Alpha", "compiled_ltx": "[alpha_quest]\n"})
             (root / "config/settings.json").write_text(
-                json.dumps({"active_project": "beta"}))
+                json.dumps({"active_project": "beta"}), encoding="utf-8")
             quest.save_quest_and_text({
                 "task_id": "beta_quest", "title_id": "st_b_title",
                 "title_text": "Beta", "compiled_ltx": "[beta_quest]\n"})
             overrides = json.loads(
-                (root / "index/quests_custom_overrides.json").read_text())
+                (root / "index/quests_custom_overrides.json").read_text(encoding="utf-8"))
             self.assertEqual(
                 overrides["tasks"]["alpha_quest"]["_project"], "alpha")
             self.assertEqual(
@@ -308,11 +308,11 @@ class ProjectScopeTests(unittest.TestCase):
             cache, parsed = root / "cache", root / "parsed"
             cache.mkdir(); parsed.mkdir()
             (parsed / "l01_escape_spawns.json").write_text(
-                json.dumps([{"id": "base"}]))
+                json.dumps([{"id": "base"}]), encoding="utf-8")
             (cache / "l01_escape_spawns.json").write_text(
-                json.dumps([{"id": "alpha_spawn"}]))
+                json.dumps([{"id": "alpha_spawn"}]), encoding="utf-8")
             (cache / "l01_escape_spawns.meta.json").write_text(
-                json.dumps({"project": "alpha", "level": "l01_escape"}))
+                json.dumps({"project": "alpha", "level": "l01_escape"}), encoding="utf-8")
             with mock.patch.multiple(server, SPAWNS_CACHE_DIR=cache,
                                      SPAWNS_PARSED_DIR=parsed), \
                     mock.patch.object(server.project_scope,
@@ -365,7 +365,7 @@ class ExportCompletenessTests(unittest.TestCase):
         (root / "config").mkdir(parents=True, exist_ok=True)
         (root / "config/settings.json").write_text(json.dumps(
             {"active_project": "alpha",
-             "mods_output_path": str(root / "exports")}))
+             "mods_output_path": str(root / "exports")}), encoding="utf-8")
         return v010, quest
 
     def _seed_spawn_and_item(self, root):
@@ -378,7 +378,7 @@ class ExportCompletenessTests(unittest.TestCase):
             {"entity_name": "deleted_npc", "section_name": "stalker",
              "position": [1, 0, 0], "level_vertex_id": 2,
              "game_vertex_id": 363},
-        ]))
+        ]), encoding="utf-8")
         proj_spawns = root / "projects/alpha/spawns"
         proj_spawns.mkdir(parents=True)
         (proj_spawns / "l01_escape_spawns.json").write_text(json.dumps([
@@ -389,7 +389,7 @@ class ExportCompletenessTests(unittest.TestCase):
              "section_name": "my_quest_case", "position": [5, 1, 5],
              "level_vertex_id": 10, "game_vertex_id": 400,
              "story_id": "my_quest_case"},
-        ]))
+        ]), encoding="utf-8")
         mesh = root / ".studio_cache/vfs_mount/meshes/dynamics/quest/case.ogf"
         mesh.parent.mkdir(parents=True)
         mesh.write_bytes(b"OGF-DATA")
@@ -420,7 +420,7 @@ class ExportCompletenessTests(unittest.TestCase):
                 "inv_name": "st_other_name", "inv_name_short": "st_other_name",
                 "description": "st_other_descr", "name_en": "Other",
                 "descr_en": "Other", "_project": "beta",
-            }]}))
+            }]}), encoding="utf-8")
 
     def test_db0_export_contains_spawn_delta_and_quest_item(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -479,7 +479,7 @@ class ExportCompletenessTests(unittest.TestCase):
             v010, _quest = self._isolated(root)
             proj_spawns = root / "projects/alpha/spawns"
             proj_spawns.mkdir(parents=True)
-            (proj_spawns / "l01_escape_spawns.json").write_text("{corrupt")
+            (proj_spawns / "l01_escape_spawns.json").write_text("{corrupt", encoding="utf-8")
             res = v010.export_project_to_db0(
                 {"project": "alpha", "mod_name": "AlphaMod"})
             self.assertFalse(res["ok"], res)
@@ -556,7 +556,7 @@ class PerformanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             settings_file = root / "settings.json"
-            settings_file.write_text(json.dumps({"active_project": "one"}))
+            settings_file.write_text(json.dumps({"active_project": "one"}), encoding="utf-8")
             with mock.patch.object(settings_service, "SETTINGS_FILE",
                                    settings_file), \
                     mock.patch.object(settings_service,
@@ -568,7 +568,7 @@ class PerformanceTests(unittest.TestCase):
                 self.assertEqual(
                     settings_service.load_settings()["active_project"], "one")
                 settings_file.write_text(
-                    json.dumps({"active_project": "two-longer"}))
+                    json.dumps({"active_project": "two-longer"}), encoding="utf-8")
                 self.assertEqual(
                     settings_service.load_settings()["active_project"],
                     "two-longer")

@@ -38,18 +38,18 @@ def make_repo(td):
     (repo / "frontend").mkdir(parents=True)
     (repo / "index").mkdir()
     (repo / "config").mkdir()
-    (repo / "frontend" / "index.html").write_text("<html>studio</html>")
-    (repo / "index" / "tracked.json").write_text("{}")
+    (repo / "frontend" / "index.html").write_text("<html>studio</html>", encoding="utf-8")
+    (repo / "index" / "tracked.json").write_text("{}", encoding="utf-8")
     (repo / "config" / "studio_settings.json").write_text(
-        json.dumps({"anomaly_path": "/home/someone/secret"}))
+        json.dumps({"anomaly_path": "/home/someone/secret"}), encoding="utf-8")
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
     # Untracked user/game data that must never be packed:
     (repo / "index" / "spawns_parsed").mkdir()
-    (repo / "index" / "spawns_parsed" / "l01_escape_spawns.json").write_text("[]")
+    (repo / "index" / "spawns_parsed" / "l01_escape_spawns.json").write_text("[]", encoding="utf-8")
     (repo / "config" / "studio_settings.local.json").write_text(
-        json.dumps({"anomaly_path": "/private/path"}))
-    (repo / "my_notes.txt").write_text("private")
+        json.dumps({"anomaly_path": "/private/path"}), encoding="utf-8")
+    (repo / "my_notes.txt").write_text("private", encoding="utf-8")
     return repo
 
 
@@ -64,14 +64,14 @@ class TestPopulateAllowlist(unittest.TestCase):
             self.assertFalse((stage / "index" / "spawns_parsed").exists())
             self.assertFalse((stage / "my_notes.txt").exists())
             self.assertFalse((stage / "config" / "studio_settings.local.json").exists())
-            cfg = json.loads((stage / "config" / "studio_settings.json").read_text())
+            cfg = json.loads((stage / "config" / "studio_settings.json").read_text(encoding="utf-8"))
             self.assertEqual(cfg["anomaly_path"], "")
 
     def test_tracked_symlink_refused(self):
         with tempfile.TemporaryDirectory() as td:
             repo = make_repo(td)
             outside = pathlib.Path(td) / "outside.txt"
-            outside.write_text("secret")
+            outside.write_text("secret", encoding="utf-8")
             link = repo / "frontend" / "evil_link.txt"
             try:
                 link.symlink_to(outside)
@@ -87,8 +87,8 @@ class TestDeterministicArchives(unittest.TestCase):
     def _stage(self, td):
         stage = pathlib.Path(td) / "stage"
         (stage / "sub").mkdir(parents=True)
-        (stage / "a.txt").write_text("hello")
-        (stage / "sub" / "b.txt").write_text("world")
+        (stage / "a.txt").write_text("hello", encoding="utf-8")
+        (stage / "sub" / "b.txt").write_text("world", encoding="utf-8")
         return stage
 
     def test_tar_and_zip_bytes_deterministic(self):

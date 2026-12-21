@@ -251,7 +251,7 @@ class Geo5NodeRoundtripTests(unittest.TestCase):
             (td / "cfr2.bin").write_bytes(paket_f.encode_cform())
             (td / "cfrm.bin").write_bytes(paket_f.encode_cform(packed=False))
             (td / "geom5.bin").write_bytes(payload)
-            (td / "expected.json").write_text(json.dumps(expected))
+            (td / "expected.json").write_text(json.dumps(expected), encoding="utf-8")
             result = subprocess.run(
                 ["node", str(ROOT / "tests" / "payload_decode_node_test.js"),
                  str(td)], capture_output=True, text=True, timeout=60)
@@ -376,7 +376,7 @@ class BatchMountIntegrationTests(unittest.TestCase):
             for rel, data in files.items():
                 self.assertEqual((mount / rel).read_bytes(), data)
             marker = json.loads(
-                (mount / db0_vfs._MOUNT_MARKER_NAME).read_text())
+                (mount / db0_vfs._MOUNT_MARKER_NAME).read_text(encoding="utf-8"))
             self.assertEqual(marker["mounted_files"], len(files))
             self.assertTrue(marker["core_archives"])
 

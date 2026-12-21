@@ -103,22 +103,22 @@ class ImportSafetyTests(IsolatedStudioTestCase):
             {"project_id": "mymod", "title": "Original", "switch_to": False})
         keep = self.root / "projects/mymod/gamedata/keep.txt"
         keep.parent.mkdir(parents=True, exist_ok=True)
-        keep.write_text("precious")
+        keep.write_text("precious", encoding="utf-8")
         self.write_settings({"active_project": "default"})
         mod_zip = self.make_zip("mymod.zip", {"gamedata/keep.txt": "OVERWRITTEN"})
         res = settings_service.import_mod_into_project(
             {"mod_path": str(mod_zip), "create_new_project": True})
         self.assertFalse(res["ok"], res)
-        self.assertEqual(keep.read_text(), "precious")
+        self.assertEqual(keep.read_text(encoding="utf-8"), "precious")
         manifest = json.loads(
-            (self.root / "projects/mymod/project.anomaly").read_text())
+            (self.root / "projects/mymod/project.anomaly").read_text(encoding="utf-8"))
         self.assertEqual(manifest["title"], "Original")
         self.assertEqual(settings_service.load_settings()["active_project"],
                          "default")
 
     def test_unsupported_format_creates_no_project(self):
         bad = self.root / "notamod.txt"
-        bad.write_text("hello")
+        bad.write_text("hello", encoding="utf-8")
         res = settings_service.import_mod_into_project(
             {"mod_path": str(bad), "create_new_project": True})
         self.assertFalse(res["ok"])
@@ -151,7 +151,7 @@ class ImportSafetyTests(IsolatedStudioTestCase):
     def test_budget_abort_leaves_existing_project_untouched(self):
         keep = self.root / "projects/alpha/gamedata/a.txt"
         keep.parent.mkdir(parents=True, exist_ok=True)
-        keep.write_text("original")
+        keep.write_text("original", encoding="utf-8")
         mod_zip = self.make_zip("big.zip", {
             "gamedata/a.txt": "x" * 500,
             "gamedata/b.txt": "y" * 500,
@@ -160,7 +160,7 @@ class ImportSafetyTests(IsolatedStudioTestCase):
         res = settings_service.import_mod_into_project(
             {"mod_path": str(mod_zip), "project_id": "alpha"})
         self.assertFalse(res["ok"], res)
-        self.assertEqual(keep.read_text(), "original")
+        self.assertEqual(keep.read_text(encoding="utf-8"), "original")
         self.assertFalse((self.root / "projects/alpha/gamedata/b.txt").exists())
         # No staging leftovers.
         self.assertEqual(
@@ -178,11 +178,11 @@ class ImportSafetyTests(IsolatedStudioTestCase):
     def test_commit_failure_rolls_back_overwritten_and_added(self):
         gd = self.root / "projects/alpha/gamedata"
         gd.mkdir(parents=True)
-        (gd / "a.txt").write_text("original-a")
+        (gd / "a.txt").write_text("original-a", encoding="utf-8")
         mod_dir = self.root / "modfolder"
         (mod_dir / "gamedata").mkdir(parents=True)
-        (mod_dir / "gamedata/a.txt").write_text("new-a")
-        (mod_dir / "gamedata/b.txt").write_text("new-b")
+        (mod_dir / "gamedata/a.txt").write_text("new-a", encoding="utf-8")
+        (mod_dir / "gamedata/b.txt").write_text("new-b", encoding="utf-8")
         real_copy = settings_service.atomic_copy_file
 
         def flaky_copy(src, dst, **kwargs):
@@ -194,7 +194,7 @@ class ImportSafetyTests(IsolatedStudioTestCase):
         res = settings_service.import_mod_into_project(
             {"mod_path": str(mod_dir), "project_id": "alpha"})
         self.assertFalse(res["ok"], res)
-        self.assertEqual((gd / "a.txt").read_text(), "original-a")
+        self.assertEqual((gd / "a.txt").read_text(encoding="utf-8"), "original-a")
         self.assertFalse((gd / "b.txt").exists())
 
 
@@ -213,9 +213,9 @@ class CorruptAutosaveSwitchTests(IsolatedStudioTestCase):
         self.assertTrue(res.get("warnings"), res)
         backups = list(state.parent.glob("state_latest.json.corrupt-*"))
         self.assertEqual(len(backups), 1)
-        self.assertEqual(backups[0].read_text(), "{corrupt json!!")
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), "{corrupt json!!")
         # New state file is valid JSON again.
-        json.loads(state.read_text())
+        json.loads(state.read_text(encoding="utf-8"))
 
     def test_load_autosave_apply_quarantines_corrupt(self):
         state = self.root / "projects/gamma/autosave/state_latest.json"
@@ -224,7 +224,7 @@ class CorruptAutosaveSwitchTests(IsolatedStudioTestCase):
         v010.load_autosave_state("gamma", apply_to_current=True)
         backups = list(state.parent.glob("state_latest.json.corrupt-*"))
         self.assertEqual(len(backups), 1)
-        self.assertEqual(backups[0].read_text(), "[1, 2, 3]")
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), "[1, 2, 3]")
 
 
 class QuestZipExportTests(IsolatedStudioTestCase):
@@ -272,7 +272,7 @@ class QuestSaveMergeTests(IsolatedStudioTestCase):
 
     def _overrides(self):
         return json.loads(
-            (quest.INDEX_DIR / "quests_custom_overrides.json").read_text())
+            (quest.INDEX_DIR / "quests_custom_overrides.json").read_text(encoding="utf-8"))
 
     def test_second_save_merges_and_keeps_compiled_ltx(self):
         quest.save_quest_and_text({

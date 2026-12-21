@@ -222,7 +222,7 @@ class FrontendDecoderRoundtripTests(unittest.TestCase):
             (td / "geom2.bin").write_bytes(encode_geom(packed=False))
             (td / "cfr2.bin").write_bytes(encode_cform())
             (td / "cfrm.bin").write_bytes(encode_cform(packed=False))
-            (td / "expected.json").write_text(json.dumps(expected))
+            (td / "expected.json").write_text(json.dumps(expected), encoding="utf-8")
             result = subprocess.run(
                 ["node", str(ROOT / "tests" / "payload_decode_node_test.js"),
                  str(td)],

@@ -335,7 +335,7 @@ class TestKindPersistence(unittest.TestCase):
     def _overrides(self):
         return json.loads(
             (quest.INDEX_DIR / "quests_custom_overrides.json")
-            .read_text())
+            .read_text(encoding="utf-8"))
 
     def test_save_kind_node_without_task_section(self):
         res = quest.save_quest_and_text({
@@ -415,9 +415,9 @@ class TestExportGateKinds(unittest.TestCase):
 class TestFrontendWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.pro = (ROOT / "frontend" / "studio_pro_tabs.js").read_text()
+        cls.pro = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(encoding="utf-8")
         cls.wire = (ROOT / "frontend"
-                    / "studio_quest_wire.js").read_text()
+                    / "studio_quest_wire.js").read_text(encoding="utf-8")
 
     def test_creation_buttons_and_inspector(self):
         for token in ("btnAddConditionNode", "btnAddActionNode",

@@ -655,7 +655,7 @@ def _save_quest_and_text_locked(payload: dict):
     overrides = {"tasks": {}, "strings": {}, "string_projects": {}}
     if custom_file.is_file():
         try:
-            loaded = json.loads(custom_file.read_text())
+            loaded = json.loads(custom_file.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 overrides["tasks"] = loaded.get("tasks") if isinstance(loaded.get("tasks"), dict) else {}
                 overrides["strings"] = loaded.get("strings") if isinstance(loaded.get("strings"), dict) else {}
@@ -819,7 +819,7 @@ def get_loadscreen_tips():
     custom_ls = INDEX_DIR / "loadscreen_custom.json"
     if custom_ls.is_file():
         try:
-            ov = json.loads(custom_ls.read_text())
+            ov = json.loads(custom_ls.read_text(encoding="utf-8"))
             active_project = project_scope.active_project_id()
             for k, v in ov.items():
                 if not isinstance(v, dict):
@@ -861,7 +861,7 @@ def _save_loadscreen_tip_locked(payload: dict):
         return {"ok": False, "error": "Invalid id"}
 
     custom_ls = INDEX_DIR / "loadscreen_custom.json"
-    ov = json.loads(custom_ls.read_text()) if custom_ls.is_file() else {}
+    ov = json.loads(custom_ls.read_text(encoding="utf-8")) if custom_ls.is_file() else {}
     if not isinstance(ov, dict):
         ov = {}
     active_project = project_scope.active_project_id()
@@ -1010,7 +1010,7 @@ def build_moddb_addon_zip(payload: dict) -> dict:
         legacy_q_file = INDEX_DIR / "quests_custom.json"
         if legacy_q_file.is_file():
             try:
-                legacy = json.loads(legacy_q_file.read_text())
+                legacy = json.loads(legacy_q_file.read_text(encoding="utf-8"))
                 if not isinstance(legacy, dict):
                     raise ValueError("legacy quests file is not a JSON object")
                 custom_tasks.update(legacy)
@@ -1026,7 +1026,7 @@ def build_moddb_addon_zip(payload: dict) -> dict:
         custom_q_file = INDEX_DIR / "quests_custom_overrides.json"
         if custom_q_file.is_file():
             try:
-                q_ov = json.loads(custom_q_file.read_text())
+                q_ov = json.loads(custom_q_file.read_text(encoding="utf-8"))
                 tasks_map = q_ov.get("tasks") if isinstance(q_ov, dict) else None
                 if not isinstance(tasks_map, dict):
                     raise ValueError("overrides file has no 'tasks' object")
@@ -1078,7 +1078,7 @@ def build_moddb_addon_zip(payload: dict) -> dict:
     scoped_strings = {}
     if overrides_file.is_file():
         try:
-            ov_data = json.loads(overrides_file.read_text())
+            ov_data = json.loads(overrides_file.read_text(encoding="utf-8"))
             all_strings = ov_data.get("strings") if isinstance(ov_data, dict) else {}
             string_projects = ov_data.get("string_projects") if isinstance(ov_data, dict) else {}
             if isinstance(all_strings, dict):
@@ -1109,7 +1109,7 @@ def build_moddb_addon_zip(payload: dict) -> dict:
     scoped_tips = {}
     if custom_ls.is_file():
         try:
-            ls_data = json.loads(custom_ls.read_text())
+            ls_data = json.loads(custom_ls.read_text(encoding="utf-8"))
             if isinstance(ls_data, dict):
                 scoped_tips = project_scope.scoped_mapping(
                     ls_data, active_project)
@@ -1142,7 +1142,7 @@ def build_moddb_addon_zip(payload: dict) -> dict:
         zd_file = INDEX_DIR / "zone_director_campaigns.json"
         if zd_file.is_file():
             try:
-                zd_data = json.loads(zd_file.read_text())
+                zd_data = json.loads(zd_file.read_text(encoding="utf-8"))
                 if isinstance(zd_data, dict):
                     scoped_levels = {
                         lvl for lvl, camp in zd_data.items()
@@ -1163,7 +1163,7 @@ def build_moddb_addon_zip(payload: dict) -> dict:
     custom_p = INDEX_DIR / "particles_custom.json"
     if custom_p.is_file():
         try:
-            particle_data = json.loads(custom_p.read_text())
+            particle_data = json.loads(custom_p.read_text(encoding="utf-8"))
             scoped_particles = (
                 project_scope.scoped_mapping(particle_data, active_project)
                 if isinstance(particle_data, dict) else {})
@@ -1366,7 +1366,7 @@ def get_zone_director_campaign(level_name: str) -> dict:
     """Returns all Zone 3D Director (3D-Missions- & Wegpunkt-Editor) objects (Waypoints, Triggers, Task Modules, Sync Links) for a level."""
     zd_file = INDEX_DIR / "zone_director_campaigns.json"
     try:
-        data = json.loads(zd_file.read_text()) if zd_file.is_file() else {}
+        data = json.loads(zd_file.read_text(encoding="utf-8")) if zd_file.is_file() else {}
     except Exception:
         logger.warning("Zone campaigns %s unreadable", zd_file, exc_info=True)
         data = {}
@@ -1507,7 +1507,7 @@ def _save_zone_director_campaign_locked(payload: dict) -> dict:
     lvl = sanitize_component(str(payload.get("level", "l01_escape")).strip(), fallback="l01_escape")
     zd_file = INDEX_DIR / "zone_director_campaigns.json"
     try:
-        all_data = json.loads(zd_file.read_text()) if zd_file.is_file() else {}
+        all_data = json.loads(zd_file.read_text(encoding="utf-8")) if zd_file.is_file() else {}
     except Exception:
         logger.warning("Zone campaigns %s unreadable, starting fresh "
                        "(backup kept)", zd_file, exc_info=True)

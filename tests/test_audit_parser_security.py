@@ -163,7 +163,7 @@ class AiGraphTests(unittest.TestCase):
         self.assertEqual(res["level_vertex_id"], 0)
 
     def test_smart_terrain_py310_fstrings_and_platform_lib(self):
-        src = (ROOT / "backend" / "smart_terrain_waypoint_service.py").read_text()
+        src = (ROOT / "backend" / "smart_terrain_waypoint_service.py").read_text(encoding="utf-8")
         self.assertNotIn("f'p{p['id']}'", src)
         self.assertNotIn('",\\n".join(lua_waypoints_entries)}\n}}', src)
         self.assertIn("fast_cform.dll", src)
@@ -305,7 +305,7 @@ class Db0Tests(unittest.TestCase):
 class NativeDesktopTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.src = (ROOT / "backend" / "native_desktop_app.py").read_text()
+        cls.src = (ROOT / "backend" / "native_desktop_app.py").read_text(encoding="utf-8")
 
     def test_no_cors_registration(self):
         self.assertNotIn("register_uri_scheme_as_cors_enabled", self.src)
@@ -375,12 +375,12 @@ class TextureTests(unittest.TestCase):
             self.assertEqual([p.name for p in Path(td).iterdir()], ["x.png"])
 
     def test_no_predictable_tmp_cache(self):
-        src = (ROOT / "backend" / "texture_pipeline.py").read_text()
+        src = (ROOT / "backend" / "texture_pipeline.py").read_text(encoding="utf-8")
         self.assertNotIn("/tmp/anomaly_studio_dds_cache", src)
         self.assertIn("mkstemp", src)
 
     def test_atlas_fallback_contained(self):
-        src = (ROOT / "backend" / "level_geometry.py").read_text()
+        src = (ROOT / "backend" / "level_geometry.py").read_text(encoding="utf-8")
         self.assertIn("_contained(\n                UNPACKED_DIR", src)
 
 

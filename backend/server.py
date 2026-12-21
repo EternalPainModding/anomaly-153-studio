@@ -1435,7 +1435,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             custom_p = INDEX_DIR / "particles_custom.json"
             with _SPAWN_WRITE_LOCK:
                 try:
-                    ov = json.loads(custom_p.read_text()) if custom_p.is_file() else {}
+                    ov = json.loads(custom_p.read_text(encoding="utf-8")) if custom_p.is_file() else {}
                 except Exception:
                     self.send_json({"ok": False, "code": "PARTICLE_STORE_CORRUPT",
                                     "error": "particles_custom.json is corrupt; refusing to overwrite it"}, 500)

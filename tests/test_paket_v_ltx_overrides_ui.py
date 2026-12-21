@@ -109,12 +109,12 @@ class TestLtxOverrideDeleteUndo(unittest.TestCase):
             self.assertTrue(link.is_symlink())
 
     def test_server_and_frontend_wiring(self):
-        server = (ROOT / "backend/server.py").read_text()
+        server = (ROOT / "backend/server.py").read_text(encoding="utf-8")
         self.assertIn('"/api/ltx_overrides/delete"', server)
         self.assertIn('"/api/ltx_overrides/restore"', server)
         self.assertIn("cache_restored", server)
         self.assertIn("original=original", server)
-        index = (ROOT / "frontend/index.html").read_text()
+        index = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
         for marker in ("ltxOverrideList", "refreshLtxOverrides",
                        "deleteLtxOverride", "undoDeleteLtxOverride",
                        "moved to the project trash",
@@ -126,17 +126,17 @@ class TestAtomicBackupCollision(unittest.TestCase):
     def test_same_stem_different_suffix_keeps_both_backups(self):
         with tempfile.TemporaryDirectory() as td:
             d = pathlib.Path(td)
-            (d / "state.json").write_text("json-v1")
-            (d / "state.txt").write_text("txt-v1")
+            (d / "state.json").write_text("json-v1", encoding="utf-8")
+            (d / "state.txt").write_text("txt-v1", encoding="utf-8")
             atomic_io.atomic_write_text(
                 d / "state.json", "json-v2", backup=True)
             atomic_io.atomic_write_text(
                 d / "state.txt", "txt-v2", backup=True)
             self.assertEqual(
-                atomic_io.backup_path_for(d / "state.json").read_text(),
+                atomic_io.backup_path_for(d / "state.json").read_text(encoding="utf-8"),
                 "json-v1")
             self.assertEqual(
-                atomic_io.backup_path_for(d / "state.txt").read_text(),
+                atomic_io.backup_path_for(d / "state.txt").read_text(encoding="utf-8"),
                 "txt-v1")
             self.assertNotEqual(
                 atomic_io.backup_path_for(d / "state.json"),

@@ -233,7 +233,7 @@ class FrontendDecoderRoundtripTests(unittest.TestCase):
             (td / "cfr2.bin").write_bytes(paket_f.encode_cform())
             (td / "cfrm.bin").write_bytes(paket_f.encode_cform(packed=False))
             (td / "cfr4.bin").write_bytes(payload)
-            (td / "expected.json").write_text(json.dumps(expected))
+            (td / "expected.json").write_text(json.dumps(expected), encoding="utf-8")
             result = subprocess.run(
                 ["node", str(ROOT / "tests" / "payload_decode_node_test.js"),
                  str(td)],

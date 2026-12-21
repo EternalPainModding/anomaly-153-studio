@@ -40,16 +40,16 @@ def make_linux_repo(td):
     (repo / "frontend").mkdir(parents=True)
     (repo / "tools").mkdir()
     (repo / "docs").mkdir()
-    (repo / "frontend" / "index.html").write_text("<html>ANOMALY</html>")
-    (repo / "docs" / "PLAYTEST.md").write_text("# Playtest\n")
+    (repo / "frontend" / "index.html").write_text("<html>ANOMALY</html>", encoding="utf-8")
+    (repo / "docs" / "PLAYTEST.md").write_text("# Playtest\n", encoding="utf-8")
     (repo / "tools" / "native_launcher_linux64.c").write_text(
-        (ROOT / "tools" / "native_launcher_linux64.c").read_text())
-    (repo / "launch_anomaly_studio.sh").write_text("#!/bin/sh\n")
+        (ROOT / "tools" / "native_launcher_linux64.c").read_text(encoding="utf-8"), encoding="utf-8")
+    (repo / "launch_anomaly_studio.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
     # Untracked game/user data must never be packed:
     (repo / "secret.db0").write_bytes(b"game data")
-    (repo / "notes.txt").write_text("private")
+    (repo / "notes.txt").write_text("private", encoding="utf-8")
     return repo
 
 
@@ -84,7 +84,7 @@ class TestLinuxOnlyArchive(unittest.TestCase):
             (root / "config").mkdir(parents=True)
             (root / "config" / "studio_settings.json").write_text(json.dumps(
                 {"anomaly_path": "", "mo2_path": "",
-                 "first_run_completed": False}))
+                 "first_run_completed": False}), encoding="utf-8")
             (root / "level.spawn").write_bytes(b"x")
             errors = []
             build_releases._check_extracted_tree(
@@ -114,7 +114,7 @@ class TestPlaytestDoc(unittest.TestCase):
         self.assertIn("noch nie in der Engine gelaufen", text)
 
     def test_gate_requires_playtest_doc(self):
-        gate = (ROOT / "cli" / "release_gate_check.py").read_text()
+        gate = (ROOT / "cli" / "release_gate_check.py").read_text(encoding="utf-8")
         self.assertIn("docs/PLAYTEST.md", gate)
 
 
