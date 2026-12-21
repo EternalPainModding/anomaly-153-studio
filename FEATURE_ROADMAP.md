@@ -1,7 +1,7 @@
 # S.T.A.L.K.E.R. Anomaly 1.5.3 Studio — Master Feature & Strangler-Rewrite Roadmap
 
 **Execution Rule (STRICTLY SEQUENTIAL):**
-Work through this roadmap **strictly top-to-bottom** (`M1.1` → `M1.2` → ... → `M5.5`).
+Work through this roadmap **strictly top-to-bottom** (`M1.1` → `M1.2` → ... → `M6.4`).
 - Pick **only the first unchecked item (`[ ]` or `[~]`)**.
 - Do **NOT** jump ahead or mix unrelated items from later sections.
 - Mark an item `[~]` while in progress across rounds, and `[x]` only when fully implemented, verified with unit/integration tests, and 100% green (`python3 -m unittest discover -s tests`).
@@ -50,10 +50,13 @@ Work through this roadmap **strictly top-to-bottom** (`M1.1` → `M1.2` → ... 
 - [ ] **M5.4 — Visual NPC, Trader & Loadout Editor:** Build a cohesive editor for `trade_*.ltx` trader inventories, `character_desc_*.xml` NPC profiles, and squad loadouts linked directly to Quest & Spawn references.
 - [ ] **M5.5 — Project Templates & Mod Packager Wizard:** Add curated starter templates (New Faction Base, New Questline, New Trader) and a guided Packaging Wizard with manifest, changelog, and automated pre-release verification.
 
-## Milestone 6 — QA, Documentation & Release
+---
 
+## Milestone 6 — Full-SDK QA, Adversarial Challenge, Documentation & Release Prep
+- [ ] **M6.1 — Full-SDK Headless Playwright UI Walkthrough & Responsive Matrix:** Run real headless Chromium/Playwright E2E tests (zero source-string/regex fake tests) exercising every major SDK tab and workflow (project load/switch, 3D viewport & gizmo drag/undo/redo/G/N shortcuts, quest/dialog editor, LTX/DLTX editor, pre-flight validation, export) across the full responsive matrix: `1280x720` (720p), `1920x1080` (1080p), `2560x1440` (1440p), `3840x2160` (4K), plus Ultrawide `2560x1080` (21:9), `3440x1440` (21:9), and `5120x1440` (32:9). Capture and inspect screenshots for zero overlap, zero clipping, zero horizontal overflow, live non-zero WebGL canvas rendering at every tested resolution, and zero console/page/HTTP errors.
+- [ ] **M6.2 — Isolated MO2 Staging & Live Anomaly 1.5.3 Engine Smoke Test:** Export a real test mod bundle from Anomaly Studio into an isolated MO2 staging profile (never touching Nils' main mods or Studio source tree), launch S.T.A.L.K.E.R. Anomaly 1.5.3, and inspect the resulting `xray_*.log` to verify zero fatal errors, crashes, script panics, or missing sections/textures.
 - [ ] **M6.3 — Adversarial Bug-Bounty QA Challenge (Builder ↔ Challenger, max 3 rounds):**
-  1. Write `docs/QA_EXPLANATION.md` explaining every implemented milestone, test, 720p–4K/Ultrawide screenshot, and MO2/Anomaly `xray_*.log` result with concrete evidence.
-  2. Run `/home/nils/.local/bin/qa-challenger --backend auto` (uses Grok Build CLI if signed in, otherwise Hermes `gemini-3.1-flash-lite` with fresh context and Bug-Bounty scoring: +100 real bug, -200 false positive) to generate `docs/QA_CHALLENGE.md`.
-  3. If `docs/QA_CHALLENGE.md` reports `REJECTED`, fix every verified issue, answer every question with real proof in `docs/QA_EXPLANATION.md`, and re-run `qa-challenger` (hard cap: max 3 rounds) until `PASSED`, then finalize `docs/QA_SIGN_OFF.md` for final Grok-Bot + Nils review.
-- [ ] **M6.4 — English Docs, How-To Guides, Release Notes & GitHub Update:** Write English user/developer docs and step-by-step guides in docs/guides/, optional 1440p walkthrough videos in docs/media/, and a local CHANGELOG/release notes draft. GitHub policy: committing and pushing to the cleanroom branch of EternalPainModding/anomaly-153-studio (git push origin HEAD:refs/heads/cleanroom) is allowed. NEVER push to, merge into, or open automatic merges to main or experimental, and NEVER create/publish a GitHub Release or tag without Nils' explicit approval.
+  1. Write `docs/QA_EXPLANATION.md` documenting every implemented milestone (`M1.1`–`M6.2`), exact test outputs, 720p–4K/Ultrawide Playwright screenshots, and isolated MO2/Anomaly `xray_*.log` evidence.
+  2. Run `/home/nils/.local/bin/qa-challenger --backend auto` (uses Grok Build CLI if signed in, otherwise Hermes `gemini-3.1-flash-lite` with fresh context and Bug-Bounty scoring: `+100` real bug/fake test, `+50` missing evidence, `-200` false positive) to generate `docs/QA_CHALLENGE.md`.
+  3. If `docs/QA_CHALLENGE.md` reports `REJECTED`, fix every verified issue, answer every question with real proof in `docs/QA_EXPLANATION.md`, and re-run `qa-challenger` (hard cap: max 3 rounds) until `PASSED`, then finalize `docs/QA_SIGN_OFF.md` for final Grok-Bot + Nils sign-off.
+- [ ] **M6.4 — English Documentation, How-To Guides, 1440p Demo Videos & GitHub Release Prep:** Write **English (EN) only** user/developer documentation and step-by-step How-To guides in `docs/guides/`, optional 1440p walkthrough clips in `docs/media/`, and `docs/RELEASE_NOTES_v0.2.md`. **GitHub Policy:** Auto-pushing green commits to the `cleanroom` branch of `EternalPainModding/anomaly-153-studio` (`git push origin HEAD:refs/heads/cleanroom`) is allowed. **NEVER** push to, merge into, or open automatic merges to `main` or `experimental`, and **NEVER** create/publish a public GitHub Release or tag without Nils' explicit approval.
