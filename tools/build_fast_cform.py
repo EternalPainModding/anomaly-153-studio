@@ -340,7 +340,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Dry run: would verify exports, then replace "
                   f"{output}")
             return 0
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if proc.stdout:
             print(proc.stdout)
         if proc.stderr:

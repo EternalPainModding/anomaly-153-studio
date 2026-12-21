@@ -42,7 +42,7 @@ GAME_ASSET_EXTS = {".db0", ".dds", ".ogf", ".cform", ".ai", ".geom", ".details",
 
 def run_static_gate() -> int:
     errors = []
-    tracked = subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True).splitlines()
+    tracked = subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True, encoding="utf-8", errors="replace").splitlines()
 
     for rel in tracked:
         if rel in ("cli/release_gate_check.py", "cli/build_releases.py"):

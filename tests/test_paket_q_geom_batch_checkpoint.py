@@ -254,7 +254,7 @@ class Geo5NodeRoundtripTests(unittest.TestCase):
             (td / "expected.json").write_text(json.dumps(expected), encoding="utf-8")
             result = subprocess.run(
                 ["node", str(ROOT / "tests" / "payload_decode_node_test.js"),
-                 str(td)], capture_output=True, text=True, timeout=60)
+                 str(td)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertEqual(result.returncode, 0,
                          result.stdout + result.stderr)
         self.assertIn("GEO5 varint indices + aTile-from-meta roundtrip",

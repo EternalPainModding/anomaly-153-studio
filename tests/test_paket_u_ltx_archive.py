@@ -11,6 +11,7 @@
 """
 import importlib.util
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -195,6 +196,8 @@ class TestSlimArchive(unittest.TestCase):
         subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
         return repo
 
+    @unittest.skipUnless(os.name == "posix",
+                         "Linux archive needs a Linux gcc for the launcher")
     def test_linux_archive_is_slim(self):
         with tempfile.TemporaryDirectory() as td:
             repo = self._repo(td)

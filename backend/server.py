@@ -1876,7 +1876,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 str(src_dir),
                 str(out_path),
             ]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
             self.send_json({
                 "ok": res.returncode == 0,
                 "stdout": res.stdout,

@@ -260,7 +260,7 @@ class TestQuestWireNodeLogic(unittest.TestCase):
     def test_node_suite(self):
         res = subprocess.run(
             ["node", str(ROOT / "tests" / "quest_wire_node_test.js")],
-            capture_output=True, text=True, timeout=60)
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("checks passed", res.stdout)
 

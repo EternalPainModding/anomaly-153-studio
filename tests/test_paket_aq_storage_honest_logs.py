@@ -48,7 +48,7 @@ out.toasts = window.toasts;
 console.log(JSON.stringify(out));
 """
         proc = subprocess.run(["node", "-e", code],
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         out = json.loads(proc.stdout)
         self.assertEqual(out["missing"], "en")

@@ -397,7 +397,7 @@ def browse_directory_dialog(title: str = "Select Directory", initial_dir: str = 
                 ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
                 env=ps_env,
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=120,
             )
             chosen = (res.stdout or "").strip()
@@ -416,7 +416,7 @@ def browse_directory_dialog(title: str = "Select Directory", initial_dir: str = 
                 ["zenity", "--file-selection", "--directory", f"--title={title}", f"--filename={init_p}/"],
                 env=env,
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=120,
             )
             if res.returncode == 0 and res.stdout.strip():

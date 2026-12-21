@@ -173,7 +173,7 @@ class TestExportGateCarriesScaleWarning(unittest.TestCase):
             env = dict(os.environ, ANOMALY_STUDIO_ROOT=str(root))
             proc = subprocess.run(
                 [sys.executable, "-c", script], cwd=ROOT, env=env,
-                capture_output=True, text=True, timeout=120)
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
             self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
             out = json.loads(proc.stdout.strip().splitlines()[-1])
             self.assertTrue(out["ok"], out)

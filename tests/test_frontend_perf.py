@@ -51,7 +51,7 @@ class TestPerfLogicNode(unittest.TestCase):
     def test_lru_and_history_byte_budget(self):
         proc = subprocess.run(
             ["node", "-e", NODE_SCRIPT, str(ROOT)],
-            capture_output=True, text=True, timeout=60)
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("PERF_NODE_TESTS_PASS", proc.stdout)
 

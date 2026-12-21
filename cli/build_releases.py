@@ -73,6 +73,10 @@ def compile_linux_launcher(out_bin: Path, root: Path = ROOT) -> Path:
     c_src = root / "tools" / "native_launcher_linux64.c"
     if c_src.is_symlink() or not c_src.is_file():
         raise RuntimeError(f"Missing Linux launcher source: {c_src}")
+    if os.name == "nt":
+        raise RuntimeError(
+            "Linux launcher must be compiled on Linux (gcc would "
+            "produce a Windows binary here)")
     out_bin.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["gcc", "-O2", "-s", str(c_src), "-o", str(out_bin)], check=True)
     out_bin.chmod(0o755)
@@ -204,7 +208,7 @@ def populate_common_tree(stage_root: Path, root: Path = ROOT,
     """
     stage_root.mkdir(parents=True, exist_ok=True)
     tracked = subprocess.check_output(
-        ["git", "ls-files"], cwd=root, text=True).splitlines()
+        ["git", "ls-files"], cwd=root, text=True, encoding="utf-8", errors="replace").splitlines()
     root_resolved = root.resolve()
     for rel in tracked:
         if _is_dev_only(rel, target):
@@ -437,7 +441,7 @@ def _linux_web_smoke(lin_root: Path, errors: list) -> None:
         [sys.executable, str(lin_root / "backend" / "server.py"),
          "--port", str(port)],
         cwd=str(lin_root), env=env,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     try:
         deadline = _time.time() + 20
         body = None
@@ -497,7 +501,7 @@ def verify_linux_archive(linux_tar_path: Path | None = None,
                                or os.environ.get("WAYLAND_DISPLAY")):
                 proc = subprocess.run(
                     [str(lin_root / "AnomalyStudio"), "--self-test-ms=1400"],
-                    cwd=str(lin_root), capture_output=True, text=True,
+                    cwd=str(lin_root), capture_output=True, text=True, encoding="utf-8", errors="replace",
                     timeout=20)
                 if proc.returncode != 0:
                     errors.append(

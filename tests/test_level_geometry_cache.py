@@ -147,7 +147,7 @@ class EnsuredLevelMemoTests(unittest.TestCase):
                          db0_vfs, "get_global_vfs",
                          side_effect=AssertionError("rescan")):
                     out = db0_vfs.ensure_vfs_level("promzona")
-                self.assertEqual(out, lvl)
+                self.assertEqual(out.resolve(), lvl.resolve())
             finally:
                 db0_vfs._ENSURED_LEVELS.clear()
 

@@ -237,7 +237,7 @@ class FrontendDecoderRoundtripTests(unittest.TestCase):
             result = subprocess.run(
                 ["node", str(ROOT / "tests" / "payload_decode_node_test.js"),
                  str(td)],
-                capture_output=True, text=True, timeout=60)
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertEqual(result.returncode, 0,
                          result.stdout + result.stderr)
         self.assertIn("CFR4 varint indices roundtrip", result.stdout)

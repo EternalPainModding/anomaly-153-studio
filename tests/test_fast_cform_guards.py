@@ -21,14 +21,14 @@ class TestFastCformGuards(unittest.TestCase):
             proc = subprocess.run(
                 [base[0], "-fsanitize=address,undefined",
                  "-fno-sanitize-recover=all"] + base[1:],
-                capture_output=True, text=True, timeout=120)
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
             if proc.returncode != 0:
                 # Sanitizers unavailable (e.g. some Windows toolchains):
                 # still compile and run the guard checks plainly.
-                proc = subprocess.run(base, capture_output=True, text=True,
+                proc = subprocess.run(base, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                       timeout=120)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            run = subprocess.run([str(exe)], capture_output=True, text=True,
+            run = subprocess.run([str(exe)], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                  timeout=60)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("FAST_CFORM_TESTS_PASS", run.stdout)

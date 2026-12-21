@@ -25,7 +25,7 @@ class TestHistoryLogicNode(unittest.TestCase):
     def test_node_logic_suite(self):
         proc = subprocess.run(
             ["node", str(ROOT / "tests" / "history_node_test.js")],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("HISTORY_NODE_TESTS_PASS", proc.stdout)
@@ -33,7 +33,7 @@ class TestHistoryLogicNode(unittest.TestCase):
     def test_history_module_syntax(self):
         proc = subprocess.run(
             ["node", "--check", str(FE / "studio_history.js")],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
 

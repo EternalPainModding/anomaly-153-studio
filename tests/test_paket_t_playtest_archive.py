@@ -13,6 +13,7 @@
 import ast
 import importlib.util
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -54,6 +55,8 @@ def make_linux_repo(td):
 
 
 class TestLinuxOnlyArchive(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix",
+                         "Linux archive needs a Linux gcc for the launcher")
     def test_linux_builds_without_windows_runtime(self):
         with tempfile.TemporaryDirectory() as td:
             repo = make_linux_repo(td)

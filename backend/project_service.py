@@ -580,13 +580,9 @@ def create_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     version = str(payload.get("version") or "0.1.0").strip()
     description = str(payload.get("description") or "").strip()
 
-    # Never overwrite an existing project (B04).
-    if _project_exists(pid):
-        return _project_error(
-            "PROJECT_EXISTS",
-            f"Project '{pid}' already exists; refusing to overwrite its manifest",
-            409,
-        )
+    # Case-collision first: on Windows/macOS _project_exists("alpha")
+    # already sees the "Alpha" directory, which would mask the
+    # collision as a plain PROJECT_EXISTS.
     if PROJECTS_DIR.is_dir():
         for existing in PROJECTS_DIR.iterdir():
             if existing.is_dir() and existing.name != pid and existing.name.lower() == pid.lower():
@@ -596,6 +592,13 @@ def create_project(payload: Dict[str, Any]) -> Dict[str, Any]:
                     f"'{existing.name}' (case-insensitive filesystems)",
                     409,
                 )
+    # Never overwrite an existing project (B04).
+    if _project_exists(pid):
+        return _project_error(
+            "PROJECT_EXISTS",
+            f"Project '{pid}' already exists; refusing to overwrite its manifest",
+            409,
+        )
     pdir = _project_dir(pid, create=False)
     if pdir.is_dir() and any(f.is_file() for f in pdir.rglob("*")):
         # A directory with content but no manifest is not ours to
