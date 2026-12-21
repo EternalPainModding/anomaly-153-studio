@@ -1,0 +1,219 @@
+/* ==========================================================================
+   Anomaly Studio — modular design system (Graphit/Beton/Oliv/Petrol/Amber)
+   Loaded LAST. Presentation/layout only: no behaviour or API changes.
+   Extension rule: use tokens + component classes below; add new panels as
+   .sidebar / .sidebar-right / .viewport-container inside .workspace.active
+   and they inherit sizing, scrolling and breakpoints automatically.
+   Breakpoints: >=2560 4K/QHD · 1920-2559 large · 1440-1919 medium ·
+   1025-1439 compact · <=1024 720p-class · <=760 very narrow (stacked).
+   ========================================================================== */
+
+/* ---- 1. Tokens ---------------------------------------------------------- */
+:root{
+  --ds-bg:#202326; --ds-surface:#292d30; --ds-surface-2:#303438;
+  --ds-surface-3:#363b3f; --ds-border:#42474a; --ds-border-strong:#555b57;
+  --ds-accent:#c58a3a; --ds-accent-hover:#d6a055;
+  --ds-accent-soft:rgba(197,138,58,.14); --ds-on-accent:#303438;
+  --ds-text:#e9e7de; --ds-text-muted:#bdbcb2; --ds-text-faint:#a3a49b;
+  --ds-danger:#d29a86; --ds-ok:#a9b287; --ds-olive:#51583b; --ds-petrol:#174b50; --ds-concrete:#777873; --ds-warn:#d6a055;
+  --ds-space-1:4px; --ds-space-2:8px; --ds-space-3:12px; --ds-space-4:16px;
+  --ds-radius:6px; --ds-radius-lg:10px;
+  --ds-shadow:0 10px 30px rgba(0,0,0,.65);
+  --ds-font:13px; --ds-font-sm:11.5px; --ds-font-lg:15px;
+  --ds-control-h:30px;
+  --ds-sidebar-w:310px; --ds-inspector-w:350px;
+  --ds-sidebar-min:220px; --ds-sidebar-max:460px;
+  --ds-inspector-min:250px; --ds-inspector-max:520px;
+  --ds-toolbar-max-h:104px; --ds-console-h:132px;
+  /* legacy aliases so older rules resolve to the same palette */
+  --bg-dark:var(--ds-bg); --bg-panel:var(--ds-surface);
+  --bg-panel-alt:var(--ds-surface-2); --accent:var(--ds-accent);
+  --accent-green:var(--ds-accent); --accent-blue:var(--ds-accent);
+  --accent-red:var(--ds-danger); --text:var(--ds-text);
+  --text-muted:var(--ds-text-muted); --muted:var(--ds-text-muted);
+  --border:var(--ds-border);
+}
+
+/* ---- 2. App shell ------------------------------------------------------- */
+html,body{height:100dvh;max-width:100vw;overflow:hidden}
+body{display:flex;flex-direction:column;background:var(--ds-bg);
+  color:var(--ds-text);font-size:var(--ds-font);line-height:1.45}
+header{flex:0 0 auto;flex-wrap:wrap;row-gap:var(--ds-space-1)}
+.workspace{flex:1 1 auto;min-height:0;min-width:0;width:100%}
+.workspace.active{display:flex;min-height:0}
+*,*::before,*::after{box-sizing:border-box}
+img,canvas,svg{max-width:100%}
+
+/* ---- 3. Layout primitives: panels --------------------------------------- */
+.sidebar,.sidebar-right{
+  flex:0 0 auto;display:flex;flex-direction:column;min-height:0;
+  overflow:hidden;background:var(--ds-surface)}
+.sidebar *,.sidebar-right *{min-width:0}
+.sidebar button,.sidebar-right button{white-space:normal}
+.sidebar [style*="display:flex"],.sidebar-right [style*="display:flex"],
+.sidebar [style*="display: flex"],.sidebar-right [style*="display: flex"]{
+  flex-wrap:wrap}
+.sidebar{width:var(--ds-sidebar-w);min-width:var(--ds-sidebar-min);
+  max-width:var(--ds-sidebar-max);resize:horizontal}
+.sidebar-right{width:var(--ds-inspector-w);min-width:var(--ds-inspector-min);
+  max-width:var(--ds-inspector-max);resize:horizontal}
+.panel-header{flex:0 0 auto;display:flex;align-items:center;
+  justify-content:space-between;gap:var(--ds-space-2);
+  padding:var(--ds-space-2) var(--ds-space-3);background:var(--ds-surface-2);
+  color:var(--ds-accent);font-size:var(--ds-font-sm);font-weight:700;
+  letter-spacing:.08em;text-transform:uppercase}
+.list-scroll,.inspector-body{flex:1 1 auto;min-height:0;overflow-y:auto;
+  overflow-x:hidden;overscroll-behavior:contain}
+.search-box{flex:0 0 auto;padding:var(--ds-space-2)}
+.viewport-container{flex:1 1 auto;min-width:0;min-height:0;position:relative;
+  display:flex;flex-direction:column;overflow:hidden;background:#1d2123}
+.viewport-container canvas{flex:1 1 auto;min-height:0;width:100%}
+.ltx-diff-panel{flex:0 1 42%;min-height:96px;max-height:55%}
+.ltx-diff-body{overflow:auto}
+.hud-overlay{max-width:min(420px,calc(100% - 24px))}
+
+/* ---- 4. Components ------------------------------------------------------- */
+.btn,button.btn,.nav-btn,.segment-switch-btn,.lang-btn{
+  min-height:var(--ds-control-h);border-radius:var(--ds-radius);
+  font-size:var(--ds-font-sm);white-space:nowrap}
+.btn,button.btn{background:var(--ds-surface-3);color:var(--ds-text);
+  border:1px solid var(--ds-border-strong);padding:5px 10px;cursor:pointer}
+.btn:hover,button.btn:hover{border-color:var(--ds-accent);color:#f0eee6}
+.btn.primary,.btn-primary{background:var(--ds-accent)!important;
+  color:var(--ds-on-accent)!important;border-color:var(--ds-accent)!important;
+  font-weight:700}
+.btn.primary:hover,.btn-primary:hover{background:var(--ds-accent-hover)!important}
+.btn:disabled,button:disabled{opacity:.45;cursor:not-allowed}
+.nav-tabs{display:flex;flex-wrap:wrap;gap:2px;background:#2c3134;
+  border:1px solid #3a3f42;border-radius:8px;padding:2px;min-width:0}
+.nav-btn{background:transparent;border:1px solid transparent;
+  color:#d8d6cc;padding:5px 10px;font-weight:600;cursor:pointer}
+.nav-btn:hover{background:#3b4044;color:#f0eee6}
+.nav-btn.active{background:var(--ds-accent);color:var(--ds-on-accent);
+  border-color:var(--ds-accent)}
+.badge,.stat-card{border-radius:var(--ds-radius)}
+.stat-card{background:var(--ds-surface-2);border:1px solid var(--ds-border);
+  padding:var(--ds-space-2) var(--ds-space-3)}
+.stat-card .val{color:var(--ds-accent);font-size:var(--ds-font-lg)}
+input,select,textarea{background:#202326!important;
+  border:1px solid var(--ds-border-strong)!important;color:var(--ds-text)!important;
+  border-radius:var(--ds-radius)!important;font-size:var(--ds-font-sm);
+  max-width:100%}
+input:focus,select:focus,textarea:focus{border-color:var(--ds-accent)!important;
+  outline:2px solid rgba(197,138,58,.35);outline-offset:0}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid var(--ds-accent);outline-offset:2px}
+input[type=checkbox],input[type=radio]{accent-color:var(--ds-accent)}
+.list-item{border-radius:var(--ds-radius);padding:7px 9px;min-width:0;
+  overflow-wrap:anywhere}
+.list-item:hover{background:#363b3f}
+.list-item.selected{background:var(--ds-accent-soft);
+  border-left:3px solid var(--ds-accent)}
+.list-item .sub{color:var(--ds-text-faint)}
+code{overflow-wrap:anywhere;word-break:break-all}
+.field-group{display:flex;flex-direction:column;gap:var(--ds-space-1);min-width:0}
+.field-group label{color:var(--ds-text-muted);font-size:var(--ds-font-sm)}
+.xyz-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:var(--ds-space-2)}
+.viewport-toolbar,.toolbar{position:static!important;flex:0 0 auto;
+  display:flex;flex-wrap:wrap;align-items:center;gap:5px;
+  max-height:var(--ds-toolbar-max-h);overflow-y:auto;overflow-x:hidden;
+  background:#2c3134!important;border-bottom:1px solid var(--ds-border);
+  padding:6px 8px;scrollbar-width:thin}
+.viewport-toolbar label,.toolbar label{background:#32373b;
+  border:1px solid var(--ds-border);border-radius:var(--ds-radius);
+  padding:3px 7px;white-space:nowrap}
+.viewport-toolbar select,.toolbar select,header select{
+  width:auto!important;max-width:min(190px,42vw)!important}
+.bp-node{background:#2c3134;border:1.5px solid var(--ds-border-strong);
+  border-radius:var(--ds-radius-lg);color:var(--ds-text);
+  max-width:min(300px,86vw)}
+.bp-node:hover{border-color:#8a6228}
+.bp-node.selected{border-color:var(--ds-accent);
+  box-shadow:0 0 0 2px rgba(197,138,58,.4)}
+.bp-pin{border-color:#e9e7de;background:#202326}
+.bp-pin.out{border-color:var(--ds-accent)}
+#boxSelectOverlay{border-color:var(--ds-accent);
+  background:rgba(197,138,58,.14)}
+
+/* Dialogs/modals (incl. JS-built ones): always fit the viewport, scroll inside */
+[id$="Modal"],[id$="modal"]{max-width:100vw;max-height:100dvh}
+[id$="Modal"]>div,[id$="modal"]>div{
+  max-width:min(760px,94vw)!important;max-height:92dvh!important;
+  overflow-y:auto!important;overflow-x:hidden!important;
+  background:var(--ds-surface)!important;color:var(--ds-text)!important;
+  border:1px solid var(--ds-border-strong)!important;
+  border-radius:var(--ds-radius-lg)!important;box-shadow:var(--ds-shadow)}
+#historyPanel,#qValidationPanel,#pieAnomalyPanel,#loadscreenTipsPanel{
+  max-width:min(560px,94vw);max-height:88dvh;overflow:auto}
+
+/* Console: bounded height, never eats the workspace */
+#studioConsolePanel{max-height:min(40dvh,420px)!important;
+  background:#202326!important;border-top:1px solid #4a3a20!important}
+#studioConsoleBody{overflow-y:auto!important}
+
+/* Scrollbars */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#232729}
+::-webkit-scrollbar-thumb{background:#333;border-radius:6px;
+  border:2px solid #232729}
+::-webkit-scrollbar-thumb:hover{background:#6f5227}
+
+/* ---- 5. Breakpoints ------------------------------------------------------ */
+/* 4K / QHD: scale up so the UI does not look lost */
+@media (min-width:2560px){
+  :root{--ds-font:15px;--ds-font-sm:13px;--ds-font-lg:19px;
+    --ds-control-h:36px;--ds-sidebar-w:400px;--ds-inspector-w:460px;
+    --ds-sidebar-max:560px;--ds-inspector-max:640px;
+    --ds-toolbar-max-h:128px;--ds-console-h:170px;
+    --ds-space-3:16px;--ds-space-4:20px}
+  header{padding:10px 18px!important}
+  .brand{font-size:17px}.brand-banner{width:52px;height:40px}
+  .nav-btn{padding:7px 14px}
+  .panel-header{padding:11px 16px}
+  .list-item{padding:9px 12px}
+}
+/* Large desktop */
+@media (min-width:1920px) and (max-width:2559px){
+  :root{--ds-font:13.5px;--ds-sidebar-w:330px;--ds-inspector-w:380px}
+}
+/* Compact desktop */
+@media (max-width:1439px){
+  :root{--ds-sidebar-w:270px;--ds-inspector-w:310px;
+    --ds-sidebar-min:210px;--ds-inspector-min:240px;
+    --ds-toolbar-max-h:92px}
+  .brand span.badge{display:none}
+}
+/* 720p class (1280x720 and similar): everything stays reachable */
+@media (max-width:1024px){
+  :root{--ds-font:12.5px;--ds-font-sm:11px;--ds-control-h:27px;
+    --ds-sidebar-w:215px;--ds-inspector-w:240px;
+    --ds-sidebar-min:180px;--ds-inspector-min:200px;
+    --ds-toolbar-max-h:78px;--ds-console-h:104px}
+  header{padding:5px 8px!important}
+  .brand{font-size:12px}.brand-banner{width:30px;height:24px}
+  #v010TechDemoBadge{display:none!important}
+  .nav-tabs{order:3;width:100%;flex-wrap:nowrap;overflow-x:auto;
+    scrollbar-width:thin}
+  .header-right{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+  #addonSelector{max-width:140px}
+  #studioConsolePanel{height:var(--ds-console-h)!important;
+    max-height:30dvh!important}
+  .hud-overlay{display:none!important}
+}
+/* Very narrow / split-screen: stack panels, workspace scrolls vertically */
+@media (max-width:760px){
+  .workspace.active{flex-direction:column;overflow-y:auto;overflow-x:hidden}
+  .sidebar,.sidebar-right{width:100%!important;min-width:0!important;
+    max-width:100%!important;max-height:30dvh;flex:0 0 auto;resize:none;
+    border-left:0!important;border-right:0!important;
+    border-bottom:1px solid var(--ds-border)}
+  .viewport-container{flex:0 0 auto;height:52dvh;min-height:52dvh;
+    max-height:70dvh;width:100%}
+  #qInspectorSplitter{display:none!important}
+  .nav-tabs{overflow-x:auto}
+  .header-right{width:100%;justify-content:flex-start}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}
+}

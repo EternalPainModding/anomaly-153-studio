@@ -1,0 +1,240 @@
+"""String-/Struktur-Regressionstests fuer das Frontend-Audit (Fix-Team C).
+
+Die Frontend-Module sind Browser-Skripte ohne Test-Harness; diese Tests
+sichern die verifizierten Audit-Befunde als Struktur-Invarianten ab
+(Load-Token, ok-Pruefungen, keine Fake-Erfolge/Fallback-Zahlen usw.).
+"""
+import pathlib
+import re
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FE = ROOT / "frontend"
+
+
+def read(name):
+    return (FE / name).read_text(encoding="utf-8")
+
+
+INDEX = read("index.html")
+PRO = read("studio_pro_tabs.js")
+V010 = read("studio_v010_alpha.js")
+SEG = read("studio_segment_nav.js")
+PLAY = read("studio_play_mode.js")
+UTILS = read("studio_utils.js")
+
+
+class TestLevelLoadRace(unittest.TestCase):
+    def test_monotonic_load_token_and_stale_checks(self):
+        self.assertIn("levelLoadToken", INDEX)
+        self.assertRegex(INDEX, r"\+\+levelLoadToken")
+        # Nach den Awaits muss der Token geprueft werden (mind. 2 Stellen).
+        self.assertGreaterEqual(INDEX.count("loadToken !== levelLoadToken"), 2)
+
+    def test_responses_validated(self):
+        self.assertIn("cformRes.ok", INDEX)
+        self.assertIn("spRes.ok", INDEX)
+        self.assertRegex(INDEX, r"Array\.isArray\(spData\.spawns\)")
+
+    def test_save_blocked_while_loading_or_level_mismatch(self):
+        self.assertIn("loadedLevelName", INDEX)
+        self.assertRegex(INDEX, r"levelLoading")
+        self.assertIn("btnSaveSpawns", INDEX)
+
+    def test_autosave_bound_to_level_and_snapshot(self):
+        self.assertIn("boundLevel", INDEX)
+        self.assertIn("boundSnapshot", INDEX)
+
+    def test_spawn_ogf_batch_bound_to_token(self):
+        self.assertRegex(INDEX, r"loadSpawn3DModelsBatch\(batchSize = 25, loadToken")
+        self.assertRegex(INDEX, r"spawnSingle3DOgfInMap\(sp, index, loadToken")
+
+    def test_ogf_errors_not_cached_forever(self):
+        self.assertRegex(INDEX, r"loadedOgfPromiseCache\.delete\(key\)")
+
+
+class TestLtxEditor(unittest.TestCase):
+    def test_path_set_only_after_success(self):
+        fn = INDEX[INDEX.index("async function loadLtxFile"):]
+        fn = fn[: fn.index("\n}\n")]
+        self.assertLess(fn.index("res.ok"), fn.index("currentLtxRel = rel"))
+        self.assertIn("ltxLoadToken", INDEX)
+
+    def test_save_error_shown_and_guarded(self):
+        fn = INDEX[INDEX.index("async function saveCurrentLtx"):]
+        fn = fn[: fn.index("\n}\n")]
+        self.assertIn("ltxLoadedRel", fn)
+        self.assertIn("res.ok", fn)
+        self.assertRegex(fn, r"Save failed|Speichern fehlgeschlagen")
+
+
+class TestShortcutsUndo(unittest.TestCase):
+    def test_single_central_undo_handler(self):
+        # v010 darf keinen eigenen Ctrl+Z/Y-Handler mehr registrieren.
+        self.assertNotRegex(V010, r'addEventListener\("keydown"[^}]*triggerStudioUndo')
+        self.assertIn("tab-map", INDEX)
+
+    def test_json_content_type_for_undo_redo_clear(self):
+        for endpoint in ("/api/undo", "/api/redo", "/api/console_logs/clear"):
+            idx = V010.index(endpoint)
+            snippet = V010[idx: idx + 220]
+            self.assertIn("Content-Type", snippet, endpoint)
+            self.assertIn("application/json", snippet, endpoint)
+
+    def test_shortcuts_scoped_to_map_tab_and_not_text_fields(self):
+        self.assertRegex(INDEX, r"isEditableTarget|contentEditable")
+        self.assertRegex(INDEX, r"mapTabActive")
+
+    def test_qe_place_conflict_and_s_scale(self):
+        self.assertRegex(INDEX, r"editorMode === 'place'")
+        self.assertRegex(INDEX, r"keyLower === 's'.*setGizmoMode\('scale'\)|setGizmoMode\('scale'\)")
+        self.assertNotRegex(V010, r'addEventListener\("keydown"[^}]*studioGhostRotY')
+
+
+class TestSettingsProjectFakeSuccess(unittest.TestCase):
+    def test_settings_load_failure_blocks_save(self):
+        self.assertIn("settingsLoaded", V010)
+        self.assertRegex(V010, r"btnSaveSettingsModal[^\n]*disabled|disabled[^\n]*btnSaveSettingsModal")
+
+    def test_project_actions_check_ok(self):
+        for endpoint in ("/api/projects/create", "/api/projects/switch",
+                         "/api/projects/save"):
+            idx = V010.index(endpoint)
+            snippet = V010[max(0, idx - 120): idx + 700]
+            self.assertRegex(snippet, r"studioFetchJson|\.ok\b", endpoint)
+
+
+class TestUnavailable503Ui(unittest.TestCase):
+    def test_landscape_disabled_honestly(self):
+        self.assertIn("not in this build", PRO)
+        self.assertRegex(PRO, r"querySelectorAll\(\"button, input, select\"\)[\s\S]{0,300}el\.disabled = true")
+
+    def test_no_invented_sdk07_fallback_numbers(self):
+        for fake in ("|| 397", "|| 115", "|| 192", "|| 39", "|| 18", "|| 200"):
+            self.assertNotIn(fake, PRO)
+
+    def test_handlerless_buttons_disabled(self):
+        self.assertRegex(SEG, r"btnPatchOgfBinary[\s\S]{0,400}disabled")
+        self.assertRegex(SEG, r"btnGenerateThmDds[\s\S]{0,200}disabled|disabled[\s\S]{0,200}btnGenerateThmDds")
+
+    def test_no_fake_segment_numbers(self):
+        for fake in ("|| 764", ": 21)", '"1404 Sections"', "1,404"):
+            self.assertNotIn(fake, SEG)
+
+    def test_console_exec_error_shown(self):
+        idx = V010.index("/api/console_logs/exec")
+        self.assertRegex(V010[max(0, idx - 120): idx + 600], r"studioFetchJson|\.ok\b")
+
+
+class TestQuestPresetsAndPick(unittest.TestCase):
+    def test_promise_cached_and_awaited(self):
+        self.assertIn("_questPresetsPromise", PRO)
+        self.assertNotIn("_questPresetsFetched = true;\n    fetch(", PRO)
+        self.assertRegex(PRO, r"cachedQuestPresets = null;\s*_questPresetsPromise = null;")
+
+    def test_pick_success_only_on_ok(self):
+        fn = PRO[PRO.index("completeQuest3DPickAtPoint"):]
+        fn = fn[: fn.index("toggleQuestLogicGuideModal")]
+        self.assertRegex(fn, r"r\.ok && d && d\.ok|d\.ok && d\.object")
+        self.assertRegex(fn, r"Pick failed|fehlgeschlagen|error", )
+
+
+class TestPayloadMismatches(unittest.TestCase):
+    def test_typecheck_summary_object(self):
+        self.assertIn("data.summary", SEG)
+        self.assertRegex(SEG, r"summary\.passed_checks|summary\?\.passed_checks")
+        self.assertIn("failed", SEG[SEG.index("triggerXrayPreFlightTypecheck"):][:2500])
+
+    def test_cloner_section_id_no_invented_dltx(self):
+        self.assertIn("section_id:", SEG)
+        self.assertNotIn("new_section:", SEG)
+        self.assertNotIn("mod_system_quest_items.ltx", SEG)
+
+    def test_console_log_msg_fields(self):
+        self.assertNotIn("message_en:", PRO)
+        self.assertNotIn("message_ru:", PRO)
+        # Paket AO: pro_tabs logs through appendStudioLog (defined
+        # in studio_v010_alpha.js, which owns the msg_en payload);
+        # no silent raw console_logs/append fetch remains there.
+        self.assertNotIn('fetch("/api/console_logs/append"', PRO)
+        self.assertIn("window.appendStudioLog", PRO)
+        self.assertIn("msg_en, msg_ru:", V010)
+
+
+class TestPlayMode(unittest.TestCase):
+    def test_separate_position_arrays(self):
+        self.assertIn("pos0", PLAY)
+        self.assertIn("pos1", PLAY)
+        self.assertRegex(PLAY, r"isBld \? grid\.pos1 : grid\.pos0")
+
+    def test_launch_error_shown(self):
+        self.assertIn("launch_error", PLAY)
+
+
+class Test3dBugs(unittest.TestCase):
+    def test_toolbar_presets_mapped(self):
+        for key in ('"bandit"', '"boar"', '"medkit"', '"box"',
+                    '"smart_terrain"', '"anomaly"', '"clone"'):
+            self.assertIn(key, V010)
+
+    def test_marquee_real_selection(self):
+        self.assertIn("applyMarqueeSpawnSelection", INDEX)
+        self.assertIn("applyMarqueeSpawnSelection", PRO)
+
+    def test_wireframe_state_reapplied_after_atlas(self):
+        # Atlas-/Splat-Callbacks rufen toggleMapLayers() erneut auf.
+        self.assertGreaterEqual(INDEX.count("toggleMapLayers();"), 3)
+        fn = INDEX[INDEX.index("function toggleMapLayers"):]
+        fn = fn[: fn.index("\n}\n")]
+        self.assertIn("spawnOgfGroup", fn)
+        self.assertIn("studioPlacementGroup3D", fn)
+
+    def test_texture_toggle_honest_label(self):
+        self.assertNotIn("Click for Original Grass & Detail DDS", SEG)
+        self.assertRegex(SEG, r"Grass \(level\.details\)")
+
+    def test_reset_camera_level_center(self):
+        fn = INDEX[INDEX.index("function resetCamera"):]
+        fn = fn[: fn.index("\n}\n")]
+        self.assertIn("levelBoundsCenter", fn)
+        self.assertNotIn("target.set(0, 0, 0)", fn)
+
+    def test_select_spawn_syncs_list(self):
+        self.assertIn("dataset.spawnIndex", INDEX)
+        fn = INDEX[INDEX.index("function selectSpawn(index"):]
+        fn = fn[: fn.index("\nfunction openSelectedSpawnInOgfViewer")]
+        self.assertIn("spawnList", fn)
+
+    def test_rotation_degrees_in_inspector(self):
+        self.assertIn("in degrees", INDEX)
+        self.assertRegex(INDEX, r"180 / Math\.PI|Math\.PI / 180")
+
+    def test_snap_defaults_unified(self):
+        self.assertRegex(INDEX, r'<option value="0\.5"[^>]*selected')
+        self.assertIn("chkGridSnap3D", INDEX[INDEX.index("function applyGridSnap"):][:900])
+
+    def test_export_deploy_default_exports(self):
+        self.assertNotIn('deploy_target: "both"', V010)
+        self.assertIn('deploy_target: "exports"', V010)
+
+
+class TestXssAndMisc(unittest.TestCase):
+    def test_eden_numeric_fields_coerced(self):
+        fn = PRO[PRO.index("function showEdenEntityInspector"):]
+        fn = fn[: fn.index("3D LANDSCAPE")]
+        self.assertNotIn("${ent.lvid}", fn)
+        self.assertNotIn("${ent.gvid}", fn)
+        self.assertNotIn("${ent.pos.join", fn)
+        self.assertNotIn('value="${ent.radius', fn)
+
+    def test_autosave_badge_honest(self):
+        self.assertRegex(V010, r"Meta-Autosave|Level/Campaign")
+        self.assertNotIn('autosave_ready: "Autosave: ON"', V010)
+
+    def test_bookmarks_defensive_parse(self):
+        self.assertRegex(PRO, r"try \{[\s\S]{0,200}anomaly_cam_bookmarks_v1")
+        self.assertIn("Array.isArray", PRO[: PRO.index("cameraBookmarks =") + 600])
+
+
+if __name__ == "__main__":
+    unittest.main()

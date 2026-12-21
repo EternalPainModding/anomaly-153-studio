@@ -1,0 +1,418 @@
+"""Play-in-engine: teleport script generation and Anomaly/MO2 launch.
+
+Extracted verbatim from server.py (Phase 1 backend split); server.py
+re-exports ``handle_play_in_engine``.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ai_graph import find_nearest_ai_node  # noqa: E402
+from atomic_io import atomic_write_text  # noqa: E402
+from path_security import is_system_path, safe_join, sanitize_component  # noqa: E402
+from studio_context import ROOT, UNPACKED_DIR  # noqa: E402
+import settings_service  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+def _resolve_mo2_dir(raw: str) -> Path:
+    p = Path(raw).expanduser()
+    if p.is_file():
+        p = p.parent
+    return p
+
+
+def handle_play_in_engine(body: dict) -> dict:
+    """Generate auto-teleport/debug startup script and optionally launch S.T.A.L.K.E.R. Anomaly directly or via Mod Organizer 2 (MO2 USVFS).
+
+    The configured ``anomaly_path`` / ``mo2_path`` from settings are the
+    authoritative installation roots.  Teleport files are always written
+    to a Studio cache first and only then mirrored into the configured
+    MO2 live mod or configured direct-install ``gamedata`` -- never into
+    the Studio source tree."""
+    if not isinstance(body, dict):
+        body = {}
+    raw_level = str(body.get("level") or "l01_escape")
+    addon = str(body.get("addon") or "anomaly153")
+    if ":" in raw_level:
+        addon_prefix, clean_level = raw_level.split(":", 1)
+        if addon in ("", "all", "anomaly153"):
+            addon = addon_prefix
+    else:
+        clean_level = raw_level
+    # Level/addon end up in LTX, Lua, engine args and paths: bare names only.
+    clean_level = sanitize_component(clean_level, fallback="l01_escape")
+    addon = sanitize_component(addon, fallback="anomaly153")
+
+    def _f(v, default=0.0):
+        try:
+            out = float(v)
+        except (TypeError, ValueError):
+            return default
+        return out if out == out and abs(out) != float("inf") else default
+
+    pos = body.get("position") if isinstance(body.get("position"), (list, tuple)) else []
+    px, py, pz = (_f(pos[i]) if len(pos) > i else 0.0 for i in range(3))
+    direction = body.get("direction") if isinstance(body.get("direction"), (list, tuple)) else []
+    dx = _f(direction[0]) if len(direction) > 0 else 0.0
+    dy = _f(direction[1]) if len(direction) > 1 else 0.0
+    dz = _f(direction[2], 1.0) if len(direction) > 2 else 1.0
+
+    launch_mode = str(body.get("launch_mode") or "mo2").strip().lower()
+    if launch_mode not in ("mo2", "direct"):
+        launch_mode = "mo2"
+
+    st = settings_service.load_settings()
+    anomaly_raw = str(st.get("anomaly_path") or "").strip()
+    anomaly_dir = None
+    if anomaly_raw:
+        anomaly_dir = Path(anomaly_raw).expanduser()
+        if anomaly_dir.is_file():
+            anomaly_dir = anomaly_dir.parent
+
+    # Resolve MO2 installation: configured settings first, an explicit
+    # body override only when no MO2 path is configured (and always
+    # checked against system directories/path shape), then safe
+    # auto-discovery of common sibling locations.
+    configured_mo2 = str(st.get("mo2_path") or "").strip()
+    custom_mo2 = str(body.get("mo2_path") or "").strip()
+    if custom_mo2 and is_system_path(custom_mo2):
+        return {"ok": False, "code": "WRITE_TARGET_REJECTED",
+                "error": f"Refusing MO2 path inside a system directory: {custom_mo2}"}
+    if configured_mo2:
+        mo2_dir = _resolve_mo2_dir(configured_mo2)
+        if custom_mo2:
+            custom_dir = _resolve_mo2_dir(custom_mo2)
+            try:
+                same = custom_dir.resolve() == mo2_dir.resolve()
+            except OSError:
+                same = False
+            if not same:
+                return {
+                    "ok": False, "code": "MO2_PATH_MISMATCH",
+                    "error": (
+                        f"Requested mo2_path '{custom_mo2}' differs from the "
+                        f"configured MO2 path '{configured_mo2}'. Update "
+                        "Settings to use another MO2 installation."),
+                }
+    elif custom_mo2:
+        mo2_dir = _resolve_mo2_dir(custom_mo2)
+    else:
+        candidates = [
+            ROOT.parent / "Mod.Organizer-2.5.2",
+            ROOT / "MO2",
+            ROOT.parent / "MO2",
+        ]
+        mo2_dir = next(
+            (d for d in candidates if (d / "ModOrganizer.exe").is_file()),
+            candidates[0])
+    mo2_exe = mo2_dir / "ModOrganizer.exe"
+    mo2_available = mo2_exe.is_file()
+
+    # Discover available MO2 profiles
+    mo2_profiles = ["Default"]
+    selected_profile = str(body.get("mo2_profile") or "").strip()
+    profiles_root = mo2_dir / "profiles"
+    if profiles_root.is_dir():
+        found_profs = sorted([p.name for p in profiles_root.iterdir() if p.is_dir()])
+        if found_profs:
+            mo2_profiles = found_profs
+    if not selected_profile:
+        ini_path = mo2_dir / "ModOrganizer.ini"
+        if ini_path.is_file():
+            m_prof = re.search(r"selected_profile=@ByteArray\(([^)]+)\)", ini_path.read_text(encoding="utf-8", errors="ignore"))
+            if m_prof:
+                selected_profile = m_prof.group(1).strip()
+        if not selected_profile or selected_profile not in mo2_profiles:
+            selected_profile = mo2_profiles[0]
+
+    mo2_exec_title = str(body.get("mo2_executable") or "Anomaly (DX11-AVX)").strip()
+
+    ai_info = find_nearest_ai_node(clean_level, px, py, pz, addon_id=addon if addon != "all" else None)
+    lvid = ai_info.get("level_vertex_id", 0) if isinstance(ai_info, dict) else 0
+
+    ltx_content = "\n".join([
+        "; Auto-generated by Anomaly 1.5.3 Studio — Play in Engine (PIE)",
+        "[studio_play_here]",
+        f"level = {clean_level}",
+        f"addon = {addon}",
+        f"position = {px:.3f}, {py:.3f}, {pz:.3f}",
+        f"direction = {dx:.3f}, {dy:.3f}, {dz:.3f}",
+        f"level_vertex_id = {lvid}",
+        f"startup_args = -dbg -start server({clean_level}/single/alife/new) client(localhost)",
+        "",
+        "[logic]",
+        "active = sr_idle@teleport",
+        "",
+        "[sr_idle@teleport]",
+        f"on_info = {{=actor_on_level({clean_level})}} %=teleport_actor({px:.3f}:{py:.3f}:{pz:.3f})% nil",
+        "",
+    ])
+
+    rel_script_path = "configs/scripts/studio_play_here.ltx"
+    lua_content = "\n".join([
+        "-- Auto-generated by Anomaly 1.5.3 Studio (Play Here Teleport Hook)",
+        f'local TARGET_LEVEL = "{clean_level}"',
+        f"local TARGET_POS = vector():set({px:.3f}, {py:.3f}, {pz:.3f})",
+        "local teleported = false",
+        "local function actor_on_first_update()",
+        "    if teleported or not db or not db.actor then return end",
+        "    if level and level.name() == TARGET_LEVEL then",
+        "        teleported = true",
+        "        db.actor:set_actor_position(TARGET_POS)",
+        "    end",
+        "end",
+        "function on_game_start()",
+        "    if RegisterScriptCallback then",
+        '        RegisterScriptCallback("actor_on_first_update", actor_on_first_update)',
+        "    end",
+        "end",
+        "",
+    ])
+
+    # Always stage in the Studio cache (never ROOT/gamedata).
+    studio_cache = UNPACKED_DIR.parent / "play_in_engine"
+    cache_ltx = studio_cache / "configs" / "scripts" / "studio_play_here.ltx"
+    cache_lua = studio_cache / "scripts" / "studio_play_here.script"
+    atomic_write_text(cache_ltx, ltx_content, encoding="utf-8")
+    atomic_write_text(cache_lua, lua_content, encoding="utf-8")
+
+    mo2_live_mod_name = "ZZZ_Anomaly_Studio_Live_PIE"
+    mo2_live_mod_dir = mo2_dir / "mods" / mo2_live_mod_name
+    mo2_synced = False
+    mo2_sync_error = None
+    gamedata_synced = False
+    gamedata_sync_error = None
+    active_ltx = cache_ltx
+    active_lua = cache_lua
+
+    if launch_mode == "mo2" and mo2_dir.is_dir():
+        try:
+            mo2_ltx = safe_join(
+                mo2_live_mod_dir, "gamedata", "configs", "scripts",
+                "studio_play_here.ltx")
+            mo2_lua = safe_join(
+                mo2_live_mod_dir, "gamedata", "scripts",
+                "studio_play_here.script")
+            mo2_meta = safe_join(mo2_live_mod_dir, "meta.ini")
+            atomic_write_text(mo2_ltx, ltx_content, encoding="utf-8")
+            atomic_write_text(mo2_lua, lua_content, encoding="utf-8")
+            atomic_write_text(
+                mo2_meta,
+                "\n".join([
+                    "[General]",
+                    "gameName=STALKER Anomaly",
+                    "modid=0",
+                    "version=1.5.3.0",
+                    "newestVersion=1.5.3.0",
+                    'category="-1,"',
+                    "installationFile=",
+                    "notes=Auto-generated Live Play-in-Engine Teleport Hook from Anomaly 1.5.3 Studio",
+                    "",
+                ]),
+                encoding="utf-8",
+            )
+            modlist_file = safe_join(mo2_dir, "profiles",
+                                     sanitize_component(selected_profile, fallback="Default"),
+                                     "modlist.txt")
+            if not modlist_file.is_file():
+                mo2_sync_error = (
+                    f"modlist.txt not found for profile "
+                    f"'{selected_profile}' -- the live mod files were "
+                    "written but the mod is not enabled in MO2")
+            else:
+                lines = modlist_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+                entry = f"+{mo2_live_mod_name}"
+                found_idx = next(
+                    (idx for idx, ln in enumerate(lines)
+                     if ln.strip().lstrip("+-") == mo2_live_mod_name),
+                    None)
+                if found_idx is None:
+                    insert_idx = 0
+                    while insert_idx < len(lines) and lines[insert_idx].startswith("#"):
+                        insert_idx += 1
+                    lines.insert(insert_idx, entry)
+                elif not lines[found_idx].lstrip().startswith("+"):
+                    lines[found_idx] = entry
+                else:
+                    entry = None
+                if entry is not None:
+                    atomic_write_text(
+                        modlist_file,
+                        "\r\n".join(lines) + "\r\n",
+                        encoding="utf-8", backup=True)
+                mo2_synced = True
+                active_ltx, active_lua = mo2_ltx, mo2_lua
+        except Exception as exc:
+            mo2_sync_error = f"{type(exc).__name__}: {exc}"
+            logger.warning("MO2 live-mod sync failed for %s",
+                           mo2_live_mod_dir, exc_info=True)
+
+    if launch_mode == "direct" and anomaly_dir is not None:
+        try:
+            gd_target = safe_join(anomaly_dir, "gamedata")
+            if anomaly_dir.is_dir():
+                direct_ltx = safe_join(
+                    gd_target, "configs", "scripts", "studio_play_here.ltx")
+                direct_lua = safe_join(
+                    gd_target, "scripts", "studio_play_here.script")
+                atomic_write_text(direct_ltx, ltx_content, encoding="utf-8")
+                atomic_write_text(direct_lua, lua_content, encoding="utf-8")
+                gamedata_synced = True
+                active_ltx, active_lua = direct_ltx, direct_lua
+            else:
+                gamedata_sync_error = (
+                    f"Configured anomaly_path does not exist: {anomaly_dir}")
+        except Exception as exc:
+            gamedata_sync_error = f"{type(exc).__name__}: {exc}"
+            logger.warning("Direct-launch gamedata sync failed under %s",
+                           anomaly_dir, exc_info=True)
+
+    bin_candidates = []
+    if anomaly_dir is not None:
+        bin_candidates = [
+            anomaly_dir / "bin" / "AnomalyDX11AVX.exe",
+            anomaly_dir / "bin" / "AnomalyDX11.exe",
+            anomaly_dir / "bin" / "VerifiedDX11.exe",
+            anomaly_dir / "bin" / "AnomalyDX10AVX.exe",
+            anomaly_dir / "bin" / "AnomalyDX9AVX.exe",
+            anomaly_dir / "bin" / "AnomalyDX9.exe",
+            anomaly_dir / "bin" / "xr_3da",
+        ]
+    chosen_bin = next((b for b in bin_candidates if b.is_file()),
+                      bin_candidates[0] if bin_candidates else None)
+    wine_bin = shutil.which("wine") or shutil.which("wine64")
+    native_xr = shutil.which("xr_3da")
+
+    start_args = ["-dbg", "-start", f"server({clean_level}/single/alife/new)", "client(localhost)"]
+
+    flatpak_bin = shutil.which("flatpak")
+    portproton_data = Path.home() / ".var" / "app" / "ru.linux_gaming.PortProton"
+    use_portproton = bool(flatpak_bin and portproton_data.is_dir())
+    runner = None
+    cmd_list = []
+    cli_command = ""
+    work_cwd = str(ROOT)
+    target_exists = False
+    if launch_mode == "mo2" and mo2_available:
+        if use_portproton:
+            runner = "flatpak"
+            cmd_list = ["flatpak", "run", "ru.linux_gaming.PortProton", str(mo2_exe)]
+            cli_command = (
+                f'flatpak run ru.linux_gaming.PortProton "{mo2_exe}" '
+                f'# MO2 Live-Mod: +{mo2_live_mod_name} -> [{px:.2f}, {py:.2f}, {pz:.2f}] (LVID {lvid})'
+            )
+        else:
+            runner = wine_bin or "wine"
+            cmd_list = [runner, str(mo2_exe), "-p", selected_profile, f"moshortcut://:{mo2_exec_title}"]
+            cli_command = (
+                f'cd "{mo2_dir}" && {runner} "{mo2_exe}" -p "{selected_profile}" '
+                f'"moshortcut://:{mo2_exec_title}" '
+                f'# MO2 Live-Mod: +{mo2_live_mod_name} -> [{px:.2f}, {py:.2f}, {pz:.2f}] (LVID {lvid})'
+            )
+        work_cwd = str(mo2_dir)
+        target_exists = mo2_exe.is_file()
+    else:
+        if chosen_bin is not None and chosen_bin.name == "xr_3da" or (native_xr and not (chosen_bin and chosen_bin.is_file())):
+            exe_str = str(chosen_bin if (chosen_bin and chosen_bin.is_file()) else (native_xr or ""))
+            cmd_list = [exe_str] + start_args if exe_str else []
+            runner = "native"
+        elif chosen_bin is not None:
+            runner = wine_bin or "wine"
+            cmd_list = [runner, str(chosen_bin)] + start_args
+        else:
+            runner = wine_bin or "wine"
+        if chosen_bin is not None:
+            cli_command = (
+                f'cd "{anomaly_dir}" && {runner} "{chosen_bin}" '
+                f'-dbg -start "server({clean_level}/single/alife/new)" "client(localhost)" '
+                f'# Teleport -> [{px:.2f}, {py:.2f}, {pz:.2f}] (LVID {lvid})'
+            )
+            work_cwd = str(anomaly_dir)
+            target_exists = chosen_bin.is_file()
+
+    launched = False
+    pid = None
+    launch_error = None
+    if bool(body.get("launch", False)):
+        if launch_mode == "mo2" and mo2_available and mo2_sync_error:
+            # Launching now would run a stale/missing teleport hook
+            # while looking like a fresh Play-in-Engine start.
+            launch_error = (
+                f"Not launched: MO2 live-mod sync failed "
+                f"({mo2_sync_error}); launching would use a stale "
+                "teleport hook. Fix the MO2 folder/profile and retry.")
+        elif launch_mode == "direct" and anomaly_dir is None:
+            launch_error = (
+                "Not launched: anomaly_path is not configured in Settings; "
+                "fix the game installation path and retry.")
+        elif launch_mode == "direct" and gamedata_sync_error:
+            launch_error = (
+                f"Not launched: direct gamedata sync failed "
+                f"({gamedata_sync_error}); launching would use a stale "
+                "teleport hook.")
+        elif launch_mode == "direct" and gamedata_synced is False and anomaly_dir is not None:
+            launch_error = (
+                "Not launched: direct gamedata teleport hook was not synchronized.")
+        if launch_error is None:
+            try:
+                if (runner in ("native", "flatpak") or wine_bin) and target_exists and cmd_list:
+                    env_launch = os.environ.copy()
+                    proc = subprocess.Popen(
+                        cmd_list,
+                        cwd=work_cwd,
+                        env=env_launch,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                    launched = True
+                    pid = proc.pid
+                else:
+                    launch_error = (
+                        "Configured Anomaly binary or Wine not found"
+                        + (f" under {anomaly_dir}" if anomaly_dir else "")
+                        + "; command & teleport script generated.")
+            except Exception as e:
+                launch_error = str(e)
+
+    return {
+        "ok": True,
+        "level": clean_level,
+        "addon": addon,
+        "launch_mode": launch_mode,
+        "anomaly_path": str(anomaly_dir) if anomaly_dir is not None else "",
+        "mo2_available": mo2_available,
+        "mo2_dir": str(mo2_dir),
+        "mo2_exe": str(mo2_exe),
+        "mo2_profiles": mo2_profiles,
+        "mo2_profile": selected_profile,
+        "mo2_executable": mo2_exec_title,
+        "mo2_live_mod": str(mo2_live_mod_dir),
+        "mo2_synced": mo2_synced,
+        "mo2_sync_error": mo2_sync_error,
+        "gamedata_synced": gamedata_synced,
+        "gamedata_sync_error": gamedata_sync_error,
+        "position": [round(px, 3), round(py, 3), round(pz, 3)],
+        "direction": [round(dx, 3), round(dy, 3), round(dz, 3)],
+        "level_vertex_id": lvid,
+        "script_path": rel_script_path,
+        "gamedata_script_path": str(active_ltx),
+        "lua_script_path": str(active_lua),
+        "cache_script_path": str(cache_ltx),
+        "cache_lua_path": str(cache_lua),
+        "script_content": ltx_content,
+        "binary_path": str(mo2_exe if (launch_mode == "mo2" and mo2_available) else (chosen_bin or "")),
+        "runner": runner,
+        "command": cli_command,
+        "launched": launched,
+        "pid": pid,
+        "launch_error": launch_error,
+    }

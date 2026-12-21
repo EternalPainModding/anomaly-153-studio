@@ -1,0 +1,74 @@
+"""Station/campfire viewer fixes (2026-12-20 diagnosis).
+
+1. Explicit empty placement mesh must stay empty (logic objects),
+   never silently become the ecologist NPC mesh -- that turned the
+   station campfire into a scientist.
+2. Level atlas disk cache must be keyed by mount identity and
+   restore honest missing-tile stats on a cache hit -- a stale
+   checker atlas from addon-only data was served against the full
+   installation while the header claimed missing=0.
+"""
+import pathlib
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from test_audit_backend import IsolatedStudioTestCase  # noqa: E402
+import v010_core_service as v010  # noqa: E402
+
+LEVEL_GEOMETRY = (ROOT / "backend" / "level_geometry.py").read_text(
+    encoding="utf-8")
+
+
+class EmptyMeshPlacementTests(IsolatedStudioTestCase):
+    def test_explicit_empty_mesh_stays_empty(self):
+        res = v010.handle_placement_action({
+            "op": "place", "section": "campfire", "mesh": "",
+            "category": "logic", "x": 1.0, "y": 2.0, "z": 3.0})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["object"]["mesh"], "")
+
+    def test_missing_mesh_key_keeps_npc_default(self):
+        res = v010.handle_placement_action({
+            "op": "place", "section": "stalker_sim_ecolog",
+            "x": 1.0, "y": 2.0, "z": 3.0})
+        self.assertTrue(res["ok"], res)
+        self.assertIn("stalker_ecolog", res["object"]["mesh"])
+
+
+class AtlasMountCacheTests(unittest.TestCase):
+    def test_atlas_cache_key_includes_mount_token(self):
+        self.assertIn("_atlas_mount_token", LEVEL_GEOMETRY)
+        self.assertIn("level_geom_atlas_v13:{mount_token}", LEVEL_GEOMETRY)
+        self.assertIn("level_geom_atlas_v13_{mount_token}_", LEVEL_GEOMETRY)
+
+    def test_atlas_stats_sidecar_written_and_restored(self):
+        self.assertIn(".stats.json", LEVEL_GEOMETRY)
+        self.assertIn("atlas_missing_by_page", LEVEL_GEOMETRY)
+
+
+class GeomBudgetPriorityTests(unittest.TestCase):
+    """Black station = building geometry dropped by the index cap
+    because tree/LOD textures were budgeted first."""
+
+    def test_static_geometry_budgeted_before_vegetation(self):
+        self.assertIn("_tex_priority", LEVEL_GEOMETRY)
+        self.assertIn("0 if static else 1", LEVEL_GEOMETRY)
+        self.assertNotIn(
+            "sorted(buckets.keys(), key=lambda t: -sum", LEVEL_GEOMETRY)
+
+    def test_cap_dropped_geometry_counted_honestly(self):
+        self.assertIn("cap_dropped_draws", LEVEL_GEOMETRY)
+        self.assertIn("cap_dropped_indices", LEVEL_GEOMETRY)
+
+    def test_flora_hint_overrides_missing_thm_alpha_flag(self):
+        src = (ROOT / "backend" / "texture_pipeline.py").read_text(
+            encoding="utf-8")
+        self.assertIn("trees_vetka_akacia_green", src)
+
+
+if __name__ == "__main__":
+    unittest.main()

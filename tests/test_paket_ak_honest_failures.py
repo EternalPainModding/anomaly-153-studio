@@ -1,0 +1,257 @@
+"""Paket AK: honest failures -- autosave chain, validation,
+clipboard copies, last native confirm dialogs.
+
+Found while scanning for the largest remaining solvable items:
+(1) a network throw inside persistGraphNow rejected the save
+chain itself, so every later graph autosave silently never ran
+again; (2) a failed live validation left the previous
+"Validation: OK" badge standing and the pre-set signature
+blocked retries; (3) four copy buttons toasted "Copied"
+regardless of the clipboard result; (4) the last two native
+confirm() dialogs (multi-delete, LTX override delete).
+
+The logic cores are extracted from the shipped frontend and
+executed for real under Node with stubbed fetch/document.
+"""
+import json
+import pathlib
+import sys
+import subprocess
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FE = ROOT / "frontend"
+
+
+def read(name):
+    return (FE / name).read_text(encoding="utf-8")
+
+
+def extract(text, start, end):
+    i = text.index(start)
+    j = text.index(end, i)
+    return text[i:j]
+
+
+def run_node(code):
+    proc = subprocess.run(
+        ["node", "-e", code], capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=30)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return proc.stdout
+
+
+class TestCopyTextCore(unittest.TestCase):
+    def test_copy_outcomes_are_honest(self):
+        out = run_node(f"""
+const u = require({json.dumps(str(FE / "studio_utils.js"))});
+(async () => {{
+  const written = [];
+  const results = {{
+    empty: await u.studioCopyText(""),
+    nullText: await u.studioCopyText(null),
+    noApi: await u.studioCopyText("x", null),
+    denied: await u.studioCopyText("x",
+      {{writeText: async () => {{ throw new Error("denied"); }}}}),
+    ok: await u.studioCopyText("hello",
+      {{writeText: async (v) => written.push(v)}}),
+    written,
+    confirmNoDom: await u.studioConfirm({{message: "delete?"}}),
+  }};
+  console.log(JSON.stringify(results));
+}})();
+""")
+        r = json.loads(out.strip().splitlines()[-1])
+        self.assertFalse(r["empty"]["ok"])
+        self.assertFalse(r["nullText"]["ok"])
+        self.assertFalse(r["noApi"]["ok"])
+        self.assertIn("unavailable", r["noApi"]["error"])
+        self.assertFalse(r["denied"]["ok"])
+        self.assertEqual(r["denied"]["error"], "denied")
+        self.assertTrue(r["ok"]["ok"])
+        self.assertEqual(r["written"], ["hello"])
+        # Destructive confirm never auto-confirms without a DOM.
+        self.assertFalse(r["confirmNoDom"])
+
+    def test_all_copy_sites_use_the_honest_helper(self):
+        for name in ("studio_play_mode.js", "studio_pro_tabs.js",
+                     "studio_v010_alpha.js"):
+            self.assertIn("studioCopyText", read(name), name)
+        # No fire-and-forget clipboard writes remain outside utils.
+        for name in ("studio_play_mode.js", "studio_pro_tabs.js",
+                     "studio_v010_alpha.js", "index.html"):
+            self.assertNotIn("clipboard.writeText", read(name), name)
+            self.assertNotIn("clipboard?.writeText", read(name), name)
+
+
+class TestConfirmDialogs(unittest.TestCase):
+    def test_no_native_confirm_or_alert_remains(self):
+        for name in ("studio_utils.js", "studio_play_mode.js",
+                     "studio_pro_tabs.js", "studio_v010_alpha.js",
+                     "studio_segment_nav.js", "index.html"):
+            text = read(name)
+            self.assertNotIn("window.confirm(", text, name)
+            self.assertNotIn("window.alert(", text, name)
+
+    def test_confirm_core_is_text_only_and_cancel_first(self):
+        utils = read("studio_utils.js")
+        core = extract(utils, "let _confirmChain",
+                       "if (global) global.studioConfirm")
+        self.assertIn("message.textContent", core)
+        self.assertIn("title.textContent", core)
+        self.assertNotIn("innerHTML", core)
+        self.assertIn("cancelBtn.focus()", core)
+        self.assertIn('"Escape"', core)
+
+    def test_both_destructive_sites_ask_in_app(self):
+        v010 = read("studio_v010_alpha.js")
+        self.assertIn("await window.studioConfirm({", v010)
+        self.assertIn('confirmLabel: "Delete"', v010)
+        index = read("index.html")
+        self.assertIn("await window.studioConfirm({", index)
+        self.assertIn("confirmLabel: 'Delete override'", index)
+
+
+class TestAutosaveChainSurvivesNetworkFailure(unittest.TestCase):
+    def test_failed_save_does_not_poison_later_saves(self):
+        pro = read("studio_pro_tabs.js")
+        core = extract(pro, "function persistGraphNow()",
+                       "// Last edit inside the debounce window")
+        out = run_node("""
+let _graphPersistChain = Promise.resolve();
+let _graphPersistReady = true;
+let _graphPersistDisabled = false;
+let _graphPersistSignature = "";
+let _graphPersistErrorSignature = "";
+let payloadVersion = 1;
+const toasts = [];
+global.window = global;
+global.showStudioToast = (msg, isErr) => toasts.push([msg, isErr]);
+function graphPersistPayload() {
+  return {kind: "quest", graph_id: "custom", v: payloadVersion};
+}
+let fetchMode = "throw";
+global.fetch = async () => {
+  if (fetchMode === "throw") throw new Error("Failed to fetch");
+  return {ok: true, status: 200,
+          json: async () => ({ok: true, warnings: []})};
+};
+""" + core + """
+(async () => {
+  const first = await persistGraphNow();
+  const dirtyAfterFail =
+    _graphPersistSignature !== JSON.stringify(graphPersistPayload());
+  fetchMode = "ok";
+  const second = await persistGraphNow();  // same graph retries
+  const cleanAfterRetry =
+    _graphPersistSignature === JSON.stringify(graphPersistPayload());
+  payloadVersion = 2;
+  const third = await persistGraphNow();  // later edits still save
+  console.log(JSON.stringify({
+    first, dirtyAfterFail, secondOk: second && second.ok,
+    cleanAfterRetry, thirdOk: third && third.ok,
+    errorToasts: toasts.filter((t) => t[1]).length,
+    toastMentionsRetry: toasts.some(
+      (t) => t[0].includes("retry on the next edit")),
+  }));
+})();
+""")
+        r = json.loads(out.strip().splitlines()[-1])
+        self.assertFalse(r["first"]["ok"])
+        self.assertTrue(r["dirtyAfterFail"])
+        self.assertTrue(r["secondOk"])
+        self.assertTrue(r["cleanAfterRetry"])
+        self.assertTrue(r["thirdOk"])
+        self.assertEqual(r["errorToasts"], 1)
+        self.assertTrue(r["toastMentionsRetry"])
+
+
+class TestValidationFailureIsHonest(unittest.TestCase):
+    def test_failed_validation_clears_ok_and_allows_retry(self):
+        pro = read("studio_pro_tabs.js")
+        core = extract(pro, "window.validateCurrentStudioGraph = async",
+                       "// Kept for the QA suite")
+        out = run_node("""
+let _validationSignature = "";
+let _simAssumeExternal = false;
+let currentGraph = {id: "g", nodes: [], edges: []};
+const badge = {textContent: "Validation: OK", style: {}};
+const panel = {textContent: "", style: {}};
+global.window = global;
+global.document = {getElementById: (id) =>
+  id === "qValidationBadge" ? badge : panel};
+function graphValidationSignature() { return "sig1"; }
+let rendered = null;
+function renderGraphValidation(result) {
+  rendered = result;
+  badge.textContent = "Validation: OK";
+}
+let fetchMode = "throw";
+global.fetch = async () => {
+  if (fetchMode === "throw") throw new Error("Failed to fetch");
+  if (fetchMode === "http500") {
+    return {ok: false, status: 500,
+            json: async () => ({error: "boom"})};
+  }
+  return {ok: true, status: 200,
+          json: async () => ({error_count: 0, warn_count: 0})};
+};
+""" + core + """
+(async () => {
+  const failed = await window.validateCurrentStudioGraph();
+  const badgeAfterFail = badge.textContent;
+  const panelAfterFail = panel.textContent;
+  const sigAfterFail = _validationSignature;
+  fetchMode = "http500";
+  const httpFailed = await window.validateCurrentStudioGraph();
+  fetchMode = "ok";
+  const ok = await window.validateCurrentStudioGraph();
+  console.log(JSON.stringify({
+    failed, badgeAfterFail, panelAfterFail, sigAfterFail,
+    httpFailed, okErrorCount: ok && ok.error_count,
+    badgeAfterOk: badge.textContent,
+    renderedErrorCount: rendered && rendered.error_count,
+  }));
+})();
+""")
+        r = json.loads(out.strip().splitlines()[-1])
+        self.assertFalse(r["failed"]["ok"])
+        self.assertEqual(r["badgeAfterFail"], "Validation: unavailable")
+        self.assertIn("not an OK result", r["panelAfterFail"])
+        self.assertEqual(r["sigAfterFail"], "")  # retry not blocked
+        self.assertFalse(r["httpFailed"]["ok"])
+        self.assertEqual(r["httpFailed"]["error"], "boom")
+        self.assertEqual(r["okErrorCount"], 0)
+        self.assertEqual(r["badgeAfterOk"], "Validation: OK")
+        self.assertEqual(r["renderedErrorCount"], 0)
+
+    def test_restore_failure_toasts_instead_of_console_only(self):
+        pro = read("studio_pro_tabs.js")
+        self.assertIn("could not be loaded", pro)
+        self.assertIn("the saved graph was not touched", pro)
+
+    def test_shortcuts_tab_only_no_handbook(self):
+        # Handbook removed 2026-12-21 (shortcuts only, per Nils).
+        pro = read("studio_pro_tabs.js")
+        self.assertIn("Validation: unavailable", pro)
+        self.assertIn("Keyboard & Mouse Shortcuts", pro)
+        self.assertNotIn("Complete Handbook", pro)
+
+
+class TestCacheRegistryKeepsEveryInvalidator(unittest.TestCase):
+    def test_second_registration_does_not_steal_the_first(self):
+        sys.path.insert(0, str(ROOT / "backend"))
+        import cache_registry
+        calls = []
+        cache_registry.register_cache_invalidator(
+            "paket_ak_test", lambda: calls.append("first"))
+        cache_registry.register_cache_invalidator(
+            "paket_ak_test", lambda: calls.append("second"))
+        report = cache_registry.invalidate_caches("paket_ak_test")
+        self.assertEqual(calls, ["first", "second"])
+        self.assertEqual(report["invalidated"].count("paket_ak_test"), 1)
+        self.assertNotIn("paket_ak_test", report["errors"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,90 @@
+"""Unified undo history: real Node logic tests + wiring invariants.
+
+The history core (frontend/studio_history.js) is DOM-free, so its
+ordering/dedupe/coalesce/reentrancy behaviour is tested by executing it
+under Node (tests/history_node_test.js), not by string matching. The
+wiring tests below only assert the structural facts that cannot be
+executed without a browser: exactly one history module is loaded, the
+old parallel stacks are gone, and every mutating path records into it.
+"""
+import pathlib
+import shutil
+import subprocess
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FE = ROOT / "frontend"
+
+
+def read(name):
+    return (FE / name).read_text(encoding="utf-8")
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class TestHistoryLogicNode(unittest.TestCase):
+    def test_node_logic_suite(self):
+        proc = subprocess.run(
+            ["node", str(ROOT / "tests" / "history_node_test.js")],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("HISTORY_NODE_TESTS_PASS", proc.stdout)
+
+    def test_history_module_syntax(self):
+        proc = subprocess.run(
+            ["node", "--check", str(FE / "studio_history.js")],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+
+class TestHistoryWiring(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.index = read("index.html")
+        cls.pro = read("studio_pro_tabs.js")
+        cls.v010 = read("studio_v010_alpha.js")
+
+    def test_history_loaded_before_inline_script(self):
+        self.assertIn('<script src="studio_history.js"></script>', self.index)
+        self.assertLess(
+            self.index.index("studio_history.js"),
+            self.index.index("<script>\n"),
+        )
+
+    def test_no_parallel_stacks_left(self):
+        for name, src in (("index", self.index), ("pro", self.pro), ("v010", self.v010)):
+            self.assertNotIn("graphUndoStack", src, name)
+            self.assertNotIn("graphRedoStack", src, name)
+        self.assertNotIn("let undoStack", self.index)
+        self.assertNotIn("let redoStack", self.index)
+
+    def test_all_worlds_record_into_one_history(self):
+        # spawn snapshots (index); static level visuals are inspect-only,
+        # graph snapshots (pro tabs), placed-object commands (v010 + pro tabs)
+        self.assertIn('kind: \'spawn\'', self.index)
+        self.assertIn("if (window._selectedStaticVisual?.proxyGroup) return;", self.index)
+        self.assertIn('kind: "graph"', self.pro)
+        self.assertIn('kind: "placed"', self.v010)
+        self.assertGreaterEqual(self.pro.count("recordPlacedObjectHistory"), 2)
+
+    def test_no_tab_based_undo_dispatch_or_fallback_chain(self):
+        # Ctrl+Z must not branch on the active tab any more, and the old
+        # "graph first, then backend, then graph again" chain is gone.
+        self.assertNotIn("questsTabActive", self.v010)
+        self.assertNotIn("if (mapTabActive) {\n          if (redo) redoSpawnEdit", self.index)
+
+    def test_gizmo_commit_is_one_backend_op(self):
+        # move+rotate_scale was two backend undo steps per gizmo drag.
+        commit = self.v010.split("window.commitStudioObjectGizmoTransform = async")[1].split(
+            "placeStudio3DObject")[0]
+        self.assertEqual(commit.count("postPlacementAction("), 1)
+        self.assertIn('op: "update"', commit)
+
+    def test_level_and_graph_reload_clear_only_their_kinds(self):
+        self.assertIn("clearKinds(['spawn', 'placed', 'visual'])", self.index)
+        self.assertGreaterEqual(self.pro.count('clearKinds(["graph"])'), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
