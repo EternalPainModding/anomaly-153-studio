@@ -74,10 +74,10 @@ jobs:
           import re, pathlib
           html = pathlib.Path("frontend/index.html").read_text(encoding="utf-8")
           blocks = re.findall(r"<script>(.*?)</script>", html, re.S)
-          pathlib.Path("/tmp/inline.js").write_text("\n".join(blocks), encoding="utf-8")
+          pathlib.Path("inline-check.js").write_text("\n".join(blocks), encoding="utf-8")
           print(f"inline script blocks: {len(blocks)}")
           EOF
-          node --check /tmp/inline.js
+          node --check inline-check.js
 
       # Ruff scope is deliberately narrow for now (see [tool.ruff] in
       # pyproject.toml): syntax errors and undefined names only. Widen
