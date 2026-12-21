@@ -443,6 +443,10 @@
         <option value="box" data-i18n="preset_box">Physics Crate</option>
         <option value="smart_terrain" data-i18n="preset_smart">Smart Terrain</option>
         <option value="anomaly" data-i18n="preset_anomaly">Anomaly Zone</option>
+        <option value="ak74">Weapon: AK-74 (wpn_ak74)</option>
+        <option value="medusa">Artefact: Jellyfish (af_medusa)</option>
+        <option value="ecolog">NPC: Ecolog (stalker_sim_ecolog)</option>
+        <option value="stash">Stash: Backpack (inv_backpack)</option>
       </select>
       <select id="gridSnapSelect" style="width:auto;padding:4px 7px;font-size:11px;" onchange="applyGridSnap(this.value)" title="Grid & Angle Snap">
         <option value="off" data-i18n="snap_off">Snap: Off</option>
@@ -1057,6 +1061,9 @@ async function initApp() {
       : 'No levels found in the mounted data. Set the Anomaly / addon path in Settings, then pick a level on the left.';
     const badge = document.getElementById('currentLevelBadge');
     if (badge) badge.textContent = 'no level';
+  }
+  if (!spInit.get('tab') && typeof window.switchTab === 'function') {
+    window.switchTab('map');
   }
   if (mapRenderer && mapScene && mapCamera) {
     mapRenderer.render(mapScene, mapCamera);
@@ -4128,12 +4135,21 @@ function onMapPointerUp(e) {
   if (editorMode === 'place') {
     const chits = raycaster.intersectObjects(visibleCform, false);
     if (chits.length > 0) {
-      const pt = chits[0].point;
+      let coords;
+      if (window.studioGhostGroup3D && window.studioGhostGroup3D.visible) {
+        const gp = window.studioGhostGroup3D.position;
+        coords = { x: gp.x, y: gp.y, z: gp.z };
+      } else if (typeof window.computePlacementSnapPoint === 'function') {
+        coords = window.computePlacementSnapPoint(chits[0].point);
+      } else {
+        const pt = chits[0].point;
+        coords = { x: pt.x, y: pt.y, z: pt.z };
+      }
       if (typeof window.placeStudio3DObject === 'function') {
         window.placeStudio3DObject({
-          x: Number(pt.x.toFixed(2)),
-          y: Number(pt.y.toFixed(2)),
-          z: Number(pt.z.toFixed(2)),
+          x: coords.x,
+          y: coords.y,
+          z: coords.z,
           rot_y: window.studioGhostRotY || 0,
           fromMapClick: true,
           stayInPlaceMode: e.shiftKey

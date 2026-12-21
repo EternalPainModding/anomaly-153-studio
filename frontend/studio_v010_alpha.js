@@ -390,6 +390,100 @@
   let _pollQueued = false;
   let _logGeneration = 0;
   let consoleCollapsed = false;
+  window.studioConsoleExecEnabled = false;
+
+  window.setStudioConsoleCollapsed = function (collapsed) {
+    consoleCollapsed = Boolean(collapsed);
+    const panel = document.getElementById("studioConsolePanel");
+    document.body.classList.toggle("rd-console-collapsed", consoleCollapsed);
+    if (!panel) return;
+    const expandedH = parseInt(panel.dataset.rdExpandedH || "132", 10) || 132;
+    const h = consoleCollapsed ? 34 : expandedH;
+    panel.style.height = h + "px";
+    document.body.style.paddingBottom = h + "px";
+    const btn = document.getElementById("btnConsoleCollapse");
+    if (btn) btn.textContent = consoleCollapsed ? "▲" : "▼";
+    const rdBtn = document.querySelector(".rd-console-toggle");
+    if (rdBtn) rdBtn.textContent = consoleCollapsed ? "▸" : "▾";
+    window.dispatchEvent(new Event("resize"));
+  };
+
+  function syncConsoleExecUi() {
+    const enabled = Boolean(window.studioConsoleExecEnabled);
+    const inp = document.getElementById("v010ConsoleCmdInput");
+    const execBtn = document.getElementById("btnConsoleCmdExec");
+    const hotBtn = document.getElementById("btnConsoleHotReload");
+    const status = document.getElementById("studioConsoleExecStatus");
+    const roMsg =
+      "Interactive console commands are disabled in this session. "
+      + "Set ANOMALY_STUDIO_QA=1 on the Studio server to enable exec. "
+      + "Log read, filter, copy, and clear stay available.";
+    if (inp) {
+      inp.disabled = !enabled;
+      inp.readOnly = !enabled;
+      inp.placeholder = enabled
+        ? "quest.complete <id> | quest.reset <id> | quest.abandon <id> | quest.validate | vfs.reload | help"
+        : roMsg;
+      inp.title = enabled ? "Debug console command" : roMsg;
+    }
+    if (execBtn) {
+      execBtn.disabled = !enabled;
+      execBtn.title = enabled ? "Execute debug command" : roMsg;
+    }
+    if (hotBtn) hotBtn.disabled = false;
+    if (status) {
+      status.textContent = enabled
+        ? "Command execution: enabled (QA mode)."
+        : "Command execution: read-only (server QA disabled).";
+    }
+  }
+
+  async function refreshConsoleExecAvailability() {
+    try {
+      const data = await window.studioFetchJson("/api/sdk/manifest");
+      window.studioConsoleExecEnabled = Boolean(
+        data.capabilities && data.capabilities.console_exec);
+    } catch (e) {
+      window.studioConsoleExecEnabled = false;
+    }
+    syncConsoleExecUi();
+  }
+
+  async function postPlacementAction(body) {
+    try {
+      return await window.studioFetchJson("/api/placement/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+
+  window.computePlacementSnapPoint = function (point) {
+    const pt = point && point.clone ? point.clone() : {
+      x: Number(point.x) || 0,
+      y: Number(point.y) || 0,
+      z: Number(point.z) || 0,
+    };
+    const snapChecked = document.getElementById("chkGridSnap3D")?.checked;
+    const snapSelectVal = parseFloat(document.getElementById("gridSnapSelect")?.value || "0");
+    const snapStep = snapSelectVal > 0 ? snapSelectVal : (snapChecked ? 0.5 : 0);
+    let x = snapStep > 0 ? Math.round(pt.x / snapStep) * snapStep : pt.x;
+    let z = snapStep > 0 ? Math.round(pt.z / snapStep) * snapStep : pt.z;
+    let y = pt.y;
+    const cformSnap = document.getElementById("chkCformSnap3D")?.checked !== false;
+    if (cformSnap && typeof window.raycastGroundAt === "function") {
+      const gHit = window.raycastGroundAt(x, y, z);
+      if (gHit && gHit.point) y = gHit.point.y;
+    }
+    return {
+      x: Number(x.toFixed(3)),
+      y: Number(y.toFixed(3)),
+      z: Number(z.toFixed(3)),
+    };
+  };
 
   function injectConsolePanel() {
     if (document.getElementById("studioConsolePanel")) return;
@@ -415,11 +509,14 @@
         </div>
       </div>
       <div id="studioConsoleBody" style="flex:1;overflow-y:auto;padding:8px 12px;font-size:11.5px;line-height:1.5;color:#bdbcb2;"></div>
-      <div style="display:flex;align-items:center;gap:6px;padding:4px 12px;background:#1d2123;border-top:1px solid #303438;">
-        <span style="font-size:11px;color:#8ab8b8;font-family:monospace;font-weight:700;">SDK&gt;</span>
-        <input id="v010ConsoleCmdInput" type="text" placeholder="quest.complete &lt;id&gt; | quest.reset &lt;id&gt; | quest.abandon &lt;id&gt; | quest.validate | vfs.reload | help" style="flex:1;background:#202326;border:1px solid #3b4044;color:#f0eee6;padding:3px 8px;border-radius:4px;font-size:11px;font-family:monospace;" />
-        <button class="btn primary" id="btnConsoleCmdExec" style="padding:2px 10px;font-size:10.5px;">Execute</button>
-        <button class="btn" id="btnConsoleHotReload" style="padding:2px 8px;font-size:10.5px;" title="Hot-Reload .db0 VFS & State">Hot-Reload VFS</button>
+      <div style="display:flex;flex-direction:column;gap:4px;padding:4px 12px;background:#1d2123;border-top:1px solid #303438;">
+        <span id="studioConsoleExecStatus" style="font-size:10.5px;color:#a3a49b;line-height:1.35;"></span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span style="font-size:11px;color:#8ab8b8;font-family:monospace;font-weight:700;">SDK&gt;</span>
+          <input id="v010ConsoleCmdInput" type="text" placeholder="quest.complete &lt;id&gt; | quest.reset &lt;id&gt; | quest.abandon &lt;id&gt; | quest.validate | vfs.reload | help" style="flex:1;background:#202326;border:1px solid #3b4044;color:#f0eee6;padding:3px 8px;border-radius:4px;font-size:11px;font-family:monospace;" />
+          <button class="btn primary" id="btnConsoleCmdExec" style="padding:2px 10px;font-size:10.5px;">Execute</button>
+          <button class="btn" id="btnConsoleHotReload" style="padding:2px 8px;font-size:10.5px;" title="Hot-Reload .db0 VFS and project state">Hot-Reload VFS</button>
+        </div>
       </div>
     `;
     document.body.appendChild(panel);
@@ -437,6 +534,12 @@
     });
 
     const execConsoleCmd = async () => {
+      if (!window.studioConsoleExecEnabled) {
+        window.showStudioToast?.(
+          "Console command execution is disabled. Set ANOMALY_STUDIO_QA=1 on the Studio server to enable it.",
+          true);
+        return;
+      }
       const inp = document.getElementById("v010ConsoleCmdInput");
       const raw = (inp?.value || "").trim();
       if (!raw) return;
@@ -510,11 +613,7 @@
 
     document.getElementById("btnConsoleCollapse")?.addEventListener("click", (e) => {
       e.stopPropagation();
-      consoleCollapsed = !consoleCollapsed;
-      panel.style.height = consoleCollapsed ? "28px" : "132px";
-      document.body.style.paddingBottom = consoleCollapsed ? "28px" : "132px";
-      document.getElementById("btnConsoleCollapse").textContent = consoleCollapsed ? "▲" : "▼";
-      window.dispatchEvent(new Event("resize"));
+      window.setStudioConsoleCollapsed(!consoleCollapsed);
     });
 
     // Vertical drag resize on header bar
@@ -528,7 +627,8 @@
       const onMove = (me) => {
         if (!dragging) return;
         const newH = Math.min(480, Math.max(85, startH - (me.clientY - startY)));
-        consoleCollapsed = false;
+        panel.dataset.rdExpandedH = String(Math.round(newH));
+        window.setStudioConsoleCollapsed(false);
         panel.style.height = newH + "px";
         document.body.style.paddingBottom = newH + "px";
       };
@@ -541,6 +641,13 @@
       window.addEventListener("mousemove", onMove);
       window.addEventListener("mouseup", onUp);
     });
+
+    panel.dataset.rdExpandedH = "132";
+    syncConsoleExecUi();
+    refreshConsoleExecAvailability();
+    pollConsoleLogs();
+    window.setStudioConsoleCollapsed(
+      document.body.classList.contains("rd-console-collapsed"));
   }
 
   function renderConsoleLogs() {
@@ -591,9 +698,8 @@
         do {
           _pollQueued = false;
           const generation = _logGeneration;
-          const r = await fetch(`/api/console_logs?since_id=${lastLogId}`);
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const data = await r.json();
+          const data = await window.studioFetchJson(
+            `/api/console_logs?since_id=${lastLogId}`);
           if (_consolePollOutage) {
             _consolePollOutage = false;
             window.showStudioToast?.("Console log connection restored.", false);
@@ -635,15 +741,11 @@
 
   window.appendStudioLog = async function (level, msg_en, msg_ru, category = "ui") {
     try {
-      const r = await fetch("/api/console_logs/append", {
+      await window.studioFetchJson("/api/console_logs/append", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ level, msg_en, msg_ru: msg_ru || msg_en, category }),
       });
-      const d = await r.json().catch(() => null);
-      if (!r.ok || !d || d.ok === false) {
-        throw new Error(window.studioBackendError(d, r.status));
-      }
       await pollConsoleLogs();
       return true;
     } catch (e) {
@@ -679,7 +781,7 @@
       await pollConsoleLogs();
       const panel = document.getElementById("studioConsolePanel");
       if (panel && consoleCollapsed) {
-        document.getElementById("btnConsoleCollapse")?.click();
+        window.setStudioConsoleCollapsed(false);
       }
       const msg =
         window.currentLang === "ru"
@@ -996,12 +1098,29 @@
           </div>
         </div>
 
+        <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
+          <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:6px;">Editor UI</label>
+          <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:11.5px;color:#bdbcb2;line-height:1.45;">
+            <input type="checkbox" id="chkShowExperimentalLabs" ${
+              (window.studioStorageGet
+                && window.studioStorageGet("anomaly_studio_show_experimental_labs", "0") === "1")
+                ? "checked" : ""}>
+            <span>Show experimental / unavailable lab controls (503 stubs such as landscape patcher, NavMesh builder, static prop baker, and texture pipeline). Off by default.</span>
+          </label>
+        </div>
+
         <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #303438;">
           <button class="btn" id="btnCloseSettingsModal">${isRu ? "Закрыть" : "Close"}</button>
           <button class="btn primary" id="btnSaveSettingsModal" style="font-weight:700;" ${settingsLoaded ? "" : "disabled title=\"Blocked: settings not loaded\""}>${isRu ? "Сохранить Все Пути и Проверить" : "Save & Validate All Paths"}</button>
         </div>
       </div>
     `;
+
+    document.getElementById("chkShowExperimentalLabs")?.addEventListener("change", (ev) => {
+      if (typeof window.setShowExperimentalLabs === "function") {
+        window.setShowExperimentalLabs(Boolean(ev.target.checked));
+      }
+    });
 
     modal.querySelectorAll(".btn-os-browse").forEach((btn) => {
       btn.onclick = async () => {
@@ -1869,10 +1988,6 @@
     }
     const topSel = document.getElementById("placePresetSelect");
     const topKey = topSel?.value;
-    // B-08: Default is "" ("Preset: Inspector (right)"), NOT "clone".
-    // Clone only applies when the user explicitly picks it in the
-    // toolbar; otherwise the inspector preset on the right wins, so
-    // placing works out of the box with nothing selected.
     if (topKey === "clone") {
       const spec = typeof window.getSelectedSpawnPlacementSpec === "function"
         ? window.getSelectedSpawnPlacementSpec()
@@ -1984,7 +2099,8 @@
   };
 
   window.updateStudio3DGhostPreview = function (e, raycaster, cformMeshes, tip, mapRenderer) {
-    const visibleCform = (cformMeshes || []).filter((m) => m && m.visible);
+    const visibleCform = (cformMeshes || []).filter(
+      (m, idx) => m && m.visible && idx <= 2);
     if (!visibleCform.length) return false;
     const spec = getActivePlacementSpec();
     ensureGhostMeshLoaded(spec.mesh);
@@ -1996,14 +2112,10 @@
     }
 
     const hit = hits[0];
-    const pt = hit.point.clone();
-    const snapChecked = document.getElementById("chkGridSnap3D")?.checked;
-    const snapSelectVal = parseFloat(document.getElementById("gridSnapSelect")?.value || "0");
-    const snapStep = snapSelectVal > 0 ? snapSelectVal : (snapChecked ? 0.5 : 0);
-
-    const sx = snapStep > 0 ? Math.round(pt.x / snapStep) * snapStep : pt.x;
-    const sy = pt.y;
-    const sz = snapStep > 0 ? Math.round(pt.z / snapStep) * snapStep : pt.z;
+    const snapped = window.computePlacementSnapPoint(hit.point);
+    const sx = snapped.x;
+    const sy = snapped.y;
+    const sz = snapped.z;
 
     if (window.studioGhostGroup3D) {
       window.studioGhostGroup3D.position.set(sx, sy, sz);
@@ -2190,17 +2302,24 @@
         inspBody.insertBefore(bar, inspBody.children[1] || inspBody.firstChild);
 
         document.getElementById("selPlacePreset")?.addEventListener("change", (ev) => {
-          const [, mesh] = (ev.target.value || "").split("|");
-          // Placement-Bar-Auswahl hat Vorrang: Toolbar-Preset zuruecksetzen,
-          // damit getActivePlacementSpec nicht die Toolbar-Auswahl nimmt.
+          const val = ev.target.value || "";
+          const [, mesh] = val.split("|");
           const topSel = document.getElementById("placePresetSelect");
           if (topSel) topSel.value = "";
-          ensureGhostMeshLoaded(mesh);
+          if (mesh) ensureGhostMeshLoaded(mesh);
         });
 
         document.getElementById("placePresetSelect")?.addEventListener("change", (ev) => {
-          const mapped = TOPBAR_KEY_TO_PRESET[ev.target.value];
-          if (mapped && mapped !== "__clone_selected__") {
+          const key = ev.target.value;
+          const mapped = TOPBAR_KEY_TO_PRESET[key];
+          const sel = document.getElementById("selPlacePreset");
+          if (mapped && mapped !== "__clone_selected__" && sel) {
+            for (let i = 0; i < sel.options.length; i++) {
+              if (sel.options[i].value === mapped) {
+                sel.selectedIndex = i;
+                break;
+              }
+            }
             const [, mesh] = mapped.split("|");
             if (mesh) ensureGhostMeshLoaded(mesh.replace(/\//g, "\\"));
           }
@@ -2733,34 +2852,18 @@
     };
     readStudioObjectTransformFromGroup(threeGroup, obj);
     const o = opts || {};
-    let res;
-    try {
-      res = await fetch("/api/placement/action", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        op: "update",
-        id: obj.id,
-        level: obj.level || window.currentLevel || "l01_escape",
-        name: obj.name,
-        section: obj.section,
-        x: obj.x,
-        y: obj.y,
-        z: obj.z,
-        rot_y: obj.rot_y || 0,
-        scale: obj.scale || 1.0,
-      }),
-      }).then(async (r) => {
-        const d = await r.json().catch(() => null);
-        if (!r.ok || !d) {
-          return { ok: false,
-            error: window.studioBackendError(d, r.status) };
-        }
-        return d;
-      });
-    } catch (e) {
-      res = { ok: false, error: String((e && e.message) || e) };
-    }
+    const res = await postPlacementAction({
+      op: "update",
+      id: obj.id,
+      level: obj.level || window.currentLevel || "l01_escape",
+      name: obj.name,
+      section: obj.section,
+      x: obj.x,
+      y: obj.y,
+      z: obj.z,
+      rot_y: obj.rot_y || 0,
+      scale: obj.scale || 1.0,
+    });
     if (res && res.ok && res.changed) {
       window.recordPlacedObjectHistory?.(o.label || `Transform placed object '${obj.name || obj.id}'`, {
         coalesceKey: o.coalesceKey || null,
@@ -2818,16 +2921,10 @@
     const mesh = spec.mesh;
     const category = spec.category;
     const hitPt = customParams?.x !== undefined ? customParams : raycastCameraCenterTerrain();
-    const snap = document.getElementById("chkGridSnap3D")?.checked;
-    const cformSnap = document.getElementById("chkCformSnap3D")?.checked !== false;
-    const x = customParams?.x ?? (snap ? Math.round(hitPt.x * 2) / 2 : Number(hitPt.x.toFixed(2)));
-    const z = customParams?.z ?? (snap ? Math.round(hitPt.z * 2) / 2 : Number(hitPt.z.toFixed(2)));
-    let rawY = customParams?.y ?? Number(hitPt.y.toFixed(2));
-    if (cformSnap && typeof window.raycastGroundAt === "function") {
-      const gHit = window.raycastGroundAt(x, rawY, z);
-      if (gHit && gHit.point) rawY = Number(gHit.point.y.toFixed(3));
-    }
-    const y = rawY;
+    const snapped = window.computePlacementSnapPoint(hitPt);
+    const x = snapped.x;
+    const y = snapped.y;
+    const z = snapped.z;
     const rotY = customParams?.rot_y ?? (window.studioGhostRotY || 0);
 
     // Paket I: new placements join the group from the group field.
@@ -2855,28 +2952,19 @@
     window.placedStudioObjects = [...(window.placedStudioObjects || []), pendingObj];
     syncPlacedObjectUI(pendingObj);
 
-    let res;
-    try {
-      res = await fetch("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          op: "place",
-          level: window.currentLevel || "l01_escape",
-          section: customParams?.section || section,
-          mesh: customParams?.mesh || mesh,
-          category: customParams?.category || category,
-          group: placeGroup,
-          x,
-          y,
-          z,
-          rot_y: rotY,
-          snap_to_ai_y: customParams?.x === undefined,
-        }),
-      }).then((r) => r.json());
-    } catch (e) {
-      res = { ok: false, error: String((e && e.message) || e) };
-    }
+    const res = await postPlacementAction({
+      op: "place",
+      level: window.currentLevel || "l01_escape",
+      section: customParams?.section || section,
+      mesh: customParams?.mesh || mesh,
+      category: customParams?.category || category,
+      group: placeGroup,
+      x,
+      y,
+      z,
+      rot_y: rotY,
+      snap_to_ai_y: customParams?.x === undefined,
+    });
 
     if (res.ok) {
       window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
@@ -2924,21 +3012,12 @@
     obj.y = Number((obj.y + dy).toFixed(3));
     obj.z = Number((obj.z + dz).toFixed(3));
     syncPlacedObjectUI(obj);
-    let res;
-    try {
-      res = await fetch("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          op: "move",
-          id: obj.id,
-          level: obj.level || window.currentLevel || "l01_escape",
-          x: obj.x, y: obj.y, z: obj.z,
-        }),
-      }).then((r) => r.json());
-    } catch (e) {
-      res = { ok: false, error: String((e && e.message) || e) };
-    }
+    const res = await postPlacementAction({
+      op: "move",
+      id: obj.id,
+      level: obj.level || window.currentLevel || "l01_escape",
+      x: obj.x, y: obj.y, z: obj.z,
+    });
     if (res.ok) {
       window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
       syncPlacedGroupState(res);
@@ -2968,22 +3047,13 @@
     obj.rot_y = Number((((obj.rot_y || 0) + dRot) % 360).toFixed(2));
     obj.scale = Number(((obj.scale || 1.0) * scaleMult).toFixed(2));
     syncPlacedObjectUI(obj);
-    let res;
-    try {
-      res = await fetch("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+    const res = await postPlacementAction({
           op: "rotate_scale",
           id: obj.id,
           level: obj.level || window.currentLevel || "l01_escape",
           rot_y: obj.rot_y,
           scale: obj.scale,
-        }),
-      }).then((r) => r.json());
-    } catch (e) {
-      res = { ok: false, error: String((e && e.message) || e) };
-    }
+        });
     if (res.ok) {
       window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
       syncPlacedGroupState(res);
@@ -3008,29 +3078,11 @@
     if (!guardSingleUnlockedSelection("Delete")) return { ok: false };
     const id = window.selectedStudioObjectId || window.placedStudioObjects[window.placedStudioObjects.length - 1]?.id;
     if (!id) return { ok: false };
-    let res;
-    try {
-      res = await fetch("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          op: "delete",
-          id,
-          level: window.currentLevel || "l01_escape",
-        }),
-      }).then(async (r) => {
-        const d = await r.json().catch(() => null);
-        if (!r.ok || !d) {
-          return { ok: false,
-            error: window.studioBackendError(d, r.status) };
-        }
-        return d;
-      });
-    } catch (e) {
-      // Paket AO: was an unhandled rejection -- the click did
-      // nothing visible and the object silently stayed.
-      res = { ok: false, error: String((e && e.message) || e) };
-    }
+    const res = await postPlacementAction({
+      op: "delete",
+      id,
+      level: window.currentLevel || "l01_escape",
+    });
     if (res.ok) {
       window.placedStudioObjects = res.objects || [];
       syncPlacedGroupState(res);
@@ -3051,20 +3103,11 @@
 
   window.refreshPlacedObjectsForLevel = function (levelName) {
     const level = levelName || window.currentLevel || "l01_escape";
-    return fetch("/api/placement/action", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ op: "list", level }),
-    })
-      .then(async (r) => {
-        const d = await r.json().catch(() => null);
-        if (!r.ok || !d || d.ok === false
-            || !Array.isArray(d.objects)) {
-          throw new Error(window.studioBackendError(d, r.status));
-        }
-        return d;
-      })
+    return postPlacementAction({ op: "list", level })
       .then((d) => {
+        if (!d || d.ok === false || !Array.isArray(d.objects)) {
+          throw new Error(window.studioBackendError(d));
+        }
         // Stale guard (N-01): a slow list response for a level the
         // user already left must not overwrite the current list.
         if (window.currentLevel && window.currentLevel !== level) {
@@ -3396,18 +3439,9 @@
       return { ok: false };
     }
     const level = window.currentLevel || "l01_escape";
-    let res;
-    try {
-      res = await fetch("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          op: "group_state", level, group: target, ...patch,
-        }),
-      }).then((r) => r.json());
-    } catch (e) {
-      res = { ok: false, error: String((e && e.message) || e) };
-    }
+    const res = await postPlacementAction({
+      op: "group_state", level, group: target, ...patch,
+    });
     if (res && res.ok) {
       syncPlacedGroupState(res);
       if (res.changed) {
@@ -3443,19 +3477,10 @@
       return { ok: false };
     }
     const level = window.currentLevel || "l01_escape";
-    let res;
-    try {
-      res = await fetch("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+    const res = await postPlacementAction({
           op: "object_visibility", mode, level,
           ...(mode === "show_all" ? {} : { ids }),
-        }),
-      }).then((r) => r.json());
-    } catch (e) {
-      res = { ok: false, error: String((e && e.message) || e) };
-    }
+        });
     if (res && res.ok) {
       if (Array.isArray(res.objects)) {
         window.placedStudioObjects = res.objects;
@@ -3503,16 +3528,7 @@
       }
     });
     renderPlaced3DObjectsOnMap();
-    let res;
-    try {
-      res = await fetch("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ op: "group_assign", ids, level, group }),
-      }).then((r) => r.json());
-    } catch (e) {
-      res = { ok: false, error: String((e && e.message) || e) };
-    }
+    const res = await postPlacementAction({ op: "group_assign", ids, level, group });
     if (res && res.ok) {
       window.placedStudioObjects = res.objects
         || window.placedStudioObjects;
@@ -3580,16 +3596,7 @@
       return { ok: false };
     }
     const level = window.currentLevel || "l01_escape";
-    let res;
-    try {
-      res = await fetch("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ op: "group_move", ids, level, dx, dy, dz }),
-      }).then((r) => r.json());
-    } catch (e) {
-      res = { ok: false, error: String((e && e.message) || e) };
-    }
+    const res = await postPlacementAction({ op: "group_move", ids, level, dx, dy, dz });
     if (res && res.ok) {
       window.placedStudioObjects = res.objects
         || window.placedStudioObjects;
@@ -3616,15 +3623,7 @@
 
   async function placedGroupOp(op, extra) {
     const level = window.currentLevel || "l01_escape";
-    try {
-      return await fetch("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ op, level, ...extra }),
-      }).then((r) => r.json());
-    } catch (e) {
-      return { ok: false, error: String((e && e.message) || e) };
-    }
+    return postPlacementAction({ op, level, ...extra });
   }
 
   window.rotateSelectedPlacedGroup = async function () {
@@ -4259,6 +4258,7 @@
 
     // Paket N: hidden groups leave the 3D viewport (they stay in
     // the list above and in exports), on top of the layer filter.
+    const filtered = filteredPlacedObjects();
     const wire3d = window.StudioQuestWire;
     const shownIn3D = wire3d
       ? wire3d.placedObjectsShownIn3D(

@@ -78,7 +78,7 @@ class TestHistoryWiring(unittest.TestCase):
         # move+rotate_scale was two backend undo steps per gizmo drag.
         commit = self.v010.split("window.commitStudioObjectGizmoTransform = async")[1].split(
             "placeStudio3DObject")[0]
-        self.assertEqual(commit.count("/api/placement/action"), 1)
+        self.assertEqual(commit.count("postPlacementAction("), 1)
         self.assertIn('op: "update"', commit)
 
     def test_level_and_graph_reload_clear_only_their_kinds(self):

@@ -129,7 +129,15 @@ global.fetch = async (url) => {{
   }}
   if (mode === "down") throw new Error("Failed to fetch");
   return {{ok: true, status: 200,
-    json: async () => ({{logs: [], latest_id: 0}})}};
+    json: async () => ({{ok: true, logs: [], latest_id: 0}})}};
+}};
+window.studioFetchJson = async (url, options) => {{
+  const res = await global.fetch(url, options);
+  const data = await res.json();
+  if (!res.ok || !data || data.ok === false) {{
+    throw new Error(window.studioBackendError(data, res.status));
+  }}
+  return data;
 }};
 {core}
 (async () => {{

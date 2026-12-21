@@ -230,7 +230,6 @@ body.rd-console-collapsed #studioConsolePanel>div:last-child{display:none!import
   header{flex-wrap:wrap;padding:6px 10px!important;row-gap:4px}
   .nav-tabs{order:3;flex-basis:100%;justify-content:flex-start}
   .segment-switcher{display:none}
-  #btnV010Undo,#btnV010Redo{display:none!important}
   .panel-header{padding:10px 12px 6px}
   .inspector-body{padding:4px 10px 14px}
 }
@@ -260,7 +259,10 @@ input[type=checkbox],input[type=radio]{accent-color:var(--rd-accent)!important}
 @media (max-width:1500px){.brand span:first-of-type{display:none}}
 body.rd-console-collapsed #studioConsolePanel{height:auto!important;min-height:0!important}
 #btnV010Undo,#btnV010Redo{font-size:15px;padding:4px 8px}
-#btnV010Undo,#btnV010Redo,#btnV010SpawnCheck{display:none!important}
+#btnV010SpawnCheck{display:none!important}
+#placePresetSelect{display:none!important}
+body:not(.rd-show-experimental-labs) .studio-lab-stub{display:none!important}
+body.rd-show-experimental-labs .studio-lab-stub.rd-landscape-section{display:block!important}
 @media (max-width:2100px){#addonSelector{display:none!important}}
 body.rd-console-collapsed #studioConsolePanel{height:34px!important;flex:0 0 34px!important}
 .workspace button:not(.btn){background:var(--rd-raised);color:var(--rd-text-2);

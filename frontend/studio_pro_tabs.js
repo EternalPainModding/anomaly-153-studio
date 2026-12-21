@@ -400,9 +400,9 @@
       const target = document.getElementById("tab-" + tabId);
       if (target) target.classList.add("active");
       const allIds = ["map", "ogf", "ltx", "pack", "quests", "particles", "sdk07", "howto"];
-      const idx = allIds.indexOf(tabId);
-      const btns = document.querySelectorAll(".nav-btn");
-      if (idx >= 0 && btns[idx]) btns[idx].classList.add("active");
+      const activeBtn = document.querySelector(
+        `.nav-btn[data-tab="${tabId}"]`);
+      if (activeBtn) activeBtn.classList.add("active");
       if (tabId === "map" && window.mapRenderer && window.mapCamera) {
         const mc = document.getElementById("mapCanvas");
         if (mc) {
@@ -4266,22 +4266,22 @@
       const st = window.quest3DPickState;
       if (!st || !st.active || !pt) return false;
       const lvl = window.currentLevel || "l01_escape";
-      let r;
+      let d;
       try {
-        r = await fetch("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          op: "place",
-          level: lvl,
-          section: st.itemSection,
-          name: `${st.questId}_${st.itemSection}`,
-          category: "item",
-          x: Number(pt.x.toFixed(2)),
-          y: Number(pt.y.toFixed(2)),
-          z: Number(pt.z.toFixed(2)),
-          snap_to_ai_y: true,
-          mesh: st.itemMesh,
+        d = await window.studioFetchJson("/api/placement/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            op: "place",
+            level: lvl,
+            section: st.itemSection,
+            name: `${st.questId}_${st.itemSection}`,
+            category: "item",
+            x: Number(pt.x.toFixed(2)),
+            y: Number(pt.y.toFixed(2)),
+            z: Number(pt.z.toFixed(2)),
+            snap_to_ai_y: true,
+            mesh: st.itemMesh,
           }),
         });
       } catch (e) {
@@ -4305,12 +4305,11 @@
           + " -- nothing was placed.", true);
         return false;
       }
-      const d = await r.json().catch(() => null);
-      if (!(r.ok && d && d.ok && d.object)) {
+      if (!(d && d.ok && d.object)) {
         const bannerErr = document.getElementById("quest3DPickBanner");
         if (bannerErr) {
           bannerErr.innerHTML = `
-            <span style="color:#d29a86;">Pick failed: ${escapeHtml(window.studioBackendError(d, r.status))} — click terrain to retry.</span>
+            <span style="color:#d29a86;">Pick failed: ${escapeHtml(window.studioBackendError(d))} — click terrain to retry.</span>
             <button class="btn" id="btnCancelQuest3DPickErr" style="padding:3px 9px;font-size:11px;border-color:#d29a86;color:#d29a86;">Cancel (Esc)</button>
           `;
           document.getElementById("btnCancelQuest3DPickErr")?.addEventListener("click", () => {
@@ -4318,7 +4317,7 @@
             bannerErr.style.display = "none";
           });
         }
-        window.showStudioToast?.(`Quest 3D pick failed: ${window.studioBackendError(d, r.status)}`, true);
+        window.showStudioToast?.(`Quest 3D pick failed: ${window.studioBackendError(d)}`, true);
         return false;
       }
       if (d && d.ok && d.object) {
@@ -5489,6 +5488,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     const btn = document.createElement("button");
     btn.className = "btn";
     btn.id = "btnToggleLandscape";
+    btn.classList.add("studio-lab-stub");
     btn.style.cssText = "padding:5px 10px;font-size:11px;background:rgba(138,184,184,0.14);border-color:#174b50;color:#a9c8c4;font-weight:700;";
     btn.textContent = "Landscape (L) [not in this build]"; btn.title = "Shortcut: L — Landscape backend is not in this build (503)";
     toolbar.appendChild(btn);
@@ -5498,6 +5498,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
 
     const drawer = document.createElement("div");
     drawer.id = "landscapeDrawer";
+    drawer.classList.add("studio-lab-stub");
     drawer.style.cssText = "display:none;position:absolute;top:12px;left:12px;width:340px;max-height:calc(100% - 24px);overflow-y:auto;background:rgba(15,23,42,0.95);border:1.5px solid #174b50;border-radius:8px;padding:12px;z-index:35;color:#e9e7de;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,0.75);";
     drawer.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">

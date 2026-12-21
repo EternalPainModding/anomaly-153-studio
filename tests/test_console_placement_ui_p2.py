@@ -1,0 +1,131 @@
+"""Regression tests for console/placement P0 and UI declutter (Dec 2026)."""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FE = ROOT / "frontend"
+
+
+def read_fe(name):
+    return (FE / name).read_text(encoding="utf-8")
+
+
+V010 = read_fe("studio_v010_alpha.js")
+REDESIGN = read_fe("studio_redesign.js")
+REDESIGN_CSS = read_fe("studio_redesign.css")
+SEG = read_fe("studio_segment_nav.js")
+INDEX = read_fe("index.html")
+
+
+class TestConsoleUnified(unittest.TestCase):
+    def test_single_collapse_api(self):
+        self.assertIn("window.setStudioConsoleCollapsed", V010)
+        self.assertIn("setStudioConsoleCollapsed", REDESIGN)
+        self.assertNotIn(
+            "document.body.classList.add('rd-console-collapsed')", REDESIGN)
+
+    def test_console_exec_capability_and_guard(self):
+        self.assertIn("refreshConsoleExecAvailability", V010)
+        self.assertIn("capabilities.console_exec", V010)
+        self.assertIn("studioConsoleExecEnabled", V010)
+        guard = V010.index("if (!window.studioConsoleExecEnabled)")
+        exec_idx = V010.index("/api/console_logs/exec")
+        self.assertLess(guard, exec_idx)
+
+    def test_log_poll_uses_studio_fetch(self):
+        fn = V010[V010.index("function pollConsoleLogs()"):]
+        fn = fn[: fn.index("window.appendStudioLog")]
+        self.assertIn("studioFetchJson", fn)
+        self.assertNotIn('fetch("/api/console_logs"', fn)
+
+
+class TestPlacementFixes(unittest.TestCase):
+    def test_filtered_defined_in_render(self):
+        fn = V010[V010.index("function renderPlaced3DObjectsOnMap"):]
+        fn = fn[: fn.index("window.renderPlaced3DObjectsOnMap", 10)]
+        self.assertIn("const filtered = filteredPlacedObjects()", fn)
+
+    def test_shared_snap_point(self):
+        self.assertIn("window.computePlacementSnapPoint", V010)
+        self.assertIn("computePlacementSnapPoint", INDEX)
+
+    def test_ak74_preset_mapped(self):
+        self.assertIn('"ak74": "wpn_ak74', V010)
+        self.assertIn('value="ak74"', INDEX)
+
+    def test_placement_uses_post_placement_helper(self):
+        self.assertIn("async function postPlacementAction", V010)
+        self.assertGreaterEqual(V010.count("postPlacementAction("), 8)
+
+
+class TestExperimentalLabsUi(unittest.TestCase):
+    def test_ogf_only_in_core_tabs(self):
+        self.assertIn("const CORE_TABS = new Set", SEG)
+        self.assertIn("'ogf'", SEG)
+        lab = SEG[SEG.index("const LAB_TABS"): SEG.index("let currentSegment")]
+        self.assertNotIn("'ogf'", lab)
+
+    def test_labs_hidden_by_default(self):
+        self.assertIn("rd-show-experimental-labs", REDESIGN)
+        self.assertIn("anomaly_studio_show_experimental_labs", REDESIGN)
+        self.assertIn("studio-lab-stub", REDESIGN_CSS)
+        self.assertIn("body:not(.rd-show-experimental-labs)", REDESIGN_CSS)
+
+    def test_undo_redo_not_hidden_narrow(self):
+        self.assertNotIn("#btnV010Undo,#btnV010Redo{display:none!important}", REDESIGN_CSS)
+
+
+class TestNormalizePlacementCategory(unittest.TestCase):
+    def test_weapon_section_and_category(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "backend"))
+        import v010_core_service as v010
+
+        self.assertEqual(
+            v010.normalize_placement_category("wpn_ak74", "npc"), "weapon")
+        self.assertEqual(
+            v010.normalize_placement_category("wpn_ak74", "weapon"), "weapon")
+        self.assertEqual(
+            v010.normalize_placement_category("medkit", ""), "item")
+
+    def test_weapon_lua_uses_alife_create(self):
+        import sys
+        import tempfile
+        from unittest import mock
+
+        sys.path.insert(0, str(ROOT / "backend"))
+        import project_service
+        import v010_core_service as v010
+
+        placed = [{
+            "id": "w1",
+            "level": "l01_escape",
+            "section": "wpn_ak74",
+            "category": "weapon",
+            "x": 1.0, "y": 2.0, "z": 3.0,
+            "rot_y": 90.0,
+            "lvid": 1, "gvid": 2,
+            "mesh": "dynamics\\weapons\\wpn_ak74\\wpn_ak74.ogf",
+        }]
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(v010, "CURRENT_STATE", {
+                    "project": "default", "placed_objects": placed}), \
+                 mock.patch.object(project_service, "PROJECTS_DIR",
+                                   pathlib.Path(tmp)):
+                res = project_service.generate_lua_spawn_script(
+                    "default", write_to_disk=False)
+        self.assertTrue(res.get("ok"))
+        code = res.get("lua_code") or ""
+        self.assertIn("alife_create", code)
+        self.assertIn("wpn_ak74", code)
+        self.assertNotIn("create_squad", code)
+
+
+class TestDefaultMapTab(unittest.TestCase):
+    def test_init_switches_to_map_without_query_tab(self):
+        self.assertRegex(INDEX, r"switchTab\('map'\)")
+        self.assertIn("!spInit.get('tab')", INDEX)
+
+
+if __name__ == "__main__":
+    unittest.main()

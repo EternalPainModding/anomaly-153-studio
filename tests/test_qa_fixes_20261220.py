@@ -55,7 +55,7 @@ class TestB09B10ImmediateUiSync(unittest.TestCase):
         fn = V010[V010.index("window.placeStudio3DObject = async"):]
         fn = fn[: fn.index("window.moveSelectedStudio3DObject = async")]
         # Optimistischer Eintrag + Sync VOR dem Fetch, Rollback danach.
-        self.assertLess(fn.index("pendingObj"), fn.index('fetch("/api/placement/action"'))
+        self.assertLess(fn.index("pendingObj"), fn.index("postPlacementAction("))
         self.assertIn("syncPlacedObjectUI(pendingObj)", fn)
         self.assertIn("o.id !== pendingObj.id", fn)
 
@@ -68,7 +68,7 @@ class TestB09B10ImmediateUiSync(unittest.TestCase):
             fn = fn[: fn.index(nxt)]
             self.assertLess(
                 fn.index("syncPlacedObjectUI(obj)"),
-                fn.index('fetch("/api/placement/action"'),
+                fn.index("postPlacementAction("),
                 name,
             )
             self.assertIn("Object.assign(obj, prev)", fn, name)
