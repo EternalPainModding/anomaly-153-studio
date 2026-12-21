@@ -45,6 +45,7 @@ Baseline tests: `python3 -m unittest discover -s tests` → **958 passed, 1 skip
 After slice 1: **971 passed, 1 skipped, 0 failed** (+13 new tests in `tests/test_placement_validation.py`).
 After M1.1: **977 passed, 1 skipped, 0 failed** (+6 new tests in `tests/test_m11_export_hardening.py`).
 After M1.2: **986 ran, 985 passed, 1 skipped, 0 failed** (+9 new tests in `tests/test_m12_play_in_engine_settings.py`, 246 lines).
+After M1.3: **993 ran, 992 passed, 1 skipped, 0 failed** (+7 new tests in `tests/test_m13_db0_vfs_hardening.py`, ~130 lines).
 
 ## Completed this round
 
@@ -102,6 +103,34 @@ After M1.2: **986 ran, 985 passed, 1 skipped, 0 failed** (+9 new tests in `tests
 - Verified: `py_compile` clean; frontend untouched (no JS changes);
   `python3 -m unittest discover -s tests` → 986 ran, 985 passed, 1 skipped,
   0 failed.
+
+**M1.3 — DB0 VFS, Typechecker & Quest-Item-Cloner Hardening (M-4, M-5, M-6) — `[x]`.**
+- No backend code changes needed: the current tree already implements
+  `backend/db0_vfs.py` CRC32 verification on `extract_db0_entry` (lines
+  472-487) and the tight `_DB0_NAME_RE = r"^.+\.db\d+$"` glob (line 51);
+  `backend/settings_service.py` `_find_db0_archives` filters `.db*` via
+  `_DB0_NAME_RE` (lines 207-220);
+  `backend/xray_typechecker_service.py` `validate_gamedata_target`
+  allowlist (line 1095), `scan_tree_capped` file/depth cap (line 1118),
+  `WRITE_TARGET_REJECTED` for arbitrary dirs;
+  `backend/quest_item_cloner_service.py` `_PayloadError` 400-style
+  validation (lines 160-357), per-project tag via
+  `project_scope.PROJECT_TAG`/`entry_project`/`scoped_list`
+  (lines 615-648, 713-716), `validate_gamedata_target` on bundle
+  (lines 686-692), cross-project bundle isolation (lines 713-716);
+  `backend/path_security.py` `validate_gamedata_target`/`validate_write_target`
+  allowlist model.  All M-5/M-6 behaviour was already regression-covered by
+  `tests/test_review_fixes.py` (gamedata_target allowlist, scan cap, cloner
+  INVALID_INPUT incl. `section_id: 123`→400, per-project section_id,
+  explicit-item bundle isolation).
+- New tests: `tests/test_m13_db0_vfs_hardening.py` (~130 lines, 7 tests):
+  tight glob accepts `configs.db0`/`configs.db1`/`gamedata.db99` and
+  rejects `x.db0.tmp`, `x.dbx`, `foo.db`, `.hidden.db0`, directories and
+  missing paths; CRC32 match returns data on extract; CRC32 mismatch and
+  empty-entry-with-nonzero-crc raise `RuntimeError`; pack → extract CRC
+  round-trip returns exact bytes.
+- Verified: `py_compile` clean; `python3 -m unittest discover -s tests` →
+  993 ran, 992 passed, 1 skipped, 0 failed.
 
 ## In progress this round
 
