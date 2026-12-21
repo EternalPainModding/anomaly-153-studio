@@ -2598,6 +2598,98 @@
     }
   };
 
+  function findPlacedThreeGroup(objectId) {
+    if (!objectId || !window.studioPlacementGroup3D) return null;
+    return window.studioPlacementGroup3D.children.find(
+      (c) => c.userData?.studioObjectId === objectId) || null;
+  }
+
+  function applyStudioObjectDataToGroup(obj, threeGroup) {
+    if (!obj || !threeGroup) return;
+    threeGroup.position.set(obj.x || 0, obj.y || 0, obj.z || 0);
+    threeGroup.rotation.y = ((obj.rot_y || 0) * Math.PI) / 180;
+    const sc = obj.scale || 1.0;
+    threeGroup.scale.set(sc, sc, sc);
+  }
+
+  function readStudioObjectTransformFromGroup(threeGroup, obj) {
+    if (!threeGroup || !obj) return false;
+    obj.x = Number(threeGroup.position.x.toFixed(3));
+    obj.y = Number(threeGroup.position.y.toFixed(3));
+    obj.z = Number(threeGroup.position.z.toFixed(3));
+    obj.rot_y = Number((((threeGroup.rotation.y * 180) / Math.PI) % 360).toFixed(1));
+    const sx = threeGroup.scale.x || 1.0;
+    const sy = threeGroup.scale.y || 1.0;
+    const sz = threeGroup.scale.z || 1.0;
+    const uniform = Number((((sx + sy + sz) / 3) || 1.0).toFixed(2));
+    obj.scale = uniform;
+    if (Math.abs(sx - uniform) > 0.0005 || Math.abs(sy - uniform) > 0.0005
+        || Math.abs(sz - uniform) > 0.0005) {
+      threeGroup.scale.set(uniform, uniform, uniform);
+    }
+    return true;
+  }
+  window.readStudioObjectTransformFromGroup = readStudioObjectTransformFromGroup;
+
+  function refreshPlacedEntityListDropdown() {
+    refreshPlacedGroupOptions();
+    const filtered = filteredPlacedObjects();
+    const sel = document.getElementById("selPlacedEntityList");
+    if (!sel) return;
+    const total = (window.placedStudioObjects || []).length;
+    const byGroup = {};
+    filtered.forEach((o) => {
+      const g = o.group || "";
+      (byGroup[g] = byGroup[g] || []).push(o);
+    });
+    const selectedIds = new Set(effectiveSelectedPlacedIds());
+    const level = window.currentLevel || "l01_escape";
+    const opt = (o) =>
+      `<option value="${escapeHtml(o.id)}" ${selectedIds.has(o.id) ? "selected" : ""}>${escapeHtml(o.name)} [${escapeHtml(o.section)}${o.category ? " - " + escapeHtml(o.category) : ""}] (${escapeHtml(o.x)}, ${escapeHtml(o.y)}, ${escapeHtml(o.z)})${o.hidden === true ? " [hidden]" : ""}${groupStateSuffix(o.level || level, o.group || "")}</option>`;
+    sel.innerHTML =
+      `<option value="">-- Placed Objects (${filtered.length}${filtered.length !== total ? " of " + total : ""}) --</option>` +
+      Object.keys(byGroup).sort((a, b) =>
+        (a === "") - (b === "") || a.localeCompare(b))
+        .map((g) => {
+          const opts = byGroup[g].map(opt).join("");
+          return g
+            ? `<optgroup label="${escapeHtml(g)} (${byGroup[g].length})${groupStateSuffix(level, g)}">${opts}</optgroup>`
+            : opts;
+        }).join("");
+    window.refreshPlacedQuestBinding?.();
+  }
+
+  function refreshPlacedObjectUiAfterTransform(obj, opts) {
+    if (!obj) return;
+    syncInspectorToStudioObject(obj);
+    refreshPlacedEntityListDropdown();
+    const ring = window.selectionRingMesh;
+    if (ring) {
+      ring.position.set(obj.x, obj.y + 0.12, obj.z);
+      ring.visible = true;
+    }
+    if (opts && opts.reattachGizmo) {
+      attachTransformControlToPlacedObject(obj.id);
+    }
+  }
+  window.refreshPlacedObjectUiAfterTransform = refreshPlacedObjectUiAfterTransform;
+
+  function attachTransformControlToPlacedObject(objectId) {
+    if (!objectId || !window.transformControl) return;
+    if (window.editorMode === "place") return;
+    if (!guardSingleUnlockedSelection("Transform")) return;
+    const obj = (window.placedStudioObjects || []).find((o) => o.id === objectId);
+    if (!obj || isPlacedLockedUI(obj)) return;
+    if (effectiveSelectedPlacedIds().length > 1) return;
+    const g = findPlacedThreeGroup(objectId);
+    if (!g) return;
+    const mode = window.editorMode === "rotate" ? "rotate"
+      : window.editorMode === "scale" ? "scale" : "translate";
+    window.transformControl.attach(g);
+    window.transformControl.setMode(mode);
+  }
+  window.attachTransformControlToPlacedObject = attachTransformControlToPlacedObject;
+
   window.beginStudioObjectGizmoDrag = function (threeGroup) {
     if (!guardSingleUnlockedSelection("Transform")) {
       renderPlaced3DObjectsOnMap();
@@ -2612,25 +2704,14 @@
     return true;
   };
 
-  window.syncStudioObjectGizmoLive = function (threeGroup) {
-    if (!window._transformDragging) return;
+  window.syncStudioObjectGizmoLive = function (threeGroup, opts) {
+    const force = Boolean(opts && opts.force);
+    if (!force && !window._transformDragging) return;
     if (!guardSingleUnlockedSelection("Transform")) return;
     const id = threeGroup?.userData?.studioObjectId;
     const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
     if (!obj) return;
-    obj.x = Number(threeGroup.position.x.toFixed(3));
-    obj.y = Number(threeGroup.position.y.toFixed(3));
-    obj.z = Number(threeGroup.position.z.toFixed(3));
-    obj.rot_y = Number((((threeGroup.rotation.y * 180) / Math.PI) % 360).toFixed(1));
-    const sx = threeGroup.scale.x || 1.0;
-    const sy = threeGroup.scale.y || 1.0;
-    const sz = threeGroup.scale.z || 1.0;
-    const uniform = Number((((sx + sy + sz) / 3) || 1.0).toFixed(2));
-    obj.scale = uniform;
-    if (Math.abs(sx - uniform) > 0.0005 || Math.abs(sy - uniform) > 0.0005
-        || Math.abs(sz - uniform) > 0.0005) {
-      threeGroup.scale.set(uniform, uniform, uniform);
-    }
+    readStudioObjectTransformFromGroup(threeGroup, obj);
     syncInspectorToStudioObject(obj);
     const ring = window.selectionRingMesh;
     if (ring) {
@@ -2647,15 +2728,10 @@
     const id = threeGroup?.userData?.studioObjectId;
     const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
     if (!obj) return { ok: false };
-    // Paket AO: syncStudioObjectGizmoLive mutates the local object
-    // before the backend confirms; keep the pre-drag values so a
-    // failed commit rolls back instead of leaving the viewport/list
-    // diverged from the backend state (network/non-JSON failures
-    // were unhandled rejections before).
     const prevTransform = window._studioGizmoDragPrev || {
       x: obj.x, y: obj.y, z: obj.z, rot_y: obj.rot_y, scale: obj.scale,
     };
-    window.syncStudioObjectGizmoLive(threeGroup);
+    readStudioObjectTransformFromGroup(threeGroup, obj);
     const o = opts || {};
     let res;
     try {
@@ -2689,17 +2765,11 @@
       window.recordPlacedObjectHistory?.(o.label || `Transform placed object '${obj.name || obj.id}'`, {
         coalesceKey: o.coalesceKey || null,
       });
-      renderPlaced3DObjectsOnMap();
-      syncInspectorToStudioObject(obj);
-      const ring = window.selectionRingMesh;
-      if (ring) {
-        ring.position.set(obj.x, obj.y + 0.12, obj.z);
-        ring.visible = true;
-      }
+      refreshPlacedObjectUiAfterTransform(obj, { reattachGizmo: true });
     } else if (res && !res.ok) {
       Object.assign(obj, prevTransform);
-      renderPlaced3DObjectsOnMap();
-      syncInspectorToStudioObject(obj);
+      applyStudioObjectDataToGroup(obj, threeGroup);
+      refreshPlacedObjectUiAfterTransform(obj, { reattachGizmo: true });
       window.showStudioToast?.(
         `Transform failed: ${window.studioBackendError(res)}`
         + " -- object restored to its previous position.", true);
@@ -2819,6 +2889,14 @@
       }
       window.recordPlacedObjectHistory?.(`Place 3D object '${res.object?.name || section}' (${customParams?.section || section})`);
       syncPlacedObjectUI(res.object || null);
+      const stayInPlaceMode = Boolean(customParams?.stayInPlaceMode);
+      if (!stayInPlaceMode) {
+        if (window.editorMode === "place" && typeof window.setGizmoMode === "function") {
+          window.setGizmoMode("translate");
+        } else if (res.object?.id) {
+          attachTransformControlToPlacedObject(res.object.id);
+        }
+      }
       window.refreshActiveProjectBadge?.();
       await pollConsoleLogs();
     } else {
@@ -4164,32 +4242,7 @@
 
   window.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;
   function renderPlaced3DObjectsOnMap() {
-    refreshPlacedGroupOptions();
-    const filtered = filteredPlacedObjects();
-    const sel = document.getElementById("selPlacedEntityList");
-    if (sel) {
-      const total = (window.placedStudioObjects || []).length;
-      const byGroup = {};
-      filtered.forEach((o) => {
-        const g = o.group || "";
-        (byGroup[g] = byGroup[g] || []).push(o);
-      });
-      const selectedIds = new Set(effectiveSelectedPlacedIds());
-      const level = window.currentLevel || "l01_escape";
-      const opt = (o) =>
-        `<option value="${escapeHtml(o.id)}" ${selectedIds.has(o.id) ? "selected" : ""}>${escapeHtml(o.name)} [${escapeHtml(o.section)}${o.category ? " - " + escapeHtml(o.category) : ""}] (${escapeHtml(o.x)}, ${escapeHtml(o.y)}, ${escapeHtml(o.z)})${o.hidden === true ? " [hidden]" : ""}${groupStateSuffix(o.level || level, o.group || "")}</option>`;
-      sel.innerHTML =
-        `<option value="">-- Placed Objects (${filtered.length}${filtered.length !== total ? " of " + total : ""}) --</option>` +
-        Object.keys(byGroup).sort((a, b) =>
-          (a === "") - (b === "") || a.localeCompare(b))
-          .map((g) => {
-            const opts = byGroup[g].map(opt).join("");
-            return g
-              ? `<optgroup label="${escapeHtml(g)} (${byGroup[g].length})${groupStateSuffix(level, g)}">${opts}</optgroup>`
-              : opts;
-          }).join("");
-    }
-    window.refreshPlacedQuestBinding?.();
+    refreshPlacedEntityListDropdown();
     const scene = window.mapScene;
     const THREE = window.THREE;
     if (!scene || !THREE) return;

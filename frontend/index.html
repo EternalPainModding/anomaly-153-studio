@@ -1356,26 +1356,32 @@ function initMap3D() {
   window._transformDragging = false;
   window._lastTransformDragEnd = 0;
   transformControl.addEventListener('dragging-changed', (event) => {
-    window._transformDragging = Boolean(event.value);
-    if (!event.value) window._lastTransformDragEnd = performance.now();
-    mapControls.enabled = !event.value;
     const dragObj = transformControl.object;
     const isStudioPlaced = Boolean(dragObj?.userData?.studioObjectId);
     if (isStudioPlaced) {
       if (event.value) {
+        window._transformDragging = true;
+        mapControls.enabled = false;
         if (typeof window.beginStudioObjectGizmoDrag === 'function') {
           if (!window.beginStudioObjectGizmoDrag(dragObj)) {
             transformControl.detach();
             mapControls.enabled = true;
             window._transformDragging = false;
-            return;
           }
         }
-      } else if (typeof window.commitStudioObjectGizmoTransform === 'function') {
-        window.commitStudioObjectGizmoTransform(dragObj);
+      } else {
+        if (typeof window.commitStudioObjectGizmoTransform === 'function') {
+          window.commitStudioObjectGizmoTransform(dragObj);
+        }
+        window._transformDragging = false;
+        window._lastTransformDragEnd = performance.now();
+        mapControls.enabled = true;
       }
       return;
     }
+    window._transformDragging = Boolean(event.value);
+    if (!event.value) window._lastTransformDragEnd = performance.now();
+    mapControls.enabled = !event.value;
     if (event.value) {
       pushUndoSnapshot(`Transform (${transformControl.getMode()})`);
     } else {
@@ -3323,9 +3329,7 @@ async function snapSelectedSpawnToGround() {
         selectionRingMesh.position.set(obj.x, obj.y + 0.12, obj.z);
         selectionRingMesh.visible = true;
       }
-      // List label carries coordinates: refresh it, else it
-      // keeps showing the pre-snap position (Paket AB QA find).
-      window.renderPlaced3DObjectsOnMap?.();
+      window.refreshPlacedObjectUiAfterTransform?.(obj, { reattachGizmo: true });
       window.showStudioToast?.(`Snapped '${obj.name}' to ground at Y=${obj.y.toFixed(2)}m${aiSuffix(node, !hit)}`, false);
       return;
     }
@@ -4131,11 +4135,8 @@ function onMapPointerUp(e) {
           y: Number(pt.y.toFixed(2)),
           z: Number(pt.z.toFixed(2)),
           rot_y: window.studioGhostRotY || 0,
-          fromMapClick: true
-        }).then(() => {
-          if (!e.shiftKey) {
-            setGizmoMode('translate');
-          }
+          fromMapClick: true,
+          stayInPlaceMode: e.shiftKey
         });
         return;
       }
