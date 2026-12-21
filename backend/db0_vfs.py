@@ -977,6 +977,12 @@ def _repair_mount_dest(mount: Path, dest: Path) -> bool:
     The mount dir is a pure cache, so removing such blockers is safe.
     Returns False when a non-empty directory blocks a file path.
     """
+    # Resolve both sides: dest comes from safe_join (resolved, long
+    # names) while mount may carry a Windows 8.3 short name
+    # (RUNNER~1); relative_to on the raw pair then fails and every
+    # materialisation silently no-ops.
+    mount = Path(mount).resolve()
+    dest = Path(dest).resolve()
     try:
         rel = dest.relative_to(mount)
     except ValueError:
@@ -1253,7 +1259,7 @@ def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:
     installation (B17), backing up differing files first.
     """
     global _MOUNT_VERSION_CURRENT
-    mount = get_vfs_mount_dir()
+    mount = get_vfs_mount_dir().resolve()
     if vfs is None and _core_configs_mounted(mount) and (mount / "configs" / "system.ltx").is_file():
         return mount
     # Resolve the VFS before taking _MOUNT_LOCK (lock ordering, see above).
@@ -1347,7 +1353,7 @@ def ensure_vfs_file(rel_path: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path:
     differing existing copy first.
     """
     norm = normalize_vfs_path(rel_path)
-    mount = get_vfs_mount_dir()
+    mount = get_vfs_mount_dir().resolve()
     dest = safe_join(mount, norm)
     if dest.is_file() and dest.stat().st_size > 0 and _mount_is_current(mount, vfs):
         return dest
@@ -1387,7 +1393,7 @@ def ensure_vfs_level(level_id: str, vfs: Optional[AnomalyDb0VFS] = None) -> Path
     the packed `db/levels/level_*.db0` archive into `.studio_cache/vfs_mount/levels/<level_id>/`.
     Refreshes stale files on mount-version change (with backups).
     """
-    mount = get_vfs_mount_dir()
+    mount = get_vfs_mount_dir().resolve()
     safe_level = sanitize_component(level_id, fallback="level")
     lvl_dir = safe_join(mount, "levels", safe_level)
     version_token = mount_version(vfs) if vfs is not None else _MOUNT_VERSION_CURRENT

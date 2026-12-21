@@ -48,7 +48,20 @@ jobs:
         run: python cli/release_gate_check.py
 
       - name: Unit tests
-        run: python -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          set +e
+          python -m unittest discover -s tests -v 2>&1 | tee test-output.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            grep -E '^(FAIL|ERROR): ' test-output.log | head -60 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            grep -E '^(FAILED|OK)' test-output.log | tail -1 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit "$code"
 
       - name: Syntax-check frontend JavaScript
         shell: bash

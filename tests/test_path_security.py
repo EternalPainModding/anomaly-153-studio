@@ -19,7 +19,8 @@ class SafeJoinTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_normal_join(self):
-        self.assertEqual(ps.safe_join(self.base, "a", "b.ltx"), self.base / "a" / "b.ltx")
+        self.assertEqual(ps.safe_join(self.base, "a", "b.ltx"),
+                         (self.base / "a" / "b.ltx").resolve())
 
     def test_dotdot_escape_rejected(self):
         with self.assertRaises(ps.PathTraversalError):

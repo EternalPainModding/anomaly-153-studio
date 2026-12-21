@@ -171,7 +171,8 @@ class EnsuredLevelMemoTests(unittest.TestCase):
                     out = db0_vfs.ensure_vfs_level("promzona", vfs=fake_vfs)
                 # Files missing -> full path ran (level_entries asked).
                 fake_vfs.level_entries.assert_called()
-                self.assertEqual(out, mount / "levels" / "promzona")
+                self.assertEqual(out.resolve(),
+                                 (mount / "levels" / "promzona").resolve())
             finally:
                 db0_vfs._ENSURED_LEVELS.clear()
 

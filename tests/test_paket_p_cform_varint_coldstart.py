@@ -374,7 +374,7 @@ class ColdStartBackendTests(unittest.TestCase):
                                       return_value=packed):
                 hit = tp.resolve_dds_path("Act/Stalker")
             # Original-case loose file still wins over packed copy.
-            self.assertEqual(hit, loose)
+            self.assertEqual(hit.resolve(), loose.resolve())
 
     def test_parallel_materialise_distinct_and_same_file(self):
         # Paket P: extraction serialises per destination, not

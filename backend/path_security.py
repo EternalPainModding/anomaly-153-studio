@@ -177,8 +177,12 @@ def is_system_path(path: Path | str) -> bool:
     resolved = Path(path).expanduser().resolve()
     text = str(resolved).replace("\\", "/")
     lowered = text.lower()
+    # Strip a Windows drive prefix so D:\\etc\\evil (how a payload
+    # "/etc/evil" resolves on Windows) still counts as the POSIX
+    # system directory it names.
+    undriven = re.sub(r"^[A-Za-z]:", "", text)
     for root in _POSIX_SYSTEM_ROOTS:
-        if text == root or text.startswith(root + "/"):
+        if undriven == root or undriven.startswith(root + "/"):
             return True
     # Windows: C:\\Windows, D:\\Program Files\\... (drive letter varies).
     parts = [part.lower() for part in resolved.parts]
@@ -220,12 +224,24 @@ def validate_write_target(
     if target == home:
         raise WriteTargetError(
             f"{purpose}: refusing to write directly into home directory {target}")
-    roots: list[Path] = []
+    explicit: list[Path] = []
     for root in allowed_roots:
         if root:
-            roots.append(Path(root).expanduser().resolve())
-    roots.extend([home, Path("/mnt"), Path("/media"), Path("/tmp")])
+            explicit.append(Path(root).expanduser().resolve())
+    roots = explicit + [home, Path("/mnt"), Path("/media"), Path("/tmp")]
     if os.name == "nt":
+        # Explicitly allowlisted roots win even for POSIX-style input.
+        for root in explicit:
+            if target == root or root in target.parents:
+                return target
+        # A POSIX-style absolute path ("/opt/...", "/etc/...") has no
+        # drive letter; on Windows it silently means "root of the
+        # current drive", which is never what a payload intends.
+        raw = str(raw_path).strip().replace("\\", "/")
+        if raw.startswith("/") and not raw.startswith("//"):
+            raise WriteTargetError(
+                f"{purpose}: POSIX-style path {raw_path!r} is not a "
+                "valid Windows write target (use a drive letter)")
         # Any non-system drive is a plausible game location on Windows;
         # the system-directory block above is the real guard there.
         return target
