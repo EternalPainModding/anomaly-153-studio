@@ -28,7 +28,7 @@ Build **Anomaly Studio** into a **feature-complete, cohesive, release-grade Modd
 2. Implement one complete, clean slice of **only that active roadmap item**, plus targeted unit and/or integration tests in `tests/`.
 3. Verify ruthlessly:
    - Run `python3 -m py_compile` on every modified/added `.py` file.
-   - If frontend `.js` files were modified/added, syntax-check them (`node --check` if available) and verify `backend/server.py` serves them cleanly.
+   - If frontend/UI/3D viewport/route code was modified/added, syntax-check `.js` files (`node --check`) AND run `/home/nils/.local/bin/studio-browser-check` (headless Chromium with WebGL) to verify zero JS/page/HTTP errors, live WebGL canvas rendering, and inspect `/tmp/studio-browser-check/*.png` screenshots.
    - Run `python3 -m unittest discover -s tests` — **100% pass required**, fix every failure before finishing.
 4. Update `FEATURE_ROADMAP.md` (mark active item `[~]` if more slices remain, or `[x]` once fully complete) and update `AUTOPILOT_PROGRESS.md` with concrete metrics (item ID, changes, line counts, tests added).
 5. End with a crisp 4-line summary stating the active item ID (`M#.#`), what shipped, and test count.

@@ -43,30 +43,37 @@ re-exports and unit tests for every extracted piece.
 
 Baseline tests: `python3 -m unittest discover -s tests` → **958 passed, 1 skipped, 0 failed**.
 After slice 1: **971 passed, 1 skipped, 0 failed** (+13 new tests in `tests/test_placement_validation.py`).
+After M1.1: **977 passed, 1 skipped, 0 failed** (+6 new tests in `tests/test_m11_export_hardening.py`).
 
 ## Completed this round
 
-**Slice 1: Extract placement validation out of `backend/v010_core_service.py`.**
-- New module `backend/placement_validation.py` (172 lines): `_PLACEMENT_CATEGORIES`,
-  `MAX_GROUP_ASSIGN_IDS`, `normalize_placement_category`, `_placement_number`,
-  `_placement_int`, `_placement_str`, `_placement_ids`, `_placement_targets`.
-- Pure functions: no global state, no locks, no console side effects, no circular
-  imports (the module imports nothing from the backend). Error results are plain
-  dicts in the same shape as `make_error_response`; callers return them unchanged,
-  so API behavior is identical.
-- `backend/v010_core_service.py`: 4542 → 4423 lines (-119). Imports the helpers from
-  `placement_validation`; re-exports `normalize_placement_category` and
-  `MAX_GROUP_ASSIGN_IDS` so existing importers (`v010.normalize_placement_category`,
-  `v010.MAX_GROUP_ASSIGN_IDS`) and tests stay green. `handle_placement_action`
-  behavior unchanged.
-- New tests: `tests/test_placement_validation.py` (150 lines) covering category
-  mapping, scalar coercion, id validation/deduplication, and target resolution.
-- Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 971 passed,
-  1 skipped, 0 failed.
+**Slice 1 (earlier): Extract placement validation out of `backend/v010_core_service.py`.**
+- New module `backend/placement_validation.py` (172 lines) + `tests/test_placement_validation.py` (150 lines);
+  `v010_core_service.py` 4542 → 4423 lines; 971 passed, 1 skipped, 0 failed.
+
+**M1.1 — Export Path Traversal & Gate Hardening (C-1, H-2, M-1) — now `[x]`.**
+- No backend code changes needed: C-1 (`_ltx_file_path` rejects `..`, `.`, empty,
+  absolute/drive-letter paths and symlink components; all entry points
+  `load_ltx_override`/`load_ltx_original`/`ltx_override_diff`/`delete_ltx_override`/
+  `restore_ltx_override` stay inside the project tree), H-2 (export builds in a
+  `tempfile.TemporaryDirectory` staging tree; quest-graph + bundle/typechecker
+  gates run before any write; blocked export leaves `gamedata`, manifest and
+  previous `.db0` byte-identical and produces no new archive; staging dirs are
+  always removed; stale generated files are removed on `mod_name` change) and
+  M-1 (non-dict `quest_edits` normalised to `{}` once, before any export loop;
+  `_validate_quest_edits_for_export` reports `INVALID_QUEST_EDIT` WARNs instead
+  of crashing) — all verified end-to-end against the current tree.
+- New tests: `tests/test_m11_export_hardening.py` (238 lines, 6 tests): LTX
+  traversal rejection for `_ltx_file_path` and all 5 entry points + round-trip
+  save/diff/delete/restore; non-dict `quest_edits` export without HTTP 500;
+  gate-blocked export changes nothing and leaves no staging leftovers;
+  `mod_name` change removes stale generated task LTX.
+- Verified: `py_compile` clean; `python3 -m unittest discover -s tests` →
+  977 passed, 1 skipped, 0 failed.
 
 ## In progress this round
 
-None — slice 1 complete.
+None — M1.1 complete.
 
 ## Queued for later rounds
 
