@@ -49,3 +49,7 @@ Work through this roadmap **strictly top-to-bottom** (`M1.1` → `M1.2` → ... 
 - [ ] **M5.3 — Real Read-Only Lab Previewers (Replacing 503 Stubs):** Implement genuine read-only `.db0` parsers & previews for Particles (`.pe`/`.pg`), Weather/Environment configs, Level Details/Grass, and Sounds/UI Icons — strictly real data, never mocked.
 - [ ] **M5.4 — Visual NPC, Trader & Loadout Editor:** Build a cohesive editor for `trade_*.ltx` trader inventories, `character_desc_*.xml` NPC profiles, and squad loadouts linked directly to Quest & Spawn references.
 - [ ] **M5.5 — Project Templates & Mod Packager Wizard:** Add curated starter templates (New Faction Base, New Questline, New Trader) and a guided Packaging Wizard with manifest, changelog, and automated pre-release verification.
+- [ ] **Adversarial Bug-Bounty QA Challenge (Builder ↔ Challenger, max 3 rounds):**
+  1. Write `docs/QA_EXPLANATION.md` explaining every implemented milestone, test, 720p–4K/Ultrawide screenshot, and MO2/Anomaly `xray_*.log` result with concrete evidence.
+  2. Run `/home/nils/.local/bin/qa-challenger --backend auto` (uses Grok Build CLI if signed in, otherwise Hermes `gemini-3.1-flash-lite` with fresh context and Bug-Bounty scoring: +100 real bug, -200 false positive) to generate `docs/QA_CHALLENGE.md`.
+  3. If `docs/QA_CHALLENGE.md` reports `REJECTED`, fix every verified issue, answer every question with real proof in `docs/QA_EXPLANATION.md`, and re-run `qa-challenger` (hard cap: max 3 rounds) until `PASSED`, then finalize `docs/QA_SIGN_OFF.md` for final Grok-Bot + Nils review.
