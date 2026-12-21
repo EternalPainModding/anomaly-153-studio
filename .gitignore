@@ -46,3 +46,9 @@ node_modules/
 # Autopilot
 autopilot.log
 STOP_AUTOPILOT
+
+# Local secrets / temp
+*.env
+docs/.qa_challenge_round
+*.tmp
+*.swp
