@@ -44,6 +44,7 @@ re-exports and unit tests for every extracted piece.
 Baseline tests: `python3 -m unittest discover -s tests` → **958 passed, 1 skipped, 0 failed**.
 After slice 1: **971 passed, 1 skipped, 0 failed** (+13 new tests in `tests/test_placement_validation.py`).
 After M1.1: **977 passed, 1 skipped, 0 failed** (+6 new tests in `tests/test_m11_export_hardening.py`).
+After M1.2: **986 ran, 985 passed, 1 skipped, 0 failed** (+9 new tests in `tests/test_m12_play_in_engine_settings.py`, 246 lines).
 
 ## Completed this round
 
@@ -51,7 +52,7 @@ After M1.1: **977 passed, 1 skipped, 0 failed** (+6 new tests in `tests/test_m11
 - New module `backend/placement_validation.py` (172 lines) + `tests/test_placement_validation.py` (150 lines);
   `v010_core_service.py` 4542 → 4423 lines; 971 passed, 1 skipped, 0 failed.
 
-**M1.1 — Export Path Traversal & Gate Hardening (C-1, H-2, M-1) — now `[x]`.**
+**M1.1 — Export Path Traversal & Gate Hardening (C-1, H-2, M-1) — `[x]`.**
 - No backend code changes needed: C-1 (`_ltx_file_path` rejects `..`, `.`, empty,
   absolute/drive-letter paths and symlink components; all entry points
   `load_ltx_override`/`load_ltx_original`/`ltx_override_diff`/`delete_ltx_override`/
@@ -71,9 +72,40 @@ After M1.1: **977 passed, 1 skipped, 0 failed** (+6 new tests in `tests/test_m11
 - Verified: `py_compile` clean; `python3 -m unittest discover -s tests` →
   977 passed, 1 skipped, 0 failed.
 
+**M1.2 — Play-in-Engine Safe Path & Settings Hygiene (H-1, M-2, M-3) — `[x]`.**
+- No backend code changes needed: the current tree already implements
+  `backend/play_in_engine.py` to use configured `anomaly_path`/`mo2_path` from
+  `settings_service.load_settings()` as authoritative roots, stage teleport
+  files in the Studio cache (`UNPACKED_DIR.parent / "play_in_engine"`) and
+  deploy only into the configured MO2 live mod
+  (`mods/ZZZ_Anomaly_Studio_Live_PIE/gamedata/...`) or the configured
+  direct-install `anomaly_path/gamedata/...` — never `ROOT/gamedata` or the
+  Studio source tree; `bin/` is searched under `anomaly_path` and the launch
+  working directory is `anomaly_path` / `mo2_path`; MO2 `modlist.txt` updates
+  are atomic (`backup=True`); MO2 body overrides must match the configured path
+  (`MO2_PATH_MISMATCH`) and system directories are rejected
+  (`WRITE_TARGET_REJECTED`); `DISPLAY` is never synthesized; failed syncs
+  refuse launch ("stale teleport hook"). `backend/settings_service.py`
+  `validate_paths` defaults to `create_dirs=False` (GET-safe, no directory
+  side-effects) and empty `anomaly_path`/`mo2_path` stay `None` — never
+  `Path("")` / CWD (M-2, M-3).
+- New tests: `tests/test_m12_play_in_engine_settings.py` (246 lines, 9 tests):
+  empty paths never mean CWD even with `db/` + `mods/` in CWD; GET validation
+  creates no directories while `create_dirs=True` does; direct mode deploys
+  only under configured `anomaly_path` (binary, command `cd`, `gamedata`
+  target, Studio root untouched); MO2 mode deploys only under configured
+  `mo2_dir` (live-mod LTX/LUA, `modlist.txt` +entry + `.bak` backup,
+  `meta.ini`); body-path mismatch → `MO2_PATH_MISMATCH`, no writes; system
+  path (`/usr`) → `WRITE_TARGET_REJECTED`; MO2 sync failure → launch refused
+  ("Not launched" / "stale"); direct launch without `anomaly_path` refused;
+  Studio source tree never written in any mode.
+- Verified: `py_compile` clean; frontend untouched (no JS changes);
+  `python3 -m unittest discover -s tests` → 986 ran, 985 passed, 1 skipped,
+  0 failed.
+
 ## In progress this round
 
-None — M1.1 complete.
+None — M1.2 complete.
 
 ## Queued for later rounds
 
