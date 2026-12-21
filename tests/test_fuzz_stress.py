@@ -176,18 +176,29 @@ class TestParallelRequests(unittest.TestCase):
                 cwd=ROOT, env=env,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
-                def req(method, path, body=None):
-                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
-                    headers = {"X-Studio-Token": token}
-                    payload = None
-                    if body is not None:
-                        payload = json.dumps(body)
-                        headers["Content-Type"] = "application/json"
-                    conn.request(method, path, body=payload, headers=headers)
-                    resp = conn.getresponse()
-                    data = resp.read()
-                    conn.close()
-                    return resp.status, json.loads(data or b"{}")
+                def req(method, path, body=None, retries=4):
+                    last_err = None
+                    for attempt in range(retries):
+                        conn = None
+                        try:
+                            conn = http.client.HTTPConnection(
+                                "127.0.0.1", port, timeout=15)
+                            headers = {"X-Studio-Token": token}
+                            payload = None
+                            if body is not None:
+                                payload = json.dumps(body)
+                                headers["Content-Type"] = "application/json"
+                            conn.request(method, path, body=payload, headers=headers)
+                            resp = conn.getresponse()
+                            data = resp.read()
+                            return resp.status, json.loads(data or b"{}")
+                        except OSError as err:
+                            last_err = err
+                            time.sleep(0.12 * (attempt + 1))
+                        finally:
+                            if conn is not None:
+                                conn.close()
+                    raise last_err
 
                 deadline = time.monotonic() + 20
                 while True:

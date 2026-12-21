@@ -81,6 +81,7 @@ This report records symptoms, verified root causes on current `experimental` cod
 | Z-mirror handedness (`scale.z = -1`) | **Deferred** — display-only flip risks controls, raycasts, and tests; values remain engine-accurate |
 | Move tooltip ("LMB across the surface") | **Fixed** — tooltip matches gizmo move |
 | Static level visual move/drag UX | **Fixed** — static geometry is view-only (wireframe highlight, read-only inspector); no gizmo, undo, or ground snap |
+| DLTX `prom_9` duplicate (New Levels 0.53 + station mod) | **Fixed** — `mod_simulation_prom_station.ltx` uses `![prom_9]`; merc patches use `!` only for sections that already exist in merged `simulation.ltx` / `simulation_objects_props.ltx` (`tests/test_dltx_simulation_override.py`) |
 
 ---
 
@@ -106,5 +107,6 @@ node --check syntax on frontend/index.html inline script (via test_audit_fronten
 7. [x] `play_in_engine.py` test fix; full suite green
 8. [x] README version note; config git-ignore verified
 9. [x] Tooltip, static-proxy autosave
-10. [ ] Remove checked-in native binaries (deferred — breaking for default installs)
-11. [ ] Z-mirror display (deferred — user decision)
+10. [x] DLTX `![prom_9]` for Promzone station simulation patch (New Levels 0.53)
+11. [ ] Remove checked-in native binaries (deferred — breaking for default installs)
+12. [ ] Z-mirror display (deferred — user decision)
