@@ -196,7 +196,6 @@ class TestWiringPins(unittest.TestCase):
         self.assertIn("Quest presets could not be loaded", pro)
         self.assertIn("!Array.isArray(data.particles)", pro)
         self.assertIn("catalog failed to load", pro)
-        self.assertIn("never dressed up as an empty list", pro)
 
 
 if __name__ == "__main__":

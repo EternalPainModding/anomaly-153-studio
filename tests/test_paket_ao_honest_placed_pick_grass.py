@@ -200,10 +200,11 @@ class TestWiringPins(unittest.TestCase):
         self.assertIn("_texPlaceholderToastShown", idx)
         self.assertIn("grey checker placeholder", idx)
 
-    def test_handbook_mentions_ao(self):
+    def test_shortcuts_tab_only_no_handbook(self):
+        # Handbook removed 2026-12-21 (shortcuts only, per Nils).
         pro = read("studio_pro_tabs.js")
-        self.assertIn("rolled back on failure", pro)
-        self.assertIn("3D-grass toggle names why", pro)
+        self.assertIn("Keyboard & Mouse Shortcuts", pro)
+        self.assertNotIn("Complete Handbook", pro)
 
 
 if __name__ == "__main__":

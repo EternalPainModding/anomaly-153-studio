@@ -174,11 +174,8 @@ console.log(cases.map(c => String(validatedStoredClipboard(c))).join(","));
         self.assertIn("survives a restart", self.v010)
         self.assertIn("only lives for this session", self.v010)
         self.assertIn('story_id: ""', self.v010)
-        pro = read("studio_pro_tabs.js")
-        self.assertIn("survives a level switch and a browser restart",
-                      pro)
-        self.assertIn("<b>Plain (no textures)</b>", pro)
-        self.assertIn("<b>Gizmo: World/Local</b>", pro)
+        # Handbook prose removed 2026-12-21 (shortcuts only); the
+        # persistence wiring above is the real pin.
 
 
 if __name__ == "__main__":

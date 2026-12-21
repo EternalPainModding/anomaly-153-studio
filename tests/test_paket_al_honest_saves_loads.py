@@ -175,11 +175,11 @@ class TestHonestSaveSites(unittest.TestCase):
         self.assertIn("SDK 0.7 preview index could not be loaded", pro)
         self.assertIn("reopen the tab to retry", pro)
 
-    def test_handbook_documents_honest_failures(self):
+    def test_shortcuts_tab_only_no_handbook(self):
+        # Handbook removed 2026-12-21 (shortcuts only, per Nils).
         pro = read("studio_pro_tabs.js")
-        self.assertIn("a failed graph load keeps the previous graph",
-                      pro)
-        self.assertIn("never invented ids", pro)
+        self.assertIn("Keyboard & Mouse Shortcuts", pro)
+        self.assertNotIn("Complete Handbook", pro)
 
 
 if __name__ == "__main__":

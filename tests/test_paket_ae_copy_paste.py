@@ -220,8 +220,9 @@ class TestFrontendWiring(unittest.TestCase):
                       "Ctrl+A: Select All Placed"):
             self.assertIn(token, html)
         tabs = self.read("frontend/studio_pro_tabs.js")
-        self.assertIn("Copy Selected</b> (Ctrl+C)", tabs)
-        self.assertIn("Select All</b> (Ctrl+A)", tabs)
+        # Shortcuts tab lists the keys (handbook removed 2026-12-21).
+        self.assertIn("Ctrl/Cmd + C", tabs)
+        self.assertIn("Ctrl/Cmd + A", tabs)
 
     def test_no_silent_truncation_left(self):
         tabs = self.read("frontend/studio_pro_tabs.js")

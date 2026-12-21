@@ -192,11 +192,11 @@ class TestWiringPins(unittest.TestCase):
         # exactly one toast per load: gated on first failure
         self.assertIn("_texFailures === 1", index)
 
-    def test_handbook_covers_paket_an(self):
+    def test_shortcuts_tab_only_no_handbook(self):
+        # Handbook removed 2026-12-21 (shortcuts only, per Nils).
         pro = read("studio_pro_tabs.js")
-        self.assertIn("does not open the first-run wizard", pro)
-        self.assertIn("clears its AI node instead of keeping a stale id",
-                      pro)
+        self.assertIn("Keyboard & Mouse Shortcuts", pro)
+        self.assertNotIn("Complete Handbook", pro)
 
 
 if __name__ == "__main__":

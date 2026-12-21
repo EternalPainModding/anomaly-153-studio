@@ -230,10 +230,12 @@ global.fetch = async () => {
         self.assertIn("could not be loaded", pro)
         self.assertIn("the saved graph was not touched", pro)
 
-    def test_handbook_documents_honest_failures(self):
+    def test_shortcuts_tab_only_no_handbook(self):
+        # Handbook removed 2026-12-21 (shortcuts only, per Nils).
         pro = read("studio_pro_tabs.js")
         self.assertIn("Validation: unavailable", pro)
-        self.assertIn("only claim \"copied\"", pro)
+        self.assertIn("Keyboard & Mouse Shortcuts", pro)
+        self.assertNotIn("Complete Handbook", pro)
 
 
 class TestCacheRegistryKeepsEveryInvalidator(unittest.TestCase):

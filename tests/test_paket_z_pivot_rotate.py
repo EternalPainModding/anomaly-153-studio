@@ -249,10 +249,9 @@ class TestWiring(unittest.TestCase):
                       "Move Selected only",
                       "Rotation/scale stay single-object"):
             self.assertNotIn(stale, js)
-        handbook = (ROOT / "frontend" / "studio_pro_tabs.js") \
-            .read_text(encoding="utf-8")
-        self.assertIn("Rotate Selected", handbook)
-        self.assertNotIn("Rotate/delete need a single", handbook)
+        # Handbook removed 2026-12-21; label is the button in v010.
+        self.assertIn("Rotate Selected", js)
+        self.assertNotIn("Rotate/delete need a single", js)
 
 
 if __name__ == "__main__":

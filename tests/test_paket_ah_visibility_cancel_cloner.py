@@ -279,11 +279,14 @@ console.log(JSON.stringify([
         self.assertIn("_optionalFetch(`/api/level_geom/", index)
         self.assertIn("_optionalFetch(`/api/level_ai/", index)
 
-    def test_handbook_mentions_new_controls(self):
-        pro = read("studio_pro_tabs.js")
+    def test_controls_exist_in_frontend(self):
+        # Handbook removed 2026-12-21; pin the real controls instead.
+        v010 = read("studio_v010_alpha.js")
+        index = read("index.html")
         for token in ("Hide Selected", "Solo Selected", "Show All",
-                      "Cancel load", "Item Cloner"):
-            self.assertIn(token, pro)
+                      "Item Cloner"):
+            self.assertIn(token, v010)
+        self.assertIn("Cancel load", index)
 
 
 if __name__ == "__main__":

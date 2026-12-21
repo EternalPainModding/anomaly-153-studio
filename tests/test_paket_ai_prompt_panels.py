@@ -207,11 +207,11 @@ class TestWiring(unittest.TestCase):
             "      refreshBookmarkDropdown();",
             self.text)
 
-    def test_handbook_mentions_both_flows(self):
+    def test_panel_buttons_exist(self):
+        # Handbook removed 2026-12-21; pin the real buttons instead.
         for needle in (
-                "<b>Export All Custom (.zip)</b> (quest toolbar) "
-                "opens a panel",
-                "<b>Save view</b>", "<b>Delete view</b>"):
+                "Export All Custom (.zip)",
+                ">Save view</button>", ">Delete view</button>"):
             self.assertTrue(needle in self.text, needle)
 
 

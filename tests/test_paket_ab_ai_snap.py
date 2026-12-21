@@ -141,9 +141,11 @@ class TestFrontendWiring(unittest.TestCase):
         self.assertIn("not static visuals", self.index)
         self.assertIn("No ground hit below", self.index)
 
-    def test_handbook_documents_ai_snap(self):
-        self.assertIn("AI-Node Snap", self.pro)
-        self.assertIn("it is not a grid snap", self.pro)
+    def test_shortcuts_tab_documents_ai_snap_key(self):
+        # Handbook removed 2026-12-21 (shortcuts only); the control
+        # itself lives in index.html, the G key in the shortcuts tab.
+        self.assertIn("AI-Node Snap", self.index)
+        self.assertIn("Snap selection to ground (AI node", self.pro)
 
 
 if __name__ == "__main__":

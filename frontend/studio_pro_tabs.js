@@ -579,78 +579,95 @@
     bodyEl.appendChild(pParticles);
 
     // =====================================================================
-    // TAB 7: STEP-BY-STEP HOW-TO GUIDE & NEXT STEPS ROADMAP (DE / EN / RU)
+    // TAB 5: SHORTCUTS ONLY (handbook comes later, per Nils 2026-12-21)
+    // Every entry below is verified against the actual key handlers:
+    // frontend/index.html (central shortcut handler), studio_play_mode.js
+    // (Play Mode), studio_pro_tabs.js (marquee, wire Esc, bookmark Enter).
+    // Do not add shortcuts here that no handler implements.
     // =====================================================================
     const pHowto = document.createElement("div");
     pHowto.id = "tab-howto";
     pHowto.className = "workspace";
     pHowto.innerHTML = `
       <div style="flex:1;overflow-y:auto;padding:24px 36px;background:#1d2123;color:#e9e7de;line-height:1.65;">
+        <style>
+          .sc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;}
+          .sc-card{background:#202326;border:1px solid #292d30;border-radius:8px;padding:16px;}
+          .sc-card h3{font-size:15px;margin:0 0 10px 0;}
+          .sc-row{display:flex;gap:12px;align-items:baseline;padding:3px 0;font-size:13px;}
+          .sc-keys{flex:0 0 46%;font-family:monospace;font-size:12px;color:#e9e7de;background:#303438;border:1px solid #555b57;border-radius:4px;padding:2px 7px;text-align:center;}
+        </style>
         <div style="max-width:1040px;margin:0 auto;">
-          <h1 style="color:#8ab8b8;font-size:24px;margin-bottom:6px;">S.T.A.L.K.E.R. Anomaly 1.5.3 Studio — Complete Handbook & Workflow Guide (EN / RU)</h1>
-          <p style="color:#a3a49b;font-size:13px;margin-bottom:20px;"><b>Open Source (MIT License) · Early Alpha / Tech Demo (<code>v0.1.1-alpha</code>)</b> · Built for <b>S.T.A.L.K.E.R. Anomaly 1.5.3 (64-bit Monolith Engine)</b> · Local execution with direct <code>.db0</code> and Mod Organizer 2 (<code>.zip</code>) export.</p>
-
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:24px;">
-            <div style="background:#202326;border:1px solid #292d30;border-radius:8px;padding:16px;">
-              <h3 style="color:#a9b287;font-size:15px;margin-top:0;">Tab 2 — 3D World & Eden Placement</h3>
-              <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li><b>Camera Controls:</b> Left-click orbit, Ctrl/Cmd+left-drag pan, scroll wheel zoom, <code>Arrow Keys + PgUp/PgDn</code> for free flight, or Eden-style: <b>hold right mouse button</b> to look around with the mouse while <code>WASD</code> flies and <code>Q/E</code> sink/rise (Shift = fast). Without RMB held, W/E/S/Q keep their gizmo/director meanings. While a level loads, the inspector shows the phase, elapsed time and pending textures, and <b>Cancel load</b> stops the level-data download (texture builds already started on the server may finish in the background and are discarded; Save stays blocked until a level loads successfully). Camera bookmarks: type a name next to <b>Kamera-Pos</b> and click <b>Save view</b> (Enter works too; duplicate names are refused, nothing is overwritten), pick an entry to jump there, <b>Delete view</b> removes the selected one -- stored in this browser only. The <b>History</b> panel in the right inspector lists every undo/redo step (placed objects, spawns, graph, visuals) -- click an entry to jump straight there; if a step in between refuses, the toast says how many of the requested steps were applied.</li>
-                <li><b>Place Object:</b> Pick a <b>Quick-Spawn Preset</b> at the top, click <b>Place Object</b>, and click directly on the 3D terrain (automatic AI node lookup for LVID/GVID).</li>
-                <li><b>Multi-Select & Ruler:</b> <code>Shift + Left-Drag</code> draws a marquee selection box; <code>3D Ruler</code> measures distances in meters; <code>Ctrl+Z / Ctrl+Y</code> provides <b>200-step Undo/Redo</b>.</li>
-                <li><b>View modes & gizmo axes:</b> <b>Layers & Visibility</b> has <b>Wireframe (Alt+W)</b> and <b>Plain (no textures)</b> -- plain hides textures on level geometry, spawn OGFs and placed objects (flat colours, terrain vertex colours) so shapes stay readable; markers/rings keep their colours and switching back restores the exact textures. The <b>Gizmo: World/Local</b> select switches the transform gizmo between map axes and the selected object's own rotated axes (scale is always local); the choice is remembered in this browser.</li>
-                <li><b>In-Editor Play Mode:</b> Click <b>Play Here (F5)</b> for first-person walkthrough with flashlight (<code>F</code>), Geiger counter & compass.</li>
-              </ul>
+          <h1 style="color:#8ab8b8;font-size:24px;margin-bottom:6px;">Keyboard & Mouse Shortcuts</h1>
+          <p style="color:#a3a49b;font-size:13px;margin-bottom:20px;">Shortcuts only for now -- the handbook comes later. Single-key shortcuts work in the 3D Map tab and stay out of text fields; Undo/Redo work everywhere outside text fields.</p>
+          <div class="sc-grid">
+            <div class="sc-card">
+              <h3 style="color:#c58a3a;">3D Camera & Navigation</h3>
+              <div class="sc-row"><span class="sc-keys">Left-drag</span><span>Orbit camera</span></div>
+              <div class="sc-row"><span class="sc-keys">Ctrl/Cmd + Left-drag</span><span>Pan camera</span></div>
+              <div class="sc-row"><span class="sc-keys">Mouse wheel</span><span>Zoom</span></div>
+              <div class="sc-row"><span class="sc-keys">Hold Right Mouse + W A S D</span><span>Fly (mouse looks around)</span></div>
+              <div class="sc-row"><span class="sc-keys">Hold Right Mouse + Q / E</span><span>Sink / rise while flying</span></div>
+              <div class="sc-row"><span class="sc-keys">Shift (while flying)</span><span>Fast fly</span></div>
+              <div class="sc-row"><span class="sc-keys">Arrow Keys</span><span>Move camera forward / back / sideways</span></div>
+              <div class="sc-row"><span class="sc-keys">PgUp / PgDn</span><span>Raise / lower camera</span></div>
+              <div class="sc-row"><span class="sc-keys">Shift + Arrow Keys</span><span>Fast camera movement</span></div>
+              <div class="sc-row"><span class="sc-keys">F</span><span>Focus camera on the selection</span></div>
+              <div class="sc-row"><span class="sc-keys">Home</span><span>Reset camera to level overview</span></div>
             </div>
-
-            <div style="background:#202326;border:1px solid #292d30;border-radius:8px;padding:16px;">
-              <h3 style="color:#8ab8b8;font-size:15px;margin-top:0;">Tab 1 — Story, Dialog & Quest Builder</h3>
-              <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li>Open Tab <b>1. Story, Dialog & Quest Builder</b>.</li>
-                <li>Select a campaign at the top left, or <b>Custom graph</b> for your own nodes without a campaign. Your saved graph per campaign/dialog/custom canvas is restored on load; <b>Reset Graph…</b> returns it to the fresh config state (asks first, keeps a backup, Ctrl+Z undoes).</li>
-                <li>Click any node in the <b>visual node graph</b>: The right inspector shows the live <b>Quest Title & Description (EN / RU)</b>, preconditions (<code>condlist</code>), rewards (<code>on_complete</code>), and linked dialogs.</li>
-                <li><b>Export All Custom (.zip)</b> (quest toolbar) opens a panel -- set mod archive name, version and author and check the preview line (exact <code>exports/&lt;name&gt;_v&lt;version&gt;.zip</code> filename, sanitizing announced) before exporting; an existing archive with the same filename is replaced, warnings are shown in the panel, and a failed export says so instead of downloading nothing silently.</li>
-                <li><b>Item Cloner</b> (quest toolbar) opens a panel -- pick a verified quest-item template, set the new section ID and inventory display name, and check the preview line (exact section and <code>inv_name = st_&lt;section&gt;_name</code> string id) before cloning. Cloning an existing section ID replaces that custom item, and the result line says so.</li>
-                <li><b>Honest failures:</b> if graph autosave or live validation cannot reach the backend, the toast/badge say so (<b>Validation: unavailable</b> is not an OK) and both retry on the next edit -- a failed save never silently stops later saves. Copy buttons (console log, Lua script, quest snippets, launch command) only claim "copied" after the clipboard write really succeeded. Destructive actions ask in an in-app dialog (Cancel is focused, Esc cancels). If a campaign/dialog graph, quest-node/template/tip save, quest-item spawn, particle preset, Zone Director save or landscape step fails, the status line/toast names the backend error and nothing is claimed saved; a failed graph load keeps the previous graph (and its identity) instead of showing an empty canvas. Zone Director entities placed without a mounted <code>level.ai</code> get LVID/GVID 0 (no AI ids) -- never invented ids. The same rule covers the level overview, OGF/LTX lists, quest overview/presets, particle catalog, settings folder/mod lists, Spawn &amp; Load Check, Lua placer simulation/regeneration and .db0 export: a backend error is named as one and never dressed up as an empty list, a zero count, a PASS or a stuck "Compiling..." -- and the project badge shows "Project: ?" instead of a possibly stale project name. A failed settings check at startup does not open the first-run wizard as if nothing were configured, a failed custom-OGF import or SDK07 inspect says so instead of doing nothing / keeping the previous item on screen, console-log outages toast once (shown logs may be stale) and unrecorded log entries are named, a failed undo-history seed is toasted, failed level atlas/splat textures toast once per load instead of only logging to the browser console, and the Play-mode HUD clears its AI node instead of keeping a stale id. Placed-object list refreshes, gizmo transforms (rolled back on failure), placed-object delete and quest 3D picks name backend/network failures instead of keeping stale objects, a diverged position or a silent click; the 3D-grass toggle names why it turned itself back off; failed spawn 3D models and model textures toast once instead of only logging to the browser console. A level that loads without <code>level.geom</code>/<code>level.ai</code> says so in the meta line (plain CFORM buildings / empty AI overlay, sampled AI points counted), and a backend/network failure of those overlays toasts instead of reading as missing data; corrupt saved particle presets are named instead of silently vanishing; a meta-autosave whose browser backup cannot be written still saves to the backend and says the backup failed; the quest bind dropdown names its 400-spawn cap and always keeps the bound spawn selectable. If browser storage is blocked/full, preferences (language, inspector width, Play-in-Engine launch choices, gizmo world/local) apply to the session only and a toast says so instead of the UI failing to start. Play-in-Engine only claims the teleport hook is synchronized when the MO2 live-mod sync really succeeded -- a failed sync (read-only MO2 folder, missing <code>modlist.txt</code>) is named and the launch is refused instead of starting into a stale hook; failed placed-object/ghost models toast once instead of silently staying wireframe cages/rings, and a refused pointer lock in Play mode says to drag-look instead; if the browser refuses Play-mode audio, a toast says the geiger/flashlight sounds stay silent, and a failing tab-switch handler names its fallback. A corrupt game-graph GVID index, a corrupt legacy spawn-claim file (excluded from export, owner unknown), a corrupt project autosave (counts flagged, not shown as 0) and a corrupt VFS mount marker (named remount) are reported instead of silently degrading. The same goes for a corrupt legacy spawn claim on level load (legacy cache excluded, owner unknown), corrupt custom quest-template / quest-item stores and a corrupt project manifest: they are named in the UI and saving/cloning/deleting/bundling refuses instead of overwriting them with an empty or default state.</li>
-                <li>Under <b>Loadscreen Tips</b> you can edit the loadscreen strings from the mounted configs (<code>ls_header</code>, <code>ls_tip_1</code> ..) or add custom tips; the badge shows the real count.</li>
-              </ul>
+            <div class="sc-card">
+              <h3 style="color:#a9b287;">Gizmo, Placement & Selection</h3>
+              <div class="sc-row"><span class="sc-keys">W or 1</span><span>Move mode</span></div>
+              <div class="sc-row"><span class="sc-keys">E or 2</span><span>Rotate mode</span></div>
+              <div class="sc-row"><span class="sc-keys">R or 3</span><span>Place mode (click terrain to place)</span></div>
+              <div class="sc-row"><span class="sc-keys">S or 4</span><span>Scale mode</span></div>
+              <div class="sc-row"><span class="sc-keys">Q / E (place mode)</span><span>Rotate placement ghost by 15 degrees</span></div>
+              <div class="sc-row"><span class="sc-keys">Shift + Click (place mode)</span><span>Place and stay in place mode</span></div>
+              <div class="sc-row"><span class="sc-keys">Shift + Left-drag</span><span>Marquee multi-select</span></div>
+              <div class="sc-row"><span class="sc-keys">Ctrl/Cmd+click or Shift+click (list)</span><span>Multi-select placed objects</span></div>
+              <div class="sc-row"><span class="sc-keys">G</span><span>Snap selection to ground (AI node if AI-Node Snap is on)</span></div>
+              <div class="sc-row"><span class="sc-keys">N</span><span>Toggle normal align and snap to ground</span></div>
+              <div class="sc-row"><span class="sc-keys">Esc</span><span>Leave place mode / detach gizmo / close menus</span></div>
             </div>
-
-            <div style="background:#202326;border:1px solid #292d30;border-radius:8px;padding:16px;">
-              <h3 style="color:#8ab8b8;font-size:15px;margin-top:0;">Placed-Object Groups (Tab 2)</h3>
-              <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li><b>Multi-select:</b> Ctrl/Cmd+click (or Shift+click) in the placed-objects list, then <b>Set Group</b> assigns all selected at once and <b>Move Selected</b> shifts all by a ΔX/ΔY/ΔZ delta, <b>Rotate Selected</b> turns all around their selection centre by Δ° (height unchanged, each yaw turns too), <b>Align Selected</b> (at least 2) sets all to the same X/Y/Z coordinate of their object origin (selection min, mean or max -- origin, not mesh edge), <b>Distribute Selected</b> (at least 3) spaces them evenly along that axis between the current extremes (endpoints stay), <b>Duplicate Selected</b> copies all by the Move Δ offset, <b>Array Selected</b> creates N additional copies of each selected object stepped by the Move Δ values (rows of posts/lamps/crates; copies keep group/rotation, <code>story_id</code> is cleared and AI ids are rebound per copy), <b>Copy Selected</b> (Ctrl+C) snapshots the selection into a clipboard that survives a level switch and a browser restart (stored in this browser only; <code>story_id</code> is never stored) and <b>Paste</b> (Ctrl+V) inserts it into the current level offset by the Move Δ values (fresh ids/names, <code>story_id</code> cleared, AI ids rebound at the paste position -- clipboard AI ids are never reused, and the toast says how many got no fresh AI ids without a mounted <code>level.ai</code>), <b>Select All</b> (Ctrl+A) selects the placed objects matching the search/group filter, and <b>Delete Selected</b> removes all (atomic, one undo step each; locked groups refuse). Hovering a placed object or spawn in 3D shows its name and an amber ring; the primary selection is green, other multi-selected objects are violet, and <b>F</b> frames the whole selection. Scale needs a single selection and is <b>editor-only</b>: the engine spawn (<code>alife_create</code>) carries position/angle only, there is no scale in <code>all.spawn</code>/Lua -- a scaled object spawns at scale 1 in-game. The placement panel and the export warn with the exact count; no multi-scale is offered for the same reason.</li>
-                <li><b>AI-Node Snap:</b> enable <b>AI-Node Snap (G)</b> in the map toolbar, then <b>Ground (G)</b> moves the selected placed object/spawn exactly onto the nearest real AI navmesh node (<code>level.ai</code>, at most 10m away; the toast names node id and distance). Without a mounted <code>level.ai</code> or off the navmesh it refuses honestly and moves nothing -- it is not a grid snap. While gizmo-dragging it only ground-snaps the height.</li>
-                <li><b>Hide / Solo / Lock:</b> <b>Hide Selected</b> hides the selected placed objects in 3D, <b>Solo Selected</b> shows only the selection on this level, <b>Show All</b> brings everything back (per-object, persisted, one undo step; hidden objects are marked [hidden] in the list with an exact count). For whole groups, pick a group in the group filter, then use <b>Hide group in 3D</b> / <b>Lock group</b> (persist per level+group). All of it is editor-only: hidden/locked objects still export. Locked objects cannot be moved, renamed, reassigned or deleted until unlocked.</li>
-                <li><b>Preview panels:</b> particle, shader/engine-asset and landscape panels are previews without a working backend in this build; their controls are disabled or labelled preview-only. The LTX editor (lab) reads/saves real files.</li>
-              </ul>
+            <div class="sc-card">
+              <h3 style="color:#8ab8b8;">Editing</h3>
+              <div class="sc-row"><span class="sc-keys">Ctrl/Cmd + Z</span><span>Undo</span></div>
+              <div class="sc-row"><span class="sc-keys">Ctrl/Cmd + Y or Ctrl/Cmd + Shift + Z</span><span>Redo</span></div>
+              <div class="sc-row"><span class="sc-keys">Ctrl/Cmd + D</span><span>Clone selected spawn</span></div>
+              <div class="sc-row"><span class="sc-keys">Ctrl/Cmd + C</span><span>Copy selected placed objects</span></div>
+              <div class="sc-row"><span class="sc-keys">Ctrl/Cmd + V</span><span>Paste placed objects</span></div>
+              <div class="sc-row"><span class="sc-keys">Ctrl/Cmd + A</span><span>Select all placed objects (current filter)</span></div>
+              <div class="sc-row"><span class="sc-keys">Ctrl/Cmd + S</span><span>Save spawns</span></div>
+              <div class="sc-row"><span class="sc-keys">Del / Backspace</span><span>Delete selected spawn</span></div>
             </div>
-
-            <div style="background:#202326;border:1px solid #292d30;border-radius:8px;padding:16px;">
-              <h3 style="color:#c58a3a;font-size:15px;margin-top:0;">Tab 4 — .db0 Export & Spawn Check</h3>
-              <ul style="font-size:13px;padding-left:18px;margin:8px 0;">
-                <li>Click <b>Export .db0</b> in the top bar or open Tab <b>4. .db0 Export & Spawn Check</b>.</li>
-                <li>The Studio packs all your modified quests, string tables, loadscreen tips, and configs <b>strictly locally</b> into a ready-to-use <code>.db0</code> or <code>.zip</code> archive under <code>exports/</code>.</li>
-                <li>The archive contains a valid Anomaly 1.5.3 <code>.db0</code> / <code>gamedata/</code> structure and <code>meta.ini</code> for <b>Mod Organizer 2 (MO2)</b>.</li>
-              </ul>
+            <div class="sc-card">
+              <h3 style="color:#d6a055;">Tools & View</h3>
+              <div class="sc-row"><span class="sc-keys">Q</span><span>Toggle Zone 3D Director</span></div>
+              <div class="sc-row"><span class="sc-keys">L</span><span>Toggle Landscape panel (not in this build)</span></div>
+              <div class="sc-row"><span class="sc-keys">M</span><span>Toggle 3D ruler</span></div>
+              <div class="sc-row"><span class="sc-keys">V</span><span>Toggle layer menu</span></div>
+              <div class="sc-row"><span class="sc-keys">Z</span><span>Toggle AI-NavMesh layer</span></div>
+              <div class="sc-row"><span class="sc-keys">Alt + W</span><span>Toggle wireframe</span></div>
+              <div class="sc-row"><span class="sc-keys">H or ?</span><span>Open / close shortcut window</span></div>
+            </div>
+            <div class="sc-card">
+              <h3 style="color:#7d8a5f;">Play Mode (in-editor)</h3>
+              <div class="sc-row"><span class="sc-keys">F5</span><span>Start / stop Play Here</span></div>
+              <div class="sc-row"><span class="sc-keys">W A S D or Arrow Keys</span><span>Move</span></div>
+              <div class="sc-row"><span class="sc-keys">Shift</span><span>Sprint</span></div>
+              <div class="sc-row"><span class="sc-keys">Space</span><span>Jump</span></div>
+              <div class="sc-row"><span class="sc-keys">C or Ctrl</span><span>Toggle crouch</span></div>
+              <div class="sc-row"><span class="sc-keys">F</span><span>Inspect focused spawn, otherwise flashlight</span></div>
+              <div class="sc-row"><span class="sc-keys">L</span><span>Toggle flashlight</span></div>
+              <div class="sc-row"><span class="sc-keys">Esc</span><span>Leave Play Mode</span></div>
+            </div>
+            <div class="sc-card">
+              <h3 style="color:#a3a49b;">Quest Graph & Dialogs</h3>
+              <div class="sc-row"><span class="sc-keys">Esc</span><span>Cancel wire drag / close panel or dialog</span></div>
+              <div class="sc-row"><span class="sc-keys">Enter (camera bookmark name)</span><span>Save camera view</span></div>
+              <div class="sc-row"><span class="sc-keys">Enter (group field)</span><span>Set group for the selection</span></div>
             </div>
           </div>
-
-          <div style="background:#202326;border:1px solid #174b50;border-radius:8px;padding:18px;margin-top:16px;">
-            <h3 style="color:#d6a055;font-size:16px;margin-top:0;">4. Credits & Attribution (CREDITS.md)</h3>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;font-size:13px;">
-              <div>
-                <b style="color:#8ab8b8;">Project & Engineering:</b><br>
-                • <b>EternalPain</b> (Project Lead & Architecture for S.T.A.L.K.E.R. Anomaly 1.5.3 Studio)<br>
-                • Native C acceleration (<code>libfast_cform</code>), direct <code>.db0</code> VFS reader/packer, 3D level editor, and visual Quest/Dialog builder.
-              </div>
-              <div>
-                <b style="color:#a9b287;">Engine & Game Teams:</b><br>
-                • <b>S.T.A.L.K.E.R. Anomaly Team</b> (Anomaly 1.5.3 & 64-bit Monolith Engine)<br>
-                • <b>GSC Game World</b> (Original S.T.A.L.K.E.R. Series)<br>
-              </div>
-            </div>
-          </div>
-
         </div>
       </div>
     `;
@@ -6343,7 +6360,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           const howtoText = document.getElementById("tab-howto")?.innerText || "";
           results.test11_tab4_and_tab5_clean_en_ru = Boolean(
             packText.includes("Direct .db0 Mod Archive Builder") &&
-            howtoText.includes("Complete Handbook & Workflow Guide") &&
+            howtoText.includes("Keyboard & Mouse Shortcuts") &&
             !/Quell-Ordner|Modulare|Komplettes|Danksagungen/i.test(packText + " " + howtoText)
           );
 

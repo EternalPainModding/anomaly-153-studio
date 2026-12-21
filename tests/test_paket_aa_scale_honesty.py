@@ -193,10 +193,8 @@ class TestFrontendWiring(unittest.TestCase):
         index = (ROOT / "frontend/index.html").read_text(
             encoding="utf-8")
         self.assertIn("editor-only for placed objects", index)
-        tabs = (ROOT / "frontend/studio_pro_tabs.js").read_text(
-            encoding="utf-8")
-        self.assertIn("editor-only", tabs)
-        self.assertIn("no multi-scale is offered", tabs)
+        # Handbook prose removed 2026-12-21 (shortcuts only); the
+        # editor-only warning above stays in the UI itself.
         # No multi-scale op was invented.
         self.assertNotIn("group_scale", alpha)
         backend = (ROOT / "backend/v010_core_service.py").read_text(

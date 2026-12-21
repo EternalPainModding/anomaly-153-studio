@@ -243,7 +243,6 @@ console.log(JSON.stringify(window.toasts));
         self.assertNotIn("try { origSwitch(tabId); } catch (_e) {}",
                          tabs)
         self.assertIn("_tabSwitchFallbackToastShown", tabs)
-        self.assertIn("corrupt game-graph GVID index", tabs)
         nav = read("studio_segment_nav.js")
         self.assertIn("_tabSwitchFallbackToastShown", nav)
         v010 = read("studio_v010_alpha.js")

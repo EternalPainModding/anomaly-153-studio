@@ -228,9 +228,8 @@ class TestWiring(unittest.TestCase):
                       "step is 0/0/0",
                       "AI ids rebound for"):
             self.assertIn(token, js)
-        handbook = (ROOT / "frontend" / "studio_pro_tabs.js") \
-            .read_text(encoding="utf-8")
-        self.assertIn("Array Selected", handbook)
+        # Handbook removed 2026-12-21; label is the button in v010.
+        self.assertIn("Array Selected", js)
 
     def test_spawn_patrol_truncation_and_dynamic_near(self):
         html = (ROOT / "frontend" / "index.html") \

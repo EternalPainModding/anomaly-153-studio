@@ -5,7 +5,7 @@ The jump logic itself is executed for real under Node
 these tests pin the wiring that needs a browser: panel element,
 textContent-only rendering (labels carry user object names),
 honest cap footnote, RMB fly that cannot steal W/E/S/Q outside
-the hold, and handbook/HUD honesty about pan moving to Ctrl+LMB.
+the hold, and shortcuts-tab/HUD honesty about pan moving to Ctrl+LMB.
 """
 import pathlib
 import unittest
@@ -49,8 +49,11 @@ class TestHistoryPanelWiring(unittest.TestCase):
         self.assertIn("stopped after ${res.applied}/${res.requested} steps", self.v010)
         self.assertIn("jump,", self.hist)  # core exposes jump()
 
-    def test_handbook_documents_panel(self):
-        self.assertIn("<b>History</b> panel in the right inspector", self.pro)
+    def test_shortcuts_tab_documents_undo_redo(self):
+        # Handbook removed 2026-12-21 (shortcuts only).
+        self.assertIn("Ctrl/Cmd + Z", self.pro)
+        self.assertIn("Ctrl/Cmd + Y", self.pro)
+        self.assertNotIn("Complete Handbook", self.pro)
 
 
 class TestRmbFlyWiring(unittest.TestCase):
@@ -62,7 +65,7 @@ class TestRmbFlyWiring(unittest.TestCase):
     def test_rmb_is_fly_not_pan_and_pan_survives_on_ctrl_lmb(self):
         self.assertIn("mapControls.mouseButtons.RIGHT = -1", self.index)
         self.assertIn("Ctrl+LMB: Pan", self.index)
-        self.assertIn("Ctrl/Cmd+left-drag pan", self.pro)
+        self.assertIn("Ctrl/Cmd + Left-drag", self.pro)
         self.assertNotIn("right-click pan", self.pro)
 
     def test_wasd_only_fly_during_rmb_hold(self):
@@ -84,8 +87,8 @@ class TestRmbFlyWiring(unittest.TestCase):
 
     def test_hud_and_shortcuts_document_fly(self):
         self.assertIn("Hold RMB + WASD/QE + Mouse: Fly", self.index)
-        self.assertIn("Hold Right Mouse + WASD/QE", self.pro)
-        self.assertIn("hold right mouse button", self.pro)
+        self.assertIn("Hold Right Mouse + W A S D", self.pro)
+        self.assertIn("Hold Right Mouse + Q / E", self.pro)
 
 
 if __name__ == "__main__":

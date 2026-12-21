@@ -267,10 +267,9 @@ class TestWiring(unittest.TestCase):
                       "object origin", "at least 2",
                       "at least 3", "ringMatMulti"):
             self.assertIn(token, js)
-        handbook = (ROOT / "frontend" / "studio_pro_tabs.js") \
-            .read_text(encoding="utf-8")
-        self.assertIn("Align Selected", handbook)
-        self.assertIn("Distribute Selected", handbook)
+        # Handbook removed 2026-12-21; labels are the buttons in v010.
+        self.assertIn("Align Selected", js)
+        self.assertIn("Distribute Selected", js)
 
     def test_hover_highlight_and_focus_wiring(self):
         html = (ROOT / "frontend" / "index.html") \

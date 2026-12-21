@@ -4395,7 +4395,7 @@
       await sleep(250);
       const tab5Text = document.getElementById("tab-howto")?.innerText || "";
       rep.tabs.tab5_howto = {
-        has_en_handbook: tab5Text.includes("Complete Handbook & Workflow Guide"),
+        has_shortcuts: tab5Text.includes("Keyboard & Mouse Shortcuts"),
         has_german_remnants: /Komplettes|Klicke|Danksagungen/i.test(tab5Text),
       };
 

@@ -226,8 +226,6 @@ class TestWiringPins(unittest.TestCase):
         self.assertIn("p.manifest_warning", read("studio_v010_alpha.js"))
         self.assertIn("custom_templates_warning",
                       read("studio_pro_tabs.js"))
-        self.assertIn("corrupt custom quest-template",
-                      read("studio_pro_tabs.js"))
 
     def test_no_fake_ok_service_fallbacks(self):
         src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")

@@ -150,10 +150,7 @@ setTimeout(() => {{
         self.assertNotIn(
             "localStorage.setItem('anomaly_studio_gizmo_space'",
             index)
-        tabs = read("studio_pro_tabs.js")
-        self.assertIn("only claims the teleport hook is "
-                      "synchronized", tabs)
-        self.assertIn("wireframe cages/rings", tabs)
+        # Handbook prose removed 2026-12-21 (shortcuts only).
 
 
 if __name__ == "__main__":

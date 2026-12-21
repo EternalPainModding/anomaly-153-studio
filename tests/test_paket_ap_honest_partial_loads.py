@@ -225,10 +225,11 @@ class TestSilentCaps(unittest.TestCase):
         self.assertIn("more error(s)", seg)
         self.assertIn("allErrorLines.length > 5", seg)
 
-    def test_handbook(self):
+    def test_shortcuts_tab_only_no_handbook(self):
+        # Handbook removed 2026-12-21 (shortcuts only, per Nils).
         pro = read("studio_pro_tabs.js")
-        self.assertIn("corrupt saved particle presets are named", pro)
-        self.assertIn("400-spawn cap", pro)
+        self.assertIn("Keyboard & Mouse Shortcuts", pro)
+        self.assertNotIn("Complete Handbook", pro)
 
 
 if __name__ == "__main__":
