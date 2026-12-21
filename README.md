@@ -1,4 +1,4 @@
-# S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (`v0.1.1-alpha` — Tech Demo)
+# S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (`v0.1.1-alpha` release · `experimental` → `v0.2.0-alpha`)
 
 ![Anomaly Studio Banner](./frontend/assets/anomaly_studio_banner_yellow_black.png)
 
@@ -63,9 +63,13 @@ python3 backend/server.py
 
 ---
 
-## Development status (unreleased)
+## Development status (`experimental` branch)
 
-The download above is `v0.1.1-alpha`. Work since then (security
+The **latest downloadable release** above is still **`v0.1.1-alpha`**. The
+`experimental` branch targets the next **`v0.2.0-alpha`** milestone (see
+[`CHANGELOG.md`](CHANGELOG.md) *Unreleased* and
+[`docs/BUG_REPORT_EXPERIMENTAL.md`](docs/BUG_REPORT_EXPERIMENTAL.md) for
+verified fixes on that branch). Work since `v0.1.1-alpha` (security
 hardening, typed quest-graph pins with Condition/Action nodes, live
 validation + simulation, whole-graph persistence per project with
 **Reset Graph…** back to the fresh config state and a selectable

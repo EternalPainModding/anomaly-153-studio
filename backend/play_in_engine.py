@@ -217,7 +217,8 @@ def handle_play_in_engine(body: dict) -> dict:
     start_args = ["-dbg", "-start", f"server({clean_level}/single/alife/new)", "client(localhost)"]
 
     flatpak_bin = shutil.which("flatpak")
-    use_portproton = bool(flatpak_bin and Path.home() / ".var" / "app" / "ru.linux_gaming.PortProton".is_dir())
+    portproton_data = Path.home() / ".var" / "app" / "ru.linux_gaming.PortProton"
+    use_portproton = bool(flatpak_bin and portproton_data.is_dir())
     if launch_mode == "mo2" and mo2_available:
         if use_portproton:
             runner = "flatpak"

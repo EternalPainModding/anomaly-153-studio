@@ -13,6 +13,19 @@ All notable changes to this project are documented in this file.
 > are only bumped/created at release time. Full audit, evidence and
 > open blockers: [`docs/AUDIT.md`](docs/AUDIT.md).
 
+### Experimental branch fixes (2026-12-21)
+- **3D Map:** static level visual selection no longer z-fights (proxy
+  surface hidden until drag, stronger polygon offset on drag, camera
+  near floor 0.1); spawn undo/redo keeps loaded OGF models; gizmo drag
+  rollback, lock/multi guards, deferred re-attach after late OGF load;
+  spawn rotation persisted during Move with normal align; placed-object
+  ring/list refresh; gizmo `change` only while dragging; uniform placed
+  scale from all axes.
+- **Play-in-engine:** PortProton Flatpak data path uses `Path.is_dir()`
+  on a path object (fixes `test_missing_modlist_is_named_not_synchronized`).
+- **Docs:** [`docs/BUG_REPORT_EXPERIMENTAL.md`](docs/BUG_REPORT_EXPERIMENTAL.md);
+  README clarifies `v0.1.1-alpha` release vs `experimental` → `v0.2.0-alpha`.
+
 ### Security & stability
 - Honest corrupt stores, no silent overwrite (Paket AT): a
   corrupt legacy spawn-claim file no longer leaks the legacy

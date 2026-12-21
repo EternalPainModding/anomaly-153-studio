@@ -412,7 +412,7 @@
       <span style="color:var(--border);">|</span>
 
       <!-- Transform & Placement Tools -->
-      <button class="btn btn-primary" id="btnModeSelect" onclick="setGizmoMode('translate')" title="Shortcut: W or 1 — SDK Move: Drag object via Gizmo or LMB across the surface" data-i18n="btn_mode_move">Move (W)</button>
+      <button class="btn btn-primary" id="btnModeSelect" onclick="setGizmoMode('translate')" title="Shortcut: W or 1 — SDK Move: Drag the selected object with the transform gizmo (or axis handles)" data-i18n="btn_mode_move">Move (W)</button>
       <button class="btn" id="btnModeRotate" onclick="setGizmoMode('rotate')" title="Shortcut: E or 2 — SDK Rotate: Rotate object in 3D space" data-i18n="btn_mode_rotate">Rotate (E)</button>
       <button class="btn" id="btnModeScale" onclick="setGizmoMode('scale')" title="Shortcut: S or 4 — SDK Scale: Scale object or zone (editor-only for placed objects: the engine spawn has no scale, they spawn at scale 1 in-game)" data-i18n="btn_mode_scale">Scale (S)</button>
       <button class="btn" id="btnModePlace" onclick="setGizmoMode('place')" title="Shortcut: R or 3 — SDK Add: Click places new spawn on surface" data-i18n="btn_mode_place">Add (R)</button>
@@ -1359,9 +1359,28 @@ function initMap3D() {
     window._transformDragging = Boolean(event.value);
     if (!event.value) window._lastTransformDragEnd = performance.now();
     mapControls.enabled = !event.value;
-    if (transformControl.object && transformControl.object.userData?.studioObjectId) {
-      if (!event.value && typeof window.commitStudioObjectGizmoTransform === 'function') {
-        window.commitStudioObjectGizmoTransform(transformControl.object);
+    const dragObj = transformControl.object;
+    const isStudioPlaced = Boolean(dragObj?.userData?.studioObjectId);
+    const isStaticProxy = Boolean(dragObj?.userData?.isStaticLevelVisual);
+    if (isStudioPlaced) {
+      if (event.value) {
+        if (typeof window.beginStudioObjectGizmoDrag === 'function') {
+          if (!window.beginStudioObjectGizmoDrag(dragObj)) {
+            transformControl.detach();
+            mapControls.enabled = true;
+            window._transformDragging = false;
+            return;
+          }
+        }
+      } else if (typeof window.commitStudioObjectGizmoTransform === 'function') {
+        window.commitStudioObjectGizmoTransform(dragObj);
+      }
+      return;
+    }
+    if (isStaticProxy) {
+      setStaticLevelVisualProxyDragging(isStaticProxy, Boolean(event.value));
+      if (event.value) {
+        return;
       }
       return;
     }
@@ -1370,9 +1389,15 @@ function initMap3D() {
     } else {
       triggerAutoSaveSpawns();
     }
+    if (!event.value && window._pendingGizmoReattach && transformControl && editorMode !== 'place') {
+      const pending = window._pendingGizmoReattach;
+      window._pendingGizmoReattach = null;
+      transformControl.attach(pending);
+    }
   });
   transformControl.addEventListener('change', () => {
-    const isHorizDrag = window._transformDragging && transformControl.getMode() === 'translate' && ['X', 'Z', 'XZ'].includes(transformControl.axis || '');
+    if (!window._transformDragging) return;
+    const isHorizDrag = transformControl.getMode() === 'translate' && ['X', 'Z', 'XZ'].includes(transformControl.axis || '');
     const autoGround = Boolean(document.getElementById('chkCformSnap3D')?.checked || document.getElementById('chkSdkNormalAlign')?.checked || document.getElementById('chkSdkVertexSnap')?.checked);
     if (isHorizDrag && autoGround && transformControl.object && typeof raycastGroundAt === 'function') {
       const o = transformControl.object;
@@ -1380,7 +1405,8 @@ function initMap3D() {
       const hit = raycastGroundAt(o.position.x, o.position.y - halfH, o.position.z);
       if (hit) {
         o.position.y = Number((hit.point.y + halfH).toFixed(3));
-        if (document.getElementById('chkSdkNormalAlign')?.checked && hit.face) {
+        const skipNormalForPlaced = Boolean(o.userData?.studioObjectId);
+        if (document.getElementById('chkSdkNormalAlign')?.checked && hit.face && !skipNormalForPlaced) {
           alignThreeObjectToNormal(o, hit.face.normal, o.rotation.y);
         }
       }
@@ -1409,15 +1435,11 @@ function initMap3D() {
         Number((obj.position.y - (obj.userData.isMarkerSphere ? 1.2 : 0)).toFixed(3)),
         Number(obj.position.z.toFixed(3))
       ];
-      if (transformControl.getMode() === 'rotate') {
-        sp.rotation = sp.angle = [
-          Number(obj.rotation.x.toFixed(3)),
-          Number(obj.rotation.y.toFixed(3)),
-          Number(obj.rotation.z.toFixed(3))
-        ];
-      } else {
-        sp.rotation = sp.angle = sp.rotation || sp.angle || [0, 0, 0];
-      }
+      sp.rotation = sp.angle = [
+        Number(obj.rotation.x.toFixed(3)),
+        Number(obj.rotation.y.toFixed(3)),
+        Number(obj.rotation.z.toFixed(3))
+      ];
       document.getElementById('inspPosX').value = sp.position[0];
       document.getElementById('inspPosY').value = sp.position[1];
       document.getElementById('inspPosZ').value = sp.position[2];
@@ -1448,6 +1470,7 @@ function initMap3D() {
   selectionRingMesh.visible = false;
   selectionRingMesh.renderOrder = 998;
   mapScene.add(selectionRingMesh);
+  window.selectionRingMesh = selectionRingMesh;
 
   // Paket AC: hover ring (amber) for the placed object / spawn
   // under the cursor.  Separate from the green selection ring so
@@ -1773,7 +1796,7 @@ function initMap3D() {
     // distance (overview ~1m as before, close-up 0.05m).
     if (mapCamera && mapControls) {
       const orbitDist = mapCamera.position.distanceTo(mapControls.target);
-      const wantNear = Math.min(1.0, Math.max(0.05, orbitDist / 200));
+      const wantNear = Math.min(1.0, Math.max(0.1, orbitDist / 200));
       if (Math.abs(mapCamera.near - wantNear) / wantNear > 0.2) {
         mapCamera.near = wantNear;
         mapCamera.updateProjectionMatrix();
@@ -2748,14 +2771,20 @@ async function spawnSingle3DOgfInMap(sp, index, loadToken = levelLoadToken) {
     obj.rotation.set(rot[0], rot[1], rot[2], 'YXZ');
   }
   obj.userData = { ...obj.userData, spawnIndex: index, visual: sp.visual };
-  obj.traverse(m => { m.userData = { spawnIndex: index }; });
+  obj.traverse(m => {
+    if (m !== obj) m.userData = { ...m.userData, spawnIndex: index };
+  });
   spawnOgfGroup.add(obj);
   toggleMapLayers(); // wireframe/plain state also for late-loaded OGFs
   if (!obj.userData.invisibleVisual && spawnGroup && spawnGroup.children[index]) {
     spawnGroup.children[index].visible = false;
   }
   if (index === selectedSpawnIndex && transformControl && editorMode !== 'place') {
-    transformControl.attach(obj);
+    if (window._transformDragging) {
+      window._pendingGizmoReattach = obj;
+    } else {
+      transformControl.attach(obj);
+    }
   }
 }
 
@@ -3127,9 +3156,21 @@ function alignSpawnRotationToNormal(sp, normalVec) {
   if (rz) rz.value = Number((sp.rotation[2] * RAD2DEG).toFixed(1));
 }
 
+function applyGizmoScaleAxisPolicy() {
+  if (!transformControl || transformControl.getMode() !== 'scale') return;
+  const obj = transformControl.object;
+  const uniformPlaced = Boolean(obj?.userData?.studioObjectId);
+  transformControl.showX = true;
+  transformControl.showY = !uniformPlaced;
+  transformControl.showZ = !uniformPlaced;
+}
+
 function reattachActiveObjectToGizmo() {
   if (!transformControl || editorMode === 'place') return;
-  if (transformControl.object) return;
+  if (transformControl.object) {
+    applyGizmoScaleAxisPolicy();
+    return;
+  }
   if (window.selectedStudioObjectId && window.studioPlacementGroup3D) {
     const g = window.studioPlacementGroup3D.children.find(c => c.userData?.studioObjectId === window.selectedStudioObjectId);
     if (g) { transformControl.attach(g); return; }
@@ -3159,6 +3200,9 @@ function setGizmoMode(mode) {
       transformControl.setMode('translate');
       applySdkAxisLock(window._sdkAxisLock);
       reattachActiveObjectToGizmo();
+      transformControl.showX = true;
+      transformControl.showY = true;
+      transformControl.showZ = true;
     }
   } else if (mode === 'rotate') {
     document.getElementById('btnModeRotate')?.classList.add('btn-primary');
@@ -3166,6 +3210,9 @@ function setGizmoMode(mode) {
       transformControl.setMode('rotate');
       applySdkAxisLock(window._sdkAxisLock);
       reattachActiveObjectToGizmo();
+      transformControl.showX = true;
+      transformControl.showY = true;
+      transformControl.showZ = true;
     }
   } else if (mode === 'scale') {
     document.getElementById('btnModeScale')?.classList.add('btn-primary');
@@ -3173,6 +3220,7 @@ function setGizmoMode(mode) {
       transformControl.setMode('scale');
       applySdkAxisLock(window._sdkAxisLock);
       reattachActiveObjectToGizmo();
+      applyGizmoScaleAxisPolicy();
     }
   } else if (mode === 'place') {
     document.getElementById('btnModePlace')?.classList.add('btn-primary');
@@ -3813,6 +3861,25 @@ const CAT_NAMES = [
 window._selectedStaticVisual = null;
 window._staticVisualSelectionBox = null;
 
+function setStaticLevelVisualProxyDragging(proxyGroup, dragging) {
+  if (!proxyGroup || !proxyGroup.userData?.isStaticLevelVisual) return;
+  const surfaceMesh = proxyGroup.userData.proxySurfaceMesh;
+  if (!surfaceMesh) return;
+  if (dragging) {
+    surfaceMesh.visible = true;
+    if (surfaceMesh.material) {
+      surfaceMesh.material.polygonOffset = true;
+      surfaceMesh.material.polygonOffsetFactor = -4;
+      surfaceMesh.material.polygonOffsetUnits = -4;
+      surfaceMesh.material.depthWrite = true;
+      surfaceMesh.material.needsUpdate = true;
+    }
+    surfaceMesh.renderOrder = 12;
+  } else {
+    surfaceMesh.visible = false;
+  }
+}
+
 function selectStaticLevelVisualFromHit(hit) {
   if (!hit || !hit.object || hit.faceIndex === undefined) return false;
   const groupsMeta = window._currentLevelGeomGroups;
@@ -3970,7 +4037,12 @@ function selectStaticLevelVisualFromHit(hit) {
   subGeom.setIndex(subIdx);
 
   const srcMat = Array.isArray(hit.object.material) ? hit.object.material[foundGroup.groupIndex] : hit.object.material;
-  const proxyMesh = new THREE.Mesh(subGeom, srcMat ? srcMat.clone() : new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+  const proxyMat = srcMat ? srcMat.clone() : new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  proxyMat.polygonOffset = true;
+  proxyMat.polygonOffsetFactor = -4;
+  proxyMat.polygonOffsetUnits = -4;
+  const proxyMesh = new THREE.Mesh(subGeom, proxyMat);
+  proxyMesh.visible = false;
   const boxWire = new THREE.Mesh(
     new THREE.BoxGeometry(sx + 0.08, sy + 0.08, sz + 0.08),
     new THREE.MeshBasicMaterial({ color: 0x7d8a5f, wireframe: true, transparent: true, opacity: 0.9, depthTest: false })
@@ -3991,6 +4063,7 @@ function selectStaticLevelVisualFromHit(hit) {
     origCenter: [cx, cy, cz],
     bboxSize: [sx, sy, sz]
   };
+  proxyGroup.userData.proxySurfaceMesh = proxyMesh;
   proxyGroup.add(proxyMesh);
   proxyGroup.add(boxWire);
   mapScene.add(proxyGroup);

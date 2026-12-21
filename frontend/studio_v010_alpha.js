@@ -2597,7 +2597,23 @@
     }
   };
 
+  window.beginStudioObjectGizmoDrag = function (threeGroup) {
+    if (!guardSingleUnlockedSelection("Transform")) {
+      renderPlaced3DObjectsOnMap();
+      return false;
+    }
+    const id = threeGroup?.userData?.studioObjectId;
+    const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
+    if (!obj) return false;
+    window._studioGizmoDragPrev = {
+      x: obj.x, y: obj.y, z: obj.z, rot_y: obj.rot_y, scale: obj.scale,
+    };
+    return true;
+  };
+
   window.syncStudioObjectGizmoLive = function (threeGroup) {
+    if (!window._transformDragging) return;
+    if (!guardSingleUnlockedSelection("Transform")) return;
     const id = threeGroup?.userData?.studioObjectId;
     const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
     if (!obj) return;
@@ -2605,8 +2621,21 @@
     obj.y = Number(threeGroup.position.y.toFixed(3));
     obj.z = Number(threeGroup.position.z.toFixed(3));
     obj.rot_y = Number((((threeGroup.rotation.y * 180) / Math.PI) % 360).toFixed(1));
-    obj.scale = Number((threeGroup.scale.x || 1.0).toFixed(2));
+    const sx = threeGroup.scale.x || 1.0;
+    const sy = threeGroup.scale.y || 1.0;
+    const sz = threeGroup.scale.z || 1.0;
+    const uniform = Number((((sx + sy + sz) / 3) || 1.0).toFixed(2));
+    obj.scale = uniform;
+    if (Math.abs(sx - uniform) > 0.0005 || Math.abs(sy - uniform) > 0.0005
+        || Math.abs(sz - uniform) > 0.0005) {
+      threeGroup.scale.set(uniform, uniform, uniform);
+    }
     syncInspectorToStudioObject(obj);
+    const ring = window.selectionRingMesh;
+    if (ring) {
+      ring.position.set(obj.x, obj.y + 0.12, obj.z);
+      ring.visible = true;
+    }
   };
 
   window.commitStudioObjectGizmoTransform = async function (threeGroup, opts) {
@@ -2622,8 +2651,9 @@
     // failed commit rolls back instead of leaving the viewport/list
     // diverged from the backend state (network/non-JSON failures
     // were unhandled rejections before).
-    const prevTransform = { x: obj.x, y: obj.y, z: obj.z,
-      rot_y: obj.rot_y, scale: obj.scale };
+    const prevTransform = window._studioGizmoDragPrev || {
+      x: obj.x, y: obj.y, z: obj.z, rot_y: obj.rot_y, scale: obj.scale,
+    };
     window.syncStudioObjectGizmoLive(threeGroup);
     const o = opts || {};
     let res;
@@ -2658,6 +2688,13 @@
       window.recordPlacedObjectHistory?.(o.label || `Transform placed object '${obj.name || obj.id}'`, {
         coalesceKey: o.coalesceKey || null,
       });
+      renderPlaced3DObjectsOnMap();
+      syncInspectorToStudioObject(obj);
+      const ring = window.selectionRingMesh;
+      if (ring) {
+        ring.position.set(obj.x, obj.y + 0.12, obj.z);
+        ring.visible = true;
+      }
     } else if (res && !res.ok) {
       Object.assign(obj, prevTransform);
       renderPlaced3DObjectsOnMap();
@@ -2666,6 +2703,7 @@
         `Transform failed: ${window.studioBackendError(res)}`
         + " -- object restored to its previous position.", true);
     }
+    window._studioGizmoDragPrev = null;
     await pollConsoleLogs();
     return res;
   };
@@ -3071,7 +3109,7 @@
   // only; with a multi-selection or a locked primary they refuse
   // honestly instead of silently touching one of many / a locked
   // object (the backend would refuse the lock case anyway).
-  function guardSingleUnlockedSelection(action) {
+  window.guardSingleUnlockedSelection = function guardSingleUnlockedSelection(action) {
     const ids = effectiveSelectedPlacedIds();
     if (ids.length > 1) {
       window.showStudioToast?.(
@@ -3091,7 +3129,7 @@
       return false;
     }
     return true;
-  }
+  };
   function placedFilterState() {
     return {
       query: document.getElementById("inpPlacedSearch")?.value || "",
