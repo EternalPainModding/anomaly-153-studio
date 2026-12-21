@@ -110,7 +110,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
   ];
 
   const CORE_TABS = new Set(['map', 'quests', 'ogf', 'pack', 'howto']);
-  const LAB_TABS = new Set(['ogf', 'ltx', 'particles', 'sdk07']);
+  const LAB_TABS = new Set(['ltx', 'particles', 'sdk07']);
 
   let currentSegment = 'core'; // 'core' | 'lab' | 'all'
 
@@ -842,7 +842,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       if (inspectorBody) {
         drawer = document.createElement('div');
         drawer.id = 'landscapeCraterCard';
-        drawer.className = 'stat-card';
+        drawer.className = 'stat-card studio-lab-stub';
         drawer.style.cssText = 'border-left:3px solid #c58a3a; background:#2c3133; margin-top:8px;';
         drawer.innerHTML = `
           <div style="font-weight:700;font-size:11px;color:#c58a3a;text-transform:uppercase;margin-bottom:6px;">
@@ -941,6 +941,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     if (mapDrawer && !document.getElementById("btnNavMeshTools")) {
       const bar = document.createElement("div");
       bar.id = "sdk07CoreMapActions";
+      bar.classList.add("studio-lab-stub");
       bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding:6px;background:rgba(20,26,34,0.9);border:1px solid #3b4044;border-radius:6px;";
       bar.innerHTML = `
         <button id="btnNavMeshTools" type="button" disabled title="Not in this build (backend 503)" style="padding:5px 9px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;">xrAI NavMesh-Builder — not in this build</button>
@@ -985,6 +986,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     if (ogfToolbar && !document.getElementById("btnPatchOgfBinary")) {
       const b = document.createElement("button");
       b.id = "btnPatchOgfBinary";
+      b.classList.add("studio-lab-stub");
       b.type = "button";
       b.textContent = "ActorEditor: Binary Patch OGF — not in this build";
       b.disabled = true;
@@ -996,6 +998,7 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     const sdkTab = document.getElementById("tab-sdk07");
     if (sdkTab && !document.getElementById("btnGenerateThmDds")) {
       const wrap = document.createElement("div");
+      wrap.className = "studio-lab-stub";
       wrap.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:8px;width:250px;flex:none;align-self:flex-start;";
       wrap.innerHTML = `
         <button id="btnGenerateThmDds" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:12px;font-weight:600;">Texture Pipeline: Generate .dds + .thm — not in this build</button>

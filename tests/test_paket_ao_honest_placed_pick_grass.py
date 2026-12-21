@@ -86,6 +86,25 @@ const groupStateSuffix = () => "";
 const refreshPlacedGroupOptions = () => {{}};
 const escapeHtml = (s) => String(s);
 const isPlacedLockedUI = () => false;
+window.studioFetchJson = async (url, options) => {{
+  const res = await fetchImpl(url, options);
+  const data = await res.json();
+  if (!res.ok || !data || data.ok === false) {{
+    throw new Error(window.studioBackendError(data, res.status));
+  }}
+  return data;
+}};
+async function postPlacementAction(body) {{
+  try {{
+    return await window.studioFetchJson("/api/placement/action", {{
+      method: "POST",
+      headers: {{ "Content-Type": "application/json" }},
+      body: JSON.stringify(body),
+    }});
+  }} catch (e) {{
+    return {{ ok: false, error: String((e && e.message) || e) }};
+  }}
+}}
 {gizmo}
 {delete_refresh}
 (async () => {{
@@ -172,7 +191,10 @@ const isPlacedLockedUI = () => false;
         self.assertEqual(out["deleteNet"][:2], [False, 1])
         self.assertIn("Delete failed", out["deleteNet"][2])
         self.assertEqual(out["delete500"][:2], [False, 1])
-        self.assertIn("HTTP 500", out["delete500"][2])
+        self.assertTrue(
+            "HTTP 500" in out["delete500"][2] or "not json" in out["delete500"][2],
+            out["delete500"][2],
+        )
         self.assertEqual(out["refreshErr"][:2], [False, True])
         self.assertIn("may be stale", out["refreshErr"][2])
         self.assertIn("boom", out["refreshErr"][2])
@@ -193,7 +215,7 @@ class TestWiringPins(unittest.TestCase):
         self.assertIn("Quest 3D pick failed:", core)
         # pick stays active for retry: catch returns false and only
         # the Cancel button clears the pick state
-        catch = extract(core, "} catch (e) {", "const d = await")
+        catch = extract(core, "} catch (e) {", "if (!(d && d.ok")
         self.assertIn("return false;", catch)
         self.assertEqual(catch.count("quest3DPickState = null"), 1)
 

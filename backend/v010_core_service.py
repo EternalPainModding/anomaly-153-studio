@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import studio_context  # noqa: E402
 from studio_root import get_studio_root  # noqa: E402
 from path_security import (  # noqa: E402
     escape_xml_attr,
@@ -1237,6 +1238,36 @@ def _rebind_placed_ai(level, entries, find_nearest_ai_fn, op):
     return rebound
 
 
+_PLACEMENT_CATEGORIES = frozenset({
+    "item", "weapon", "npc", "mutant", "artefact", "stash",
+    "logic", "quest_target", "clone",
+})
+
+
+def normalize_placement_category(section: str, category: str) -> str:
+    """Map editor categories to engine-safe spawn kinds (alife_create section)."""
+    sec = (section or "").strip().lower()
+    cat = (category or "").strip().lower()
+    if sec.startswith("wpn_"):
+        return "weapon"
+    if sec.startswith(("ammo_", "grenade_")):
+        return "item"
+    if sec.startswith("af_"):
+        return "artefact"
+    if cat in _PLACEMENT_CATEGORIES:
+        if cat == "npc" and sec.startswith("wpn_"):
+            return "weapon"
+        return cat
+    if sec.startswith(("dev_", "medkit", "bandage", "quest_", "device_", "box_",
+                       "inv_")):
+        return "item"
+    if "stalker" in sec or sec.startswith("sim_"):
+        return "npc"
+    if sec.startswith(("boar_", "dog_", "cat_", "tushkano_", "rat_", "crow_")):
+        return "mutant"
+    return cat or "item"
+
+
 def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Dict[str, Any]:
     """Placement CRUD.  Audit fix: EVERYTHING is validated before any
     mutation or undo snapshot -- an unknown op or a bad coordinate
@@ -1292,7 +1323,10 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             mesh = body["mesh"].strip()
         else:
             mesh = _placement_str(body, "mesh", "actors\\stalker_ecologist\\stalker_ecolog.ogf", problems)
-        category = _placement_str(body, "category", "npc", problems)
+        category = normalize_placement_category(
+            section,
+            _placement_str(body, "category", "item", problems),
+        )
         x = round(_placement_number(body, "x", -145.0, problems), 3)
         y = round(_placement_number(body, "y", -19.8, problems), 3)
         z = round(_placement_number(body, "z", -145.0, problems), 3)
@@ -1434,6 +1468,10 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                         "'group' must be at most 64 characters")
                 else:
                     updates[k] = body[k].strip()
+        if "category" in updates:
+            sec_for_cat = updates.get("section") or body.get("section") or ""
+            updates["category"] = normalize_placement_category(
+                sec_for_cat, updates["category"])
         if problems:
             return make_error_response(
                 "INVALID_PLACEMENT_PAYLOAD",
@@ -2527,6 +2565,8 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                         f"at most {cap} characters")
                     val = default
                 entry[key] = val.strip() or default
+            entry["category"] = normalize_placement_category(
+                entry.get("section") or "", entry.get("category") or "item")
             if not entry["section"]:
                 problems.append(
                     f"{where} 'section' must not be empty")
@@ -3571,6 +3611,8 @@ def get_sdk_manifest(has_fast_cform: bool = True) -> Dict[str, Any]:
             "quest_softlock_validator": True,
             "quest_runtime_simulator": True,
             "hot_reload": True,
+            "console_exec": studio_context.QA_ENABLED,
+            "unavailable_features": sorted(studio_context.UNAVAILABLE_FEATURES),
         },
         "active_project": st.get("active_project", "default"),
         "endpoints": [

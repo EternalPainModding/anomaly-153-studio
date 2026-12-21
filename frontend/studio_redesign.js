@@ -4,6 +4,19 @@
 (function () {
   'use strict';
 
+  function applyExperimentalLabsVisibility() {
+    var on = window.studioStorageGet
+      && window.studioStorageGet('anomaly_studio_show_experimental_labs', '0') === '1';
+    document.body.classList.toggle('rd-show-experimental-labs', Boolean(on));
+  }
+  window.setShowExperimentalLabs = function (on) {
+    if (window.studioStorageSet) {
+      window.studioStorageSet('anomaly_studio_show_experimental_labs', on ? '1' : '0');
+    }
+    applyExperimentalLabsVisibility();
+  };
+  applyExperimentalLabsVisibility();
+
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -206,6 +219,7 @@
     body.appendChild(hist);
     if (landscape) {
       var more = section('Landscape', false);
+      more.classList.add('studio-lab-stub', 'rd-landscape-section');
       more._body.appendChild(landscape);
       body.appendChild(more);
     }
@@ -219,9 +233,10 @@
     btn.title = 'Collapse / expand console';
     btn.setAttribute('aria-label', 'Collapse or expand console');
     btn.addEventListener('click', function () {
-      var collapsed = document.body.classList.toggle('rd-console-collapsed');
-      btn.textContent = collapsed ? '▸' : '▾';
-      window.dispatchEvent(new Event('resize'));
+      if (typeof window.setStudioConsoleCollapsed === 'function') {
+        var collapsed = !document.body.classList.contains('rd-console-collapsed');
+        window.setStudioConsoleCollapsed(collapsed);
+      }
     });
     bar.appendChild(btn);
     bar.dataset.rdToggle = '1';
@@ -251,9 +266,15 @@
     try { groupQuestToolbar(); } catch (e) { /* presentation only */ }
     try { groupInspector(); } catch (e) { /* presentation only */ }
     try { consoleToggle(); } catch (e) { /* presentation only */ }
+    try {
+      if (typeof window.setStudioConsoleCollapsed === 'function'
+          && document.getElementById('studioConsolePanel')) {
+        window.setStudioConsoleCollapsed(
+          document.body.classList.contains('rd-console-collapsed'));
+      }
+    } catch (e) { /* presentation only */ }
   }
 
-  document.body.classList.add('rd-console-collapsed');
   apply();
   setTimeout(function(){window.dispatchEvent(new Event('resize'));},600);
   var tries = 0;
