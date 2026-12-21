@@ -46,6 +46,7 @@ After slice 1: **971 passed, 1 skipped, 0 failed** (+13 new tests in `tests/test
 After M1.1: **977 passed, 1 skipped, 0 failed** (+6 new tests in `tests/test_m11_export_hardening.py`).
 After M1.2: **986 ran, 985 passed, 1 skipped, 0 failed** (+9 new tests in `tests/test_m12_play_in_engine_settings.py`, 246 lines).
 After M1.3: **993 ran, 992 passed, 1 skipped, 0 failed** (+7 new tests in `tests/test_m13_db0_vfs_hardening.py`, ~130 lines).
+After M1.4: **1005 ran, 1004 passed, 1 skipped, 0 failed** (+12 new tests in `tests/test_m14_viewport_gizmo_bugfixes.py`, ~190 lines).
 
 ## Completed this round
 
@@ -132,9 +133,39 @@ After M1.3: **993 ran, 992 passed, 1 skipped, 0 failed** (+7 new tests in `tests
 - Verified: `py_compile` clean; `python3 -m unittest discover -s tests` →
   993 ran, 992 passed, 1 skipped, 0 failed.
 
+**M1.4 — 3D Viewport & Transform Gizmo Bugfixes (§1–§2) — `[x]`.**
+- All seven fix areas verified present in the baseline source (no code change
+  required; fixes already battle-tested in-tree):
+  - §1 Static level visual selection = wireframe bounding box with
+    `depthTest: false` (`selectStaticLevelVisualFromHit`), no coplanar proxy
+    surface over `cformMeshes[1]`, gizmo detached, read-only inspector;
+    dynamic near plane floor raised to `0.1` (`animate()`).
+  - §2.1 `beginStudioObjectGizmoDrag()` captures `_studioGizmoDragPrev` on
+    drag start + `guardSingleUnlockedSelection("Transform")` (refuses locked/
+    multi); `commitStudioObjectGizmoTransform()` rolls back to the drag-start
+    snapshot via `Object.assign(obj, prevTransform)` + `applyStudioObjectDataToGroup`.
+  - §2.2 `spawnSingle3DOgfInMap()` merges child userData only and preserves
+    root `visual`, so `refreshSpawn3DOgfSceneAfterHistory()` does not dispose
+    re-loaded spawn OGF models.
+  - §2.3 Late OGF load defers `transformControl.attach()` via
+    `_pendingGizmoReattach` while `_transformDragging`; applied on drag end
+    in the `dragging-changed` handler.
+  - §2.4 Gizmo `change` handler always persists `sp.rotation = sp.angle`
+    (all 3 axes) while dragging — normal-align pitch/roll not dropped on Move save.
+  - §2.5 `syncStudioObjectGizmoLive()` moves `selectionRingMesh`;
+    `commitStudioObjectGizmoTransform()` → `refreshPlacedObjectUiAfterTransform()`
+    → `refreshPlacedEntityListDropdown()` keeps placed list + ring synced.
+  - §2.6 `change` early-returns `if (!window._transformDragging) return;`;
+    `readStudioObjectTransformFromGroup()` averages `(sx+sy+sz)/3` for uniform scale.
+- New tests: `tests/test_m14_viewport_gizmo_bugfixes.py` (~190 lines, 12
+  structural regression tests locking each fix above as a source invariant).
+- Verified: `py_compile` clean; frontend untouched (no JS changes);
+  `python3 -m unittest discover -s tests` → 1005 ran, 1004 passed, 1 skipped,
+  0 failed.
+
 ## In progress this round
 
-None — M1.2 complete.
+None — M1.4 complete (all §1–§2 fixes verified present in baseline; regression tests added).
 
 ## Queued for later rounds
 
