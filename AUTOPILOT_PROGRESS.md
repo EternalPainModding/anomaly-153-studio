@@ -11,7 +11,8 @@ re-exports and unit tests for every extracted piece.
 | frontend/studio_pro_tabs.js | 6562 | backlog |
 | frontend/index.html | 5036 | backlog |
 | frontend/studio_v010_alpha.js | 4580 | backlog |
-| backend/v010_core_service.py | 4542 | IN PROGRESS (slice 1 below) |
+| backend/v010_core_service.py | 4423 | done (was 4542, -119 lines via slice 1) |
+| backend/placement_validation.py | 172 | new (slice 1) |
 | backend/server.py | 2026 | backlog |
 | backend/db0_vfs.py | 1570 | backlog |
 | backend/quest_logic_service.py | 1570 | backlog |
@@ -41,25 +42,37 @@ re-exports and unit tests for every extracted piece.
 | frontend/studio_redesign.js | 293 | ok |
 
 Baseline tests: `python3 -m unittest discover -s tests` → **958 passed, 1 skipped, 0 failed**.
+After slice 1: **971 passed, 1 skipped, 0 failed** (+13 new tests in `tests/test_placement_validation.py`).
 
 ## Completed this round
 
-None yet (this is round 1).
+**Slice 1: Extract placement validation out of `backend/v010_core_service.py`.**
+- New module `backend/placement_validation.py` (172 lines): `_PLACEMENT_CATEGORIES`,
+  `MAX_GROUP_ASSIGN_IDS`, `normalize_placement_category`, `_placement_number`,
+  `_placement_int`, `_placement_str`, `_placement_ids`, `_placement_targets`.
+- Pure functions: no global state, no locks, no console side effects, no circular
+  imports (the module imports nothing from the backend). Error results are plain
+  dicts in the same shape as `make_error_response`; callers return them unchanged,
+  so API behavior is identical.
+- `backend/v010_core_service.py`: 4542 → 4423 lines (-119). Imports the helpers from
+  `placement_validation`; re-exports `normalize_placement_category` and
+  `MAX_GROUP_ASSIGN_IDS` so existing importers (`v010.normalize_placement_category`,
+  `v010.MAX_GROUP_ASSIGN_IDS`) and tests stay green. `handle_placement_action`
+  behavior unchanged.
+- New tests: `tests/test_placement_validation.py` (150 lines) covering category
+  mapping, scalar coercion, id validation/deduplication, and target resolution.
+- Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 971 passed,
+  1 skipped, 0 failed.
 
 ## In progress this round
 
-**Slice 1: Extract placement validation out of `backend/v010_core_service.py`.**
-- New module `backend/placement_validation.py`: `_PLACEMENT_CATEGORIES`,
-  `normalize_placement_category`, `_placement_number`, `_placement_int`,
-  `_placement_str`, `_placement_ids`, `_placement_targets`.
-- Pure functions (no global state, no circular imports), so all existing
-  imports/tests stay green via a `normalize_placement_category` re-export.
-- `v010_core_service.py` imports the private helpers and keeps `handle_placement_action`
-  behavior identical (callers still wrap results through `make_error_response`).
-- New tests: `tests/test_placement_validation.py`.
+None — slice 1 complete.
 
-Queued for later rounds (note: these touch globals that `test_qa_fixes_20261220.py`
-patches via `v010.<name>`, so they need shared-state handling or a test review):
+## Queued for later rounds
+
+(note: these touch globals that `test_qa_fixes_20261220.py` patches via
+`v010.<name>`, so they need shared-state handling or a test review):
 - log ring buffer + `make_error_response` → `backend/console_log.py`
 - autosave / undo / redo → `backend/autosave_service.py`
 - placement CRUD (`handle_placement_action`) → `backend/placement_actions.py`
+  (can now build on `backend/placement_validation.py`)
