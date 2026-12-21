@@ -60,6 +60,7 @@ class TestPlacedObjectHonesty(unittest.TestCase):
 let toasts = [];
 let fetchImpl = null;
 global.fetch = (...a) => fetchImpl(...a);
+global.document = {{ getElementById: () => null }};
 global.window = {{
   currentLevel: "l01_escape",
   placedStudioObjects: [{{id: "o1", x: 1, y: 2, z: 3,
@@ -111,7 +112,10 @@ const isPlacedLockedUI = () => false;
   res = await window.commitStudioObjectGizmoTransform(group);
   out.gizmoErr = [res.ok, window.placedStudioObjects[0].x,
                   toasts[toasts.length - 1][0]];
-  // gizmo commit success keeps the new transform
+  // gizmo commit success reads the group pose (rollback paths reset it)
+  group.position.set(99, 99, 99);
+  group.rotation.y = Math.PI;
+  group.scale.set(2, 2, 2);
   fetchImpl = async () => ({{ok: true, status: 200,
     json: async () => ({{ok: true, changed: true}})}});
   res = await window.commitStudioObjectGizmoTransform(group);
