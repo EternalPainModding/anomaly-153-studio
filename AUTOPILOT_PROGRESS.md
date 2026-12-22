@@ -23,6 +23,7 @@ re-exports and unit tests for every extracted piece.
 | backend/dialog_dxml_linker_service.py | 1082 | backlog |
 | backend/export_bundle.py | 1033 | backlog |
 | backend/export_service.py | 653 | new (slice: export service) |
+| backend/quest_validation_service.py | 740 | new (slice: quest validation) |
 | backend/promzone_merc_service.py | 1028 | backlog |
 | backend/smart_terrain_waypoint_service.py | 1021 | backlog |
 | backend/project_service.py | 981 | backlog |
@@ -56,6 +57,7 @@ After autosave slice (M2.1): **1041 ran, 1040 passed, 1 skipped, 0 failed** (+23
 After placement_actions slice (M2.1): **1060 ran, 1059 passed, 1 skipped, 0 failed** (+19 new tests in `tests/test_m21_placement_actions.py`).
 After spawn_check_service slice (M2.1): **1081 ran, 1080 passed, 1 skipped, 0 failed** (+21 new tests in `tests/test_m21_spawn_check_service.py`, 404 lines).
 After export_service slice (M2.1): **1108 ran, 1107 passed, 1 skipped, 0 failed** (+27 new tests in `tests/test_m21_export_service.py`, 531 lines; `backend/export_service.py` 653 lines).
+After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped, 0 failed** (+27 new tests in `tests/test_m21_quest_validation_service.py`, 321 lines; `backend/quest_validation_service.py` 740 lines; 0 regressions).
 
 ## Completed this round
 
@@ -206,7 +208,36 @@ After export_service slice (M2.1): **1108 ran, 1107 passed, 1 skipped, 0 failed*
   1 skipped, 0 failed** (baseline 1081 ran, 1080 passed, 1 skipped, 0 failed;
   +27 new tests, 0 regressions).
 
+**Completed this round — M2.1 `quest_validation_service` slice.**
+- `backend/quest_validation_service.py` (740 lines) already contained the
+  full extracted implementation (`extract_quest_references`,
+  `validate_quest_or_dialog_graph` + `_known_by_kind`/`_ref_resolved`/
+  `_known_reference_ids`, info-portion simulation, pin-schema migration).
+  Verified byte-for-byte behaviorally identical to the v010 duplicates it
+  replaces (only cosmetic diffs: type annotations, comment placement).
+- `v010_core_service.py` keeps its own backward-compatible self-contained
+  shims over its own module-level globals (same precedent as `console_log`,
+  `autosave_service`, `placement_actions`, `spawn_check_service`,
+  `export_service`), so `mock.patch.object(v010, "NAME")` tests and all
+  existing importers (`server.py`, `promzone_base_service.py`,
+  `promzone_merc_service.py`, `export_service.py`) keep working unchanged.
+  No v010 changes required.
+- New direct tests: `tests/test_m21_quest_validation_service.py` (321 lines,
+  27 tests): reference extraction (functor calls, plain target tokens,
+  engine target_functor skip, guided fields, dedup), reference-resolution
+  helpers (dict/list known_refs, placed objects/spawn refs, bound_object
+  any-bucket), graph validation (duplicate/missing ids, self-loop, orphan
+  warn-vs-info, no-entry softlock, condlist syntax, dangling edge,
+  missing bound reference, refs_complete gating, simulation order/roots/
+  terminals/cycle, give_task playthrough gating, malformed payloads,
+  pin schema output), and v010 shim patchability + v010/qvs consistency.
+- Verified: `py_compile` clean on all modified/added `.py`;
+  `python3 -m unittest discover -s tests` → **1135 ran, 1134 passed,
+  1 skipped, 0 failed** (baseline 1108 ran, 1107 passed, 1 skipped, 0
+  failed; +27 new tests, 0 regressions).
+
 ## Queued for later rounds
 
-(note: these touch globals that `test_qa_fixes_20261220.py` patches via
-`v010.<name>`, so they need shared-state handling or a test review):
+(note: `debug_console_service` touches globals that
+`test_qa_fixes_20261220.py` patches via `v010.<name>`, so it needs
+shared-state handling or a test review):
