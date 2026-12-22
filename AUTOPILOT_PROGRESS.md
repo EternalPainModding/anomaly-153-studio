@@ -374,6 +374,15 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - Verified: `py_compile` clean on all 3 modified files; simulated no-Pillow CI via `mock.patch.object(tp, "Image", None)` (bomb/pitch → `ValueError`, decode → `RuntimeError`); `python3 -m unittest discover -s tests` → **1225 ran, OK (skipped=1, 0 failed)** (baseline 1224 ran; +1 new test, 0 regressions). Frontend untouched (no JS changes; no `node --check` / browser check needed).
 - `docs/REVIEW_INBOX.md` now has zero open P0/P1 items.
 
+## Completed this round — M2.3 slice 2: shared frontend i18n module
+
+**M2.3 — Strangler-Split Frontend Monoliths — `[~]` (slice 2 of several; slices remain).**
+- New module `frontend/modules/i18n.js` (~220 lines): plain ES module, no DOM/fetch/localStorage (runs headless under Node). Holds the EN/RU dictionary moved **verbatim** out of `frontend/index.html` (no strings changed), plus `createI18n()` factory with `setLanguage` / `translate` / `dictFor` / `languages` / `currentLang`. In the browser it is exposed as `window.createStudioI18n` and `window.studioI18n` singleton.
+- `frontend/index.html` (5036 → 4896 lines, −140): inline `I18N` dictionary block removed; loads `<script type="module" src="/modules/i18n.js?v=m23_slice_2"></script>`; `setLanguage()` now delegates translation state + dictionary to the module (live-path wiring, zero dead sidecar copies; module is deferred and ready before `DOMContentLoaded`/`initApp`).
+- New tests: `tests/m23_i18n_node_test.js` (12 real logic checks under Node: dictionary branches, ru⊆en key coverage, unknown-key fallback, lang normalization, instance independence) + `tests/test_m23_i18n.py` (Node suite runner + `node --check`).
+- Verified: `node --check frontend/modules/i18n.js` clean; Node suite `I18N_NODE_TESTS_PASS 12`; `py_compile` clean on new `.py`; `python3 -m unittest discover -s tests` → **1227 ran, OK (skipped=1, 0 failed)** vs. 1225 baseline (+2 tests, 0 regressions); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, WebGL supported, live canvas 1700×1207 px visible. Nav-tab click "stable" timeouts reproduce **identically on the unmodified baseline** (verified via `git stash`) — environmental under current load, not caused by this slice; `force:true` clicks all 6 visible tabs.
+- M2.3 stays `[~]`: `frontend/studio_pro_tabs.js` (6562), `frontend/studio_v010_alpha.js` (4580) and `index.html` (4896) still need further slicing before the exit criteria (measurable shrink + genuine delegation + clean browser smoke) are met.
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that

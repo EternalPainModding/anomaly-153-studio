@@ -13,6 +13,7 @@
   <script src="studio_utils.js"></script>
   <script src="studio_history.js"></script>
   <script src="studio_quest_wire.js"></script>
+  <script type="module" src="/modules/i18n.js?v=m23_slice_2"></script>
   <style>
     :root {
       --bg-dark: #202326;
@@ -654,168 +655,27 @@
 </div>
 
 <script>
-// === MULTILINGUAL I18N DICTIONARY (DE / EN / RU) ===
-const I18N = {
-  
-  en: {
-    app_title: "S.T.A.L.K.E.R. ANOMALY 1.5.3 STUDIO",
-    app_badge: "Open-Source Map Editor & RE Toolkit",
-    tab_map: "1. 3D Map & Spawn Editor",
-    tab_ogf: "2. 3D OGF Model Viewer",
-    tab_ltx: "3. LTX Config Editor",
-    tab_pack: "4. Addons & DB0 Packer",
-    levels_header: "Levels",
-    spawns_header: "Level Spawns",
-    search_level: "Search level (e.g. pripyat, zaton)...",
-    search_spawn: "Filter spawn / section / .ogf...",
-    layers_label: "Layers:",
-    lbl_terrain: "Terrain",
-    lbl_buildings: "Buildings & Props",
-    lbl_water: "Water",
-    lbl_trees: "Trees (CFORM)",
-    lbl_bushes: "Bushes (Collision)",
-    lbl_borders: "Fake Walls",
-    lbl_ai: "AI nodes, view only (Z)",
-    lbl_spawns: "Spawns",
-    lbl_spawn_ogf: "3D Spawn OGFs",
-    lbl_patrols: "Patrols",
-    lbl_wireframe: "Wireframe",
-    btn_reset_cam: "Reset Camera",
-    btn_load_more_ogf: "Load +40 3D Assets",
-    inspector_header: "Level & Spawn Inspector",
-    btn_save: "Save",
-    active_level_lbl: "Active Level",
-    fld_entity_name: "Selected Spawn (Entity Name)",
-    fld_section_name: "LTX Section Name",
-    fld_visual_ogf: "3D Visual (.ogf Mesh)",
-    fld_pos: "Position (X, Y, Z)",
-    fld_rot: "Rotation (X, Y, Z in degrees)",
-    btn_dup_spawn: "+ Duplicate Spawn Here",
-    btn_del_spawn: "Delete / Del",
-    btn_mode_move: "Move",
-    btn_mode_rotate: "Rotate",
-    btn_mode_place: "Click-Spawn",
-    btn_snap_ground: "Snap to Ground (G)",
-    preset_inspector: "Preset: Inspector (right)",
-    preset_clone: "Clone Selected",
-    preset_stalker: "Stalker (sim_default_stalker_0)",
-    preset_bandit: "‍Bandit (sim_default_bandit_0)",
-    preset_boar: "Mutant: Boar (boar_normal)",
-    preset_medkit: "Item: Medkit (medkit)",
-    preset_box: "Physics Crate (box_wood_01)",
-    preset_smart: "Smart Terrain (smart_terrain)",
-    preset_anomaly: "Anomaly Zone (zone_mine_gravitational_weak)",
-    snap_off: "Snap: Off",
-    snap_05: "Snap: 0.5m / 15°",
-    snap_10: "Snap: 1.0m / 15°",
-    snap_15deg: "Snap: 15°",
-    ogf_models_header: "OGF 3D Models",
-    search_ogf: "Search model (e.g. ak74, stalker, boar)...",
-    lbl_real_dds: "Real .DDS Textures",
-    ogf_meta_header: "OGF Mesh, UV & Bone Details",
-    ltx_files_header: "LTX Configs",
-    search_ltx: "Search config (e.g. w_ak74, m_stalker)...",
-    btn_save_ltx: "Save LTX File",
-    ltx_overrides_header: "Project Overrides",
-    addons_title: "Mounted .db0 VFS & Game Profile Status",
-    addons_desc: "All additional games/mods remain strictly separated from base S.T.A.L.K.E.R. Anomaly 1.5.3 inside addons/<id>/ and can be toggled or combined on demand.",
-    packer_title: "Direct .db0 Mod Archive Builder & TOC Verifier",
-    packer_desc: "Compiles your edited quests, dialogs, string tables (EN/RU), and placed 3D objects directly into a verified S.T.A.L.K.E.R. Anomaly 1.5.3 .db0 archive.",
-    packer_src_lbl: "Source folder in tools/_unpacked/",
-    packer_out_lbl: "Output filename in mods/",
-    btn_build_db: "Build .db0 Mod Archive Now"
-  },
-  ru: {
-    app_title: "S.T.A.L.K.E.R. ANOMALY 1.5.3 STUDIO",
-    app_badge: "Открытый 3D-редактор карт и RE-инструментарий",
-    tab_map: "1. 3D Карта и Спавны",
-    tab_ogf: "2. 3D Просмотр OGF",
-    tab_ltx: "3. Редактор LTX",
-    tab_pack: "4. Аддоны и Сборщик DB0",
-    levels_header: "Локации",
-    spawns_header: "Спавны на локации",
-    search_level: "Поиск локации (напр. pripyat, zaton)...",
-    search_spawn: "Фильтр спавна / секции / .ogf...",
-    layers_label: "Слои:",
-    lbl_terrain: "Террейн",
-    lbl_buildings: "Здания и объекты",
-    lbl_water: "Вода",
-    lbl_trees: "Деревья (CFORM)",
-    lbl_bushes: "Кусты (коллизия)",
-    lbl_borders: "Фейк-стены",
-    lbl_ai: "ИИ-сетка (AI)",
-    lbl_spawns: "Спавны",
-    lbl_spawn_ogf: "3D OGF спавнов",
-    lbl_patrols: "Патрули",
-    lbl_wireframe: "Сетка",
-    btn_reset_cam: "Сброс камеры",
-    btn_load_more_ogf: "+40 3D-моделей",
-    inspector_header: "Инспектор локации и спавна",
-    btn_save: "Сохранить",
-    active_level_lbl: "Активная локация",
-    fld_entity_name: "Выбранный спавн (Имя объекта)",
-    fld_section_name: "Секция LTX",
-    fld_visual_ogf: "3D Модель (.ogf)",
-    fld_pos: "Позиция (X, Y, Z)",
-    fld_rot: "Вращение (X, Y, Z в рад)",
-    btn_dup_spawn: "+ Дублировать спавн здесь",
-    btn_del_spawn: "Удалить / Del",
-    btn_mode_move: "Двигать",
-    btn_mode_rotate: "Вращать",
-    btn_mode_place: "Клик-спавн",
-    btn_snap_ground: "На землю (G)",
-    preset_inspector: "Пресет: инспектор (справа)",
-    preset_clone: "Клонировать выбранный",
-    preset_stalker: "Сталкер (sim_default_stalker_0)",
-    preset_bandit: "‍Бандит (sim_default_bandit_0)",
-    preset_boar: "Мутант: Кабан (boar_normal)",
-    preset_medkit: "Предмет: Аптечка (medkit)",
-    preset_box: "Физический ящик (box_wood_01)",
-    preset_smart: "Смарт-террейн (smart_terrain)",
-    preset_anomaly: "Аномалия (zone_mine_gravitational_weak)",
-    snap_off: "Привязка: Выкл",
-    snap_05: "Привязка: 0.5м / 15°",
-    snap_10: "Привязка: 1.0м / 15°",
-    snap_15deg: "Привязка: 15°",
-    ogf_models_header: "3D-модели OGF",
-    search_ogf: "Поиск модели (напр. ak74, stalker, boar)...",
-    lbl_real_dds: "Реальные .DDS текстуры",
-    ogf_meta_header: "Детали меша, UV и костей OGF",
-    ltx_files_header: "Конфиги LTX",
-    search_ltx: "Поиск конфига (напр. w_ak74, m_stalker)...",
-    btn_save_ltx: "Сохранить файл LTX",
-    ltx_overrides_header: "Переопределения проекта",
-    addons_title: "Модульный менеджер аддонов (Строго раздельно)",
-    addons_desc: "Все дополнительные моды хранятся строго отдельно от базовой S.T.A.L.K.E.R. Anomaly 1.5.3 в папке addons/<id>/ и могут подключаться по выбору.",
-    packer_title: "Сборщик архивов .db0 в один клик",
-    packer_desc: "Упаковывает изменённые файлы в архив XDB0 (LZHUFF) или DB02 (ZSTD) в папку mods/.",
-    packer_src_lbl: "Исходная папка в tools/_unpacked/",
-    packer_out_lbl: "Имя выходного файла в mods/",
-    btn_build_db: "Собрать .db0 архив"
-  }
-};
-
 let currentLang = window.studioStorageGet('anomaly_studio_lang', 'en') === 'ru' ? 'ru' : 'en'; // Paket AQ: throwing storage must not abort the inline script
 function setLanguage(lang) {
   lang = lang === 'ru' ? 'ru' : 'en';
   currentLang = lang;
   window.currentLang = lang;
+  if (window.studioI18n) window.studioI18n.setLanguage(lang); // dictionary + state: frontend/modules/i18n.js
   window.studioStorageSet('anomaly_studio_lang', lang); // Paket AQ: session-only + toast if storage blocked
+  const dict = window.studioI18n ? window.studioI18n.dictFor() : {};
   ['en','ru'].forEach(l => {
     const btn = document.getElementById('lang' + l.toUpperCase());
     if (btn) btn.classList.toggle('active', l === lang);
   });
-  const dict = I18N[lang] || I18N.en;
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const k = el.getAttribute('data-i18n');
-    if (dict && dict[k]) el.textContent = dict[k];
+    if (dict[k] != null) el.textContent = String(dict[k]);
   });
   document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
     const k = el.getAttribute('data-i18n-placeholder');
-    if (dict && dict[k]) el.placeholder = dict[k];
+    if (dict[k] != null) el.placeholder = String(dict[k]);
   });
 }
-
 let overviewData = null;
 let allLevels = [];
 let currentLevel = "l01_escape";
