@@ -234,11 +234,20 @@ class TestXssAndMisc(unittest.TestCase):
     def test_bookmarks_defensive_parse(self):
         pro = read("studio_pro_tabs.js")
         mod = read("modules/input_validation.js")
-        # Bookmark localStorage parsing is wrapped in try/catch so a
-        # corrupt or blocked store never kills the UI.
+        # Camera-bookmark load/save now delegate to the extracted module
+        # (frontend/modules/input_validation.js). The wrappers keep their
+        # defensive try/catch so a corrupt or blocked store never kills
+        # the UI, and the monolith no longer carries inline localStorage
+        # logic (zero dead inline copy).
         self.assertRegex(pro, r"function loadCameraBookmarks\(\)[\s\S]{0,160}try\s*\{")
-        self.assertIn("anomaly_cam_bookmarks_v1", pro)
-        # The extracted validator defensively rejects non-list payloads.
+        self.assertRegex(pro, r"function persistCameraBookmarks\(\)[\s\S]{0,160}try\s*\{")
+        self.assertIn("cameraBookmarkLoad(localStorage)", pro)
+        self.assertIn("cameraBookmarkSave(localStorage, cameraBookmarks)", pro)
+        self.assertNotIn("anomaly_cam_bookmarks_v1", pro)
+        # The storage key, defensive parse and pure save live in the module.
+        self.assertIn("anomaly_cam_bookmarks_v1", mod)
+        self.assertIn("export function cameraBookmarkLoad", mod)
+        self.assertIn("export function cameraBookmarkSave", mod)
         self.assertIn("if (!Array.isArray(parsed)) return [];", mod)
 
 

@@ -399,6 +399,17 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - Verified: `node --check frontend/modules/graph_layout.js` clean; `node --check frontend/studio_pro_tabs.js` clean; Node suite `GRAPH_LAYOUT_NODE_TESTS_PASS 17`; `py_compile` clean (no `.py` changed); `python3 -m unittest discover -s tests` → **1231 ran, OK (skipped=1, 0 failed)** (baseline 1231; 0 regressions). `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, WebGL supported, live canvas 1700×1207 px visible. Nav-tab click "stable" timeouts reproduce **identically on the unmodified baseline** — environmental under current load, not caused by this slice (pure logic dedup, no UI wiring changed).
 - Slices remain: `frontend/studio_pro_tabs.js` (6347), `frontend/studio_v010_alpha.js` (4464), `frontend/index.html` (4898) still need further slicing before the M2.3 exit criteria (measurable shrink + genuine delegation + clean browser smoke) are met, so M2.3 stays `[~]`.
 
+## Completed this round — M2.3 slice 6: camera-bookmark persistence delegated to input_validation.js
+
+**M2.3 — Strangler-Split Frontend Monoliths — `[~]` (slice 6 of several; slices remain).**
+
+- `frontend/modules/input_validation.js` (295 → 337 lines, +42): added pure `cameraBookmarkLoad(storage)` and `cameraBookmarkSave(storage, bookmarks)` — defensive localStorage load/save for camera bookmarks taking a storage-like argument (so the module runs headless under Node), key `anomaly_cam_bookmarks_v1` now owns the storage key once. Exposed via `createStudioInputValidation` factory (`window.studioInputValidation` singleton in-browser).
+- `frontend/studio_pro_tabs.js` (6347 lines, net ~0): `loadCameraBookmarks`/`persistCameraBookmarks` now delegate to `window.studioInputValidation.cameraBookmarkLoad(localStorage)` / `.cameraBookmarkSave(localStorage, cameraBookmarks)` inside defensive try/catch (never throws). Inline `anomaly_cam_bookmarks_v1` string removed from the monolith; zero dead inline localStorage copy.
+- `tests/m23_input_validation_node_test.js` (+7 checks): load/save with null storage, corrupt JSON → [], missing key → [], round-trip exact copy, throwing storage → false. Suite `INPUT_VALIDATION_NODE_TESTS_PASS 26` (was 19, +7), exit 0.
+- `tests/test_audit_frontend.py` `test_bookmarks_defensive_parse` updated: asserts the real modular wiring — delegation calls present in `studio_pro_tabs.js`, key + pure functions in `modules/input_validation.js`, inline `anomaly_cam_bookmarks_v1` removed from the monolith (mirrors the established roadmap rule: audit tests assert modular wiring, not inline monolith copies).
+- Verified: `node --check frontend/modules/input_validation.js` clean; `node --check frontend/studio_pro_tabs.js` clean; `py_compile` clean on `tests/test_m23_input_validation.py`; `python3 -m unittest discover -s tests` → **1231 ran, OK (skipped=1, 0 failed)** (baseline 1231; 0 regressions). `studio-browser-check` → `ok: true`, 0 pageErrors/consoleErrors/httpErrors, WebGL supported, live canvas 1700×1207 px visible, screenshot `/tmp/studio-browser-check/01_initial.png`.
+- Slices remain: `frontend/studio_pro_tabs.js` (6347), `frontend/studio_v010_alpha.js` (4464), `frontend/index.html` (4898) still need further slicing before the M2.3 exit criteria (measurable shrink + genuine delegation + clean browser smoke) are met, so M2.3 stays `[~]`.
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that

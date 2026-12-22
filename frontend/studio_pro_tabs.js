@@ -30,9 +30,11 @@
   let rulerPoints = [];
   let rulerGroup = null;
 
-  // Camera bookmarks are loaded lazily (loadCameraBookmarks) because the
-  // sanitizer now lives in frontend/modules/input_validation.js, which is
-  // a deferred ES module and therefore not ready at this IIFE's load time.
+  // Camera bookmark persistence now lives entirely in
+  // frontend/modules/input_validation.js (cameraBookmarkLoad /
+  // cameraBookmarkSave), which is a deferred ES module and therefore not
+  // ready at this IIFE's load time.  This file only owns the in-memory
+  // cache and delegates load/save to the module via localStorage.
   let cameraBookmarks = [];
   let cameraBookmarksLoaded = false;
 
@@ -41,8 +43,7 @@
     cameraBookmarksLoaded = true;
     try {
       cameraBookmarks = window.studioInputValidation
-        ? window.studioInputValidation.cameraBookmarkSanitizeList(
-            JSON.parse(localStorage.getItem("anomaly_cam_bookmarks_v1") || "[]"))
+        ? window.studioInputValidation.cameraBookmarkLoad(localStorage)
         : [];
     } catch (e) {
       cameraBookmarks = [];
@@ -51,9 +52,9 @@
 
   function persistCameraBookmarks() {
     try {
-      localStorage.setItem(
-        "anomaly_cam_bookmarks_v1", JSON.stringify(cameraBookmarks));
-      return true;
+      return window.studioInputValidation
+        ? window.studioInputValidation.cameraBookmarkSave(localStorage, cameraBookmarks)
+        : false;
     } catch (e) {
       return false;
     }

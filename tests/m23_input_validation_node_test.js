@@ -9,6 +9,8 @@ const assert = require("assert");
 const {
   cameraBookmarkSanitizeList,
   cameraBookmarkValidateName,
+  cameraBookmarkLoad,
+  cameraBookmarkSave,
   modArchiveSanitizeName,
   modArchiveSanitizeVersion,
   modArchiveValidateInput,
@@ -116,6 +118,68 @@ check("at cap of 100 existing bookmarks is rejected", () => {
 check("valid name passes through collapsed", () => {
   const res = cameraBookmarkValidateName("  My View   ", []);
   assert.deepStrictEqual(res, { ok: true, name: "My View" });
+});
+
+// ---------------- cameraBookmarkLoad / cameraBookmarkSave ----------------
+
+function makeStorage(initial) {
+  const map = new Map(initial ? Object.entries(initial) : []);
+  return {
+    getItem(k) { return map.has(k) ? map.get(k) : null; },
+    setItem(k, v) { map.set(k, String(v)); },
+  };
+}
+
+check("cameraBookmarkLoad with null/undefined storage returns []", () => {
+  assert.deepStrictEqual(cameraBookmarkLoad(null), []);
+  assert.deepStrictEqual(cameraBookmarkLoad(undefined), []);
+});
+
+check("cameraBookmarkSave with null storage returns false", () => {
+  assert.strictEqual(cameraBookmarkSave(null, [{ name: "a", pos: [0, 0, 0], target: [0, 0, 0] }]), false);
+});
+
+check("cameraBookmarkLoad reads, sanitizes and copies vectors from storage", () => {
+  const storage = makeStorage({
+    "anomaly_cam_bookmarks_v1": JSON.stringify([
+      { name: "View 1", pos: [1, 2, 3], target: [4, 5, 6] },
+      { name: "  ", pos: [0, 0, 0], target: [0, 0, 0] },          // dropped (empty name)
+      { name: "View 2", pos: [0, 0, NaN], target: [0, 0, 0] },    // dropped (non-finite)
+    ]),
+  });
+  const out = cameraBookmarkLoad(storage);
+  assert.deepStrictEqual(out, [{ name: "View 1", pos: [1, 2, 3], target: [4, 5, 6] }]);
+});
+
+check("cameraBookmarkLoad on corrupt JSON returns [] and never throws", () => {
+  const storage = makeStorage({ "anomaly_cam_bookmarks_v1": "{not json" });
+  assert.deepStrictEqual(cameraBookmarkLoad(storage), []);
+});
+
+check("cameraBookmarkLoad on missing key returns []", () => {
+  assert.deepStrictEqual(cameraBookmarkLoad(makeStorage()), []);
+});
+
+check("cameraBookmarkSave then cameraBookmarkLoad round-trips exactly", () => {
+  const bookmarks = [
+    { name: "View A", pos: [10, 20, 30], target: [40, 50, 60] },
+    { name: "View B", pos: [7, 8, 9], target: [1, 2, 3] },
+  ];
+  const storage = makeStorage();
+  assert.strictEqual(cameraBookmarkSave(storage, bookmarks), true);
+  const loaded = cameraBookmarkLoad(storage);
+  assert.deepStrictEqual(loaded, bookmarks);
+  // stored payload is the sanitized JSON
+  assert.strictEqual(storage.getItem("anomaly_cam_bookmarks_v1"),
+    JSON.stringify(bookmarks));
+});
+
+check("cameraBookmarkSave on a throwing storage returns false and never throws", () => {
+  const storage = {
+    getItem() { return null; },
+    setItem() { throw new Error("QuotaExceededError"); },
+  };
+  assert.strictEqual(cameraBookmarkSave(storage, [{ name: "a", pos: [0, 0, 0], target: [0, 0, 0] }]), false);
 });
 
 // ---------------- modArchiveSanitizeName ----------------

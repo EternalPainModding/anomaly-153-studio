@@ -2,18 +2,22 @@
  * frontend/modules/input_validation.js  (M2.3 slice 3 of the frontend strangler split)
  *
  * Pure input sanitizers / validators extracted verbatim from
- * frontend/studio_pro_tabs.js (camera bookmark + mod-archive export
- * name/version/author validation). No DOM, no fetch, no localStorage —
- * runs headless under Node and is covered by real logic tests
+ * frontend/studio_pro_tabs.js (camera bookmark load/save + mod-archive
+ * export name/version/author validation). No DOM, no fetch — the
+ * load/save functions take a storage-like object (e.g.
+ * window.localStorage) as an argument, so the module runs headless under
+ * Node and is covered by real logic tests
  * (tests/m23_input_validation_node_test.js). In the browser it is
  * exposed as `window.createStudioInputValidation` (factory) and
  * `window.studioInputValidation` (singleton), so
- * frontend/studio_pro_tabs.js delegates name/version validation to it
- * instead of carrying its own copies.
+ * frontend/studio_pro_tabs.js delegates camera-bookmark persistence and
+ * name/version validation to it instead of carrying its own copies.
  *
  *   const iv = createStudioInputValidation();
  *   iv.modArchiveValidateInput("My Mod", "1.0.0", "EternalPain"); // { ok: true, ... }
  *   iv.cameraBookmarkValidateName("View 1", []);                  // { ok: true, name: "View 1" }
+ *   iv.cameraBookmarkLoad(fakeStorage);                           // [{ name, pos, target }, ...]
+ *   iv.cameraBookmarkSave(fakeStorage, bookmarks);                // true
  *
  * These mirror the backend sanitizers (quest_logic_service.build_moddb_addon_zip,
  * path_security.sanitize_component) so frontend rejections match what the
@@ -75,6 +79,39 @@ export function cameraBookmarkValidateName(raw, existingNames) {
       error: `Already ${CAM_BOOKMARK_MAX} camera bookmarks -- delete one first. Nothing was saved.` };
   }
   return { ok: true, name };
+}
+
+const CAM_BOOKMARK_STORAGE_KEY = "anomaly_cam_bookmarks_v1";
+
+/**
+ * Load and sanitize camera bookmarks from a storage-like object (e.g.
+ * window.localStorage). Returns [] on any read/parse error -- never throws.
+ * Pure given the storage argument, so it runs headless under Node with a
+ * fake storage.
+ */
+export function cameraBookmarkLoad(storage) {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(CAM_BOOKMARK_STORAGE_KEY);
+    return cameraBookmarkSanitizeList(JSON.parse(raw || "[]"));
+  } catch (e) {
+    return [];
+  }
+}
+
+/**
+ * Persist camera bookmarks to a storage-like object. Returns true on
+ * success, false on quota/blocked/other storage errors -- never throws.
+ * Pure given the storage argument.
+ */
+export function cameraBookmarkSave(storage, bookmarks) {
+  if (!storage) return false;
+  try {
+    storage.setItem(CAM_BOOKMARK_STORAGE_KEY, JSON.stringify(bookmarks || []));
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 /**
@@ -139,6 +176,8 @@ export function createStudioInputValidation() {
   return {
     cameraBookmarkSanitizeList,
     cameraBookmarkValidateName,
+    cameraBookmarkLoad,
+    cameraBookmarkSave,
     modArchiveSanitizeName,
     modArchiveSanitizeVersion,
     modArchiveValidateInput,
