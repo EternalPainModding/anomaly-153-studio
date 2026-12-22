@@ -61,6 +61,26 @@ from console_log import (  # noqa: E402
     _LOG_LOCK,
     _LOG_SEQ,
 )
+from autosave_service import (  # noqa: E402
+    CURRENT_STATE,
+    UNDO_STACK,
+    REDO_STACK,
+    _STATE_LOCK,
+    _AUTOSAVE_LOCK,
+    _PROJECT_GENERATION,
+    STUDIO_ROOT,
+    PROJECTS_DIR,
+    EXPORTS_DIR,
+    MAX_PLACED_OBJECTS,
+    MAX_GROUP_MOVE_DELTA,
+    MAX_GROUP_ROTATE_DEG,
+    MAX_ARRAY_COPIES,
+    MIN_PLACED_SCALE,
+    MAX_PLACED_SCALE,
+    MAX_GROUP_STATE_LEVELS,
+    MAX_GROUPS_PER_LEVEL,
+    GROUP_NAME_MAX,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -74,12 +94,6 @@ logger = logging.getLogger(__name__)
 #   *without* _STATE_LOCK held (the snapshot re-acquires _STATE_LOCK
 #   briefly), and foreign callbacks (find_nearest_ai_fn, project
 #   service, VFS) are never called under _STATE_LOCK.
-_STATE_LOCK = threading.RLock()
-_AUTOSAVE_LOCK = threading.RLock()
-
-STUDIO_ROOT = get_studio_root()
-PROJECTS_DIR = STUDIO_ROOT / "projects"
-EXPORTS_DIR = STUDIO_ROOT / "exports"
 
 # ---------------------------------------------------------------------------
 # 1. CONSOLE / LOG PANEL RING BUFFER (EN + RU)
@@ -155,13 +169,6 @@ def make_error_response(code: str, msg_en: str, msg_ru: str, hint_en: str = "", 
 # ---------------------------------------------------------------------------
 # 2. UNDO / REDO STACK + PERSISTENT AUTOSAVE (Quests, Dialogs, 3D Placement)
 # ---------------------------------------------------------------------------
-UNDO_STACK: List[Dict[str, Any]] = []
-REDO_STACK: List[Dict[str, Any]] = []
-
-# Monotonic project generation: bumped on every project switch so a
-# mutating request composed before the switch can be recognised and
-# rejected instead of writing into the wrong project (Phase 1.6).
-_PROJECT_GENERATION = 0
 
 
 def get_project_generation() -> int:
