@@ -11,6 +11,7 @@ Build **Anomaly Studio** into a **feature-complete, cohesive, release-grade Modd
 3. **NEVER** jump ahead to a later milestone, and **NEVER** work on multiple unrelated features at once.
 4. Pick **only the single first unchecked item** (`[ ]` or `[~]`) in `FEATURE_ROADMAP.md`.
    - If that item is large (e.g. a full monolith split), mark it `[~]` and complete one clean, self-contained vertical slice of **that exact item** per round until it is 100% done, then mark it `[x]` before moving to the next item.
+   - **Keep slices small and guaranteed green (<15 min):** For large refactors/splits (like `M2.2`), extract at most **1–2 related routes or one small helper group (~150–300 lines)** per round, verify every imported symbol actually exists in the target module before editing, and finish with `python3 -m unittest discover -s tests` 100% green well before the 30-minute timeout. Never leave half-finished extractions or speculative imports.
 5. Every item must honor **End-to-End Coherence**: shared Project State, shared VFS/MO2 & Config/Reference Index, shared Undo/Redo, consistent English UI (`docs/UI_DESIGN_SYSTEM.md`), and clean flow into Pre-Flight Validation and `.db0`/MO2 Export — zero disconnected silos.
 
 ## Anti-Drift & Hard Engineering Rules
