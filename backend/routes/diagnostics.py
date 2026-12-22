@@ -13,6 +13,7 @@ from cform_service import FAST_CFORM_LIB, FAST_CFORM_SO
 from studio_context import INDEX_DIR, ROOT
 import project_scope
 import v010_core_service
+import debug_console_service  # noqa: E402  (M2.1 debug console; /api/console_logs/exec delegates here)
 
 
 def _gif_payload() -> bytes:
@@ -158,7 +159,7 @@ def handle_post(handler, path, body) -> bool:
     if path == "/api/console_logs/exec":
         if not _qa_enabled():
             return False
-        res = v010_core_service.execute_debug_console_command(
+        res = debug_console_service.execute_debug_console_command(
             body.get("command", "")
         )
         handler.send_json(res, 200 if res.get("ok") else 400)

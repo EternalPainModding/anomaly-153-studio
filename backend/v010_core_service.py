@@ -89,6 +89,8 @@ from autosave_service import (  # noqa: E402
 import export_service  # noqa: E402
 import spawn_check_service  # noqa: E402
 import quest_validation_service  # noqa: E402
+import placement_actions  # noqa: E402  (M2.1 placement CRUD; canonical impl, wired live via backend/routes/placement.py)
+import debug_console_service  # noqa: E402  (M2.1 debug console; canonical impl, wired live via backend/routes/diagnostics.py)
 
 logger = logging.getLogger(__name__)
 
@@ -1178,10 +1180,21 @@ def _rebind_placed_ai(level, entries, find_nearest_ai_fn, op):
 
 
 def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Dict[str, Any]:
-    """Placement CRUD.  Audit fix: EVERYTHING is validated before any
-    mutation or undo snapshot -- an unknown op or a bad coordinate
-    must not change active_level, move an object halfway (x applied,
-    y rejected), consume an undo slot, or raise a 500."""
+    """Placement CRUD (Place / Move / Delete / Groups).
+
+    The canonical extracted implementation lives in
+    backend/placement_actions.py (imported above) and is invoked by the
+    live /api/placement/action route via backend/routes/placement.py.
+    This v010 namespace copy is kept as a backward-compatible
+    implementation closing over v010's own module-level state
+    (CURRENT_STATE / UNDO_STACK / REDO_STACK / PROJECTS_DIR, which v010
+    imports from autosave_service -- one shared state, single source of
+    truth).  It is intentionally *not* a thin delegation shim: the
+    test_paket_* suite and tests/test_m21_placement_actions.py patch
+    v010.CURRENT_STATE / UNDO_STACK / REDO_STACK / PROJECTS_DIR and call
+    v010.handle_placement_action, expecting it to operate on v010's own
+    rebindable names, so the inline implementation must remain.
+    """
     if not isinstance(body, dict):
         return make_error_response(
             "INVALID_PLACEMENT_PAYLOAD", "Placement payload must be an object.",
@@ -3102,6 +3115,22 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def execute_debug_console_command(cmd_line: str) -> Dict[str, Any]:
+    """Interactive SDK debug console command (EN + RU).
+
+    The canonical extracted implementation lives in
+    backend/debug_console_service.py (imported above) and is invoked by
+    the live /api/console_logs/exec route via backend/routes/diagnostics.py.
+    This v010 namespace copy is kept as a backward-compatible
+    implementation closing over v010's own module-level state
+    (CURRENT_STATE and a v010-local QUEST_RUNTIME_INSTANCES registry,
+    separate from debug_console_service's own registry).  It is
+    intentionally *not* a thin delegation shim:
+    tests/test_m21_debug_console_service.py patches
+    v010.CURRENT_STATE / QUEST_RUNTIME_INSTANCES / CONSOLE_LOGS /
+    PROJECTS_DIR and calls v010.execute_debug_console_command, expecting
+    it to operate on v010's own rebindable names, so the inline
+    implementation must remain.
+    """
     raw = (cmd_line or "").strip()
     if not raw:
         return make_error_response("EMPTY_CMD", "Empty console command.", "Пустая команда консоли.", hint_en="Type 'help' to list available SDK commands.")

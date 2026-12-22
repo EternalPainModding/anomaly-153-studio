@@ -2,8 +2,13 @@
 
 Owns: /api/placement/action, /api/save_spawns, /api/play_in_engine
 (and /api/studio/play-in-engine alias).  Placement CRUD delegates to
-``v010_core_service.handle_placement_action`` (the legacy shim, keeping
-the ``mock.patch.object(v010, ...)`` test contract intact).
+``placement_actions.handle_placement_action`` (the extracted M2.1
+implementation).  ``v010_core_service.handle_placement_action`` is kept
+on the v010 namespace as a backward-compatible copy closing over v010's
+own module-level state, so the test_paket_* suite and
+``mock.patch.object(v010, ...)`` tests continue to operate on v010's
+rebindable names; both copies share the autosave_service state objects
+(one shared state, single source of truth).
 """
 from __future__ import annotations
 
@@ -13,8 +18,8 @@ from pathlib import Path
 from atomic_io import atomic_write_text
 from path_security import sanitize_component, safe_join
 import play_in_engine
+import placement_actions
 import project_scope
-import v010_core_service
 from ai_graph import find_nearest_ai_node
 
 
@@ -31,7 +36,7 @@ def handle_get(handler, path, qs) -> bool:
 
 def handle_post(handler, path, body) -> bool:
     if path == "/api/placement/action":
-        res = v010_core_service.handle_placement_action(
+        res = placement_actions.handle_placement_action(
             body, find_nearest_ai_fn=find_nearest_ai_node
         )
         code = res.get("code")

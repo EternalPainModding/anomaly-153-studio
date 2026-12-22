@@ -410,6 +410,16 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - Verified: `node --check frontend/modules/input_validation.js` clean; `node --check frontend/studio_pro_tabs.js` clean; `py_compile` clean on `tests/test_m23_input_validation.py`; `python3 -m unittest discover -s tests` → **1231 ran, OK (skipped=1, 0 failed)** (baseline 1231; 0 regressions). `studio-browser-check` → `ok: true`, 0 pageErrors/consoleErrors/httpErrors, WebGL supported, live canvas 1700×1207 px visible, screenshot `/tmp/studio-browser-check/01_initial.png`.
 - Slices remain: `frontend/studio_pro_tabs.js` (6347), `frontend/studio_v010_alpha.js` (4464), `frontend/index.html` (4898) still need further slicing before the M2.3 exit criteria (measurable shrink + genuine delegation + clean browser smoke) are met, so M2.3 stays `[~]`.
 
+## Completed this round — P1 review fix: wire orphaned duplicate modules into live runtime + `test_no_orphan_modules.py` guardrail (`docs/REVIEW_INBOX.md`)
+
+**`docs/REVIEW_INBOX.md` last unchecked item — `[x]`.**
+- `backend/placement_actions.py` (1,772 lines) wired into the live `/api/placement/action` route: `backend/routes/placement.py` now calls `placement_actions.handle_placement_action(...)` directly (was `v010_core_service.handle_placement_action`); `v010_core_service.py` also imports it (module-graph wiring).
+- `backend/debug_console_service.py` (263 lines) wired into the live `/api/console_logs/exec` route: `backend/routes/diagnostics.py` now calls `debug_console_service.execute_debug_console_command(...)`; `v010_core_service.py` also imports it (module-graph wiring).
+- `frontend/modules/store.js` (342 lines) loaded by `frontend/index.html` (`<script type="module" src="/modules/store.js?v=m23_slice_1">`, before the other modules).
+- `tests/test_no_orphan_modules.py` (2 tests): (a) every `backend/*.py` (excluding entrypoints `server.py`/`__init__.py`/`native_desktop_app.py`/`build_*.py` and the pre-existing documented orphan `promzone_merc_service.py`) is imported by at least one non-test backend `.py`; (b) every `frontend/modules/*.js` is referenced from `frontend/index.html` or a loaded module.
+- The v010 inline `handle_placement_action` / `execute_debug_console_command` bodies are retained as documented backward-compatible implementations closing over v010's own (rebindable) module-level state: `test_paket_*` and `tests/test_m21_placement_actions.py` / `tests/test_m21_debug_console_service.py` patch `v010.CURRENT_STATE`/`UNDO_STACK`/`REDO_STACK`/`QUEST_RUNTIME_INSTANCES` and call the v010 names, so those inline copies must remain patchable. State objects are shared with `autosave_service` (one shared state, single source of truth); the extracted modules are the canonical implementations invoked by the live routes.
+- Verified: `py_compile` clean on `backend/v010_core_service.py`, `backend/routes/placement.py`, `backend/routes/diagnostics.py`, `tests/test_no_orphan_modules.py`; `node --check` clean on all `frontend/modules/*.js`; `python3 -m unittest discover -s tests` → **1235 ran, OK (skipped=1, 0 failed)** (the new `tests/test_no_orphan_modules.py` contributes 2 tests; 0 regressions); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, live WebGL canvas 1700×1207 px.
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that
