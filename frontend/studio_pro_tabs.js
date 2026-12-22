@@ -29,110 +29,25 @@
   let rulerActive = false;
   let rulerPoints = [];
   let rulerGroup = null;
-  // Paket AI: the last two window.prompt flows (camera bookmark,
-  // mod-archive export) are gone.  The validation cores below are
-  // pure so tests can execute them under Node; they mirror the
-  // backend sanitizers exactly instead of guessing what will be
-  // written (quest_logic_service.build_moddb_addon_zip +
-  // path_security.sanitize_component).
-  const CAM_BOOKMARK_MAX = 100;
-  const CAM_BOOKMARK_NAME_MAX = 80;
 
-  function cameraBookmarkSanitizeList(parsed) {
-    if (!Array.isArray(parsed)) return [];
-    const seen = new Set();
-    const out = [];
-    for (const b of parsed) {
-      if (!b || typeof b.name !== "string") continue;
-      const name = b.name.trim().replace(/\s+/g, " ");
-      if (!name || name.length > CAM_BOOKMARK_NAME_MAX) continue;
-      if (!Array.isArray(b.pos) || b.pos.length !== 3
-          || !b.pos.every(Number.isFinite)) continue;
-      if (!Array.isArray(b.target) || b.target.length !== 3
-          || !b.target.every(Number.isFinite)) continue;
-      const key = name.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({ name, pos: b.pos.slice(), target: b.target.slice() });
-      if (out.length >= CAM_BOOKMARK_MAX) break;
-    }
-    return out;
-  }
+  // Camera bookmarks are loaded lazily (loadCameraBookmarks) because the
+  // sanitizer now lives in frontend/modules/input_validation.js, which is
+  // a deferred ES module and therefore not ready at this IIFE's load time.
+  let cameraBookmarks = [];
+  let cameraBookmarksLoaded = false;
 
-  function cameraBookmarkValidateName(raw, existingNames) {
-    const name = String(raw || "").trim().replace(/\s+/g, " ");
-    if (!name) {
-      return { ok: false,
-        error: "Bookmark name is empty -- type one first. Nothing was saved." };
-    }
-    if (name.length > CAM_BOOKMARK_NAME_MAX) {
-      return { ok: false,
-        error: `Bookmark name is ${name.length} characters (max ${CAM_BOOKMARK_NAME_MAX}). Nothing was saved.` };
-    }
-    if ((existingNames || []).some(
-        (n) => String(n).toLowerCase() === name.toLowerCase())) {
-      return { ok: false,
-        error: `A camera bookmark named "${name}" already exists -- pick another name or delete the old one. Nothing was overwritten.` };
-    }
-    if ((existingNames || []).length >= CAM_BOOKMARK_MAX) {
-      return { ok: false,
-        error: `Already ${CAM_BOOKMARK_MAX} camera bookmarks -- delete one first. Nothing was saved.` };
-    }
-    return { ok: true, name };
-  }
-
-  function modArchiveSanitizeName(raw) {
-    // Mirror of build_moddb_addon_zip safe_name, minus its
-    // empty-string fallback: the panel refuses emptiness itself.
-    return String(raw || "").trim()
-      .replace(/[^A-Za-z0-9_\-]+/g, "_").replace(/^_+|_+$/g, "");
-  }
-
-  function modArchiveSanitizeVersion(raw) {
-    // Mirror of sanitize_component(version, fallback="1.0.0")
-    // after the backend's (version or "1.0.0").strip().
-    let text = String(raw || "").trim() || "1.0.0";
-    text = text.replace(/\\/g, "/").split("/").pop().trim();
-    text = text.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._]+|[._]+$/g, "");
-    if (!text || text === "." || text === "..") return "1.0.0";
-    return text.slice(0, 128);
-  }
-
-  function modArchiveValidateInput(nameRaw, versionRaw, authorRaw) {
-    const modName = String(nameRaw || "").trim();
-    if (!modName) {
-      return { ok: false,
-        error: "Mod archive name is empty -- enter one. Nothing was exported." };
-    }
-    if (modName.length > 128) {
-      return { ok: false,
-        error: `Mod archive name is ${modName.length} characters (backend max 128). Nothing was exported.` };
-    }
-    const author = String(authorRaw || "").trim();
-    if (author.length > 4096) {
-      return { ok: false,
-        error: `Author is ${author.length} characters (backend max 4096). Nothing was exported.` };
-    }
-    const safeName = modArchiveSanitizeName(modName)
-      || "Anomaly_Studio_Addon";
-    const version = modArchiveSanitizeVersion(versionRaw);
-    return {
-      ok: true, modName, safeName, version, author,
-      zipFilename: `${safeName}_v${version}.zip`,
-      sanitized: safeName !== modName
-        || version !== (String(versionRaw || "").trim() || "1.0.0"),
-      authorDefaulted: !author,
-    };
-  }
-
-  let cameraBookmarks = (() => {
+  function loadCameraBookmarks() {
+    if (cameraBookmarksLoaded) return;
+    cameraBookmarksLoaded = true;
     try {
-      return cameraBookmarkSanitizeList(
-        JSON.parse(localStorage.getItem("anomaly_cam_bookmarks_v1") || "[]"));
+      cameraBookmarks = window.studioInputValidation
+        ? window.studioInputValidation.cameraBookmarkSanitizeList(
+            JSON.parse(localStorage.getItem("anomaly_cam_bookmarks_v1") || "[]"))
+        : [];
     } catch (e) {
-      return [];
+      cameraBookmarks = [];
     }
-  })();
+  }
 
   function persistCameraBookmarks() {
     try {
@@ -200,7 +115,7 @@
     const preview = panel.querySelector("#lblModArchivePreview");
     const status = panel.querySelector("#lblModArchiveStatus");
     const exportBtn = panel.querySelector("#btnModArchiveExport");
-    const validate = () => modArchiveValidateInput(
+    const validate = () => window.studioInputValidation.modArchiveValidateInput(
       inpName.value, inpVersion.value, inpAuthor.value);
     const refreshPreview = () => {
       const v = validate();
@@ -4879,6 +4794,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     });
 
     function refreshBookmarkDropdown() {
+      loadCameraBookmarks();
       const sel = document.getElementById("camBookmarkSelect");
       if (!sel) return;
       sel.innerHTML =
@@ -4899,13 +4815,14 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     // (the list only ever grew), and a localStorage failure is
     // reported instead of throwing after the in-memory push.
     function saveCameraBookmark() {
+      loadCameraBookmarks();
       const toast = window.showStudioToast || console.log;
       if (!get3DCamera() || !get3DControls()) {
         toast("Camera bookmark: 3D camera is not ready yet -- "
           + "load a level first. Nothing was saved.", true);
         return;
       }
-      const v = cameraBookmarkValidateName(
+      const v = window.studioInputValidation.cameraBookmarkValidateName(
         bookmarkNameInput ? bookmarkNameInput.value : "",
         cameraBookmarks.map((b) => b.name));
       if (!v.ok) {
@@ -4940,6 +4857,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
 
     document.getElementById("btnDeleteCamBookmark")
       ?.addEventListener("click", () => {
+        loadCameraBookmarks();
         const toast = window.showStudioToast || console.log;
         const sel = document.getElementById("camBookmarkSelect");
         const idx = sel ? parseInt(sel.value, 10) : NaN;

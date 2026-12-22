@@ -232,8 +232,14 @@ class TestXssAndMisc(unittest.TestCase):
         self.assertNotIn('autosave_ready: "Autosave: ON"', V010)
 
     def test_bookmarks_defensive_parse(self):
-        self.assertRegex(PRO, r"try \{[\s\S]{0,200}anomaly_cam_bookmarks_v1")
-        self.assertIn("Array.isArray", PRO[: PRO.index("cameraBookmarks =") + 600])
+        pro = read("studio_pro_tabs.js")
+        mod = read("modules/input_validation.js")
+        # Bookmark localStorage parsing is wrapped in try/catch so a
+        # corrupt or blocked store never kills the UI.
+        self.assertRegex(pro, r"function loadCameraBookmarks\(\)[\s\S]{0,160}try\s*\{")
+        self.assertIn("anomaly_cam_bookmarks_v1", pro)
+        # The extracted validator defensively rejects non-list payloads.
+        self.assertIn("if (!Array.isArray(parsed)) return [];", mod)
 
 
 if __name__ == "__main__":

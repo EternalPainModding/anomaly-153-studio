@@ -10,9 +10,9 @@ exports onto one file, network failure was an unhandled
 rejection).  Bookmarks also could never be deleted and a
 localStorage failure threw after the in-memory push.
 
-The pure validation cores are extracted from the shipped file
-and executed under Node, and cross-checked against the backend
-sanitizers they claim to mirror.
+The pure validation cores live in frontend/modules/input_validation.js
+(M2.3 strangler slice 3) and are executed under Node from there, and
+cross-checked against the backend sanitizers they claim to mirror.
 """
 import json
 import pathlib
@@ -31,16 +31,22 @@ from path_security import sanitize_component  # noqa: E402
 def read(name):
     return (FE / name).read_text(encoding="utf-8")
 
-
-def cores_js():
-    text = read("studio_pro_tabs.js")
-    start = text.index("  const CAM_BOOKMARK_MAX")
-    end = text.index("  let cameraBookmarks", start)
-    return text[start:end]
+MODULE = FE / "modules" / "input_validation.js"
+# Destructured from the extracted module (M2.3 slice 3); the pure
+# validation cores no longer live inline in studio_pro_tabs.js.
+MODULE_EXPORTS = (
+    "CAM_BOOKMARK_MAX, CAM_BOOKMARK_NAME_MAX, "
+    "cameraBookmarkSanitizeList, cameraBookmarkValidateName, "
+    "modArchiveSanitizeName, modArchiveSanitizeVersion, "
+    "modArchiveValidateInput")
 
 
 def run_node(body):
-    code = cores_js() + "\n" + body
+    code = (
+        f"const m = require({json.dumps(str(MODULE))});\n"
+        f"const {{ {MODULE_EXPORTS} }} = m;\n"
+        + body
+    )
     proc = subprocess.run(
         ["node", "-e", code], capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=30)
