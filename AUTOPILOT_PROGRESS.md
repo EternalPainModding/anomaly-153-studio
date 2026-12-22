@@ -359,6 +359,13 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 
 - `FEATURE_ROADMAP.md` M2.1 already `[x]`; no roadmap item needed advancing — this round closed the last remaining M2.1 P1 inbox item (live-path monolith copies). Remaining unchecked inbox items (`CURRENT_STATE` split, Pillow-optional tests) intentionally NOT touched — rule 0 fixes exactly one item per round.
 
+## Completed this round — P1 review fix: Split `CURRENT_STATE` between `v010_core_service.py` and `autosave_service.py` (`docs/REVIEW_INBOX.md` item 2) — `[x]`.
+
+- `backend/v010_core_service.py`: removed the duplicate `CURRENT_STATE = {...}` rebind (old lines 206-223) so `v010.CURRENT_STATE is autosave_service.CURRENT_STATE` — a single shared owner for v010 shims, the extracted services (export_service, spawn_check_service, quest_validation_service, placement_actions, debug_console_service) and live routes; no drift between project state, undo/redo, and exports. Added a short unification comment in place of the rebind. v010_core_service.py stays ~3245 lines (net ~0 change).
+- New tests: `tests/test_m21_current_state_unification.py` (3 tests): `test_single_shared_current_state_owner` (`v010.CURRENT_STATE is autosave_service.CURRENT_STATE`), `test_no_drift_between_v010_and_autosave_service` (mutation via either side visible on the other), `test_patch_object_isolates_v010_state` (`mock.patch.object(v010, "CURRENT_STATE", ...)` still isolates v010 from autosave_service and restores).
+- Verified: `py_compile` clean on both files; `python3 -m unittest discover -s tests` → **1224 ran, OK (skipped=1, 0 failed)** (baseline 1218 ran; +3 new unification tests, 0 regressions). Frontend untouched (no JS changes; no `node --check` / browser check needed). The stray `Exception: no vfs in tests` traceback mid-run is the pre-existing deliberate mock `side_effect` in `tests/test_texture_pipeline.py:155`, unrelated.
+- Also marked `docs/REVIEW_INBOX.md` item 1 `[x]` (live-path monolith copies already verified done in-tree: `backend/v010_core_service.py` 3245 lines with delegation shims at lines 2839/2856/2868/3030/3109 + `tests/test_m21_live_path_delegation.py`). Remaining unchecked inbox item: Pillow-optional tests (REVIEW_INBOX.md item 3) — intentionally NOT touched this round (rule 0: exactly one item).
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that

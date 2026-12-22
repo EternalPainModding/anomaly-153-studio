@@ -203,24 +203,16 @@ def check_payload_project_guard(payload: Any,
         check_project=check_project)
 
 
-CURRENT_STATE: Dict[str, Any] = {
-    "project": "default",
-    "active_level": "l01_escape",
-    "active_campaign": "tm_escape.ltx",
-    "active_dialog": "inf_trader_buy_transitions",
-    "placed_objects": [],
-    # Paket N: editor group/layer state per level+group:
-    # {level: {group: {"visible": bool, "locked": bool}}}.  Only
-    # non-default entries are stored (visible+unlocked = absent).
-    # Editor-only: hidden/locked objects still export.
-    "placed_group_state": {},
-    "quest_edits": {},
-    "dialog_edits": {},
-    # Paket L: whole quest/dialog authoring graphs per project,
-    # keyed "<kind>:<graph_id>" (see graph_persistence).
-    "graphs": {},
-    "updated_at": "",
-}
+# M2.1 state unification: CURRENT_STATE is owned by autosave_service and
+# imported at the top of this module (line 64-65).  v010_core_service no
+# longer rebinds a separate dict here, so v010 shims, the extracted
+# services (export_service, spawn_check_service, quest_validation_service,
+# placement_actions, debug_console_service) and live routes all operate on
+# the single shared autosave_service.CURRENT_STATE instance -- no drift
+# between project state, undo/redo, and exports.  Default keys match
+# autosave_service's exactly (project, active_level, active_campaign,
+# active_dialog, placed_objects, placed_group_state, quest_edits,
+# dialog_edits, graphs, updated_at).
 
 # Paket N caps (fuzz/stress): bounded placed-object and group state
 # so a crafted autosave/placement payload cannot grow state without
