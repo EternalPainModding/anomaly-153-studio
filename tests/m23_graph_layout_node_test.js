@@ -9,6 +9,7 @@ const assert = require("assert");
 const {
   computeHierarchicalGraphLayout,
   snapCoordToGrid,
+  snapWithToggle,
   GRAPH_GRID_SIZE,
   createStudioGraphLayout,
 } = require("../frontend/modules/graph_layout.js");
@@ -47,6 +48,34 @@ check("snapCoordToGrid snaps to grid with minimum cell", () => {
 check("snapCoordToGrid handles zero and negatives", () => {
   assert.strictEqual(snapCoordToGrid(0), 24);
   assert.strictEqual(snapCoordToGrid(-5), 24);
+});
+
+// ---------------------------------------------------------------------------
+// snapWithToggle (checkbox-aware snap adapter)
+// ---------------------------------------------------------------------------
+
+check("snapWithToggle snaps to grid when the flag is on", () => {
+  assert.strictEqual(snapWithToggle(true, 10), 24); // round(10/24)*24 = 0 -> min 24
+  assert.strictEqual(snapWithToggle(true, 30), 24); // round(30/24)*24 = 24
+  assert.strictEqual(snapWithToggle(true, 50), 48); // round(50/24)*24 = 48
+  assert.strictEqual(snapWithToggle(true, 50, 10), 50); // custom grid
+  assert.strictEqual(snapWithToggle(true, 0), 24);
+});
+
+check("snapWithToggle rounds only when the flag is off", () => {
+  assert.strictEqual(snapWithToggle(false, 10), 10);
+  assert.strictEqual(snapWithToggle(false, 30), 30);
+  assert.strictEqual(snapWithToggle(false, 50), 50);
+  assert.strictEqual(snapWithToggle(false, 50, 10), 50);
+  assert.strictEqual(snapWithToggle(false, -5), -5);
+});
+
+check("snapWithToggle treats falsy flags as snap-off", () => {
+  assert.strictEqual(snapWithToggle(undefined, 30), 30);
+  assert.strictEqual(snapWithToggle(null, 30), 30);
+  assert.strictEqual(snapWithToggle(0, 30), 30);
+  assert.strictEqual(snapWithToggle("", 30), 30);
+  assert.strictEqual(snapWithToggle(false, 0), 0);
 });
 
 // ---------------------------------------------------------------------------

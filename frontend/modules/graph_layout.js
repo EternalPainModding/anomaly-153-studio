@@ -25,6 +25,18 @@ export function snapCoordToGrid(val, grid = GRAPH_GRID_SIZE) {
 }
 
 /**
+ * Grid snap honoring a live "snap enabled" flag. `isSnapOn` is evaluated
+ * on every call so a UI checkbox can toggle snapping without this module
+ * touching the DOM. When snapping is off, values are only rounded to
+ * whole units; when on, they are snapped to `grid` (minimum `grid`).
+ * Pure: no DOM, no fetch, no localStorage -- runs headless under Node.
+ */
+export function snapWithToggle(isSnapOn, val, grid = GRAPH_GRID_SIZE) {
+  if (Boolean(isSnapOn) === false) return Math.round(val);
+  return snapCoordToGrid(val, grid);
+}
+
+/**
  * Auto-layout a quest/dialog graph: splits nodes into connected chain
  * components (largest first) plus standalone nodes, lays each chain out
  * left-to-right in depth bands, and grids the standalone nodes below.
@@ -168,12 +180,14 @@ export { computeHierarchicalGraphLayout, createStudioGraphLayout };
 const studioGraphLayout = {
   GRAPH_GRID_SIZE,
   snapCoordToGrid,
+  snapWithToggle,
   computeHierarchicalGraphLayout,
 };
 function createStudioGraphLayout() {
   return {
     GRAPH_GRID_SIZE,
     snapCoordToGrid,
+    snapWithToggle,
     computeHierarchicalGraphLayout,
   };
 }
@@ -182,4 +196,6 @@ if (typeof window !== "undefined") {
   window.createStudioGraphLayout = createStudioGraphLayout;
   window.studioGraphLayout = studioGraphLayoutSingleton;
   window.computeHierarchicalGraphLayout = computeHierarchicalGraphLayout;
+  window.snapCoordToGrid = snapCoordToGrid;
+  window.snapWithToggle = snapWithToggle;
 }

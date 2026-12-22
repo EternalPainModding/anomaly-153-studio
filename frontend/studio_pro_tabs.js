@@ -1061,12 +1061,12 @@
 
 
   let currentLayoutMode = "serpentine"; // "serpentine" (screen-fit S-curve) | "tree" (full L->R tree)
-  const GRAPH_GRID_SIZE = 24;
 
   function snapCoordToGrid(val) {
-    const snapOn = document.getElementById("chkSnapGraphGrid")?.checked !== false;
-    if (!snapOn) return Math.round(val);
-    return Math.max(GRAPH_GRID_SIZE, Math.round(val / GRAPH_GRID_SIZE) * GRAPH_GRID_SIZE);
+    // Thin live adapter: the grid math lives once in frontend/modules/graph_layout.js
+    // (window.snapWithToggle); this only reads the graph-grid checkbox per call.
+    return window.snapWithToggle(
+      document.getElementById("chkSnapGraphGrid")?.checked !== false, val);
   }
 
   // Graph edits record into the ONE studio history (kind "graph"), in
@@ -3902,8 +3902,8 @@
     document.getElementById("btnSnapAllNodesToGrid")?.addEventListener("click", () => {
       pushGraphUndoState("Align Nodes to 24px Grid");
       (currentGraph.nodes || []).forEach((n) => {
-        n.x = Math.max(24, Math.round((n.x || 48) / GRAPH_GRID_SIZE) * GRAPH_GRID_SIZE);
-        n.y = Math.max(24, Math.round((n.y || 48) / GRAPH_GRID_SIZE) * GRAPH_GRID_SIZE);
+        n.x = window.snapCoordToGrid(n.x || 48);
+        n.y = window.snapCoordToGrid(n.y || 48);
       });
       renderBlueprintGraph();
       syncGraphUndoButtons();

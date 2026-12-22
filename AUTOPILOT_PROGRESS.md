@@ -389,6 +389,16 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - Verified: `py_compile` clean on the modified file; `python3 -m unittest discover -s tests` → **1231 ran, OK (skipped=1, 0 failed)** (baseline 1225 ran; +6 vs. the stale progress-doc baseline, 0 regressions; the `Exception: no vfs in tests` traceback is the pre-existing deliberate mock `side_effect` in `tests/test_texture_pipeline.py:155`, unrelated). Frontend untouched (no JS changes; no `node --check` / browser check needed).
 - `docs/REVIEW_INBOX.md` now has zero open P0/P1 items.
 
+## Completed this round — M2.3 slice 5: unified grid snapping (frontend strangler split)
+
+**M2.3 — Strangler-Split Frontend Monoliths — `[~]` (slice 5 of several; slices remain).**
+
+- `frontend/modules/graph_layout.js` (185 → 201 lines, +16): added pure `snapWithToggle(isSnapOn, val, grid)` — grid snap honoring a live "snap on" flag evaluated per call (no DOM coupling), delegating to the existing pure `snapCoordToGrid`. Exposed as `window.snapCoordToGrid`, `window.snapWithToggle`, and `window.studioGraphLayout.snapWithToggle` so classic-script monoliths can consume it (same `window.*` precedent as `window.computeHierarchicalGraphLayout`). `graph_layout.js` is now the single source of truth for grid snapping.
+- `frontend/studio_pro_tabs.js` (6347 → 6347 lines): removed the duplicate `GRAPH_GRID_SIZE` const and the inline grid math; `snapCoordToGrid(val)` is now a thin live adapter over `window.snapWithToggle(checkboxState, val)`; the "Snap All Nodes to Grid" handler uses `window.snapCoordToGrid(n.x || 48)`. Behavior identical (snap-off rounds only; snap-on grids to 24px minimum). Zero dead sidecar copies: the algorithm exists in exactly one module.
+- `tests/m23_graph_layout_node_test.js` (166 → 195 lines, +5 checks): snap-on snaps to grid/min cell; snap-off rounds only; falsy flags treated as snap-off.
+- Verified: `node --check frontend/modules/graph_layout.js` clean; `node --check frontend/studio_pro_tabs.js` clean; Node suite `GRAPH_LAYOUT_NODE_TESTS_PASS 17`; `py_compile` clean (no `.py` changed); `python3 -m unittest discover -s tests` → **1231 ran, OK (skipped=1, 0 failed)** (baseline 1231; 0 regressions). `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, WebGL supported, live canvas 1700×1207 px visible. Nav-tab click "stable" timeouts reproduce **identically on the unmodified baseline** — environmental under current load, not caused by this slice (pure logic dedup, no UI wiring changed).
+- Slices remain: `frontend/studio_pro_tabs.js` (6347), `frontend/studio_v010_alpha.js` (4464), `frontend/index.html` (4898) still need further slicing before the M2.3 exit criteria (measurable shrink + genuine delegation + clean browser smoke) are met, so M2.3 stays `[~]`.
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that
