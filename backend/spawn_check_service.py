@@ -44,7 +44,8 @@ from console_log import append_log  # noqa: E402
 
 
 def run_spawn_and_load_check(
-    payload: Dict[str, Any], quest_logic_mod: Optional[Any] = None
+    payload: Dict[str, Any], quest_logic_mod: Optional[Any] = None,
+    state: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Verifies against packed .db0 archives (with ZERO unpacked/ dependency):
@@ -53,14 +54,20 @@ def run_spawn_and_load_check(
     3. Active Dialog XML phrase graph connectivity (root phrase 0, no dead next links, EN+RU string resolution)
     4. Placed 3D objects: valid LTX section/mesh existence in .db0 VFS, valid CFORM coordinates, valid AI LVID/GVID
     Streams every [PASS] / [WARN] / [FAIL] check line directly to the Console / Log Panel!
+
+    `state` defaults to autosave_service's CURRENT_STATE but may be
+    overridden (the v010 backward-compat shim injects v010's own binding
+    so tests patching `v010.CURRENT_STATE` keep working).
     """
+    if state is None:
+        state = CURRENT_STATE
     t0 = time.time()
     vfs = db0_vfs.get_global_vfs()
     with _STATE_LOCK:
-        level = payload.get("level") or CURRENT_STATE.get("active_level") or "l01_escape"
-        campaign_file = payload.get("campaign") or CURRENT_STATE.get("active_campaign") or "tm_escape.ltx"
-        dialog_id = payload.get("dialog") or CURRENT_STATE.get("active_dialog") or "inf_trader_buy_transitions"
-        placed_snapshot = copy.deepcopy(CURRENT_STATE.get("placed_objects", []))
+        level = payload.get("level") or state.get("active_level") or "l01_escape"
+        campaign_file = payload.get("campaign") or state.get("active_campaign") or "tm_escape.ltx"
+        dialog_id = payload.get("dialog") or state.get("active_dialog") or "inf_trader_buy_transitions"
+        placed_snapshot = copy.deepcopy(state.get("placed_objects", []))
 
     checks: List[Dict[str, Any]] = []
 

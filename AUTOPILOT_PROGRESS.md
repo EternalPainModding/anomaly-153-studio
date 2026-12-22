@@ -11,7 +11,7 @@ re-exports and unit tests for every extracted piece.
 | frontend/studio_pro_tabs.js | 6562 | backlog |
 | frontend/index.html | 5036 | backlog |
 | frontend/studio_v010_alpha.js | 4580 | backlog |
-| backend/v010_core_service.py | 4435 | facade (slice 2: console log extracted) |
+| backend/v010_core_service.py | 3245 | facade (M2.1 live-path delegation: all 5 inline bodies replaced with thin shims; 4489→3245 lines, −1244) |
 | backend/placement_validation.py | 172 | new (slice 1) |
 | backend/console_log.py | 112 | new (slice 2: log ring buffer + make_error_response) |
 | backend/placement_actions.py | 1772 | new (slice: placement CRUD, direct tests) |
@@ -179,12 +179,12 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 
 ## In progress this round
 
-**M2.1 — Strangler split of `backend/v010_core_service.py` — `[~]` (slices remain).**
+**M2.1 — Strangler split of `backend/v010_core_service.py` — `[x]` (live-path delegation complete).**
 - Slice `console_log.py` — `[x]`: new module `backend/console_log.py` (112 lines) with `CONSOLE_LOGS`, `_LOG_SEQ`, `_LOG_LOCK`, `append_log`, `get_logs`, `clear_logs`, `make_error_response`. `v010_core_service.py` (4435 lines) keeps the data names on the `v010` namespace and defines the functions in its own scope so they stay patchable via `mock.patch.object(v010, "NAME")` (anchor: `tests/test_qa_fixes_20261220.py`). Tests: `tests/test_m21_console_log.py` (146 lines, 13 tests). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1018 ran, 1017 passed, 1 skipped, 0 failed.
 - Slice `autosave_service.py` (autosave / undo / redo) — `[x]`: real globals/logic moved to `backend/autosave_service.py` (1005 lines) closing over its own module-level globals; `v010_core_service.py` (4450 lines) keeps duplicate shim functions closing over its own module-level globals (established `console_log` precedent) so tests patching `v010.<name>` keep working. Fixed real leak bug: `load_autosave_state(apply_to_current=True)` now installs project defaults into `CURRENT_STATE` when the autosave file is corrupt/missing, preventing cross-project state leak (same fix applied to the v010 duplicate shim). New tests: `tests/test_autosave_service.py` (462 lines, 23 tests: direct module + v010 namespace patchability). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1041 ran, 1040 passed, 1 skipped, 0 failed.
 - Slice `placement_actions.py` (placement CRUD) — `[x]`: new module `backend/placement_actions.py` (1772 lines) with `handle_placement_action` + helpers, closing over `autosave_service`'s module-level state (`CURRENT_STATE`, `UNDO_STACK`, `REDO_STACK`, ...). `v010_core_service.py` keeps its own backward-compatible `handle_placement_action` shim closing over v010's own globals (the `CURRENT_STATE` dict rebound at v010 line 198). **Determination: v010 does NOT delegate to `placement_actions.handle_placement_action`.** Reason: the `test_paket_*` suite (and `test_audit_backend`, `test_station_campfire_fix`, `test_fuzz_stress`) patches `v010.CURRENT_STATE`/`UNDO_STACK`/`REDO_STACK` and calls `v010.handle_placement_action`, expecting it to operate on v010's own state. `placement_actions.handle_placement_action` operates on `autosave_service`'s state, so delegation would break those tests. This matches the established `console_log`/`autosave_service` precedent: extracted modules own module-level state; v010 keeps shims closing over its own globals so `mock.patch.object(v010, "NAME")` tests keep working. New direct tests: `tests/test_m21_placement_actions.py` (19 tests: direct module + v010 namespace patchability). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1060 ran, 1059 passed, 1 skipped, 0 failed.
 - Slice `spawn_check_service` — `[x]`: new module `backend/spawn_check_service.py` (248 lines) with `run_spawn_and_load_check(payload, quest_logic_mod=None)` closing over `autosave_service`'s `CURRENT_STATE`/`_STATE_LOCK`, logging via `console_log.append_log` (category="spawn_check"), and verifying against the packed `.db0` VFS: archive/TOC availability, level `level.cform` + `level.ai`, quest campaign LTX + string tables, dialog XML graph connectivity, and placed 3D objects (mesh existence + LVID/GVID). `v010_core_service.py` keeps a backward-compatible `run_spawn_and_load_check` shim closing over v010's own module-level globals (`CURRENT_STATE` rebound at line ~198), so `mock.patch.object(v010, "NAME")` tests keep working — same precedent as `console_log` / `autosave_service` / `placement_actions`. `server.py` `/api/spawn_load_check` route and the export-validation gate call unchanged (still `v010_core_service.run_spawn_and_load_check`). New tests: `tests/test_m21_spawn_check_service.py` (404 lines, 21 tests: direct module + v010 namespace patchability). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1081 ran, 1080 passed, 1 skipped, 0 failed.
-- Remaining slices (queued): `quest_validation_service`, `debug_console_service`.
+- All M2.1 slices complete: `console_log` (`[x]`), `autosave_service` / autosave-undo-redo (`[x]`), `placement_actions` / placement CRUD (`[x]`), `spawn_check_service` (`[x]`, 248→255 lines with optional `state` param), `export_service` (`[x]`, 653 lines, 27 tests), `quest_validation_service` (`[x]`, 740→743 lines, 27 tests), `debug_console_service` (`[x]`, 225→254 lines EN-only, 15 tests).
 
 **Completed this round — M2.1 `export_service` slice.**
 - `backend/export_service.py` (653 lines) already existed as the extracted
@@ -342,7 +342,22 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 
 - `tests/test_m22_vfs_level_route.py` (355 → 419 lines, +2 new tests).
 - Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → **1218 ran, OK (skipped=1, 0 failed)** (baseline 1216 ran; +2 new tests, 0 regressions). Frontend untouched (no JS changes; no `node --check` / browser check needed).
-- `FEATURE_ROADMAP.md` untouched: M2.2 stays `[~]`; no roadmap item advanced this round. Remaining unchecked inbox items (M2.1 live-path monolith copies, `CURRENT_STATE` split, Pillow-optional tests) intentionally NOT touched — rule 0 fixes exactly one item per round.
+## Completed this round — M2.1 live-path monolith copies → thin delegating shims
+
+**P1 — `docs/REVIEW_INBOX.md` first unchecked item (`M2.1 live path monolith copies`) — `[x]`.** All 5 inline monolith bodies in `backend/v010_core_service.py` replaced with thin delegating shims over the extracted M2.1 modules. `v010_core_service.py` shrank 4489 → 3245 lines (−1244). Live routes (`/api/export_db0`, `/api/spawn_load_check`, `/api/quests/validate_graph` via `routes/export_preflight.py` and `routes/quest_dialog.py`) call v010 shims which delegate to `export_service`, `spawn_check_service`, `quest_validation_service` — state separation preserved (v010 shims close over v010's own `CURRENT_STATE` rebound at line ~198; extracted modules close over `autosave_service` state).
+
+- `backend/v010_core_service.py`: added top-level `import export_service`, `import spawn_check_service`, `import quest_validation_service` (safe — no circular import; `export_service` only lazily imports `validate_quest_or_dialog_graph` from v010 inside function bodies).
+- `run_spawn_and_load_check` body → `return spawn_check_service.run_spawn_and_load_check(payload, quest_logic_mod=quest_logic_mod, state=CURRENT_STATE)`.
+- `_validate_quest_edits_for_export` body → `return export_service._validate_quest_edits_for_export(quest_edits)`.
+- `export_project_to_db0` body → `return export_service.export_project_to_db0(payload, state=CURRENT_STATE, projects_dir=PROJECTS_DIR, exports_dir=EXPORTS_DIR)`.
+- `extract_quest_references` body → `return quest_validation_service.extract_quest_references(node)`.
+- `validate_quest_or_dialog_graph` body → `return quest_validation_service.validate_quest_or_dialog_graph(payload)`.
+- `backend/spawn_check_service.py`: added optional `state: Optional[Dict[str, Any]] = None` parameter to `run_spawn_and_load_check` (defaults to autosave_service's `CURRENT_STATE`; v010 shim injects v010's own `CURRENT_STATE`), matching the `export_service.export_project_to_db0` precedent — v010 shim patchability test `test_v010_shim_uses_patched_v010_state_not_autosave_state` passes.
+- New regression test: `tests/test_m21_live_path_delegation.py` (3 tests) using `server.dispatch_inprocess_request` — patches `export_service.export_project_to_db0`, `spawn_check_service.run_spawn_and_load_check`, `quest_validation_service.validate_quest_or_dialog_graph` and asserts each is called when the corresponding route POST is dispatched, proving live routes execute extracted modules via shims.
+- `v010.<name> is not <module>.<name>` preserved for all 5 shims (separate function objects).
+- Verified: `py_compile` clean on all changed `.py`; `python3 -m unittest discover -s tests` → **1221 ran, OK (skipped=1, 0 failed)** (baseline 1218 ran; +3 new tests, 0 regressions). Frontend untouched (no JS changes).
+
+- `FEATURE_ROADMAP.md` M2.1 already `[x]`; no roadmap item needed advancing — this round closed the last remaining M2.1 P1 inbox item (live-path monolith copies). Remaining unchecked inbox items (`CURRENT_STATE` split, Pillow-optional tests) intentionally NOT touched — rule 0 fixes exactly one item per round.
 
 ## Queued for later rounds
 
