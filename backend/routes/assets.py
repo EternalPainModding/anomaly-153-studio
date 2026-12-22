@@ -49,10 +49,10 @@ def handle_post(handler, path, body) -> bool:
         v010_core_service.atomic_write_bytes(dst_vfs, raw_bytes, backup=True)
         dst_cust.parent.mkdir(parents=True, exist_ok=True)
         v010_core_service.atomic_write_bytes(dst_cust, raw_bytes, backup=True)
-        from studio_context import OGF_FILES
+        import server as _server  # noqa: PLC0415  (OGF_FILES lives in server)
 
-        if rel_name not in OGF_FILES:
-            OGF_FILES.insert(0, rel_name)
+        if rel_name not in _server.OGF_FILES:
+            _server.OGF_FILES.insert(0, rel_name)
         from ogf_geometry import load_ogf_mesh
 
         mesh_info = load_ogf_mesh(rel_name)

@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
 import routes.vfs_level as vfs_level  # noqa: E402
+import server  # noqa: E402  (patch server.OGF_FILES; vfs_level reads it lazily via _ogf_files())
 
 
 class FakeHandler:
@@ -139,7 +140,7 @@ class TestOgfLtxListing(unittest.TestCase):
         self.assertEqual(payload["limit"], 10)
 
     def test_ogf_list_filters_by_q(self):
-        with patch.object(vfs_level, "OGF_FILES", ["a/level.ogf", "b/dynamic.ogf", "c.ogf"]):
+        with patch.object(server, "OGF_FILES", ["a/level.ogf", "b/dynamic.ogf", "c.ogf"]):
             h, handled = self._listing_calls("/api/ogf_list", {"q": ["level"], "limit": ["5"]})
             self.assertTrue(handled)
             payload = h.sent[0][1]

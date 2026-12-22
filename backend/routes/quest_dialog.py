@@ -24,8 +24,16 @@ from __future__ import annotations
 from urllib.parse import unquote
 
 import v010_core_service
-import quest_logic_service
 import spawn_data_service
+
+
+def _quest_logic_service():
+    """quest_logic_service lives in server.py; fetched lazily so tests that
+    patch ``server.quest_logic_service`` take effect (server.py imports this
+    package)."""
+    import server as _server  # noqa: PLC0415  (deferred until first call)
+    return _server.quest_logic_service
+
 
 try:  # optional service; absent installations degrade to an honest 503
     import quest_item_cloner_service
@@ -48,16 +56,16 @@ def handle_get(handler, path, qs) -> bool:
 
     if path.startswith("/api/quests/campaign/"):
         fname = unquote(path.split("/api/quests/campaign/")[1])
-        handler.send_service_json(quest_logic_service.build_campaign_graph(fname))
+        handler.send_service_json(_quest_logic_service().build_campaign_graph(fname))
         return True
 
     if path.startswith("/api/quests/dialog/"):
         did = unquote(path.split("/api/quests/dialog/")[1])
-        handler.send_service_json(quest_logic_service.get_dialog_graph(did))
+        handler.send_service_json(_quest_logic_service().get_dialog_graph(did))
         return True
 
     if path == "/api/loadscreen_tips":
-        handler.send_json({"tips": quest_logic_service.get_loadscreen_tips()})
+        handler.send_json({"tips": _quest_logic_service().get_loadscreen_tips()})
         return True
 
     return False
@@ -85,7 +93,7 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path == "/api/quests/save_node":
-        handler.send_service_json(quest_logic_service.save_quest_and_text(body))
+        handler.send_service_json(_quest_logic_service().save_quest_and_text(body))
         return True
 
     if path == "/api/quests/save":
@@ -106,7 +114,7 @@ def handle_post(handler, path, body) -> bool:
                 400,
             )
             return True
-        res = quest_logic_service.save_quest_and_text(body)
+        res = _quest_logic_service().save_quest_and_text(body)
         if not isinstance(res, dict):
             res = {"ok": False, "error": "Save handler returned no result"}
         handler.send_json(res, 200 if res.get("ok") else 400)
@@ -115,7 +123,7 @@ def handle_post(handler, path, body) -> bool:
     if path == "/api/quests/export_mod":
         # Paket R audit: failures used to return HTTP 200 with
         # ok:false; report the honest status like export_db0.
-        res = quest_logic_service.build_moddb_addon_zip(body)
+        res = _quest_logic_service().build_moddb_addon_zip(body)
         handler.send_json(
             res, 200 if res.get("ok") else int(res.get("http_status") or 400))
         return True
@@ -146,7 +154,7 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path == "/api/save_loadscreen_tip":
-        handler.send_service_json(quest_logic_service.save_loadscreen_tip(body))
+        handler.send_service_json(_quest_logic_service().save_loadscreen_tip(body))
         return True
 
     return False

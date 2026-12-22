@@ -8,17 +8,30 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from studio_context import ROOT, UNPACKED_DIR
 from path_security import PathTraversalError, safe_join
 import export_bundle
 import project_scope
 import config_index_service
 
 
+def _root():
+    """ROOT lives in server.py (imported from studio_context); fetched lazily
+    so tests that patch server.ROOT take effect (server.py imports this package)."""
+    import server as _server  # noqa: PLC0415  (deferred until first call)
+    return _server.ROOT
+
+
+def _unpacked_dir():
+    """UNPACKED_DIR lives in server.py (imported from studio_context); fetched
+    lazily so tests that patch server.UNPACKED_DIR take effect."""
+    import server as _server  # noqa: PLC0415  (deferred until first call)
+    return _server.UNPACKED_DIR
+
+
 def handle_get(handler, path, qs) -> bool:
     if path == "/api/ltx_overrides":
         active_project = project_scope.active_project_id()
-        collected = export_bundle.collect_ltx_overrides(ROOT, active_project)
+        collected = export_bundle.collect_ltx_overrides(_root(), active_project)
         handler.send_json(
             {
                 "ok": not collected["errors"],
@@ -29,7 +42,7 @@ def handle_get(handler, path, qs) -> bool:
                     for f in collected["files"]
                 ],
                 "errors": collected["errors"],
-                "storage": export_bundle.ltx_override_storage(ROOT, active_project),
+                "storage": export_bundle.ltx_override_storage(_root(), active_project),
             }
         )
         return True
@@ -48,7 +61,7 @@ def handle_get(handler, path, qs) -> bool:
             return True
         active_project = project_scope.active_project_id()
         try:
-            result = export_bundle.ltx_override_diff(ROOT, active_project, rel)
+            result = export_bundle.ltx_override_diff(_root(), active_project, rel)
         except export_bundle.LtxOverrideNotFound as exc:
             handler.send_json(
                 {
@@ -78,7 +91,7 @@ def handle_get(handler, path, qs) -> bool:
 
         rel = unquote(path[len("/api/ltx/"):])
         try:
-            ltx_path = safe_join(UNPACKED_DIR / "configs", rel)
+            ltx_path = safe_join(_unpacked_dir() / "configs", rel)
         except PathTraversalError:
             handler.send_json(
                 {
@@ -90,7 +103,7 @@ def handle_get(handler, path, qs) -> bool:
             )
             return True
         active_project = project_scope.active_project_id()
-        override = export_bundle.load_ltx_override(ROOT, active_project, rel)
+        override = export_bundle.load_ltx_override(_root(), active_project, rel)
         if override is not None:
             handler.send_json(
                 {
@@ -145,7 +158,7 @@ def handle_post(handler, path, body) -> bool:
             )
             return True
         try:
-            ltx_path = safe_join(UNPACKED_DIR / "configs", rel)
+            ltx_path = safe_join(_unpacked_dir() / "configs", rel)
         except PathTraversalError:
             handler.send_json(
                 {
@@ -165,13 +178,13 @@ def handle_post(handler, path, body) -> bool:
         try:
             original = None
             if (
-                export_bundle.load_ltx_override(ROOT, active_project, rel) is None
+                export_bundle.load_ltx_override(_root(), active_project, rel) is None
                 and ltx_path.is_file()
                 and not ltx_path.is_symlink()
             ):
                 original = ltx_path.read_bytes()
             saved = export_bundle.save_ltx_override(
-                ROOT, active_project, rel, data, original=original
+                _root(), active_project, rel, data, original=original
             )
         except (ValueError, PathTraversalError) as exc:
             handler.send_json(
@@ -240,7 +253,7 @@ def handle_post(handler, path, body) -> bool:
             return True
         rel = rel.strip()
         try:
-            ltx_path = safe_join(UNPACKED_DIR / "configs", rel)
+            ltx_path = safe_join(_unpacked_dir() / "configs", rel)
         except PathTraversalError:
             handler.send_json(
                 {
@@ -260,10 +273,10 @@ def handle_post(handler, path, body) -> bool:
             with _server._SPAWN_WRITE_LOCK:
                 if path.endswith("/delete"):
                     result = export_bundle.delete_ltx_override(
-                        ROOT, active_project, rel
+                        _root(), active_project, rel
                     )
                     original = export_bundle.load_ltx_original(
-                        ROOT, active_project, rel
+                        _root(), active_project, rel
                     )
                     if original is not None:
                         ltx_path.parent.mkdir(parents=True, exist_ok=True)
@@ -302,10 +315,10 @@ def handle_post(handler, path, body) -> bool:
                         )
                         return True
                     result = export_bundle.restore_ltx_override(
-                        ROOT, active_project, rel, token
+                        _root(), active_project, rel, token
                     )
                     content = export_bundle.load_ltx_override(
-                        ROOT, active_project, rel
+                        _root(), active_project, rel
                     )
                     if content is not None:
                         ltx_path.parent.mkdir(parents=True, exist_ok=True)

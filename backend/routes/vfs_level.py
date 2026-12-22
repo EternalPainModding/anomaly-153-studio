@@ -30,9 +30,22 @@ from level_geometry import (
     load_level_geom_binary_payload,
 )
 from ogf_geometry import load_ogf_mesh
-from studio_context import LTX_FILES, OGF_FILES
 from texture_pipeline import terrain_texture_set
 import spawn_data_service
+
+
+def _ogf_files():
+    """OGF_FILES lives in server.py; fetched lazily so tests that patch
+    ``server.OGF_FILES`` take effect (server.py imports this package)."""
+    import server as _server  # noqa: PLC0415  (deferred until first call)
+    return _server.OGF_FILES
+
+
+def _ltx_files():
+    """LTX_FILES lives in server.py; fetched lazily so tests that patch
+    ``server.LTX_FILES`` take effect (server.py imports this package)."""
+    import server as _server  # noqa: PLC0415  (deferred until first call)
+    return _server.LTX_FILES
 
 try:  # present in the repo; degrade to 503 when the install lacks it
     import level_details_grass_service
@@ -83,7 +96,7 @@ def _send_octet_stream(handler, payload) -> None:
 
 def handle_get(handler, path, qs) -> bool:
     if path == "/api/ogf_list":
-        return _file_listing(handler, OGF_FILES, qs)
+        return _file_listing(handler, _ogf_files(), qs)
 
     if path.startswith("/api/ogf/"):
         rel = unquote(path[len("/api/ogf/"):])
@@ -92,7 +105,7 @@ def handle_get(handler, path, qs) -> bool:
         return True
 
     if path == "/api/ltx_list":
-        return _file_listing(handler, LTX_FILES, qs)
+        return _file_listing(handler, _ltx_files(), qs)
 
     if path.startswith("/api/level_ai/"):
         lvl = unquote(path.split("/api/level_ai/")[1])

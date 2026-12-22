@@ -10,7 +10,7 @@ import json
 import time
 
 from cform_service import FAST_CFORM_LIB, FAST_CFORM_SO
-from studio_context import INDEX_DIR, QA_ENABLED, ROOT
+from studio_context import INDEX_DIR, ROOT
 import project_scope
 import v010_core_service
 
@@ -29,6 +29,14 @@ def _boot_id() -> str:
     import server  # noqa: PLC0415  (deferred until first call)
 
     return getattr(server, "SERVER_BOOT_ID", "")
+
+
+def _qa_enabled() -> bool:
+    """QA_ENABLED lives in server.py; fetched lazily so tests that patch
+    ``server.QA_ENABLED`` take effect (server.py imports this package)."""
+    import server as _server  # noqa: PLC0415  (deferred until first call)
+
+    return getattr(_server, "QA_ENABLED", False)
 
 
 def handle_get(handler, path, qs) -> bool:
@@ -58,7 +66,7 @@ def handle_get(handler, path, qs) -> bool:
         return True
 
     if path == "/api/qa_hold_until_done":
-        if not QA_ENABLED:
+        if not _qa_enabled():
             return False
         t0 = time.time()
         init_logs = v010_core_service.get_logs(since_id=0).get("logs", [])
@@ -90,8 +98,9 @@ def handle_get(handler, path, qs) -> bool:
         return True
 
     if path == "/api/qa_hold":
-        if not QA_ENABLED:
-            return False
+        if not _qa_enabled():
+            handler._qa_gate()
+            return True
         time.sleep(25)
         handler.send_response(204)
         handler.end_headers()
@@ -136,7 +145,7 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path == "/api/qa_browser_report":
-        if not QA_ENABLED:
+        if not _qa_enabled():
             return False
         from pathlib import Path  # noqa: PLC0415
 
@@ -147,7 +156,7 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path == "/api/console_logs/exec":
-        if not QA_ENABLED:
+        if not _qa_enabled():
             return False
         res = v010_core_service.execute_debug_console_command(
             body.get("command", "")

@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""
+Regression test: server.dispatch_inprocess_request delegates live
+GET/POST routes to backend.routes.* modules (M2.2 P1 review fix).
+
+Proves that requests routed through the in-process dispatch path are
+handled by the extracted route modules in backend/routes/*, not by
+inline bodies in server.py.  This guards against regression where
+server.py reverts to handling routes inline while the route modules
+become dead sidecar copies.
+
+``backend/`` is added to ``sys.path`` (same as server.py and every
+other backend test) so ``import server`` and ``import routes`` resolve.
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import unittest
+from unittest.mock import patch
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "backend"))
+sys.path.insert(0, str(REPO))
+
+import server  # noqa: E402
+import routes  # noqa: E402
+
+
+def _call(method, path, body=None, query=None):
+    raw = json.dumps(body).encode("utf-8") if body is not None else b""
+    full_path = path if query is None else f"{path}?{query}"
+    status, _ctype, payload = server.dispatch_inprocess_request(method, full_path, raw)
+    try:
+        data = json.loads(payload.decode("utf-8"))
+    except Exception:
+        data = {}
+    return status, data
+
+
+class TestServerDelegatesToRoutes(unittest.TestCase):
+    """Prove dispatch_inprocess_request hits backend.routes.* modules."""
+
+    def test_get_delegates_to_quest_dialog(self):
+        """GET /api/quests/graph is handled by routes.quest_dialog.handle_get."""
+        with patch.object(routes.quest_dialog, "handle_get") as mock_handle:
+            mock_handle.return_value = True
+            status, data = _call("GET", "/api/quests/graph")
+            mock_handle.assert_called_once()
+            handler, path, qs = mock_handle.call_args[0]
+            self.assertEqual(path, "/api/quests/graph")
+            self.assertIsInstance(qs, dict)
+
+    def test_post_delegates_to_ltx_dltx(self):
+        """POST /api/save_ltx is handled by routes.ltx_dltx.handle_post."""
+        with patch.object(routes.ltx_dltx, "handle_post") as mock_handle:
+            mock_handle.return_value = True
+            status, data = _call(
+                "POST", "/api/save_ltx",
+                body={"path": "demo.ltx", "content": "[x]\n"},
+            )
+            mock_handle.assert_called_once()
+            handler, path, body = mock_handle.call_args[0]
+            self.assertEqual(path, "/api/save_ltx")
+            self.assertEqual(body["path"], "demo.ltx")
+
+    def test_all_post_route_groups_delegate(self):
+        """Every POST route group's handle_post is reachable via dispatch."""
+        cases = [
+            ("/api/qa_browser_report", routes.diagnostics),
+            ("/api/placement/action", routes.placement),
+            ("/api/quests/save", routes.quest_dialog),
+            ("/api/ogf/import_custom", routes.assets),
+            ("/api/save_ltx", routes.ltx_dltx),
+            ("/api/spawn_load_check", routes.export_preflight),
+            ("/api/projects/create", routes.settings_projects),
+        ]
+        for path, module in cases:
+            with self.subTest(path=path):
+                with patch.object(module, "handle_post") as mock_handle:
+                    mock_handle.return_value = True
+                    _call("POST", path, {})
+                    mock_handle.assert_called_once()
+                    self.assertEqual(mock_handle.call_args[0][1], path)
+
+    def test_all_get_route_groups_delegate(self):
+        """Every GET route group's handle_get is reachable via dispatch."""
+        cases = [
+            ("/api/console_logs", routes.diagnostics),
+            ("/api/ogf_list", routes.vfs_level),
+            ("/api/quests/graph", routes.quest_dialog),
+            ("/api/ltx_overrides", routes.ltx_dltx),
+            ("/api/projects", routes.settings_projects),
+        ]
+        for path, module in cases:
+            with self.subTest(path=path):
+                with patch.object(module, "handle_get") as mock_handle:
+                    mock_handle.return_value = True
+                    _call("GET", path)
+                    mock_handle.assert_called_once()
+                    self.assertEqual(mock_handle.call_args[0][1], path)
+
+
+if __name__ == "__main__":
+    unittest.main()

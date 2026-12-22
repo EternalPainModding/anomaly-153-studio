@@ -325,6 +325,17 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - New direct tests: `tests/test_m23_store.py` (2 tests: Node logic suite + `node --check` syntax) driving `tests/m23_store_node_test.js` (43 checks): project switch/dirty/generation, selection modes, undo/redo push/canUndo/canRedo/busy/empty/error/limit, notification add/dismiss/clear/ttl, subscribe/emit/unsubscribe, state shape — deterministic `now` injection.
 - Verified: `node --check frontend/modules/store.js` clean; `py_compile` clean on `tests/test_m23_store.py`; `python3 -m unittest discover -s tests` → **1212 ran, OK (skipped=1, 0 failed)** (prior 1210 ran; +2 new tests, 0 regressions). Frontend otherwise untouched (no `index.html` / `studio_pro_tabs.js` / `studio_v010_alpha.js` changes; audit-test string references intact).
 
+## Completed this round — M2.2 server.py route delegation (P1 review fix)
+
+**P1 — `docs/REVIEW_INBOX.md` first unchecked item — `[x]`.** Wired `backend/server.py` to delegate GET/POST API routes to `backend/routes/*` modules, replacing inline handler bodies with live-path delegation.
+
+- `backend/server.py`: added `import routes`; added GET delegation block (`diagnostics → vfs_level → quest_dialog → ltx_dltx → settings_projects`) and POST delegation block (`diagnostics → placement → quest_dialog → assets → ltx_dltx → export_preflight → settings_projects`) after the project guard. Removed inline GET/POST bodies for all delegated routes; kept non-delegated routes inline. Source-stable `if path == "..."` shim chains kept for source-text audit tests (`/api/quests/export_mod`, `/api/save_ltx`, `/api/ltx_overrides/delete|restore`) — these delegate to route modules while preserving the expressions the audit tests pin.
+- `backend/routes/ltx_dltx.py`: `ROOT`/`UNPACKED_DIR` fetched lazily via function-local `import server as _server` so test patches to `server.ROOT`/`server.UNPACKED_DIR` take effect through delegation.
+- `tests/test_m22_vfs_level_route.py`: patches `server.OGF_FILES` instead of removed `vfs_level.OGF_FILES`.
+- `tests/test_m22_quest_dialog_route.py`: patches `server.quest_logic_service` instead of removed `quest_dialog.quest_logic_service`.
+- New regression test: `tests/test_m22_server_delegation.py` (4 tests) proving `dispatch_inprocess_request` hits `backend.routes.*` for GET and POST across all route groups.
+- Verified: `py_compile` clean on every modified `.py`; `python3 -m unittest discover -s tests` → **1216 ran, OK (skipped=1, 0 failed)** (baseline 1212; +4 new tests, 0 regressions). M2.2 kept at `[~]` in `FEATURE_ROADMAP.md` (roadmap untouched this round).
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that

@@ -12,11 +12,17 @@ from pathlib import Path
 
 from atomic_io import atomic_write_text
 from path_security import sanitize_component, safe_join
-from studio_context import SPAWNS_CACHE_DIR
 import play_in_engine
 import project_scope
 import v010_core_service
 from ai_graph import find_nearest_ai_node
+
+
+def _spawns_cache_dir():
+    """SPAWNS_CACHE_DIR lives in server.py; fetched lazily so tests that patch
+    ``server.SPAWNS_CACHE_DIR`` take effect (server.py imports this package)."""
+    import server as _server  # noqa: PLC0415  (deferred until first call)
+    return _server.SPAWNS_CACHE_DIR
 
 
 def handle_get(handler, path, qs) -> bool:
@@ -66,8 +72,8 @@ def handle_post(handler, path, body) -> bool:
         spawns = body["spawns"]
         import server as _server  # noqa: PLC0415  (_SPAWN_WRITE_LOCK lives in server)
 
-        SPAWNS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        sp_file = safe_join(SPAWNS_CACHE_DIR, f"{file_key}_spawns.json")
+        _spawns_cache_dir().mkdir(parents=True, exist_ok=True)
+        sp_file = safe_join(_spawns_cache_dir(), f"{file_key}_spawns.json")
         active_project = project_scope.active_project_id()
         sp_project = _server._project_spawns_file(file_key, active_project)
         with _server._SPAWN_WRITE_LOCK:
@@ -85,7 +91,7 @@ def handle_post(handler, path, body) -> bool:
                 backup=True,
             )
             atomic_write_text(
-                safe_join(SPAWNS_CACHE_DIR, f"{file_key}_spawns.meta.json"),
+                safe_join(_spawns_cache_dir(), f"{file_key}_spawns.meta.json"),
                 json.dumps({"project": active_project, "level": lvl}, indent=2, ensure_ascii=False),
                 encoding="utf-8",
             )

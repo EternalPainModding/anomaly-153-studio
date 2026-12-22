@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
 import routes.quest_dialog as quest_dialog  # noqa: E402
+import server  # noqa: E402  (patch server.quest_logic_service; quest_dialog reads it lazily via _quest_logic_service())
 
 
 class FakeHandler:
@@ -121,7 +122,7 @@ class TestQuestDialogRouteModule(unittest.TestCase):
             "quest", "custom", project=None)
 
     def test_get_quests_campaign_decodes_path_segment(self):
-        with patch.object(quest_dialog, "quest_logic_service") as mock_ql:
+        with patch.object(server, "quest_logic_service") as mock_ql:
             mock_ql.build_campaign_graph.return_value = {"ok": True}
             h = FakeHandler()
             self.assertTrue(
@@ -132,7 +133,7 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         self.assertEqual(h.sent[0][1], {"ok": True})
 
     def test_get_quests_dialog(self):
-        with patch.object(quest_dialog, "quest_logic_service") as mock_ql:
+        with patch.object(server, "quest_logic_service") as mock_ql:
             mock_ql.get_dialog_graph.return_value = {"ok": True, "dialog": "d1"}
             h = FakeHandler()
             self.assertTrue(
@@ -142,7 +143,7 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         self.assertEqual(h.sent[0][1], {"ok": True, "dialog": "d1"})
 
     def test_get_loadscreen_tips(self):
-        with patch.object(quest_dialog, "quest_logic_service") as mock_ql:
+        with patch.object(server, "quest_logic_service") as mock_ql:
             mock_ql.get_loadscreen_tips.return_value = ["tip one", "tip two"]
             h = FakeHandler()
             self.assertTrue(quest_dialog.handle_get(h, "/api/loadscreen_tips", {}))
@@ -178,7 +179,7 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         self.assertEqual(h.sent[0][1], {"ok": True})
 
     def test_post_quests_save_node(self):
-        with patch.object(quest_dialog, "quest_logic_service") as mock_ql:
+        with patch.object(server, "quest_logic_service") as mock_ql:
             mock_ql.save_quest_and_text.return_value = {"ok": True, "code": "SAVED"}
             h = FakeHandler()
             self.assertTrue(
@@ -187,7 +188,7 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         mock_ql.save_quest_and_text.assert_called_once_with({"task_id": "q1"})
 
     def test_post_quests_save_rejects_missing_identity(self):
-        with patch.object(quest_dialog, "quest_logic_service") as mock_ql:
+        with patch.object(server, "quest_logic_service") as mock_ql:
             h = FakeHandler()
             self.assertTrue(quest_dialog.handle_post(h, "/api/quests/save", {}))
         self.assertEqual(h.sent[0][1], {
@@ -199,7 +200,7 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         mock_ql.save_quest_and_text.assert_not_called()
 
     def test_post_quests_save_maps_status(self):
-        with patch.object(quest_dialog, "quest_logic_service") as mock_ql:
+        with patch.object(server, "quest_logic_service") as mock_ql:
             mock_ql.save_quest_and_text.return_value = {"ok": False, "error": "bad"}
             h = FakeHandler()
             self.assertTrue(
@@ -214,7 +215,7 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         self.assertEqual(h2.sent[0][2], 200)
 
     def test_post_quests_export_mod_maps_http_status(self):
-        with patch.object(quest_dialog, "quest_logic_service") as mock_ql:
+        with patch.object(server, "quest_logic_service") as mock_ql:
             mock_ql.build_moddb_addon_zip.return_value = {
                 "ok": False, "http_status": 409, "code": "PROJECT_EXISTS"}
             h = FakeHandler()
@@ -276,7 +277,7 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         self.assertEqual(h.sent[0][2], 503)
 
     def test_post_save_loadscreen_tip(self):
-        with patch.object(quest_dialog, "quest_logic_service") as mock_ql:
+        with patch.object(server, "quest_logic_service") as mock_ql:
             mock_ql.save_loadscreen_tip.return_value = {"ok": True}
             h = FakeHandler()
             self.assertTrue(

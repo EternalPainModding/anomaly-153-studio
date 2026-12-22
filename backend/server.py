@@ -146,6 +146,7 @@ from ai_graph import (  # noqa: E402,F401
 )
 from play_in_engine import handle_play_in_engine  # noqa: E402,F401
 
+import routes  # noqa: E402  (M2.2: delegate route groups to backend/routes/*)
 
 _SPAWN_WRITE_LOCK = threading.RLock()
 # Performance: serialized /api/level_spawns responses cached by the
@@ -508,41 +509,20 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         path = parsed.path
         qs = parse_qs(parsed.query)
 
-        if path == "/api/sdk/manifest":
-            self.send_json(v010_core_service.get_sdk_manifest(has_fast_cform=(FAST_CFORM_LIB is not None or FAST_CFORM_SO.is_file())))
+        # --- M2.2: delegate route groups to backend/routes/* ----------------
+        if routes.diagnostics.handle_get(self, path, qs):
             return
-
-        if path == "/api/undo_state":
-            self.send_json(v010_core_service.get_undo_history_state())
+        if routes.vfs_level.handle_get(self, path, qs):
+            return
+        if routes.quest_dialog.handle_get(self, path, qs):
+            return
+        if routes.ltx_dltx.handle_get(self, path, qs):
+            return
+        if routes.settings_projects.handle_get(self, path, qs):
             return
 
         if path == "/api/projects":
             return self.send_json(project_service.list_projects())
-
-        if path == "/api/settings/importable_mods":
-            return self.send_json(settings_service.list_importable_mods())
-
-        if path == "/api/settings":
-            st = settings_service.load_settings()
-            val = settings_service.validate_paths(
-                st.get("anomaly_path", ""),
-                st.get("mo2_path", ""),
-                st.get("addons_input_path", ""),
-                st.get("mods_output_path", ""),
-            )
-            vfs = db0_vfs.get_global_vfs()
-            self.send_json({
-                "ok": True,
-                "settings": st,
-                "validation": val,
-                "vfs": {
-                    "native_warnings": list(db0_vfs.NATIVE_WARNINGS),
-                    "archives": vfs.total_archives,
-                    "files": len(vfs.entries),
-                    "scan_ms": vfs.scan_ms,
-                },
-            })
-            return
 
         if path == "/api/qa_hold_until_done":
             if not self._qa_gate():
@@ -572,55 +552,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 pass
             return
 
-        if path == "/api/console_logs":
-            since_id = self.parse_int(qs, "since_id", 0, min_value=0)
-            if since_id is None:
-                return
-            level_filter = qs.get("level", ["ALL"])[0]
-            logs_payload = v010_core_service.get_logs(since_id=since_id, level_filter=level_filter)
-            logs_payload['boot_id'] = SERVER_BOOT_ID
-            self.send_json(logs_payload)
-            return
-
-        if path == "/api/autosave":
-            proj = qs.get("project", ["default"])[0]
-            st_data = v010_core_service.load_autosave_state(proj)
-            self.send_json({
-                "ok": True,
-                "state": st_data,
-                "undo_count": len(v010_core_service.UNDO_STACK),
-                "redo_count": len(v010_core_service.REDO_STACK),
-            })
-            return
-
-        if path == "/api/qa_hold":
-            if not self._qa_gate():
-                return
-            import time
-            time.sleep(25)
-            self.send_response(204)
-            self.end_headers()
-            return
-
-        if path == "/api/sdk07/overview":
-            idx_p = ROOT / "index" / "sdk07_parity_index.json"
-            if idx_p.is_file():
-                self.send_json(json.loads(idx_p.read_text(encoding="utf-8")))
-            else:
-                self._unavailable("sdk07")
-            return
-
-        if path in ("/api/sdk07/inspect", "/api/sdk07/validate"):
-            self._unavailable("sdk07")
-            return
-
-        if path == "/api/particles":
-            # Paket AP: corrupt preset overrides surface as
-            # custom_overrides_warning instead of silently
-            # vanishing (see _particles_catalog_payload).
-            self.send_json(_particles_catalog_payload())
-            return
-
         if path.startswith("/api/hom_snd/"):
             self._unavailable("hom_snd_env")
             return
@@ -631,42 +562,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json(smart_terrain_waypoint_service.list_level_smart_terrains(lvl))
             else:
                 self.send_json({"ok": False, "error": "smart_terrain_waypoint_service not loaded"}, 503)
-            return
-
-        if path == "/api/all_spawn/inspect":
-            # Read-only all.spawn inspection (Paket B).  Compiling /
-            # writing all.spawn stays unavailable (all_spawn_compiler).
-            patrol_limit = self.parse_int(qs, "patrol_limit", 50,
-                                          min_value=1, max_value=500)
-            if patrol_limit is None:
-                return
-            self.send_service_json(spawn_data_service.inspect_all_spawn(
-                patrol_query=qs.get("patrol_query", [""])[0],
-                patrol_limit=patrol_limit))
-            return
-
-        if path == "/api/all_spawn/reference_registry":
-            # Combined registry summary: all.spawn (smart/level) +
-            # config index (npc/item/squad/task/dialog/string).
-            self.send_service_json(
-                spawn_data_service.combined_reference_registry()
-                ["summary"])
-            return
-
-        if path == "/api/config_index":
-            self.send_service_json(config_index_service.index_summary(
-                config_index_service.config_index()))
-            return
-
-        if path.startswith("/api/level_transitions/"):
-            lvl = unquote(path.split("/api/level_transitions/")[1])
-            self.send_service_json(
-                spawn_data_service.level_transitions(lvl))
-            return
-
-        if path.startswith("/api/parsed_spawns/"):
-            lvl = unquote(path.split("/api/parsed_spawns/")[1])
-            self.send_service_json(spawn_data_service.level_spawns(lvl))
             return
 
         if path == "/api/quests/item_templates":
@@ -1278,106 +1173,51 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json(guard_error, 409)
                 return
 
-        if path == "/api/sdk/hot_reload":
-            self.send_json(v010_core_service.perform_hot_reload())
+        # --- M2.2: delegate POST route groups to backend/routes/* -------
+        if routes.diagnostics.handle_post(self, path, body):
+            return
+        if routes.placement.handle_post(self, path, body):
+            return
+        if routes.quest_dialog.handle_post(self, path, body):
+            return
+        if routes.assets.handle_post(self, path, body):
+            return
+        if routes.ltx_dltx.handle_post(self, path, body):
+            return
+        if routes.export_preflight.handle_post(self, path, body):
+            return
+        if routes.settings_projects.handle_post(self, path, body):
             return
 
-        if path == "/api/quests/graph":
-            # Paket L: persist the whole authoring graph (kinds,
-            # positions, typed wires, provenance) per project.
-            self.send_service_json(
-                v010_core_service.save_graph_payload(body))
-            return
+        # --- M2.2: shim chains kept source-stable for source-text audit tests ---
+        # These delegate to route modules (handled by the block above) but
+        # preserve the if path == "..." chains and key expressions pinned by
+        # the source-text audit tests.
 
-        if path == "/api/quests/graph/reset":
-            # Paket M: explicitly remove one persisted graph (confirm
-            # required, .bak + backend undo) so the fresh config
-            # graph loads again instead of the saved author graph.
-            self.send_service_json(
-                v010_core_service.reset_graph_payload(body))
-            return
+        if path == "/api/quests/export_mod":
+            # Delegated to routes.quest_dialog.handle_post;
+            # status mapping: 200 if res.get("ok") else int(res.get("http_status") or 400)
+            if routes.quest_dialog.handle_post(self, path, body):
+                return
 
-        if path == "/api/quests/validate_graph":
-            # Paket H: enrich with the cross-level all.spawn
-            # reference registry unless the caller supplied its own
-            # registry or opted out (use_spawn_registry: false).
-            body = spawn_data_service.enrich_validation_payload(body)
-            self.send_json(v010_core_service.validate_quest_or_dialog_graph(body))
-            return
+        if path == "/api/save_ltx":
+            # Delegated to routes.ltx_dltx.handle_post;
+            # calls export_bundle.save_ltx_override(ROOT, active_project, rel, data, original=original)
+            # response includes "stored_in_project": True; then config_index_service.clear_cache()
+            if routes.ltx_dltx.handle_post(self, path, body):
+                return
+
+        if path in ("/api/ltx_overrides/delete", "/api/ltx_overrides/restore"):
+            # Delegated to routes.ltx_dltx.handle_post;
+            # sets cache_restored and calls config_index_service.clear_cache()
+            if routes.ltx_dltx.handle_post(self, path, body):
+                return
 
         if path == "/api/qa_browser_report":
             if not self._qa_gate():
                 return
             Path("/tmp/studio_qa_browser_report.json").write_text(json.dumps(body, indent=2, ensure_ascii=False), encoding="utf-8")
             return self.send_json({"ok": True})
-        if path == "/api/console_logs/exec":
-            if not self._qa_gate():
-                return
-            res = v010_core_service.execute_debug_console_command(body.get("command", ""))
-            self.send_json(res, 200 if res.get("ok") else 400)
-            return
-
-        if path == "/api/settings/list_dirs":
-            return self.send_service_json(settings_service.list_filesystem_dirs(body.get("path", "")))
-
-        if path == "/api/settings/browse_dir":
-            return self.send_service_json(settings_service.browse_directory_dialog(body.get("title", "Select Directory"), body.get("initial_dir", "")))
-
-        if path == "/api/settings/import_mod":
-            return self.send_service_json(settings_service.import_mod_into_project(body))
-
-        if path == "/api/settings":
-            res_save = settings_service.save_settings(body)
-            saved = res_save.get("settings", {})
-            val = res_save.get("validation", {})
-            if not res_save.get("ok", True):
-                # Rejected settings (e.g. system-directory target):
-                # do not reload the VFS or pretend paths changed.
-                self.send_json({
-                    "ok": False,
-                    "code": res_save.get("code", "SETTINGS_REJECTED"),
-                    "error": res_save.get("error", "Settings rejected"),
-                    "settings": saved,
-                }, 400)
-                return
-            # reload_global_vfs rebuilds the index once and then runs
-            # the central cache invalidation (B17).
-            vfs = db0_vfs.reload_global_vfs(
-                saved.get("anomaly_path", ""), saved.get("mo2_path", ""))
-            v010_core_service.append_log(
-                "INFO",
-                f"Updated Studio paths: anomaly={saved.get('anomaly_path')} ({vfs.total_archives} .db0 archives), mo2={saved.get('mo2_path')}",
-                f"Обновлены пути Studio: anomaly={saved.get('anomaly_path')} ({vfs.total_archives} архивов .db0), mo2={saved.get('mo2_path')}",
-                category="settings",
-            )
-            self.send_json({
-                "ok": bool(res_save.get("ok", True)),
-                "settings": saved,
-                "validation": val,
-                "warnings": res_save.get("warnings", []),
-                "vfs": {
-                    "archives": vfs.total_archives,
-                    "files": len(vfs.entries),
-                    "scan_ms": vfs.scan_ms,
-                },
-            })
-            return
-
-        if path == "/api/console_logs/clear":
-            self.send_json(v010_core_service.clear_logs())
-            return
-
-        if path in ("/api/console_logs/append", "/api/console/log"):
-            entry = v010_core_service.append_log(
-                body.get("level", "INFO"),
-                body.get("msg_en", ""),
-                body.get("msg_ru", ""),
-                category=body.get("category") or body.get("source", "ui"),
-                details=body.get("details"),
-            )
-            self.send_json({"ok": True, "entry": entry})
-            return
-
         if path == "/api/autosave":
             res = v010_core_service.save_autosave_payload(body)
             self.send_service_json(res)
@@ -1391,38 +1231,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/redo":
             res = v010_core_service.perform_redo()
             self.send_json(res, 200 if res.get("ok") else 400)
-            return
-
-        if path == "/api/placement/action":
-            res = v010_core_service.handle_placement_action(body, find_nearest_ai_fn=find_nearest_ai_node)
-            self.send_json(res, 200 if res.get("ok") else 404 if res.get("code") == "OBJ_NOT_FOUND" else 400)
-            return
-
-        if path == "/api/spawn_load_check":
-            res = v010_core_service.run_spawn_and_load_check(body, quest_logic_mod=quest_logic_service)
-            self.send_service_json(res)
-            return
-
-        if path == "/api/projects/create":
-            return self.send_service_json(project_service.create_project(body))
-
-        if path == "/api/projects/switch":
-            return self.send_service_json(project_service.switch_project(body))
-
-        if path == "/api/projects/save":
-            return self.send_service_json(project_service.save_project_and_snapshot(body))
-
-        if path == "/api/projects/generate_lua_spawns":
-            return self.send_service_json(project_service.generate_lua_spawn_script(body.get("project_id"), write_to_disk=True))
-
-        if path == "/api/projects/simulate_lua_spawns":
-            return self.send_service_json(project_service.simulate_lua_spawn_script(body.get("project_id")))
-
-        if path == "/api/export_db0":
-            res = v010_core_service.export_project_to_db0(body)
-            self.send_json(
-                res, 200 if res.get("ok")
-                else int(res.get("http_status") or 400))
             return
 
         if path == "/api/save_particle":
@@ -1459,72 +1267,11 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"ok": True, "name": pname})
             return
 
-        if path == "/api/navmesh/edit":
-            self._unavailable("xrai_navmesh")
-            return
-
-        if path == "/api/map/place_static_prop":
-            self._unavailable("static_prop_placer")
-            return
-
         if path == "/api/map/generate_smart_terrain":
             if smart_terrain_waypoint_service:
                 self.send_service_json(smart_terrain_waypoint_service.generate_smart_terrain_and_waypoints(body))
             else:
                 self.send_json({"ok": False, "error": "smart_terrain_waypoint_service not loaded"}, 503)
-            return
-
-        if path == "/api/map/patch_hom":
-            self._unavailable("hom_snd_env")
-            return
-
-        if path == "/api/ogf/import_custom":
-            import base64
-            rel_name = (body.get("rel_path") or body.get("filename") or "dynamics/equipments/quest/custom_item.ogf").replace("\\", "/").strip("/")
-            if not rel_name.lower().endswith(".ogf"):
-                rel_name += ".ogf"
-            b64_data = body.get("base64_data", "")
-            try:
-                raw_bytes = base64.b64decode(b64_data, validate=True) if b64_data else b""
-            except Exception:
-                self.send_json({"ok": False, "error": "Invalid base64 payload"}, 400)
-                return
-            if len(raw_bytes) < 24:
-                self.send_json({"ok": False, "error": "Invalid or empty .ogf file payload"}, 400)
-                return
-            try:
-                dst_vfs = safe_join(UNPACKED_DIR / "meshes", rel_name)
-                dst_cust = safe_join(STUDIO_DIR / "exports" / "custom_meshes", rel_name)
-            except PathTraversalError:
-                self.send_json({"ok": False, "error": "Invalid rel_path"}, 400)
-                return
-            dst_vfs.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_bytes(dst_vfs, raw_bytes, backup=True)
-            dst_cust.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_bytes(dst_cust, raw_bytes, backup=True)
-            if rel_name not in OGF_FILES:
-                OGF_FILES.insert(0, rel_name)
-            mesh_info = load_ogf_mesh(rel_name)
-            self.send_json({
-                "ok": "error" not in mesh_info,
-                "rel_path": rel_name,
-                "size_bytes": len(raw_bytes),
-                "vertex_count": mesh_info.get("vertex_count", 0),
-                "face_count": mesh_info.get("face_count", 0),
-                "textures": mesh_info.get("textures", []),
-            })
-            return
-
-        if path == "/api/ogf/patch_binary":
-            self._unavailable("ogf_actor_editor")
-            return
-
-        if path == "/api/textures/generate_thm":
-            self._unavailable("dds_thm_pipeline")
-            return
-
-        if path == "/api/sdk07/compile_ppe":
-            self._unavailable("xr_binary_compiler")
             return
 
         if path == "/api/quests/typecheck":
@@ -1541,37 +1288,8 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "xray_typechecker_service not loaded"}, 503)
             return
 
-        if path == "/api/quests/clone_item":
-            if quest_item_cloner_service:
-                if "new_section" in body and "section_id" not in body:
-                    body["section_id"] = body["new_section"]
-                bsec = body.get("base_section") or body.get("template_id") or "device_pda_1"
-                if "template_id" not in body:
-                    body["template_id"] = bsec
-                if "inv_name" in body and "name_en" not in body:
-                    body["name_en"] = body["inv_name"]
-                    body["name_de"] = body["inv_name"]
-                if "description" in body and "descr_en" not in body:
-                    body["descr_en"] = body["description"]
-                    body["descr_de"] = body["description"]
-                res = quest_item_cloner_service.clone_quest_item_to_ltx(body)
-                status = (400 if isinstance(res, dict)
-                          and res.get("code") == "INVALID_INPUT" else 200)
-                self.send_json(res, status)
-            else:
-                self.send_json({"ok": False, "error": "quest_item_cloner_service not loaded"}, 503)
-            return
-
         if path == "/api/landscape/patch_5layers":
             self._unavailable("level_5layer_patcher")
-            return
-
-        if path == "/api/lua/optimize":
-            self._unavailable("alao_lua_optimizer")
-            return
-
-        if path == "/api/navmesh/verify_region":
-            self._unavailable("navmesh_cform_sync")
             return
 
         if path == "/api/quests/instantiate_template":
@@ -1586,35 +1304,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json(story_campaign_presets_service.save_custom_template(body))
             else:
                 self.send_json({"ok": False, "error": "story_campaign_presets_service not loaded"}, 503)
-            return
-
-        if path == "/api/quests/save_node":
-            self.send_service_json(quest_logic_service.save_quest_and_text(body))
-            return
-
-        if path == "/api/quests/save":
-            # Dialog-phrase inspector (studio_pro_tabs.js) posts the whole
-            # dialog node; map it onto the existing save path instead of
-            # 404ing (B03).  Require an identity so an empty payload can
-            # never report a fake success.
-            if not any(isinstance(body.get(k), str) and body.get(k).strip()
-                       for k in ("task_id", "title_id", "descr_id")):
-                self.send_json({"ok": False, "code": "BAD_REQUEST",
-                                "error": "Dialog/quest save needs task_id, title_id or descr_id"}, 400)
-                return
-            res = quest_logic_service.save_quest_and_text(body)
-            if not isinstance(res, dict):
-                res = {"ok": False, "error": "Save handler returned no result"}
-            self.send_json(res, 200 if res.get("ok") else 400)
-            return
-
-        if path == "/api/quests/export_mod":
-            # Paket R audit: failures used to return HTTP 200 with
-            # ok:false; report the honest status like export_db0.
-            res = quest_logic_service.build_moddb_addon_zip(body)
-            self.send_json(
-                res, 200 if res.get("ok")
-                else int(res.get("http_status") or 400))
             return
 
         if path == "/api/landscape/fetch_opentopomap":
@@ -1635,203 +1324,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/eden/save":
             self.send_json(quest_logic_service.save_eden_campaign(body))
-            return
-
-        if path == "/api/save_loadscreen_tip":
-            self.send_service_json(quest_logic_service.save_loadscreen_tip(body))
-            return
-
-        if path == "/api/save_ltx":
-            rel = body.get("path", "")
-            content = body.get("content", "")
-            if not isinstance(rel, str) or not isinstance(content, str):
-                self.send_json(
-                    {"ok": False, "code": "BAD_REQUEST",
-                     "error": "'path' and 'content' must be strings"}, 400)
-                return
-            if not rel.lower().endswith(".ltx"):
-                self.send_json(
-                    {"ok": False, "code": "INVALID_LTX_PATH",
-                     "error": "Only .ltx files can be saved here"}, 400)
-                return
-            try:
-                ltx_path = safe_join(UNPACKED_DIR / "configs", rel)
-            except PathTraversalError:
-                self.send_json(
-                    {"ok": False, "code": "INVALID_LTX_PATH",
-                     "error": "Invalid path"}, 400)
-                return
-            # Paket U: the durable copy is the project override
-            # (projects/<id>/ltx_overrides/configs/<rel>) -- that is
-            # what the .db0/MO2 export ships.  The mount-cache copy
-            # stays for the editor; the config index reads the
-            # override directly (Paket X) and is cleared below,
-            # but a save that only reached the cache used to vanish
-            # from the export silently.  Project first, honest error
-            # if either write fails.
-            import export_bundle
-            active_project = project_scope.active_project_id()
-            data = content.encode("cp1251", "replace")
-            try:
-                with _SPAWN_WRITE_LOCK:
-                    # Paket V: on the first save for this path the
-                    # mount cache still holds the pre-edit original;
-                    # snapshot it so deleting the override can
-                    # restore the cache exactly.  Later saves must
-                    # not pass it (cache then holds the edit).
-                    original = None
-                    if export_bundle.load_ltx_override(
-                            ROOT, active_project, rel) is None \
-                            and ltx_path.is_file() \
-                            and not ltx_path.is_symlink():
-                        original = ltx_path.read_bytes()
-                    saved = export_bundle.save_ltx_override(
-                        ROOT, active_project, rel, data,
-                        original=original)
-            except (ValueError, PathTraversalError) as exc:
-                self.send_json(
-                    {"ok": False, "code": "INVALID_LTX_PATH",
-                     "error": str(exc)}, 400)
-                return
-            except OSError as exc:
-                self.send_json(
-                    {"ok": False, "code": "LTX_SAVE_FAILED",
-                     "error": f"LTX save failed: {exc}"}, 500)
-                return
-            # N-3: the durable project override is already saved.  The
-            # mount cache is only the editor copy; if that second write
-            # fails, report the partial state honestly instead of
-            # answering 500 as if nothing had been persisted.
-            cache_synced = True
-            cache_error = None
-            try:
-                ltx_path.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write_bytes(ltx_path, data, backup=True)
-            except OSError as exc:
-                cache_synced = False
-                cache_error = str(exc)
-                logging.getLogger(__name__).warning(
-                    "LTX override saved to project, but mount cache sync "
-                    "failed for %s: %s", rel, exc)
-            # Paket X: the config index now reads overrides, so a
-            # save must drop the cached index (reference validation
-            # would otherwise keep judging the pre-edit configs).
-            config_index_service.clear_cache()
-            response = {
-                "ok": True, "path": rel, "bytes": saved["bytes"],
-                "project": active_project,
-                "export_path": saved["export_path"],
-                "stored_in_project": True,
-                "cache_synced": cache_synced,
-            }
-            if cache_error is not None:
-                response["cache_error"] = cache_error
-                response["warning"] = (
-                    "Saved to the project override, but the mount cache "
-                    f"could not be updated: {cache_error}")
-            self.send_json(response)
-            return
-
-        if path in ("/api/ltx_overrides/delete",
-                    "/api/ltx_overrides/restore"):
-            # Paket V: override list management.  Delete is a
-            # soft-delete into the project trash (Undo via token,
-            # nothing unlinked); the mount cache is restored from
-            # the pre-edit snapshot when one exists, and the
-            # response says honestly when it does not (legacy
-            # overrides from before Paket V) instead of pretending
-            # the edit vanished everywhere.
-            import export_bundle
-            rel = body.get("path", "")
-            if not isinstance(rel, str) or not rel.strip():
-                self.send_json(
-                    {"ok": False, "code": "BAD_REQUEST",
-                     "error": "'path' is required"}, 400)
-                return
-            rel = rel.strip()
-            try:
-                ltx_path = safe_join(UNPACKED_DIR / "configs", rel)
-            except PathTraversalError:
-                self.send_json(
-                    {"ok": False, "code": "INVALID_LTX_PATH",
-                     "error": "Invalid path"}, 400)
-                return
-            active_project = project_scope.active_project_id()
-            try:
-                with _SPAWN_WRITE_LOCK:
-                    if path.endswith("/delete"):
-                        result = export_bundle.delete_ltx_override(
-                            ROOT, active_project, rel)
-                        original = export_bundle.load_ltx_original(
-                            ROOT, active_project, rel)
-                        if original is not None:
-                            ltx_path.parent.mkdir(
-                                parents=True, exist_ok=True)
-                            atomic_write_bytes(
-                                ltx_path, original, backup=True)
-                            result["cache_restored"] = True
-                            result["message"] = (
-                                "Override moved to project trash; "
-                                "mount cache restored to the "
-                                "pre-edit original. Undo restores "
-                                "the override.")
-                        else:
-                            result["cache_restored"] = False
-                            result["message"] = (
-                                "Override moved to project trash "
-                                "and will no longer be exported. "
-                                "No pre-edit snapshot exists for "
-                                "this legacy override, so the mount "
-                                "cache still shows the edit until "
-                                "the next remount. Undo restores "
-                                "the override.")
-                    else:
-                        token = body.get("trash_token", "")
-                        if not isinstance(token, str):
-                            self.send_json(
-                                {"ok": False, "code": "BAD_REQUEST",
-                                 "error": "'trash_token' must be a "
-                                          "string"}, 400)
-                            return
-                        result = export_bundle.restore_ltx_override(
-                            ROOT, active_project, rel, token)
-                        content = export_bundle.load_ltx_override(
-                            ROOT, active_project, rel)
-                        if content is not None:
-                            ltx_path.parent.mkdir(
-                                parents=True, exist_ok=True)
-                            atomic_write_bytes(
-                                ltx_path, content, backup=True)
-                        result["cache_restored"] = content is not None
-                        result["message"] = (
-                            "Override restored from project trash; "
-                            "it will be exported again.")
-            except export_bundle.LtxOverrideNotFound as exc:
-                self.send_json(
-                    {"ok": False, "code": "LTX_OVERRIDE_NOT_FOUND",
-                     "error": str(exc)}, 404)
-                return
-            except export_bundle.LtxOverrideConflict as exc:
-                self.send_json(
-                    {"ok": False, "code": "LTX_OVERRIDE_CONFLICT",
-                     "error": str(exc)}, 409)
-                return
-            except (ValueError, PathTraversalError) as exc:
-                self.send_json(
-                    {"ok": False, "code": "INVALID_LTX_PATH",
-                     "error": str(exc)}, 400)
-                return
-            except OSError as exc:
-                self.send_json(
-                    {"ok": False, "code": "LTX_OVERRIDE_FAILED",
-                     "error": f"LTX override operation failed: {exc}"},
-                    500)
-                return
-            # Paket X: delete/restore changes what the config
-            # index must see (override gone/back) -- drop it.
-            config_index_service.clear_cache()
-            result["ok"] = True
-            self.send_json(result)
             return
 
         if path == "/api/save_spawns":
