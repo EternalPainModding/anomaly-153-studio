@@ -15,6 +15,8 @@ Your sole job is to challenge the Builder agent's claims in `docs/QA_EXPLANATION
 4. Verify the isolated MO2 staging and Anomaly 1.5.3 engine smoke test (`xray_*.log` — check for fatal errors, missing textures/sections, script panics, or skipped launch).
 5. Run targeted verification commands yourself to try to break edge cases.
 
+6. Verify **GitHub CI (Linux + Windows)** on `EternalPainModding/anomaly-153-studio` branch `cleanroom` (`gh run list --branch cleanroom`): any red `windows-latest` or `ubuntu-latest` CI job is an automatic **+100 pts finding** and **REJECTED** verdict.
+
 ## Output Contract
 Write your complete report to `docs/QA_CHALLENGE.md` in English with this exact header structure:
 - `# QA Challenge Report — Round <N> of 3`
