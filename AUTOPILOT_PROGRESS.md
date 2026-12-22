@@ -271,6 +271,13 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
   failed; +15 new tests, 0 regressions). Frontend untouched (no JS
   changes; no node --check / browser check needed).
 
+## Completed this round — P0 review fix: `backend/routes` ImportError
+
+**P0 — `backend/routes/__init__.py` ImportError on `import routes` (`docs/REVIEW_INBOX.md`)** — `[x]`.
+- `backend/routes/__init__.py` (46 → 57 lines): `quest_dialog` and `vfs_level` route modules do not exist yet (they land in M2.2), but `__init__.py` imported them unconditionally, so `import backend.routes` / `import routes` raised `ImportError`. Gated both imports with `try/except ImportError` (modules resolve to `None` when absent, auto-picked up once M2.2 lands); `__all__` now lists only importable names. Existing route modules (`assets`, `diagnostics`, `export_preflight`, `ltx_dltx`, `placement`, `settings_projects`) unchanged.
+- New tests: `tests/test_m22_routes_import.py` (84 lines, 7 tests): clean import of `backend.routes` and top-level `routes`; existing modules accessible; gated modules are `None` (no `AttributeError`/`ImportError`); every name in `__all__` is importable; all modules expose `handle_get`/`handle_post`.
+- Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → **1157 ran, 1156 passed, 1 skipped, 0 failed** (baseline 1150 ran, 1149 passed, 1 skipped, 0 failed; +7 new tests, 0 regressions). Frontend untouched (no JS changes; no node --check / browser check needed).
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that

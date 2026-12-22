@@ -13,9 +13,9 @@ the extracted modules).
 
 Route groups:
 - ``diagnostics``   — SDK manifest, undo state, QA gate, console logs, autosave (GET)
-- ``vfs_level``     — VFS/level/asset/OGF/LTX read routes
+- ``vfs_level``     — VFS/level/asset/OGF/LTX read routes  (added in M2.2)
 - ``placement``     — placement CRUD, save_spawns, play-in-engine
-- ``quest_dialog``  — quest/dialog graph, save, validate, export, clone
+- ``quest_dialog``  — quest/dialog graph, save, validate, export, clone  (added in M2.2)
 - ``assets``        — OGF/DDS asset write & unavailable lab panels
 - ``ltx_dltx``      — LTX overrides read/save/delete/restore
 - ``export_preflight`` — .db0 export, pack_db, spawn/load check
@@ -23,16 +23,25 @@ Route groups:
 """
 from __future__ import annotations
 
-from . import (  # noqa: F401  (modules register themselves; imported for side effects)
-    assets,
-    diagnostics,
-    export_preflight,
-    ltx_dltx,
-    placement,
-    quest_dialog,
-    settings_projects,
-    vfs_level,
-)
+from . import assets  # noqa: F401  (modules register themselves; imported for side effects)
+from . import diagnostics  # noqa: F401
+from . import export_preflight  # noqa: F401
+from . import ltx_dltx  # noqa: F401
+from . import placement  # noqa: F401
+from . import settings_projects  # noqa: F401
+
+# ``quest_dialog`` and ``vfs_level`` are route groups scheduled for M2.2; the
+# modules do not exist yet. Gate the import so ``import routes`` /
+# ``import backend.routes`` never raises ImportError while they are absent.
+# They are picked up automatically once the M2.2 modules land.
+try:  # pragma: no cover - module lands in M2.2
+    from . import quest_dialog  # noqa: F401
+except ImportError:
+    quest_dialog = None  # type: ignore[assignment]
+try:  # pragma: no cover - module lands in M2.2
+    from . import vfs_level  # noqa: F401
+except ImportError:
+    vfs_level = None  # type: ignore[assignment]
 
 __all__ = [
     "assets",
@@ -40,7 +49,9 @@ __all__ = [
     "export_preflight",
     "ltx_dltx",
     "placement",
-    "quest_dialog",
     "settings_projects",
-    "vfs_level",
 ]
+if quest_dialog is not None:
+    __all__.append("quest_dialog")
+if vfs_level is not None:
+    __all__.append("vfs_level")
