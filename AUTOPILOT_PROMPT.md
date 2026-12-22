@@ -5,6 +5,7 @@ Build **Anomaly Studio** into a **feature-complete, cohesive, release-grade Modd
 
 ## STRICT SEQUENTIAL EXECUTION RULE (MANDATORY)
 `FEATURE_ROADMAP.md` is your **single authoritative backlog**.
+0. **Priority P0/P1 Review Inbox:** Before picking from `FEATURE_ROADMAP.md`, check `docs/REVIEW_INBOX.md`. If it contains any unchecked `[ ]` or `[~]` verified P0/P1 review fix, fix ONLY the single first unchecked inbox item (with a targeted regression test, then mark it `[x]` with evidence) before resuming `FEATURE_ROADMAP.md`.
 1. Read `FEATURE_ROADMAP.md` and `AUTOPILOT_PROGRESS.md` first every round.
 2. Work **strictly top-to-bottom** (`M1.1` → `M1.2` → ... → `M6.4`).
 3. **NEVER** jump ahead to a later milestone, and **NEVER** work on multiple unrelated features at once.
