@@ -29,19 +29,16 @@ from . import export_preflight  # noqa: F401
 from . import ltx_dltx  # noqa: F401
 from . import placement  # noqa: F401
 from . import settings_projects  # noqa: F401
+from . import vfs_level  # noqa: F401  (M2.2 slice 1: VFS/level/asset read routes)
 
-# ``quest_dialog`` and ``vfs_level`` are route groups scheduled for M2.2; the
-# modules do not exist yet. Gate the import so ``import routes`` /
-# ``import backend.routes`` never raises ImportError while they are absent.
-# They are picked up automatically once the M2.2 modules land.
+# ``quest_dialog`` is a route group scheduled for M2.2; the module does not
+# exist yet. Gate the import so ``import routes`` / ``import backend.routes``
+# never raises ImportError while it is absent. It is picked up automatically
+# once the M2.2 quest_dialog module lands.
 try:  # pragma: no cover - module lands in M2.2
     from . import quest_dialog  # noqa: F401
 except ImportError:
     quest_dialog = None  # type: ignore[assignment]
-try:  # pragma: no cover - module lands in M2.2
-    from . import vfs_level  # noqa: F401
-except ImportError:
-    vfs_level = None  # type: ignore[assignment]
 
 __all__ = [
     "assets",
@@ -50,8 +47,7 @@ __all__ = [
     "ltx_dltx",
     "placement",
     "settings_projects",
+    "vfs_level",
 ]
 if quest_dialog is not None:
     __all__.append("quest_dialog")
-if vfs_level is not None:
-    __all__.append("vfs_level")

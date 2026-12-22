@@ -48,17 +48,21 @@ class TestRoutesPackageImport(unittest.TestCase):
             "ltx_dltx",
             "placement",
             "settings_projects",
+            "vfs_level",
         ):
             with self.subTest(module=name):
                 self.assertIsNotNone(getattr(routes, name), name)
 
     def test_gated_missing_modules_accessible_not_error(self):
-        # quest_dialog / vfs_level land in M2.2. Until then they must be
-        # importable attributes (None) rather than raising AttributeError.
+        # quest_dialog lands in M2.2 (still gated/None); vfs_level landed in
+        # M2.2 slice 1 and is now a real route module.  Both must be
+        # importable attributes rather than raising AttributeError.
         self.assertTrue(hasattr(routes, "quest_dialog"))
         self.assertTrue(hasattr(routes, "vfs_level"))
         self.assertIsNone(routes.quest_dialog)
-        self.assertIsNone(routes.vfs_level)
+        self.assertIsInstance(routes.vfs_level, type(routes.diagnostics))
+        self.assertTrue(callable(getattr(routes.vfs_level, "handle_get", None)))
+        self.assertTrue(callable(getattr(routes.vfs_level, "handle_post", None)))
 
     def test_every_all_name_is_importable(self):
         for name in routes.__all__:
