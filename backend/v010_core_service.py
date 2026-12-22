@@ -3892,7 +3892,10 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
     # 1. Entry root detection & orphan detection
     entry_ids = [nid for nid in node_ids
                  if nid in ("phr_0", "0") or in_deg.get(nid, 0) == 0]
-    if nodes and not entry_ids:
+    # Gate on node_ids (not nodes): graphs whose nodes all lack ids already
+    # report MISSING_NODE_ID per node and must not also raise a spurious
+    # SOFTLOCK_NO_ENTRY just because no id qualified as an entry.
+    if node_ids and not entry_ids:
         issue("ERROR", "SOFTLOCK_NO_ENTRY",
               f"Graph '{graph_id}' has no entry node (every node has "
               "incoming prerequisites -> unreachable cyclic deadlock).",

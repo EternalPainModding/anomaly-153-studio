@@ -189,6 +189,40 @@ class TestValidator(unittest.TestCase):
         self.assertIn("SOFTLOCK_NO_ENTRY", codes(r))
         self.assertFalse(r["ok"])
 
+    def test_all_nodes_lacking_ids_no_spurious_softlock(self):
+        # Every node lacks an id: MISSING_NODE_ID per node, but no
+        # SOFTLOCK_NO_ENTRY (no id qualified as an entry -> nothing to
+        # softlock-check).
+        r = qvs.validate_quest_or_dialog_graph({
+            "nodes": [{"title": "orphan a"}, {"title": "orphan b"}],
+            "edges": []})
+        self.assertEqual(codes(r).count("MISSING_NODE_ID"), 2)
+        self.assertNotIn("SOFTLOCK_NO_ENTRY", codes(r))
+        self.assertFalse(r["ok"])
+
+    def test_some_nodes_lacking_ids_with_valid_entry_no_spurious_softlock(self):
+        # Mixed graph: one entry node with an id (in_deg 0), other nodes
+        # without ids. No SOFTLOCK_NO_ENTRY because an entry exists; the
+        # id-less nodes still report MISSING_NODE_ID.
+        r = qvs.validate_quest_or_dialog_graph({
+            "nodes": [{"id": "entry"}, {"id": "leaf"},
+                      {"title": "no id a"}, {"title": "no id b"}],
+            "edges": [{"from": "entry", "to": "leaf"}],
+        })
+        self.assertEqual(codes(r).count("MISSING_NODE_ID"), 2)
+        self.assertNotIn("SOFTLOCK_NO_ENTRY", codes(r))
+        self.assertFalse(r["ok"])
+
+    def test_missing_ids_and_cycle_on_id_nodes_still_softlocks(self):
+        # Regression guard: id-less nodes plus a genuine no-entry cycle
+        # among id-bearing nodes -> SOFTLOCK_NO_ENTRY still reported.
+        r = qvs.validate_quest_or_dialog_graph({
+            "nodes": [{"id": "a"}, {"id": "b"}, {"title": "no id"}] ,
+            "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "a"}]})
+        self.assertIn("MISSING_NODE_ID", codes(r))
+        self.assertIn("SOFTLOCK_NO_ENTRY", codes(r))
+        self.assertFalse(r["ok"])
+
     def test_condlist_fields_target_and_cond_checked(self):
         # Campaign nodes spell the fields target/cond (not
         # target_functor/cond_0); both must be syntax-checked.

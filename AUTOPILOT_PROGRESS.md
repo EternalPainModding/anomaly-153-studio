@@ -286,6 +286,14 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - New regression tests: `tests/test_m21_debug_console_service.py` (285 → 372 lines, +5 tests): clean-graph PASS (counts/`ok`/`PASS` message/INFO log), cyclic-graph FAIL (`SOFTLOCK_NO_ENTRY` + `SOFTLOCK_INFINITE_LOOP` ERROR codes, WARN log), missing graph → `GRAPH_NOT_FOUND` + hint, default `<id>` = `active_campaign`, and v010-namespace execution patchable via `mock.patch.object(v010, "NAME")` on v010's own state.
 - Verified: `py_compile` clean on all 3 files; `python3 -m unittest discover -s tests` → **1162 ran, 1161 passed, 1 skipped, 0 failed** (baseline 1157 ran, 1156 passed, 1 skipped, 0 failed; +5 new tests, 0 regressions). Frontend untouched (no JS changes; no node --check / browser check needed).
 
+## Completed this round — P1 review fix: false `SOFTLOCK_NO_ENTRY` for id-less nodes
+
+**P1 — `docs/REVIEW_INBOX.md` first unchecked item — `[x]`.**
+- `backend/quest_validation_service.py` (unchanged size, 1 line gated): entry-root check changed from `if nodes and not entry_ids:` to `if node_ids and not entry_ids:` (line 262), so graphs whose nodes all lack ids report only per-node `MISSING_NODE_ID` and no longer raise a spurious `SOFTLOCK_NO_ENTRY`.
+- `backend/v010_core_service.py` (unchanged size, 1 line gated): identical change at line 3895 in the backward-compatible shim, keeping v010 aligned with the extracted module (same `mock.patch.object(v010, "NAME")` precedent as all other M2.1 slices).
+- New regression tests: `tests/test_m21_quest_validation_service.py` (321 → 344 lines, +3 tests): `test_all_nodes_lacking_ids_no_spurious_softlock` (2× MISSING_NODE_ID, no SOFTLOCK_NO_ENTRY), `test_some_nodes_lacking_ids_with_valid_entry_no_spurious_softlock` (an id-bearing entry exists → no spurious SOFTLOCK_NO_ENTRY), `test_missing_ids_and_cycle_on_id_nodes_still_softlocks` (genuine no-entry cycle among id-bearing nodes still reports SOFTLOCK_NO_ENTRY — regression guard).
+- Verified: `py_compile` clean on all 3 files; `python3 -m unittest discover -s tests` → **1165 ran, OK (skipped=1, 0 failed)** (baseline 1162 ran, 1161 passed, 1 skipped, 0 failed; +3 new tests, 0 regressions). Frontend untouched (no JS changes; no node --check / browser check needed).
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that
