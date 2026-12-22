@@ -793,7 +793,7 @@
       n.descr_en = n.descr_en || n.descr_text || n.subtitle || "";
       n.target_functor = n.target_functor || n.target || "";
     });
-    computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
+    window.computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode, snapCoordToGrid);
     renderQuestSidebarList();
     renderBlueprintGraph();
     if (
@@ -874,7 +874,7 @@
     currentLayoutMode = "serpentine";
     currentGraph = graph;
     currentGraph.is_dialog = true;
-    computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
+    window.computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode, snapCoordToGrid);
     selectedQuestNode = (currentGraph.nodes && currentGraph.nodes[0]) || null;
     renderQuestSidebarList();
     renderBlueprintGraph();
@@ -1304,9 +1304,9 @@
     // Positions are persisted; only nodes without one get layout.
     if ((currentGraph.nodes || []).some(
         (n) => typeof n.x !== "number" || typeof n.y !== "number")) {
-      computeHierarchicalGraphLayout(
+      window.computeHierarchicalGraphLayout(
         currentGraph.nodes || [], currentGraph.edges || [],
-        currentLayoutMode);
+        currentLayoutMode, snapCoordToGrid);
     }
     selectedQuestNode =
       (currentGraph.nodes || []).find((x) => x.id === entry.selected_id) ||
@@ -1787,139 +1787,6 @@
     return window.triggerStudioRedo ? window.triggerStudioRedo() : Promise.resolve({ ok: false });
   };
 
-  function computeHierarchicalGraphLayout(nodes, edges, mode = "serpentine") {
-    if (!nodes || !nodes.length) return;
-    const xStart = 48;
-    const yStart = 48;
-    const xStep = 312; // 13 * 24px grid (card width is 264px -> 48px horizontal gap)
-    const yStep = 168; // 7 * 24px grid (generous vertical spacing so cards never crowd)
-
-    const nodeById = {};
-    const outAdj = {};
-    const inAdj = {};
-    const undirAdj = {};
-    nodes.forEach((n) => {
-      nodeById[n.id] = n;
-      outAdj[n.id] = [];
-      inAdj[n.id] = [];
-      undirAdj[n.id] = new Set();
-    });
-
-    const validEdges = [];
-    (edges || []).forEach((e) => {
-      if (nodeById[e.from] && nodeById[e.to] && e.from !== e.to) {
-        if (!outAdj[e.from].includes(e.to)) outAdj[e.from].push(e.to);
-        if (!inAdj[e.to].includes(e.from)) inAdj[e.to].push(e.from);
-        undirAdj[e.from].add(e.to);
-        undirAdj[e.to].add(e.from);
-        validEdges.push(e);
-      }
-    });
-
-    // Separate nodes into:
-    //  (A) Connected multi-node components (Quest Chains / Dialog Trees)
-    //  (B) Standalone single nodes (unconnected side tasks)
-    const visited = new Set();
-    const chainComponents = [];
-    const standaloneNodes = [];
-
-    nodes.forEach((n) => {
-      if (visited.has(n.id)) return;
-      const comp = [];
-      const q = [n.id];
-      visited.add(n.id);
-      while (q.length) {
-        const cur = q.shift();
-        comp.push(nodeById[cur]);
-        undirAdj[cur].forEach((nb) => {
-          if (!visited.has(nb)) {
-            visited.add(nb);
-            q.push(nb);
-          }
-        });
-      }
-      if (comp.length > 1) {
-        chainComponents.push(comp);
-      } else {
-        standaloneNodes.push(comp[0]);
-      }
-    });
-
-    // Sort chain components so largest / main storyline chains appear at the top
-    chainComponents.sort((a, b) => b.length - a.length);
-
-    let currentTopY = yStart;
-    const maxColsPerRow = mode === "tree" ? 6 : 4;
-
-    // Layout each connected Quest Chain / Dialog Tree cleanly from Left (Root) -> Right (Steps)
-    chainComponents.forEach((comp) => {
-      const compSet = new Set(comp.map((x) => x.id));
-      let roots = comp.filter(
-        (x) => x.id === "phr_0" || x.id === "0" || inAdj[x.id].filter((p) => compSet.has(p)).length === 0
-      );
-      if (!roots.length) roots = [comp[0]];
-
-      const depth = {};
-      const bfs = [];
-      roots.forEach((r) => {
-        depth[r.id] = 0;
-        bfs.push(r.id);
-      });
-      let head = 0;
-      while (head < bfs.length) {
-        const u = bfs[head++];
-        const d = depth[u];
-        (outAdj[u] || []).forEach((v) => {
-          if (!compSet.has(v)) return;
-          if (depth[v] === undefined) {
-            depth[v] = d + 1;
-            bfs.push(v);
-          }
-        });
-      }
-      // Any remaining cycle nodes in this component
-      comp.forEach((x) => {
-        if (depth[x.id] === undefined) depth[x.id] = 0;
-      });
-
-      const cols = {};
-      comp.forEach((x) => {
-        const d = depth[x.id];
-        x.depth_col = d;
-        if (!cols[d]) cols[d] = [];
-        cols[d].push(x);
-      });
-
-      const colKeys = Object.keys(cols).map(Number).sort((a, b) => a - b);
-      for (let bandStart = 0; bandStart < colKeys.length; bandStart += maxColsPerRow) {
-        const bandCols = colKeys.slice(bandStart, bandStart + maxColsPerRow);
-        const maxRows = Math.max(1, ...bandCols.map((d) => cols[d].length));
-        const bandH = maxRows * yStep;
-        bandCols.forEach((d, cIdx) => {
-          const colNodes = cols[d];
-          const colH = colNodes.length * yStep;
-          const topOff = currentTopY + Math.round((bandH - colH) / 2);
-          colNodes.forEach((nodeObj, rIdx) => {
-            nodeObj.x = snapCoordToGrid(xStart + cIdx * xStep);
-            nodeObj.y = snapCoordToGrid(topOff + rIdx * yStep);
-          });
-        });
-        currentTopY = snapCoordToGrid(currentTopY + bandH + 48);
-      }
-      currentTopY = snapCoordToGrid(currentTopY + 24);
-    });
-
-    // Layout standalone (unconnected) tasks in a clean grid below connected chains
-    if (standaloneNodes.length > 0) {
-      const gridCols = mode === "tree" ? 4 : 3;
-      standaloneNodes.forEach((n, idx) => {
-        n.depth_col = idx % gridCols;
-        n.x = snapCoordToGrid(xStart + (idx % gridCols) * xStep);
-        n.y = snapCoordToGrid(currentTopY + Math.floor(idx / gridCols) * yStep);
-      });
-    }
-  }
-  window.computeHierarchicalGraphLayout = computeHierarchicalGraphLayout;
 
   // Paket H: typed quest pins (mirror of backend/quest_pin_schema.py).
   // Event = info-portion signal (+id_done / {+id_done}, the legacy
@@ -4022,7 +3889,7 @@
       const nextMode = currentLayoutMode === "serpentine" ? "tree" : "serpentine";
       pushGraphUndoState(`Auto-Layout (${currentLayoutMode === "serpentine" ? "S-Curve Flow" : "Left->Right Tree"})`);
       currentLayoutMode = nextMode;
-      computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
+      window.computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode, snapCoordToGrid);
       renderBlueprintGraph();
       syncGraphUndoButtons();
       (window.showStudioToast || console.log)(
@@ -6118,7 +5985,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
           window.studioHistory?.clearKinds(["graph"]);
           currentLayoutMode = "serpentine";
           currentGraph = await res.json();
-          computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode);
+          window.computeHierarchicalGraphLayout(currentGraph.nodes || [], currentGraph.edges || [], currentLayoutMode, snapCoordToGrid);
           selectedQuestNode = (currentGraph.nodes && currentGraph.nodes[0]) || null;
           renderBlueprintGraph();
           if (selectedQuestNode) await selectBlueprintNode(selectedQuestNode);

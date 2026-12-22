@@ -153,70 +153,11 @@
   // -------------------------------------------------------------------------
   window.applyStudioHierarchicalDagLayout = function (nodes, edges) {
     if (!Array.isArray(nodes) || !nodes.length) return nodes;
-    if (typeof window.computeHierarchicalGraphLayout === "function") {
-      window.computeHierarchicalGraphLayout(nodes, edges, "tree");
-      return nodes;
-    }
-    const adj = {};
-    const inDeg = {};
-    nodes.forEach((n) => {
-      adj[n.id] = [];
-      inDeg[n.id] = 0;
-    });
-    (edges || []).forEach((e) => {
-      if (adj[e.from] && e.to in inDeg && e.from !== e.to) {
-        adj[e.from].push(e.to);
-        inDeg[e.to] = (inDeg[e.to] || 0) + 1;
-      }
-    });
-    let roots = nodes.filter((n) => n.id === "phr_0" || n.id === "0" || inDeg[n.id] === 0).map((n) => n.id);
-    if (!roots.length) roots = [nodes[0].id];
-
-    const depth = {};
-    const q = [];
-    roots.forEach((r) => {
-      depth[r] = 0;
-      q.push(r);
-    });
-    let head = 0;
-    while (head < q.length) {
-      const u = q[head++];
-      const d = depth[u];
-      (adj[u] || []).forEach((v) => {
-        if (!(v in depth)) {
-          depth[v] = d + 1;
-          q.push(v);
-        }
-      });
-    }
-    let maxD = Math.max(0, ...Object.values(depth));
-    nodes.forEach((n) => {
-      if (!(n.id in depth)) depth[n.id] = ++maxD;
-    });
-
-    const cols = {};
-    nodes.forEach((n) => {
-      const d = depth[n.id];
-      if (!cols[d]) cols[d] = [];
-      cols[d].push(n);
-    });
-    const maxRows = Math.max(1, ...Object.values(cols).map((c) => c.length));
-    const yStep = 145;
-    const xStep = 340;
-    const totalH = maxRows * yStep;
-
-    Object.keys(cols)
-      .map(Number)
-      .sort((a, b) => a - b)
-      .forEach((d) => {
-        const colNodes = cols[d];
-        const colH = colNodes.length * yStep;
-        const topOff = Math.max(50, 50 + Math.floor((totalH - colH) / 2));
-        colNodes.forEach((n, rIdx) => {
-          n.x = 60 + d * xStep;
-          n.y = topOff + rIdx * yStep;
-        });
-      });
+    // graph_layout.js is always loaded before this module, so
+    // computeHierarchicalGraphLayout is guaranteed present; the old inline
+    // fallback (a smaller duplicate tree layout) is removed -- zero dead
+    // sidecar copies, single source of truth in frontend/modules/graph_layout.js.
+    window.computeHierarchicalGraphLayout(nodes, edges, "tree");
     return nodes;
   };
 
