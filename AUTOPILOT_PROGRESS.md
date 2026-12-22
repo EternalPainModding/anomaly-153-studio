@@ -44,6 +44,7 @@ re-exports and unit tests for every extracted piece.
 | backend/routes/quest_dialog.py | 152 | new (M2.2 slice 2: quest/dialog route group) |
 | backend/path_security.py | 316 | ok |
 | frontend/studio_utils.js | 300 | ok |
+| frontend/modules/store.js | 342 | new (M2.3 slice 1: shared frontend store) |
 | backend/ogf_geometry.py | 303 | ok |
 | backend/studio_context.py | 288 | ok |
 | frontend/studio_redesign.js | 293 | ok |
@@ -316,6 +317,13 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - New direct tests: `tests/test_m22_quest_dialog_route.py` (286 lines, 19 tests with `FakeHandler`): module exposes callable handlers, unknown paths return `False` with nothing sent, graph get/post pass query/body through with defaults, campaign path segment URL-decoded, dialog get, loadscreen tips, validate_graph enriches via `spawn_data_service`, save_node, save rejects missing identity (400) and maps ok→200/!ok→400, export_mod maps `ok`→200 / `!ok`→`http_status or 400`, clone_item normalizes fields (original keys retained alongside normalized), INVALID_INPUT→400, missing service→503, save_loadscreen_tip.
 - Updated `tests/test_m22_routes_import.py` `test_gated_missing_modules_accessible_not_error`: `quest_dialog` is now a real module (not `None`); asserts it's the same type as `vfs_level` with callable `handle_get`/`handle_post`.
 - Verified: `py_compile` clean on all 3 changed/new `.py` files; `python3 -m unittest discover -s tests` → **1210 ran, OK (skipped=1, 0 failed)** (baseline 1165 ran, 1164 passed, 1 skipped, 0 failed; +45 new tests, 0 regressions). Frontend untouched (no JS changes; no node --check / browser check needed).
+
+**Completed this round — M2.3 slice 1: shared frontend store.**
+
+- New module `frontend/modules/store.js` (342 lines): a build-step-free ES module (no DOM/fetch/localStorage) exposing `createStudioStore` (also `window.createStudioStore` when `window` exists) with project state (`setProject`/`setProjectGeneration`/`setDirty`/`markProjectLoaded`), selection (`select`/`selectOnly`/`clearSelection`/`setGizmoMode`), undo/redo (`push`/`undo`/`redo`/`canUndo`/`canRedo`/`clearHistory`), notifications (`notify`/`dismiss`/`clearNotifications`), `subscribe`/`unsubscribe`, `getState`, and `project`/`selection`/`history`/`notification` emit topics. Module-level state is owned per store instance via closures; deterministic `now` injection for tests.
+- Bug found while writing the tests: `runUndoable` pushed the inverse history entry with swapped `undo`/`redo` callbacks, so `store.redo()` re-ran the *undo* function instead of the *redo* function (no undo/redo round-trip). Callbacks are now preserved (`frontend/modules/store.js`).
+- New direct tests: `tests/test_m23_store.py` (2 tests: Node logic suite + `node --check` syntax) driving `tests/m23_store_node_test.js` (43 checks): project switch/dirty/generation, selection modes, undo/redo push/canUndo/canRedo/busy/empty/error/limit, notification add/dismiss/clear/ttl, subscribe/emit/unsubscribe, state shape — deterministic `now` injection.
+- Verified: `node --check frontend/modules/store.js` clean; `py_compile` clean on `tests/test_m23_store.py`; `python3 -m unittest discover -s tests` → **1212 ran, OK (skipped=1, 0 failed)** (prior 1210 ran; +2 new tests, 0 regressions). Frontend otherwise untouched (no `index.html` / `studio_pro_tabs.js` / `studio_v010_alpha.js` changes; audit-test string references intact).
 
 ## Queued for later rounds
 
