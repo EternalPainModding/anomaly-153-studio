@@ -4,3 +4,16 @@ External reviewers (Hermes/Gemini, OpenCode/Nemotron, Grok Build Composer 2.5) s
 Verified P0/P1 findings (`+100 pts` bugs, crashes, state leaks, fake tests, or red Linux/Windows CI jobs) queued here take priority over the next `FEATURE_ROADMAP.md` item.
 
 <!-- No open P0/P1 review fixes queued yet. -->
+
+## 2026-12-22 — Grok Build Composer 2.5 Audit (`32bb097..d478e62`, CI run `51049764198`)
+
+- [ ] **P0 — `backend/routes/__init__.py:32-34` (`ImportError` on `import routes`)**: `__init__.py` imports `quest_dialog` and `vfs_level`, neither of which exists yet under `backend/routes/`, causing `ImportError` on any `import routes`. Remove/gate those imports until the modules exist or add the modules, and add a unit test that imports `backend.routes` / `routes` cleanly.
+- [ ] **P1 — `backend/debug_console_service.py:52-56, 151-155, 214-219` + `tests/test_m21_debug_console_service.py:85-92` (`quest.validate` unimplemented + misleading help-only test)**: `_SUPPORTED_COMMANDS` and `help` advertise `quest.validate [id]`, but `execute_debug_console_command('quest.validate')` falls through to `UNKNOWN_CONSOLE_CMD`. Implement `quest.validate` (delegating to `quest_validation_service.validate_quest_or_dialog_graph`, aligned with `v010_core_service`) or remove it consistently from `_SUPPORTED_COMMANDS`/help/frontend, and add a real execution test instead of substring-only help checks.
+- [ ] **P1 — `backend/quest_validation_service.py:217-225, 239, 262-267` (false `SOFTLOCK_NO_ENTRY` for id-less nodes)**: Nodes without `id` emit `MISSING_NODE_ID` and are omitted from `node_ids`, leaving `nodes` non-empty and `entry_ids` empty, which triggers a spurious `SOFTLOCK_NO_ENTRY`. Gate the entry check on `if node_ids and not entry_ids:` (and keep `v010_core_service` aligned) with a regression test.
+- [ ] **P1 — Windows CI red (`windows-latest`, Python 3.10/3.11/3.12, run `51049764198`) — 5 failing/erroring tests**:
+  1. `tests/test_m21_debug_console_service.py:184` (`test_vfs_reload_returns_report`): `backend/debug_console_service.py:87` rounds fast mock timing to `0.0`, failing `elapsed_ms > 0` on Windows. Use `time.perf_counter()` and assert `elapsed_ms >= 0` (or floor at `0.1`).
+  2. `test_empty_paths_never_mean_current_working_directory`: Windows `TemporaryDirectory` teardown hits `PermissionError` -> recursive `onerror` -> `RecursionError`. Fix cleanup so Windows handles read-only/locked temp files without recursing.
+  3. `test_ltx_file_path_rejects_traversal_and_absolutes`: Normalize/resolve paths consistently so `RUNNER~1` short paths match long paths on Windows.
+  4. `test_pack_and_extract_crc_round_trip`: Avoid CRLF mismatch (`b'[itm]\r\n' != b'[itm]\n'`) on Windows (binary/LF-explicit I/O).
+  5. `test_linux_launcher_compiles_and_reports_missing_python`: Skip Linux C launcher compilation (`sys/wait.h`) on non-Linux platforms (`@unittest.skipUnless(sys.platform.startswith("linux"), ...)`).
+
