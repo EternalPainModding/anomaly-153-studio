@@ -75,6 +75,10 @@ class AtlasHonestyTests(unittest.TestCase):
         self.assertEqual(geom.ATLAS_TILE_PX, 256)
 
     def test_missing_tile_is_checker_not_beige(self):
+        # _missing_texture_tile draws Pillow images; without Pillow there
+        # is nothing to check -- skip cleanly instead of erroring.
+        if geom.Image is None:
+            self.skipTest("Pillow not installed")
         tile = geom._missing_texture_tile(256)
         colors = set(tile.convert("RGB").getdata())
         self.assertIn((160, 110, 55), colors)   # amber

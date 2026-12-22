@@ -466,9 +466,13 @@ def open_dds_fast(dds_path: Path):
     guessed RGBA there and swapped red/blue.  Row pitch is honoured:
     padded rows used to skew the image diagonally.
     """
+    # Header validation (dimension bomb, implausible pitch/mip count)
+    # runs BEFORE the Pillow gate so malformed DDS headers are rejected
+    # with ValueError even when Pillow is not installed; only pixel
+    # decode requires Pillow.
+    _check_dds_header_file(Path(dds_path))
     if Image is None:
         raise RuntimeError("Pillow not installed -- cannot decode DDS")
-    _check_dds_header_file(Path(dds_path))
     with open(dds_path, "rb") as f:
         hdr = f.read(128)
         if len(hdr) == 128 and hdr[:4] == b"DDS ":

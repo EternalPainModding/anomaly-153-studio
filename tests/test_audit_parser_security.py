@@ -366,6 +366,30 @@ class TextureTests(unittest.TestCase):
         if tp.Image is not None:
             self.assertLessEqual(tp.Image.MAX_IMAGE_PIXELS, tp.MAX_DDS_PIXELS)
 
+    def test_dds_header_validation_without_pillow(self):
+        # Dimension-bomb and implausible-pitch DDS headers must be
+        # rejected from the header alone (ValueError) even when Pillow
+        # is not installed; only pixel decode requires Pillow.
+        with mock.patch.object(tp, "Image", None):
+            with tempfile.TemporaryDirectory() as td:
+                p = Path(td) / "bomb.dds"
+                p.write_bytes(dds_header(16384, 16384) + b"\x00" * 64)
+                with self.assertRaises(ValueError):
+                    tp.open_dds_fast(p)
+                p2 = Path(td) / "pitch.dds"
+                p2.write_bytes(dds_header(64, 64, pitch=0xFFFFFFFF,
+                                         fourcc=b"\x00\x00\x00\x00",
+                                         bitcnt=32)
+                           + b"\x00" * 64)
+                with self.assertRaises(ValueError):
+                    tp.open_dds_fast(p2)
+                # An otherwise-valid header still cannot be decoded
+                # without Pillow.
+                p3 = Path(td) / "ok.dds"
+                p3.write_bytes(dds_header(64, 64, pitch=2048) + b"\x00" * 2048)
+                with self.assertRaises(RuntimeError):
+                    tp.open_dds_fast(p3)
+
     def test_atomic_write_unique_temp(self):
         with tempfile.TemporaryDirectory() as td:
             target = Path(td) / "x.png"
