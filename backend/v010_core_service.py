@@ -2805,15 +2805,26 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
 
 # ---------------------------------------------------------------------------
 # 4. SPAWN & LOAD CHECK (Query -> Console) AGAINST PACKED .DB0 VFS
+#
+# Backward-compatibility shim: the implementation lives in
+# backend/spawn_check_service.py, but this function is defined in this
+# module's scope so it closes over v010_core_service's own module-level
+# CURRENT_STATE (rebound at line ~198) and _STATE_LOCK. That keeps the name
+# patchable via mock.patch.object(v010, "NAME") (used by
+# tests/test_qa_fixes_20261220.py). This matches the console_log /
+# autosave_service / placement_actions precedent: the extracted module owns
+# the logic; v010 keeps shims so existing tests keep working.
 # ---------------------------------------------------------------------------
+
+
 def run_spawn_and_load_check(payload: Dict[str, Any], quest_logic_mod=None) -> Dict[str, Any]:
-    """
-    Verifies against packed .db0 archives (with ZERO unpacked/ dependency):
-    1. Anomaly .db0 VFS archive integrity & TOC availability
-    2. Active Campaign / Quest LTX sections, target smart_terrains/story_ids, EN+RU string table IDs, condlists
-    3. Active Dialog XML phrase graph connectivity (root phrase 0, no dead next links, EN+RU string resolution)
-    4. Placed 3D objects: valid LTX section/mesh existence in .db0 VFS, valid CFORM coordinates, valid AI LVID/GVID
-    Streams every [PASS] / [WARN] / [FAIL] check line directly to the Console / Log Panel!
+    """Backward-compatible shim over backend/spawn_check_service.py.
+
+    Closes over v010's own CURRENT_STATE/_STATE_LOCK/append_log so tests
+    patching v010.CURRENT_STATE keep working (same precedent as
+    console_log / autosave_service / placement_actions). The real
+    implementation lives in spawn_check_service.run_spawn_and_load_check
+    and closes over autosave_service's module-level state instead.
     """
     t0 = time.time()
     vfs = db0_vfs.get_global_vfs()
