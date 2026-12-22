@@ -278,6 +278,14 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - New tests: `tests/test_m22_routes_import.py` (84 lines, 7 tests): clean import of `backend.routes` and top-level `routes`; existing modules accessible; gated modules are `None` (no `AttributeError`/`ImportError`); every name in `__all__` is importable; all modules expose `handle_get`/`handle_post`.
 - Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → **1157 ran, 1156 passed, 1 skipped, 0 failed** (baseline 1150 ran, 1149 passed, 1 skipped, 0 failed; +7 new tests, 0 regressions). Frontend untouched (no JS changes; no node --check / browser check needed).
 
+## Completed this round — P1 review fix: `quest.validate` console command
+
+**P1 — `quest.validate [id]` advertised but unimplemented (`docs/REVIEW_INBOX.md`) — `[x]`.**
+- `backend/debug_console_service.py` (225 → 254 lines): added `quest.validate [id]` handler after `quest.reset`. Reads the stored graph from `CURRENT_STATE["graphs"]` (keys `quest:<id>` / `dialog:<id>` / bare `<id>`, defaulting to `active_campaign`), delegates to `quest_validation_service.validate_quest_or_dialog_graph(...)`, logs category `quest_validate` (INFO on PASS / WARN on FAIL), returns `GRAPH_NOT_FOUND` + hint when no graph is stored — never `UNKNOWN_CONSOLE_CMD`, never HTTP 500. EN-only.
+- `backend/v010_core_service.py` (4461 → 4489 lines): aligned bilingual shim over v010's own `CURRENT_STATE`/`_STATE_LOCK`, so `/api/console_logs/exec` implements `quest.validate` identically; state separation from `autosave_service`'s copy preserved (same precedent as console_log/autosave_service/placement_actions/spawn_check_service/export_service/quest_validation_service).
+- New regression tests: `tests/test_m21_debug_console_service.py` (285 → 372 lines, +5 tests): clean-graph PASS (counts/`ok`/`PASS` message/INFO log), cyclic-graph FAIL (`SOFTLOCK_NO_ENTRY` + `SOFTLOCK_INFINITE_LOOP` ERROR codes, WARN log), missing graph → `GRAPH_NOT_FOUND` + hint, default `<id>` = `active_campaign`, and v010-namespace execution patchable via `mock.patch.object(v010, "NAME")` on v010's own state.
+- Verified: `py_compile` clean on all 3 files; `python3 -m unittest discover -s tests` → **1162 ran, 1161 passed, 1 skipped, 0 failed** (baseline 1157 ran, 1156 passed, 1 skipped, 0 failed; +5 new tests, 0 regressions). Frontend untouched (no JS changes; no node --check / browser check needed).
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that

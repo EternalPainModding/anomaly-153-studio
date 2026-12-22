@@ -136,6 +136,64 @@ class TestDebugConsoleServiceModule(unittest.TestCase):
         self.assertEqual(r3["instance"]["history"][2]["from"], "Inactive")
         self.assertEqual(r3["instance"]["history"][2]["to"], "Complete")
 
+    def test_quest_validate_passes_clean_graph(self):
+        with asvc._STATE_LOCK:
+            asvc.CURRENT_STATE["graphs"] = {
+                "quest:alpha": {"nodes": [{"id": "phr_0"}, {"id": "n1"}],
+                                "edges": [{"from": "phr_0", "to": "n1"}]}}
+        res = dcs.execute_debug_console_command("quest.validate alpha")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["command"], "quest.validate")
+        self.assertEqual(res["quest_id"], "alpha")
+        v = res["validation"]
+        self.assertEqual(v["graph_id"], "alpha")
+        self.assertEqual(v["node_count"], 2)
+        self.assertEqual(v["edge_count"], 1)
+        self.assertEqual(v["error_count"], 0)
+        self.assertTrue(v["ok"])
+        self.assertIn("[QuestValidator] Graph 'alpha'", res["message_en"])
+        self.assertIn("PASS", res["message_en"])
+        val_logs = [l for l in cl.CONSOLE_LOGS if l["category"] == "quest_validate"]
+        self.assertEqual(len(val_logs), 1)
+        self.assertEqual(val_logs[0]["level"], "INFO")
+
+    def test_quest_validate_reports_errors_on_cyclic_graph(self):
+        with asvc._STATE_LOCK:
+            asvc.CURRENT_STATE["graphs"] = {
+                "dialog:cyc": {"nodes": [{"id": "a"}, {"id": "b"}],
+                               "edges": [{"from": "a", "to": "b"},
+                                         {"from": "b", "to": "a"}]}}
+        res = dcs.execute_debug_console_command("quest.validate cyc")
+        self.assertFalse(res["ok"], res)
+        v = res["validation"]
+        self.assertEqual(v["graph_id"], "cyc")
+        self.assertGreater(v["error_count"], 0)
+        self.assertFalse(v["ok"])
+        self.assertIn("FAIL", res["message_en"])
+        codes = {i["code"] for i in v["issues"] if i["severity"] == "ERROR"}
+        self.assertIn("SOFTLOCK_NO_ENTRY", codes)
+        self.assertIn("SOFTLOCK_INFINITE_LOOP", codes)
+        val_logs = [l for l in cl.CONSOLE_LOGS if l["category"] == "quest_validate"]
+        self.assertEqual(len(val_logs), 1)
+        self.assertEqual(val_logs[0]["level"], "WARN")
+
+    def test_quest_validate_missing_graph_is_rejected(self):
+        res = dcs.execute_debug_console_command("quest.validate does_not_exist")
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["code"], "GRAPH_NOT_FOUND")
+        self.assertIn("does_not_exist", res["error"])
+        self.assertIn("quest.validate <id>", res["hint_en"])
+
+    def test_quest_validate_default_id_uses_active_campaign(self):
+        with asvc._STATE_LOCK:
+            asvc.CURRENT_STATE["active_campaign"] = "tm_escape.ltx"
+            asvc.CURRENT_STATE["graphs"] = {
+                "quest:tm_escape.ltx": {"nodes": [{"id": "phr_0"}], "edges": []}}
+        res = dcs.execute_debug_console_command("quest.validate")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["quest_id"], "tm_escape.ltx")
+        self.assertTrue(res["validation"]["ok"])
+
     def test_project_list_with_no_projects(self):
         res = dcs.execute_debug_console_command("project.list")
         self.assertTrue(res["ok"], res)
@@ -279,6 +337,30 @@ class TestDebugConsoleOnV010Namespace(unittest.TestCase):
                 res = v010.execute_debug_console_command("help")
                 self.assertTrue(res["ok"])
                 self.assertIn("quest.complete", res["message_en"])
+
+    def test_quest_validate_through_v010_uses_v010_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(v010, "CURRENT_STATE",
+                                   dict(v010.CURRENT_STATE)), \
+                     mock.patch.object(v010, "QUEST_RUNTIME_INSTANCES",
+                                       {}), \
+                     mock.patch.object(v010, "CONSOLE_LOGS", []), \
+                     mock.patch.object(v010, "PROJECTS_DIR",
+                                       pathlib.Path(tmp)):
+                v010.CURRENT_STATE["active_campaign"] = "camp.ltx"
+                v010.CURRENT_STATE["graphs"] = {
+                    "quest:camp.ltx": {"nodes": [{"id": "phr_0"}], "edges": []}}
+                res = v010.execute_debug_console_command("quest.validate")
+                self.assertTrue(res["ok"], res)
+                self.assertEqual(res["quest_id"], "camp.ltx")
+                self.assertTrue(res["validation"]["ok"])
+                self.assertIn("ПРОЙДЁН", res["message_ru"])
+                # v010 operates on its own state copy, not autosave_service's.
+                self.assertNotIn("camp.ltx",
+                                 [k for k in dcs.QUEST_RUNTIME_INSTANCES])
+                self.assertEqual(len(v010.CONSOLE_LOGS), 1)
+                self.assertEqual(v010.CONSOLE_LOGS[0]["category"],
+                                 "quest_validate")
 
 
 if __name__ == "__main__":

@@ -4443,6 +4443,54 @@ def execute_debug_console_command(cmd_line: str) -> Dict[str, Any]:
         append_log("INFO", msg_en, msg_ru, category="quest_sim", details=inst)
         return {"ok": True, "command": cmd, "quest_id": arg, "instance": inst, "message_en": msg_en, "message_ru": msg_ru}
 
+    if cmd == "quest.validate":
+        import quest_validation_service  # noqa: E402
+        graph_id = arg
+        with _STATE_LOCK:
+            graphs = CURRENT_STATE.get("graphs")
+            if not isinstance(graphs, dict):
+                graphs = {}
+            graph = None
+            for key in (f"quest:{graph_id}", f"dialog:{graph_id}", graph_id):
+                if key in graphs:
+                    graph = graphs[key]
+                    break
+        if graph is None:
+            return make_error_response(
+                "GRAPH_NOT_FOUND",
+                f"No quest/dialog graph stored for '{graph_id}'.",
+                f"Нет сохранённого квеста/диалогового графа с id '{graph_id}'.",
+                hint_en="Save a graph in the Quest/Dialog Builder first, "
+                f"or pass its id: 'quest.validate <id>' "
+                f"(active campaign default: '{graph_id}').",
+                hint_ru="Сначала сохраните граф в билдере квестов/диалогов, "
+                f"или укажите его id: 'quest.validate <id>' "
+                f"(текущая кампания по умолчанию: '{graph_id}').")
+        vres = quest_validation_service.validate_quest_or_dialog_graph(
+            {"id": graph_id,
+             "nodes": graph.get("nodes") or [],
+             "edges": graph.get("edges") or []})
+        err_cnt = int(vres.get("error_count", 0))
+        msg_en = (f"[QuestValidator] Graph '{graph_id}': "
+                  f"{int(vres.get('node_count', 0))} nodes, "
+                  f"{int(vres.get('edge_count', 0))} edges -> "
+                  f"{err_cnt} ERROR, "
+                  f"{int(vres.get('warn_count', 0))} WARN, "
+                  f"{int(vres.get('info_count', 0))} INFO -> "
+                  f"{'PASS' if vres.get('ok') else 'FAIL'}")
+        msg_ru = (f"[QuestValidator] Граф '{graph_id}': "
+                  f"{int(vres.get('node_count', 0))} узлов, "
+                  f"{int(vres.get('edge_count', 0))} связей -> "
+                  f"{err_cnt} ОШИБОК, "
+                  f"{int(vres.get('warn_count', 0))} ПРЕДУПР., "
+                  f"{int(vres.get('info_count', 0))} ИНФО -> "
+                  f"{'ПРОЙДЁН' if vres.get('ok') else 'НЕ ПРОЙДЁН'}")
+        append_log("INFO" if vres.get("ok") else "WARN", msg_en, msg_ru,
+                   category="quest_validate", details=vres)
+        return {"ok": bool(vres.get("ok", False)), "command": cmd,
+                "quest_id": graph_id, "validation": vres,
+                "message_en": msg_en, "message_ru": msg_ru}
+
     if cmd == "vfs.reload":
         return perform_hot_reload()
 
