@@ -6,7 +6,7 @@
  * Exits non-zero on any failed assertion. */
 "use strict";
 const assert = require("assert");
-const { createI18n, I18N } = require("../frontend/modules/i18n.js");
+const { createI18n, I18N, I18N_V010 } = require("../frontend/modules/i18n.js");
 
 let passed = 0;
 let failed = 0;
@@ -52,6 +52,31 @@ check("every data-i18n key used in index.html exists in both branches", () => {
     assert.strictEqual(typeof I18N.en[k], "string", `en.${k} missing`);
     assert.strictEqual(typeof I18N.ru[k], "string", `ru.${k} missing`);
   }
+});
+
+// ---------------- I18N_V010 (studio_v010_alpha dictionary now shared) ----------------
+
+check("I18N_V010 exposes en and ru branches moved from studio_v010_alpha.js", () => {
+  assert.ok(I18N_V010 && I18N_V010.en && I18N_V010.ru);
+  assert.strictEqual(I18N_V010.en.tab_quests, "1. Story, Dialog & Quest Builder");
+  assert.strictEqual(I18N_V010.ru.tab_quests, "1. Квесты, Сюжет и Диалоги");
+  assert.strictEqual(I18N_V010.en.btn_export_db0, "Export .db0");
+  assert.strictEqual(I18N_V010.ru.btn_export_db0, "Экспорт .db0");
+  assert.strictEqual(I18N_V010.en.console_title, "Studio Console & Diagnostic Log (Direct .db0 VFS)");
+  assert.strictEqual(I18N_V010.ru.place_bar_title, "3D Размещение Объектов (CFORM + ИИ-Нода):");
+});
+
+check("every ru key of I18N_V010 exists in en with a non-empty translation", () => {
+  const en = I18N_V010.en;
+  const ru = I18N_V010.ru;
+  let missing = 0;
+  let empty = 0;
+  for (const key of Object.keys(ru)) {
+    if (!(key in en)) missing += 1;
+    else if (!String(en[key] || "").trim()) empty += 1;
+  }
+  assert.strictEqual(missing, 0, `${missing} ru keys missing from en`);
+  assert.strictEqual(empty, 0, `${empty} en translations empty`);
 });
 
 // ---------------- createI18n ----------------

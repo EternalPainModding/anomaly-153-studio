@@ -168,6 +168,76 @@ export const I18N = {
   }
 };
 
+// v010 tab dictionary (tab labels, buttons, console, placement bar) moved
+// verbatim out of frontend/studio_v010_alpha.js (M2.3 slice). studio_v010_alpha.js
+// now reads it at runtime via window.I18N_V010 instead of carrying its own copy.
+export const I18N_V010 = {
+  en: {
+    tab_quests: "1. Story, Dialog & Quest Builder",
+    tab_map: "2. 3D World & Eden Placement",
+    tab_ogf: "3. 3D Asset & OGF Viewer",
+    tab_pack: "4. .db0 Export & Spawn Check",
+    tab_howto: "5. Handbook & Shortcuts (?)",
+    btn_project: "Project: default",
+    btn_settings: "Paths & Settings",
+    btn_undo: "Undo (Ctrl+Z)",
+    btn_redo: "Redo (Ctrl+Y)",
+    btn_spawn_check: "Spawn & Load Check",
+    btn_export_db0: "Export .db0",
+    console_title: "Studio Console & Diagnostic Log (Direct .db0 VFS)",
+    console_all: "All",
+    console_info: "Info",
+    console_warn: "Warn",
+    console_error: "Error",
+    console_spawn: "Spawn & Load",
+    console_clear: "Clear",
+    console_copy: "Copy",
+    autosave_ready: "Meta-Autosave: ON (Level/Campaign)",
+    autosave_saved: "Meta saved (Level/Campaign)",
+    autosave_error: "Meta-Autosave: ERROR",
+    autosave_off: "Meta-Autosave: OFF",
+    place_bar_title: "3D Object Placement (CFORM + AI Node):",
+    btn_place_obj: "Place on Terrain",
+    btn_move_obj: "Move Selected",
+    btn_rot_obj: "Rotate / Scale",
+    btn_del_obj: "Delete Selected",
+    lbl_snap_grid: "Grid Snap (0.5m)",
+    lbl_snap_cform: "Terrain CFORM Snap",
+  },
+  ru: {
+    tab_quests: "1. Квесты, Сюжет и Диалоги",
+    tab_map: "2. 3D Мир и Размещение (Eden)",
+    tab_ogf: "3. 3D Просмотр Ассетов (.ogf)",
+    tab_pack: "4. Экспорт .db0 и Проверка Спавна",
+    tab_howto: "5. Справочник и Хоткеи (?)",
+    btn_project: "Проект: default",
+    btn_settings: "Пути и Настройки",
+    btn_undo: "Отмена (Ctrl+Z)",
+    btn_redo: "Повтор (Ctrl+Y)",
+    btn_spawn_check: "Проверка Спавна и Загрузки",
+    btn_export_db0: "Экспорт .db0",
+    console_title: "Консоль и Журнал Диагностики (Прямая VFS .db0)",
+    console_all: "Все",
+    console_info: "Инфо",
+    console_warn: "Пред.",
+    console_error: "Ошибки",
+    console_spawn: "Спавн и Загрузка",
+    console_clear: "Очистить",
+    console_copy: "Копировать",
+    autosave_ready: "Мета-автосохр.: ВКЛ (Level/Campaign)",
+    autosave_saved: "Мета сохранена (Level/Campaign)",
+    autosave_error: "Мета-автосохр.: ОШИБКА",
+    autosave_off: "Мета-автосохр.: ВЫКЛ",
+    place_bar_title: "3D Размещение Объектов (CFORM + ИИ-Нода):",
+    btn_place_obj: "Разместить",
+    btn_move_obj: "Переместить",
+    btn_rot_obj: "Поворот / Масштаб",
+    btn_del_obj: "Удалить",
+    lbl_snap_grid: "Сетка (1м)",
+    lbl_snap_cform: "Привязка к CFORM",
+  },
+};
+
 function normalizeLang(lang) {
   return VALID_LANGS.has(String(lang)) ? String(lang) : DEFAULT_LANG;
 }
@@ -221,4 +291,5 @@ if (typeof window !== "undefined" && !window.createStudioI18n) {
   window.createStudioI18n = createI18n;
   window.studioI18n = studioI18n;
   window.I18N = I18N;
+  window.I18N_V010 = I18N_V010;
 }
