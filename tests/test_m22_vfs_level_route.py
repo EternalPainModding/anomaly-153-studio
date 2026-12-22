@@ -174,13 +174,44 @@ class TestOgfLoad(unittest.TestCase):
 
 
 class TestLevelAi(unittest.TestCase):
+    _AI_PAYLOAD = {
+        "level": "l01_escape",
+        "version": 13,
+        "total_nodes": 4,
+        "sampled_nodes": 2,
+        "cell_size": 0.5,
+        "aabb_min": [-100.0, -100.0, -100.0],
+        "aabb_max": [100.0, 100.0, 100.0],
+        "positions": [0.0, 0.0, 0.0, 10.0, 20.0, 30.0],
+        "covers": [0.5, 0.25],
+    }
+
     def test_level_ai_sends_payload_200(self):
-        h = FakeHandler()
-        handled = vfs_level.handle_get(
-            h, "/api/level_ai/l01_escape", {"max_nodes": ["100"], "addon": ["anomaly153"]})
-        self.assertTrue(handled)
-        self.assertEqual(h.sent[0][0], "json")
-        self.assertEqual(h.sent[0][2], 200)
+        # Hermetic: level.ai is not required on clean CI; the route module is
+        # patched instead of reading local game files (see
+        # docs/REVIEW_INBOX.md M2.2 CI-breaking unmocked tests fix).
+        with patch.object(vfs_level, "load_ai_point_cloud",
+                          return_value=dict(self._AI_PAYLOAD)):
+            h = FakeHandler()
+            handled = vfs_level.handle_get(
+                h, "/api/level_ai/l01_escape", {"max_nodes": ["100"], "addon": ["anomaly153"]})
+            self.assertTrue(handled)
+            self.assertEqual(h.sent[0][0], "json")
+            self.assertEqual(h.sent[0][1], self._AI_PAYLOAD)
+            self.assertEqual(h.sent[0][2], 200)
+
+    def test_level_ai_error_payload_sends_404(self):
+        # Regression: an error payload from the AI service (e.g. missing
+        # level.ai on a clean install) must surface as HTTP 404, never 200.
+        with patch.object(vfs_level, "load_ai_point_cloud",
+                          return_value={"error": "level.ai not found for l01_escape", "level": "l01_escape"}):
+            h = FakeHandler()
+            handled = vfs_level.handle_get(
+                h, "/api/level_ai/l01_escape", {"max_nodes": ["100"]})
+            self.assertTrue(handled)
+            self.assertEqual(h.sent[0][0], "json")
+            self.assertEqual(h.sent[0][1]["error"], "level.ai not found for l01_escape")
+            self.assertEqual(h.sent[0][2], 404)
 
     def test_level_ai_bad_max_nodes_sends_400(self):
         h = FakeHandler()
@@ -191,6 +222,48 @@ class TestLevelAi(unittest.TestCase):
 
 
 class TestNearestAiNode(unittest.TestCase):
+    _NEAREST_PAYLOAD = {
+        "level_vertex_id": 42,
+        "distance": 1.25,
+        "node_pos": [10.0, 20.0, 30.0],
+        "level": "l01_escape",
+        "game_vertex_id": 0,
+        "gvid_min": 0,
+        "gvid_max": 0,
+        "gvid_pos": [0.0, 0.0, 0.0],
+        "gvid_index_status": "missing",
+        "gvid_unavailable_reason": "no game vertices indexed for l01_escape",
+    }
+
+    def test_nearest_ai_node_happy_200(self):
+        # Hermetic: level.ai is not required on clean CI; the route module is
+        # patched instead of reading local game files (see
+        # docs/REVIEW_INBOX.md M2.2 CI-breaking unmocked tests fix).
+        with patch.object(vfs_level, "find_nearest_ai_node",
+                          return_value=dict(self._NEAREST_PAYLOAD)):
+            h = FakeHandler()
+            handled = vfs_level.handle_get(
+                h, "/api/nearest_ai_node/l01_escape",
+                {"x": ["10"], "y": ["20"], "z": ["30"], "addon": ["anomaly153"]})
+            self.assertTrue(handled)
+            self.assertEqual(h.sent[0][0], "json")
+            self.assertEqual(h.sent[0][1], self._NEAREST_PAYLOAD)
+            self.assertEqual(h.sent[0][2], 200)
+
+    def test_nearest_ai_node_error_payload_sends_404(self):
+        # Regression: an error payload from the AI service must surface as
+        # HTTP 404, never 200.
+        with patch.object(vfs_level, "find_nearest_ai_node",
+                          return_value={"error": "level.ai not found for l01_escape", "level": "l01_escape"}):
+            h = FakeHandler()
+            handled = vfs_level.handle_get(
+                h, "/api/nearest_ai_node/l01_escape",
+                {"x": ["10"], "y": ["20"], "z": ["30"]})
+            self.assertTrue(handled)
+            self.assertEqual(h.sent[0][0], "json")
+            self.assertEqual(h.sent[0][1]["error"], "level.ai not found for l01_escape")
+            self.assertEqual(h.sent[0][2], 404)
+
     def test_nearest_ai_node_bad_coord_sends_400(self):
         h = FakeHandler()
         # A missing coordinate falls back to the default (0.0); a bad value
@@ -200,15 +273,6 @@ class TestNearestAiNode(unittest.TestCase):
         self.assertTrue(handled)
         self.assertEqual(h.sent[0][1]["code"], "BAD_PARAM")
         self.assertEqual(h.sent[0][2], 400)
-
-    def test_nearest_ai_node_happy_200(self):
-        h = FakeHandler()
-        handled = vfs_level.handle_get(
-            h, "/api/nearest_ai_node/l01_escape",
-            {"x": ["10"], "y": ["20"], "z": ["30"], "addon": ["anomaly153"]})
-        self.assertTrue(handled)
-        self.assertEqual(h.sent[0][0], "json")
-        self.assertEqual(h.sent[0][2], 200)
 
 
 class TestBinaryRoutes(unittest.TestCase):

@@ -35,8 +35,9 @@ Verified P0/P1 findings (`+100 pts` bugs, crashes, state leaks, fake tests, or r
   - New regression test: `tests/test_m22_server_delegation.py` (4 tests) proving `dispatch_inprocess_request` hits `backend.routes.*` for GET and POST across all route groups.
   - Verified: `py_compile` clean on every modified `.py`; `python3 -m unittest discover -s tests` → **1216 ran, OK (skipped=1, 0 failed)** (baseline 1212; +4 new tests, 0 regressions).
   - M2.2 kept at `[~]` in `FEATURE_ROADMAP.md` (roadmap untouched this round).
-- [ ] [P1] M2.2 CI-breaking unmocked tests (`tests/test_m22_vfs_level_route.py:176-182` `test_level_ai_sends_payload_200` and `:203-210` `test_nearest_ai_node_happy_200` return HTTP 404 on clean CI without local Anomaly `level.ai`): patch/mock `load_ai_point_cloud` and `find_nearest_ai_node` with minimal valid payloads so `python3 -m unittest discover -s tests` is 100% green in clean environments without local game files.
-
+- [x] [P1] M2.2 CI-breaking unmocked tests (`tests/test_m22_vfs_level_route.py` `test_level_ai_sends_payload_200` and `test_nearest_ai_node_happy_200` returned HTTP 404 on clean CI without local Anomaly `level.ai`) — **FIXED.**
+  - `tests/test_m22_vfs_level_route.py` (355 → 419 lines): both happy-path tests now patch `vfs_level.load_ai_point_cloud` / `vfs_level.find_nearest_ai_node` with minimal valid payloads (hermetic — no local `level.ai` or `.studio_cache/vfs_mount` required); added regression tests `test_level_ai_error_payload_sends_404` and `test_nearest_ai_node_error_payload_sends_404` locking 404 when the AI service returns an error payload.
+  - Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → **1218 ran, OK (skipped=1, 0 failed)** (baseline 1216 ran; +2 new tests, 0 regressions). No frontend/JS changes → no `node --check` / browser check needed.
 
 ## 2026-12-22 — Composer 2.5 Full-Milestone Audit (`cleanroom` @ `71a5f87`)
 

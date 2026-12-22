@@ -336,6 +336,14 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - New regression test: `tests/test_m22_server_delegation.py` (4 tests) proving `dispatch_inprocess_request` hits `backend.routes.*` for GET and POST across all route groups.
 - Verified: `py_compile` clean on every modified `.py`; `python3 -m unittest discover -s tests` → **1216 ran, OK (skipped=1, 0 failed)** (baseline 1212; +4 new tests, 0 regressions). M2.2 kept at `[~]` in `FEATURE_ROADMAP.md` (roadmap untouched this round).
 
+## Completed this round — P1 review fix: M2.2 CI-breaking unmocked AI tests
+
+**P1 — `docs/REVIEW_INBOX.md` first unchecked item — `[x]`.** `tests/test_m22_vfs_level_route.py` `test_level_ai_sends_payload_200` and `test_nearest_ai_node_happy_200` called `load_ai_point_cloud` / `find_nearest_ai_node`, which read local `level.ai` (only present via `.studio_cache/vfs_mount` here) and returned HTTP 404 on clean CI without local Anomaly game files. Both tests now patch `vfs_level.load_ai_point_cloud` / `vfs_level.find_nearest_ai_node` with minimal valid payloads (hermetic — no local game files required); added regression tests `test_level_ai_error_payload_sends_404` and `test_nearest_ai_node_error_payload_sends_404` locking 404 when the AI service returns an error payload.
+
+- `tests/test_m22_vfs_level_route.py` (355 → 419 lines, +2 new tests).
+- Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → **1218 ran, OK (skipped=1, 0 failed)** (baseline 1216 ran; +2 new tests, 0 regressions). Frontend untouched (no JS changes; no `node --check` / browser check needed).
+- `FEATURE_ROADMAP.md` untouched: M2.2 stays `[~]`; no roadmap item advanced this round. Remaining unchecked inbox items (M2.1 live-path monolith copies, `CURRENT_STATE` split, Pillow-optional tests) intentionally NOT touched — rule 0 fixes exactly one item per round.
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that
