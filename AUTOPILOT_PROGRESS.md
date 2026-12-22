@@ -236,6 +236,41 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
   1 skipped, 0 failed** (baseline 1108 ran, 1107 passed, 1 skipped, 0
   failed; +27 new tests, 0 regressions).
 
+**Completed this round — M2.1 `debug_console_service` slice.**
+- New module `backend/debug_console_service.py` (225 lines) with
+  `execute_debug_console_command(cmd_line)` (EN only): quest.complete /
+  quest.reset / quest.abandon (state machine on module-level
+  QUEST_RUNTIME_INSTANCES, default <id> from CURRENT_STATE.active_campaign),
+  project.list / project.info (via project_service), project.lua, help,
+  vfs.reload (perform_hot_reload: re-index .db0 archives, refresh config
+  index, invalidate caches, reload autosave state), undo / redo
+  (delegating to autosave_service). Closes over autosave_service's
+  CURRENT_STATE / _STATE_LOCK; logs via console_log.append_log
+  (category "console_cmd").
+- `backend/console_log.py` (112 lines, unchanged size): `make_error_response`
+  gained a backward-compatible default `msg_ru: str = ""` so EN-only
+  callers can omit the legacy RU message; no existing caller changed.
+- `v010_core_service.py` (4461 lines) keeps its own backward-compatible
+  `execute_debug_console_command` shim over v010's own globals
+  (CURRENT_STATE rebound at v010 line ~198, QUEST_RUNTIME_INSTANCES at
+  line 3579) so the `/api/console_logs/exec` route and
+  `mock.patch.object(v010, "NAME")` tests keep working — same precedent
+  as console_log / autosave_service / placement_actions /
+  spawn_check_service / export_service / quest_validation_service.
+- New direct tests: `tests/test_m21_debug_console_service.py` (285 lines,
+  15 tests): 12 direct module tests (empty/unknown command, help command
+  list, quest state-machine complete/abandon/reset incl. default-arg
+  campaign from v010 vs module state separation, project.list/info with
+  empty + one project, project.lua with mocked generator, mocked
+  vfs.reload report, undo/redo incl. empty stacks) and 3 v010-namespace
+  patchability tests (name present, operates on v010's own state,
+  mock.patch.object steering).
+- Verified: `py_compile` clean on all modified/added `.py`;
+  `python3 -m unittest discover -s tests` → **1150 ran, 1149 passed,
+  1 skipped, 0 failed** (baseline 1135 ran, 1134 passed, 1 skipped, 0
+  failed; +15 new tests, 0 regressions). Frontend untouched (no JS
+  changes; no node --check / browser check needed).
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that

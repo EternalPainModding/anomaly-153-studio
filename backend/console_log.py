@@ -93,7 +93,7 @@ def clear_logs() -> Dict[str, Any]:
 def make_error_response(
     code: str,
     msg_en: str,
-    msg_ru: str,
+    msg_ru: str = "",
     hint_en: str = "",
     hint_ru: str = "",
     exc: Optional[Exception] = None,
