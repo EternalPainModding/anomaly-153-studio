@@ -20,7 +20,7 @@ Build **Anomaly Studio** into a **feature-complete, cohesive, release-grade Modd
 4. **Responsive UI (720p to 4K + Ultrawide 21:9 & 32:9):** Every UI layout and change must work cleanly across `1280x720` (720p), `1920x1080` (1080p), `2560x1440` (1440p), `3840x2160` (4K), `2560x1080` (21:9), `3440x1440` (21:9), and `5120x1440` (32:9) — no clipping, overlap, or broken scrollbars.
 5. **Python 3.10+ stdlib only** for `backend/` (`dependencies = []` in `pyproject.toml`). Keep optional extras (`Pillow`, `lupa`, `PyGObject`) strictly optional with clean fallbacks.
 6. **Build-step-free frontend:** Plain ES modules, HTML, and CSS served by `backend/server.py` — no npm, no bundler.
-7. **Hands off user data:** Never modify `projects/`, `exports/`, `addons_input/`, or `.studio_cache/`.
+7. **Hands off user data:** Never modify `projects/`, `exports/`, `addons_input/`, or `.studio_cache/`. Always target **vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 only** — **NEVER** touch, read from, stage into, or launch **Zona** (`/media/SanDisk/Zona` or any Zona MO2 profile).
 8. **Backward compatibility:** Preserve existing HTTP routes, public exports, and tests while strangling legacy monoliths.
 9. **Git discipline & GitHub policy:** Never run `git commit`, `git push`, or `git reset` yourself — the outer `nemotron-autopilot` loop verifies all tests, commits green rounds, and auto-pushes to `origin/cleanroom` (never touching `main` or `experimental`, and never creating/publishing GitHub Releases or tags without Nils' explicit approval).
 
