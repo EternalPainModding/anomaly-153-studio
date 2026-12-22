@@ -61,6 +61,7 @@ Work through this roadmap **strictly top-to-bottom** (`M1.1` → `M1.2` → ... 
 ---
 
 ## Milestone 6 — `v0.3` Post-Core Expansion (Built on Verified `v0.2`)
+> **HARD STOP BEFORE `v0.3`:** Once `M5.4` is `[x]` and `docs/REVIEW_INBOX.md` is empty, **STOP** and do **NOT** start `M6.1`. Nils will test `v0.2` live at home first and explicitly unlock `v0.3` (`allow_v03`).
 - [ ] **M6.1 — DLTX & MO2 Load-Order Conflict Inspector:** Show live diffs of project overrides against both base `.db0` archives and active MO2 mods, flagging section/key collisions before export (with browser smoke check).
 - [ ] **M6.2 — Visual 3D Smart Terrain & Waypoint Editor:** Expose the existing `smart_terrain_waypoint_service` visually inside the 3D viewport (place/connect patrol paths, cover points, look/walk flags, squad spawns) with validation, export, and browser smoke check.
 - [ ] **M6.3 — Visual NPC, Trader & Loadout Editor:** Build a cohesive editor for `trade_*.ltx` trader inventories, `character_desc_*.xml` NPC profiles, and squad loadouts linked directly to Quest & Spawn references (with browser smoke check).
