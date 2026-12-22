@@ -86,10 +86,14 @@ class TestM12SettingsHygiene(unittest.TestCase):
             # Path("") / CWD interpretation would have reported these as valid.
             self.assertEqual(val["anomaly_db0_count"], 0)
             self.assertEqual(val["mo2_mod_count"], 0)
-        # Restore CWD *before* TemporaryDirectory teardown removes *td*:
-        # on Windows a directory that is the current working directory of
-        # the process cannot be deleted (PermissionError).
-        os.chdir(old_cwd)
+            # Restore CWD *before* TemporaryDirectory teardown removes *td*:
+            # on Windows a directory that is the current working directory of
+            # the process cannot be deleted (PermissionError).
+            os.chdir(old_cwd)
+        # CWD must be restored before/at teardown, never left pointing into
+        # the (now removed) temp dir. On Windows a live CWD inside `td`
+        # makes TemporaryDirectory cleanup fail with PermissionError.
+        self.assertEqual(os.getcwd(), old_cwd)
 
     def test_validate_paths_creates_no_directories_by_default(self):
         """M-3: GET-flavoured validation (create_dirs=False) materialises

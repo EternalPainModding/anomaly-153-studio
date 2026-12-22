@@ -383,6 +383,12 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - Verified: `node --check frontend/modules/i18n.js` clean; Node suite `I18N_NODE_TESTS_PASS 12`; `py_compile` clean on new `.py`; `python3 -m unittest discover -s tests` → **1227 ran, OK (skipped=1, 0 failed)** vs. 1225 baseline (+2 tests, 0 regressions); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, WebGL supported, live canvas 1700×1207 px visible. Nav-tab click "stable" timeouts reproduce **identically on the unmodified baseline** (verified via `git stash`) — environmental under current load, not caused by this slice; `force:true` clicks all 6 visible tabs.
 - M2.3 stays `[~]`: `frontend/studio_pro_tabs.js` (6562), `frontend/studio_v010_alpha.js` (4580) and `index.html` (4896) still need further slicing before the exit criteria (measurable shrink + genuine delegation + clean browser smoke) are met.
 
+## Completed this round — P1 review fix: Windows CI failure in `test_empty_paths_never_mean_current_working_directory` (`docs/REVIEW_INBOX.md` last item) — `[x]`.
+
+- `tests/test_m12_play_in_engine_settings.py`: `test_empty_paths_never_mean_current_working_directory` now restores CWD (`os.chdir(old_cwd)`) *inside* the `with tempfile.TemporaryDirectory() as td:` block before teardown (was outside at dedented 8-space indent, so `TemporaryDirectory.__exit__` tried to delete `td` while it was still the process CWD → Windows `PermissionError: [WinError 32]`); added cross-platform regression assertion `self.assertEqual(os.getcwd(), old_cwd)` after the block (fails on Linux too without the fix). Non-recursive `_rmtree_safe()` helper already present for `self._tmp` cleanup.
+- Verified: `py_compile` clean on the modified file; `python3 -m unittest discover -s tests` → **1231 ran, OK (skipped=1, 0 failed)** (baseline 1225 ran; +6 vs. the stale progress-doc baseline, 0 regressions; the `Exception: no vfs in tests` traceback is the pre-existing deliberate mock `side_effect` in `tests/test_texture_pipeline.py:155`, unrelated). Frontend untouched (no JS changes; no `node --check` / browser check needed).
+- `docs/REVIEW_INBOX.md` now has zero open P0/P1 items.
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that
