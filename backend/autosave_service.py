@@ -409,8 +409,8 @@ def load_autosave_state(project: str = "default", apply_to_current: bool = False
                         and obj.get("hidden") is not True:
                     obj.pop("hidden", None)
     if apply_to_current:
-        if loaded is not None:
-            with _STATE_LOCK:
+        with _STATE_LOCK:
+            if loaded is not None:
                 CURRENT_STATE.update(copy.deepcopy(loaded))
                 # No-leak rule: keys a (pre-Paket-L/N or partial)
                 # state file does not carry reset to empty instead
@@ -424,6 +424,14 @@ def load_autosave_state(project: str = "default", apply_to_current: bool = False
                     if key not in loaded:
                         CURRENT_STATE[key] = copy.deepcopy(empty)
                 _prune_empty_group_state()
+            else:
+                # Corrupt or missing state file with an explicit
+                # restore: install the project defaults into
+                # CURRENT_STATE so the previous project's objects,
+                # edits and graphs cannot leak into this project.
+                CURRENT_STATE.clear()
+                CURRENT_STATE.update(
+                    copy.deepcopy(_default_state(project)))
         return CURRENT_STATE
     state = _default_state(project)
     if loaded is not None:

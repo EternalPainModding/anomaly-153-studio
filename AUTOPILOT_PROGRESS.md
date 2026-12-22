@@ -49,6 +49,7 @@ After M1.2: **986 ran, 985 passed, 1 skipped, 0 failed** (+9 new tests in `tests
 After M1.3: **993 ran, 992 passed, 1 skipped, 0 failed** (+7 new tests in `tests/test_m13_db0_vfs_hardening.py`, ~130 lines).
 After M1.4: **1005 ran, 1004 passed, 1 skipped, 0 failed** (+12 new tests in `tests/test_m14_viewport_gizmo_bugfixes.py`, ~190 lines).
 After console_log slice (M2.1): **1018 ran, 1017 passed, 1 skipped, 0 failed** (+13 new tests in `tests/test_m21_console_log.py`, 146 lines).
+After autosave slice (M2.1): **1041 ran, 1040 passed, 1 skipped, 0 failed** (+23 new tests in `tests/test_autosave_service.py`, 462 lines).
 
 ## Completed this round
 
@@ -169,12 +170,12 @@ After console_log slice (M2.1): **1018 ran, 1017 passed, 1 skipped, 0 failed** (
 
 **M2.1 — Strangler split of `backend/v010_core_service.py` — `[~]` (slices remain).**
 - Slice `console_log.py` — `[x]`: new module `backend/console_log.py` (112 lines) with `CONSOLE_LOGS`, `_LOG_SEQ`, `_LOG_LOCK`, `append_log`, `get_logs`, `clear_logs`, `make_error_response`. `v010_core_service.py` (4435 lines) keeps the data names on the `v010` namespace and defines the functions in its own scope so they stay patchable via `mock.patch.object(v010, "NAME")` (anchor: `tests/test_qa_fixes_20261220.py`). Tests: `tests/test_m21_console_log.py` (146 lines, 13 tests). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1018 ran, 1017 passed, 1 skipped, 0 failed.
-- Remaining slices (queued): autosave / undo / redo → `backend/autosave_service.py`; placement CRUD (`handle_placement_action`) → `backend/placement_actions.py`.
+- Slice `autosave_service.py` (autosave / undo / redo) — `[x]`: real globals/logic moved to `backend/autosave_service.py` (1005 lines) closing over its own module-level globals; `v010_core_service.py` (4450 lines) keeps duplicate shim functions closing over its own module-level globals (established `console_log` precedent) so tests patching `v010.<name>` keep working. Fixed real leak bug: `load_autosave_state(apply_to_current=True)` now installs project defaults into `CURRENT_STATE` when the autosave file is corrupt/missing, preventing cross-project state leak (same fix applied to the v010 duplicate shim). New tests: `tests/test_autosave_service.py` (462 lines, 23 tests: direct module + v010 namespace patchability). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1041 ran, 1040 passed, 1 skipped, 0 failed.
+- Remaining slices (queued): placement CRUD (`handle_placement_action`) → `backend/placement_actions.py` (can now build on `backend/placement_validation.py`).
 
 ## Queued for later rounds
 
 (note: these touch globals that `test_qa_fixes_20261220.py` patches via
 `v010.<name>`, so they need shared-state handling or a test review):
-- autosave / undo / redo → `backend/autosave_service.py`
 - placement CRUD (`handle_placement_action`) → `backend/placement_actions.py`
   (can now build on `backend/placement_validation.py`)
