@@ -13,9 +13,9 @@ the extracted modules).
 
 Route groups:
 - ``diagnostics``   — SDK manifest, undo state, QA gate, console logs, autosave (GET)
-- ``vfs_level``     — VFS/level/asset/OGF/LTX read routes  (added in M2.2)
+- ``vfs_level``     — VFS/level/asset/OGF/LTX read routes  (M2.2 slice 1)
 - ``placement``     — placement CRUD, save_spawns, play-in-engine
-- ``quest_dialog``  — quest/dialog graph, save, validate, export, clone  (added in M2.2)
+- ``quest_dialog``  — quest/dialog graph, save, validate, export, clone  (M2.2 slice 2)
 - ``assets``        — OGF/DDS asset write & unavailable lab panels
 - ``ltx_dltx``      — LTX overrides read/save/delete/restore
 - ``export_preflight`` — .db0 export, pack_db, spawn/load check
@@ -28,17 +28,9 @@ from . import diagnostics  # noqa: F401
 from . import export_preflight  # noqa: F401
 from . import ltx_dltx  # noqa: F401
 from . import placement  # noqa: F401
+from . import quest_dialog  # noqa: F401  (M2.2 slice 2: quest/dialog route group)
 from . import settings_projects  # noqa: F401
 from . import vfs_level  # noqa: F401  (M2.2 slice 1: VFS/level/asset read routes)
-
-# ``quest_dialog`` is a route group scheduled for M2.2; the module does not
-# exist yet. Gate the import so ``import routes`` / ``import backend.routes``
-# never raises ImportError while it is absent. It is picked up automatically
-# once the M2.2 quest_dialog module lands.
-try:  # pragma: no cover - module lands in M2.2
-    from . import quest_dialog  # noqa: F401
-except ImportError:
-    quest_dialog = None  # type: ignore[assignment]
 
 __all__ = [
     "assets",
@@ -46,8 +38,7 @@ __all__ = [
     "export_preflight",
     "ltx_dltx",
     "placement",
+    "quest_dialog",
     "settings_projects",
     "vfs_level",
 ]
-if quest_dialog is not None:
-    __all__.append("quest_dialog")

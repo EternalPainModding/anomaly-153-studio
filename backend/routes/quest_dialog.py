@@ -1,0 +1,152 @@
+"""Quest/dialog route group (M2.2 slice 2).
+
+Owns: GET /api/quests/graph, /api/quests/campaign/<file>,
+      /api/quests/dialog/<id>, /api/loadscreen_tips and
+      POST /api/quests/graph, /api/quests/graph/reset,
+      /api/quests/validate_graph, /api/quests/save_node,
+      /api/quests/save, /api/quests/export_mod,
+      /api/quests/clone_item, /api/save_loadscreen_tip.
+
+Logic is delegated to ``v010_core_service`` (graph persistence and
+quest/dialog graph validation), ``quest_logic_service`` (campaign and
+dialog graphs, quest/node saves, loadscreen tips, mod zip export) and
+``quest_item_cloner_service`` (quest item cloning).  Each handler sends
+its own JSON response via the request ``handler`` and returns ``True``
+when the route was handled; unknown paths return ``False`` so
+``server.py`` can fall through to its own chains.
+
+``quest_item_cloner_service`` is optional: when it cannot be imported
+the clone route reports an honest 503 instead of crashing, mirroring
+``server.py``.
+"""
+from __future__ import annotations
+
+from urllib.parse import unquote
+
+import v010_core_service
+import quest_logic_service
+import spawn_data_service
+
+try:  # optional service; absent installations degrade to an honest 503
+    import quest_item_cloner_service
+except Exception:  # pragma: no cover - depends on the mounted install
+    quest_item_cloner_service = None
+
+
+def handle_get(handler, path, qs) -> bool:
+    if path == "/api/quests/graph":
+        # Paket L: persisted whole quest/dialog graph of the active project
+        # (found:false = none saved yet, corrupt entries are an honest 409).
+        handler.send_service_json(
+            v010_core_service.load_graph_payload(
+                qs.get("kind", ["quest"])[0],
+                qs.get("graph_id", ["custom"])[0],
+                project=qs.get("project", [None])[0],
+            )
+        )
+        return True
+
+    if path.startswith("/api/quests/campaign/"):
+        fname = unquote(path.split("/api/quests/campaign/")[1])
+        handler.send_service_json(quest_logic_service.build_campaign_graph(fname))
+        return True
+
+    if path.startswith("/api/quests/dialog/"):
+        did = unquote(path.split("/api/quests/dialog/")[1])
+        handler.send_service_json(quest_logic_service.get_dialog_graph(did))
+        return True
+
+    if path == "/api/loadscreen_tips":
+        handler.send_json({"tips": quest_logic_service.get_loadscreen_tips()})
+        return True
+
+    return False
+
+
+def handle_post(handler, path, body) -> bool:
+    if path == "/api/quests/graph":
+        # Paket L: persist the whole authoring graph (kinds, positions,
+        # typed wires, provenance) per project.
+        handler.send_service_json(v010_core_service.save_graph_payload(body))
+        return True
+
+    if path == "/api/quests/graph/reset":
+        # Paket M: explicitly remove one persisted graph (confirm
+        # required, .bak + backend undo).
+        handler.send_service_json(v010_core_service.reset_graph_payload(body))
+        return True
+
+    if path == "/api/quests/validate_graph":
+        # Paket H: enrich with the cross-level all.spawn reference
+        # registry unless the caller supplied its own registry or
+        # opted out (use_spawn_registry: false).
+        body = spawn_data_service.enrich_validation_payload(body)
+        handler.send_json(v010_core_service.validate_quest_or_dialog_graph(body))
+        return True
+
+    if path == "/api/quests/save_node":
+        handler.send_service_json(quest_logic_service.save_quest_and_text(body))
+        return True
+
+    if path == "/api/quests/save":
+        # Dialog-phrase inspector (studio_pro_tabs.js) posts the whole
+        # dialog node; map it onto the existing save path instead of
+        # 404ing (B03).  Require an identity so an empty payload can
+        # never report a fake success.
+        if not any(
+            isinstance(body.get(k), str) and body.get(k).strip()
+            for k in ("task_id", "title_id", "descr_id")
+        ):
+            handler.send_json(
+                {
+                    "ok": False,
+                    "code": "BAD_REQUEST",
+                    "error": "Dialog/quest save needs task_id, title_id or descr_id",
+                },
+                400,
+            )
+            return True
+        res = quest_logic_service.save_quest_and_text(body)
+        if not isinstance(res, dict):
+            res = {"ok": False, "error": "Save handler returned no result"}
+        handler.send_json(res, 200 if res.get("ok") else 400)
+        return True
+
+    if path == "/api/quests/export_mod":
+        # Paket R audit: failures used to return HTTP 200 with
+        # ok:false; report the honest status like export_db0.
+        res = quest_logic_service.build_moddb_addon_zip(body)
+        handler.send_json(
+            res, 200 if res.get("ok") else int(res.get("http_status") or 400))
+        return True
+
+    if path == "/api/quests/clone_item":
+        if quest_item_cloner_service is None:
+            handler.send_json(
+                {"ok": False, "error": "quest_item_cloner_service not loaded"}, 503)
+            return True
+        # Field-name normalization mirrors server.py so older frontend
+        # builds keep working.
+        if "new_section" in body and "section_id" not in body:
+            body["section_id"] = body["new_section"]
+        bsec = body.get("base_section") or body.get("template_id") or "device_pda_1"
+        if "template_id" not in body:
+            body["template_id"] = bsec
+        if "inv_name" in body and "name_en" not in body:
+            body["name_en"] = body["inv_name"]
+            body["name_de"] = body["inv_name"]
+        if "description" in body and "descr_en" not in body:
+            body["descr_en"] = body["description"]
+            body["descr_de"] = body["description"]
+        res = quest_item_cloner_service.clone_quest_item_to_ltx(body)
+        status = (
+            400 if isinstance(res, dict) and res.get("code") == "INVALID_INPUT" else 200
+        )
+        handler.send_json(res, status)
+        return True
+
+    if path == "/api/save_loadscreen_tip":
+        handler.send_service_json(quest_logic_service.save_loadscreen_tip(body))
+        return True
+
+    return False

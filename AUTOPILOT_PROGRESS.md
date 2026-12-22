@@ -40,6 +40,8 @@ re-exports and unit tests for every extracted piece.
 | backend/play_in_engine.py | 418 | watch |
 | backend/ai_graph.py | 350 | ok |
 | backend/graph_persistence.py | 356 | ok |
+| backend/routes/__init__.py | 44 | package (M2.2 slices 1+2: quest_dialog + vfs_level un-gated) |
+| backend/routes/quest_dialog.py | 152 | new (M2.2 slice 2: quest/dialog route group) |
 | backend/path_security.py | 316 | ok |
 | frontend/studio_utils.js | 300 | ok |
 | backend/ogf_geometry.py | 303 | ok |
@@ -305,6 +307,15 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 5. `test_linux_launcher_compiles_and_reports_missing_python` — `tests/test_review_fixes.py`: guarded with `@unittest.skipUnless(sys.platform.startswith("linux"), ...)` since it compiles `tools/native_launcher_linux64.c` (`sys/wait.h`); skipped on Windows/macOS.
 
 - Verified: `py_compile` clean on all 6 modified files; `python3 -m unittest discover -s tests` → **1165 ran, OK (skipped=1), 0 failed** (identical to the 1165/1-skipped baseline; 0 regressions). No frontend/JS changes → no `node --check` / browser check needed. The stray `Exception: no vfs in tests` traceback printed mid-run is a deliberate `mock` `side_effect` in `tests/test_texture_pipeline.py:155`, pre-existing and unrelated.
+
+## Completed this round — M2.2 slice 2: quest/dialog route group
+
+**M2.2 — Split `backend/server.py` into Cohesive Route Modules, slice 2 (`quest_dialog`) — `[x]`.**
+- New module `backend/routes/quest_dialog.py` (152 lines) exposing `handle_get(handler, path, qs) -> bool` / `handle_post(handler, path, body) -> bool`. Owns: GET `/api/quests/graph`, `/api/quests/campaign/<file>`, `/api/quests/dialog/<id>`, `/api/loadscreen_tips`; POST `/api/quests/graph`, `/api/quests/graph/reset`, `/api/quests/validate_graph`, `/api/quests/save_node`, `/api/quests/save`, `/api/quests/export_mod`, `/api/quests/clone_item`, `/api/save_loadscreen_tip`. Logic delegated to `v010_core_service` (graph persistence/validation), `quest_logic_service` (campaign/dialog graphs, saves, loadscreen tips, mod zip export), `spawn_data_service` (validation payload enrichment). `quest_item_cloner_service` imported optionally (try/except → `None`); clone route returns honest 503 when absent, mirroring `server.py`. Field-name normalization (`new_section`→`section_id`, `inv_name`→`name_en`/`name_de`, `description`→`descr_en`/`descr_de`, `base_section`/`template_id`→`template_id`) kept exactly as in `server.py`; body mutated in place.
+- `backend/routes/__init__.py` (44 lines): `quest_dialog` un-gated (try/except removed, plain import) and added to `__all__` alongside `vfs_level`.
+- New direct tests: `tests/test_m22_quest_dialog_route.py` (286 lines, 19 tests with `FakeHandler`): module exposes callable handlers, unknown paths return `False` with nothing sent, graph get/post pass query/body through with defaults, campaign path segment URL-decoded, dialog get, loadscreen tips, validate_graph enriches via `spawn_data_service`, save_node, save rejects missing identity (400) and maps ok→200/!ok→400, export_mod maps `ok`→200 / `!ok`→`http_status or 400`, clone_item normalizes fields (original keys retained alongside normalized), INVALID_INPUT→400, missing service→503, save_loadscreen_tip.
+- Updated `tests/test_m22_routes_import.py` `test_gated_missing_modules_accessible_not_error`: `quest_dialog` is now a real module (not `None`); asserts it's the same type as `vfs_level` with callable `handle_get`/`handle_post`.
+- Verified: `py_compile` clean on all 3 changed/new `.py` files; `python3 -m unittest discover -s tests` → **1210 ran, OK (skipped=1, 0 failed)** (baseline 1165 ran, 1164 passed, 1 skipped, 0 failed; +45 new tests, 0 regressions). Frontend untouched (no JS changes; no node --check / browser check needed).
 
 ## Queued for later rounds
 

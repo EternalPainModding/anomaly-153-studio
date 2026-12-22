@@ -374,10 +374,13 @@ class LauncherAndReleaseToolingTests(unittest.TestCase):
                          "promzone-base.md"):
                 (root / "docs" / name).write_text("# Doc\n", encoding="utf-8")
             (root / "app.py").write_text("print('ok')\n", encoding="utf-8")
-            self.assertEqual(release_gate.run_static_gate(root), 0)
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(release_gate.run_static_gate(root), 0)
             bad = bytes.fromhex("73696c656e636533393934").decode("utf-8")
             (root / "app.py").write_text(f"# {bad}\n", encoding="utf-8")
-            self.assertEqual(release_gate.run_static_gate(root), 1)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(release_gate.run_static_gate(root), 1)
 
     def test_populate_common_tree_falls_back_without_git(self):
         build_releases = importlib.import_module("build_releases")

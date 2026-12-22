@@ -54,12 +54,14 @@ class TestRoutesPackageImport(unittest.TestCase):
                 self.assertIsNotNone(getattr(routes, name), name)
 
     def test_gated_missing_modules_accessible_not_error(self):
-        # quest_dialog lands in M2.2 (still gated/None); vfs_level landed in
-        # M2.2 slice 1 and is now a real route module.  Both must be
-        # importable attributes rather than raising AttributeError.
+        # quest_dialog landed in M2.2 slice 2 and is now a real route module;
+        # vfs_level landed in M2.2 slice 1 and is also a real route module.
+        # Both must be importable attributes rather than raising AttributeError.
         self.assertTrue(hasattr(routes, "quest_dialog"))
         self.assertTrue(hasattr(routes, "vfs_level"))
-        self.assertIsNone(routes.quest_dialog)
+        self.assertIsInstance(routes.quest_dialog, type(routes.vfs_level))
+        self.assertTrue(callable(getattr(routes.quest_dialog, "handle_get", None)))
+        self.assertTrue(callable(getattr(routes.quest_dialog, "handle_post", None)))
         self.assertIsInstance(routes.vfs_level, type(routes.diagnostics))
         self.assertTrue(callable(getattr(routes.vfs_level, "handle_get", None)))
         self.assertTrue(callable(getattr(routes.vfs_level, "handle_post", None)))
