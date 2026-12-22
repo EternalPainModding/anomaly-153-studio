@@ -14,6 +14,7 @@ re-exports and unit tests for every extracted piece.
 | backend/v010_core_service.py | 4435 | facade (slice 2: console log extracted) |
 | backend/placement_validation.py | 172 | new (slice 1) |
 | backend/console_log.py | 112 | new (slice 2: log ring buffer + make_error_response) |
+| backend/placement_actions.py | 1772 | new (slice: placement CRUD, direct tests) |
 | backend/server.py | 2026 | backlog |
 | backend/db0_vfs.py | 1570 | backlog |
 | backend/quest_logic_service.py | 1570 | backlog |
@@ -50,6 +51,7 @@ After M1.3: **993 ran, 992 passed, 1 skipped, 0 failed** (+7 new tests in `tests
 After M1.4: **1005 ran, 1004 passed, 1 skipped, 0 failed** (+12 new tests in `tests/test_m14_viewport_gizmo_bugfixes.py`, ~190 lines).
 After console_log slice (M2.1): **1018 ran, 1017 passed, 1 skipped, 0 failed** (+13 new tests in `tests/test_m21_console_log.py`, 146 lines).
 After autosave slice (M2.1): **1041 ran, 1040 passed, 1 skipped, 0 failed** (+23 new tests in `tests/test_autosave_service.py`, 462 lines).
+After placement_actions slice (M2.1): **1060 ran, 1059 passed, 1 skipped, 0 failed** (+19 new tests in `tests/test_m21_placement_actions.py`).
 
 ## Completed this round
 
@@ -171,11 +173,10 @@ After autosave slice (M2.1): **1041 ran, 1040 passed, 1 skipped, 0 failed** (+23
 **M2.1 — Strangler split of `backend/v010_core_service.py` — `[~]` (slices remain).**
 - Slice `console_log.py` — `[x]`: new module `backend/console_log.py` (112 lines) with `CONSOLE_LOGS`, `_LOG_SEQ`, `_LOG_LOCK`, `append_log`, `get_logs`, `clear_logs`, `make_error_response`. `v010_core_service.py` (4435 lines) keeps the data names on the `v010` namespace and defines the functions in its own scope so they stay patchable via `mock.patch.object(v010, "NAME")` (anchor: `tests/test_qa_fixes_20261220.py`). Tests: `tests/test_m21_console_log.py` (146 lines, 13 tests). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1018 ran, 1017 passed, 1 skipped, 0 failed.
 - Slice `autosave_service.py` (autosave / undo / redo) — `[x]`: real globals/logic moved to `backend/autosave_service.py` (1005 lines) closing over its own module-level globals; `v010_core_service.py` (4450 lines) keeps duplicate shim functions closing over its own module-level globals (established `console_log` precedent) so tests patching `v010.<name>` keep working. Fixed real leak bug: `load_autosave_state(apply_to_current=True)` now installs project defaults into `CURRENT_STATE` when the autosave file is corrupt/missing, preventing cross-project state leak (same fix applied to the v010 duplicate shim). New tests: `tests/test_autosave_service.py` (462 lines, 23 tests: direct module + v010 namespace patchability). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1041 ran, 1040 passed, 1 skipped, 0 failed.
-- Remaining slices (queued): placement CRUD (`handle_placement_action`) → `backend/placement_actions.py` (can now build on `backend/placement_validation.py`).
+- Slice `placement_actions.py` (placement CRUD) — `[x]`: new module `backend/placement_actions.py` (1772 lines) with `handle_placement_action` + helpers, closing over `autosave_service`'s module-level state (`CURRENT_STATE`, `UNDO_STACK`, `REDO_STACK`, ...). `v010_core_service.py` keeps its own backward-compatible `handle_placement_action` shim closing over v010's own globals (the `CURRENT_STATE` dict rebound at v010 line 198). **Determination: v010 does NOT delegate to `placement_actions.handle_placement_action`.** Reason: the `test_paket_*` suite (and `test_audit_backend`, `test_station_campfire_fix`, `test_fuzz_stress`) patches `v010.CURRENT_STATE`/`UNDO_STACK`/`REDO_STACK` and calls `v010.handle_placement_action`, expecting it to operate on v010's own state. `placement_actions.handle_placement_action` operates on `autosave_service`'s state, so delegation would break those tests. This matches the established `console_log`/`autosave_service` precedent: extracted modules own module-level state; v010 keeps shims closing over its own globals so `mock.patch.object(v010, "NAME")` tests keep working. New direct tests: `tests/test_m21_placement_actions.py` (19 tests: direct module + v010 namespace patchability). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1060 ran, 1059 passed, 1 skipped, 0 failed.
+- Remaining slices (queued): `spawn_check_service`, `export_service`, `quest_validation_service`, `debug_console_service`.
 
 ## Queued for later rounds
 
 (note: these touch globals that `test_qa_fixes_20261220.py` patches via
 `v010.<name>`, so they need shared-state handling or a test review):
-- placement CRUD (`handle_placement_action`) → `backend/placement_actions.py`
-  (can now build on `backend/placement_validation.py`)
