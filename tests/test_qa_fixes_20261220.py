@@ -23,6 +23,7 @@ def read_be(name):
 
 INDEX = read_fe("index.html")
 V010 = read_fe("studio_v010_alpha.js")
+CONSOLE = read_fe("modules/console_panel.js")
 PRO = read_fe("studio_pro_tabs.js")
 SEG = read_fe("studio_segment_nav.js")
 CSS = read_fe("studio_responsive.css")
@@ -86,8 +87,9 @@ class TestB09B10ImmediateUiSync(unittest.TestCase):
 
 class TestB11UndoLogDuplicates(unittest.TestCase):
     def test_poll_is_single_flight_and_dedupes_by_id(self):
-        fn = V010[V010.index("function pollConsoleLogs()"):]
-        fn = fn[: fn.index("window.appendStudioLog")]
+        # pollConsoleLogs became poll() in frontend/modules/console_panel.js.
+        fn = CONSOLE[CONSOLE.index("async function poll()"):]
+        fn = fn[: CONSOLE.index("async function appendLog(")]
         self.assertIn("_pollInFlight", fn)
         self.assertIn("_pollQueued", fn)
         self.assertIn("l.id > lastLogId", fn)

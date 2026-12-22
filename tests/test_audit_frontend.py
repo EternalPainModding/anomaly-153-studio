@@ -19,6 +19,7 @@ def read(name):
 INDEX = read("index.html")
 PRO = read("studio_pro_tabs.js")
 V010 = read("studio_v010_alpha.js")
+CONSOLE = read("modules/console_panel.js")
 SEG = read("studio_segment_nav.js")
 PLAY = read("studio_play_mode.js")
 UTILS = read("studio_utils.js")
@@ -75,11 +76,16 @@ class TestShortcutsUndo(unittest.TestCase):
         self.assertIn("tab-map", INDEX)
 
     def test_json_content_type_for_undo_redo_clear(self):
-        for endpoint in ("/api/undo", "/api/redo", "/api/console_logs/clear"):
+        for endpoint in ("/api/undo", "/api/redo"):
             idx = V010.index(endpoint)
             snippet = V010[idx: idx + 220]
             self.assertIn("Content-Type", snippet, endpoint)
             self.assertIn("application/json", snippet, endpoint)
+        # console_logs/clear lives in the extracted console panel module now.
+        idx = CONSOLE.index("/api/console_logs/clear")
+        snippet = CONSOLE[idx: idx + 220]
+        self.assertIn("Content-Type", snippet)
+        self.assertIn("application/json", snippet)
 
     def test_shortcuts_scoped_to_map_tab_and_not_text_fields(self):
         self.assertRegex(INDEX, r"isEditableTarget|contentEditable")
@@ -122,8 +128,14 @@ class TestUnavailable503Ui(unittest.TestCase):
             self.assertNotIn(fake, SEG)
 
     def test_console_exec_error_shown(self):
-        idx = V010.index("/api/console_logs/exec")
-        self.assertRegex(V010[max(0, idx - 120): idx + 600], r"studioFetchJson|\.ok\b")
+        # console_logs/exec lives in the extracted console panel module now and
+        # goes through studioFetchJson (wired in as the local fetchJson), never
+        # a raw fetch with no ok-check.
+        idx = CONSOLE.index("/api/console_logs/exec")
+        window = CONSOLE[max(0, idx - 120): idx + 600]
+        self.assertIn("fetchJson", window)
+        self.assertIn("studioFetchJson", CONSOLE)
+        self.assertNotIn('fetch("/api/console_logs/exec"', CONSOLE)
 
 
 class TestQuestPresetsAndPick(unittest.TestCase):
@@ -153,12 +165,12 @@ class TestPayloadMismatches(unittest.TestCase):
     def test_console_log_msg_fields(self):
         self.assertNotIn("message_en:", PRO)
         self.assertNotIn("message_ru:", PRO)
-        # Paket AO: pro_tabs logs through appendStudioLog (defined
-        # in studio_v010_alpha.js, which owns the msg_en payload);
-        # no silent raw console_logs/append fetch remains there.
+        # Paket AO: pro_tabs logs through appendStudioLog (delegated to
+        # frontend/modules/console_panel.js, which owns the msg_en payload);
+        # no silent raw console_logs/append fetch remains in pro_tabs.
         self.assertNotIn('fetch("/api/console_logs/append"', PRO)
         self.assertIn("window.appendStudioLog", PRO)
-        self.assertIn("msg_en, msg_ru:", V010)
+        self.assertIn("msg_en, msg_ru:", CONSOLE)
 
 
 class TestPlayMode(unittest.TestCase):

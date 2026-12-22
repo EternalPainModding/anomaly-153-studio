@@ -108,49 +108,50 @@ const pieState = {{
 
 class TestConsoleLogHonesty(unittest.TestCase):
     def _run(self):
-        v010 = read("studio_v010_alpha.js")
-        core = extract(v010, "  let _consolePollOutage",
-                       "  // -------------------------------------------------------------------------\n  // 5. SPAWN")
-        code = f"""
+        # The console / log panel now lives in frontend/modules/console_panel.js,
+        # which is loaded for real under Node here with a fake window/fetch --
+        # not string-matched against the old v010 inline copy.
+        code = """
+const { createStudioConsolePanel } = require("./frontend/modules/console_panel.js");
 let toasts = [];
-global.window = {{
-  showStudioToast: (m, e) => toasts.push([m, !!e]),
-  studioBackendError: (d, s) => (d && d.error) || ("HTTP " + s),
-}};
-let _pollInFlight = null, _pollQueued = false;
-let _logGeneration = 0, lastLogId = 0;
-let consoleLogsCache = [];
-function renderConsoleLogs() {{}}
 let mode = "down";
-global.fetch = async (url) => {{
-  if (String(url).includes("/append")) {{
+const fakeWin = {
+  document: {
+    getElementById: () => null,
+    body: { classList: { toggle() {} }, style: {} },
+  },
+  studioFetchJson: async (url) => {
+    if (String(url).includes("/append")) {
+      if (mode === "down") throw new Error("Failed to fetch");
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
     if (mode === "down") throw new Error("Failed to fetch");
-    return {{ok: true, status: 200, json: async () => ({{ok: true}})}};
-  }}
-  if (mode === "down") throw new Error("Failed to fetch");
-  return {{ok: true, status: 200,
-    json: async () => ({{ok: true, logs: [], latest_id: 0}})}};
-}};
-window.studioFetchJson = async (url, options) => {{
-  const res = await global.fetch(url, options);
-  const data = await res.json();
-  if (!res.ok || !data || data.ok === false) {{
-    throw new Error(window.studioBackendError(data, res.status));
-  }}
-  return data;
-}};
-{core}
-(async () => {{
-  await pollConsoleLogs();
-  await pollConsoleLogs();  // second failure: no toast spam
-  const appendDown = await window.appendStudioLog("INFO", "x");
+    return { ok: true, status: 200,
+      json: async () => ({ ok: true, logs: [], latest_id: 0 }) };
+  },
+  showStudioToast: (m, e) => toasts.push([m, !!e]),
+  escapeHtml: (s) => String(s),
+  currentLang: "en",
+  dispatchEvent: () => {},
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  _studioBootId: null,
+  location: { reload: () => {} },
+  Event: class {},
+};
+const panel = createStudioConsolePanel({ window: fakeWin });
+(async () => {
+  await panel.poll();
+  await panel.poll();  // second failure: no toast spam
+  const appendDown = await panel.appendLog("INFO", "x");
   mode = "up";
-  await pollConsoleLogs();  // recovery toast
-  const appendUp = await window.appendStudioLog("INFO", "y");
-  console.log(JSON.stringify({{toasts, appendDown, appendUp}}));
-}})();
+  await panel.poll();  // recovery toast
+  const appendUp = await panel.appendLog("INFO", "y");
+  console.log(JSON.stringify({ toasts, appendDown, appendUp }));
+})();
 """
         return json.loads(run_node(code).strip().splitlines()[-1])
+
 
     def test_outage_toasts_once_and_append_is_honest(self):
         out = self._run()

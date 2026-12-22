@@ -11,6 +11,7 @@ def read_fe(name):
 
 
 V010 = read_fe("studio_v010_alpha.js")
+CONSOLE = read_fe("modules/console_panel.js")
 REDESIGN = read_fe("studio_redesign.js")
 REDESIGN_CSS = read_fe("studio_redesign.css")
 SEG = read_fe("studio_segment_nav.js")
@@ -19,22 +20,28 @@ INDEX = read_fe("index.html")
 
 class TestConsoleUnified(unittest.TestCase):
     def test_single_collapse_api(self):
-        self.assertIn("window.setStudioConsoleCollapsed", V010)
+        # console panel lives in frontend/modules/console_panel.js now,
+        # which re-exposes the legacy window.* name.
+        self.assertIn("window.setStudioConsoleCollapsed = studioConsolePanel.setCollapsed", CONSOLE)
         self.assertIn("setStudioConsoleCollapsed", REDESIGN)
         self.assertNotIn(
             "document.body.classList.add('rd-console-collapsed')", REDESIGN)
 
     def test_console_exec_capability_and_guard(self):
-        self.assertIn("refreshConsoleExecAvailability", V010)
-        self.assertIn("capabilities.console_exec", V010)
-        self.assertIn("studioConsoleExecEnabled", V010)
-        guard = V010.index("if (!window.studioConsoleExecEnabled)")
-        exec_idx = V010.index("/api/console_logs/exec")
+        # console exec gating lives in frontend/modules/console_panel.js now.
+        self.assertIn("refreshConsoleExecAvailability", CONSOLE)
+        self.assertIn("capabilities.console_exec", CONSOLE)
+        self.assertIn("studioConsoleExecEnabled", CONSOLE)
+        guard = CONSOLE.index("if (!studioConsoleExecEnabled)")
+        exec_idx = CONSOLE.index("/api/console_logs/exec")
         self.assertLess(guard, exec_idx)
 
     def test_log_poll_uses_studio_fetch(self):
-        fn = V010[V010.index("function pollConsoleLogs()"):]
-        fn = fn[: fn.index("window.appendStudioLog")]
+        # pollConsoleLogs was renamed to poll() and moved to the console
+        # panel module; it must still use studioFetchJson (never raw fetch).
+        fn = CONSOLE[CONSOLE.index("async function poll()"):]
+        fn = fn[: CONSOLE.index("async function appendLog(")]
+        self.assertIn("_pollInFlight", fn)
         self.assertIn("studioFetchJson", fn)
         self.assertNotIn('fetch("/api/console_logs"', fn)
 

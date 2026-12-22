@@ -20,6 +20,14 @@
   // 44 MiB raw -> ~58.7 MiB base64, safely below the 64 MiB server body cap.
   const MAX_OGF_UPLOAD_BYTES = 44 * 1024 * 1024;
 
+  // The console / log panel now lives in frontend/modules/console_panel.js
+  // (a deferred ES module, loaded after this classic script). v010 keeps only
+  // call-time delegates so internal call sites and regression tests that
+  // extract v010 function bodies keep working -- zero dead inline copies,
+  // single implementation in console_panel.js. window.* is read at call
+  // time (not at IIFE load time) precisely because the module loads later.
+  const pollConsoleLogs = async () => window.pollConsoleLogs?.();
+
   window.currentLang = window.studioStorageGet("anomaly_studio_lang", "en") || "en"; // Paket AQ
   if (window.currentLang !== "en" && window.currentLang !== "ru") {
     window.currentLang = "en";
@@ -238,7 +246,7 @@
         });
         refreshV010Labels();
         scrubGermanStrings();
-        renderConsoleLogs();
+        window.renderConsoleLogs?.();
       });
     }
   }
@@ -268,73 +276,9 @@
 
   // -------------------------------------------------------------------------
   // 4. PERSISTENT COLLAPSIBLE / RESIZABLE BOTTOM CONSOLE & LOG PANEL
+  //    Delegated to frontend/modules/console_panel.js (single implementation,
+  //    zero dead inline copy). window.* names are set by that module.
   // -------------------------------------------------------------------------
-  let consoleLogsCache = [];
-  let consoleFilter = "ALL";
-  let lastLogId = 0;
-  // B-11: poll single-flight state (see pollConsoleLogs).
-  let _pollInFlight = null;
-  let _pollQueued = false;
-  let _logGeneration = 0;
-  let consoleCollapsed = false;
-  window.studioConsoleExecEnabled = false;
-
-  window.setStudioConsoleCollapsed = function (collapsed) {
-    consoleCollapsed = Boolean(collapsed);
-    const panel = document.getElementById("studioConsolePanel");
-    document.body.classList.toggle("rd-console-collapsed", consoleCollapsed);
-    if (!panel) return;
-    const expandedH = parseInt(panel.dataset.rdExpandedH || "132", 10) || 132;
-    const h = consoleCollapsed ? 34 : expandedH;
-    panel.style.height = h + "px";
-    document.body.style.paddingBottom = h + "px";
-    const btn = document.getElementById("btnConsoleCollapse");
-    if (btn) btn.textContent = consoleCollapsed ? "▲" : "▼";
-    const rdBtn = document.querySelector(".rd-console-toggle");
-    if (rdBtn) rdBtn.textContent = consoleCollapsed ? "▸" : "▾";
-    window.dispatchEvent(new Event("resize"));
-  };
-
-  function syncConsoleExecUi() {
-    const enabled = Boolean(window.studioConsoleExecEnabled);
-    const inp = document.getElementById("v010ConsoleCmdInput");
-    const execBtn = document.getElementById("btnConsoleCmdExec");
-    const hotBtn = document.getElementById("btnConsoleHotReload");
-    const status = document.getElementById("studioConsoleExecStatus");
-    const roMsg =
-      "Interactive console commands are disabled in this session. "
-      + "Set ANOMALY_STUDIO_QA=1 on the Studio server to enable exec. "
-      + "Log read, filter, copy, and clear stay available.";
-    if (inp) {
-      inp.disabled = !enabled;
-      inp.readOnly = !enabled;
-      inp.placeholder = enabled
-        ? "quest.complete <id> | quest.reset <id> | quest.abandon <id> | quest.validate | vfs.reload | help"
-        : roMsg;
-      inp.title = enabled ? "Debug console command" : roMsg;
-    }
-    if (execBtn) {
-      execBtn.disabled = !enabled;
-      execBtn.title = enabled ? "Execute debug command" : roMsg;
-    }
-    if (hotBtn) hotBtn.disabled = false;
-    if (status) {
-      status.textContent = enabled
-        ? "Command execution: enabled (QA mode)."
-        : "Command execution: read-only (server QA disabled).";
-    }
-  }
-
-  async function refreshConsoleExecAvailability() {
-    try {
-      const data = await window.studioFetchJson("/api/sdk/manifest");
-      window.studioConsoleExecEnabled = Boolean(
-        data.capabilities && data.capabilities.console_exec);
-    } catch (e) {
-      window.studioConsoleExecEnabled = false;
-    }
-    syncConsoleExecUi();
-  }
 
   async function postPlacementAction(body) {
     try {
@@ -372,277 +316,13 @@
     };
   };
 
-  function injectConsolePanel() {
-    if (document.getElementById("studioConsolePanel")) return;
-    const panel = document.createElement("div");
-    panel.id = "studioConsolePanel";
-    panel.style.cssText =
-      "position:fixed;left:0;right:0;bottom:0;height:132px;background:#202326;border-top:2px solid #303438;z-index:9500;display:flex;flex-direction:column;font-family:monospace;box-shadow:0 -6px 20px rgba(0,0,0,0.65);";
-    panel.innerHTML = `
-      <div id="studioConsoleDragBar" style="height:28px;background:#202326;border-bottom:1px solid #303438;display:flex;align-items:center;justify-content:space-between;padding:0 12px;cursor:ns-resize;user-select:none;">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <span id="studioConsoleTitleText" style="font-size:11.5px;font-weight:700;color:#8ab8b8;">${tr("console_title")}</span>
-          <span id="studioConsoleCountBadge" style="font-size:10px;background:#303438;color:#a3a49b;padding:1px 6px;border-radius:4px;">0</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:4px;">
-          <button class="btn console-filter-btn active" data-filter="ALL" style="padding:2px 7px;font-size:10.5px;">${tr("console_all")}</button>
-          <button class="btn console-filter-btn" data-filter="INFO" style="padding:2px 7px;font-size:10.5px;">${tr("console_info")}</button>
-          <button class="btn console-filter-btn" data-filter="WARN" style="padding:2px 7px;font-size:10.5px;">${tr("console_warn")}</button>
-          <button class="btn console-filter-btn" data-filter="ERROR" style="padding:2px 7px;font-size:10.5px;">${tr("console_error")}</button>
-          <button class="btn console-filter-btn" data-filter="SPAWN_CHECK" style="padding:2px 7px;font-size:10.5px;color:#a9b287;">${tr("console_spawn")}</button>
-          <button class="btn" id="btnConsoleClear" style="padding:2px 7px;font-size:10.5px;margin-left:6px;">${tr("console_clear")}</button>
-          <button class="btn" id="btnConsoleCopy" style="padding:2px 7px;font-size:10.5px;">${tr("console_copy")}</button>
-          <button class="btn" id="btnConsoleCollapse" style="padding:2px 7px;font-size:10.5px;">▼</button>
-        </div>
-      </div>
-      <div id="studioConsoleBody" style="flex:1;overflow-y:auto;padding:8px 12px;font-size:11.5px;line-height:1.5;color:#bdbcb2;"></div>
-      <div style="display:flex;flex-direction:column;gap:4px;padding:4px 12px;background:#1d2123;border-top:1px solid #303438;">
-        <span id="studioConsoleExecStatus" style="font-size:10.5px;color:#a3a49b;line-height:1.35;"></span>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <span style="font-size:11px;color:#8ab8b8;font-family:monospace;font-weight:700;">SDK&gt;</span>
-          <input id="v010ConsoleCmdInput" type="text" placeholder="quest.complete &lt;id&gt; | quest.reset &lt;id&gt; | quest.abandon &lt;id&gt; | quest.validate | vfs.reload | help" style="flex:1;background:#202326;border:1px solid #3b4044;color:#f0eee6;padding:3px 8px;border-radius:4px;font-size:11px;font-family:monospace;" />
-          <button class="btn primary" id="btnConsoleCmdExec" style="padding:2px 10px;font-size:10.5px;">Execute</button>
-          <button class="btn" id="btnConsoleHotReload" style="padding:2px 8px;font-size:10.5px;" title="Hot-Reload .db0 VFS and project state">Hot-Reload VFS</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(panel);
-    document.body.style.paddingBottom = "132px";
-
-    // Filter buttons
-    panel.querySelectorAll(".console-filter-btn").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        panel.querySelectorAll(".console-filter-btn").forEach((b) => b.classList.remove("active", "primary"));
-        btn.classList.add("active", "primary");
-        consoleFilter = btn.dataset.filter || "ALL";
-        renderConsoleLogs();
-      });
-    });
-
-    const execConsoleCmd = async () => {
-      if (!window.studioConsoleExecEnabled) {
-        window.showStudioToast?.(
-          "Console command execution is disabled. Set ANOMALY_STUDIO_QA=1 on the Studio server to enable it.",
-          true);
-        return;
-      }
-      const inp = document.getElementById("v010ConsoleCmdInput");
-      const raw = (inp?.value || "").trim();
-      if (!raw) return;
-      if (raw.toLowerCase().startsWith("quest.validate") && typeof window.validateCurrentStudioGraph === "function") {
-        await window.validateCurrentStudioGraph();
-      } else {
-        try {
-          await window.studioFetchJson("/api/console_logs/exec", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ command: raw }),
-          });
-        } catch (err) {
-          window.showStudioToast?.(`Console command failed: ${err.message || err}`, true);
-        }
-      }
-      if (inp) inp.value = "";
-      await pollConsoleLogs();
-    };
-    document.getElementById("btnConsoleCmdExec")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      execConsoleCmd();
-    });
-    document.getElementById("v010ConsoleCmdInput")?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        execConsoleCmd();
-      }
-    });
-    document.getElementById("btnConsoleHotReload")?.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      try {
-        await window.studioFetchJson("/api/sdk/hot_reload", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-        window.showStudioToast?.(window.currentLang === "ru" ? "Горячая перезагрузка VFS выполнена" : "Hot-Reload VFS complete", false);
-      } catch (err) {
-        window.showStudioToast?.(`Hot-Reload failed: ${err.message || err}`, true);
-      }
-      await pollConsoleLogs();
-    });
-
-    document.getElementById("btnConsoleClear")?.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      try {
-        await window.studioFetchJson("/api/console_logs/clear", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-        });
-        consoleLogsCache = [];
-        lastLogId = 0;
-        _logGeneration += 1; // discard any pre-clear poll still in flight
-        renderConsoleLogs();
-        await pollConsoleLogs();
-      } catch (err) {
-        window.showStudioToast?.(`Console clear failed: ${err.message || err}`, true);
-      }
-    });
-
-    document.getElementById("btnConsoleCopy")?.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      const text = consoleLogsCache
-        .map((l) => `[${l.ts}] [${l.level}] ${window.currentLang === "ru" ? l.msg_ru : l.msg_en}`)
-        .join("\n");
-      // Paket AK: only claim success after the write succeeded.
-      const res = await window.studioCopyText(text);
-      window.showStudioToast?.(res.ok
-        ? (window.currentLang === "ru" ? "Журнал скопирован в буфер обмена" : "Console log copied to clipboard")
-        : `Copy failed (${res.error}) — console log not copied.`,
-        !res.ok);
-    });
-
-    document.getElementById("btnConsoleCollapse")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      window.setStudioConsoleCollapsed(!consoleCollapsed);
-    });
-
-    // Vertical drag resize on header bar
-    const dragBar = document.getElementById("studioConsoleDragBar");
-    let dragging = false, startY = 0, startH = 132;
-    dragBar.addEventListener("mousedown", (e) => {
-      if (e.target.tagName === "BUTTON") return;
-      dragging = true;
-      startY = e.clientY;
-      startH = panel.getBoundingClientRect().height;
-      const onMove = (me) => {
-        if (!dragging) return;
-        const newH = Math.min(480, Math.max(85, startH - (me.clientY - startY)));
-        panel.dataset.rdExpandedH = String(Math.round(newH));
-        window.setStudioConsoleCollapsed(false);
-        panel.style.height = newH + "px";
-        document.body.style.paddingBottom = newH + "px";
-      };
-      const onUp = () => {
-        dragging = false;
-        window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
-        window.dispatchEvent(new Event("resize"));
-      };
-      window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
-    });
-
-    panel.dataset.rdExpandedH = "132";
-    syncConsoleExecUi();
-    refreshConsoleExecAvailability();
-    pollConsoleLogs();
-    window.setStudioConsoleCollapsed(
-      document.body.classList.contains("rd-console-collapsed"));
-  }
-
-  function renderConsoleLogs() {
-    const body = document.getElementById("studioConsoleBody");
-    const badge = document.getElementById("studioConsoleCountBadge");
-    if (!body) return;
-    const isRu = window.currentLang === "ru";
-    const filtered = consoleLogsCache.filter((l) => {
-      if (consoleFilter === "ALL") return true;
-      if (consoleFilter === "SPAWN_CHECK") return l.category === "spawn_check";
-      return l.level === consoleFilter;
-    });
-    if (badge) badge.textContent = String(filtered.length);
-
-    body.innerHTML = filtered
-      .map((l) => {
-        let color = "#a3a49b";
-        if (l.level === "ERROR") color = "#d29a86";
-        else if (l.level === "WARN") color = "#d6a055";
-        else if (l.category === "spawn_check") color = "#a9b287";
-        else if (l.level === "INFO") color = "#8ab8b8";
-        const msg = isRu ? l.msg_ru || l.msg_en : l.msg_en;
-        return `<div style="padding:2px 0;border-bottom:1px solid rgba(30,41,59,0.45);">
-          <span style="color:#777873;">[${escapeHtml(l.ts)}]</span>
-          <span style="color:${color};font-weight:700;">[${escapeHtml(l.level)}]</span>
-          <span style="color:#e9e7de;">${escapeHtml(msg)}</span>
-        </div>`;
-      })
-      .join("");
-    body.scrollTop = body.scrollHeight;
-  }
-
-  // B-11 root cause: pollConsoleLogs had no in-flight guard, so the
-  // 2.5s interval poll, the undo handler's poll and the autosave poll
-  // could all fetch with the same since_id and each append the same
-  // entries ("Undo applied" 3x per click; the undo itself ran once).
-  // Now: single-flight with one queued follow-up (a caller that needs
-  // fresh logs after its own action still gets them), entries are
-  // deduped by id, and a clear invalidates in-flight responses.
-  let _consolePollOutage = false; // Paket AN: toast once per outage
-  function pollConsoleLogs() {
-    if (_pollInFlight) {
-      _pollQueued = true;
-      return _pollInFlight;
-    }
-    _pollInFlight = (async () => {
-      try {
-        do {
-          _pollQueued = false;
-          const generation = _logGeneration;
-          const data = await window.studioFetchJson(
-            `/api/console_logs?since_id=${lastLogId}`);
-          if (_consolePollOutage) {
-            _consolePollOutage = false;
-            window.showStudioToast?.("Console log connection restored.", false);
-          }
-          if (generation !== _logGeneration) continue;
-          if (data && data.boot_id) {
-            if (!window._studioBootId) window._studioBootId = data.boot_id;
-            else if (window._studioBootId !== data.boot_id) {
-              window._studioBootId = data.boot_id;
-              window.location.reload();
-              return;
-            }
-          }
-          const fresh = (data.logs || []).filter((l) => l.id > lastLogId);
-          if (fresh.length) {
-            consoleLogsCache.push(...fresh);
-            if (consoleLogsCache.length > 500) consoleLogsCache.splice(0, consoleLogsCache.length - 500);
-            renderConsoleLogs();
-          }
-          if (data.latest_id && data.latest_id > lastLogId) {
-            lastLogId = data.latest_id;
-          }
-        } while (_pollQueued);
-      } catch (e) {
-        // Paket AN: was silent -- the console kept showing stale
-        // logs as if current while the backend was gone.
-        if (!_consolePollOutage) {
-          _consolePollOutage = true;
-          window.showStudioToast?.(
-            `Console logs unavailable (${(e && e.message) || e}) -- `
-            + "shown logs may be stale; polling continues.", true);
-        }
-      } finally {
-        _pollInFlight = null;
-      }
-    })();
-    return _pollInFlight;
-  }
-
-  window.appendStudioLog = async function (level, msg_en, msg_ru, category = "ui") {
-    try {
-      await window.studioFetchJson("/api/console_logs/append", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ level, msg_en, msg_ru: msg_ru || msg_en, category }),
-      });
-      await pollConsoleLogs();
-      return true;
-    } catch (e) {
-      // Paket AN: was silent (and never checked ok) -- the log
-      // entry vanished while the caller assumed it was recorded.
-      window.showStudioToast?.(
-        `Console log entry was NOT recorded (${(e && e.message) || e}).`, true);
-      return false;
-    }
-  };
+  // -------------------------------------------------------------------------
+  // 4. PERSISTENT COLLAPSIBLE / RESIZABLE BOTTOM CONSOLE & LOG PANEL
+  //    (continued) -- injectConsolePanel, renderConsoleLogs, pollConsoleLogs,
+  //    appendConsoleLog and the log-polling loop all live in
+  //    frontend/modules/console_panel.js now; this file keeps only the
+  //    placement helpers below and calls the module's window.* names.
+  // -------------------------------------------------------------------------
 
   // -------------------------------------------------------------------------
   // 5. SPAWN & LOAD CHECK (Query -> Console)
@@ -667,7 +347,7 @@
       }
       await pollConsoleLogs();
       const panel = document.getElementById("studioConsolePanel");
-      if (panel && consoleCollapsed) {
+      if (panel && window.studioConsolePanel?.isCollapsed()) {
         window.setStudioConsoleCollapsed(false);
       }
       const msg =
@@ -4407,7 +4087,7 @@
   function initV010Alpha() {
     setupTopControlsAndTabOrder();
     setupResizableQuestInspector();
-    injectConsolePanel();
+    window.injectConsolePanel?.();
     inject3DPlacementBar();
     scrubGermanStrings();
 
