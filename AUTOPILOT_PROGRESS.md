@@ -22,6 +22,7 @@ re-exports and unit tests for every extracted piece.
 | frontend/studio_segment_nav.js | 1243 | backlog |
 | backend/dialog_dxml_linker_service.py | 1082 | backlog |
 | backend/export_bundle.py | 1033 | backlog |
+| backend/export_service.py | 653 | new (slice: export service) |
 | backend/promzone_merc_service.py | 1028 | backlog |
 | backend/smart_terrain_waypoint_service.py | 1021 | backlog |
 | backend/project_service.py | 981 | backlog |
@@ -54,6 +55,7 @@ After console_log slice (M2.1): **1018 ran, 1017 passed, 1 skipped, 0 failed** (
 After autosave slice (M2.1): **1041 ran, 1040 passed, 1 skipped, 0 failed** (+23 new tests in `tests/test_autosave_service.py`, 462 lines).
 After placement_actions slice (M2.1): **1060 ran, 1059 passed, 1 skipped, 0 failed** (+19 new tests in `tests/test_m21_placement_actions.py`).
 After spawn_check_service slice (M2.1): **1081 ran, 1080 passed, 1 skipped, 0 failed** (+21 new tests in `tests/test_m21_spawn_check_service.py`, 404 lines).
+After export_service slice (M2.1): **1108 ran, 1107 passed, 1 skipped, 0 failed** (+27 new tests in `tests/test_m21_export_service.py`, 531 lines; `backend/export_service.py` 653 lines).
 
 ## Completed this round
 
@@ -177,7 +179,32 @@ After spawn_check_service slice (M2.1): **1081 ran, 1080 passed, 1 skipped, 0 fa
 - Slice `autosave_service.py` (autosave / undo / redo) — `[x]`: real globals/logic moved to `backend/autosave_service.py` (1005 lines) closing over its own module-level globals; `v010_core_service.py` (4450 lines) keeps duplicate shim functions closing over its own module-level globals (established `console_log` precedent) so tests patching `v010.<name>` keep working. Fixed real leak bug: `load_autosave_state(apply_to_current=True)` now installs project defaults into `CURRENT_STATE` when the autosave file is corrupt/missing, preventing cross-project state leak (same fix applied to the v010 duplicate shim). New tests: `tests/test_autosave_service.py` (462 lines, 23 tests: direct module + v010 namespace patchability). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1041 ran, 1040 passed, 1 skipped, 0 failed.
 - Slice `placement_actions.py` (placement CRUD) — `[x]`: new module `backend/placement_actions.py` (1772 lines) with `handle_placement_action` + helpers, closing over `autosave_service`'s module-level state (`CURRENT_STATE`, `UNDO_STACK`, `REDO_STACK`, ...). `v010_core_service.py` keeps its own backward-compatible `handle_placement_action` shim closing over v010's own globals (the `CURRENT_STATE` dict rebound at v010 line 198). **Determination: v010 does NOT delegate to `placement_actions.handle_placement_action`.** Reason: the `test_paket_*` suite (and `test_audit_backend`, `test_station_campfire_fix`, `test_fuzz_stress`) patches `v010.CURRENT_STATE`/`UNDO_STACK`/`REDO_STACK` and calls `v010.handle_placement_action`, expecting it to operate on v010's own state. `placement_actions.handle_placement_action` operates on `autosave_service`'s state, so delegation would break those tests. This matches the established `console_log`/`autosave_service` precedent: extracted modules own module-level state; v010 keeps shims closing over its own globals so `mock.patch.object(v010, "NAME")` tests keep working. New direct tests: `tests/test_m21_placement_actions.py` (19 tests: direct module + v010 namespace patchability). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1060 ran, 1059 passed, 1 skipped, 0 failed.
 - Slice `spawn_check_service` — `[x]`: new module `backend/spawn_check_service.py` (248 lines) with `run_spawn_and_load_check(payload, quest_logic_mod=None)` closing over `autosave_service`'s `CURRENT_STATE`/`_STATE_LOCK`, logging via `console_log.append_log` (category="spawn_check"), and verifying against the packed `.db0` VFS: archive/TOC availability, level `level.cform` + `level.ai`, quest campaign LTX + string tables, dialog XML graph connectivity, and placed 3D objects (mesh existence + LVID/GVID). `v010_core_service.py` keeps a backward-compatible `run_spawn_and_load_check` shim closing over v010's own module-level globals (`CURRENT_STATE` rebound at line ~198), so `mock.patch.object(v010, "NAME")` tests keep working — same precedent as `console_log` / `autosave_service` / `placement_actions`. `server.py` `/api/spawn_load_check` route and the export-validation gate call unchanged (still `v010_core_service.run_spawn_and_load_check`). New tests: `tests/test_m21_spawn_check_service.py` (404 lines, 21 tests: direct module + v010 namespace patchability). Verified: `py_compile` clean; `python3 -m unittest discover -s tests` → 1081 ran, 1080 passed, 1 skipped, 0 failed.
-- Remaining slices (queued): `export_service`, `quest_validation_service`, `debug_console_service`.
+- Remaining slices (queued): `quest_validation_service`, `debug_console_service`.
+
+**Completed this round — M2.1 `export_service` slice.**
+- `backend/export_service.py` (653 lines) already existed as the extracted
+  `.db0` export service (quest-graph validation gate `_validate_quest_edits_for_export`,
+  `export_project_to_db0` with staging-tree build, gate-before-write, TOC
+  verification, manifest commit, and optional Anomaly/MO2 deploy). It closes
+  over `autosave_service`'s `CURRENT_STATE`/`_STATE_LOCK`/`PROJECTS_DIR`/
+  `EXPORTS_DIR`; `v010_core_service` keeps its own backward-compatible shims
+  over its own globals so `mock.patch.object(v010, "NAME")` tests keep working
+  (same precedent as `console_log`, `autosave_service`, `placement_actions`,
+  `spawn_check_service`). No v010 changes needed for this slice.
+- New direct tests: `tests/test_m21_export_service.py` (531 lines, 27 tests):
+  gate tests (valid quests, invalid ids, non-dict edits, give_task edges,
+  condlist syntax errors, give_task cycles) and end-to-end export tests
+  (successful verified `.db0`, project-not-found 404, validation-gate block,
+  `force=true` bypass, non-dict `quest_edits` no-500, mod_name length bound
+  128/129, invalid deploy target, anomaly_mods without dir rejected, spawn
+  check skipped/indexed/fail-blocks, bundle/reference errors block, staging
+  tree cleanup, mod-name sanitization & default/custom archive name, archive
+  traversal neutralized, deploy to anomaly + MO2) plus v010 shim
+  patchability/state-separation tests.
+- Verified: `py_compile` clean on all modified/added `.py`;
+  `python3 -m unittest discover -s tests` → **1108 ran, 1107 passed,
+  1 skipped, 0 failed** (baseline 1081 ran, 1080 passed, 1 skipped, 0 failed;
+  +27 new tests, 0 regressions).
 
 ## Queued for later rounds
 
