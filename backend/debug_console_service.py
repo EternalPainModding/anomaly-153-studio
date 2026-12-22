@@ -69,7 +69,7 @@ def _default_active_campaign() -> str:
 
 def perform_hot_reload() -> Dict[str, Any]:
     """Reload VFS index + config index + active autosave state."""
-    t0 = time.time()
+    t0 = time.perf_counter()
     vfs = db0_vfs.get_global_vfs()
     vfs.build_index(force_rescan=False)
     try:
@@ -84,7 +84,7 @@ def perform_hot_reload() -> Dict[str, Any]:
     with _STATE_LOCK:
         active_project = CURRENT_STATE.get("project", "default")
     load_autosave_state(active_project, apply_to_current=True)
-    elapsed_ms = round((time.time() - t0) * 1000.0, 1)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     append_log(
         "INFO",
         f"Hot-Reload completed in {elapsed_ms} ms "

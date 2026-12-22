@@ -330,6 +330,8 @@ class LauncherAndReleaseToolingTests(unittest.TestCase):
         self.assertIn("wait_for_pid(opener", text)
         self.assertNotIn("system(", text)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         "compiles the Linux C launcher (sys/wait.h)")
     def test_linux_launcher_compiles_and_reports_missing_python(self):
         gcc = shutil.which("gcc")
         if not gcc:

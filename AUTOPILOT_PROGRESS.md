@@ -294,6 +294,18 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - New regression tests: `tests/test_m21_quest_validation_service.py` (321 → 344 lines, +3 tests): `test_all_nodes_lacking_ids_no_spurious_softlock` (2× MISSING_NODE_ID, no SOFTLOCK_NO_ENTRY), `test_some_nodes_lacking_ids_with_valid_entry_no_spurious_softlock` (an id-bearing entry exists → no spurious SOFTLOCK_NO_ENTRY), `test_missing_ids_and_cycle_on_id_nodes_still_softlocks` (genuine no-entry cycle among id-bearing nodes still reports SOFTLOCK_NO_ENTRY — regression guard).
 - Verified: `py_compile` clean on all 3 files; `python3 -m unittest discover -s tests` → **1165 ran, OK (skipped=1, 0 failed)** (baseline 1162 ran, 1161 passed, 1 skipped, 0 failed; +3 new tests, 0 regressions). Frontend untouched (no JS changes; no node --check / browser check needed).
 
+## Completed this round — P1 review fix: Windows CI red (5 failing/erroring tests)
+
+**P1 — `docs/REVIEW_INBOX.md` first unchecked item — `[x]`.** All 5 `windows-latest` (Python 3.10–3.12) failures fixed with platform-safe, regression-covered changes:
+
+1. `test_vfs_reload_returns_report` — `backend/debug_console_service.py` (`perform_hot_reload`, ~254 lines, unchanged size): `time.time()` → `time.perf_counter()` for `t0` and the elapsed computation so a fast, fully-mocked reload can't round to `0.0` ms on Windows' coarse `time.time()` resolution. `tests/test_m21_debug_console_service.py` (~372 lines): `assertEqual(res["elapsed_ms"] > 0, True)` → `assertGreaterEqual(res["elapsed_ms"], 0)`.
+2. `test_empty_paths_never_mean_current_working_directory` — `tests/test_m12_play_in_engine_settings.py` (~280 lines, +~30): CWD is restored *before* `TemporaryDirectory` teardown removes the dir (Windows cannot delete a directory that is the process CWD → `PermissionError`); added non-recursive `_rmtree_safe()` helper (`onerror` does `chmod` + single retry only, never re-enters `rmtree`, so no `RecursionError`) used for `self._tmp` cleanup.
+3. `test_ltx_file_path_rejects_traversal_and_absolutes` — `tests/test_m11_export_hardening.py` (~244 lines): `real.ltx` round-trip now compares `os.path.normcase(os.path.realpath(...))` on both sides, so Windows 8.3 short names (`RUNNER~1...`) match long paths.
+4. `test_pack_and_extract_crc_round_trip` — `tests/test_m13_db0_vfs_hardening.py` (133 lines): fixture written with `write_bytes(b"[itm]\n")` instead of `write_text` so LF is preserved (no CRLF translation) on Windows.
+5. `test_linux_launcher_compiles_and_reports_missing_python` — `tests/test_review_fixes.py`: guarded with `@unittest.skipUnless(sys.platform.startswith("linux"), ...)` since it compiles `tools/native_launcher_linux64.c` (`sys/wait.h`); skipped on Windows/macOS.
+
+- Verified: `py_compile` clean on all 6 modified files; `python3 -m unittest discover -s tests` → **1165 ran, OK (skipped=1), 0 failed** (identical to the 1165/1-skipped baseline; 0 regressions). No frontend/JS changes → no `node --check` / browser check needed. The stray `Exception: no vfs in tests` traceback printed mid-run is a deliberate `mock` `side_effect` in `tests/test_texture_pipeline.py:155`, pre-existing and unrelated.
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that

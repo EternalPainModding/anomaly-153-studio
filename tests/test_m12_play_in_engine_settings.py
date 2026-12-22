@@ -15,6 +15,8 @@ file and any game installation are never touched.
 """
 import copy
 import os
+import shutil
+import stat
 import sys
 import tempfile
 import unittest
@@ -30,6 +32,37 @@ def _patch(module, name, value):
     old = getattr(module, name)
     setattr(module, name, value)
     return old
+
+
+def _rmtree_safe(path: Path) -> None:
+    """Remove *path*'s tree, tolerating Windows locked/read-only files.
+
+    The ``onerror`` handler never re-enters ``rmtree`` (no recursion, so no
+    ``RecursionError`` on Windows teardowns): on ``PermissionError`` it makes
+    the offending entry writable once and retries that single operation;
+    anything it cannot remove is left behind rather than failing the test.
+    """
+    def on_error(func, p, exc_info) -> None:
+        exc = exc_info[1] if isinstance(exc_info, tuple) else exc_info
+        if isinstance(exc, PermissionError):
+            try:
+                os.chmod(p, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+            except OSError:
+                pass
+            try:
+                func(p)
+            except OSError:
+                pass  # locked by another process: leave it, do not recurse
+        else:
+            raise
+
+    if path.is_dir() or path.is_symlink():
+        shutil.rmtree(path, onerror=on_error)
+    elif path.exists():
+        try:
+            path.unlink()
+        except OSError:
+            pass
 
 
 class TestM12SettingsHygiene(unittest.TestCase):
@@ -53,6 +86,10 @@ class TestM12SettingsHygiene(unittest.TestCase):
             # Path("") / CWD interpretation would have reported these as valid.
             self.assertEqual(val["anomaly_db0_count"], 0)
             self.assertEqual(val["mo2_mod_count"], 0)
+        # Restore CWD *before* TemporaryDirectory teardown removes *td*:
+        # on Windows a directory that is the current working directory of
+        # the process cannot be deleted (PermissionError).
+        os.chdir(old_cwd)
 
     def test_validate_paths_creates_no_directories_by_default(self):
         """M-3: GET-flavoured validation (create_dirs=False) materialises
@@ -80,7 +117,7 @@ class TestM12PlayInEngine(unittest.TestCase):
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(_rmtree_safe, Path(self._tmp.name))
         self.base = Path(self._tmp.name)
 
         # Fake Studio tree: teleport files must never land here.

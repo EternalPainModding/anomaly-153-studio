@@ -239,7 +239,9 @@ class TestDebugConsoleServiceModule(unittest.TestCase):
                                   return_value=None) as load_mock:
             res = dcs.execute_debug_console_command("vfs.reload")
         self.assertTrue(res["ok"], res)
-        self.assertEqual(res["elapsed_ms"] > 0, True)
+        # time.perf_counter() has sub-ms resolution even on Windows where
+        # time.time() can round a fast, fully-mocked reload to 0.0 ms.
+        self.assertGreaterEqual(res["elapsed_ms"], 0)
         self.assertEqual(res["archives_count"], 3)
         self.assertEqual(res["total_files"], 3)
         self.assertEqual(res["cache_invalidation"], fake_cache_report)

@@ -15,6 +15,7 @@ All filesystem state is redirected to temp dirs; no repo or user state
 is touched.
 """
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -54,9 +55,15 @@ class M11LtxTraversalTests(unittest.TestCase):
         with self.assertRaises((export_bundle.PathTraversalError,
                                 export_bundle.LtxOverrideNotFound)):
             export_bundle._ltx_file_path(base, "link.ltx")
-        # a normal relative path still resolves inside the base
+        # a normal relative path still resolves inside the base.
+        # Compare normalized forms: on Windows temp dirs can surface as
+        # 8.3 short names (e.g. RUNNER~1) while resolve() yields the long
+        # path; normcase(realpath(...)) puts both sides on the same footing.
         got = export_bundle._ltx_file_path(base, "real.ltx")
-        self.assertEqual(got, base / "real.ltx")
+        self.assertEqual(
+            os.path.normcase(os.path.realpath(str(got))),
+            os.path.normcase(os.path.realpath(str(base / "real.ltx"))),
+        )
 
     def test_entry_points_do_not_escape(self):
         root = Path(tempfile.mkdtemp(prefix="m11c1_root_"))

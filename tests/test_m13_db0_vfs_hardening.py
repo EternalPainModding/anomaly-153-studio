@@ -117,7 +117,9 @@ class Db0ExtractCrcTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td) / "src" / "configs" / "items"
             src.mkdir(parents=True)
-            (src / "item.ltx").write_text("[itm]\n", encoding="utf-8")
+            # write_bytes keeps LF intact on Windows (write_text would
+            # translate "\n" to "\r\n", breaking the exact-bytes assertion).
+            (src / "item.ltx").write_bytes(b"[itm]\n")
             out = Path(td) / "out.db0"
             result = db0_vfs.pack_directory_to_db0(src, out, header_prefix="items")
             self.assertTrue(result["ok"], result)
