@@ -90,6 +90,25 @@ async function saveCurrentLtx() {
   }
   const relAtSave = currentLtxRel;
   const content = document.getElementById('ltxEditor').value;
+  // M3.4 pre-flight: validate the edited LTX against the mounted base config
+  // before anything is written. Conflicts block the save; warnings are shown
+  // but do not block. If validation itself cannot run, block honestly.
+  const validation = await validateLtx(relAtSave, content);
+  if (validation === null) {
+    if (statusEl) {
+      statusEl.style.color = '#d29a86';
+      statusEl.textContent = 'Save blocked: LTX validation could not run.';
+    }
+    return;
+  }
+  renderLtxValidation(validation.conflicts || [], validation.warnings || []);
+  if ((validation.conflicts || []).length) {
+    if (statusEl) {
+      statusEl.style.color = '#d29a86';
+      statusEl.textContent = 'Save blocked: LTX conflict (engine abort risk) — fix the sections above.';
+    }
+    return;
+  }
   try {
     const res = await fetch('/api/save_ltx', {
       method: 'POST',
@@ -111,6 +130,7 @@ async function saveCurrentLtx() {
         : `Saved (${data.bytes} Bytes)`;
     }
     hideLtxDiff(); // a shown diff is stale after a save
+    renderLtxValidation(validation.conflicts || [], validation.warnings || []); // re-show warnings, clear when clean
     refreshLtxOverrides();
   } catch (err) {
     if (statusEl) {
@@ -118,6 +138,57 @@ async function saveCurrentLtx() {
       statusEl.textContent = `Save failed (${relAtSave}): ${err.message || err}`;
     }
     window.showStudioToast?.(`LTX save failed: ${err.message || err}`, true);
+  }
+}
+
+// === M3.4: LTX/DLTX conflict-warning validation (pre-save) ===
+// Calls the live POST /api/ltx/validate route (owned by
+// backend/routes/ltx_dltx.py) before a save so a plain-duplicate-section
+// conflict (engine abort, the prom_9 crash) is blocked and an
+// override-of-nothing warning is surfaced.  Warnings never block a save.
+
+async function validateLtx(rel, content) {
+  try {
+    const res = await fetch('/api/ltx/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: rel, content })
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || typeof data.ok !== 'boolean') {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    return data;
+  } catch (err) {
+    window.showStudioToast?.(`LTX validation could not run: ${err.message || err}`, true);
+    return null;
+  }
+}
+
+function renderLtxValidation(conflicts, warnings) {
+  const panel = document.getElementById('ltxValidationPanel');
+  if (!panel) return;
+  let html = '';
+  if (Array.isArray(conflicts) && conflicts.length) {
+    html += '<div style="color:#d29a86; margin-bottom:6px;"><strong>Conflicts (save blocked — engine abort risk):</strong></div>';
+    conflicts.forEach(c => {
+      const section = escapeHtml(String(c.section || ''));
+      html += `<div style="margin-left:14px; color:#d29a86;">Line ${c.line_no}: [${section}] redeclares an existing base section. Use ![${section}] (override marker).</div>`;
+    });
+  }
+  if (Array.isArray(warnings) && warnings.length) {
+    html += '<div style="color:#e8c27a; margin-bottom:6px;"><strong>Warnings:</strong></div>';
+    warnings.forEach(w => {
+      const section = escapeHtml(String(w.section || ''));
+      html += `<div style="margin-left:14px; color:#e8c27a;">Line ${w.line_no}: ![${section}] overrides a section absent from the base config; use a plain [${section}] for a new section.</div>`;
+    });
+  }
+  if (html) {
+    panel.innerHTML = html;
+    panel.style.display = '';
+  } else {
+    panel.innerHTML = '';
+    panel.style.display = 'none';
   }
 }
 
@@ -369,6 +440,12 @@ async function undoDeleteLtxOverride() {
     document.querySelector('.ltx-override-undo-btn').onclick =
       undoDeleteLtxOverride;
   }
+}
+// Exposed for headless Node testing of the M3.4 pre-save validation flow.
+export { validateLtx, renderLtxValidation, saveCurrentLtx };
+export function setLtxLoadedForTesting(rel) {
+  currentLtxRel = rel;
+  ltxLoadedRel = rel;
 }
 export function createStub() { return {}; }
 if (typeof window !== "undefined") {

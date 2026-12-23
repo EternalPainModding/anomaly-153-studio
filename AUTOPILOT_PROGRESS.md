@@ -910,4 +910,22 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - Backend/route-only change → no frontend/JS changed, no `node --check` / browser check needed.
 - `python3 -m unittest discover -s tests` → **1369 ran, OK (skipped=1, 0 failed)** (baseline 1353 ran; +16 new tests, 0 regressions).
 
-`FEATURE_ROADMAP.md` M3.4 marked `[~]` → slices remain (typechecker wiring, conflict-warning UI, Reference Index / Export-pipeline wiring).
+`FEATURE_ROADMAP.md` M3.4 marked `[~]` → slices remain (typechecker wiring, Reference Index / Export-pipeline wiring).
+
+## Completed this round — M3.4 slice 2: LTX/DLTX conflict-warning UI in Tab 3 editor
+
+**Active item:** `FEATURE_ROADMAP.md` M3.4 `[~]` (large milestone; one clean slice per round until 100%).
+
+**Root cause / goal:** The LTX editor (Tab 3) saved edits without calling the live `POST /api/ltx/validate` route (M3.4 slice 1), so a plain-duplicate-section conflict (engine abort, the `prom_9` crash from docs/dltx-override-rules.md) could be saved and exported. Added pre-save validation + a conflict/warning panel so conflicts block the save and override-of-nothing warnings are surfaced.
+
+**Changes:**
+- `frontend/index.html` (+1 div): added `#ltxValidationPanel` in the LTX editor viewport (below the toolbar, above the editor).
+- `frontend/modules/ltx_editor_tab.js` (~+90 lines): added `validateLtx(rel, content)` (POST `/api/ltx/validate`, honest toast on failure → returns null), `renderLtxValidation(conflicts, warnings)` (red conflicts block-save text, amber warnings, auto-hides when clean), and wired `saveCurrentLtx()` to validate first: conflicts block the save with an honest status and never call `/api/save_ltx`; warnings show but never block; validation failure blocks honestly; after a successful save the panel re-renders (warnings persist, clean clears). Exported `validateLtx`, `renderLtxValidation`, `saveCurrentLtx` plus `setLtxLoadedForTesting` for headless Node testing.
+- `tests/m34_ltx_conflict_ui_node_test.js` (new, 11 real logic checks under Node with fake window/DOM/fetch): validateLtx conflict/clean/failure, renderLtxValidation conflicts/warnings/clear/missing-panel, saveCurrentLtx blocked-on-conflict / proceeds-clean / proceeds-on-warnings / blocked-on-validation-failure / no-file guard. Suite `LTX_CONFLICT_UI_NODE_TESTS_PASS 11`, exit 0.
+- `tests/test_m34_ltx_conflict_ui.py` (new, 2 tests): Node suite runner + `node --check` syntax.
+
+**Verification:**
+- `node --check` clean on `frontend/modules/ltx_editor_tab.js` and `tests/m34_ltx_conflict_ui_node_test.js` (`index.html` is HTML).
+- `py_compile` clean on `tests/test_m34_ltx_conflict_ui.py`.
+- `python3 -m unittest discover -s tests` → **1371 ran, OK (skipped=1, 0 failed)** (baseline 1369 ran; +2 new runner tests, 0 regressions). The "Exception: no vfs in tests" traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated.
+- `studio-browser-check` → **`ok: true`, webglSupported true, live WebGL canvas, all 6 tabs clickable, `pageErrors/consoleErrors/httpErrors: []`** (screenshots in `/tmp/studio-browser-check/*.png`).

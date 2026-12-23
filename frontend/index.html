@@ -351,6 +351,9 @@
         <button class="btn btn-primary" onclick="saveCurrentLtx()" data-i18n="btn_save_ltx">Save LTX File</button>
       </div>
     </div>
+    <!-- M3.4 conflict-warning panel: shown before save blocks on plain-duplicate-section
+         conflicts (engine abort risk) and flags override-of-nothing warnings. -->
+    <div id="ltxValidationPanel" style="display:none; padding:8px 14px; font-size:12px; border-bottom:1px solid var(--border);"></div>
     <textarea id="ltxEditor" class="code-editor" spellcheck="false"></textarea>
     <div id="ltxDiffPanel" class="ltx-diff-panel" style="display:none;">
       <div class="ltx-diff-head">
