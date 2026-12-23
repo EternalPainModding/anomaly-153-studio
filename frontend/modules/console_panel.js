@@ -73,7 +73,7 @@ export function createStudioConsolePanel(opts = {}) {
         else if (l.level === "WARN") color = "#d6a055";
         else if (l.category === "spawn_check") color = "#a9b287";
         else if (l.level === "INFO") color = "#8ab8b8";
-        const msg = isRu ? (l.msg_ru || l.msg_en) : l.msg_en;
+        const msg = l.msg_en || l.msg || "";
         return `<div style="padding:2px 0;border-bottom:1px solid rgba(30,41,59,0.45);">
           <span style="color:#777873;">[${escapeHtml(l.ts)}]</span>
           <span style="color:${color};font-weight:700;">[${escapeHtml(l.level)}]</span>

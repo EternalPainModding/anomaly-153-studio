@@ -66,10 +66,11 @@ jobs:
       - name: Syntax-check frontend JavaScript
         shell: bash
         run: |
-          for f in frontend/*.js; do
+          shopt -s nullglob
+          for f in frontend/*.js frontend/modules/*.js; do
             node --check "$f"
           done
-          # The inline <script> in index.html is ~2600 lines; check it too.
+          # Legacy inline <script> blocks in index.html (if any) are extracted and checked below.
           python - <<'EOF'
           import re, pathlib
           html = pathlib.Path("frontend/index.html").read_text(encoding="utf-8")

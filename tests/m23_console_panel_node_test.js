@@ -10,19 +10,9 @@
 "use strict";
 const assert = require("assert");
 const { createStudioConsolePanel } = require("../frontend/modules/console_panel.js");
+const { createNodeTestRunner } = require("./node_test_harness.js");
 
-let passed = 0;
-let failed = 0;
-function check(name, fn) {
-  try {
-    fn();
-    passed += 1;
-    console.log(`ok - ${name}`);
-  } catch (err) {
-    failed += 1;
-    console.error(`FAIL - ${name}: ${err && err.stack ? err.stack : String(err)}`);
-  }
-}
+const { check, finish } = createNodeTestRunner();
 
 /* ---------------- minimal fake window + DOM ---------------- */
 
@@ -137,11 +127,10 @@ check("loads without a window and exposes the factory API", () => {
   assert.strictEqual(p.isCollapsed(), false);
 });
 
-check("appendLog without fetchJson throws a clear error (not silent)", async () => {
+check("appendLog without fetchJson returns false (not silent success)", async () => {
   const p = createStudioConsolePanel({});
-  let threw = false;
-  try { await p.appendLog("INFO", "hi", "hi", "ui"); } catch (e) { threw = true; }
-  assert.strictEqual(threw, true);
+  const ok = await p.appendLog("INFO", "hi", "hi", "ui");
+  assert.strictEqual(ok, false);
 });
 
 // ---------------- inject / collapse / poll with a fake window ----------------
@@ -232,7 +221,7 @@ check("appendLog posts to /api/console_logs/append and returns true", async () =
 
 check("appendLog returns false and toasts when the backend is unreachable", async () => {
   const { win, doc, calls } = mkWindow();
-  win.studioFetchJson = win.fetchJson.fail;
+  win.studioFetchJson = async () => { throw new Error("network down"); };
   const p = createStudioConsolePanel({ window: win });
   const ok = await p.appendLog("INFO", "hi", "hi", "ui");
   assert.strictEqual(ok, false);
@@ -240,11 +229,13 @@ check("appendLog returns false and toasts when the backend is unreachable", asyn
 });
 
 check("poll fetches console_logs, appends fresh entries and advances lastLogId", async () => {
-  const { win, doc, calls } = mkWindow();
-  win.studioFetchJson = async (url) => {
+  const { win, doc, calls, el } = mkWindow();
+  const body = el("studioConsoleBody");
+  win.studioFetchJson = async (url, opts) => {
+    calls.push({ url, method: (opts && opts.method) || "GET", body: opts && opts.body });
     if (url.startsWith("/api/console_logs?since_id=")) {
       return { ok: true, logs: [
-        { id: 1, level: "INFO", msg_en: "level loaded", ts: "12:00:00", category: "ui" },
+        { id: 1, level: "INFO", msg_en: "level loaded", msg_ru: "уровень", ts: "12:00:00", category: "ui" },
         { id: 2, level: "WARN", msg_en: "texture missing", ts: "12:00:01", category: "ui" },
       ], latest_id: 2 };
     }
@@ -252,9 +243,8 @@ check("poll fetches console_logs, appends fresh entries and advances lastLogId",
   };
   const p = createStudioConsolePanel({ window: win });
   await p.poll();
-  assert.strictEqual(win.document.body.style.paddingBottom, "132px"); // inject not called, poll alone doesn't touch DOM
-  // consoleLogsCache is internal; verify via render output is not possible without a body.
-  // Instead: a second poll with since_id=2 returns nothing new -> lastLogId stays 2.
+  assert.ok(body.innerHTML.includes("level loaded"), "English log text rendered");
+  assert.ok(!body.innerHTML.includes("уровень"), "game RU text must not replace EN in the panel");
   const first = calls.filter((c) => c.url.startsWith("/api/console_logs?since_id=")).length;
   await p.poll();
   const second = calls.filter((c) => c.url.startsWith("/api/console_logs?since_id=")).length;
@@ -282,5 +272,4 @@ check("renderConsoleLogs renders cached logs into the body", async () => {
   assert.ok(body.innerHTML.includes("[12:00:00]"), "expected the timestamp in the body");
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed === 0 ? 0 : 1);
+finish("CONSOLE_PANEL_NODE_TESTS_PASS");
