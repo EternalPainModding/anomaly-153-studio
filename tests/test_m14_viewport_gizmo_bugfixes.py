@@ -19,7 +19,9 @@ Covered:
 
 import pathlib
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 
@@ -38,8 +40,8 @@ def section(src, start_marker, end_marker):
 class TestM14ViewportGizmoBugfixes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = read("index.html")
-        cls.v010 = read("studio_v010_alpha.js")
+        cls.index = read_shell_js()
+        cls.v010 = read_v010_alpha_js()
 
     # ---- §1: Selection Z-fighting / flickering on static level objects ----
 

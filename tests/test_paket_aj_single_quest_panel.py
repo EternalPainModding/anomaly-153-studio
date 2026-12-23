@@ -2,9 +2,10 @@
 import pathlib
 import unittest
 
+from pro_tabs_sources import read_pro_tabs_js
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-JS = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(
-    encoding="utf-8", errors="replace")
+JS = read_pro_tabs_js()
 
 
 class SingleQuestPanelTests(unittest.TestCase):

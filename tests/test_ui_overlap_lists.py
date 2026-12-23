@@ -1,14 +1,16 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Header overlap fix, icon removal, list navigation, ultrawide.
 
 Static checks; behaviour verified by Playwright (docs/AUDIT.md).
 """
 import pathlib
 import unittest
+from frontend_shell_sources import read_shell_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-HTML = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+HTML = read_shell_js()
 CSS = (ROOT / "frontend" / "studio_redesign.css").read_text(encoding="utf-8")
-PRO = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(encoding="utf-8")
+PRO = read_pro_tabs_js()
 
 
 class HeaderOverlapTest(unittest.TestCase):

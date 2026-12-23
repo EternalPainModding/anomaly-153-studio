@@ -1,3 +1,4 @@
+from frontend_shell_sources import read_shell_js
 """Paket Q: GEO5 geometry payload + parallel batch mounts + checkpoint.
 
 Geom payload was the largest single item left (Promzone 100.6 MB
@@ -262,8 +263,7 @@ class Geo5NodeRoundtripTests(unittest.TestCase):
         self.assertIn("corrupt GEO5 payloads rejected", result.stdout)
 
     def test_frontend_wiring(self):
-        index = (ROOT / "frontend" / "index.html").read_text(
-            encoding="utf-8")
+        index = read_shell_js()
         self.assertIn("geomIndexPacked: _geomEarly.indexPacked", index)
         self.assertIn("geomTileFromMeta: _geomEarly.tileFromMeta", index)
         decoder = (ROOT / "frontend" / "payload_decode.js").read_text(

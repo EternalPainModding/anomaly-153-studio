@@ -5,8 +5,8 @@
  * Notifications. Plain ES module: no DOM, no fetch, no localStorage —
  * runs headless under Node. In the browser it is exposed as
  * `window.createStudioStore` (and nothing is created automatically), so
- * later slices can wire the tabs to a single source of state instead of
- * scattered `window.*` globals.
+ * later slices wire the tabs to a single source of state; bootstrap
+ * instantiates `window.studioStore` once (see studio_bootstrap.js).
  *
  *   const store = createStudioStore({ undoLimit: 200, now: Date.now });
  *   store.setProject("my_mod");
@@ -56,6 +56,13 @@ export function createStudioStore(opts = {}) {
   let notificationSeq = 0;
   let historyBusy = false;
   const listeners = new Set();
+  let mapSpawnMirror = {
+    level: null,
+    spawns: [],
+    selectedIndex: -1,
+    spawnGroup: null,
+    spawnOgfGroup: null,
+  };
 
   function emit(topic, payload) {
     const snapshot = [...listeners];
@@ -280,6 +287,39 @@ export function createStudioStore(opts = {}) {
     return notifications.map((n) => ({ ...n }));
   }
 
+  // ---------------- map spawn mirror (live UI, read via syncMapSpawn) ----------------
+
+  function getMapSpawn() {
+    return {
+      level: mapSpawnMirror.level,
+      spawns: mapSpawnMirror.spawns.slice(),
+      selectedIndex: mapSpawnMirror.selectedIndex,
+      spawnGroup: mapSpawnMirror.spawnGroup,
+      spawnOgfGroup: mapSpawnMirror.spawnOgfGroup,
+    };
+  }
+
+  function syncMapSpawn(snapshot) {
+    if (!snapshot || typeof snapshot !== "object") return getMapSpawn();
+    mapSpawnMirror = {
+      level: snapshot.level !== undefined ? snapshot.level : mapSpawnMirror.level,
+      spawns: Array.isArray(snapshot.spawns)
+        ? snapshot.spawns.slice()
+        : mapSpawnMirror.spawns,
+      selectedIndex: snapshot.selectedIndex !== undefined
+        ? Number(snapshot.selectedIndex)
+        : mapSpawnMirror.selectedIndex,
+      spawnGroup: snapshot.spawnGroup !== undefined
+        ? snapshot.spawnGroup
+        : mapSpawnMirror.spawnGroup,
+      spawnOgfGroup: snapshot.spawnOgfGroup !== undefined
+        ? snapshot.spawnOgfGroup
+        : mapSpawnMirror.spawnOgfGroup,
+    };
+    emit("mapSpawn", { mapSpawn: getMapSpawn() });
+    return getMapSpawn();
+  }
+
   // ---------------- subscriptions ----------------
 
   function subscribe(listener) {
@@ -299,6 +339,7 @@ export function createStudioStore(opts = {}) {
   function getState() {
     return {
       project: getProject(),
+      mapSpawn: getMapSpawn(),
       selection: getSelection(),
       history: {
         undoCount: undoStack.length,
@@ -312,6 +353,8 @@ export function createStudioStore(opts = {}) {
 
   return {
     getState,
+    getMapSpawn,
+    syncMapSpawn,
     getProject,
     setProject,
     setProjectGeneration,

@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
@@ -183,8 +184,7 @@ class TestGroupDuplicate(Case):
 
 class TestWiring(unittest.TestCase):
     def test_frontend_buttons_and_ops(self):
-        js = (ROOT / "frontend" / "studio_v010_alpha.js") \
-            .read_text(encoding="utf-8")
+        js = read_v010_alpha_js()
         for token in ("btnDuplicatePlacedGroup",
                       "btnDeletePlacedGroup",
                       "duplicateSelectedPlacedGroup",

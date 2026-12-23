@@ -1,0 +1,292 @@
+/**
+ * frontend/modules/ogf_viewer_tab.js  (M2.3 slice 26)
+ * Tab 2: OGF viewer and grouped path list
+ */
+"use strict";
+
+let ogfScene, ogfCamera, ogfRenderer, ogfControls, ogfGroup = null;
+let currentOgfPath = 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf';
+
+function escapeHtml(value) {
+  if (typeof window !== "undefined" && typeof window.escapeHtml === "function") {
+    return window.escapeHtml(value);
+  }
+  if (value === null || value === undefined) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function publishOgfViewportGlobals() {
+  if (typeof window === "undefined") return;
+  window.ogfScene = ogfScene;
+  window.ogfCamera = ogfCamera;
+  window.ogfRenderer = ogfRenderer;
+  window.ogfControls = ogfControls;
+  window.ogfGroup = ogfGroup;
+  window.currentOgfPath = currentOgfPath;
+}
+
+// === TAB 2: 3D OGF VIEWER ===
+function initOgf3D() {
+  const container = document.getElementById('ogfCanvas');
+  ogfScene = new THREE.Scene();
+  ogfScene.background = new THREE.Color(0x202326);
+
+  const initOw = Math.max(container.clientWidth || 0, 960);
+  const initOh = Math.max(container.clientHeight || 0, 640);
+  ogfCamera = new THREE.PerspectiveCamera(50, initOw / initOh, 0.01, 500);
+  ogfCamera.position.set(0, 0.8, 2.2);
+
+  ogfRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  ogfRenderer.outputEncoding = THREE.sRGBEncoding;
+  ogfRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+  ogfRenderer.toneMappingExposure = 1.25;
+  ogfRenderer.setSize(initOw, initOh, false);
+  ogfRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  ogfRenderer.domElement.style.cssText = 'width:100%;height:100%;display:block;';
+  container.appendChild(ogfRenderer.domElement);
+
+  ogfControls = new THREE.OrbitControls(ogfCamera, ogfRenderer.domElement);
+  ogfControls.enableDamping = true;
+
+  publishOgfViewportGlobals();
+
+  ogfScene.add(new THREE.AmbientLight(0xffffff, 0.85));
+  const dl1 = new THREE.DirectionalLight(0xfff0dd, 0.95);
+  dl1.position.set(4, 8, 6);
+  ogfScene.add(dl1);
+  const dl2 = new THREE.DirectionalLight(0x8ab8b8, 0.5);
+  dl2.position.set(-5, -3, -4);
+  ogfScene.add(dl2);
+
+  const grid = new THREE.GridHelper(6, 12, 0x777873, 0x3b4044);
+  ogfScene.add(grid);
+}
+
+
+const pathListState = { expanded: {}, shown: {} };
+function renderGroupedPathList(container, matches, searching, onPick, stateKey, rerender) {
+  if (rerender) container.innerHTML = '';
+  const groups = new Map();
+  matches.forEach(rel => {
+    const parts = String(rel).split('/');
+    const key = parts.length > 1 ? parts[0] : '(root)';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(rel);
+  });
+  [...groups.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([key, items]) => {
+    const stateId = stateKey + ':' + key;
+    const expanded = searching || pathListState.expanded[stateId];
+    const head = document.createElement('button');
+    head.type = 'button'; head.className = 'spawn-group-head';
+    head.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    head.innerHTML = `<span class="spawn-group-caret">${expanded ? '▾' : '▸'}</span>`
+      + `<span class="spawn-group-label">${escapeHtml(key)}/</span>`
+      + `<span class="spawn-group-count">${items.length}</span>`;
+    head.onclick = () => {
+      pathListState.expanded[stateId] = !pathListState.expanded[stateId];
+      renderGroupedPathList(container, matches, searching, onPick, stateKey, true);
+    };
+    container.appendChild(head);
+    if (!expanded) return;
+    const shown = pathListState.shown[stateId] || 100;
+    items.slice(0, shown).forEach(rel => {
+      const div = document.createElement('div');
+      div.className = 'list-item spawn-item';
+      div.title = rel;
+      const base = String(rel).split('/').pop();
+      const dir = String(rel).slice(0, String(rel).length - base.length);
+      div.innerHTML = `<div class="spawn-main">
+        <div class="spawn-name-row"><strong class="spawn-name">${escapeHtml(base)}</strong></div>
+        <div class="sub spawn-meta">${escapeHtml(dir)}</div></div>`;
+      div.onclick = () => onPick(rel);
+      container.appendChild(div);
+    });
+    if (items.length > shown) {
+      const more = document.createElement('button');
+      more.type = 'button'; more.className = 'spawn-show-more';
+      more.textContent = `Show more (${shown} of ${items.length})`;
+      more.onclick = () => {
+        pathListState.shown[stateId] = shown + 100;
+        renderGroupedPathList(container, matches, searching, onPick, stateKey, true);
+      };
+      container.appendChild(more);
+    }
+  });
+}
+
+async function searchOgfList() {
+  const q = document.getElementById('ogfSearch').value;
+  const container = document.getElementById('ogfList');
+  let data;
+  try {
+    const res = await fetch(`/api/ogf_list?q=${encodeURIComponent(q)}&limit=250`);
+    data = await res.json().catch(() => null);
+    // Paket AM: ok:false/network used to read as "no models in
+    // the mounted data" (or an unhandled rejection at startup).
+    if (!res.ok || !data || data.ok === false
+        || !Array.isArray(data.matches)) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+  } catch (err) {
+    container.innerHTML = '';
+    const div = document.createElement('div');
+    div.className = 'stat-card';
+    div.style.cssText = 'color:#d29a86;font-size:11px;line-height:1.55;';
+    div.textContent = `OGF list could not be loaded (${(err && err.message) || err}). `
+      + 'Nothing is listed; this is a backend error, not an empty mount. Search again to retry.';
+    container.appendChild(div);
+    return [];
+  }
+  const matches = data.matches;
+  container.innerHTML = '';
+  if (matches.length === 0) {
+    // Paket S QA-05: an empty list needs the same honest explanation
+    // as the viewer (B-05) -- addon-only mounts index no base meshes.
+    const div = document.createElement('div');
+    div.className = 'stat-card';
+    div.style.cssText = 'color:var(--text-muted);font-size:11px;line-height:1.55;';
+    div.textContent = q
+      ? `No OGF models match "${q}" in the mounted data.`
+      : 'No OGF models in the mounted data. Base-game models need the '
+        + 'Anomaly installation path in Settings; addon-only data only '
+        + 'contains that addon\'s models.';
+    container.appendChild(div);
+  }
+  renderGroupedPathList(container, matches, Boolean(q.trim()), loadOgfModel, 'ogf');
+  return matches;
+}
+
+function reloadCurrentOgf() {
+  if (currentOgfPath) loadOgfModel(currentOgfPath);
+}
+
+async function loadOgfModel(rel, levelHint = null, opts = null) {
+  currentOgfPath = rel;
+  document.getElementById('ogfTitle').textContent = rel;
+  const url = `/api/ogf/${encodeURIComponent(rel)}` + (levelHint ? `?level=${encodeURIComponent(levelHint)}` : '');
+  let data = null;
+  try {
+    const res = await fetch(url);
+    data = await res.json().catch(() => null);
+    if (!res.ok && data && !data.error) data.error = `HTTP ${res.status}`;
+  } catch (e) {
+    data = { error: String((e && e.message) || e) };
+  }
+  if (ogfGroup) {
+    ogfScene.remove(ogfGroup);
+    window.disposeStudioObject3D?.(ogfGroup);
+    ogfGroup = null;
+    publishOgfViewportGlobals();
+  }
+  if (!data || !data.positions || data.positions.length === 0) {
+    // B-05: honest empty state instead of a silently blank viewer.
+    const insp = document.getElementById('ogfInspector');
+    if (insp) {
+      insp.innerHTML = `<div class="stat-card">
+        <div style="font-weight:700;margin-bottom:4px;">Model not available in the mounted data</div>
+        <div style="color:var(--text-muted);font-size:11px;line-height:1.55;">
+          <code>${escapeHtml(rel)}</code> was not found${data && data.error ? ` (${escapeHtml(data.error)})` : ''}.
+          Base-game models need the Anomaly installation path in Settings;
+          addon-only data only contains that addon's models.
+          Pick a model from the list on the left.
+        </div>
+      </div>`;
+    }
+    if (!opts || !opts.silent) {
+      window.showStudioToast?.(`OGF model not found in mounted data: ${rel}`, true);
+    }
+    return false;
+  }
+
+  const useTex = document.getElementById('chkOgfTex').checked;
+  const useWire = document.getElementById('chkOgfWire').checked;
+  ogfGroup = window.createThreeObjectFromOgfData(
+    data, levelHint || window.currentLevel || "l01_escape", useTex, useWire);
+
+  // Center model in OGF viewer
+  const box = new THREE.Box3().setFromObject(ogfGroup);
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  ogfGroup.position.sub(center);
+  ogfScene.add(ogfGroup);
+  publishOgfViewportGlobals();
+
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const r = Math.max(size.length() * 0.5, 0.4);
+  const oc = document.getElementById('ogfCanvas');
+  if (oc && oc.clientWidth > 0 && oc.clientHeight > 0) {
+    ogfCamera.aspect = oc.clientWidth / oc.clientHeight;
+    ogfCamera.updateProjectionMatrix();
+    ogfRenderer.setSize(oc.clientWidth, oc.clientHeight, false);
+  }
+  ogfControls.target.set(0, 0, 0);
+  ogfCamera.position.set(r * 1.3, r * 0.8, r * 1.9);
+  ogfControls.update();
+  if (ogfRenderer && ogfScene && ogfCamera) {
+    ogfRenderer.render(ogfScene, ogfCamera);
+    if (new URLSearchParams(window.location.search).get('qa_snap') === '1') {
+      await new Promise(r => setTimeout(r, 450));
+      if (oc && oc.clientWidth > 0 && oc.clientHeight > 0) {
+        ogfCamera.aspect = oc.clientWidth / oc.clientHeight;
+        ogfCamera.updateProjectionMatrix();
+        ogfRenderer.setSize(oc.clientWidth, oc.clientHeight, false);
+      }
+      ogfControls.update();
+      ogfRenderer.render(ogfScene, ogfCamera);
+      let snapImg = document.getElementById('ogfQaSnapImg');
+      if (!snapImg && oc) {
+        snapImg = document.createElement('img');
+        snapImg.id = 'ogfQaSnapImg';
+        snapImg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none;z-index:2;';
+        oc.style.position = 'relative';
+        oc.appendChild(snapImg);
+      }
+      if (snapImg) {
+        snapImg.src = ogfRenderer.domElement.toDataURL('image/png');
+        await new Promise(r => { snapImg.onload = r; setTimeout(r, 150); });
+      }
+    }
+  }
+
+  const insp = document.getElementById('ogfInspector');
+  insp.innerHTML = `
+    <div class="stat-card">
+      <div style="color:var(--text-muted);font-size:11px;">Vertices / Triangles / Submeshes</div>
+      <div class="val">${data.vertex_count.toLocaleString('en-US')} Verts · ${data.face_count.toLocaleString('en-US')} Tris · ${(data.children||[]).length} Submeshes</div>
+    </div>
+    <div class="stat-card">
+      <div style="color:var(--text-muted);font-size:11px;margin-bottom:6px;">Textures (.dds) & Shaders (${data.textures.length})</div>
+      ${data.textures.map(t => `<div style="margin-bottom:5px;"><code>${escapeHtml(t.texture)}</code> <span style="color:var(--accent)">[${escapeHtml(t.shader)}]</span></div>`).join('') || '<div>—</div>'}
+    </div>
+    <div class="stat-card">
+      <div style="color:var(--text-muted);font-size:11px;margin-bottom:6px;">Skeleton Bones (${data.bones.length})</div>
+      <div style="max-height:240px;overflow-y:auto;">
+        ${data.bones.map(b => `<div>• <strong>${escapeHtml(b.name)}</strong> <span style="color:var(--text-muted)">← ${escapeHtml(b.parent || 'root')}</span></div>`).join('') || '<div>Static Mesh</div>'}
+      </div>
+    </div>
+  `;
+}
+
+function toggleOgfWireframe() {
+  if (!ogfGroup) return;
+  const wire = document.getElementById('chkOgfWire').checked;
+  ogfGroup.traverse(m => {
+    if (m.isMesh && m.material) m.material.wireframe = wire;
+  });
+}
+export function createStub() { return {}; }
+if (typeof window !== "undefined") {
+  publishOgfViewportGlobals();
+  window.initOgf3D = initOgf3D;
+  window.renderGroupedPathList = renderGroupedPathList;
+  window.searchOgfList = searchOgfList;
+  window.reloadCurrentOgf = reloadCurrentOgf;
+  window.loadOgfModel = loadOgfModel;
+  window.toggleOgfWireframe = toggleOgfWireframe;
+}
+

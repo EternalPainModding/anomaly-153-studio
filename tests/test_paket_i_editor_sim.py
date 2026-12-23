@@ -1,3 +1,5 @@
+from frontend_shell_sources import read_shell_js
+from v010_sources import read_v010_alpha_js
 """Paket I: editor search/groups + 3D-inspector quest binding +
 info-portion simulation playthrough + disconnect token retraction.
 
@@ -213,17 +215,16 @@ class TestPlacedGroupPersistence(unittest.TestCase):
 class TestFrontendWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = (ROOT / "frontend" / "index.html").read_text(
-            encoding="utf-8", errors="replace")
-        cls.pro = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(
-            encoding="utf-8", errors="replace")
-        cls.v010js = (ROOT / "frontend" / "studio_v010_alpha.js").read_text(
-            encoding="utf-8", errors="replace")
+        cls.index = read_shell_js()
+        from pro_tabs_sources import read_pro_tabs_js
+        cls.pro = read_pro_tabs_js()
+        cls.v010js = read_v010_alpha_js()
 
     def test_wire_module_loaded_before_tabs(self):
-        self.assertIn("studio_quest_wire.js", self.index)
-        self.assertLess(self.index.index("studio_quest_wire.js"),
-                        self.index.index("studio_pro_tabs.js"))
+        html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("studio_quest_wire.js", html)
+        self.assertLess(html.index("studio_quest_wire.js"),
+                        html.index("studio_pro_tabs.js"))
 
     def test_disconnect_retracts_via_module(self):
         self.assertIn("compileWire", self.pro)

@@ -13,6 +13,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from frontend_shell_sources import read_shell_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
@@ -114,7 +115,7 @@ class TestLtxOverrideDeleteUndo(unittest.TestCase):
         self.assertIn('"/api/ltx_overrides/restore"', server)
         self.assertIn("cache_restored", server)
         self.assertIn("original=original", server)
-        index = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
+        index = read_shell_js()
         for marker in ("ltxOverrideList", "refreshLtxOverrides",
                        "deleteLtxOverride", "undoDeleteLtxOverride",
                        "moved to the project trash",

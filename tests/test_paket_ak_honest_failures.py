@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AK: honest failures -- autosave chain, validation,
 clipboard copies, last native confirm dialogs.
 
@@ -18,7 +19,9 @@ import pathlib
 import sys
 import subprocess
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 
@@ -74,14 +77,19 @@ const u = require({json.dumps(str(FE / "studio_utils.js"))});
         self.assertFalse(r["confirmNoDom"])
 
     def test_all_copy_sites_use_the_honest_helper(self):
-        for name in ("studio_play_mode.js", "studio_pro_tabs.js",
-                     "studio_v010_alpha.js"):
-            self.assertIn("studioCopyText", read(name), name)
-        # No fire-and-forget clipboard writes remain outside utils.
-        for name in ("studio_play_mode.js", "studio_pro_tabs.js",
-                     "studio_v010_alpha.js", "index.html"):
-            self.assertNotIn("clipboard.writeText", read(name), name)
-            self.assertNotIn("clipboard?.writeText", read(name), name)
+        sources = {
+            "studio_play_mode.js": read("studio_play_mode.js"),
+            "studio_pro_tabs.js": read_pro_tabs_js(),
+            "studio_v010_alpha.js": read_v010_alpha_js(),
+        }
+        for name, text in sources.items():
+            self.assertIn("studioCopyText", text, name)
+        for name, text in {
+            **sources,
+            "index.html": read("index.html"),
+        }.items():
+            self.assertNotIn("clipboard.writeText", text, name)
+            self.assertNotIn("clipboard?.writeText", text, name)
 
 
 class TestConfirmDialogs(unittest.TestCase):
@@ -104,17 +112,17 @@ class TestConfirmDialogs(unittest.TestCase):
         self.assertIn('"Escape"', core)
 
     def test_both_destructive_sites_ask_in_app(self):
-        v010 = read("studio_v010_alpha.js")
+        v010 = read_v010_alpha_js()
         self.assertIn("await window.studioConfirm({", v010)
         self.assertIn('confirmLabel: "Delete"', v010)
-        index = read("index.html")
+        index = read_shell_js()
         self.assertIn("await window.studioConfirm({", index)
         self.assertIn("confirmLabel: 'Delete override'", index)
 
 
 class TestAutosaveChainSurvivesNetworkFailure(unittest.TestCase):
     def test_failed_save_does_not_poison_later_saves(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         core = extract(pro, "function persistGraphNow()",
                        "// Last edit inside the debounce window")
         out = run_node("""
@@ -168,7 +176,7 @@ global.fetch = async () => {
 
 class TestValidationFailureIsHonest(unittest.TestCase):
     def test_failed_validation_clears_ok_and_allows_retry(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         core = extract(pro, "window.validateCurrentStudioGraph = async",
                        "// Kept for the QA suite")
         out = run_node("""
@@ -226,13 +234,13 @@ global.fetch = async () => {
         self.assertEqual(r["renderedErrorCount"], 0)
 
     def test_restore_failure_toasts_instead_of_console_only(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertIn("could not be loaded", pro)
         self.assertIn("the saved graph was not touched", pro)
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertIn("Validation: unavailable", pro)
         self.assertIn("Keyboard & Mouse Shortcuts", pro)
         self.assertNotIn("Complete Handbook", pro)

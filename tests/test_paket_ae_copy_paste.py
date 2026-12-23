@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AE: copy/paste placed objects + select all + honesty.
 
 Copy/paste was the last open half of the audit placement row
@@ -20,7 +21,9 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
@@ -203,7 +206,7 @@ class TestFrontendWiring(unittest.TestCase):
         return (ROOT / rel).read_text(encoding="utf-8")
 
     def test_copy_paste_select_all_wiring(self):
-        js = self.read("frontend/studio_v010_alpha.js")
+        js = read_v010_alpha_js()
         for token in ("btnCopyPlacedGroup", "btnPastePlacedGroup",
                       "btnSelectAllPlaced",
                       "window.copySelectedPlacedGroup",
@@ -212,20 +215,22 @@ class TestFrontendWiring(unittest.TestCase):
                       "studioPlacedClipboard", '"group_paste"',
                       "ai_ids_missing", "cross_level"):
             self.assertIn(token, js)
-        html = self.read("frontend/index.html")
+        index_js = read_shell_js()
+        index_html = self.read("frontend/index.html")
         for token in ("copySelectedPlacedGroup",
                       "pastePlacedClipboard",
-                      "selectAllPlacedObjects",
-                      "Ctrl+C/V: Copy/Paste Placed",
+                      "selectAllPlacedObjects"):
+            self.assertIn(token, index_js)
+        for token in ("Ctrl+C/V: Copy/Paste Placed",
                       "Ctrl+A: Select All Placed"):
-            self.assertIn(token, html)
-        tabs = self.read("frontend/studio_pro_tabs.js")
+            self.assertIn(token, index_html)
+        tabs = read_pro_tabs_js()
         # Shortcuts tab lists the keys (handbook removed 2026-12-21).
         self.assertIn("Ctrl/Cmd + C", tabs)
         self.assertIn("Ctrl/Cmd + A", tabs)
 
     def test_no_silent_truncation_left(self):
-        tabs = self.read("frontend/studio_pro_tabs.js")
+        tabs = read_pro_tabs_js()
         self.assertNotIn("]).slice(0, 2000)", tabs)
         module = self.read("frontend/modules/particles_panel.js")
         self.assertIn("Showing first ${filtered.length} of "

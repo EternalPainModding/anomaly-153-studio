@@ -1,3 +1,4 @@
+from frontend_shell_sources import read_shell_js
 """Paket O: block-quantised positions (GEO4/CFR3) + fallbacks.
 
 Positions were the largest remaining payload section (Promzone
@@ -311,8 +312,7 @@ class AddonMountMarkerTests(unittest.TestCase):
 
 class FrontendWiringTests(unittest.TestCase):
     def test_pos_packed_stats_and_decoder_constants(self):
-        index = (ROOT / "frontend" / "index.html").read_text(
-            encoding="utf-8")
+        index = read_shell_js()
         # Paket P moved geom decode earlier (_geomEarly); the
         # reported stat is unchanged.
         self.assertIn("geomPosPacked: _geomEarly.posPacked", index)

@@ -101,11 +101,13 @@ class TerrainSetTests(unittest.TestCase):
         self.assertIsNone(tp.terrain_texture_set("no_such_level_xyz"))
 
 
+from frontend_shell_sources import read_shell_js
+
+
 class FrontendInvariantTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = (ROOT / "frontend" / "index.html").read_text(
-            encoding="utf-8")
+        cls.index = read_shell_js()
 
     def test_srgb_and_tonemapping(self):
         self.assertIn("mapRenderer.outputEncoding = THREE.sRGBEncoding",

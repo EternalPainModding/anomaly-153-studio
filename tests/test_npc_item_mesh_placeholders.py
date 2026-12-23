@@ -1,9 +1,10 @@
+from v010_sources import read_v010_alpha_js
 """NPC/item meshes: visible role placeholders, real OGF replaces them."""
 import pathlib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-JS = (ROOT / "frontend" / "studio_v010_alpha.js").read_text(encoding="utf-8")
+JS = read_v010_alpha_js()
 BASE = (ROOT / "backend" / "promzone_base_service.py").read_text(encoding="utf-8")
 
 

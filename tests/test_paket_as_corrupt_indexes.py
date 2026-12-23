@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AS: corrupt index/meta files must not degrade silently.
 
 Next layer after Paket AR.  A corrupt game_graph_gvids.json made
@@ -19,6 +20,7 @@ import sys
 import tempfile
 import unittest
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 sys.path.insert(0, str(ROOT / "backend"))
@@ -239,13 +241,13 @@ console.log(JSON.stringify(window.toasts));
         play = read("studio_play_mode.js")
         self.assertIn("resumed.catch(noteAudioUnavailable)", play)
         self.assertNotIn("audioCtx.resume().catch(() => {})", play)
-        tabs = read("studio_pro_tabs.js")
+        tabs = read_pro_tabs_js()
         self.assertNotIn("try { origSwitch(tabId); } catch (_e) {}",
                          tabs)
         self.assertIn("_tabSwitchFallbackToastShown", tabs)
         nav = read("studio_segment_nav.js")
         self.assertIn("_tabSwitchFallbackToastShown", nav)
-        v010 = read("studio_v010_alpha.js")
+        v010 = read_v010_alpha_js()
         PM = read("modules/project_manager.js")
         # M2.3 slice 15: the project-list stats-warning rendering moved with
         # the Project Workspace Manager modal into project_manager.js;

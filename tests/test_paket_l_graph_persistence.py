@@ -1,3 +1,5 @@
+from v010_sources import read_v010_alpha_js
+from pro_tabs_sources import read_pro_tabs_js
 """Paket L: whole-graph persistence + export project gate.
 
 Graph round-trip (node kinds, positions, typed wires, compiled_into
@@ -397,17 +399,15 @@ class ExportProjectGateTests(IsolatedGraphTestCase):
 
 class FrontendWiringTests(unittest.TestCase):
     def test_frontend_persistence_wiring(self):
-        pro = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(
-            encoding="utf-8")
+        pro = read_pro_tabs_js()
         for needle in ("/api/quests/graph", "restorePersistedGraph",
                        "scheduleGraphPersistence",
                        "flushQuestGraphPersistence",
                        "resetQuestGraphForProjectSwitch",
                        "sendBeacon", "renameGraphNode",
-                       "_graphPersistDisabled = true"):
+                       "setPersistDisabled(true)"):
             self.assertIn(needle, pro)
-        alpha = (ROOT / "frontend" / "studio_v010_alpha.js").read_text(
-            encoding="utf-8")
+        alpha = read_v010_alpha_js()
         self.assertIn("flushQuestGraphPersistence", alpha)
         self.assertIn("resetQuestGraphForProjectSwitch", alpha)
         qd = (ROOT / "backend" / "routes" / "quest_dialog.py").read_text(

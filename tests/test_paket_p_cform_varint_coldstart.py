@@ -1,3 +1,4 @@
+from frontend_shell_sources import read_shell_js
 """Paket P: CFORM index delta/varint (CFR4) + cold-start work.
 
 CFORM indices were the last full-width payload section (Promzone
@@ -247,8 +248,7 @@ class FrontendDecoderRoundtripTests(unittest.TestCase):
 
 class FrontendWiringTests(unittest.TestCase):
     def test_index_packed_stats_and_decoder_constants(self):
-        index = (ROOT / "frontend" / "index.html").read_text(
-            encoding="utf-8")
+        index = read_shell_js()
         self.assertIn("cformIndexPacked: cform.indexPacked", index)
         decoder = (ROOT / "frontend" / "payload_decode.js").read_text(
             encoding="utf-8")
@@ -256,8 +256,7 @@ class FrontendWiringTests(unittest.TestCase):
         self.assertIn("decodeVarintIndices", decoder)
 
     def test_cold_start_prefetch_and_progress_wiring(self):
-        index = (ROOT / "frontend" / "index.html").read_text(
-            encoding="utf-8")
+        index = read_shell_js()
         # Splat fetch starts before the main payload fetches, atlas
         # loads start before computeVertexNormals (both used to add
         # their cold build time serially at the end).

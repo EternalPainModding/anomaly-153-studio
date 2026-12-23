@@ -1,6 +1,8 @@
 """Regression tests for console/placement P0 and UI declutter (Dec 2026)."""
 import pathlib
 import unittest
+from frontend_shell_sources import read_shell_js
+from v010_sources import read_v010_alpha_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
@@ -10,12 +12,13 @@ def read_fe(name):
     return (FE / name).read_text(encoding="utf-8")
 
 
-V010 = read_fe("studio_v010_alpha.js")
+V010 = read_v010_alpha_js()
 CONSOLE = read_fe("modules/console_panel.js")
 REDESIGN = read_fe("studio_redesign.js")
 REDESIGN_CSS = read_fe("studio_redesign.css")
 SEG = read_fe("studio_segment_nav.js")
-INDEX = read_fe("index.html")
+INDEX = read_shell_js()
+INDEX_HTML = read_fe("index.html")
 
 
 class TestConsoleUnified(unittest.TestCase):
@@ -58,7 +61,7 @@ class TestPlacementFixes(unittest.TestCase):
 
     def test_ak74_preset_mapped(self):
         self.assertIn('"ak74": "wpn_ak74', V010)
-        self.assertIn('value="ak74"', INDEX)
+        self.assertIn('value="ak74"', INDEX_HTML)
 
     def test_placement_uses_post_placement_helper(self):
         self.assertIn("async function postPlacementAction", V010)

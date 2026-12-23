@@ -10,14 +10,14 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CSS = (ROOT / "frontend" / "studio_design_system.css").read_text(encoding="utf-8")
-INDEX = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+INDEX_HTML = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
 
 
 class DesignSystemTest(unittest.TestCase):
     def test_linked_last(self):
-        self.assertIn("/studio_design_system.css", INDEX)
-        self.assertLess(INDEX.index("studio_cleanup.css"),
-                        INDEX.index("studio_design_system.css"))
+        self.assertIn("/studio_design_system.css", INDEX_HTML)
+        self.assertLess(INDEX_HTML.index("studio_cleanup.css"),
+                        INDEX_HTML.index("studio_design_system.css"))
 
     def test_tokens(self):
         for token in ("--ds-accent:#c58a3a", "--ds-olive:#51583b", "--ds-petrol:#174b50", "--ds-concrete:#777873", "--ds-bg:", "--ds-surface:",

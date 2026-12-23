@@ -17,7 +17,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 sys.path.insert(0, str(ROOT / "backend"))
@@ -129,7 +131,7 @@ setTimeout(() => {{
         self.assertIn("teleport hook NOT synchronized", play)
         self.assertNotIn("catch (e) {}\n }\n\n queryNearestAiNode",
                          play)
-        v010 = read("studio_v010_alpha.js")
+        v010 = read_v010_alpha_js()
         self.assertIn("Placement ghost model could not be loaded",
                       v010)
         self.assertIn("_ghostModelToastSeen", v010)
@@ -137,7 +139,7 @@ setTimeout(() => {{
                       v010)
         self.assertIn("_placedModelToastLevel", v010)
         self.assertIn("placedModelFailed(); return;", v010)
-        index = read("index.html")
+        index = read_shell_js()
         self.assertIn(
             "window.studioStorageGet('anomaly_studio_gizmo_space'",
             index)

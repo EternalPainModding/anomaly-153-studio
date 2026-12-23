@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AN: honest stale/silent state, next layer after Paket AM.
 
 Found scanning for the largest remaining solvable items:
@@ -23,7 +24,9 @@ import json
 import pathlib
 import subprocess
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 
@@ -167,7 +170,7 @@ const panel = createStudioConsolePanel({ window: fakeWin });
 
 class TestWiringPins(unittest.TestCase):
     def test_first_run_wizard_only_on_valid_settings(self):
-        v010 = read("studio_v010_alpha.js")
+        v010 = read_v010_alpha_js()
         seg = extract(v010, "First-Launch Path Setup Wizard",
                       "refreshPlacedObjectsForLevel")
         self.assertIn("!r.ok || !d || !d.settings", seg)
@@ -175,7 +178,7 @@ class TestWiringPins(unittest.TestCase):
         self.assertNotIn(".catch(() => {});", seg)
 
     def test_ogf_import_honest_and_button_disabled(self):
-        v010 = read("studio_v010_alpha.js")
+        v010 = read_v010_alpha_js()
         seg = extract(v010, 'btnUploadCustomOgf")?.addEventListener',
                       "btnUseOgfInQuest")
         self.assertIn("btn.disabled = true", seg)
@@ -192,7 +195,7 @@ class TestWiringPins(unittest.TestCase):
                       'it.type === "lanim"')
         self.assertIn("Loading SDK07 inspect", seg)
         self.assertIn("click it again to retry", seg)
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertIn("window.createStudioSdk07Tab", pro)
         # The delegate signature remains as wiring; the state and
         # implementation body moved to the module.
@@ -201,9 +204,9 @@ class TestWiringPins(unittest.TestCase):
         self.assertNotIn("window._currentSdk07Items", pro)
 
     def test_seed_and_texture_failures_speak(self):
-        v010 = read("studio_v010_alpha.js")
+        v010 = read_v010_alpha_js()
         self.assertIn("Undo history could not be loaded", v010)
-        index = read("index.html")
+        index = read_shell_js()
         self.assertIn("_texFailed('Terrain splat texture')", index)
         self.assertIn("_texFailed(`Level geom atlas page ${page}`)",
                       index)
@@ -213,7 +216,7 @@ class TestWiringPins(unittest.TestCase):
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertIn("Keyboard & Mouse Shortcuts", pro)
         self.assertNotIn("Complete Handbook", pro)
 

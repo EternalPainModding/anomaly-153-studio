@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Regression tests for bug-fix batch E (server.py + frontend).
 
 Covers B01 (save_spawns empty/invalid), B03 (POST /api/quests/save),
@@ -15,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from v010_sources import read_v010_alpha_js
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "backend"))
 import server  # noqa: E402
@@ -239,7 +241,7 @@ class FrontendStaticTests(unittest.TestCase):
         return (REPO / "frontend" / name).read_text(encoding="utf-8")
 
     def test_dialog_save_checks_response_and_shows_error(self):
-        src = self._read("studio_pro_tabs.js")
+        src = read_pro_tabs_js()
         self.assertIn('fetch("/api/quests/save"', src)
         self.assertIn("Save failed:", src)
 
@@ -253,7 +255,7 @@ class FrontendStaticTests(unittest.TestCase):
 
     def test_autosave_badge_checks_response(self):
         mod = self._read("modules/autosave_ui.js")
-        src = self._read("studio_v010_alpha.js")
+        src = read_v010_alpha_js()
         # The badge/gate logic now lives in the extracted module (M2.3 slice 12).
         self.assertIn("autosave_error", mod)
         self.assertIn("if (!res.ok)", mod)

@@ -7,6 +7,7 @@ model/config that is not in the mounted data -> no start 404).
 import pathlib
 import sys
 import unittest
+from frontend_shell_sources import read_shell_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
@@ -82,14 +83,14 @@ class AtlasCapHonestyTests(unittest.TestCase):
         self.assertIn("X-Studio-Geom-Textures", src)
 
     def test_frontend_warns_on_dropped_textures(self):
-        src = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        src = read_shell_js()
         self.assertIn("X-Studio-Geom-Textures", src)
         self.assertIn("Atlas cap:", src)
 
 
 class StartupNo404Tests(unittest.TestCase):
     def test_default_ogf_ltx_only_loaded_when_mounted(self):
-        src = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        src = read_shell_js()
         self.assertIn("ogfMatches.includes(defaultOgf)", src)
         self.assertIn("ltxMatches.includes(defaultLtx)", src)
         # The old unconditional auto-loads are gone.
@@ -99,7 +100,7 @@ class StartupNo404Tests(unittest.TestCase):
         self.assertNotIn("await loadLtxFile('weapons/w_ak74.ltx'", src)
 
     def test_search_lists_return_matches(self):
-        src = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        src = read_shell_js()
         self.assertGreaterEqual(src.count("return matches;"), 2)
 
 

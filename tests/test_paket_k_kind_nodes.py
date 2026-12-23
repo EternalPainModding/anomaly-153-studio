@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket K: real Condition/Action node kinds.
 
 Schema (node_kind + condition_expr/action_expr), compile targets
@@ -415,7 +416,7 @@ class TestExportGateKinds(unittest.TestCase):
 class TestFrontendWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.pro = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(encoding="utf-8")
+        cls.pro = read_pro_tabs_js()
         cls.wire = (ROOT / "frontend"
                     / "studio_quest_wire.js").read_text(encoding="utf-8")
 

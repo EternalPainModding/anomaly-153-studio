@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AP: honest partial loads / silent caps / storage failures.
 
 Next layer after Paket AO, found by scanning the remaining
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from frontend_shell_sources import read_shell_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
@@ -50,7 +52,7 @@ def run_node(code):
 
 class TestLevelPartialLoad(unittest.TestCase):
     def test_helper_under_node(self):
-        index = read("index.html")
+        index = read_shell_js()
         helper = extract(
             index, "function describeLevelPartialLoad",
             "async function loadLevel3DInner")
@@ -86,7 +88,7 @@ console.log(JSON.stringify(out));
                       out["sampled"]["notes"][0])
 
     def test_wiring(self):
-        index = read("index.html")
+        index = read_shell_js()
         # No more reason-swallowing catches on the optional overlays.
         self.assertNotIn(
             "fetch(`/api/level_geom/${lvlEnc}`, { signal: loadSignal })"
@@ -143,7 +145,7 @@ class TestParticlesOverridesWarning(unittest.TestCase):
 
     def test_frontend_surfaces_warning(self):
         module = read("modules/particles_panel.js")
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         # The particle panel now lives in frontend/modules/particles_panel.js
         # (M2.3 slice 22); studio_pro_tabs.js only delegates to it.
         self.assertIn("data.custom_overrides_warning", module)
@@ -219,7 +221,7 @@ ui.runAutosaveNow().then((first) => {{
 
 class TestSilentCaps(unittest.TestCase):
     def test_bind_dropdown_cap_and_bound_kept(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertIn("allBoundSpawns", pro)
         self.assertIn("boundSpawnExtra", pro)
         self.assertIn("Showing first 400 of", pro)
@@ -232,7 +234,7 @@ class TestSilentCaps(unittest.TestCase):
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertIn("Keyboard & Mouse Shortcuts", pro)
         self.assertNotIn("Complete Handbook", pro)
 

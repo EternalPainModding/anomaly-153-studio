@@ -10,7 +10,9 @@ exercised directly against the placement service.
 import pathlib
 import sys
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 sys.path.insert(0, str(ROOT / "backend"))
@@ -23,8 +25,8 @@ def read(name):
 class N01PlacedObjectsOnLevelLoadTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = read("index.html")
-        cls.v010 = read("studio_v010_alpha.js")
+        cls.index = read_shell_js()
+        cls.v010 = read_v010_alpha_js()
 
     def test_level_load_refreshes_placed_objects(self):
         # Inside loadLevel3DInner, after the level is marked loaded.
@@ -122,7 +124,7 @@ class MultiPageAtlasTests(unittest.TestCase):
         self.assertIn(";pages=", src)
 
     def test_frontend_atlas_shader_one_material_per_page(self):
-        index = read("index.html")
+        index = read_shell_js()
         self.assertIn("page=${page}", index)
         self.assertIn("attribute vec2 aTile;", index)
         self.assertIn("textureGrad(map, atlasUv, gradX, gradY)", index)

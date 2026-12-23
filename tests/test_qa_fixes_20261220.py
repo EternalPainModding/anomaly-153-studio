@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Regressionstests fuer den QA-Bericht vom 20.12.2026 (Paket A).
 
 Frontend-Module sind Browser-Skripte ohne Harness; wie in
@@ -7,7 +8,9 @@ Befunde ab. Backend-Verhalten wird echt getestet.
 import pathlib
 import re
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 BE = ROOT / "backend"
@@ -21,17 +24,18 @@ def read_be(name):
     return (BE / name).read_text(encoding="utf-8")
 
 
-INDEX = read_fe("index.html")
-V010 = read_fe("studio_v010_alpha.js")
+INDEX = read_shell_js()
+INDEX_HTML = read_fe("index.html")
+V010 = read_v010_alpha_js()
 CONSOLE = read_fe("modules/console_panel.js")
-PRO = read_fe("studio_pro_tabs.js")
+PRO = read_pro_tabs_js()
 SEG = read_fe("studio_segment_nav.js")
 CSS = read_fe("studio_responsive.css")
 
 
 class TestB08DefaultPlacement(unittest.TestCase):
     def test_topbar_default_is_inspector_preset_not_clone(self):
-        sel = INDEX[INDEX.index('id="placePresetSelect"'):]
+        sel = INDEX_HTML[INDEX_HTML.index('id="placePresetSelect"'):]
         sel = sel[: sel.index("</select>")]
         first_option = re.search(r"<option[^>]*>", sel).group(0)
         self.assertIn('value=""', first_option)
@@ -81,7 +85,7 @@ class TestB09B10ImmediateUiSync(unittest.TestCase):
     def test_undo_redo_syncs_inspector_and_clears_stale_selection(self):
         fn = V010[V010.index("async function backendHistorySteps"):]
         fn = fn[: fn.index("window.recordPlacedObjectHistory")]
-        self.assertIn("syncInspectorToStudioObject(sel)", fn)
+        self.assertIn("window.syncInspectorToStudioObject?.(sel)", fn)
         self.assertIn("window.selectedStudioObjectId = null", fn)
 
 

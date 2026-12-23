@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AL: honest saves/loads in quest, Eden, particle,
 landscape and SDK07 panels.
 
@@ -49,7 +50,7 @@ def run_node(code):
 
 class TestGraphLoadHonesty(unittest.TestCase):
     def _run_loads(self, fetch_impl):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         campaign = extract(pro, "async function loadFreshCampaignGraph",
                            "async function loadCampaignGraph")
         dialog = extract(pro, "async function loadFreshDialogGraph",
@@ -118,7 +119,7 @@ function armGraphPersistenceBaseline() {{ arms++; }}
         self.assertEqual(r["currentGraph"]["nodes"][0]["id"], "keep")
 
     def test_failed_load_restores_previous_identity(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertIn("const prevIdentity = { ..._graphIdentity };", pro)
         self.assertIn("_graphIdentity = prevIdentity;", pro)
         self.assertIn("previous graph kept", pro)
@@ -128,7 +129,7 @@ function armGraphPersistenceBaseline() {{ arms++; }}
 
 class TestHonestSaveSites(unittest.TestCase):
     def test_quest_saves_report_failure(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         for marker in ("Template NOT saved:",
                        "Quest item NOT spawned:",
                        "Quest node NOT saved to LTX/XML:",
@@ -141,7 +142,7 @@ class TestHonestSaveSites(unittest.TestCase):
             self.assertIn(f'window.studioFetchJson("{url}"', pro, url)
 
     def test_particle_and_eden_save_report_failure(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         module = read("modules/particles_panel.js")
         # The particle save flow now lives in frontend/modules/particles_panel.js
         # (M2.3 slice 22); studio_pro_tabs.js only delegates to it.
@@ -159,7 +160,7 @@ class TestHonestSaveSites(unittest.TestCase):
             self.assertNotIn("|| alert)", read(name), name)
 
     def test_eden_never_invents_ai_ids(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertNotIn("let lvid = 1, gvid = 1", pro)
         self.assertNotIn("nd.game_vertex_id || 1", pro)
         self.assertIn("let lvid = 0, gvid = 0;", pro)
@@ -170,7 +171,7 @@ class TestHonestSaveSites(unittest.TestCase):
         self.assertIn("previous state; it will retry", pro)
 
     def test_landscape_and_sdk07_failures_are_visible(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         for url in ("/api/landscape/fetch_opentopomap",
                     "/api/landscape/import_heightmap",
                     "/api/landscape/preset",
@@ -188,7 +189,7 @@ class TestHonestSaveSites(unittest.TestCase):
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertIn("Keyboard & Mouse Shortcuts", pro)
         self.assertNotIn("Complete Handbook", pro)
 

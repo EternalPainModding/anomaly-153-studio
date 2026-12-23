@@ -5,7 +5,9 @@ import pathlib
 import shutil
 import subprocess
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 
@@ -59,8 +61,8 @@ class TestPerfLogicNode(unittest.TestCase):
 class TestPerfWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = (FE / "index.html").read_text(encoding="utf-8")
-        cls.v010 = (FE / "studio_v010_alpha.js").read_text(encoding="utf-8")
+        cls.index = read_shell_js()
+        cls.v010 = read_v010_alpha_js()
 
     def test_caches_bounded(self):
         self.assertIn("createLruCache(256", self.index)   # textures

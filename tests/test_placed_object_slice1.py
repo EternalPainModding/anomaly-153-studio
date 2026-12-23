@@ -1,6 +1,8 @@
 """Slice 1: placed Studio objects place-then-move and gizmo commit wiring."""
 import pathlib
 import unittest
+from frontend_shell_sources import read_shell_js
+from v010_sources import read_v010_alpha_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
@@ -13,8 +15,8 @@ def read(name):
 class TestPlacedObjectSlice1Wiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = read("index.html")
-        cls.v010 = read("studio_v010_alpha.js")
+        cls.index = read_shell_js()
+        cls.v010 = read_v010_alpha_js()
 
     def test_read_transform_helper_and_force_sync(self):
         self.assertIn("function readStudioObjectTransformFromGroup", self.v010)

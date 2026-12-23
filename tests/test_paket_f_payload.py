@@ -1,3 +1,4 @@
+from frontend_shell_sources import read_shell_js
 """Paket F: packed GEO3/CFR2 payload formats + legacy fallback.
 
 The backend encoders (level_geometry.encode_geom_payload,
@@ -235,11 +236,11 @@ class FrontendDecoderRoundtripTests(unittest.TestCase):
 class FrontendWiringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = (ROOT / "frontend" / "index.html").read_text(
-            encoding="utf-8")
+        cls.index = read_shell_js()
 
     def test_decoder_loaded_and_used_for_both_payloads(self):
-        self.assertIn('<script src="payload_decode.js"></script>', self.index)
+        html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<script src="payload_decode.js"></script>', html)
         self.assertIn("window.StudioPayload.decodeCform(cformBuf)", self.index)
         self.assertIn("window.StudioPayload.decodeGeom(geomBuf)", self.index)
         # The old hand-rolled offset parsing is gone.

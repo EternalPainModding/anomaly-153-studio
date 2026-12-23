@@ -20,6 +20,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from frontend_shell_sources import read_shell_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -123,10 +124,11 @@ class TestPlaytestDoc(unittest.TestCase):
 
 class TestFpsOverlay(unittest.TestCase):
     def test_overlay_wired_to_measured_frames(self):
-        html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('id="fpsOverlay"', html)
-        self.assertIn("window.__editorFps", html)
-        self.assertIn("_fpsFrames * 1000 / _fpsElapsed", html)
+        index_html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        index_js = read_shell_js()
+        self.assertIn('id="fpsOverlay"', index_html)
+        self.assertIn("window.__editorFps", index_js)
+        self.assertIn("_fpsFrames * 1000 / _fpsElapsed", index_js)
 
 
 class TestPython310Grammar(unittest.TestCase):
