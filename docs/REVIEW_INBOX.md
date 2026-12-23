@@ -5,6 +5,16 @@ Verified P0/P1 findings (`+100 pts` bugs, crashes, state leaks, fake tests, or r
 
 <!-- No open P0/P1 review fixes queued yet. -->
 
+## 2026-12-23 — Finish M2.3 before M3.5
+
+- [ ] [P1] **M2.3 is not finished: the extracted frontend modules are still monoliths.** `frontend/modules/map_viewport.js` is 4025 lines, `frontend/modules/quest_graph_workspace.js` is 3678, `frontend/modules/placement_3d_workspace.js` is 2500, `frontend/studio_play_mode.js` is 1685, and `frontend/studio_segment_nav.js` is 1181. The first slice only moved spawn categories into `frontend/modules/map_viewport_spawn_categories.js` and shrank `map_viewport.js` by 56 lines. Do NOT start M3.5 until this item is `[x]`.
+  - Work only on this item, one small behavior-preserving slice per round: move one cohesive helper group of about 150–300 lines out of the current largest remaining file into a new plain ES module under `frontend/modules/`, and keep the original file delegating live. No dead sidecar copies.
+  - Do not change behavior, UI text, or tests just to make a split look done. Do not rewrite existing tests to hide a behavior change. If a source-text test breaks only because code moved, update that test to assert the real module wiring.
+  - After each slice run `node --check` on touched JS, the related node tests, `python3 -m unittest discover -s tests`, and `/home/nils/.local/bin/studio-browser-check`.
+  - Record before/after line counts in `AUTOPILOT_PROGRESS.md`. Keep this inbox item `[ ]` while any of those five files is still far above about 500 lines. Mark it `[x]` only when each is split into focused modules and the browser smoke check is green. Leave `frontend/studio_pro_tabs.js` (1787) alone; the roadmap accepts it as the final shell.
+  - English only. Vanilla Anomaly 1.5.3 only. Do not touch Zona.
+
+
 ## 2026-12-22 — Grok Build Composer 2.5 Audit (`32bb097..d478e62`, CI run `51049764198`)
 
 - [x] **P0 — `backend/routes/__init__.py:32-34` (`ImportError` on `import routes`)** — **FIXED.**
