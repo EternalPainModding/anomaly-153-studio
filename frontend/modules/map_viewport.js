@@ -8,6 +8,7 @@ import {
   isMarkerCategoryVisible,
   installMarkerCategoryGlobals,
 } from "./map_viewport_spawn_categories.js";
+import { createStudioGizmoTransform } from "./gizmo_transform.js";
 
 let overviewData = null;
 let allLevels = [];
@@ -90,6 +91,28 @@ let highlightTriMesh = null, selectionRingMesh = null, hoverRingMesh = null;
 let aiPoints = null, lastAiData = null, spawnGroup = null, spawnOgfGroup = null, patrolGroup = null;
 let editorMode = 'translate'; // 'translate' | 'rotate' | 'place'
 let pointerDownPos = { x: 0, y: 0 };
+
+// Gizmo / transform / normal-alignment helpers live in gizmo_transform.js;
+// this viewport builds one configured instance and delegates live to it.
+const gizmo = createStudioGizmoTransform({
+  THREE,
+  getTransformControl: () => transformControl,
+  getEditorMode: () => editorMode,
+  setEditorMode: (m) => { editorMode = m; },
+  getSelectedSpawnIndex: () => selectedSpawnIndex,
+  selectSpawn,
+  getSelectedStudioObjectId: () => window.selectedStudioObjectId,
+  getStudioPlacementGroup3D: () => window.studioPlacementGroup3D,
+  onGizmoModeChanged: (mode) => {
+    if (typeof window.onStudioGizmoModeChanged === 'function') {
+      window.onStudioGizmoModeChanged(mode);
+    }
+  },
+  getElementById: (id) => document.getElementById(id),
+  getCformMeshes: () => cformMeshes,
+  fetchFn: fetch,
+  RAD2DEG,
+});
 const texLoader = new THREE.TextureLoader();
 // Bounded LRU caches (Phase 1.6 performance): unbounded caches pinned
 // every texture/model of every visited level for the whole session.
@@ -647,15 +670,15 @@ function initMap3D() {
     if (!window._transformDragging) return;
     const isHorizDrag = transformControl.getMode() === 'translate' && ['X', 'Z', 'XZ'].includes(transformControl.axis || '');
     const autoGround = Boolean(document.getElementById('chkCformSnap3D')?.checked || document.getElementById('chkSdkNormalAlign')?.checked || document.getElementById('chkSdkVertexSnap')?.checked);
-    if (isHorizDrag && autoGround && transformControl.object && typeof raycastGroundAt === 'function') {
+    if (isHorizDrag && autoGround && transformControl.object && typeof gizmo.raycastGroundAt === 'function') {
       const o = transformControl.object;
       const halfH = o.userData?.isMarkerSphere ? 1.2 : 0;
-      const hit = raycastGroundAt(o.position.x, o.position.y - halfH, o.position.z);
+      const hit = gizmo.raycastGroundAt(o.position.x, o.position.y - halfH, o.position.z);
       if (hit) {
         o.position.y = Number((hit.point.y + halfH).toFixed(3));
         const skipNormalForPlaced = Boolean(o.userData?.studioObjectId);
         if (document.getElementById('chkSdkNormalAlign')?.checked && hit.face && !skipNormalForPlaced) {
-          alignThreeObjectToNormal(o, hit.face.normal, o.rotation.y);
+          gizmo.alignThreeObjectToNormal(o, hit.face.normal, o.rotation.y);
         }
       }
     }
@@ -887,10 +910,10 @@ function initMap3D() {
       return;
     }
 
-    if (keyLower === 'w' || e.key === '1') setGizmoMode('translate');
-    else if (keyLower === 'e' || e.key === '2') setGizmoMode('rotate');
-    else if (keyLower === 's' || e.key === '4') setGizmoMode('scale');
-    else if (keyLower === 'r' || e.key === '3') setGizmoMode('place');
+    if (keyLower === 'w' || e.key === '1') gizmo.setGizmoMode('translate');
+    else if (keyLower === 'e' || e.key === '2') gizmo.setGizmoMode('rotate');
+    else if (keyLower === 's' || e.key === '4') gizmo.setGizmoMode('scale');
+    else if (keyLower === 'r' || e.key === '3') gizmo.setGizmoMode('place');
     else if (keyLower === 'g') snapSelectedSpawnToGround();
     else if (keyLower === 'n') {
       const cn = document.getElementById('chkSdkNormalAlign');
@@ -928,7 +951,7 @@ function initMap3D() {
     } else if (keyLower === 'h' || e.key === '?') {
       if (typeof window.toggleShortcutsModal === 'function') window.toggleShortcutsModal();
     } else if (e.key === 'Escape') {
-      if (editorMode === 'place') setGizmoMode('translate');
+      if (editorMode === 'place') gizmo.setGizmoMode('translate');
       if (transformControl) transformControl.detach();
       const lm = document.getElementById('layerDropdownMenu');
       if (lm) lm.style.display = 'none';
@@ -2447,7 +2470,7 @@ window.placePalettePick = function (section, mesh, category) {
   const status = document.getElementById('placePaletteStatus');
   if (status) status.textContent = `(section: ${escapeHtml(section || '-')}) · ${escapeHtml(category || 'item')}`;
   // Enter Place mode so the ghost follows the cursor and click places.
-  if (typeof window.setGizmoMode === 'function') window.setGizmoMode('place');
+  if (typeof gizmo.setGizmoMode === 'function') gizmo.setGizmoMode('place');
   if (typeof window.showStudioToast === 'function') {
     window.showStudioToast(`Place palette: ${escapeHtml(category || 'item')} ready — click terrain to place`, true);
   }
@@ -2502,159 +2525,6 @@ function syncSpawn3DAndMarkerPositions(index) {
   }
 }
 
-window._sdkAxisLock = 'XYZ';
-function applySdkAxisLock(axisMode) {
-  window._sdkAxisLock = axisMode || 'XYZ';
-  if (!transformControl) return;
-  transformControl.showX = axisMode.includes('X');
-  transformControl.showY = axisMode.includes('Y');
-  transformControl.showZ = axisMode.includes('Z');
-}
-
-function alignSpawnRotationToNormal(sp, normalVec) {
-  if (!normalVec || !sp) return;
-  const up = new THREE.Vector3(0, 1, 0);
-  const n = normalVec.clone().normalize();
-  if (n.y < 0) n.negate();
-  const q = new THREE.Quaternion().setFromUnitVectors(up, n);
-  const yaw = (sp.rotation && sp.rotation[1]) ? sp.rotation[1] : 0;
-  const qYaw = new THREE.Quaternion().setFromAxisAngle(up, yaw);
-  q.multiply(qYaw);
-  const eul = new THREE.Euler().setFromQuaternion(q, 'YXZ');
-  sp.rotation = sp.angle = [Number(eul.x.toFixed(3)), Number(eul.y.toFixed(3)), Number(eul.z.toFixed(3))];
-  const rx = document.getElementById('inspRotX'), ry = document.getElementById('inspRotY'), rz = document.getElementById('inspRotZ');
-  if (rx) rx.value = Number((sp.rotation[0] * RAD2DEG).toFixed(1));
-  if (ry) ry.value = Number((sp.rotation[1] * RAD2DEG).toFixed(1));
-  if (rz) rz.value = Number((sp.rotation[2] * RAD2DEG).toFixed(1));
-}
-
-function applyGizmoScaleAxisPolicy() {
-  if (!transformControl || transformControl.getMode() !== 'scale') return;
-  const obj = transformControl.object;
-  const uniformPlaced = Boolean(obj?.userData?.studioObjectId);
-  transformControl.showX = true;
-  transformControl.showY = !uniformPlaced;
-  transformControl.showZ = !uniformPlaced;
-}
-
-function reattachActiveObjectToGizmo() {
-  if (!transformControl || editorMode === 'place') return;
-  if (transformControl.object) {
-    applyGizmoScaleAxisPolicy();
-    return;
-  }
-  if (window.selectedStudioObjectId && window.studioPlacementGroup3D) {
-    const g = window.studioPlacementGroup3D.children.find(c => c.userData?.studioObjectId === window.selectedStudioObjectId);
-    if (g) { transformControl.attach(g); return; }
-  }
-  if (selectedSpawnIndex >= 0) {
-    selectSpawn(selectedSpawnIndex, false);
-  }
-}
-
-function setGizmoMode(mode) {
-  editorMode = mode;
-  window.editorMode = mode;
-  if (typeof window.onStudioGizmoModeChanged === 'function') {
-    window.onStudioGizmoModeChanged(mode);
-  }
-  ['btnModeSelect', 'btnModeRotate', 'btnModeScale', 'btnModePlace'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.classList.remove('btn-primary');
-  });
-  if (mode === 'translate') {
-    document.getElementById('btnModeSelect')?.classList.add('btn-primary');
-    if (transformControl) {
-      transformControl.setMode('translate');
-      applySdkAxisLock(window._sdkAxisLock);
-      reattachActiveObjectToGizmo();
-      transformControl.showX = true;
-      transformControl.showY = true;
-      transformControl.showZ = true;
-    }
-  } else if (mode === 'rotate') {
-    document.getElementById('btnModeRotate')?.classList.add('btn-primary');
-    if (transformControl) {
-      transformControl.setMode('rotate');
-      applySdkAxisLock(window._sdkAxisLock);
-      reattachActiveObjectToGizmo();
-      transformControl.showX = true;
-      transformControl.showY = true;
-      transformControl.showZ = true;
-    }
-  } else if (mode === 'scale') {
-    document.getElementById('btnModeScale')?.classList.add('btn-primary');
-    if (transformControl) {
-      transformControl.setMode('scale');
-      applySdkAxisLock(window._sdkAxisLock);
-      reattachActiveObjectToGizmo();
-      applyGizmoScaleAxisPolicy();
-    }
-  } else if (mode === 'place') {
-    document.getElementById('btnModePlace')?.classList.add('btn-primary');
-    if (transformControl) transformControl.detach();
-  }
-}
-
-function raycastGroundAt(x, y, z, includeStatic = true) {
-  const targets = [];
-  if (cformMeshes[0]) targets.push(cformMeshes[0]);
-  if (includeStatic && cformMeshes[1]) targets.push(cformMeshes[1]);
-  if (includeStatic && cformMeshes[2]) targets.push(cformMeshes[2]);
-  if (targets.length === 0) return null;
-  const curY = Number.isFinite(y) ? y : 50.0;
-  const downDir = new THREE.Vector3(0, -1, 0);
-  const ray = new THREE.Raycaster(new THREE.Vector3(x, curY + 120.0, z), downDir, 0.01, 500.0);
-  ray.firstHitOnly = false;
-  const hits = ray.intersectObjects(targets, false);
-  if (!hits || hits.length === 0) return null;
-  const belowHits = hits.filter(h => h.point && h.point.y <= curY + 0.45);
-  if (belowHits.length > 0) {
-    belowHits.sort((a, b) => b.point.y - a.point.y);
-    return belowHits[0];
-  }
-  const sortedAsc = hits.slice().sort((a, b) => a.point.y - b.point.y);
-  return sortedAsc[0];
-}
-window.raycastGroundAt = raycastGroundAt;
-
-function alignThreeObjectToNormal(threeObj, normalVec, yawRad) {
-  if (!threeObj || !normalVec) return;
-  const up = new THREE.Vector3(0, 1, 0);
-  const n = normalVec.clone().normalize();
-  if (n.y < 0) n.negate();
-  const q = new THREE.Quaternion().setFromUnitVectors(up, n);
-  const qYaw = new THREE.Quaternion().setFromAxisAngle(up, yawRad || 0);
-  q.multiply(qYaw);
-  threeObj.quaternion.copy(q);
-}
-window.alignThreeObjectToNormal = alignThreeObjectToNormal;
-
-// Paket AB: real AI-node snap.  The old "Vertex/AI-Snap" was a
-// 0.7m grid fake (two different formulas, no AI data at all).
-// Now Ground (G) with the checkbox on asks the backend for the
-// nearest level.ai node (node_pos/distance/lvid) and moves the
-// selection exactly onto it.  No level.ai, a far node (>10m:
-// off-navmesh, snapping would teleport) or a stale selection
-// after the fetch = honest error toast, nothing moves.
-const AI_NODE_SNAP_MAX_DIST = 10.0;
-async function fetchAiNodeSnap(level, x, y, z) {
-  const res = await fetch(`/api/nearest_ai_node/${encodeURIComponent(level)}?x=${x}&y=${y}&z=${z}`);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.error) {
-    throw new Error(data.error || `nearest AI node request failed (HTTP ${res.status})`);
-  }
-  const pos = data.node_pos;
-  if (!Array.isArray(pos) || pos.length !== 3 || !pos.every(Number.isFinite)
-      || !Number.isFinite(data.distance)) {
-    throw new Error('nearest AI node response has no usable node position');
-  }
-  if (data.distance > AI_NODE_SNAP_MAX_DIST) {
-    throw new Error(`nearest AI node is ${data.distance.toFixed(1)}m away (limit ${AI_NODE_SNAP_MAX_DIST}m) -- selection is off the navmesh, nothing moved`);
-  }
-  return { x: pos[0], y: pos[1], z: pos[2], distance: data.distance, lvid: data.level_vertex_id };
-}
-window.fetchAiNodeSnap = fetchAiNodeSnap;
 
 async function snapSelectedSpawnToGround() {
   const normalAlign = Boolean(document.getElementById('chkSdkNormalAlign')?.checked);
@@ -2667,7 +2537,7 @@ async function snapSelectedSpawnToGround() {
   // null when AI snap is off; throws -> caller toasts + aborts.
   async function aiNodeFor(x, y, z) {
     if (!aiSnap) return null;
-    const node = await fetchAiNodeSnap(levelAtStart, x, y, z);
+    const node = await gizmo.fetchAiNodeSnap(levelAtStart, x, y, z);
     if (currentLevel !== levelAtStart) {
       throw new Error('level changed while looking up the AI node, nothing moved');
     }
@@ -2691,7 +2561,7 @@ async function snapSelectedSpawnToGround() {
       // move the object off the node again.
       const sx = node ? node.x : (gridStep > 0 ? Math.round(obj.x / gridStep) * gridStep : obj.x);
       const sz = node ? node.z : (gridStep > 0 ? Math.round(obj.z / gridStep) * gridStep : obj.z);
-      const hit = raycastGroundAt(sx, obj.y, sz);
+      const hit = gizmo.raycastGroundAt(sx, obj.y, sz);
       if (!hit && !node) {
         window.showStudioToast?.(`No ground hit below '${obj.name}' -- nothing moved`, true);
         return;
@@ -2703,7 +2573,7 @@ async function snapSelectedSpawnToGround() {
       if (g) {
         g.position.set(obj.x, obj.y, obj.z);
         if (normalAlign && hit && hit.face) {
-          alignThreeObjectToNormal(g, hit.face.normal, ((obj.rot_y || 0) * Math.PI) / 180);
+          gizmo.alignThreeObjectToNormal(g, hit.face.normal, ((obj.rot_y || 0) * Math.PI) / 180);
         }
         if (typeof window.commitStudioObjectGizmoTransform === 'function') {
           window.commitStudioObjectGizmoTransform(g);
@@ -2739,7 +2609,7 @@ async function snapSelectedSpawnToGround() {
   }
   const sx = node ? node.x : (gridStep > 0 ? Math.round(sp.position[0] / gridStep) * gridStep : sp.position[0]);
   const sz = node ? node.z : (gridStep > 0 ? Math.round(sp.position[2] / gridStep) * gridStep : sp.position[2]);
-  const hit = raycastGroundAt(sx, sp.position[1], sz);
+  const hit = gizmo.raycastGroundAt(sx, sp.position[1], sz);
   if (!hit && !node) {
     window.showStudioToast?.(`No ground hit below '${sp.entity_name || sp.name}' -- nothing moved`, true);
     return;
@@ -2752,7 +2622,7 @@ async function snapSelectedSpawnToGround() {
   document.getElementById('inspPosY').value = sp.position[1];
   document.getElementById('inspPosZ').value = sp.position[2];
   if (normalAlign && hit && hit.face) {
-    alignSpawnRotationToNormal(sp, hit.face.normal);
+    gizmo.alignSpawnRotationToNormal(sp, hit.face.normal);
   }
   selectSpawn(selectedSpawnIndex, false);
   triggerAutoSaveSpawns();
@@ -3990,14 +3860,13 @@ if (typeof window !== "undefined") {
   window.renderSpawnList = renderSpawnList;
   window.filterSpawns = filterSpawns;
   window.syncSpawn3DAndMarkerPositions = syncSpawn3DAndMarkerPositions;
-  window.applySdkAxisLock = applySdkAxisLock;
-  window.alignSpawnRotationToNormal = alignSpawnRotationToNormal;
-  window.applyGizmoScaleAxisPolicy = applyGizmoScaleAxisPolicy;
-  window.reattachActiveObjectToGizmo = reattachActiveObjectToGizmo;
-  window.setGizmoMode = setGizmoMode;
-  window.raycastGroundAt = raycastGroundAt;
-  window.alignThreeObjectToNormal = alignThreeObjectToNormal;
-  window.fetchAiNodeSnap = fetchAiNodeSnap;
+  window.applySdkAxisLock = gizmo.applySdkAxisLock;
+  window.alignSpawnRotationToNormal = gizmo.alignSpawnRotationToNormal;
+  window.applyGizmoScaleAxisPolicy = gizmo.applyGizmoScaleAxisPolicy;
+  window.reattachActiveObjectToGizmo = gizmo.reattachActiveObjectToGizmo;
+  window.raycastGroundAt = gizmo.raycastGroundAt;
+  window.alignThreeObjectToNormal = gizmo.alignThreeObjectToNormal;
+  window.fetchAiNodeSnap = gizmo.fetchAiNodeSnap;
   window.snapSelectedSpawnToGround = snapSelectedSpawnToGround;
   window.updateUniversalPickCard = updateUniversalPickCard;
   window.selectSpawn = selectSpawn;

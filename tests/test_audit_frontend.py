@@ -607,6 +607,45 @@ class TestSpawnLoadCheckExtracted(unittest.TestCase):
         )
 
 
+class TestGizmoTransformExtracted(unittest.TestCase):
+    def test_gizmo_transform_lives_in_its_own_module(self):
+        MOD = read("modules/gizmo_transform.js")
+        MVP = read("modules/map_viewport.js")
+        # Single implementation: factory + gizmo helpers live in the module.
+        self.assertIn("export function createStudioGizmoTransform", MOD)
+        self.assertIn("applySdkAxisLock", MOD)
+        self.assertIn("setGizmoMode", MOD)
+        self.assertIn("raycastGroundAt", MOD)
+        self.assertIn("alignThreeObjectToNormal", MOD)
+        self.assertIn("alignSpawnRotationToNormal", MOD)
+        self.assertIn("fetchAiNodeSnap", MOD)
+        self.assertIn("/api/nearest_ai_node", MOD)
+        self.assertIn("AI_NODE_SNAP_MAX_DIST", MOD)
+        # All browser/3D access is injected (no bare window/THREE at load).
+        self.assertNotIn("window._sdkAxisLock = 'XYZ';", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/gizmo_transform.js', INDEX_HTML)
+        # The viewport no longer carries the inline gizmo/normal/ground definitions.
+        self.assertNotIn("function applySdkAxisLock", MVP)
+        self.assertNotIn("function setGizmoMode", MVP)
+        self.assertNotIn("function raycastGroundAt", MVP)
+        self.assertNotIn("function alignThreeObjectToNormal", MVP)
+        self.assertNotIn("function alignSpawnRotationToNormal", MVP)
+        self.assertNotIn("function fetchAiNodeSnap", MVP)
+        self.assertNotIn("window._sdkAxisLock = 'XYZ';", MVP)
+        # The legacy window names stay wired as thin delegates to the module.
+        self.assertIn("window.applySdkAxisLock = gizmo.applySdkAxisLock", MVP)
+        self.assertIn("window.setGizmoMode = setGizmoMode;", MVP)
+        self.assertIn("window.raycastGroundAt = gizmo.raycastGroundAt", MVP)
+        self.assertIn("window.alignThreeObjectToNormal = gizmo.alignThreeObjectToNormal", MVP)
+        self.assertIn("window.fetchAiNodeSnap = gizmo.fetchAiNodeSnap", MVP)
+        # snapSelectedSpawnToGround (kept in the viewport) delegates to the module.
+        self.assertIn("gizmo.fetchAiNodeSnap(", MVP)
+        self.assertIn("gizmo.raycastGroundAt(", MVP)
+        self.assertIn("gizmo.alignThreeObjectToNormal(", MVP)
+        self.assertIn("gizmo.alignSpawnRotationToNormal(", MVP)
+
+
 class TestXssAndMisc(unittest.TestCase):
     def test_eden_numeric_fields_coerced(self):
         fn = PRO[PRO.index("function showEdenEntityInspector"):]

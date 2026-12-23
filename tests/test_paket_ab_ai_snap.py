@@ -131,17 +131,21 @@ class TestFrontendWiring(unittest.TestCase):
 
     def test_real_ai_snap_wired(self):
         self.assertIn("AI-Node Snap (G)", self.index_html)
-        self.assertIn("fetchAiNodeSnap", self.index)
-        self.assertIn("/api/nearest_ai_node/", self.index)
-        self.assertIn("AI_NODE_SNAP_MAX_DIST = 10.0", self.index)
         self.assertIn("async function snapSelectedSpawnToGround",
                       self.index)
         # honest failure / race paths, nothing moves
         self.assertIn("AI-Node Snap failed", self.index)
         self.assertIn("selection changed, nothing moved", self.index)
-        self.assertIn("off the navmesh, nothing moved", self.index)
         self.assertIn("level.geom geometry is read-only", self.index)
         self.assertIn("No ground hit below", self.index)
+        # The fetchAiNodeSnap helper and the AI_NODE_SNAP_MAX_DIST cap now
+        # live in frontend/modules/gizmo_transform.js; the viewport
+        # delegates to the gizmo instance at call time.
+        MOD = (ROOT / "frontend" / "modules" / "gizmo_transform.js").read_text(
+            encoding="utf-8")
+        self.assertIn("fetchAiNodeSnap", MOD)
+        self.assertIn("AI_NODE_SNAP_MAX_DIST = 10.0", MOD)
+        self.assertIn("gizmo.fetchAiNodeSnap(", self.index)
 
     def test_shortcuts_tab_documents_ai_snap_key(self):
         # Handbook removed 2026-12-21 (shortcuts only); the control

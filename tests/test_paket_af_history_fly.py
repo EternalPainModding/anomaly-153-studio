@@ -78,8 +78,8 @@ class TestRmbFlyWiring(unittest.TestCase):
         self.assertIn("if (rmbFlyActive && FLY_CODES.includes(e.code))", self.index)
         self.assertIn("rmbFlyActive ? (flyKeys['KeyW']", self.index)
         self.assertIn("rmbFlyActive ? (flyKeys['KeyE']", self.index)
-        # Gizmo meanings outside the hold are untouched.
-        self.assertIn("if (keyLower === 'w' || e.key === '1') setGizmoMode('translate')",
+        # Gizmo meanings outside the hold are untouched (delegated to gizmo_transform.js).
+        self.assertIn("if (keyLower === 'w' || e.key === '1') gizmo.setGizmoMode('translate')",
                       self.index)
 
     def test_release_and_blur_clear_fly_keys(self):
