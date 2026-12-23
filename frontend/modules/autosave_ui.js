@@ -17,7 +17,6 @@
  *     fetchJson: (url, init) => window.fetch(url, init).then(r => r.json().catch(() => ({}))),
  *     showToast: (msg, isError) => window.showStudioToast?.(msg, isError),
  *     t: (key) => tr(key),
- *     lang: () => window.currentLang,
  *   });
  *   ui.syncBadgeUI("14:32:01"); ui.toggleAutosave(); ui.startPeriodic();
  *
@@ -31,12 +30,9 @@
 // shared I18N_V010 dictionary (frontend/modules/i18n.js).
 const DEFAULT_T = (key) => String(key);
 
-// EN/RU toast messages for the enable/disable toggle (user-facing,
-// language-gated exactly as before the split).
+// EN-only toast messages for the enable/disable toggle.
 const TOAST_ON_EN = "Meta-Autosave enabled (level/campaign only, every 15s)";
-const TOAST_ON_RU = "Мета-автосохранение включено (Level/Campaign, каждые 15 сек)";
 const TOAST_OFF_EN = "Meta-Autosave disabled";
-const TOAST_OFF_RU = "Мета-автосохранение выключен";
 const TOAST_BACKUP_FAIL_EN = "Meta-autosave saved to the backend, but the browser backup could not be written (storage blocked/full).";
 
 export function createStudioAutosaveUI(opts = {}) {
@@ -49,7 +45,6 @@ export function createStudioAutosaveUI(opts = {}) {
     fetchJson = async (_url, _init) => ({ ok: false }),
     showToast = () => {},
     t = DEFAULT_T,
-    lang = () => "en",
     intervalMs = 15000,
   } = opts;
 
@@ -135,9 +130,8 @@ export function createStudioAutosaveUI(opts = {}) {
       persisted = false;
     }
     syncBadgeUI();
-    const isRu = lang() === "ru";
     const msg =
-      (enabled ? (isRu ? TOAST_ON_RU : TOAST_ON_EN) : (isRu ? TOAST_OFF_RU : TOAST_OFF_EN))
+      (enabled ? TOAST_ON_EN : TOAST_OFF_EN)
       + (persisted ? "" : " (session only -- browser storage unavailable, this choice will not survive a restart)");
     showToast(msg, !persisted);
     if (enabled) {

@@ -6,8 +6,7 @@
    Two project-workspace actions extracted verbatim (behaviour-wise) from
    frontend/studio_v010_alpha.js (old window.runLuaPlacerSimulation,
    approx. lines 715-757, and window.openExportDb0Modal, approx. lines
-   788-827). All strings (EN + RU opt-in via getLang()) moved unchanged --
-   zero strings invented or translated here.
+   788-827). All strings moved unchanged -- zero strings invented or translated here.
 
    Plain ES module: no DOM/fetch at load time -- every side effect goes
    through injected getters/callbacks, so it loads headless under Node and
@@ -23,7 +22,6 @@ export function createStudioProjectActions(opts = {}) {
     opts.fetch || (typeof window !== "undefined" ? window.fetch : undefined);
   const pollConsoleLogs = opts.pollConsoleLogs || (() => Promise.resolve());
   const showToast = opts.showToast || ((msg) => {});
-  const getLang = opts.getLang || (() => "en");
   const getActiveProjectId = opts.getActiveProjectId || (() => "default");
   const getStatusBadgeEl = opts.getStatusBadgeEl;
   const backendError = opts.backendError || ((_d, status) => `HTTP ${status}`);
@@ -71,7 +69,6 @@ export function createStudioProjectActions(opts = {}) {
   }
 
   async function openExportDb0Modal(customProjId, customArchiveName) {
-    const isRu = getLang() === "ru";
     const projId = customProjId || getActiveProjectId();
     const archName = customArchiveName || `zzz_${projId.toLowerCase()}.db0`;
     let res;
@@ -98,9 +95,7 @@ export function createStudioProjectActions(opts = {}) {
     await pollConsoleLogs();
     if (res.ok) {
       showToast?.(
-        isRu
-          ? `Успешно упакован ${res.archive_name} (${res.size_bytes} Б, файлов в TOC: ${res.verified_toc_count})`
-          : `Exported ${res.archive_name} (${res.size_bytes} B, verified TOC entries: ${res.verified_toc_count})`,
+        `Exported ${res.archive_name} (${res.size_bytes} B, verified TOC entries: ${res.verified_toc_count})`,
         false
       );
     } else {
@@ -131,7 +126,6 @@ if (typeof window !== "undefined" && !window.studioProjectActions) {
     fetch: window.fetch,
     pollConsoleLogs: window.pollConsoleLogs,
     showToast: window.showStudioToast,
-    getLang: () => window.currentLang,
     getActiveProjectId: () => window.activeStudioProjectId || "default",
     getStatusBadgeEl: () => document.getElementById("lblLuaPlacerStatus3D"),
     backendError: window.studioBackendError,

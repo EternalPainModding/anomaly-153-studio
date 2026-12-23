@@ -18,7 +18,7 @@
  *   const panel = createStudioConsolePanel({ window });
  *   panel.inject();                     // build the DOM panel once
  *   panel.setCollapsed(false);
- *   panel.appendLog("INFO", "Spawn placed.", "Объект размещён", "ui");
+ *   panel.appendLog("INFO", "Spawn placed.", "Object placed", "ui");
  *   panel.poll();                       // GET /api/console_logs?since_id=...
  */
 
@@ -30,7 +30,7 @@ const MAX_CONSOLE_CACHE = 500;
 /*
  * Create a console panel. `win` is the browser window (or a test fake) and
  * supplies document, studioFetchJson, showStudioToast, studioCopyText,
- * escapeHtml, currentLang, dispatchEvent and validateCurrentStudioGraph.
+ * escapeHtml, dispatchEvent and validateCurrentStudioGraph.
  * Everything is pure given `win`, so the module loads under Node without
  * a real window.
  */
@@ -41,7 +41,6 @@ export function createStudioConsolePanel(opts = {}) {
   const showToast = opts.showToast || (win && win.showStudioToast);
   const copyText = opts.copyText || (win && win.studioCopyText);
   const escapeHtml = opts.escapeHtml || (win && win.escapeHtml);
-  const getLang = opts.getLang || (win && (() => String(win.currentLang || "en")));
   const dispatchEvent = opts.dispatchEvent
     || (win && typeof win.dispatchEvent === "function" && ((ev) => win.dispatchEvent(ev)));
 
@@ -61,7 +60,6 @@ export function createStudioConsolePanel(opts = {}) {
     const body = doc && doc.getElementById("studioConsoleBody");
     const badge = doc && doc.getElementById("studioConsoleCountBadge");
     if (!body) return;
-    const isRu = getLang() === "ru";
     const filtered = consoleLogsCache.filter((l) => {
       if (consoleFilter === "ALL") return true;
       if (consoleFilter === "SPAWN_CHECK") return l.category === "spawn_check";
@@ -235,17 +233,17 @@ export function createStudioConsolePanel(opts = {}) {
     panel.innerHTML = `
       <div id="studioConsoleDragBar" style="height:28px;background:#202326;border-bottom:1px solid #303438;display:flex;align-items:center;justify-content:space-between;padding:0 12px;cursor:ns-resize;user-select:none;">
         <div style="display:flex;align-items:center;gap:8px;">
-          <span id="studioConsoleTitleText" style="font-size:11.5px;font-weight:700;color:#8ab8b8;">${escapeHtml(getLang() === "ru" ? "Консоль логов" : "Console Log")}</span>
+          <span id="studioConsoleTitleText" style="font-size:11.5px;font-weight:700;color:#8ab8b8;">${escapeHtml("Console Log")}</span>
           <span id="studioConsoleCountBadge" style="font-size:10px;background:#303438;color:#a3a49b;padding:1px 6px;border-radius:4px;">0</span>
         </div>
         <div style="display:flex;align-items:center;gap:4px;">
-          <button class="btn console-filter-btn active" data-filter="ALL" style="padding:2px 7px;font-size:10.5px;">${escapeHtml(getLang() === "ru" ? "Все" : "All")}</button>
-          <button class="btn console-filter-btn" data-filter="INFO" style="padding:2px 7px;font-size:10.5px;">${escapeHtml(getLang() === "ru" ? "Инфо" : "Info")}</button>
-          <button class="btn console-filter-btn" data-filter="WARN" style="padding:2px 7px;font-size:10.5px;">${escapeHtml(getLang() === "ru" ? "ПРЕД." : "Warn")}</button>
-          <button class="btn console-filter-btn" data-filter="ERROR" style="padding:2px 7px;font-size:10.5px;">${escapeHtml(getLang() === "ru" ? "ОШИБКА" : "Error")}</button>
-          <button class="btn console-filter-btn" data-filter="SPAWN_CHECK" style="padding:2px 7px;font-size:10.5px;color:#a9b287;">${escapeHtml(getLang() === "ru" ? "Проверка" : "Spawn Check")}</button>
-          <button class="btn" id="btnConsoleClear" style="padding:2px 7px;font-size:10.5px;margin-left:6px;">${escapeHtml(getLang() === "ru" ? "Очистить" : "Clear")}</button>
-          <button class="btn" id="btnConsoleCopy" style="padding:2px 7px;font-size:10.5px;">${escapeHtml(getLang() === "ru" ? "Копировать" : "Copy")}</button>
+          <button class="btn console-filter-btn active" data-filter="ALL" style="padding:2px 7px;font-size:10.5px;">${escapeHtml("All")}</button>
+          <button class="btn console-filter-btn" data-filter="INFO" style="padding:2px 7px;font-size:10.5px;">${escapeHtml("Info")}</button>
+          <button class="btn console-filter-btn" data-filter="WARN" style="padding:2px 7px;font-size:10.5px;">${escapeHtml("Warn")}</button>
+          <button class="btn console-filter-btn" data-filter="ERROR" style="padding:2px 7px;font-size:10.5px;">${escapeHtml("Error")}</button>
+          <button class="btn console-filter-btn" data-filter="SPAWN_CHECK" style="padding:2px 7px;font-size:10.5px;color:#a9b287;">${escapeHtml("Spawn Check")}</button>
+          <button class="btn" id="btnConsoleClear" style="padding:2px 7px;font-size:10.5px;margin-left:6px;">${escapeHtml("Clear")}</button>
+          <button class="btn" id="btnConsoleCopy" style="padding:2px 7px;font-size:10.5px;">${escapeHtml("Copy")}</button>
           <button class="btn" id="btnConsoleCollapse" style="padding:2px 7px;font-size:10.5px;">▼</button>
         </div>
       </div>
@@ -319,7 +317,7 @@ export function createStudioConsolePanel(opts = {}) {
         if (fetchJson) {
           await fetchJson("/api/sdk/hot_reload", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
         }
-        showToast && showToast(getLang() === "ru" ? "Горячая перезагрузка VFS выполнена" : "Hot-Reload VFS complete", false);
+        showToast && showToast("Hot-Reload VFS complete", false);
       } catch (err) {
         showToast && showToast(`Hot-Reload failed: ${(err && err.message) || err}`, true);
       }
@@ -351,11 +349,11 @@ export function createStudioConsolePanel(opts = {}) {
     if (copyBtn) copyBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
       const text = consoleLogsCache
-        .map((l) => `[${l.ts}] [${l.level}] ${getLang() === "ru" ? (l.msg_ru || l.msg_en) : l.msg_en}`)
+        .map((l) => `[${l.ts}] [${l.level}] ${l.msg_en}`)
         .join("\n");
       const res = await (copyText ? copyText(text) : { ok: false, error: "no copy" });
       showToast && showToast(res.ok
-        ? (getLang() === "ru" ? "Журнал скопирован в буфер обмена" : "Console log copied to clipboard")
+        ? "Console log copied to clipboard"
         : `Copy failed (${res.error}) -- console log not copied.`, !res.ok);
     });
 

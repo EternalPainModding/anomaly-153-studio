@@ -2024,7 +2024,7 @@
     // must be named, not vanish.
     if (window.appendStudioLog) {
       window.appendStudioLog("INFO", msg,
-        `Связь узлов: "${fromId}" (${typeLabel} OUT) -> "${toId}" (${typeLabel} IN)`,
+        `Graph link: "${fromId}" (${typeLabel} OUT) -> "${toId}" (${typeLabel} IN)`,
         "graph");
     }
     return true;
@@ -2081,7 +2081,7 @@
     (window.showStudioToast || console.log)(msg, false);
     if (window.appendStudioLog) {
       window.appendStudioLog("INFO", msg,
-        `Удалена связь "${fromId}" -> "${toId}"`, "graph");
+        `Deleted link "${fromId}" -> "${toId}"`, "graph");
     }
     scheduleLiveGraphValidation();
     return true;
@@ -2220,13 +2220,12 @@
       const isDialogNode = activeSubTab === "dialogs" || String(n.id).startsWith("phr_");
       const depthCol = typeof n.depth_col === "number" ? n.depth_col : idx;
       const rawTextEn = (n.descr_text || n.descr_en || n.text_en || n.title_text || "").trim();
-      const rawTextRu = (n.descr_ru || n.title_ru || "").trim();
-      const displayBody = window.currentLang === "ru" ? (rawTextRu || rawTextEn) : (rawTextEn || rawTextRu);
+      const displayBody = rawTextEn;
 
       let hdrBg = "linear-gradient(90deg,#174b50,#202326)";
       let hdrBorder = "#174b50";
       let badgeLabel = `Task #${idx + 1}`;
-      let headerTitle = (window.currentLang === "ru" ? (n.title_ru || n.title || n.title_text) : (n.title_en || n.title_text || n.title)) || n.id;
+      let headerTitle = (n.title_en || n.title_text || n.title) || n.id;
 
       if (isDialogNode) {
         const phrNum = String(n.id).replace(/^phr_/, "");
@@ -2795,9 +2794,6 @@
         <label style="font-size:12px;">Dialog Text (EN):
           <textarea id="qiDescrEn" class="search-box" rows="4" placeholder="Enter English dialogue line..." style="margin-top:4px;font-family:inherit;">${escapeHtml(n.descr_text || n.descr_en || n.title_text || "")}</textarea>
         </label>
-        <label style="font-size:12px;">Dialog Text (RU):
-          <textarea id="qiDescrRu" class="search-box" rows="4" placeholder="Введите текст реплики на русском..." style="margin-top:4px;font-family:inherit;">${escapeHtml(n.descr_ru || n.title_ru || "")}</textarea>
-        </label>
 
         <div style="background:#1d2123;border:1px solid #174b50;border-radius:6px;padding:9px;display:flex;flex-direction:column;gap:6px;">
           <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Next Phrase Links (OUT -> IN)</div>
@@ -2836,8 +2832,6 @@
         n.descr_text = document.getElementById("qiDescrEn")?.value || "";
         n.descr_en = n.descr_text;
         n.title_text = n.descr_text;
-        n.descr_ru = document.getElementById("qiDescrRu")?.value || "";
-        n.title_ru = n.descr_ru;
         n.cond = document.getElementById("qiCond0")?.value || "";
         n.on_complete = document.getElementById("qiOnComplete")?.value || "";
         renderBlueprintGraph();
@@ -2926,7 +2920,7 @@
         <div style="display:flex;gap:5px;">
           <select id="qiTemplateSelect" class="search-box" style="flex:1;font-size:11px;padding:4px 6px;">
             <option value="">-- Choose a Quest Template --</option>
-            ${templates.map((t) => `<option value="${escapeHtml(t.id)}" ${n._appliedTplId === t.id ? "selected" : ""}>${escapeHtml(window.currentLang === "ru" ? (t.name_ru || t.label_ru || t.title_ru || t.name_en || t.label_en || t.id) : (t.name_en || t.label_en || t.title_en || t.id))}</option>`).join("")}
+            ${templates.map((t) => `<option value="${escapeHtml(t.id)}" ${n._appliedTplId === t.id ? "selected" : ""}>${escapeHtml(t.name_en || t.label_en || t.title_en || t.id)}</option>`).join("")}
           </select>
           <button class="btn primary" id="btnApplyQuestTpl" style="padding:4px 9px;font-size:11px;white-space:nowrap;">Apply</button>
         </div>
@@ -3028,14 +3022,8 @@
       <label style="font-size:12px;">Title (EN <code>${escapeHtml(n.title_id || "")}</code>):
         <input type="text" id="qiTitleEn" class="search-box" value="${escapeHtml(n.title_text || n.title_en || n.text_en || n.title || "")}" style="margin-top:3px;">
       </label>
-      <label style="font-size:12px;">Title (RU):
-        <input type="text" id="qiTitleRu" class="search-box" value="${escapeHtml(n.title_ru || n.text_ru || "")}" style="margin-top:3px;">
-      </label>
       <label style="font-size:12px;">Description / Briefing (EN):
         <textarea id="qiDescrEn" class="search-box" rows="3" style="margin-top:3px;font-family:inherit;">${escapeHtml(n.descr_text || n.descr_en || n.text_en || "")}</textarea>
-      </label>
-      <label style="font-size:12px;">Description / Briefing (RU):
-        <textarea id="qiDescrRu" class="search-box" rows="3" style="margin-top:3px;font-family:inherit;">${escapeHtml(n.descr_ru || n.text_ru || "")}</textarea>
       </label>
       <label style="font-size:12px;">Target Functor / Condlist (Auto-generated or Manual):
         <input type="text" id="qiTarget" class="search-box" value="${escapeHtml(n.target_functor || "")}" style="margin-top:3px;font-family:monospace;font-size:11px;">
@@ -3190,10 +3178,8 @@
       n.title_en = tpl.title_en || tpl.name_en || n.title_en;
       n.title_text = n.title_en;
       n.title = n.title_en;
-      n.title_ru = tpl.title_ru || tpl.name_ru || n.title_ru;
       n.descr_en = tpl.descr_en || n.descr_en;
       n.descr_text = n.descr_en;
-      n.descr_ru = tpl.descr_ru || n.descr_ru;
       n.cond_0 = "";
       renderBlueprintGraph();
       selectBlueprintNode(n);
@@ -3216,7 +3202,6 @@
       const customName = (document.getElementById("qiCustomTplName")?.value || document.getElementById("qiTitleEn")?.value || "Custom Template").trim();
       const payload = {
         name_en: customName,
-        name_ru: document.getElementById("qiTitleRu")?.value || customName,
         archetype: document.getElementById("qiArchetype")?.value || "fetch_return",
         giver_id: document.getElementById("qiGiverId")?.value || "",
         target_smart: document.getElementById("qiTargetSmart")?.value || "",
@@ -3226,9 +3211,7 @@
         reward_goodwill: parseInt(document.getElementById("qiRewardGoodwill")?.value || "50", 10) || 50,
         reward_stash: Boolean(document.getElementById("qiRewardStash")?.checked),
         title_en: document.getElementById("qiTitleEn")?.value || "",
-        title_ru: document.getElementById("qiTitleRu")?.value || "",
         descr_en: document.getElementById("qiDescrEn")?.value || "",
-        descr_ru: document.getElementById("qiDescrRu")?.value || "",
         target_functor: document.getElementById("qiTarget")?.value || "",
         cond: document.getElementById("qiCond0")?.value || "",
         on_complete: document.getElementById("qiOnComplete")?.value || "",
@@ -3397,9 +3380,7 @@
         return;
       }
       n.title_en = document.getElementById("qiTitleEn").value;
-      n.title_ru = document.getElementById("qiTitleRu").value;
       n.descr_en = document.getElementById("qiDescrEn").value;
-      n.descr_ru = document.getElementById("qiDescrRu").value;
       n.target_functor = document.getElementById("qiTarget").value;
       n.cond_0 = document.getElementById("qiCond0")?.value || "";
       n.on_complete = document.getElementById("qiOnComplete").value;
@@ -3423,10 +3404,6 @@
           strings_en: {
             [n.title_id || "st_" + n.id + "_title"]: n.title_en,
             [n.descr_id || "st_" + n.id + "_descr"]: n.descr_en,
-          },
-          strings_ru: {
-            [n.title_id || "st_" + n.id + "_title"]: n.title_ru,
-            [n.descr_id || "st_" + n.id + "_descr"]: n.descr_ru,
           },
         }),
         });
@@ -3597,7 +3574,6 @@
       inspectLoadscreenTip({
         id: `ls_tip_${nextNum}`,
         eng: "New Stalker survival tip for Anomaly 1.5.3...",
-        rus: "Новый совет для выживания в Зоне...",
       });
     });
 
@@ -3681,8 +3657,6 @@
         descr_id: "st_" + newId + "_descr",
         title_en: "New Custom Anomaly Task (" + newId + ")",
         descr_en: "Retrieve the target item or complete the objective in the Zone.",
-        title_ru: "Новое задание в Зоне (" + newId + ")",
-        descr_ru: "Выполните поручение в Зоне.",
         storyline: false,
         custom: true,
         prior: 25,
@@ -3755,9 +3729,7 @@
       // Read live Inspector inputs if currently open for this node
       const liveId = (document.getElementById("qiNodeId")?.value || qn.id || "custom_quest").trim();
       const liveTitleEn = document.getElementById("qiTitleEn")?.value ?? (qn.title_en || qn.title_text || qn.title || liveId);
-      const liveTitleRu = document.getElementById("qiTitleRu")?.value ?? (qn.title_ru || liveTitleEn);
       const liveDescrEn = document.getElementById("qiDescrEn")?.value ?? (qn.descr_en || qn.descr_text || "");
-      const liveDescrRu = document.getElementById("qiDescrRu")?.value ?? (qn.descr_ru || liveDescrEn);
       const liveTarget = document.getElementById("qiTarget")?.value ?? (qn.target_functor || "esc_smart_terrain_7_11");
       const liveCond0 = document.getElementById("qiCond0")?.value ?? (qn.cond_0 || "complete");
       const liveOnComp = document.getElementById("qiOnComplete")?.value ?? (qn.on_complete || "%=reward_random_money(4500:6000)%");
@@ -3773,10 +3745,8 @@
           id: liveId,
           title: qn.title_id || `st_${liveId}_title`,
           title_text: liveTitleEn,
-          title_ru: liveTitleRu,
           descr: qn.descr_id || `st_${liveId}_descr`,
           descr_text: liveDescrEn,
-          descr_ru: liveDescrRu,
           icon: qn.icon || "ui_inGame2_Put_v_pripyat",
           prior: qn.prior || 25,
           storyline: Boolean(qn.storyline),
@@ -4667,8 +4637,6 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         trigger_cond: "on_actor_inside",
         title_en: `Objective #${idx} on ${lvl}`,
         descr_en: `Reach sector (${pt.x.toFixed(0)}, ${pt.z.toFixed(0)}) and secure the area.`,
-        title_ru: `Цель #${idx} (${lvl})`,
-        descr_ru: `Достигните сектора (${pt.x.toFixed(0)}, ${pt.z.toFixed(0)}) и зачистите периметр.`,
       };
 
       // Auto-chain consecutive waypoints like Zone 3D Director!
@@ -4839,9 +4807,6 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
             ? `<label>Quest Title (EN):
                  <input type="text" id="edTitleEn" class="search-box" value="${escapeHtml(ent.title_en || "")}">
                </label>
-               <label>Quest Title (RU):
-                 <input type="text" id="edTitleRu" class="search-box" value="${escapeHtml(ent.title_ru || "")}">
-               </label>
                <label>Quest Description (EN):
                  <textarea id="edDescrEn" class="search-box" rows="3">${escapeHtml(ent.descr_en || "")}</textarea>
                </label>`
@@ -4860,7 +4825,6 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       if (document.getElementById("edTrigCond")) ent.trigger_cond = document.getElementById("edTrigCond").value;
       if (document.getElementById("edMoveState")) ent.move_state = document.getElementById("edMoveState").value;
       if (document.getElementById("edTitleEn")) ent.title_en = document.getElementById("edTitleEn").value;
-      if (document.getElementById("edTitleRu")) ent.title_ru = document.getElementById("edTitleRu").value;
       if (document.getElementById("edDescrEn")) ent.descr_en = document.getElementById("edDescrEn").value;
       rebuildEden3DObjects();
     });

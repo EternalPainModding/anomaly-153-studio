@@ -140,13 +140,11 @@
     const langSel = document.getElementById("langSelect");
     if (langSel) {
       langSel.innerHTML = `
-        <option value="en" ${window.currentLang === "en" ? "selected" : ""}>EN (English)</option>
-        <option value="ru" ${window.currentLang === "ru" ? "selected" : ""}>RU (Exp)</option>
+        <option value="en" selected>EN (English)</option>
       `;
       langSel.addEventListener("change", (e) => {
-        const newLang = e.target.value === "ru" ? "ru" : "en";
-        window.currentLang = newLang;
-        window.studioStorageSet("anomaly_studio_lang", newLang); // Paket AQ
+        window.currentLang = "en";
+        window.studioStorageSet("anomaly_studio_lang", "en"); // Paket AQ
         // Paket AM: was silent -- the UI switched language but
         // the backend kept the old one, so the next start (or a
         // settings save) silently reverted it.
@@ -160,7 +158,7 @@
             true);
         });
         refreshV010Labels();
-        window.scrubGermanStrings?.();
+        
         window.renderConsoleLogs?.();
       });
     }
@@ -266,9 +264,7 @@
         window.setStudioConsoleCollapsed(false);
       }
       const msg =
-        window.currentLang === "ru"
-          ? `Проверка завершена: ${res.pass_count} УСПЕШНО, ${res.warn_count} ПРЕДУПР., ${res.fail_count} ОШИБОК`
-          : `Spawn & Load Check complete: ${res.pass_count} PASS, ${res.warn_count} WARN, ${res.fail_count} FAIL`;
+        `Spawn & Load Check complete: ${res.pass_count} PASS, ${res.warn_count} WARN, ${res.fail_count} FAIL`;
       window.showStudioToast?.(msg, res.fail_count > 0);
       // Paket S QA-06: the pack tab's own result log must show the
       // outcome too, not stay on "Ready..." after its button ran.
@@ -342,7 +338,7 @@
         // previous project as if it were confirmed current.
         const btn = document.getElementById("btnV010ProjectMgr");
         if (btn) {
-          btn.textContent = (window.currentLang === "ru" ? "Проект: ?" : "Project: ?")
+          btn.textContent = "Project: ?"
             + " (backend error)";
           btn.title = "Active project could not be loaded ("
             + window.studioBackendError(data, r.status)
@@ -358,14 +354,14 @@
         const btn = document.getElementById("btnV010ProjectMgr");
         const count = data.active_summary?.stats?.placed_objects_count ?? 0;
         if (btn) {
-          btn.textContent = (window.currentLang === "ru" ? "Проект: " : "Project: ") + window.activeStudioProjectId + ` (${count})`;
+          btn.textContent = "Project: " + window.activeStudioProjectId + ` (${count})`;
           btn.title = "";
         }
       }
     } catch (e) {
       const btn = document.getElementById("btnV010ProjectMgr");
       if (btn) {
-        btn.textContent = (window.currentLang === "ru" ? "Проект: ?" : "Project: ?")
+        btn.textContent = "Project: ?"
           + " (backend error)";
         btn.title = "Active project could not be loaded ("
           + String((e && e.message) || e)
@@ -3225,14 +3221,14 @@
     setupResizableQuestInspector();
     window.injectConsolePanel?.();
     inject3DPlacementBar();
-    window.scrubGermanStrings?.();
+    
 
     // Open Tab #1 (Story, Dialog & Quest Builder) by default on startup
     setTimeout(() => {
       setupTopControlsAndTabOrder();
       setupResizableQuestInspector();
       inject3DPlacementBar();
-      window.scrubGermanStrings?.();
+      
       if (typeof window.switchTab === "function") {
         const reqTab = new URLSearchParams(window.location.search).get("tab") || "quests";
         window.switchTab(reqTab);

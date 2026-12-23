@@ -486,28 +486,6 @@ class TestProjectManagerExtracted(unittest.TestCase):
         self.assertRegex(V010, r"await mgr\.open\(\)")
 
 
-class TestGermanScrubberExtracted(unittest.TestCase):
-    def test_german_scrubber_lives_in_its_own_module(self):
-        MOD = read("modules/german_scrubber.js")
-        V010 = read("studio_v010_alpha.js")
-        INDEX = read("index.html")
-        # Single implementation: pair table, scrubber function and factory live in the module.
-        self.assertIn("export const DE_TO_EN_RU", MOD)
-        self.assertIn("export function scrubGermanStrings", MOD)
-        self.assertIn("export function createStudioGermanScrubber", MOD)
-        self.assertIn("window.createStudioGermanScrubber", MOD)
-        self.assertIn("window.scrubGermanStrings", MOD)
-        # The shell loads the module before the monoliths.
-        self.assertIn('/modules/german_scrubber.js', INDEX)
-        # The monolith no longer carries the German table or the scrubber body.
-        self.assertNotIn("DE_TO_EN_RU", V010)
-        self.assertNotIn("function scrubGermanStrings", V010)
-        self.assertNotIn("Lade-Tipps", V010)
-        self.assertNotIn("Dialoge", V010)
-        # Every former call site delegates to the module at call time (3 sites).
-        self.assertEqual(V010.count("window.scrubGermanStrings?.();"), 3)
-
-
 class TestProjectActionsExtracted(unittest.TestCase):
     def test_project_actions_live_in_their_own_module(self):
         MOD = read("modules/project_actions.js")
@@ -522,14 +500,14 @@ class TestProjectActionsExtracted(unittest.TestCase):
         self.assertIn("/api/export_db0", MOD)
         self.assertIn("Lua Placer simulation failed", MOD)
         self.assertIn(".db0 export failed", MOD)
-        self.assertIn("Успешно упакован", MOD)
+        self.assertIn("Exported ", MOD)
         # The shell loads the module before the monoliths.
         self.assertIn('/modules/project_actions.js', INDEX)
         # The monolith no longer carries the inline fetch bodies or badge logic.
         self.assertNotIn("simulate_lua_spawns", V010)
         self.assertNotIn("PASS: ${res.spawned_first_update}", V010)
         self.assertNotIn("No PASS result", V010)
-        self.assertNotIn("Успешно упакован", V010)
+        self.assertNotIn("Exported ", V010)
         # The legacy names stay wired as thin call-time delegates to the module singleton.
         self.assertRegex(V010, r"window\.runLuaPlacerSimulation[\s\S]{0,120}window\.studioProjectActions")
         self.assertRegex(V010, r"window\.openExportDb0Modal[\s\S]{0,120}window\.studioProjectActions")

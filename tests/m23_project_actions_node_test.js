@@ -187,11 +187,11 @@ check("openExportDb0Modal: defaults projId + archiveName from getActiveProjectId
   assert.strictEqual(body.archive_name, "zzz_default.db0");
 });
 
-check("openExportDb0Modal: RU locale shows RU toast", async () => {
-  const o = makeOpts({ getLang: () => "ru" });
+check("openExportDb0Modal: EN locale shows EN toast", async () => {
+  const o = makeOpts({ getLang: () => "en" });
   const api = createStudioProjectActions(o);
   await api.openExportDb0Modal("m", "a.db0");
-  assert.ok(o.fetch.toasts().some((t) => t.msg.includes("Успешно") && !t.isError));
+  assert.ok(o.fetch.toasts().some((t) => t.msg.includes("Exported") && !t.isError));
 });
 
 check("openExportDb0Modal: ok:false body shows Export failed toast", async () => {

@@ -24,7 +24,6 @@
    *       window.openCrossPlatformDirPicker?.(targetId, title),
    *     setShowExperimentalLabs: (checked) => window.setShowExperimentalLabs?.(checked),
    *     getStorage: (key, def) => window.studioStorageGet?.(key, def),
-   *     getLang: () => window.currentLang,
    *     escapeHtml: (s) => window.escapeHtml(s),
    *   });
    *   modal.open(isFirstRunPrompt);
@@ -37,8 +36,6 @@
 
 "use strict";
 
-const DEFAULT_GET_LANG = () => "en";
-
 export function createStudioSettingsModal(opts = {}) {
   const doc = opts.document;
   const fetch = opts.fetch;
@@ -49,7 +46,6 @@ export function createStudioSettingsModal(opts = {}) {
   const openCrossPlatformDirPicker = opts.openCrossPlatformDirPicker;
   const setShowExperimentalLabs = opts.setShowExperimentalLabs;
   const getStorage = opts.getStorage;
-  const getLang = opts.getLang || DEFAULT_GET_LANG;
   const escapeHtml = opts.escapeHtml;
 
   let modal = null;
@@ -104,7 +100,6 @@ export function createStudioSettingsModal(opts = {}) {
     const val = r.validation || {};
     const importableMods = modsRes.mods || [];
     const importableModsError = modsRes.mods_error || "";
-    const isRu = getLang() === "ru";
     const showFirstRunBanner =
       isFirstRunPrompt || !st.first_run_completed || !val.anomaly_valid;
 
@@ -114,14 +109,14 @@ export function createStudioSettingsModal(opts = {}) {
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303438;padding-bottom:10px;">
           <div>
             <h3 style="margin:0;color:#8ab8b8;font-size:16px;">
-              ${isRu ? "Настройка Путей, Папок Модов и Импорт из MO2 (Linux и Windows)" : "Workspace Paths, Input/Output Folders & MO2 Mod Importer (Linux & Windows)"}
+              ${escapeHtml("Workspace Paths, Input/Output Folders & MO2 Mod Importer (Linux & Windows)")}
             </h3>
             <p style="font-size:11.5px;color:#a3a49b;margin:4px 0 0;">
-              ${isRu ? "Прямое чтение архивов .db0 из папки игры (распаковка unpacked/ не требуется)." : "Direct .db0 VFS archive reader (zero unpacked/ folder required). Works natively on Linux and Windows."}
+              Direct .db0 VFS archive reader (zero unpacked/ folder required). Works natively on Linux and Windows.
             </p>
           </div>
           <button class="btn" id="btnAutoDetectPaths" style="font-size:11px;border-color:#8ab8b8;color:#8ab8b8;">
-            ${isRu ? "Авто-Поиск Путей" : "Auto-Detect Paths"}
+            Auto-Detect Paths
           </button>
         </div>
 
@@ -136,12 +131,8 @@ export function createStudioSettingsModal(opts = {}) {
         ${
           showFirstRunBanner
             ? `<div style="background:#202326;border:1px solid #174b50;border-radius:8px;padding:10px 12px;font-size:12px;color:#a9c8c4;">
-                <strong>${isRu ? "Первый запуск Anomaly Studio:" : "First-Launch Setup Wizard:"}</strong>
-                ${
-                  isRu
-                    ? "Укажите путь к S.T.A.L.K.E.R. Anomaly 1.5.3, папку Mod Organizer 2 (опционально) и папки ввода/вывода модов."
-                    : "Please verify or select your S.T.A.L.K.E.R. Anomaly 1.5.3 installation path, Mod Organizer 2 (MO2) directory, Addons Input folder, and Mods Output folder."
-                }
+                <strong>First-Launch Setup Wizard:</strong>
+                "Please verify or select your S.T.A.L.K.E.R. Anomaly 1.5.3 installation path, Mod Organizer 2 (MO2) directory, Addons Input folder, and Mods Output folder."
               </div>`
             : ""
         }
@@ -149,7 +140,7 @@ export function createStudioSettingsModal(opts = {}) {
         <!-- 1. Anomaly 1.5.3 Path -->
         <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
           <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
-            1. ${isRu ? "Путь к S.T.A.L.K.E.R. Anomaly 1.5.3 (обязательно):" : "S.T.A.L.K.E.R. Anomaly 1.5.3 Installation Path (Required):"}
+            1. S.T.A.L.K.E.R. Anomaly 1.5.3 Installation Path (Required):
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
             <input id="inpSettingAnomalyPath" type="text" class="search-box" style="flex:1;margin:0;" placeholder="C:\Games\Anomaly-1.5.3 or /path/to/Anomaly" value="${escapeHtml(st.anomaly_path || "")}">
@@ -164,7 +155,7 @@ export function createStudioSettingsModal(opts = {}) {
         <!-- 2. Mod Organizer 2 (MO2) Path -->
         <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
           <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
-            2. ${isRu ? "Путь к Mod Organizer 2 / MO2 (для импорта и деплоя модов):" : "Mod Organizer 2 (MO2) Path (Optional, for MO2 mod import & direct deployment):"}
+            2. Mod Organizer 2 (MO2) Path (Optional, for MO2 mod import & direct deployment):
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
             <input id="inpSettingMo2Path" type="text" class="search-box" style="flex:1;margin:0;" placeholder="C:\Modding\MO2 or /path/to/MO2" value="${escapeHtml(st.mo2_path || "")}">
@@ -179,7 +170,7 @@ export function createStudioSettingsModal(opts = {}) {
         <!-- 3. Addons / Mods Input Folder -->
         <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
           <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
-            3. ${isRu ? "Входная Папка Аддонов / Модов (Addons / Mods Input Folder):" : "Addons / Mods Input Folder (Source folder for external addons & unpacked mods):"}
+            3. Addons / Mods Input Folder (Source folder for external addons & unpacked mods):
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
             <input id="inpSettingAddonsInputPath" type="text" class="search-box" style="flex:1;margin:0;" placeholder="Folder containing unpacked addons/mods to edit or merge" value="${escapeHtml(st.addons_input_path || "")}">
@@ -194,7 +185,7 @@ export function createStudioSettingsModal(opts = {}) {
         <!-- 4. Mods Output Folder -->
         <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
           <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
-            4. ${isRu ? "Выходная Папка Готовых Модов (Mods Output Folder):" : "Mods Output Folder (Target directory for built .db0 archives & mod packages):"}
+            4. Mods Output Folder (Target directory for built .db0 archives & mod packages):
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
             <input id="inpSettingModsOutputPath" type="text" class="search-box" style="flex:1;margin:0;" placeholder="Folder where exported .db0 / mod packages are written" value="${escapeHtml(st.mods_output_path || "")}">
@@ -210,7 +201,7 @@ export function createStudioSettingsModal(opts = {}) {
         <div style="background:#1d2123;border:1px solid #3b4044;border-radius:8px;padding:10px 12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <span style="font-size:12px;font-weight:700;color:#8ab8b8;">
-              ${isRu ? "Импорт Модов из Mod Organizer 2 (MO2) или Входной Папки Аддонов" : "Import Mod from Mod Organizer 2 (MO2) or Addons Input Folder"}
+              Import Mod from Mod Organizer 2 (MO2) or Addons Input Folder
             </span>
             <span style="font-size:11px;color:#a3a49b;">${importableMods.length} mods available</span>
           </div>
@@ -231,10 +222,10 @@ export function createStudioSettingsModal(opts = {}) {
             </select>
             <label style="font-size:11px;color:#bdbcb2;display:flex;align-items:center;gap:4px;cursor:pointer;">
               <input type="checkbox" id="chkImportAsNewProj" checked>
-              ${isRu ? "Создать как новый проект" : "Create as new Studio project"}
+              Create as new Studio project
             </label>
             <button class="btn primary" id="btnImportModNow" style="font-size:11px;" ${importableMods.length === 0 ? "disabled" : ""}>
-              ${isRu ? "Импортировать Мод" : "Import Selected Mod"}
+              Import Selected Mod
             </button>
           </div>
         </div>
@@ -251,8 +242,8 @@ export function createStudioSettingsModal(opts = {}) {
         </div>
 
         <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #303438;">
-          <button class="btn" id="btnCloseSettingsModal">${isRu ? "Закрыть" : "Close"}</button>
-          <button class="btn primary" id="btnSaveSettingsModal" style="font-weight:700;" ${settingsLoaded ? "" : "disabled title=\"Blocked: settings not loaded\""}>${isRu ? "Сохранить Все Пути и Проверить" : "Save & Validate All Paths"}</button>
+          <button class="btn" id="btnCloseSettingsModal">Close</button>
+          <button class="btn primary" id="btnSaveSettingsModal" style="font-weight:700;" ${settingsLoaded ? "" : "disabled title=\"Blocked: settings not loaded\""}>Save & Validate All Paths</button>
         </div>
       </div>
     `;
@@ -373,7 +364,6 @@ export function createStudioSettingsModal(opts = {}) {
             mo2_path,
             addons_input_path,
             mods_output_path,
-            language: getLang(),
           }),
         });
         res = await x.json().catch(() => null);

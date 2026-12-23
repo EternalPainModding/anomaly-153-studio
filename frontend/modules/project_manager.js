@@ -32,7 +32,6 @@
        getCurrentLevel: () => window.currentLevel,
        escapeHtml: window.escapeHtml,
        copyText: window.studioCopyText,
-       getLang: () => window.currentLang,
      });
      await mgr.open();
    ========================================================================= */
@@ -51,7 +50,6 @@ export function createStudioProjectManager(opts = {}) {
     getCurrentLevel,
     escapeHtml,
     copyText,
-    getLang,
   } = opts;
 
   let modal = null;
@@ -73,7 +71,6 @@ export function createStudioProjectManager(opts = {}) {
 
   async function open() {
     const m = ensureModal();
-    const isRu = getLang() === "ru";
     let projectLoadError = "";
     let data;
     try {
@@ -104,18 +101,18 @@ export function createStudioProjectManager(opts = {}) {
       <div style="width:940px;max-width:96vw;max-height:90vh;overflow:auto;resize:both;background:#202326;border:1px solid #8ab8b8;border-radius:10px;padding:18px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303438;padding-bottom:10px;">
           <div>
-            <h3 style="margin:0;color:#8ab8b8;font-size:16px;">${isRu ? "Менеджер Проектов (project.anomaly) и Генератор Lua Спавна" : "Project Workspace Manager (project.anomaly) & In-Game Lua Spawn Generator"}</h3>
+            <h3 style="margin:0;color:#8ab8b8;font-size:16px;">Project Workspace Manager (project.anomaly) & In-Game Lua Spawn Generator</h3>
             <div style="font-size:11px;color:#a3a49b;margin-top:3px;">
-              ${isRu ? "Базовые архивы Anomaly 1.5.3 (.db0) остаются 100% только для чтения. Каждый проект изолирован в projects/<id>/." : "Base Anomaly 1.5.3 .db0 archives stay 100% read-only. Each mod workspace is isolated in projects/<id>/."}
+              Base Anomaly 1.5.3 .db0 archives stay 100% read-only. Each mod workspace is isolated in projects/<id>/.
             </div>
           </div>
-          <button class="btn" id="btnCloseProjectModal">${isRu ? "Закрыть" : "Close"}</button>
+          <button class="btn" id="btnCloseProjectModal">Close</button>
         </div>
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
           <!-- Left: Active Project Manifest & Project List -->
           <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;">
-            <div style="font-size:12px;font-weight:700;color:#8ab8b8;">${isRu ? "Активный Проект (project.anomaly)" : "Active Project Manifest (project.anomaly)"}</div>
+            <div style="font-size:12px;font-weight:700;color:#8ab8b8;">Active Project Manifest (project.anomaly)</div>
             <div style="display:grid;grid-template-columns:110px 1fr;gap:6px;align-items:center;font-size:11.5px;">
               <span style="color:#a3a49b;">Project ID:</span>
               <code style="color:#a9b287;font-weight:700;">projects/${escapeHtml(act.project_id || "default")}/project.anomaly</code>
@@ -126,16 +123,16 @@ export function createStudioProjectManager(opts = {}) {
               <span style="color:#a3a49b;">Output .db0:</span>
               <input id="inpProjArchive" class="search-box" style="margin:0;" value="${escapeHtml(mf.archive_name || "zzz_default.db0")}">
             </div>
-            <label style="font-size:11px;color:#a3a49b;">${isRu ? "Описание мода:" : "Mod Description:"}</label>
+            <label style="font-size:11px;color:#a3a49b;">Mod Description:</label>
             <textarea id="inpProjDesc" class="search-box" style="width:100%;min-height:52px;resize:both;margin:0;font-family:sans-serif;">${escapeHtml(mf.description || "")}</textarea>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
-              <button class="btn primary" id="btnSaveProjManifest" style="font-size:11px;">${isRu ? "Сохранить project.anomaly + Lua" : "Save project.anomaly & Generate Lua"}</button>
-              <button class="btn" id="btnSnapProjManifest" style="font-size:11px;border-color:#8ab8b8;color:#8ab8b8;">${isRu ? "Создать Снапшот" : "Save Snapshot"}</button>
-              <button class="btn primary" id="btnExportProjDb0Now" style="background:#7d8a5f;border-color:#51583b;color:#2e3527;font-size:11px;font-weight:700;">${isRu ? "Собрать .db0 Архив" : "Build & Export .db0"}</button>
+              <button class="btn primary" id="btnSaveProjManifest" style="font-size:11px;">Save project.anomaly & Generate Lua</button>
+              <button class="btn" id="btnSnapProjManifest" style="font-size:11px;border-color:#8ab8b8;color:#8ab8b8;">Save Snapshot</button>
+              <button class="btn primary" id="btnExportProjDb0Now" style="background:#7d8a5f;border-color:#51583b;color:#2e3527;font-size:11px;font-weight:700;">Build & Export .db0</button>
             </div>
 
             <div style="border-top:1px solid #303438;margin-top:6px;padding-top:8px;">
-              <div style="font-size:12px;font-weight:700;color:#bdbcb2;margin-bottom:6px;">${isRu ? "Все Проекты (" + projects.length + ")" : "Available Projects (" + projects.length + ")"}</div>
+              <div style="font-size:12px;font-weight:700;color:#bdbcb2;margin-bottom:6px;">${"Available Projects (" + projects.length + ")"}</div>
               <div style="max-height:135px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;">
                 ${projects
                   .map(
@@ -161,7 +158,7 @@ export function createStudioProjectManager(opts = {}) {
 
             <!-- Create New Project -->
             <div style="border-top:1px solid #303438;margin-top:4px;padding-top:8px;">
-              <div style="font-size:11.5px;font-weight:700;color:#d6a055;margin-bottom:4px;">${isRu ? "Создать Новый Изолированный Проект" : "Create New Isolated Mod Project"}</div>
+              <div style="font-size:11.5px;font-weight:700;color:#d6a055;margin-bottom:4px;">Create New Isolated Mod Project</div>
               <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;">
                 <input id="inpNewProjId" class="search-box" style="margin:0;font-size:11px;" placeholder="project_id (e.g. cordon_story)">
                 <input id="inpNewProjTitle" class="search-box" style="margin:0;font-size:11px;" placeholder="Mod Title">
@@ -174,7 +171,7 @@ export function createStudioProjectManager(opts = {}) {
           <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <div>
-                <div style="font-size:12px;font-weight:700;color:#a9b287;">${isRu ? "Генератор Lua-Скрипта Спавна в Игре" : "In-Game ALife Lua Spawn Script Generator"}</div>
+                <div style="font-size:12px;font-weight:700;color:#a9b287;">In-Game ALife Lua Spawn Script Generator</div>
                 <code id="lblLuaScriptRelPath" style="font-size:10.5px;color:#a3a49b;">${escapeHtml(luaInfo.script_rel || "gamedata/scripts/mod_studio_spawns_default.script")} (${luaInfo.entity_count || 0} entities)</code>
               </div>
               <div style="display:flex;gap:6px;">
@@ -185,7 +182,7 @@ export function createStudioProjectManager(opts = {}) {
             </div>
             <textarea id="txtLuaSpawnPreview" spellcheck="false" style="flex:1;width:100%;min-height:330px;resize:both;background:#202326;color:#a9b287;border:1px solid #3b4044;border-radius:6px;padding:10px;font-family:monospace;font-size:11px;line-height:1.45;">${escapeHtml(luaInfo.lua_code || "")}</textarea>
             <div style="font-size:10.5px;color:#a3a49b;">
-              ${isRu ? "Этот скрипт автоматически упаковывается в .db0 и спавнит все размещённые в 3D-редакторе объекты один раз на сохранение через alife_create(section, pos, lvid, gvid)." : "Automatically packed into your .db0 build. Spawns all placed 3D objects once per savegame via alife_create(section, pos, lvid, gvid) with exact rotation and story_id."}
+              Automatically packed into your .db0 build. Spawns all placed 3D objects once per savegame via alife_create(section, pos, lvid, gvid) with exact rotation and story_id.
             </div>
           </div>
         </div>

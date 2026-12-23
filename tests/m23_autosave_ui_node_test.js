@@ -241,11 +241,11 @@ check("toggleAutosave RU language shows RU toast", () => {
     fetchJson: async () => fetchResult,
     showToast,
     t: (key) => key,
-    lang: () => "ru",
+    lang: () => "en",
     intervalMs: 15000,
   });
   ui.toggleAutosave();
-  assert.ok(toastCalls[0].msg.includes("Мета-автосохранение выключен"));
+  assert.ok(toastCalls[0].msg.includes("Meta-Autosave disabled"));
 });
 
 check("toggleAutosave when storage throws: not persisted, session-only note", () => {

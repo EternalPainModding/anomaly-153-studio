@@ -6,7 +6,7 @@
  * - Authentic S.T.A.L.K.E.R. HUD overlay (crosshair, compass/coords, live AI-node, flashlight status,
  * procedural WebAudio Geiger counter / anomaly proximity warning, [F] Use / Inspect prompt)
  * Mode B: 1-Click Launch in Native X-Ray / Anomaly Engine at current camera position (POST /api/play_in_engine)
- * Multilingual: DE / EN / RU
+ * Multilingual: English (EN) only.
  */
 (function () {
  'use strict';
@@ -39,44 +39,11 @@
  modal_copied: ' Copied!',
  modal_launch_now: ' Launch Engine Process Now',
  modal_close: 'Close'
- },
- ru: {
- btn_play_here: '▶ Играть здесь (F5)',
- btn_stop_play: '⏹ Остановить игру (F5/ESC)',
- btn_play_engine: 'Запустить в Anomaly 1.5.3',
- hud_title: ' S.T.A.L.K.E.R. ИГРА В РЕДАКТОРЕ (PIE)',
- hud_stop_hint: '[ESC / F5] Выйти из режима игры',
- hud_controls_hint: 'WASD / Стрелки: Шаг | Shift: Бег | Space: Прыжок | C: Присесть | F: Фонарик / Осмотр | LMB: Обзор мыши',
- hud_flashlight_on: ' Фонарик [F]: ВКЛ',
- hud_flashlight_off: ' Фонарик [F]: ВЫКЛ',
- hud_stance_stand: 'СТОЯ (1.70м)',
- hud_stance_crouch: 'ПРИСЕВ (1.05м)',
- hud_stance_sprint: 'БЕГ (1.70м)',
- hud_ai_node: 'AI-узел (LVID)',
- hud_geiger_safe: ' ДОЗИМЕТР: НОРМА (0.12 мкЗв/ч)',
- hud_geiger_warn: ' ВНИМАНИЕ — РЯДОМ АНОМАЛИЯ!',
- hud_geiger_danger: ' ОПАСНОСТЬ — КРИТИЧЕСКАЯ ЗОНА АНОМАЛИИ!',
- hud_interact_prefix: '[F] Использовать / Осмотреть:',
- hud_inspected_badge: ' КПК: ОБЪЕКТ ОСМОТРЕН',
- modal_title: 'Запуск в Anomaly 1.5.3 (64-bit Monolith Engine)',
- modal_sub: 'Запускает S.T.A.L.K.E.R. Anomaly 1.5.3 / OpenXRay на текущей локации в позиции камеры.',
- modal_cmd_lbl: 'Готовая команда запуска (CLI):',
- modal_ltx_lbl: 'Сгенерированный скрипт телепорта (configs/scripts/studio_play_here.ltx):',
- modal_copy_btn: ' Скопировать команду',
- modal_copied: ' Скопировано!',
- modal_launch_now: ' Запустить процесс движка',
- modal_close: 'Закрыть'
  }
  };
 
- function getLang() {
- if (typeof currentLang !== 'undefined' && PIE_I18N[currentLang]) return currentLang;
- return 'de';
- }
-
  function t(key) {
- const dict = PIE_I18N[getLang()] || PIE_I18N.de;
- return dict[key] || PIE_I18N.en[key] || key;
+ return PIE_I18N.en[key] || key;
  }
 
  // Expose cformLayerMeshes alias to match both cformMeshes and cformLayerMeshes[0]/[1]
@@ -882,16 +849,6 @@
  };
  }
 
- // Hook setLanguage so DE/EN/RU buttons also translate PIE UI
- if (typeof window.setLanguage === 'function' && !window.setLanguage._pieHooked) {
- const origSetLang = window.setLanguage;
- const wrapped = function (lang) {
- origSetLang(lang);
- refreshPieTranslations();
- };
- wrapped._pieHooked = true;
- window.setLanguage = wrapped;
- }
  }
 
  function refreshPieTranslations() {

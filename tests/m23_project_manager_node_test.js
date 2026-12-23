@@ -372,15 +372,15 @@ check("btnSnapProjManifest snapshots and re-opens", async () => {
   assert.strictEqual(calls.filter((c) => c.url === "/api/projects").length, 2);
 });
 
-check("RU language renders Russian strings", async () => {
+check("EN-only language renders English strings", async () => {
   reset();
   lang = "ru";
   fetchJsonResult = projectData;
   const m = mgr();
   await m.open();
   const modal = global.document.getElementById("v010ProjectModal");
-  assert.ok(modal.innerHTML.includes("Менеджер Проектов"), "RU title");
-  assert.ok(modal.innerHTML.includes("Базовые архивы Anomaly 1.5.3"), "RU notice");
+  assert.ok(modal.innerHTML.includes("Project Workspace Manager"), "EN title");
+  assert.ok(modal.innerHTML.includes("Base Anomaly 1.5.3 .db0 archives"), "EN notice");
   lang = "en";
 });
 
