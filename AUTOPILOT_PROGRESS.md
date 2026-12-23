@@ -771,3 +771,20 @@ M3.2 stays `[~]`: World toolbar rebuild per §4.1 and slim Inspector remain as f
 - `studio-browser-check` → exit 0, `ok: true`, 0 console/page/HTTP errors, live WebGL canvas, Tab 2 (3D World & Eden Placement) renders the rebuilt 6-group toolbar.
 
 M3.2 stays `[~]`: slim Inspector per §4.2/§5.2 remains pending.
+
+## Completed this round — M3.2 slice: Inspector empty state (slim Inspector §4.2/§5.2 part 1)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.2 `[~]`.
+
+**Root cause / goal:** M3.2 acceptance bullet #3 ("Level load does not auto-select spawn 0; Inspector empty state is shown") and `docs/EDITOR_UX_GUIDELINES.md` §5.2 ("Nothing selected: Inspector title 'No selection'; body one sentence. Transform fields hidden."). When a World spawn/placed selection was cleared (delete last spawn, empty marquee), the Inspector retained stale field values instead of showing an empty state.
+
+**Changes:**
+- `frontend/modules/map_viewport.js` (+~35 lines): added `clearInspector()` — clears identity/transform fields (`inspName/Section/Visual`, `inspPosX/Y/Z`, `inspRotX/Y/Z`, `inspGvid/Lvid`), sets the pick card to "No selection" / "Click an object in the 3D viewport", clears deep details + save status, disables Delete, hides the selection ring, detaches the gizmo. Called at both selection-clear points: delete-last-spawn path and marquee empty-selection path (plus the delete-selected-placed-object path). No store subscribe listeners call back into map_viewport, so `store.select` from `selectSpawn` stays re-entrancy-safe.
+- `frontend/index.html`: unchanged (Inspector fields already present).
+
+**Verification:**
+- `node --check frontend/modules/map_viewport.js` clean (`index.html` is HTML, not node-checkable).
+- `python3 -m unittest discover -s tests` → **1335 ran, OK (skipped=1, 0 failed)** (baseline 1335 ran; frontend-only change, 0 regressions).
+- `studio-browser-check` → exit 0, `ok: true`, 0 console/page/HTTP errors, WebGL supported, live non-zero WebGL canvas 1700×1208, all 6 tabs clickable incl. "2. 3D World & Eden Placement" (screenshots in /tmp/studio-browser-check/*.png).
+
+M3.2 stays `[~]`: collapsed multi-edit Inspector section, quest pick round-trip banner, and remaining §4.1/§5.2 polish remain as further slices.

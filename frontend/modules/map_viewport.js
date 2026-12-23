@@ -2771,6 +2771,7 @@ window.applyMarqueeSpawnSelection = function (indices) {
     document.querySelectorAll('#spawnList .list-item').forEach(el => el.classList.remove('selected'));
     updateSpawnMarkerHighlight();
     window.studioStore?.clearSelection();
+    clearInspector();
   }
   window.showStudioToast?.(
     valid.length > 0 ? `${valid.length} spawn(s) selected (marquee)` : 'Marquee: no spawns in selection',
@@ -2959,9 +2960,36 @@ function duplicateSelectedSpawn() {
   triggerAutoSaveSpawns();
 }
 
+// Inspector empty state for the World tab (M3.2 acceptance bullet #3:
+// "Nothing selected: Inspector title 'No selection'; body one sentence.
+// Transform fields hidden."). Clears identity/transform fields, hides the
+// gizmo ring and shows the empty-state pick card.
+function clearInspector() {
+  const el = (id) => document.getElementById(id);
+  ['inspName', 'inspSection', 'inspVisual'].forEach((id) => { const e = el(id); if (e) e.value = ''; });
+  ['inspPosX', 'inspPosY', 'inspPosZ', 'inspRotX', 'inspRotY', 'inspRotZ', 'inspGvid', 'inspLvid'].forEach((id) => { const e = el(id); if (e) e.value = ''; });
+  const badge = el('pickTypeBadge');
+  if (badge) badge.textContent = 'No selection';
+  const coord = el('pickCoordBadge');
+  if (coord) coord.textContent = '—';
+  const title = el('pickTitle');
+  if (title) title.textContent = 'Click an object in the 3D viewport';
+  const sub = el('pickSubtitle');
+  if (sub) sub.textContent = 'Spawns, 3D models, patrol points, AI NavMesh, or buildings/terrain';
+  const deep = el('pickDeepBody');
+  if (deep) deep.textContent = 'Nothing selected yet.';
+  const status = el('saveSpawnStatus');
+  if (status) status.textContent = '';
+  const btnDel = el('btnDeleteSpawn');
+  if (btnDel) btnDel.disabled = true;
+  if (selectionRingMesh) selectionRingMesh.visible = false;
+  if (transformControl) transformControl.detach();
+}
+
 function deleteSelectedSpawn() {
   if (window.selectedStudioObjectId && typeof window.deleteSelectedStudio3DObject === 'function') {
     window.deleteSelectedStudio3DObject();
+    clearInspector();
     return;
   }
   if (selectedSpawnIndex < 0 || !currentSpawns[selectedSpawnIndex]) return;
@@ -2992,7 +3020,7 @@ function deleteSelectedSpawn() {
     selectSpawn(nextIdx, false);
   } else {
     selectedSpawnIndex = -1;
-    if (selectionRingMesh) selectionRingMesh.visible = false;
+    clearInspector();
   }
   triggerAutoSaveSpawns();
 }
