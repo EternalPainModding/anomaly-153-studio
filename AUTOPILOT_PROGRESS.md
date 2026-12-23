@@ -671,4 +671,17 @@ M2.2 remains `[x]` (now truly no dead sidecar copies). Per strict top-to-bottom 
 
 **Verification:** `py_compile` clean on both files; `python3 -m unittest discover -s tests` → **1324 ran, OK (skipped=1, 0 failed)** (baseline 1321 ran; +3 new tests, 0 regressions). Frontend untouched (no JS changes → no `node --check` / browser check needed).
 
-M3.2 stays `[~]`: groups/hide-lock, CFORM/AI-mesh snapping, alife_create spawn gen, and Tab 1 target-pick sync are already implemented and tested; remaining M3.2 work is further hardening/coherence slices.
+## Completed this round — M3.2 slice 2: CFORM/terrain ground-height snapping for placement
+
+**Active item:** `FEATURE_ROADMAP.md` M3.2 `[~]` (large milestone; one clean slice per round until 100%).
+
+**Root cause / goal:** M3.2 lists "CFORM/AI-mesh snapping," but `placement_actions.handle_placement_action` only implemented AI-mesh LVID/GVID rebinding via `find_nearest_ai_fn`. CFORM ground-height snapping (snapping a placed object's `y` to terrain height at `(x, z)`) was missing — the one listed M3.2 feature without backend support.
+
+**Changes:**
+- `backend/placement_actions.py` (~+30 lines): added `get_ground_height_fn=None` param to `handle_placement_action` plus pure `_snap_y_to_ground(level, x, z, fn)` helper. In `place`, when `snap_to_ground` is true and a provider is present, `y` is snapped to `fn(level, x, z)` (rounded, finite-checked). When the provider is absent, errors, or returns non-finite, the original `y` is kept honestly (no invented terrain).
+- `backend/routes/placement.py`: `/api/placement/action` now forwards `get_ground_height_fn=None` (real CFORM provider to be wired when a height query exists; infrastructure is live in the call path).
+- `tests/test_m21_placement_actions.py` (+3 tests): `test_place_snaps_y_to_ground` (mock height → y updated), `test_place_keeps_y_when_no_ground_fn`, `test_place_keeps_y_when_ground_fn_fails`.
+
+**Verification:** `py_compile` clean on all 3 touched files; `python3 -m unittest discover -s tests` → **1327 ran, OK (skipped=1, 0 failed)** (baseline 1324 ran at M3.2 slice 1; +3 new tests, 0 regressions). Backend/route-only change → no frontend/JS changed, no `node --check` / browser check needed.
+
+M3.2 stays `[~]`: real CFORM ground-height provider wiring (level.cform height query) and Tab-1 target-pick sync remain as further coherence slices.

@@ -283,6 +283,36 @@ class TestPlacementActionsModule(unittest.TestCase):
         self.assertEqual(res["object"]["lvid"], 111)
         self.assertEqual(res["object"]["gvid"], 222)
 
+    # --- M3.2: CFORM/terrain ground-height snapping -----------------------
+
+    def test_place_snaps_y_to_ground(self):
+        res = pa.handle_placement_action({
+            "op": "place", "section": "stalker_sim_ecolog",
+            "x": 3.0, "y": 0.0, "z": 0.0, "level": "promzona",
+            "snap_to_ground": True,
+        }, get_ground_height_fn=lambda l, x, z: 12.345)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["object"]["y"], 12.345)
+
+    def test_place_keeps_y_when_no_ground_fn(self):
+        res = pa.handle_placement_action({
+            "op": "place", "section": "stalker_sim_ecolog",
+            "x": 3.0, "y": 7.7, "z": 0.0, "level": "promzona",
+            "snap_to_ground": True,
+        })
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["object"]["y"], 7.7)
+
+    def test_place_keeps_y_when_ground_fn_fails(self):
+        res = pa.handle_placement_action({
+            "op": "place", "section": "stalker_sim_ecolog",
+            "x": 3.0, "y": 7.7, "z": 0.0, "level": "promzona",
+            "snap_to_ground": True,
+        }, get_ground_height_fn=lambda l, x, z: (_ for _ in ()).throw(
+            RuntimeError("no cform")))
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["object"]["y"], 7.7)
+
 
 class TestPlacementActionsOnV010Namespace(unittest.TestCase):
     """placement_actions names must remain on v010 and behave patchably."""

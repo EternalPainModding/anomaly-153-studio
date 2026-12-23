@@ -37,7 +37,8 @@ def handle_get(handler, path, qs) -> bool:
 def handle_post(handler, path, body) -> bool:
     if path == "/api/placement/action":
         res = placement_actions.handle_placement_action(
-            body, find_nearest_ai_fn=find_nearest_ai_node
+            body, find_nearest_ai_fn=find_nearest_ai_node,
+            get_ground_height_fn=None
         )
         code = res.get("code")
         status = 200 if res.get("ok") else (404 if code == "OBJ_NOT_FOUND" else 400)

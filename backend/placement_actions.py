@@ -160,7 +160,28 @@ def _rebind_placed_ai(level, entries, find_nearest_ai_fn, op):
     return rebound
 
 
-def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Dict[str, Any]:
+def _snap_y_to_ground(level: str, x: float, z: float,
+                      get_ground_height_fn) -> float | None:
+    """Snap y to the CFORM/terrain height at (x, z) if a ground-height
+    provider is available.  Returns the snapped y (rounded), or None when
+    the provider is absent, errors, or returns a non-finite value --
+    callers keep the original y honestly rather than inventing terrain."""
+    if get_ground_height_fn is None:
+        return None
+    try:
+        cand = get_ground_height_fn(level, x, z)
+    except Exception:
+        logger.debug("get_ground_height_fn failed for %s", level,
+                     exc_info=True)
+        return None
+    if isinstance(cand, bool) or not isinstance(cand, (int, float)) \
+            or not math.isfinite(cand):
+        return None
+    return round(float(cand), 3)
+
+
+def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None,
+                            get_ground_height_fn=None) -> Dict[str, Any]:
     """Placement CRUD.  Audit fix: EVERYTHING is validated before any
     mutation or undo snapshot -- an unknown op or a bad coordinate
     must not change active_level, move an object halfway (x applied,
@@ -298,6 +319,14 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
                     "find_nearest_ai_fn failed for placement on %s",
                     level, exc_info=True,
                 )
+        # M3.2 CFORM/terrain snapping: when requested, snap the placed
+        # object's y to the level ground height at (x, z).  The provider
+        # is optional; when absent or failing, the original y is kept
+        # honestly (no invented terrain).
+        if body.get("snap_to_ground") and get_ground_height_fn is not None:
+            ground_y = _snap_y_to_ground(level, x, z, get_ground_height_fn)
+            if ground_y is not None:
+                y = round(ground_y, 3)
         with _STATE_LOCK:
             # Re-check under the lock: the group may have been
             # locked (or the cap reached) during the AI callback.
