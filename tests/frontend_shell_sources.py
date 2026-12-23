@@ -13,8 +13,8 @@ def read_index_html() -> str:
 
 SHELL_MODULE_PARTS = (
     "studio_bootstrap.js",
-    "map_viewport.js",
     "ogf_viewer_tab.js",
+    "map_viewport.js",
     "ltx_editor_tab.js",
     "db0_packer_tab.js",
 )

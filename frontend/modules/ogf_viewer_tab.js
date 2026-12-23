@@ -4,6 +4,31 @@
  */
 "use strict";
 
+let ogfScene, ogfCamera, ogfRenderer, ogfControls, ogfGroup = null;
+let currentOgfPath = 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf';
+
+function escapeHtml(value) {
+  if (typeof window !== "undefined" && typeof window.escapeHtml === "function") {
+    return window.escapeHtml(value);
+  }
+  if (value === null || value === undefined) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function publishOgfViewportGlobals() {
+  if (typeof window === "undefined") return;
+  window.ogfScene = ogfScene;
+  window.ogfCamera = ogfCamera;
+  window.ogfRenderer = ogfRenderer;
+  window.ogfControls = ogfControls;
+  window.ogfGroup = ogfGroup;
+  window.currentOgfPath = currentOgfPath;
+}
+
 // === TAB 2: 3D OGF VIEWER ===
 function initOgf3D() {
   const container = document.getElementById('ogfCanvas');
@@ -26,6 +51,8 @@ function initOgf3D() {
 
   ogfControls = new THREE.OrbitControls(ogfCamera, ogfRenderer.domElement);
   ogfControls.enableDamping = true;
+
+  publishOgfViewportGlobals();
 
   ogfScene.add(new THREE.AmbientLight(0xffffff, 0.85));
   const dl1 = new THREE.DirectionalLight(0xfff0dd, 0.95);
@@ -137,8 +164,6 @@ function reloadCurrentOgf() {
   if (currentOgfPath) loadOgfModel(currentOgfPath);
 }
 
-window.loadOgfModel = loadOgfModel;
-window.searchOgfList = searchOgfList;
 async function loadOgfModel(rel, levelHint = null, opts = null) {
   currentOgfPath = rel;
   document.getElementById('ogfTitle').textContent = rel;
@@ -153,8 +178,9 @@ async function loadOgfModel(rel, levelHint = null, opts = null) {
   }
   if (ogfGroup) {
     ogfScene.remove(ogfGroup);
-    disposeStudioObject3D(ogfGroup);
+    window.disposeStudioObject3D?.(ogfGroup);
     ogfGroup = null;
+    publishOgfViewportGlobals();
   }
   if (!data || !data.positions || data.positions.length === 0) {
     // B-05: honest empty state instead of a silently blank viewer.
@@ -178,7 +204,8 @@ async function loadOgfModel(rel, levelHint = null, opts = null) {
 
   const useTex = document.getElementById('chkOgfTex').checked;
   const useWire = document.getElementById('chkOgfWire').checked;
-  ogfGroup = createThreeObjectFromOgfData(data, levelHint || currentLevel, useTex, useWire);
+  ogfGroup = window.createThreeObjectFromOgfData(
+    data, levelHint || window.currentLevel || "l01_escape", useTex, useWire);
 
   // Center model in OGF viewer
   const box = new THREE.Box3().setFromObject(ogfGroup);
@@ -186,6 +213,7 @@ async function loadOgfModel(rel, levelHint = null, opts = null) {
   box.getCenter(center);
   ogfGroup.position.sub(center);
   ogfScene.add(ogfGroup);
+  publishOgfViewportGlobals();
 
   const size = new THREE.Vector3();
   box.getSize(size);
@@ -253,6 +281,7 @@ function toggleOgfWireframe() {
 }
 export function createStub() { return {}; }
 if (typeof window !== "undefined") {
+  publishOgfViewportGlobals();
   window.initOgf3D = initOgf3D;
   window.renderGroupedPathList = renderGroupedPathList;
   window.searchOgfList = searchOgfList;

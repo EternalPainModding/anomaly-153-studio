@@ -2463,6 +2463,7 @@ function tr(key) {
     scene.add(studioPlacementGroup3D);
   }
   window.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;
+  window.inject3DPlacementBar = inject3DPlacementBar;
 
   // -------------------------------------------------------------------------
   

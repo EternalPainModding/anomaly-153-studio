@@ -65,10 +65,6 @@ function disposeStudioObject3D(root, disposeTextures = false) {
 window.disposeStudioObject3D = disposeStudioObject3D;
 let spawnOgfLoadedCount = 0;
 
-// Three.js OGF Viewer Scene
-let ogfScene, ogfCamera, ogfRenderer, ogfControls, ogfGroup = null;
-let currentOgfPath = 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf';
-
 function getThreeTexture(texPath, levelName) {
   if (!texPath) return null;
   const key = (levelName || '') + ':' + texPath;
@@ -89,7 +85,9 @@ function getThreeTexture(texPath, levelName) {
         tex.minFilter = THREE.LinearFilter;
         tex.needsUpdate = true;
       }
-      if (ogfRenderer && ogfScene && ogfCamera) ogfRenderer.render(ogfScene, ogfCamera);
+      if (window.ogfRenderer && window.ogfScene && window.ogfCamera) {
+        window.ogfRenderer.render(window.ogfScene, window.ogfCamera);
+      }
     },
     undefined,
     () => {
@@ -134,30 +132,34 @@ function switchTab(tab) {
   if (targetEl) targetEl.classList.add('active');
   if (tab === 'ogf') {
     const oc = document.getElementById('ogfCanvas');
+    const ogfRenderer = window.ogfRenderer;
+    const ogfCamera = window.ogfCamera;
+    const ogfScene = window.ogfScene;
     if (oc && ogfRenderer && ogfCamera) {
       const ow = oc.clientWidth || 960, oh = oc.clientHeight || 640;
       ogfCamera.aspect = ow / oh;
       ogfCamera.updateProjectionMatrix();
       ogfRenderer.setSize(ow, oh, false);
       ogfRenderer.domElement.style.cssText = 'width:100%;height:100%;display:block;';
-      if (ogfControls) ogfControls.update();
+      if (window.ogfControls) window.ogfControls.update();
       if (ogfScene) ogfRenderer.render(ogfScene, ogfCamera);
     }
     const ogfListEl = document.getElementById('ogfList');
-    if (ogfListEl && !ogfListEl.querySelector('.list-item') && typeof searchOgfList === 'function') {
-      searchOgfList();
+    if (ogfListEl && !ogfListEl.querySelector('.list-item') && typeof window.searchOgfList === 'function') {
+      window.searchOgfList();
     }
-    if (!ogfGroup && typeof loadOgfModel === 'function') {
+    if (!window.ogfGroup && typeof window.loadOgfModel === 'function') {
       // Paket S QA-05: opening the tab must not toast an error for the
       // default model when only addon data is mounted; the inspector
       // already shows the honest empty state (B-05).
-      loadOgfModel(currentOgfPath || 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf', null, { silent: true });
+      window.loadOgfModel(
+        window.currentOgfPath || 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf', null, { silent: true });
     }
   } else if (tab === 'ltx') {
     // Paket V: the override list is per active project; refresh it
     // whenever the tab opens so a project switch cannot leave a
     // stale list (and stale delete buttons) on screen.
-    if (typeof refreshLtxOverrides === 'function') refreshLtxOverrides();
+    if (typeof window.refreshLtxOverrides === 'function') window.refreshLtxOverrides();
   } else if (tab === 'map') {
     if (!window.__level3DLoadedOnce && overviewData && typeof loadLevel3D === 'function') {
       window.__level3DLoadedOnce = true;
@@ -182,7 +184,7 @@ function switchTab(tab) {
 async function initApp() {
   setLanguage(currentLang);
   initMap3D();
-  initOgf3D();
+  window.initOgf3D?.();
 
   // Paket AM: an ok:false/network overview failure used to be
   // console-only and then read as "No levels found -- set the
@@ -212,8 +214,8 @@ async function initApp() {
 
   setTimeout(() => {
     try {
-      searchOgfList();
-      loadOgfModel(currentOgfPath, null, { silent: true });
+      window.searchOgfList?.();
+      window.loadOgfModel?.(window.currentOgfPath, null, { silent: true });
     } catch (e) {}
   }, 800);
 
@@ -223,7 +225,7 @@ async function initApp() {
   }
   if (spInit.get('tab') === 'ogf' && spInit.get('qa_snap') === '1') {
     window.switchTab('ogf');
-    await loadOgfModel(currentOgfPath);
+    await window.loadOgfModel?.(window.currentOgfPath);
     const blkEarly = document.getElementById('qaLoadBlocker');
     if (blkEarly) { blkEarly.src = ''; blkEarly.remove(); }
   }
@@ -344,10 +346,10 @@ async function initApp() {
   // when it is actually in the mounted data.  Fetching a base-game
   // file that cannot exist in addon-only data produced a start-up
   // 404 + console error even though the toast was already silent.
-  const ogfMatches = await searchOgfList();
+  const ogfMatches = await window.searchOgfList?.();
   const defaultOgf = 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf';
-  if (ogfMatches.includes(defaultOgf)) {
-    await loadOgfModel(defaultOgf, null, { silent: true });
+  if (ogfMatches && ogfMatches.includes(defaultOgf)) {
+    await window.loadOgfModel?.(defaultOgf, null, { silent: true });
   } else {
     const ogfTitle = document.getElementById('ogfTitle');
     if (ogfTitle) ogfTitle.textContent = 'No model loaded';
@@ -887,14 +889,17 @@ function initMap3D() {
     _resizeRaf = requestAnimationFrame(() => {
       _resizeRaf = 0;
       const mw = container.clientWidth, mh = container.clientHeight;
-      if (mw > 0 && mh > 0 && (Math.abs(mw - _lastMapW) > 1 || Math.abs(mh - _lastMapH) > 1)) {
+      if (mapCamera && mapRenderer && mw > 0 && mh > 0
+          && (Math.abs(mw - _lastMapW) > 1 || Math.abs(mh - _lastMapH) > 1)) {
         _lastMapW = mw; _lastMapH = mh;
         mapCamera.aspect = mw / mh;
         mapCamera.updateProjectionMatrix();
         mapRenderer.setSize(mw, mh, false);
       }
       const oc = document.getElementById('ogfCanvas');
-      if (oc) {
+      const ogfCamera = window.ogfCamera;
+      const ogfRenderer = window.ogfRenderer;
+      if (oc && ogfCamera && ogfRenderer) {
         const ow = oc.clientWidth, oh = oc.clientHeight;
         if (ow > 0 && oh > 0 && (Math.abs(ow - _lastOgfW) > 1 || Math.abs(oh - _lastOgfH) > 1)) {
           _lastOgfW = ow; _lastOgfH = oh;
@@ -988,9 +993,9 @@ function initMap3D() {
     const isOgfTabActive = Boolean(document.getElementById('tab-ogf')?.classList.contains('active'));
     if (isMapTabActive) {
       mapRenderer.render(mapScene, mapCamera);
-    } else if (isOgfTabActive && ogfControls) {
-      ogfControls.update();
-      ogfRenderer.render(ogfScene, ogfCamera);
+    } else if (isOgfTabActive && window.ogfControls && window.ogfRenderer && window.ogfScene && window.ogfCamera) {
+      window.ogfControls.update();
+      window.ogfRenderer.render(window.ogfScene, window.ogfCamera);
     }
   }
   animate();
@@ -2696,7 +2701,7 @@ function openSelectedSpawnInOgfViewer() {
   const vis = document.getElementById('inspVisual').value;
   if (!vis) return;
   switchTab('ogf');
-  loadOgfModel(vis, currentLevel);
+  window.loadOgfModel?.(vis, currentLevel);
 }
 
 let autoSaveTimer = null;

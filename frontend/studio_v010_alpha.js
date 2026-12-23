@@ -731,14 +731,14 @@
     setupTopControlsAndTabOrder();
     setupResizableQuestInspector();
     window.injectConsolePanel?.();
-    inject3DPlacementBar();
+    window.inject3DPlacementBar?.();
     
 
     // Open Tab #1 (Story, Dialog & Quest Builder) by default on startup
     setTimeout(() => {
       setupTopControlsAndTabOrder();
       setupResizableQuestInspector();
-      inject3DPlacementBar();
+      window.inject3DPlacementBar?.();
       
       if (typeof window.switchTab === "function") {
         const reqTab = new URLSearchParams(window.location.search).get("tab") || "quests";
