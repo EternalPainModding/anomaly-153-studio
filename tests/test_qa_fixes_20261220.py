@@ -158,9 +158,12 @@ class TestB03DialogCampaignEmptyState(unittest.TestCase):
         self.assertIn("d.preview || d.sample_en", PRO)
 
     def test_overview_reports_base_availability(self):
-        server = read_be("server.py")
-        self.assertIn("base_data_available", server)
-        self.assertIn("dialogs_returned", server)
+        # M3.1: /api/quests/overview (base_data_available / dialogs_returned)
+        # now lives in the modular quest/dialog route home, not inline
+        # server.py; server.py delegates via routes.quest_dialog.handle_get.
+        qd = read_be("routes/quest_dialog.py")
+        self.assertIn("base_data_available", qd)
+        self.assertIn("dialogs_returned", qd)
 
 
 class TestB12SmallLayout(unittest.TestCase):

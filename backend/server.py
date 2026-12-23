@@ -58,11 +58,6 @@ except Exception as _exc:  # present in repo: surface real errors
     print(f'[studio] WARNING: xray_typechecker_service failed to import: {_exc}', file=sys.stderr)
     xray_typechecker_service = None
 try:
-    import quest_item_cloner_service
-except Exception as _exc:  # present in repo: surface real errors
-    print(f'[studio] WARNING: quest_item_cloner_service failed to import: {_exc}', file=sys.stderr)
-    quest_item_cloner_service = None
-try:
     import story_campaign_presets_service
 except Exception as _exc:  # present in repo: surface real errors
     print(f'[studio] WARNING: story_campaign_presets_service failed to import: {_exc}', file=sys.stderr)
@@ -560,27 +555,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "smart_terrain_waypoint_service not loaded"}, 503)
             return
 
-        if path == "/api/quests/item_templates":
-            if quest_item_cloner_service:
-                self.send_json(quest_item_cloner_service.get_vanilla_quest_item_templates())
-            else:
-                self.send_json({"ok": False, "error": "quest_item_cloner_service not loaded"}, 503)
-            return
-
-        if path == "/api/quests/custom_items":
-            if quest_item_cloner_service and hasattr(quest_item_cloner_service, "list_custom_quest_items"):
-                self.send_json(quest_item_cloner_service.list_custom_quest_items())
-            else:
-                self.send_json({"ok": False, "error": "quest_item_cloner_service not loaded"}, 503)
-            return
-
-        if path == "/api/quests/campaign_templates":
-            if story_campaign_presets_service and hasattr(story_campaign_presets_service, "get_quest_campaign_templates"):
-                self.send_json(story_campaign_presets_service.get_quest_campaign_templates())
-            else:
-                self.send_json({"ok": False, "error": "story_campaign_presets_service not loaded"}, 503)
-            return
-
         if path == "/api/spawns/catalog":
             if spawn_catalog_service and hasattr(spawn_catalog_service, "get_verified_spawn_catalog"):
                 cat = qs.get("category", [None])[0]
@@ -588,32 +562,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json(spawn_catalog_service.get_verified_spawn_catalog(category=cat, query=q))
             else:
                 self.send_json({"ok": False, "error": "spawn_catalog_service not loaded"}, 503)
-            return
-
-        if path == "/api/quests/overview":
-            t_data = quest_logic_service.parse_all_tm_tasks()
-            dlgs = quest_logic_service.list_all_dialogs()
-            tips = quest_logic_service.get_loadscreen_tips()
-            camps = [{"file": k, "label": v["label"], "count": v["count"]} for k, v in t_data["campaigns"].items()]
-            # B-03: say honestly when the base-game configs are not
-            # mounted (only addon .db0 data), instead of empty lists
-            # that look like a bug next to hardcoded UI counts.
-            base_available = bool(camps or dlgs)
-            self.send_json({
-                "ok": True,
-                "campaigns": camps,
-                "total_tasks": len(t_data["tasks"]),
-                "dialogs": dlgs[:250],
-                "dialogs_returned": min(len(dlgs), 250),
-                "total_dialogs": len(dlgs),
-                "loadscreen_tips": tips,
-                "base_data_available": base_available,
-                "message_en": None if base_available else (
-                    "No base-game quest/dialog configs found. "
-                    "Set the Anomaly installation path in Settings "
-                    "(addon-only data has no tm_*.ltx / dialogs*.xml)."
-                ),
-            })
             return
 
         if path.startswith("/api/quests/download_mod/"):

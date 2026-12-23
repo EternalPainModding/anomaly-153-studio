@@ -616,3 +616,19 @@ M2.2 remains `[x]` (now truly no dead sidecar copies). Per strict top-to-bottom 
 - New audit test: `tests/test_audit_frontend.py` gains `TestSpawnLoadCheckExtracted` (factory/window registration, `/api` endpoint + toast + pack-log in module; script tag in index.html; inline fetch/pass_count/toast absent from v010; thin delegate regex).
 - Verified: `node --check` clean on `frontend/modules/spawn_load_check.js` and `frontend/studio_v010_alpha.js`; Node suite 11/11; `py_compile` clean on every modified/added `.py`; `python3 -m unittest discover -s tests` → **1275 ran, OK (skipped=1, 0 failed)** (baseline 1272 ran; +3 new tests, 0 regressions); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, WebGL supported, live canvas 1700×1208 px (`/tmp/studio-browser-check/01_initial.png`).
 - Current monolith sizes: `studio_pro_tabs.js` 5667, `studio_v010_alpha.js` 3240, `index.html` 4912 (+ new module `spawn_load_check.js` 95 lines). M2.3 stays `[~]` until the monoliths shrink further toward the ~400–500 line target with more genuine delegation (browser smoke already green).
+
+## Completed this round — M3.1 slice 1: delegate M3.1 quest overview/preset routes into `backend/routes/quest_dialog.py`
+
+**Active item:** `FEATURE_ROADMAP.md` M3.1 `[~]` (large milestone; one clean slice per round until 100%).
+
+**Root cause / goal:** The M3.1 quest/overview/preset UI (`/api/quests/overview` powering campaigns/dialogs/tips/base availability, `/api/quests/campaign_templates` powering Story/Campaign Presets, `/api/quests/item_templates`, `/api/quests/custom_items`) still lived as inline bodies in `backend/server.py` while every other quest/dialog route had already been delegated to `backend/routes/quest_dialog.py`. That left the M3.1 tab's wiring split across two homes and the inline copies dead once delegation was added — contrary to M2.2/M3.1 "live-path wiring / no dead sidecar copies / one seamless workflow".
+
+**Changes:**
+- `backend/routes/quest_dialog.py` (+~60 lines): added GET handlers for `/api/quests/overview`, `/api/quests/campaign_templates`, `/api/quests/item_templates`, `/api/quests/custom_items`; added lazy `_story_campaign_presets_service()` (mirrors the existing `_quest_logic_service()` lazy-fetch pattern so test patches to `server.*` take effect); `quest_logic_service` and `quest_item_cloner_service` were already available.
+- `backend/server.py` (−~60 lines): removed the now-dead inline bodies for those four GET routes (the M2.2 delegation block calls `routes.quest_dialog.handle_get` first and returns `True`); removed the now-unused `quest_item_cloner_service` import block. Behaviour identical — delegation returns the same JSON/status as the inline bodies did.
+- `tests/test_m22_quest_dialog_route.py` (+8 tests): happy-path + 503-when-service-missing for each of the four routes.
+- `tests/test_qa_fixes_20261220.py` `test_overview_reports_base_availability`: updated from pinning `server.py` source to pinning `routes/quest_dialog.py` (real modular wiring, per roadmap rule 8).
+
+**Verification:** `py_compile` clean on all touched `.py`; `python3 -m unittest discover -s tests` → **1305 ran, OK (skipped=1, 0 failed)** (baseline 1296 ran; +9 new tests, 0 regressions). No frontend/JS changed → no `node --check` / browser check needed; route behaviour identical (covered by unit tests incl. `dispatch_inprocess_request` delegation).
+
+**Next slice (future round):** delegate remaining inline M3.1-related quest routes (`/api/quests/save_template`, `/api/quests/presets/instantiate`, `/api/spawns/catalog`) into the modular home, then verify end-to-end.

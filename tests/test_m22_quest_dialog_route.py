@@ -150,6 +150,92 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         self.assertEqual(h.sent[0][1], {"tips": ["tip one", "tip two"]})
         self.assertEqual(h.sent[0][2], 200)
 
+    def test_get_quests_overview(self):
+        with patch.object(server, "quest_logic_service") as mock_ql:
+            mock_ql.parse_all_tm_tasks.return_value = {
+                "campaigns": {"tm_escape.ltx": {"label": "Escape", "count": 3}},
+                "tasks": [{"id": "t1"}, {"id": "t2"}],
+            }
+            mock_ql.list_all_dialogs.return_value = [{"id": "d1"}, {"id": "d2"}]
+            mock_ql.get_loadscreen_tips.return_value = ["tip A"]
+            h = FakeHandler()
+            self.assertTrue(quest_dialog.handle_get(h, "/api/quests/overview", {}))
+        payload = h.sent[0][1]
+        self.assertEqual(h.sent[0][2], 200)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["campaigns"], [{"file": "tm_escape.ltx", "label": "Escape", "count": 3}])
+        self.assertEqual(payload["total_tasks"], 2)
+        self.assertEqual(payload["total_dialogs"], 2)
+        self.assertEqual(payload["loadscreen_tips"], ["tip A"])
+        self.assertTrue(payload["base_data_available"])
+        self.assertIsNone(payload["message_en"])
+
+    def test_get_quests_overview_honest_when_no_base(self):
+        with patch.object(server, "quest_logic_service") as mock_ql:
+            mock_ql.parse_all_tm_tasks.return_value = {"campaigns": {}, "tasks": []}
+            mock_ql.list_all_dialogs.return_value = []
+            mock_ql.get_loadscreen_tips.return_value = []
+            h = FakeHandler()
+            self.assertTrue(quest_dialog.handle_get(h, "/api/quests/overview", {}))
+        payload = h.sent[0][1]
+        self.assertTrue(payload["ok"])
+        self.assertFalse(payload["base_data_available"])
+        self.assertIn("No base-game quest/dialog configs found", payload["message_en"])
+
+    def test_get_quests_overview_503_when_service_missing(self):
+        with patch.object(server, "quest_logic_service", None):
+            h = FakeHandler()
+            self.assertTrue(quest_dialog.handle_get(h, "/api/quests/overview", {}))
+        self.assertEqual(h.sent[0][2], 503)
+        self.assertEqual(h.sent[0][1], {"ok": False, "error": "quest_logic_service not loaded"})
+
+    def test_get_quests_campaign_templates(self):
+        with patch.object(server, "story_campaign_presets_service") as mock_scp:
+            mock_scp.get_quest_campaign_templates.return_value = {
+                "templates": [{"id": "tpl1", "name_en": "Wolf Carpark Box"}],
+            }
+            h = FakeHandler()
+            self.assertTrue(quest_dialog.handle_get(h, "/api/quests/campaign_templates", {}))
+        self.assertEqual(h.sent[0][2], 200)
+        self.assertEqual(h.sent[0][1]["templates"][0]["id"], "tpl1")
+
+    def test_get_quests_campaign_templates_503_when_missing(self):
+        with patch.object(server, "story_campaign_presets_service", None):
+            h = FakeHandler()
+            self.assertTrue(quest_dialog.handle_get(h, "/api/quests/campaign_templates", {}))
+        self.assertEqual(h.sent[0][2], 503)
+        self.assertEqual(h.sent[0][1], {"ok": False, "error": "story_campaign_presets_service not loaded"})
+
+    def test_get_quests_item_templates(self):
+        with patch.object(quest_dialog, "quest_item_cloner_service") as mock_qic:
+            mock_qic.get_vanilla_quest_item_templates.return_value = [{"id": "medkit", "label_en": "Medkit"}]
+            h = FakeHandler()
+            self.assertTrue(quest_dialog.handle_get(h, "/api/quests/item_templates", {}))
+        mock_qic.get_vanilla_quest_item_templates.assert_called_once_with()
+        self.assertEqual(h.sent[0][1], [{"id": "medkit", "label_en": "Medkit"}])
+
+    def test_get_quests_item_templates_503_when_service_missing(self):
+        with patch.object(quest_dialog, "quest_item_cloner_service", None):
+            h = FakeHandler()
+            self.assertTrue(quest_dialog.handle_get(h, "/api/quests/item_templates", {}))
+        self.assertEqual(h.sent[0][2], 503)
+        self.assertEqual(h.sent[0][1], {"ok": False, "error": "quest_item_cloner_service not loaded"})
+
+    def test_get_quests_custom_items(self):
+        with patch.object(quest_dialog, "quest_item_cloner_service") as mock_qic:
+            mock_qic.list_custom_quest_items.return_value = [{"section": "my_custom_item"}]
+            h = FakeHandler()
+            self.assertTrue(quest_dialog.handle_get(h, "/api/quests/custom_items", {}))
+        mock_qic.list_custom_quest_items.assert_called_once_with()
+        self.assertEqual(h.sent[0][1], [{"section": "my_custom_item"}])
+
+    def test_get_quests_custom_items_503_when_service_missing(self):
+        with patch.object(quest_dialog, "quest_item_cloner_service", None):
+            h = FakeHandler()
+            self.assertTrue(quest_dialog.handle_get(h, "/api/quests/custom_items", {}))
+        self.assertEqual(h.sent[0][2], 503)
+        self.assertEqual(h.sent[0][1], {"ok": False, "error": "quest_item_cloner_service not loaded"})
+
     def test_post_quests_graph_persists_body(self):
         with patch.object(quest_dialog, "autosave_service") as mock_asvc:
             mock_asvc.save_graph_payload.return_value = {"ok": True}

@@ -36,6 +36,13 @@ def _quest_logic_service():
     return _server.quest_logic_service
 
 
+def _story_campaign_presets_service():
+    """story_campaign_presets_service lives in server.py; fetched lazily so
+    tests that patch ``server.story_campaign_presets_service`` take effect."""
+    import server as _server  # noqa: PLC0415  (deferred until first call)
+    return _server.story_campaign_presets_service
+
+
 try:  # optional service; absent installations degrade to an honest 503
     import quest_item_cloner_service
 except Exception:  # pragma: no cover - depends on the mounted install
@@ -67,6 +74,62 @@ def handle_get(handler, path, qs) -> bool:
 
     if path == "/api/loadscreen_tips":
         handler.send_json({"tips": _quest_logic_service().get_loadscreen_tips()})
+        return True
+
+    # ---- M3.1: quest overview + preset route group (delegated from server.py) ----
+    if path == "/api/quests/item_templates":
+        if quest_item_cloner_service is None:
+            handler.send_json(
+                {"ok": False, "error": "quest_item_cloner_service not loaded"}, 503)
+            return True
+        handler.send_json(quest_item_cloner_service.get_vanilla_quest_item_templates())
+        return True
+
+    if path == "/api/quests/custom_items":
+        if quest_item_cloner_service is None:
+            handler.send_json(
+                {"ok": False, "error": "quest_item_cloner_service not loaded"}, 503)
+            return True
+        handler.send_json(quest_item_cloner_service.list_custom_quest_items())
+        return True
+
+    if path == "/api/quests/campaign_templates":
+        scp = _story_campaign_presets_service()
+        if scp is None or not hasattr(scp, "get_quest_campaign_templates"):
+            handler.send_json(
+                {"ok": False, "error": "story_campaign_presets_service not loaded"}, 503)
+            return True
+        handler.send_json(scp.get_quest_campaign_templates())
+        return True
+
+    if path == "/api/quests/overview":
+        qls = _quest_logic_service()
+        if qls is None:
+            handler.send_json({"ok": False, "error": "quest_logic_service not loaded"}, 503)
+            return True
+        t_data = qls.parse_all_tm_tasks()
+        dlgs = qls.list_all_dialogs()
+        tips = qls.get_loadscreen_tips()
+        camps = [
+            {"file": k, "label": v["label"], "count": v["count"]}
+            for k, v in t_data["campaigns"].items()
+        ]
+        base_available = bool(camps or dlgs)
+        handler.send_json({
+            "ok": True,
+            "campaigns": camps,
+            "total_tasks": len(t_data["tasks"]),
+            "dialogs": dlgs[:250],
+            "dialogs_returned": min(len(dlgs), 250),
+            "total_dialogs": len(dlgs),
+            "loadscreen_tips": tips,
+            "base_data_available": base_available,
+            "message_en": None if base_available else (
+                "No base-game quest/dialog configs found. "
+                "Set the Anomaly installation path in Settings "
+                "(addon-only data has no tm_*.ltx / dialogs*.xml)."
+            ),
+        })
         return True
 
     return False
