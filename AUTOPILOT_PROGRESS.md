@@ -47,6 +47,7 @@ re-exports and unit tests for every extracted piece.
 | frontend/studio_utils.js | 300 | ok |
 | frontend/modules/store.js | 342 | new (M2.3 slice 1: shared frontend store) |
 | frontend/modules/pro_toolbar.js | 282 | new (M2.3 slice 14: 3D Pro toolbar — Ruler + Camera Bookmarks) |
+| frontend/modules/map_texture_cache.js | 144 | new (M2.3 slice: texture/OGF cache extracted from map_viewport.js) |
 | backend/ogf_geometry.py | 303 | ok |
 | backend/studio_context.py | 288 | ok |
 | frontend/studio_redesign.js | 293 | ok |
@@ -1030,3 +1031,25 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `python3 -m unittest discover -s tests` → **1432 ran, OK (skipped=1, 0 failed)** (baseline 1430 ran; +2 new runner tests, 0 regressions).
 - `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
 - `docs/REVIEW_INBOX.md:10` kept at `[~]` (map_viewport.js now 3692 lines; `quest_graph_workspace.js` 3678, `placement_3d_workspace.js` 2500, `studio_play_mode.js` 1685, `studio_segment_nav.js` 1181 still need splitting below ~500 lines; `studio_pro_tabs.js` 1787 left alone per roadmap).
+
+## Completed this round — M2.3 finish slice 2: extract texture & OGF cache out of `frontend/modules/map_viewport.js`
+
+**Active item:** `docs/REVIEW_INBOX.md:10` — `[P1] M2.3 is not finished: the extracted frontend modules are still monoliths.` Kept at `[~]` (map_viewport.js still 3608 lines; more slices remain). Per the inbox, only this item is worked on this round; M3.5 not started.
+
+**Root cause / goal:** `map_viewport.js` is the largest remaining frontend monolith at 3692 lines. Extracted the cohesive texture/OGF resource-cache group (`texLoader`, `loadedTexCache`, `loadedOgfPromiseCache`, `disposeStudioObject3D`, `getThreeTexture`, ~87 lines of browser/3D logic) into a new plain ES module `frontend/modules/map_texture_cache.js`, keeping live delegation (no dead sidecar copies).
+
+**Changes:**
+- NEW `frontend/modules/map_texture_cache.js` (144 lines): `disposeStudioObject3D(root, disposeTextures)` GPU disposal, `getThreeTexture(texPath, levelName)` bounded texture loading with placeholder fallback, bounded `loadedTexCache` (256) / `loadedOgfPromiseCache` (128) LRU caches; all browser/Three.js access resolved via `globalThis` (== `window` in browsers) so it loads headless under Node; exported + assigned to `window` for classic-script consumers (`placement_3d_workspace.js`, `ogf_viewer_tab.js`, `studio_segment_nav.js`).
+- `frontend/modules/map_viewport.js` (3692 → 3608 lines, −84): removed the inline cache block; imports `{ disposeStudioObject3D, getThreeTexture, loadedOgfPromiseCache }` from `./map_texture_cache.js` and delegates live to them; removed redundant `window.disposeStudioObject3D` / `window.getThreeTexture` assignments (now owned by the module). All former call sites unchanged (they read `window.*`).
+- Legacy source-text tests retargeted to modular wiring (rule 8): `tests/test_frontend_perf.py` (`test_caches_bounded` now reads `map_texture_cache.js` for `createLruCache(256/128)` and pins `from "./map_texture_cache.js"` delegation in `map_viewport.js`); `tests/test_paket_ao_honest_placed_pick_grass.py` (`test_spawn_model_and_texture_toast_once` now pins `_texPlaceholderToastShown`/`grey checker placeholder` in `map_texture_cache.js`).
+- NEW node tests: `tests/m23_map_texture_cache_node_test.js` (17 real logic checks under Node: module loads headless, cache get/set/has/delete/size, GPU disposal skipping shared resources, texture load/cache-hit/reload) + `tests/test_m23_map_texture_cache.py` (runner + `node --check`).
+
+**Verification:**
+- `node --check` clean on `map_texture_cache.js`, `map_viewport.js`; `tests/m23_map_texture_cache_node_test.js` → `MAP_TEXTURE_CACHE_NODE_TESTS_PASS 17/17`, exit 0; `node --check` clean on all `frontend/*.js` `frontend/modules/*.js`.
+- All `tests/*_node_test.js` pass (excluding fixture-only `payload_decode_node_test.js`, per baseline).
+- `py_compile` clean on every modified/added `.py`.
+- `python3 -m unittest discover -s tests` → **1434 ran, OK (skipped=1, 0 failed)** (baseline 1432 ran; +2 new runner tests, 0 regressions).
+- `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` (0 German umlauts, EXIT 0).
+- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `docs/REVIEW_INBOX.md:10` kept at `[~]` (map_viewport.js now 3608 lines; `quest_graph_workspace.js` 3678, `placement_3d_workspace.js` 2500, `studio_play_mode.js` 1685, `studio_segment_nav.js` 1181 still need splitting below ~500 lines; `studio_pro_tabs.js` 1787 left alone per roadmap).
+

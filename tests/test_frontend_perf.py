@@ -65,10 +65,16 @@ class TestPerfWiring(unittest.TestCase):
         cls.v010 = read_v010_alpha_js()
 
     def test_caches_bounded(self):
-        self.assertIn("createLruCache(256", self.index)   # textures
-        self.assertIn("createLruCache(128", self.index)   # OGF data
+        mtc = (ROOT / "frontend" / "modules" / "map_texture_cache.js").read_text(encoding="utf-8")
+        # The bounded texture/OGF caches were extracted from map_viewport.js
+        # into map_texture_cache.js (live delegation), so they live in the
+        # module now, not inline in the index shell.
+        self.assertIn("createLruCache(256", mtc)   # textures
+        self.assertIn("createLruCache(128", mtc)   # OGF data
         self.assertNotIn("const loadedTexCache = {}", self.index)
         self.assertNotIn("const loadedOgfPromiseCache = {}", self.index)
+        # map_viewport.js delegates the cache consumers to the module.
+        self.assertIn("from \"./map_texture_cache.js\"", self.index)
 
     def test_no_quadratic_marker_highlight(self):
         # Highlight/rebuild loops must use the O(N) index set, not a

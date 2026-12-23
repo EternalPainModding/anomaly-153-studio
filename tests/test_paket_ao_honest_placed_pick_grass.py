@@ -236,11 +236,15 @@ class TestWiringPins(unittest.TestCase):
 
     def test_spawn_model_and_texture_toast_once(self):
         idx = read_shell_js()
+        mtc = (ROOT / "frontend" / "modules" / "map_texture_cache.js").read_text(encoding="utf-8")
         self.assertIn("_spawnModelFailToastLevel", idx)
-        self.assertIn("Some spawn 3D models could not be loaded",
-                      idx)
-        self.assertIn("_texPlaceholderToastShown", idx)
-        self.assertIn("grey checker placeholder", idx)
+        self.assertIn("Some spawn 3D models could not be loaded", idx)
+        # The one-session texture-failure toast lives in map_texture_cache.js
+        # (extracted from map_viewport.js's getThreeTexture).
+        self.assertIn("_texPlaceholderToastShown", mtc)
+        self.assertIn("grey checker placeholder", mtc)
+        # map_viewport.js delegates texture loading to the module.
+        self.assertIn("from \"./map_texture_cache.js\"", idx)
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).

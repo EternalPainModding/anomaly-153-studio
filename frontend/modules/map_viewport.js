@@ -10,6 +10,7 @@ import {
 } from "./map_viewport_spawn_categories.js";
 import { createStudioGizmoTransform } from "./gizmo_transform.js";
 import { createStudioStaticLevelVisual } from "./static_level_visual.js";
+import { disposeStudioObject3D, getThreeTexture, loadedOgfPromiseCache } from "./map_texture_cache.js";
 
 let overviewData = null;
 let allLevels = [];
@@ -147,93 +148,7 @@ const staticVisual = createStudioStaticLevelVisual({
 // Expose the live instance so other modules (e.g. placement_3d_workspace) can
 // clear a static visual selection without re-owning the state.
 window.studioStaticLevelVisual = staticVisual;
-const texLoader = new THREE.TextureLoader();
-// Bounded LRU caches (Phase 1.6 performance): unbounded caches pinned
-// every texture/model of every visited level for the whole session.
-const loadedTexCache = window.createLruCache(256, (key, tex) => {
-  if (tex && typeof tex.dispose === 'function') tex.dispose();
-});
-const loadedOgfPromiseCache = window.createLruCache(128);
-
-// Dispose GPU resources of a removed subtree. Shared geometries/
-// materials (marker/placed caches, flagged userData.shared) and cached
-// textures (material.map from loadedTexCache) are NOT disposed - they
-// are still in use elsewhere. Pass disposeTextures for per-level
-// textures (CFORM satellite/atlas) that nobody else references.
-function disposeStudioObject3D(root, disposeTextures = false) {
-  if (!root || typeof root.traverse !== 'function') return;
-  root.traverse((node) => {
-    if (node.geometry && !node.geometry.userData?.shared) node.geometry.dispose();
-    const mats = Array.isArray(node.material) ? node.material : (node.material ? [node.material] : []);
-    mats.forEach((mat) => {
-      if (mat.userData?.shared) return;
-      if (disposeTextures && mat.map && typeof mat.map.dispose === 'function') mat.map.dispose();
-      mat.dispose();
-    });
-  });
-}
-window.disposeStudioObject3D = disposeStudioObject3D;
 let spawnOgfLoadedCount = 0;
-
-function getThreeTexture(texPath, levelName) {
-  if (!texPath) return null;
-  const key = (levelName || '') + ':' + texPath;
-  const cachedTex = loadedTexCache.get(key);
-  if (cachedTex) return cachedTex;
-  const url = `/api/texture/${encodeURIComponent(texPath)}` + (levelName ? `?level=${encodeURIComponent(levelName)}` : '');
-  const tex = texLoader.load(url,
-    () => {
-      // NPOT + RepeatWrapping + mipmaps is an incomplete (black)
-      // texture on WebGL1; WebGL2 (r128 default) handles it fine.
-      const img = tex.image;
-      const isPOT = img && (img.width & (img.width - 1)) === 0 && (img.height & (img.height - 1)) === 0;
-      const webgl2 = !window.mapRenderer || !window.mapRenderer.capabilities || window.mapRenderer.capabilities.isWebGL2;
-      if (!isPOT && !webgl2) {
-        tex.wrapS = THREE.ClampToEdgeWrapping;
-        tex.wrapT = THREE.ClampToEdgeWrapping;
-        tex.generateMipmaps = false;
-        tex.minFilter = THREE.LinearFilter;
-        tex.needsUpdate = true;
-      }
-      if (window.ogfRenderer && window.ogfScene && window.ogfCamera) {
-        window.ogfRenderer.render(window.ogfScene, window.ogfCamera);
-      }
-    },
-    undefined,
-    () => {
-      // 404/500 JSON is not an image: without this the material kept an
-      // empty texture (black model) and the broken entry stayed cached
-      // forever.  Show an obvious placeholder and allow a later retry.
-      console.warn('Texture failed to load, using placeholder:', texPath);
-      // Paket AO: placeholder was console-only (grey checker model,
-      // no user signal).  Toast once per session, not per texture.
-      if (!window._texPlaceholderToastShown) {
-        window._texPlaceholderToastShown = true;
-        window.showStudioToast?.(
-          'Some model textures failed to load -- affected models '
-          + 'show a grey checker placeholder. See console.', true);
-      }
-      loadedTexCache.delete(key);
-      const c = document.createElement('canvas');
-      c.width = c.height = 64;
-      const g = c.getContext('2d');
-      g.fillStyle = '#777873'; g.fillRect(0, 0, 64, 64);
-      g.fillStyle = '#777873'; g.fillRect(0, 0, 32, 32); g.fillRect(32, 32, 32, 32);
-      tex.image = c;
-      tex.needsUpdate = true;
-    });
-  tex.encoding = THREE.sRGBEncoding;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  // DirectX UVs (v=0 = top of DDS) + PNG top row first: flipY must be
-  // false here.  (Level-geom atlas tiles use flipY=true because the
-  // native extractor already emits v' = 1 - v; grass UVs must NOT be
-  // pre-flipped for this loader.)
-  tex.flipY = false;
-  tex.anisotropy = 8;
-  loadedTexCache.set(key, tex);
-  return tex;
-}
 
 function switchTab(tab) {
   document.querySelectorAll('.workspace').forEach(el => el.classList.remove('active'));
@@ -3630,8 +3545,6 @@ if (typeof window !== "undefined") {
     try { updateSpawnMarkerHighlight(); } catch (_e) { /* viewport not ready */ }
   });
   window.updateSpawnSaveButtonState = updateSpawnSaveButtonState;
-  window.disposeStudioObject3D = disposeStudioObject3D;
-  window.getThreeTexture = getThreeTexture;
   window.switchTab = switchTab;
   window.initApp = initApp;
   window.renderAddonsPanel = renderAddonsPanel;
