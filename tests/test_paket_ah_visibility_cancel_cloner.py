@@ -283,9 +283,17 @@ console.log(JSON.stringify([
         # Handbook removed 2026-12-21; pin the real controls instead.
         v010 = read("studio_v010_alpha.js")
         index = read("index.html")
-        for token in ("Hide Selected", "Solo Selected", "Show All",
-                      "Item Cloner"):
+        mod = read("modules/german_scrubber.js")
+        for token in ("Hide Selected", "Solo Selected"):
             self.assertIn(token, v010)
+        # "Item Cloner" (EN translation of the "1-Klick Quest-Item Kloner"
+        # row) and "Show All" lived in the inline DE_TO_EN_RU scrubber table
+        # that moved to frontend/modules/german_scrubber.js (M2.3 slice);
+        # v010 now delegates scrubbing to the module at call time.
+        self.assertIn("Item Cloner", mod)
+        self.assertIn("Show All", mod)
+        self.assertEqual(v010.count("window.scrubGermanStrings?.();"), 3)
+        self.assertIn("/modules/german_scrubber.js", index)
         self.assertIn("Cancel load", index)
 
 

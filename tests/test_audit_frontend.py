@@ -470,6 +470,28 @@ class TestProjectManagerExtracted(unittest.TestCase):
         self.assertRegex(V010, r"await mgr\.open\(\)")
 
 
+class TestGermanScrubberExtracted(unittest.TestCase):
+    def test_german_scrubber_lives_in_its_own_module(self):
+        MOD = read("modules/german_scrubber.js")
+        V010 = read("studio_v010_alpha.js")
+        INDEX = read("index.html")
+        # Single implementation: pair table, scrubber function and factory live in the module.
+        self.assertIn("export const DE_TO_EN_RU", MOD)
+        self.assertIn("export function scrubGermanStrings", MOD)
+        self.assertIn("export function createStudioGermanScrubber", MOD)
+        self.assertIn("window.createStudioGermanScrubber", MOD)
+        self.assertIn("window.scrubGermanStrings", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/german_scrubber.js', INDEX)
+        # The monolith no longer carries the German table or the scrubber body.
+        self.assertNotIn("DE_TO_EN_RU", V010)
+        self.assertNotIn("function scrubGermanStrings", V010)
+        self.assertNotIn("Lade-Tipps", V010)
+        self.assertNotIn("Dialoge", V010)
+        # Every former call site delegates to the module at call time (3 sites).
+        self.assertEqual(V010.count("window.scrubGermanStrings?.();"), 3)
+
+
 class TestXssAndMisc(unittest.TestCase):
     def test_eden_numeric_fields_coerced(self):
         fn = PRO[PRO.index("function showEdenEntityInspector"):]

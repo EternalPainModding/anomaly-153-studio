@@ -48,56 +48,6 @@
     return key;
   }
 
-  // German -> English/Russian DOM scrubber so 0% German remains anywhere in the UI
-  const DE_TO_EN_RU = [
-    ["Quests & Story", "Quests & Story", "Квесты и Сюжет"],
-    ["Dialoge", "Dialogs", "Диалоги"],
-    ["Lade-Tipps", "Loadscreen Tips", "Советы Загрузки"],
-    ["Kampagne / Storyline (Anomaly 1.5.3):", "Campaign / Storyline (Anomaly 1.5.3):", "Кампания / Сюжет (Anomaly 1.5.3):"],
-    ["Suche Quest, Titel, ID oder Lade-Tipp...", "Search quest, title, dialog ID, or tip...", "Поиск квеста, заголовка, ID диалога..."],
-    ["Neue Quest-Node", "New Quest Node", "Новый Узел Квеста"],
-    ["Lokales Mod-Archiv ausgeben (.zip)", "Export Mod Archive (.zip / .db0)", "Экспорт Архива Мода (.zip / .db0)"],
-    ["Quest, Logik & Text-Inspektor", "Quest, Logic & String Inspector", "Инспектор Квестов, Логики и Текстов"],
-    ["Wähle links eine Storyline/Quest, einen Dialog oder einen Ladebildschirm-Tipp aus, um Knoten, Pfeil-Verbindungen und Texte (ENG / RUS) zu bearbeiten.", "Select a storyline/quest, dialog, or loadscreen tip on the left to inspect and edit nodes, transitions, and strings (EN / RU).", "Выберите сюжет/квест, диалог или совет слева для редактирования узлов, переходов и текстов (EN / RU)."],
-    ["Core Modding Studio", "Core Modding Studio", "Основная Студия Моддинга"],
-    ["Alle zeigen", "Show All", "Показать Все"],
-    ["Auto-Start nach Spielstart (Test-Modus)", "Auto-Start Quest on Game Launch", "Авто-Старт Квеста при Запуске"],
-    ["1-Klick Quest-Item Kloner", "1-Click Quest Item Cloner", "Клонирование Квестового Предмета"],
-    ["X-Ray Pre-Flight Typecheck (7 Checks)", "X-Ray Pre-Flight Typecheck", "Предварительная Проверка X-Ray"],
-    ["Handbuch & Shortcuts (?)", "Handbook & Shortcuts (?)", "Справочник и Хоткеи (?)"],
-    ["8. Handbuch & Shortcuts", "4. Handbook & Shortcuts", "4. Справочник и Хоткеи"],
-    ["5. Quests & Dialoge", "1. Story, Dialog & Quest Builder", "1. Квесты, Сюжет и Диалоги"],
-    ["3D-Objekt gelöscht.", "3D object deleted.", "3D объект удалён."],
-    ["Speichern", "Save", "Сохранить"],
-    ["Schließen", "Close", "Закрыть"],
-    ["Abbrechen", "Cancel", "Отмена"],
-    ["Löschen", "Delete", "Удалить"],
-  ];
-
-  function scrubGermanStrings() {
-    const isRu = window.currentLang === "ru";
-    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
-    let node;
-    while ((node = walk.nextNode())) {
-      let val = node.nodeValue;
-      if (!val || !val.trim()) continue;
-      for (const [deStr, enStr, ruStr] of DE_TO_EN_RU) {
-        if (val.includes(deStr)) {
-          val = val.split(deStr).join(isRu ? ruStr : enStr);
-        }
-      }
-      if (val !== node.nodeValue) node.nodeValue = val;
-    }
-    document.querySelectorAll("input[placeholder], textarea[placeholder]").forEach((el) => {
-      let ph = el.getAttribute("placeholder") || "";
-      for (const [deStr, enStr, ruStr] of DE_TO_EN_RU) {
-        if (ph.includes(deStr)) {
-          ph = ph.split(deStr).join(isRu ? ruStr : enStr);
-        }
-      }
-      el.setAttribute("placeholder", ph);
-    });
-  }
 
   // -------------------------------------------------------------------------
   // 1. HIERARCHICAL DAG AUTO-LAYOUT (Client-side for Auto-Layout button)
@@ -245,7 +195,7 @@
             true);
         });
         refreshV010Labels();
-        scrubGermanStrings();
+        window.scrubGermanStrings?.();
         window.renderConsoleLogs?.();
       });
     }
@@ -3666,14 +3616,14 @@
     setupResizableQuestInspector();
     window.injectConsolePanel?.();
     inject3DPlacementBar();
-    scrubGermanStrings();
+    window.scrubGermanStrings?.();
 
     // Open Tab #1 (Story, Dialog & Quest Builder) by default on startup
     setTimeout(() => {
       setupTopControlsAndTabOrder();
       setupResizableQuestInspector();
       inject3DPlacementBar();
-      scrubGermanStrings();
+      window.scrubGermanStrings?.();
       if (typeof window.switchTab === "function") {
         const reqTab = new URLSearchParams(window.location.search).get("tab") || "quests";
         window.switchTab(reqTab);
