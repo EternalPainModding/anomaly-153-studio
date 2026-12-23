@@ -712,48 +712,20 @@
     }
   };
 
+  // M2.3 slice 18: window.runLuaPlacerSimulation now lives in
+  // frontend/modules/project_actions.js. window.studioProjectActions is the
+  // singleton built by that deferred module (loaded before this classic
+  // script). This file keeps only a thin call-time delegate so the existing
+  // click handler (btnLuaPlacerSim3D) and project_manager.js's callback
+  // keep working. Zero dead inline copy -- fetch payload, badge write and
+  // toast have a single implementation in project_actions.js.
   window.runLuaPlacerSimulation = async function (projectId) {
-    try {
-      const res = await fetch("/api/projects/simulate_lua_spawns", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project_id: projectId || window.activeStudioProjectId || "default" }),
-      }).then(async (r) => {
-        const d = await r.json().catch(() => null);
-        if (!r.ok || !d || d.ok === false) {
-          throw new Error(window.studioBackendError(d, r.status));
-        }
-        return d;
-      });
-      await pollConsoleLogs();
-      const badge = document.getElementById("lblLuaPlacerStatus3D");
-      // Paket AM: the badge used to print "PASS: undefined/
-      // undefined" for an ok:false body before the ok check.
-      if (badge && res) {
-        badge.style.display = "block";
-        badge.textContent = `[${res.lua_vm || "Lua VM"}] PASS: ${res.spawned_first_update}/${res.expected_count} ALife entities spawned (0 reload duplicates) -> ${res.script_rel}`
-          + ((res.warnings || []).length ? ` | WARNING: ${res.warnings.join(" ")}` : "");
-      }
-      if (res && res.ok) {
-        window.showStudioToast?.(
-          `Lua Placer [${res.lua_vm}]: ${res.spawned_first_update} ALife entities spawned, 0 duplicates on reload!`
-            + ((res.warnings || []).length ? ` WARNING: ${res.warnings.join(" ")}` : ""),
-          Boolean((res.warnings || []).length)
-        );
-      } else {
-        window.showStudioToast?.("Lua Placer simulation warning", true);
-      }
-      return res;
-    } catch (e) {
-      const badge = document.getElementById("lblLuaPlacerStatus3D");
-      if (badge) {
-        badge.style.display = "block";
-        badge.textContent =
-          `Lua Placer simulation failed: ${(e && e.message) || e}. No PASS result.`;
-      }
-      window.showStudioToast?.("Lua Placer error: " + ((e && e.message) || e), true);
-      return { ok: false, error: String((e && e.message) || e) };
+    const pa = window.studioProjectActions;
+    if (!pa) {
+      window.showStudioToast?.("Lua Placer module not loaded", true);
+      return { ok: false, error: "project_actions module not loaded" };
     }
+    return pa.runLuaPlacerSimulation(projectId);
   };
 
   window.openProjectManagerModal = async function () {
@@ -785,45 +757,20 @@
     await mgr.open();
   };
 
+  // M2.3 slice 18: window.openExportDb0Modal now lives in
+  // frontend/modules/project_actions.js. window.studioProjectActions is the
+  // singleton built by that deferred module (loaded before this classic
+  // script). This file keeps only a thin call-time delegate so the export
+  // button handler (btnV010ExportDb0) and project_manager.js's callback
+  // keep working. Zero dead inline copy -- fetch payload, toast and result
+  // handling have a single implementation in project_actions.js.
   window.openExportDb0Modal = async function (customProjId, customArchiveName) {
-    const isRu = window.currentLang === "ru";
-    const projId = customProjId || window.activeStudioProjectId || "default";
-    const archName = customArchiveName || `zzz_${projId.toLowerCase()}.db0`;
-    let res;
-    try {
-      res = await fetch("/api/export_db0", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          project: projId,
-          mod_name: `Anomaly_Studio_${projId}`,
-          archive_name: archName,
-          deploy_target: "exports",
-        }),
-      }).then(async (x) => {
-        const d = await x.json().catch(() => null);
-        if (!d) throw new Error(`HTTP ${x.status} (no JSON response)`);
-        return d;
-      });
-    } catch (err) {
-      // Paket AM: was an unhandled rejection -- the export
-      // button simply did nothing visible.
-      window.showStudioToast?.(
-        `.db0 export failed: ${err.message || err}. Nothing was packed.`, true);
-      return { ok: false, error: String(err.message || err) };
+    const pa = window.studioProjectActions;
+    if (!pa) {
+      window.showStudioToast?.(".db0 export module not loaded", true);
+      return { ok: false, error: "project_actions module not loaded" };
     }
-    await pollConsoleLogs();
-    if (res.ok) {
-      window.showStudioToast?.(
-        isRu
-          ? `Успешно упакован ${res.archive_name} (${res.size_bytes} Б, файлов в TOC: ${res.verified_toc_count})`
-          : `Exported ${res.archive_name} (${res.size_bytes} B, verified TOC entries: ${res.verified_toc_count})`,
-        false
-      );
-    } else {
-      window.showStudioToast?.(res.error || res.message_en || "Export failed", true);
-    }
-    return res;
+    return pa.openExportDb0Modal(customProjId, customArchiveName);
   };
 
   // -------------------------------------------------------------------------

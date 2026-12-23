@@ -166,28 +166,42 @@ class TestWiringPins(unittest.TestCase):
 
     def test_spawn_check_and_lua_sim_no_fake_pass(self):
         v010 = read("studio_v010_alpha.js")
+        MOD = read("modules/project_actions.js")
         self.assertIn('typeof res.pass_count !== "number"', v010)
         self.assertIn("No result -- this is not a PASS", v010)
-        self.assertIn("No PASS result", v010)
-        # Badge PASS line only after the ok check throws.
-        sim = extract(v010, "window.runLuaPlacerSimulation",
-                      "window.openProjectManagerModal")
-        self.assertLess(sim.index("d.ok === false"),
-                        sim.index("PASS: ${res.spawned_first_update}"))
+        # M2.3 slice 18: window.runLuaPlacerSimulation moved to
+        # frontend/modules/project_actions.js; v010 keeps only a thin
+        # call-time delegate. The ok-check-before-PASS-badge ordering (no
+        # fake PASS for an ok:false body) survives in the module.
+        self.assertIn("async function runLuaPlacerSimulation", MOD)
+        self.assertIn('if (!r.ok || !d || d.ok === false)', MOD)
+        self.assertIn("No PASS result", MOD)
+        self.assertLess(MOD.index("d.ok === false"),
+                        MOD.index("PASS: ${res.spawned_first_update}"))
+        # v010 keeps only the thin delegate to the module singleton; no
+        # inline fetch payload or badge logic remains.
+        self.assertRegex(v010, r"window\.runLuaPlacerSimulation[\s\S]{0,120}window\.studioProjectActions")
+        self.assertNotIn("simulate_lua_spawns", v010)
 
     def test_silent_settings_paths_now_speak(self):
         v010 = read("studio_v010_alpha.js")
         DIR = read("modules/dir_picker.js")
         PM = read("modules/project_manager.js")
+        PA = read("modules/project_actions.js")
         # Honest error strings still present in the settings modal (v010).
         for needle in (
                 "saving it failed",
                 "Mod list could not be loaded",
                 "Native folder dialog failed",
                 "Project: ?",
-                "may be stale",
-                "Nothing was packed"):
+                "may be stale"):
             self.assertIn(needle, v010)
+        # M2.3 slice 18: "Nothing was packed" (.db0 export error honesty)
+        # moved with window.openExportDb0Modal to
+        # frontend/modules/project_actions.js; v010 keeps only the thin
+        # call-time delegate.
+        self.assertIn("Nothing was packed", PA)
+        self.assertNotIn("Nothing was packed", v010)
         # M2.3 slice 15: the Lua spawn regenerate honesty string moved with
         # the Project Workspace Manager modal into project_manager.js;
         # v010 keeps only the thin call-time delegate.

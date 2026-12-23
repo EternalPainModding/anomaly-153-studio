@@ -278,8 +278,13 @@ class Test3dBugs(unittest.TestCase):
         self.assertIn("chkGridSnap3D", INDEX[INDEX.index("function applyGridSnap"):][:900])
 
     def test_export_deploy_default_exports(self):
+        PA = read("modules/project_actions.js")
         self.assertNotIn('deploy_target: "both"', V010)
-        self.assertIn('deploy_target: "exports"', V010)
+        self.assertNotIn('deploy_target: "exports"', V010)
+        # M2.3 slice 18: deploy_target: "exports" moved with
+        # window.openExportDb0Modal to frontend/modules/project_actions.js;
+        # v010 keeps only the thin call-time delegate.
+        self.assertIn('deploy_target: "exports"', PA)
 
 
 class TestModArchivePanelExtracted(unittest.TestCase):
@@ -490,6 +495,33 @@ class TestGermanScrubberExtracted(unittest.TestCase):
         self.assertNotIn("Dialoge", V010)
         # Every former call site delegates to the module at call time (3 sites).
         self.assertEqual(V010.count("window.scrubGermanStrings?.();"), 3)
+
+
+class TestProjectActionsExtracted(unittest.TestCase):
+    def test_project_actions_live_in_their_own_module(self):
+        MOD = read("modules/project_actions.js")
+        V010 = read("studio_v010_alpha.js")
+        INDEX = read("index.html")
+        # Single implementation: factory + window registration live in the module.
+        self.assertIn("export function createStudioProjectActions", MOD)
+        self.assertIn("window.createStudioProjectActions = createStudioProjectActions;", MOD)
+        self.assertIn("const api = { runLuaPlacerSimulation, openExportDb0Modal };", MOD)
+        # The module owns both fetch payloads, the badge write and the toasts.
+        self.assertIn("/api/projects/simulate_lua_spawns", MOD)
+        self.assertIn("/api/export_db0", MOD)
+        self.assertIn("Lua Placer simulation failed", MOD)
+        self.assertIn(".db0 export failed", MOD)
+        self.assertIn("Успешно упакован", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/project_actions.js', INDEX)
+        # The monolith no longer carries the inline fetch bodies or badge logic.
+        self.assertNotIn("simulate_lua_spawns", V010)
+        self.assertNotIn("PASS: ${res.spawned_first_update}", V010)
+        self.assertNotIn("No PASS result", V010)
+        self.assertNotIn("Успешно упакован", V010)
+        # The legacy names stay wired as thin call-time delegates to the module singleton.
+        self.assertRegex(V010, r"window\.runLuaPlacerSimulation[\s\S]{0,120}window\.studioProjectActions")
+        self.assertRegex(V010, r"window\.openExportDb0Modal[\s\S]{0,120}window\.studioProjectActions")
 
 
 class TestXssAndMisc(unittest.TestCase):

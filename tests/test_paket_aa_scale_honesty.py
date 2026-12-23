@@ -186,10 +186,16 @@ class TestFrontendWiring(unittest.TestCase):
     def test_ui_warns_about_editor_only_scale(self):
         alpha = (ROOT / "frontend/studio_v010_alpha.js").read_text(
             encoding="utf-8")
+        pa = (ROOT / "frontend/modules/project_actions.js").read_text(
+            encoding="utf-8")
         self.assertIn("lblPlacedScaleWarning", alpha)
         self.assertIn("Scale is editor-only", alpha)
         self.assertIn("they spawn at scale 1 in-game", alpha)
-        self.assertIn("res.warnings", alpha)
+        # M2.3 slice 18: "res.warnings" moved with
+        # window.runLuaPlacerSimulation to frontend/modules/project_actions.js;
+        # v010 keeps only the thin call-time delegate.
+        self.assertIn("res.warnings", pa)
+        self.assertNotIn("res.warnings", alpha)
         index = (ROOT / "frontend/index.html").read_text(
             encoding="utf-8")
         self.assertIn("editor-only for placed objects", index)
