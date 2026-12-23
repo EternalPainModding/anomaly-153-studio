@@ -660,3 +660,15 @@ M2.2 remains `[x]` (now truly no dead sidecar copies). Per strict top-to-bottom 
 **Verification:** `python3 -m unittest discover -s tests` → **1321 ran, OK (skipped=1, 0 failed)**; `studio-browser-check` → **`ok: true`, 0 console/page/HTTP errors, live non-zero WebGL canvas 1700×1208, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`); `node --check` clean on `frontend/modules/quest_graph_workspace.js` (3670 lines) and `frontend/studio_pro_tabs.js`. M3 milestone smoke gate satisfied.
 
 **Files changed:** `FEATURE_ROADMAP.md` (M3.1 `[~]`→`[x]`), `AUTOPILOT_PROGRESS.md` (this entry).
+
+## Completed this round — M3.2 slice 1: harden level loading in placement actions (`FEATURE_ROADMAP.md` M3.2 `[ ]`→`[~]`)
+
+**Root cause / goal:** M3.2 lists "Harden level loading" first. `backend/placement_actions.py` `handle_placement_action` accepted any caller-supplied `level` string and, for truthy unsafe values like `.` / `..` / `a/b`, used it verbatim as a placement state key (and potential dir segment) with no validation — an unsafe level could leak into placed-object state.
+
+**Changes:**
+- `backend/placement_actions.py` (+~25 lines): added `_valid_level_name(level)` — rejects `.` / `..` and any name containing `/`, `\`, or `:` (empty names still fall back to the active level, preserving existing behaviour). `handle_placement_action` now rejects mutating placement ops (`place`, `move`, `delete`, group ops) with `INVALID_LEVEL` before touching state when the caller-supplied level is unsafe. Empty level keeps the existing active-level fallback.
+- `tests/test_m21_placement_actions.py` (+3 tests): `test_place_rejects_unsafe_level_names` (traversal, `.`, `..`, separators all rejected, nothing mutated), `test_move_rejects_unsafe_level` (move into `../escape` refused without mutation), `test_place_accepts_safe_level` (`l01_escape` still placed).
+
+**Verification:** `py_compile` clean on both files; `python3 -m unittest discover -s tests` → **1324 ran, OK (skipped=1, 0 failed)** (baseline 1321 ran; +3 new tests, 0 regressions). Frontend untouched (no JS changes → no `node --check` / browser check needed).
+
+M3.2 stays `[~]`: groups/hide-lock, CFORM/AI-mesh snapping, alife_create spawn gen, and Tab 1 target-pick sync are already implemented and tested; remaining M3.2 work is further hardening/coherence slices.

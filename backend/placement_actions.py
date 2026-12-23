@@ -80,6 +80,20 @@ def _group_locked_error(level: str, group: str, what: str) -> Dict[str, Any]:
         "Сначала разблокируйте группу.")
 
 
+def _valid_level_name(level: str) -> bool:
+    """A level name used as a placement state key must be a single safe
+    path component: not '.' / '..' and free of path or drive separators
+    (no traversal, no absolute paths). An empty name is allowed here --
+    it falls back to the active level below -- but '.' / '..' / separators
+    are rejected outright because they are truthy and would be used as-is."""
+    if not isinstance(level, str):
+        return False
+    level = level.strip()
+    if level in (".", "..") or "/" in level or "\\" in level or ":" in level:
+        return False
+    return True
+
+
 def _placement_group_state_copy() -> Dict[str, Any]:
     """Sanitized copy for API results.  Caller holds _STATE_LOCK."""
     return _sanitize_placed_group_state(
@@ -172,6 +186,19 @@ def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None) -> Di
             "INVALID_PLACEMENT_PAYLOAD",
             "Invalid placement payload: " + "; ".join(problems),
             "Некорректные данные размещения: " + "; ".join(problems))
+
+    # M3.2: harden level loading -- never let an unsafe level name
+    # ('.' / '..' / path separators) become a placement state key or
+    # dir segment. Checked before the active-level fallback so '.'/'..'
+    # (which are truthy) are rejected outright; an empty name falls back
+    # to the active level as before.
+    if op != "list" and not _valid_level_name(level):
+        return make_error_response(
+            "INVALID_LEVEL",
+            f"Unsafe level name: {level!r}",
+            f"Unsafe level name: {level!r}",
+        )
+
     with _STATE_LOCK:
         level = level or CURRENT_STATE.get("active_level") or "l01_escape"
         objs_snapshot = CURRENT_STATE.get("placed_objects") or []

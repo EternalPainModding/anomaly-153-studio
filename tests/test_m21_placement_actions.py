@@ -118,6 +118,42 @@ class TestPlacementActionsModule(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertEqual(res["code"], "INVALID_PLACEMENT_PAYLOAD")
 
+    # --- M3.2: level loading hardening -------------------------------------
+
+    def test_place_rejects_unsafe_level_names(self):
+        # '.' / '..' / separators are truthy and would be used as-is,
+        # so they are rejected outright. Empty falls back to the active
+        # level (existing behaviour) and is not rejected here.
+        for bad in ["../x", "..", ".", "a/b", "a\\b", "c:d",
+                     "x/y/z", "l01_escape/.."]:
+            res = pa.handle_placement_action({
+                "op": "place", "section": "quest_case_01",
+                "x": 0.0, "y": 0.0, "z": 0.0, "level": bad,
+            })
+            self.assertFalse(res["ok"], f"level={bad!r}")
+            self.assertEqual(res["code"], "INVALID_LEVEL", f"level={bad!r}")
+        # nothing was mutated
+        self.assertEqual(len(pa.CURRENT_STATE["placed_objects"]), 0)
+
+    def test_move_rejects_unsafe_level(self):
+        oid = self._place(x=0.0, y=0.0, z=0.0, level="promzona")
+        before = copy.deepcopy(pa.CURRENT_STATE["placed_objects"])
+        res = pa.handle_placement_action({
+            "op": "move", "id": oid, "x": 9.0, "y": 9.0, "z": 9.0,
+            "level": "../escape",
+        })
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["code"], "INVALID_LEVEL")
+        self.assertEqual(pa.CURRENT_STATE["placed_objects"], before)
+
+    def test_place_accepts_safe_level(self):
+        res = pa.handle_placement_action({
+            "op": "place", "section": "quest_case_01",
+            "x": 1.0, "y": 2.0, "z": 3.0, "level": "l01_escape",
+        })
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["object"]["level"], "l01_escape")
+
     # --- move / rotate_scale ----------------------------------------------
 
     def test_move_updates_position_and_records_undo(self):
