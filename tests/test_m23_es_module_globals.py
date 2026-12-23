@@ -22,8 +22,11 @@ class TestEsModuleGlobalBridges(unittest.TestCase):
     def test_placement_exports_inject_bar_for_v010(self):
         src = (FE / "placement_3d_workspace.js").read_text(encoding="utf-8")
         self.assertIn("window.inject3DPlacementBar = inject3DPlacementBar", src)
+        self.assertIn("async function postPlacementAction", src)
+        self.assertIn("window.postPlacementAction = postPlacementAction", src)
         v010 = (ROOT / "frontend" / "studio_v010_alpha.js").read_text(encoding="utf-8")
         self.assertIn("window.inject3DPlacementBar?.()", v010)
+        self.assertNotIn("async function postPlacementAction", v010)
 
     def test_index_shell_loads_ogf_before_map_viewport(self):
         agg = (FE / "index_app.js").read_text(encoding="utf-8")

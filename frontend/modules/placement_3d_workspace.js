@@ -10,6 +10,19 @@ function tr(key) {
   if (v010.en && Object.prototype.hasOwnProperty.call(v010.en, key)) return String(v010.en[key]);
   return key;
 }
+
+async function postPlacementAction(body) {
+  try {
+    return await window.studioFetchJson("/api/placement/action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
   window.placedStudioObjects = [];
   window.selectedStudioObjectId = null;
   // Paket N: multi-select (primary = selectedStudioObjectId) and
@@ -952,7 +965,7 @@ function tr(key) {
         + " -- object restored to its previous position.", true);
     }
     window._studioGizmoDragPrev = null;
-    await pollConsoleLogs();
+    await window.pollConsoleLogs?.();
     return res;
   };
 
@@ -1060,7 +1073,7 @@ function tr(key) {
         }
       }
       window.refreshActiveProjectBadge?.();
-      await pollConsoleLogs();
+      await window.pollConsoleLogs?.();
     } else {
       // Roll back the optimistic entry; never leave a phantom object.
       window.placedStudioObjects = (window.placedStudioObjects || []).filter((o) => o.id !== pendingObj.id);
@@ -1098,7 +1111,7 @@ function tr(key) {
       if (res.changed) window.recordPlacedObjectHistory?.(`Move placed object '${obj.name || obj.id}'`);
       syncPlacedObjectUI(res.object || obj);
       window.refreshActiveProjectBadge?.();
-      await pollConsoleLogs();
+      await window.pollConsoleLogs?.();
     } else {
       Object.assign(obj, prev);
       syncPlacedObjectUI(obj);
@@ -1139,7 +1152,7 @@ function tr(key) {
           `Scale is now ${obj.scale} (editor-only: the engine spawn has no scale, this object spawns at scale 1 in-game).`,
           true);
       }
-      await pollConsoleLogs();
+      await window.pollConsoleLogs?.();
     } else {
       Object.assign(obj, prev);
       syncPlacedObjectUI(obj);
@@ -1166,7 +1179,7 @@ function tr(key) {
         window.selectedStudioObjectId ? [window.selectedStudioObjectId] : [];
       renderPlaced3DObjectsOnMap();
       window.refreshActiveProjectBadge?.();
-      await pollConsoleLogs();
+      await window.pollConsoleLogs?.();
     } else {
       window.showStudioToast?.(
         `Delete failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
@@ -2464,6 +2477,7 @@ function tr(key) {
   }
   window.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;
   window.inject3DPlacementBar = inject3DPlacementBar;
+  window.postPlacementAction = postPlacementAction;
 
   // -------------------------------------------------------------------------
   

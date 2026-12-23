@@ -193,17 +193,7 @@
   //    zero dead inline copy). window.* names are set by that module.
   // -------------------------------------------------------------------------
 
-  async function postPlacementAction(body) {
-    try {
-      return await window.studioFetchJson("/api/placement/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    } catch (e) {
-      return { ok: false, error: String((e && e.message) || e) };
-    }
-  }
+  // postPlacementAction: frontend/modules/placement_3d_workspace.js (slice 27).
 
   window.computePlacementSnapPoint = function (point) {
     const pt = point && point.clone ? point.clone() : {
