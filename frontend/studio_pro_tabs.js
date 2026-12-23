@@ -4427,123 +4427,25 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
   // 3D VIEWPORT PRO TOOLS: 3D RULER, CAMERA BOOKMARKS & MULTI-SELECT
   // =========================================================================
   function inject3DProToolbar() {
-    const toolbar = document.querySelector("#tab-map .viewport-toolbar");
-    if (!toolbar || document.getElementById("btn3DRuler")) return;
-
-    const wrap = document.createElement("div");
-    wrap.style.display = "inline-flex";
-    wrap.style.gap = "5px";
-    wrap.style.alignItems = "center";
-    wrap.innerHTML = `
-      <button class="btn" id="btn3DRuler" title="3D Ruler: Click two points on the map to measure distance in meters" style="padding:5px 9px;font-size:12px;">Ruler: <span id="rulerDistText">Off</span></button>
-      <select id="camBookmarkSelect" class="search-box" style="width:135px;padding:4px 6px;font-size:11px;margin:0;" title="Jump to a saved camera bookmark (stored in this browser)">
-        <option value="">Camera bookmarks...</option>
-      </select>
-      <input type="text" id="inpCamBookmarkName" class="search-box" maxlength="80" placeholder="Bookmark name" title="Name for the next camera bookmark (Enter saves)" style="width:110px;padding:4px 6px;font-size:11px;margin:0;">
-      <button class="btn" id="btnSaveCamBookmark" title="Save current 3D camera position under the name on the left" style="padding:4px 7px;font-size:11px;">Save view</button>
-      <button class="btn" id="btnDeleteCamBookmark" title="Delete the camera bookmark selected in the bookmark list" style="padding:4px 7px;font-size:11px;" disabled>Delete view</button>
-
-    `;
-    toolbar.appendChild(wrap);
-
-    // 3D Ruler: the measurement logic (armed state, two-click points,
-    // distance math, drawn line) lives in frontend/modules/ruler_tool.js
-    // (M2.3 slice 10).  This toolbar only wires the button, the canvas
-    // click listener and the readout span; the module owns all state.
-    const rulerTool = window.createStudioRulerTool
-      ? window.createStudioRulerTool({
-          getCamera: get3DCamera,
-          getScene: get3DScene,
-          distTextId: "rulerDistText",
-          btnId: "btn3DRuler",
-          onPointOne: () => {
-            document.getElementById("rulerDistText").textContent = "Click point 2...";
-          },
-          onDistanceMeters: (dist, _dx, _dy, _dz) => {
-            document.getElementById("rulerDistText").textContent = `${dist.toFixed(2)} m (ΔY: ${_dy} m)`;
-          },
-          onClear: () => {
-            document.getElementById("rulerDistText").textContent = "Off";
-          },
-        })
-      : null;
-    window.studioRulerTool = rulerTool;
-
-    const rulerBtn = document.getElementById("btn3DRuler");
-    if (rulerBtn && rulerTool) {
-      rulerBtn.addEventListener("click", () => {
-        rulerTool.toggle();
-        rulerBtn.classList.toggle("primary", rulerTool.isActive());
-      });
-    }
-
-    // Listen to 3D canvas clicks for Ruler measurement
-    const vp = document.getElementById("mapCanvas");
-    if (vp && rulerTool) {
-      vp.addEventListener("click", (ev) => rulerTool.handleCanvasClick(ev));
-    }
-
-    // Camera bookmarks: state + CRUD + persistence now live in
-    // frontend/modules/camera_bookmarks.js (M2.3 slice 13). This
-    // toolbar builds the instance at call time and wires the
-    // buttons/dropdown to it; the module owns all bookmark state.
-    const camBookmarks = window.createStudioCameraBookmarks
-      ? window.createStudioCameraBookmarks({
-          storage: localStorage,
-          getCamera: get3DCamera,
-          getControls: get3DControls,
-          getElements: () => ({
-            select: document.getElementById("camBookmarkSelect"),
-            nameInput: document.getElementById("inpCamBookmarkName"),
-            saveBtn: document.getElementById("btnSaveCamBookmark"),
-            deleteBtn: document.getElementById("btnDeleteCamBookmark"),
-          }),
-          toast: (msg, isWarn) => (window.showStudioToast || console.log)(msg, isWarn),
-          escapeHtml,
-          onChange: () => {
-            // Mutators rebuild the dropdown internally; keep the
-            // delete-button state in sync on every change.
-            camBookmarks?.refreshDropdown();
-          },
-        })
-      : null;
-    window.studioCameraBookmarks = camBookmarks;
-    camBookmarks?.refreshDropdown();
-
-    const bookmarkNameInput = document.getElementById("inpCamBookmarkName");
-    if (bookmarkNameInput && !bookmarkNameInput.value) {
-      const count = camBookmarks ? camBookmarks.getBookmarks().length : 0;
-      bookmarkNameInput.value = `View ${count + 1}`;
-    }
-
-    function commitSave() {
-      const persisted = camBookmarks
-        ? camBookmarks.save(bookmarkNameInput ? bookmarkNameInput.value : "")
-        : false;
-      if (bookmarkNameInput) {
-        const count = camBookmarks ? camBookmarks.getBookmarks().length : 0;
-        bookmarkNameInput.value = `View ${count + 1}`;
-      }
-      return persisted;
-    }
-    document.getElementById("btnSaveCamBookmark")
-      ?.addEventListener("click", commitSave);
-    bookmarkNameInput?.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        commitSave();
-      }
+    // The 3D Pro toolbar (3D Ruler button + readout and the Camera
+    // Bookmarks select / save / delete / apply controls) now lives
+    // entirely in frontend/modules/pro_toolbar.js (M2.3 slice 14).  The
+    // deferred module owns the toolbar DOM, the ruler tool and the bookmark
+    // CRUD; this file only builds the configured instance at call time and
+    // mounts it — zero dead inline copy.
+    if (typeof window.createStudioPro3DToolbar !== "function") return;
+    const container = document.querySelector("#tab-map .viewport-toolbar");
+    if (!container || document.getElementById("btn3DRuler")) return;
+    window.studioPro3DToolbar = window.createStudioPro3DToolbar({
+      containerEl: container,
+      viewportEl: () => document.getElementById("mapCanvas"),
+      getCamera: get3DCamera,
+      getScene: get3DScene,
+      getControls: get3DControls,
+      escapeHtml,
+      toast: (msg, isWarn) => (window.showStudioToast || console.log)(msg, isWarn),
     });
-
-    document.getElementById("btnDeleteCamBookmark")
-      ?.addEventListener("click", () => {
-        camBookmarks?.deleteSelected();
-      });
-
-    document.getElementById("camBookmarkSelect")?.addEventListener("change", () => {
-      camBookmarks?.refreshDropdown();
-      camBookmarks?.applySelected();
-    });
+    window.studioPro3DToolbar?.inject();
   }
 
   // =========================================================================

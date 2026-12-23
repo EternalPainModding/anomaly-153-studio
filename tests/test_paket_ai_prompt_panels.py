@@ -208,27 +208,51 @@ class TestWiring(unittest.TestCase):
             self.assertTrue(needle in module, needle)
 
     def test_bookmark_wiring(self):
+        # The camera-bookmark DOM, ruler wiring and CRUD now live
+        # entirely in frontend/modules/pro_toolbar.js (M2.3 slice 14),
+        # which delegates measurement to ruler_tool.js and bookmark
+        # state/CRUD/persistence to camera_bookmarks.js. The monolith
+        # keeps only a thin call-time delegate.
+        pro = read("studio_pro_tabs.js")
+        module = read("modules/pro_toolbar.js")
+        cb = read("modules/camera_bookmarks.js")
         for needle in (
-                'id="inpCamBookmarkName"',
-                'id="btnDeleteCamBookmark"',
-                "window.createStudioCameraBookmarks(",
+                'BOOKMARK_NAME_INPUT_ID = "inpCamBookmarkName"',
+                'BTN_DELETE_ID = "btnDeleteCamBookmark"',
                 "camBookmarks.save(",
-                "camBookmarks?.deleteSelected();",
-                "camBookmarks?.applySelected();"):
-            self.assertTrue(needle in self.text, needle)
+                "camBookmarks.deleteSelected()",
+                "camBookmarks.applySelected()",
+                "handleCanvasClick(ev)",
+                "Ruler: ",
+                "Camera bookmarks...",
+                "Save view",
+                "Delete view",
+                "Click point 2..."):
+            self.assertTrue(needle in module, needle)
+        # The monolith builds the module instance at call time and
+        # mounts it; no inline toolbar DOM or ruler/bookmark logic remains.
+        self.assertIn("window.createStudioPro3DToolbar({", pro)
+        self.assertIn("getCamera: get3DCamera,", pro)
+        self.assertIn("getScene: get3DScene,", pro)
+        self.assertIn("getControls: get3DControls,", pro)
+        self.assertIn("window.studioPro3DToolbar?.inject()", pro)
+        self.assertNotIn("window.createStudioRulerTool", pro)
+        self.assertNotIn("window.createStudioCameraBookmarks", pro)
+        self.assertNotIn("window.studioRulerTool = rulerTool", pro)
+        self.assertNotIn("window.studioCameraBookmarks = camBookmarks", pro)
+        self.assertNotIn("wrap.innerHTML = `", pro)
         # The old inline wrappers and unguarded localStorage write are gone.
-        self.assertNotIn("function loadCameraBookmarks()", self.text)
-        self.assertNotIn("function persistCameraBookmarks()", self.text)
-        self.assertNotIn("cameraBookmarkLoad(localStorage)", self.text)
-        self.assertNotIn("cameraBookmarkSave(localStorage, cameraBookmarks)", self.text)
+        self.assertNotIn("function loadCameraBookmarks()", pro)
+        self.assertNotIn("function persistCameraBookmarks()", pro)
+        self.assertNotIn("cameraBookmarkLoad(localStorage)", pro)
+        self.assertNotIn("cameraBookmarkSave(localStorage, cameraBookmarks)", pro)
         self.assertNotIn(
             'localStorage.setItem("anomaly_cam_bookmarks_v1", '
             "JSON.stringify(cameraBookmarks));\n"
             "      refreshBookmarkDropdown();",
-            self.text)
+            pro)
         # Bookmark CRUD, the storage key and the honest session-only
-        # toast strings now live in the extracted module.
-        module = read("modules/camera_bookmarks.js")
+        # toast strings now live in the extracted camera_bookmarks module.
         for needle in (
                 "export function createStudioCameraBookmarks",
                 "anomaly_cam_bookmarks_v1",
@@ -239,14 +263,16 @@ class TestWiring(unittest.TestCase):
                 "function deleteSelected() {",
                 "function applySelected() {",
                 "function refreshDropdown() {"):
-            self.assertTrue(needle in module, needle)
+            self.assertTrue(needle in cb, needle)
+        self.assertIn("window.createStudioCameraBookmarks = createStudioCameraBookmarks;", cb)
 
     def test_panel_buttons_exist(self):
         # Handbook removed 2026-12-21; pin the real buttons instead.
-        for needle in (
-                "Export All Custom (.zip)",
-                ">Save view</button>", ">Delete view</button>"):
-            self.assertTrue(needle in self.text, needle)
+        pro = read("studio_pro_tabs.js")
+        self.assertIn("Export All Custom (.zip)", pro)
+        module = read("modules/pro_toolbar.js")
+        for needle in ('saveBtn.textContent = "Save view"', 'deleteBtn.textContent = "Delete view"'):
+            self.assertTrue(needle in module, needle)
 
 
 if __name__ == "__main__":

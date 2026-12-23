@@ -8,7 +8,7 @@ re-exports and unit tests for every extracted piece.
 
 | File | Lines | Status |
 |------|-------|--------|
-| frontend/studio_pro_tabs.js | 6562 | backlog |
+| frontend/studio_pro_tabs.js | 5968 | backlog |
 | frontend/index.html | 4902 | backlog |
 | frontend/studio_v010_alpha.js | 4044 | backlog |
 | frontend/modules/dir_picker.js | 249 | new (M2.3 slice 9: cross-platform dir picker) |
@@ -46,6 +46,7 @@ re-exports and unit tests for every extracted piece.
 | backend/path_security.py | 316 | ok |
 | frontend/studio_utils.js | 300 | ok |
 | frontend/modules/store.js | 342 | new (M2.3 slice 1: shared frontend store) |
+| frontend/modules/pro_toolbar.js | 282 | new (M2.3 slice 14: 3D Pro toolbar — Ruler + Camera Bookmarks) |
 | backend/ogf_geometry.py | 303 | ok |
 | backend/studio_context.py | 288 | ok |
 | frontend/studio_redesign.js | 293 | ok |
@@ -510,3 +511,19 @@ shared-state handling or a test review):
 - Frontend untouched (no JS changes; no `node --check` / browser check needed).
 
 M2.2 remains `[x]` (now truly no dead sidecar copies). Per strict top-to-bottom order, the active item stays **M2.3 `[~]`** — to be started next round with a small ES-module slice (frontend slices are DOM-entangled and not mixed with backend changes in one round).
+
+## Completed this round — M2.3 slice 14: extract 3D Pro toolbar (Ruler + Camera Bookmarks) from `frontend/studio_pro_tabs.js` into `frontend/modules/pro_toolbar.js`
+
+**Changes:**
+- New module `frontend/modules/pro_toolbar.js` (282 lines): plain ES module, no DOM/fetch/localStorage at load time (runs headless under Node). `createStudioPro3DToolbar(opts)` factory owning only the toolbar DOM + its wiring; delegates measurement state to `frontend/modules/ruler_tool.js` (M2.3 slice 10) and bookmark state/CRUD/persistence to `frontend/modules/camera_bookmarks.js` (M2.3 slice 13). Exposed as `window.createStudioPro3DToolbar`; monolith's `inject3DProToolbar()` is now a thin call-time delegate that builds the configured instance and calls `.inject()` — zero dead inline copy. Idempotent `inject()`/`dispose()`.
+- `frontend/studio_pro_tabs.js` (6123 → 5968 lines, −155): inline 3D Pro toolbar DOM (ruler button/readout + bookmark select/name/save/delete) and ruler/camera wiring removed from `inject3DProToolbar()`; thin delegate remains, wiring `getCamera`/`getScene`/`getControls`/`escapeHtml`/`toast` at call time.
+- `frontend/index.html` (4905 → 4907): loads `<script type="module" src="/modules/pro_toolbar.js?v=m23_slice_14">` before the monoliths — live-path wiring, zero dead sidecar copies.
+- New tests: `tests/m23_pro_toolbar_node_test.js` (11 real logic checks under Node with fake window/DOM/localStorage: factory API, idempotent inject/dispose, mount + readout strings, ruler-tool creation + `window.studioRulerTool` assignment, canvas-click delegation, bookmark factory + `window.studioCameraBookmarks` assignment + `refreshDropdown`, save/delete/apply button wiring, enter-to-save, `getRulerTool`/`getCameraBookmarks` accessors, window registration) + `tests/test_m23_pro_toolbar.py` (Node suite runner + `node --check`). Suite `PRO_TOOLBAR_NODE_TESTS_PASS 11`, exit 0.
+- Updated legacy source-text tests to assert modular wiring (roadmap rule): `tests/test_audit_frontend.py` `TestProToolbarExtracted` (factory + window registration + ruler/bookmark delegation + UI strings + script tag in index.html; inline DOM/ruler/bookmark logic removed from monolith; thin delegate inject), `TestRulerToolExtracted` (delegate wiring now asserted in `modules/pro_toolbar.js`; inline ruler state absent from monolith), `TestXssAndMisc.test_bookmarks_defensive_parse` (camera-bookmarks instance build/save/delete/apply now asserted in `modules/pro_toolbar.js`; inline wrappers absent from monolith; pure functions/key in `modules/camera_bookmarks.js` and `modules/input_validation.js`).
+
+**Verification:**
+- `node --check` clean on `frontend/modules/pro_toolbar.js`, `frontend/studio_pro_tabs.js`, `tests/m23_pro_toolbar_node_test.js`.
+- `py_compile` clean on all new/modified `.py`.
+- `python3 -m unittest discover -s tests` → **1256 ran, OK (skipped=1, 0 failed)** (baseline 1253 ran; +3 new tests, 0 regressions).
+- `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, WebGL supported, live canvas 1700×1208 px (`/tmp/studio-browser-check/01_initial.png`).
+- Current monolith sizes: `studio_pro_tabs.js` 5968, `studio_v010_alpha.js` 3976, `index.html` 4907. M2.3 stays `[~]` until the monoliths shrink further toward the ~400–500 line target with more genuine delegation (browser smoke already green).

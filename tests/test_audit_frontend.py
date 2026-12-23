@@ -286,6 +286,7 @@ class TestDirPickerExtracted(unittest.TestCase):
 class TestRulerToolExtracted(unittest.TestCase):
     def test_ruler_tool_lives_in_its_own_module(self):
         MOD = read("modules/ruler_tool.js")
+        TOOLBAR = read("modules/pro_toolbar.js")
         PRO = read("studio_pro_tabs.js")
         INDEX = read("index.html")
         # Single implementation: factory lives in the module.
@@ -299,9 +300,10 @@ class TestRulerToolExtracted(unittest.TestCase):
         self.assertNotIn("let rulerGroup", PRO)
         self.assertNotIn("draw3DRulerLine", PRO)
         self.assertNotIn("Punkt 2 klicken", PRO)
-        # The thin call-time delegate wires button + canvas click to the module.
-        self.assertRegex(PRO, r"window\.createStudioRulerTool[\s\S]{0,220}get3DCamera")
-        self.assertRegex(PRO, r"rulerTool\.handleCanvasClick\(ev\)")
+        # The ruler wiring now lives in pro_toolbar.js (M2.3 slice 14), which
+        # builds the ruler tool at call time and wires the canvas click to it.
+        self.assertRegex(TOOLBAR, r"createStudioRulerTool[\s\S]{0,220}getCamera")
+        self.assertIn("rulerTool.handleCanvasClick(ev)", TOOLBAR)
         # UI strings are English (regression guard for the ruler readout).
         self.assertIn("Click point 1...", MOD)
         self.assertIn("Click point 2...", MOD)
@@ -358,6 +360,44 @@ class TestAutosaveUiExtracted(unittest.TestCase):
         self.assertNotIn('fetch("/api/autosave"', V010)
 
 
+class TestProToolbarExtracted(unittest.TestCase):
+    def test_pro_toolbar_lives_in_its_own_module(self):
+        MOD = read("modules/pro_toolbar.js")
+        PRO = read("studio_pro_tabs.js")
+        INDEX = read("index.html")
+        # Single implementation: factory + window registration live in the module,
+        # which delegates to ruler_tool.js and camera_bookmarks.js.
+        self.assertIn("export function createStudioPro3DToolbar", MOD)
+        self.assertIn("window.createStudioPro3DToolbar = createStudioPro3DToolbar;", MOD)
+        self.assertIn("createStudioRulerTool", MOD)
+        self.assertIn("createStudioCameraBookmarks", MOD)
+        self.assertIn("Ruler: ", MOD)
+        self.assertIn("Camera bookmarks...", MOD)
+        self.assertIn("Save view", MOD)
+        self.assertIn("Delete view", MOD)
+        self.assertIn("Click point 2...", MOD)
+        self.assertIn("getCamera", MOD)
+        self.assertIn("getScene", MOD)
+        self.assertIn("getControls", MOD)
+        self.assertIn("containerEl", MOD)
+        self.assertIn("viewportEl", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/pro_toolbar.js', INDEX)
+        # The monolith no longer carries the inline toolbar DOM or the
+        # ruler/camera wiring logic.
+        self.assertNotIn("wrap.innerHTML = `", PRO)
+        self.assertNotIn("window.createStudioRulerTool", PRO)
+        self.assertNotIn("window.createStudioCameraBookmarks", PRO)
+        self.assertNotIn("window.studioRulerTool = rulerTool", PRO)
+        self.assertNotIn("window.studioCameraBookmarks = camBookmarks", PRO)
+        self.assertNotIn("handleCanvasClick(ev)", PRO)
+        self.assertNotIn("camBookmarks.save(", PRO)
+        self.assertNotIn("camBookmarks?.deleteSelected()", PRO)
+        self.assertNotIn("camBookmarks?.applySelected()", PRO)
+        # The thin call-time delegate builds the module instance and mounts it.
+        self.assertRegex(PRO, r"window\.createStudioPro3DToolbar[\s\S]{0,700}window\.studioPro3DToolbar\?\.inject\(\)")
+
+
 class TestXssAndMisc(unittest.TestCase):
     def test_eden_numeric_fields_coerced(self):
         fn = PRO[PRO.index("function showEdenEntityInspector"):]
@@ -373,20 +413,22 @@ class TestXssAndMisc(unittest.TestCase):
 
     def test_bookmarks_defensive_parse(self):
         pro = read("studio_pro_tabs.js")
+        toolbar = read("modules/pro_toolbar.js")
         mod = read("modules/camera_bookmarks.js")
         iv = read("modules/input_validation.js")
         # Camera-bookmark state, CRUD and persistence now live entirely in
-        # frontend/modules/camera_bookmarks.js (M2.3 slice 13). The monolith
-        # only builds the instance at call time inside inject3DProToolbar and
-        # wires the buttons/dropdown to it (zero dead inline copy; the old
-        # loadCameraBookmarks/persistCameraBookmarks wrappers are gone).
-        self.assertIn("window.createStudioCameraBookmarks(", pro)
-        self.assertIn("window.studioCameraBookmarks = camBookmarks;", pro)
+        # frontend/modules/camera_bookmarks.js (M2.3 slice 13). The toolbar
+        # module (frontend/modules/pro_toolbar.js, M2.3 slice 14) builds the
+        # camera-bookmarks instance at call time and wires the buttons/dropdown
+        # to it; the monolith only builds the pro-toolbar instance
+        # (zero dead inline copy; the old loadCameraBookmarks/persistCameraBookmarks wrappers are gone).
+        self.assertIn("createStudioCameraBookmarks({", toolbar)
+        self.assertIn("window.studioCameraBookmarks = camBookmarks;", toolbar)
         self.assertIn("getCamera: get3DCamera,", pro)
         self.assertIn("getControls: get3DControls,", pro)
-        self.assertIn("camBookmarks.save(", pro)
-        self.assertIn("camBookmarks?.deleteSelected();", pro)
-        self.assertIn("camBookmarks?.applySelected();", pro)
+        self.assertIn("camBookmarks.save(", toolbar)
+        self.assertIn("camBookmarks.deleteSelected()", toolbar)
+        self.assertIn("camBookmarks.applySelected()", toolbar)
         self.assertNotIn("function loadCameraBookmarks()", pro)
         self.assertNotIn("function persistCameraBookmarks()", pro)
         self.assertNotIn("cameraBookmarkLoad(localStorage)", pro)
