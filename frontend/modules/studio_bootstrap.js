@@ -4,6 +4,7 @@
 "use strict";
 
 import { createStudioStore } from "./store.js";
+import "./project_state_sync.js";
 
 if (typeof window !== "undefined") {
   if (!window.createStudioStore) {

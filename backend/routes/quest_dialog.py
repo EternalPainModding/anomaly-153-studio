@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from urllib.parse import unquote
 
+import autosave_service
 import v010_core_service
 import spawn_data_service
 
@@ -46,7 +47,7 @@ def handle_get(handler, path, qs) -> bool:
         # Paket L: persisted whole quest/dialog graph of the active project
         # (found:false = none saved yet, corrupt entries are an honest 409).
         handler.send_service_json(
-            v010_core_service.load_graph_payload(
+            autosave_service.load_graph_payload(
                 qs.get("kind", ["quest"])[0],
                 qs.get("graph_id", ["custom"])[0],
                 project=qs.get("project", [None])[0],
@@ -75,13 +76,13 @@ def handle_post(handler, path, body) -> bool:
     if path == "/api/quests/graph":
         # Paket L: persist the whole authoring graph (kinds, positions,
         # typed wires, provenance) per project.
-        handler.send_service_json(v010_core_service.save_graph_payload(body))
+        handler.send_service_json(autosave_service.save_graph_payload(body))
         return True
 
     if path == "/api/quests/graph/reset":
         # Paket M: explicitly remove one persisted graph (confirm
         # required, .bak + backend undo).
-        handler.send_service_json(v010_core_service.reset_graph_payload(body))
+        handler.send_service_json(autosave_service.reset_graph_payload(body))
         return True
 
     if path == "/api/quests/validate_graph":

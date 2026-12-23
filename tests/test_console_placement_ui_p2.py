@@ -105,6 +105,7 @@ class TestNormalizePlacementCategory(unittest.TestCase):
 
         sys.path.insert(0, str(ROOT / "backend"))
         import project_service
+        import autosave_service as autosave
         import v010_core_service as v010
 
         placed = [{
@@ -118,8 +119,9 @@ class TestNormalizePlacementCategory(unittest.TestCase):
             "mesh": "dynamics\\weapons\\wpn_ak74\\wpn_ak74.ogf",
         }]
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(v010, "CURRENT_STATE", {
-                    "project": "default", "placed_objects": placed}), \
+            state = {"project": "default", "placed_objects": placed}
+            with mock.patch.object(v010, "CURRENT_STATE", state), \
+                 mock.patch.object(autosave, "CURRENT_STATE", state), \
                  mock.patch.object(project_service, "PROJECTS_DIR",
                                    pathlib.Path(tmp)):
                 res = project_service.generate_lua_spawn_script(

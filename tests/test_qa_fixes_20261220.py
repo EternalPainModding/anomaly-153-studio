@@ -105,6 +105,8 @@ class TestB11UndoLogDuplicates(unittest.TestCase):
         from unittest import mock
 
         sys.path.insert(0, str(ROOT / "backend"))
+        import autosave_service as autosave
+        import console_log as cl
         import v010_core_service as v010
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -113,23 +115,28 @@ class TestB11UndoLogDuplicates(unittest.TestCase):
                 "active_level": "l01_escape",
                 "placed_objects": [{"id": "o1", "level": "l01_escape"}],
             }
-            with mock.patch.object(v010, "CURRENT_STATE", dict(state)), \
-                 mock.patch.object(v010, "UNDO_STACK", []), \
-                 mock.patch.object(v010, "REDO_STACK", []), \
-                 mock.patch.object(v010, "CONSOLE_LOGS", []), \
-                 mock.patch.object(v010, "PROJECTS_DIR", pathlib.Path(tmp)):
+            undo_stack, redo_stack = [], []
+            state = dict(state)
+            cl.CONSOLE_LOGS.clear()
+            with mock.patch.object(v010, "CURRENT_STATE", state), \
+                 mock.patch.object(autosave, "CURRENT_STATE", state), \
+                 mock.patch.object(v010, "UNDO_STACK", undo_stack), \
+                 mock.patch.object(autosave, "UNDO_STACK", undo_stack), \
+                 mock.patch.object(v010, "REDO_STACK", redo_stack), \
+                 mock.patch.object(autosave, "REDO_STACK", redo_stack), \
+                 mock.patch.object(autosave, "PROJECTS_DIR", pathlib.Path(tmp)):
                 v010.push_undo_snapshot("Place 3D object 'o1'")
-                v010.CURRENT_STATE["placed_objects"] = []
+                autosave.CURRENT_STATE["placed_objects"] = []
                 res = v010.perform_undo()
                 self.assertTrue(res["ok"])
-                self.assertEqual(len(v010.UNDO_STACK), 0)
-                self.assertEqual(len(v010.REDO_STACK), 1)
-                undo_logs = [l for l in v010.CONSOLE_LOGS
+                self.assertEqual(len(undo_stack), 0)
+                self.assertEqual(len(redo_stack), 1)
+                undo_logs = [l for l in cl.CONSOLE_LOGS
                              if l["msg_en"].startswith("Undo applied")]
                 self.assertEqual(len(undo_logs), 1)
                 res = v010.perform_redo()
                 self.assertTrue(res["ok"])
-                redo_logs = [l for l in v010.CONSOLE_LOGS
+                redo_logs = [l for l in cl.CONSOLE_LOGS
                              if l["msg_en"].startswith("Redo applied")]
                 self.assertEqual(len(redo_logs), 1)
 

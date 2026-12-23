@@ -26,6 +26,8 @@ import promzone_base_service as promzone  # noqa: E402
 import settings_service  # noqa: E402
 import v010_core_service as v010  # noqa: E402
 
+from studio_autosave_testkit import patch_shared_autosave_globals  # noqa: E402
+
 
 def ev(a, b):
     return {"from": a, "to": b, "pin_type": "event",
@@ -80,17 +82,7 @@ class IsolatedGraphTestCase(unittest.TestCase):
             self.addCleanup(setattr, module, name, old)
 
         patch(project_service, "PROJECTS_DIR", self.root / "projects")
-        patch(v010, "PROJECTS_DIR", self.root / "projects")
-        patch(v010, "EXPORTS_DIR", self.root / "exports")
-        patch(v010, "CURRENT_STATE", {
-            "project": "default", "active_level": "l01_escape",
-            "active_campaign": "tm_escape.ltx",
-            "active_dialog": "inf_trader_buy_transitions",
-            "placed_objects": [], "quest_edits": {},
-            "dialog_edits": {}, "graphs": {}, "updated_at": "",
-        })
-        patch(v010, "UNDO_STACK", [])
-        patch(v010, "REDO_STACK", [])
+        patch_shared_autosave_globals(patch, self.root)
         patch(settings_service, "PROJECTS_DIR", self.root / "projects")
         patch(settings_service, "SETTINGS_FILE",
               self.root / "config" / "studio_settings.local.json")

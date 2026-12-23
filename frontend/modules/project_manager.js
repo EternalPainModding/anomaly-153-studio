@@ -293,9 +293,10 @@ export function createStudioProjectManager(opts = {}) {
         showToast?.("Please enter a Project ID", true);
         return;
       }
+      let createRes;
       try {
         await flushQuestGraphPersistence?.();
-        await fetchJson("/api/projects/create", {
+        createRes = await fetchJson("/api/projects/create", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ project_id, title, switch_to: true }),
@@ -304,10 +305,17 @@ export function createStudioProjectManager(opts = {}) {
         showToast?.(`Project create failed: ${err.message || err}`, true);
         return;
       }
+      if (typeof globalThis.applyActiveProjectSnapshot === "function") {
+        globalThis.applyActiveProjectSnapshot({
+          active_project: project_id,
+          project_generation: createRes?.project_generation,
+        }, { projectSwitch: true });
+      }
       await resetQuestGraphForProjectSwitch?.();
       await pollConsoleLogs();
       await refreshActiveProjectBadge();
       await refreshPlacedObjectsForLevel(getCurrentLevel() || "l01_escape");
+      await globalThis.seedPlacedObjectHistory?.();
       showToast?.(`Created & switched to project '${project_id}'`, false);
       open();
     };
@@ -315,9 +323,10 @@ export function createStudioProjectManager(opts = {}) {
     m.querySelectorAll(".btn-switch-proj").forEach((btn) => {
       btn.onclick = async () => {
         const pid = btn.getAttribute("data-pid");
+        let switchRes;
         try {
           await flushQuestGraphPersistence?.();
-          await fetchJson("/api/projects/switch", {
+          switchRes = await fetchJson("/api/projects/switch", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ project_id: pid }),
@@ -326,10 +335,17 @@ export function createStudioProjectManager(opts = {}) {
           showToast?.(`Project switch failed: ${err.message || err}`, true);
           return;
         }
+        if (typeof globalThis.applyActiveProjectSnapshot === "function") {
+          globalThis.applyActiveProjectSnapshot({
+            active_project: pid,
+            project_generation: switchRes?.project_generation,
+          }, { projectSwitch: true });
+        }
         await resetQuestGraphForProjectSwitch?.();
         await pollConsoleLogs();
         await refreshActiveProjectBadge();
         await refreshPlacedObjectsForLevel(getCurrentLevel() || "l01_escape");
+        await globalThis.seedPlacedObjectHistory?.();
         showToast?.(`Switched active project to '${pid}'`, false);
         open();
       };

@@ -1086,17 +1086,23 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             Path("/tmp/studio_qa_browser_report.json").write_text(json.dumps(body, indent=2, ensure_ascii=False), encoding="utf-8")
             return self.send_json({"ok": True})
         if path == "/api/autosave":
-            res = v010_core_service.save_autosave_payload(body)
+            import autosave_service  # noqa: PLC0415 — live M2.4 path
+
+            res = autosave_service.save_autosave_payload(body)
             self.send_service_json(res)
             return
 
         if path == "/api/undo":
-            res = v010_core_service.perform_undo()
+            import autosave_service  # noqa: PLC0415
+
+            res = autosave_service.perform_undo()
             self.send_json(res, 200 if res.get("ok") else 400)
             return
 
         if path == "/api/redo":
-            res = v010_core_service.perform_redo()
+            import autosave_service  # noqa: PLC0415
+
+            res = autosave_service.perform_redo()
             self.send_json(res, 200 if res.get("ok") else 400)
             return
 

@@ -300,9 +300,13 @@
         return;
       }
       if (data && data.ok) {
-        window.activeStudioProjectId = data.active_project || "default";
-        if (Number.isInteger(data.project_generation)) {
-          window.activeStudioProjectGeneration = data.project_generation;
+        if (typeof window.applyActiveProjectSnapshot === "function") {
+          window.applyActiveProjectSnapshot(data);
+        } else {
+          window.activeStudioProjectId = data.active_project || "default";
+          if (Number.isInteger(data.project_generation)) {
+            window.activeStudioProjectGeneration = data.project_generation;
+          }
         }
         const btn = document.getElementById("btnV010ProjectMgr");
         const count = data.active_summary?.stats?.placed_objects_count ?? 0;
@@ -393,6 +397,7 @@
   // tab-based guessing, no double-undo fallback chain.
   // -------------------------------------------------------------------------
   async function backendHistorySteps(direction, entry) {
+    const switchEpoch = window.captureProjectSwitchEpoch?.();
     const wanted = Math.max(1, Math.floor(entry.steps || 1));
     let done = 0;
     let last = null;
@@ -408,6 +413,11 @@
           return d;
         })
         .catch((err) => ({ ok: false, message_en: String(err.message || err) }));
+      const stale = window.rejectIfStaleProjectResponse?.(switchEpoch, `${direction} step`);
+      if (stale) {
+        last = stale;
+        break;
+      }
       if (!res.ok) {
         last = res;
         break;

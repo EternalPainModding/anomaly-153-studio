@@ -27,6 +27,8 @@ import v010_core_service as v010
 import xray_typechecker_service as xray
 from settings_service import ensure_dirs as _real_ensure_dirs
 
+from studio_autosave_testkit import patch_shared_autosave_globals  # noqa: E402
+
 
 class IsolatedStudioTestCase(unittest.TestCase):
     """Patch every module global that points into the studio tree."""
@@ -50,19 +52,7 @@ class IsolatedStudioTestCase(unittest.TestCase):
 
         patch(project_service, "PROJECTS_DIR", self.root / "projects")
         patch(xray, "ROOT_DIR", self.root)
-        patch(v010, "PROJECTS_DIR", self.root / "projects")
-        patch(v010, "CURRENT_STATE", {
-            "project": "default",
-            "active_level": "l01_escape",
-            "active_campaign": "tm_escape.ltx",
-            "active_dialog": "inf_trader_buy_transitions",
-            "placed_objects": [],
-            "quest_edits": {},
-            "dialog_edits": {},
-            "updated_at": "",
-        })
-        patch(v010, "UNDO_STACK", [])
-        patch(v010, "REDO_STACK", [])
+        patch_shared_autosave_globals(patch, self.root)
 
         patch(settings_service, "SETTINGS_FILE",
               self.root / "config" / "studio_settings.local.json")

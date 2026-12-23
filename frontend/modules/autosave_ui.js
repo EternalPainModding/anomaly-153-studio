@@ -83,6 +83,14 @@ export function createStudioAutosaveUI(opts = {}) {
 
   async function runAutosaveNow() {
     if (isLevelLoading()) return false;
+    const switchEpoch =
+      (typeof globalThis.captureProjectSwitchEpoch === "function")
+        ? globalThis.captureProjectSwitchEpoch()
+        : null;
+    const boundGeneration =
+      (typeof globalThis.activeStudioProjectGeneration === "number")
+        ? globalThis.activeStudioProjectGeneration
+        : null;
     const boundLevel = getCurrentLevel() || "l01_escape";
     const campaignEl = getCampaignSelect();
     const boundCampaign = campaignEl && campaignEl.value !== undefined
@@ -107,6 +115,12 @@ export function createStudioAutosaveUI(opts = {}) {
       });
       if (!res.ok) {
         throw new Error((res && res.error) || (res && res.status != null ? `HTTP ${res.status}` : "HTTP error"));
+      }
+      const stale = globalThis.rejectIfStaleProjectResponse?.(switchEpoch, "meta-autosave");
+      if (stale) return false;
+      if (boundGeneration !== null
+          && globalThis.activeStudioProjectGeneration !== boundGeneration) {
+        return false;
       }
       if ((getCurrentLevel() || "l01_escape") !== boundLevel) return false;
       syncBadgeUI(new Date().toLocaleTimeString(), false);

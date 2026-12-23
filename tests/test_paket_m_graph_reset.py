@@ -20,6 +20,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 import v010_core_service as v010  # noqa: E402
 
+from studio_autosave_testkit import patch_shared_autosave_globals  # noqa: E402
+
 
 def graph_payload(graph_id, node_id="a"):
     return {
@@ -42,16 +44,9 @@ class IsolatedResetTestCase(unittest.TestCase):
             setattr(module, name, value)
             self.addCleanup(setattr, module, name, old)
 
-        patch(v010, "PROJECTS_DIR", self.root / "projects")
-        patch(v010, "CURRENT_STATE", {
-            "project": "default", "active_level": "l01_escape",
-            "active_campaign": "tm_escape.ltx",
-            "active_dialog": "inf_trader_buy_transitions",
-            "placed_objects": [], "quest_edits": {"kept": {"id": "kept"}},
-            "dialog_edits": {}, "graphs": {}, "updated_at": "",
-        })
-        patch(v010, "UNDO_STACK", [])
-        patch(v010, "REDO_STACK", [])
+        patch_shared_autosave_globals(
+            patch, self.root,
+            extra_state={"quest_edits": {"kept": {"id": "kept"}}})
 
     def state_file(self, project="default"):
         return (self.root / "projects" / project / "autosave"

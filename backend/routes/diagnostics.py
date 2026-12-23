@@ -12,6 +12,7 @@ import time
 from cform_service import FAST_CFORM_LIB, FAST_CFORM_SO
 from studio_context import INDEX_DIR, ROOT
 import project_scope
+import autosave_service
 import v010_core_service
 import debug_console_service  # noqa: E402  (M2.1 debug console; /api/console_logs/exec delegates here)
 
@@ -50,18 +51,18 @@ def handle_get(handler, path, qs) -> bool:
         return True
 
     if path == "/api/undo_state":
-        handler.send_json(v010_core_service.get_undo_history_state())
+        handler.send_json(autosave_service.get_undo_history_state())
         return True
 
     if path == "/api/autosave":
         proj = qs.get("project", ["default"])[0]
-        st_data = v010_core_service.load_autosave_state(proj)
+        st_data = autosave_service.load_autosave_state(proj)
         handler.send_json(
             {
                 "ok": True,
                 "state": st_data,
-                "undo_count": len(v010_core_service.UNDO_STACK),
-                "redo_count": len(v010_core_service.REDO_STACK),
+                "undo_count": len(autosave_service.UNDO_STACK),
+                "redo_count": len(autosave_service.REDO_STACK),
             }
         )
         return True

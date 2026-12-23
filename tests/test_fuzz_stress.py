@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 import quest_logic_service as quest  # noqa: E402
 import spawn_catalog_service as spawn  # noqa: E402
+import autosave_service as autosave  # noqa: E402
 import v010_core_service as v010  # noqa: E402
 import xray_typechecker_service as xray  # noqa: E402
 
@@ -117,10 +118,15 @@ class TestRepeatedLoadSave(unittest.TestCase):
                 "placed_objects": [], "quest_edits": {},
                 "dialog_edits": {}, "updated_at": "",
             }
-            with mock.patch.object(v010, "PROJECTS_DIR", root / "projects"), \
+            undo_stack, redo_stack = [], []
+            with mock.patch.object(autosave, "PROJECTS_DIR", root / "projects"), \
+                    mock.patch.object(v010, "PROJECTS_DIR", root / "projects"), \
                     mock.patch.object(v010, "CURRENT_STATE", state), \
-                    mock.patch.object(v010, "UNDO_STACK", []), \
-                    mock.patch.object(v010, "REDO_STACK", []):
+                    mock.patch.object(autosave, "CURRENT_STATE", state), \
+                    mock.patch.object(v010, "UNDO_STACK", undo_stack), \
+                    mock.patch.object(autosave, "UNDO_STACK", undo_stack), \
+                    mock.patch.object(v010, "REDO_STACK", redo_stack), \
+                    mock.patch.object(autosave, "REDO_STACK", redo_stack):
                 for cycle in range(50):
                     res = v010.handle_placement_action({
                         "op": "place", "level": "l01_escape",

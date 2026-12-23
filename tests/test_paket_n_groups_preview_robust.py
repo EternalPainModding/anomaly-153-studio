@@ -19,6 +19,8 @@ import config_index_service as cfg  # noqa: E402
 import graph_persistence as gp  # noqa: E402
 import v010_core_service as v010  # noqa: E402
 
+from studio_autosave_testkit import patch_shared_autosave_globals  # noqa: E402
+
 
 class GroupStateCase(unittest.TestCase):
     def setUp(self):
@@ -26,23 +28,13 @@ class GroupStateCase(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.root = pathlib.Path(self._tmp.name)
 
-        def patch(name, value):
-            old = getattr(v010, name)
-            setattr(v010, name, value)
-            self.addCleanup(setattr, v010, name, old)
+        def patch_mod(mod, name, value):
+            old = getattr(mod, name)
+            setattr(mod, name, value)
+            self.addCleanup(setattr, mod, name, old)
 
-        patch("PROJECTS_DIR", self.root / "projects")
-        patch("EXPORTS_DIR", self.root / "exports")
-        patch("CURRENT_STATE", {
-            "project": "default", "active_level": "promzona",
-            "active_campaign": "tm_escape.ltx",
-            "active_dialog": "inf_trader_buy_transitions",
-            "placed_objects": [], "placed_group_state": {},
-            "quest_edits": {}, "dialog_edits": {}, "graphs": {},
-            "updated_at": "",
-        })
-        patch("UNDO_STACK", [])
-        patch("REDO_STACK", [])
+        patch_shared_autosave_globals(
+            patch_mod, self.root, extra_state={"active_level": "promzona"})
 
     def place(self, level="promzona", **kw):
         body = {"op": "place", "section": "quest_case_01",
