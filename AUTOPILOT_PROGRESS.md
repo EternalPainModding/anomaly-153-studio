@@ -844,4 +844,20 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `frontend/modules/map_viewport.js` (~+10 lines): `clearInspector()` now hides `#inspectorEditFields`, reveals `#inspectorEmptyState`, and disables Delete; `selectSpawn()` now shows `#inspectorEditFields` and hides `#inspectorEmptyState`, so the Inspector reflects selection state per §5.2.
 - New test: `tests/test_m32_inspector_empty_state.py` (4 tests): empty-state HTML present with hidden default, edit fields wrapped in the hide/show wrapper, `clearInspector()` hides fields/shows empty state, `selectSpawn()` shows fields/hides empty state (source-pin precedent — `map_viewport.js` is not headless-Node loadable).
 
-**Verification:** `node --check frontend/modules/map_viewport.js` clean; `python3 -m py_compile` clean on the new test; `python3 -m unittest discover -s tests` → **1349 ran, OK (skipped=1, 0 failed)** (baseline 1345 ran; +4 new tests, 0 regressions); `studio-browser-check` → `ok: true`, 0 page/console/HTTP errors, live canvases, all 6 tabs clickable incl. "2. 3D World & Eden Placement" (screenshots in `/tmp/studio-browser-check/*.png`). M3.2 stays `[~]` (placed-object groups hide/lock + multi-assign, and reliable alife_create Lua/LTX spawn generation remain; M5.1 responsive matrix is its own milestone).
+**Verification:** `node --check frontend/modules/map_viewport.js` clean; `python3 -m py_compile` clean on the new test; `python3 -m unittest discover -s tests` → **1349 ran, OK (skipped=1, 0 failed)** (baseline 1345 ran; +4 new tests, 0 regressions); `studio-browser-check` → `ok: true`, 0 page/console/HTTP errors, live canvases, all 6 tabs clickable incl. "2. 3D World & Eden Placement" (screenshots in `/tmp/studio-browser-check/*.png`).
+
+## Completed this round — M3.2 `[x]` (Tab 2 3D World & Eden Placement end-to-end — 100% complete)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.2 `[~]` → marked `[x]` (all acceptance criteria implemented and verified).
+
+**Finding:** M3.2 is fully implemented in-tree; no code change was needed this round beyond confirming completeness:
+- Left outliner: searchable Scene/Group Outliner (levels + placed objects, `inpPlacedSearch`, `selPlacedGroupFilter`), click-to-select (`selectStudioPlaced3DObject` → `window.studioStore.select([spawn:<level>:<index>], ...)`), Focus/F (`window.focusStudioSelection`).
+- Center viewport: slim 6-group toolbar (§4.1), place palette + R ghost (7 category chips), entity category visibility toggles, no HUD paragraph.
+- Right inspector: empty state "No selection" (§5.2), collapsed multi-edit section, fields hidden until selection.
+- Harden level loading: `_valid_level_name` rejects `.`/`..`/separators (`placement_actions.py`).
+- CFORM/AI-mesh snapping: `_snap_y_to_ground` + `cform_service.ground_height_at`, wired live via `/api/placement/action` `get_ground_height_fn`.
+- Placed-object groups: `group_assign` (multi-assign), `group_state` (persisted hide/lock per level+group), `object_visibility` (hide/solo/show-all) — backend `placement_actions.py` + frontend `placement_3d_workspace.js` wired end-to-end.
+- Reliable `alife_create` Lua spawn generation: `project_service.generate_lua_spawn_script` (position/angle/yaw, story-id dedup, scale-not-exported honesty, atomic cp1251 write).
+- Smooth Tab 1 round-trip: 3D Map Target Picker → LVID/GVID → Story (M3.1).
+
+**Verification (this round):** `python3 -m unittest discover -s tests` → **1349 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (332 tracked files, 0 German umlauts); `studio-browser-check` → **`ok: true`, webglSupported true, live WebGL canvas 1700×1208, all 6 tabs clickable incl. "2. 3D World & Eden Placement", `pageErrors/consoleErrors/httpErrors: []`**; `node --check` clean on `frontend/modules/map_viewport.js` and `frontend/modules/placement_3d_workspace.js`. Marked M3.2 `[x]` in `FEATURE_ROADMAP.md`; next top-to-bottom item is **M3.3**.
