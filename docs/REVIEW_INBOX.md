@@ -137,3 +137,8 @@ These block normal LTX editing. Fix them before M3.5, one per round, and mark ea
 
 Also: `- [x] **P2 — Duplicate quest export button**` in the Workflow Coherence Audit section — **WITHDRAWN (false positive)**; see checkbox above.
 
+
+## 2026-12-23 — Automated studio-browser-check (`0bf6ac2`)
+
+- [ ] [P1] **Browser-check failure (`0bf6ac2`):** pageErrors: setGizmoMode is not defined; Cannot read properties of undefined (reading 'add'). Run `/home/nils/.local/bin/studio-browser-check` and inspect `/tmp/studio-browser-check/*.png` to fix all console/page/5xx errors.
+
