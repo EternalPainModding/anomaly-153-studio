@@ -234,11 +234,17 @@ class TestWiringPins(unittest.TestCase):
                       read_pro_tabs_js())
 
     def test_no_fake_ok_service_fallbacks(self):
-        src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
-        self.assertNotIn('{"ok": True, "items": []}', src)
-        self.assertNotIn('{"ok": True, "templates": []}', src)
-        self.assertNotIn('{"ok": True, "catalog": {}}', src)
-        self.assertIn("spawn_catalog_service not loaded", src)
+        server_src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
+        qd_src = (ROOT / "backend" / "routes" / "quest_dialog.py").read_text(encoding="utf-8")
+        self.assertNotIn('{"ok": True, "items": []}', server_src)
+        self.assertNotIn('{"ok": True, "templates": []}', server_src)
+        self.assertNotIn('{"ok": True, "catalog": {}}', server_src)
+        # M3.1: the honest 503 fallback for the spawn-catalog route now lives
+        # in the quest/dialog route module (its modular home), not inline in
+        # server.py.
+        self.assertNotIn("spawn_catalog_service not loaded", server_src)
+        self.assertIn("spawn_catalog_service not loaded", qd_src)
+        self.assertIn("get_verified_spawn_catalog", qd_src)
 
 
 if __name__ == "__main__":

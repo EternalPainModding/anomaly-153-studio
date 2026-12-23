@@ -555,15 +555,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "smart_terrain_waypoint_service not loaded"}, 503)
             return
 
-        if path == "/api/spawns/catalog":
-            if spawn_catalog_service and hasattr(spawn_catalog_service, "get_verified_spawn_catalog"):
-                cat = qs.get("category", [None])[0]
-                q = qs.get("q", [""])[0]
-                self.send_json(spawn_catalog_service.get_verified_spawn_catalog(category=cat, query=q))
-            else:
-                self.send_json({"ok": False, "error": "spawn_catalog_service not loaded"}, 503)
-            return
-
         if path.startswith("/api/quests/download_mod/"):
             zname = sanitize_component(Path(unquote(path.split("/api/quests/download_mod/")[1])).name)
             zpath = ROOT / "exports" / zname
@@ -1121,20 +1112,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/landscape/patch_5layers":
             self._unavailable("level_5layer_patcher")
-            return
-
-        if path == "/api/quests/instantiate_template":
-            if story_campaign_presets_service and hasattr(story_campaign_presets_service, "instantiate_quest_template"):
-                self.send_service_json(story_campaign_presets_service.instantiate_quest_template(body))
-            else:
-                self.send_json({"ok": False, "error": "story_campaign_presets_service not loaded"}, 503)
-            return
-
-        if path in ("/api/quests/save_template", "/api/quest_templates/save_custom"):
-            if story_campaign_presets_service and hasattr(story_campaign_presets_service, "save_custom_template"):
-                self.send_json(story_campaign_presets_service.save_custom_template(body))
-            else:
-                self.send_json({"ok": False, "error": "story_campaign_presets_service not loaded"}, 503)
             return
 
         if path == "/api/landscape/fetch_opentopomap":

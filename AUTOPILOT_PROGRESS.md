@@ -631,4 +631,16 @@ M2.2 remains `[x]` (now truly no dead sidecar copies). Per strict top-to-bottom 
 
 **Verification:** `py_compile` clean on all touched `.py`; `python3 -m unittest discover -s tests` → **1305 ran, OK (skipped=1, 0 failed)** (baseline 1296 ran; +9 new tests, 0 regressions). No frontend/JS changed → no `node --check` / browser check needed; route behaviour identical (covered by unit tests incl. `dispatch_inprocess_request` delegation).
 
-**Next slice (future round):** delegate remaining inline M3.1-related quest routes (`/api/quests/save_template`, `/api/quests/presets/instantiate`, `/api/spawns/catalog`) into the modular home, then verify end-to-end.
+## Completed this round — M3.1 slice 2: delegate remaining inline quest/preset routes into `backend/routes/quest_dialog.py`
+
+**Active item:** `FEATURE_ROADMAP.md` M3.1 `[~]` (large milestone; one clean slice per round until 100%).
+
+**Root cause / goal:** The remaining M3.1 Story/Campaign Presets + spawn-catalog routes (`/api/quests/instantiate_template`, `/api/quests/save_template`, `/api/quest_templates/save_custom`, GET `/api/spawns/catalog`) still lived as inline bodies in `backend/server.py` while the rest of the quest/dialog group already lived in `backend/routes/quest_dialog.py`. Dead inline copies contradict the "live-path wiring / no dead sidecar copies" rule, so these routes were delegated to the modular home.
+
+**Changes:**
+- `backend/routes/quest_dialog.py` (+~45 lines): added GET `/api/spawns/catalog` and POST `/api/quests/instantiate_template`, `/api/quests/save_template`, `/api/quest_templates/save_custom` handlers, each reporting an honest 503 when its service is missing (`spawn_catalog_service` / `story_campaign_presets_service`), mirroring the existing M3.1 handlers.
+- `backend/server.py` (−dead inline bodies): removed the inline GET `/api/spawns/catalog` body and the inline POST `/api/quests/instantiate_template`, `/api/quests/save_template`, `/api/quest_templates/save_custom` bodies (now unreachable because `routes.quest_dialog` handles them first in the delegation block). Restored the `spawn_catalog_service` top-level import so `tests/test_no_orphan_modules.py` (which only scans top-level `backend/*.py` importers) keeps seeing `spawn_catalog_service` as wired into the live backend module graph — it is genuinely used by `quest_dialog.py`, not a dead orphan.
+- `tests/test_paket_at_corrupt_stores.py`: `test_no_fake_ok_service_fallbacks` updated to assert modular wiring — `"spawn_catalog_service not loaded"` now lives in `backend/routes/quest_dialog.py` (not inline in `server.py`), per roadmap rule 8.
+- `tests/test_m31_quest_presets_routes.py` (new, 16 tests): direct handler tests (happy path + 503-when-missing + defaults), `dispatch_inprocess_request` delegation tests proving live routes hit `routes.quest_dialog`, and dead-inline-copy guardrails asserting the moved routes are absent from `server.py` source.
+
+**Verification:** `py_compile` clean on all touched/added `.py`; `python3 -m unittest discover -s tests` → **1321 ran, OK (skipped=1, 0 failed)** (baseline 1305 ran; +16 new tests, 0 regressions). Backend/route-only change → no frontend/JS changed, no `node --check` / browser check needed. M3.1 stays `[~]` (3D Map Target Picker and remaining softlock/syntax-simulation wiring remain for future slices).

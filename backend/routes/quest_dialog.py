@@ -27,6 +27,11 @@ import autosave_service
 import v010_core_service
 import spawn_data_service
 
+try:  # optional service; absent installations degrade to an honest 503
+    import spawn_catalog_service
+except Exception:  # pragma: no cover - depends on the mounted install
+    spawn_catalog_service = None
+
 
 def _quest_logic_service():
     """quest_logic_service lives in server.py; fetched lazily so tests that
@@ -91,6 +96,19 @@ def handle_get(handler, path, qs) -> bool:
                 {"ok": False, "error": "quest_item_cloner_service not loaded"}, 503)
             return True
         handler.send_json(quest_item_cloner_service.list_custom_quest_items())
+        return True
+
+    if path == "/api/spawns/catalog":
+        if spawn_catalog_service is None or not hasattr(
+                spawn_catalog_service, "get_verified_spawn_catalog"):
+            handler.send_json(
+                {"ok": False, "error": "spawn_catalog_service not loaded"}, 503)
+            return True
+        cat = qs.get("category", [None])[0]
+        q = qs.get("q", [""])[0]
+        handler.send_json(
+            spawn_catalog_service.get_verified_spawn_catalog(
+                category=cat, query=q))
         return True
 
     if path == "/api/quests/campaign_templates":
@@ -215,6 +233,24 @@ def handle_post(handler, path, body) -> bool:
             400 if isinstance(res, dict) and res.get("code") == "INVALID_INPUT" else 200
         )
         handler.send_json(res, status)
+        return True
+
+    if path == "/api/quests/instantiate_template":
+        scp = _story_campaign_presets_service()
+        if scp is None or not hasattr(scp, "instantiate_quest_template"):
+            handler.send_json(
+                {"ok": False, "error": "story_campaign_presets_service not loaded"}, 503)
+            return True
+        handler.send_service_json(scp.instantiate_quest_template(body))
+        return True
+
+    if path in ("/api/quests/save_template", "/api/quest_templates/save_custom"):
+        scp = _story_campaign_presets_service()
+        if scp is None or not hasattr(scp, "save_custom_template"):
+            handler.send_json(
+                {"ok": False, "error": "story_campaign_presets_service not loaded"}, 503)
+            return True
+        handler.send_json(scp.save_custom_template(body))
         return True
 
     if path == "/api/save_loadscreen_tip":
