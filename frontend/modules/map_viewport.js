@@ -2379,12 +2379,21 @@ function renderSpawnList(spawns) {
 // place / delete) and writes each click through the shared
 // studioStore selection contract so Outliner, viewport ring/gizmo and
 // Inspector stay in sync for `kind: placed`.
+function placedObjectsForOutliner() {
+  const all = Array.isArray(window.placedStudioObjects) ? window.placedStudioObjects : [];
+  const wire = window.StudioQuestWire;
+  const query = document.getElementById('inpPlacedSearch')?.value || '';
+  const group = document.getElementById('selPlacedGroupFilter')?.value || '';
+  return wire ? wire.filterPlacedObjects(all, query, group) : all;
+}
+
 function renderPlacedList() {
   const container = document.getElementById('placedList');
   if (!container) return;
   const badge = document.getElementById('placedCountBadge');
-  const objects = Array.isArray(window.placedStudioObjects) ? window.placedStudioObjects : [];
-  if (badge) badge.textContent = String(objects.length);
+  const allObjects = Array.isArray(window.placedStudioObjects) ? window.placedStudioObjects : [];
+  const objects = placedObjectsForOutliner();
+  if (badge) badge.textContent = String(allObjects.length);
   container.innerHTML = '';
   if (!objects.length) {
     const empty = document.createElement('div');
@@ -2395,8 +2404,10 @@ function renderPlacedList() {
     container.appendChild(empty);
     return;
   }
+  const selectedIds = new Set(window.selectedStudioObjectIds || []);
+  if (window.selectedStudioObjectId) selectedIds.add(window.selectedStudioObjectId);
   objects.forEach((obj) => {
-    const isSelected = window.selectedStudioObjectId === obj.id;
+    const isSelected = selectedIds.has(obj.id);
     const div = document.createElement('div');
     div.className = 'list-item' + (isSelected ? ' selected' : '');
     div.title = `${obj.name || obj.id} [${obj.section || '-'}]`;
@@ -2759,8 +2770,8 @@ function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   if (!keepMultiSelection) multiSelectedSpawnIndices = new Set([index]);
   if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) { mapScene.remove(window._selectedStaticVisual.proxyGroup); disposeStudioObject3D(window._selectedStaticVisual.proxyGroup); window._selectedStaticVisual = null; }
   window.selectedStudioObjectId = null;
-  const selPl = document.getElementById('selPlacedEntityList');
-  if (selPl) selPl.value = '';
+  window.selectedStudioObjectIds = [];
+  window.renderPlacedList?.();
   selectedSpawnIndex = index;
   // Write spawn selection through the shared studioStore selection
   // contract (World ids: spawn:<level>:<index>) so viewport, Outliner
@@ -2883,6 +2894,9 @@ window.getSelectedSpawnPlacementSpec = function () {
 function openSelectedSpawnInOgfViewer() {
   const vis = document.getElementById('inspVisual').value;
   if (!vis) return;
+  if (typeof window.studioStore?.select === 'function') {
+    window.studioStore.select([vis], { active: vis, mode: 'translate', kind: 'asset' });
+  }
   switchTab('ogf');
   window.loadOgfModel?.(vis, currentLevel);
 }
@@ -3328,8 +3342,8 @@ function selectStaticLevelVisualFromHit(hit) {
   // Deselect any active Studio placed object or spawn so only this clicked 3D object is selected
   if (window.selectedStudioObjectId) {
     window.selectedStudioObjectId = null;
-    const selEl = document.getElementById('selPlacedEntityList');
-    if (selEl) selEl.value = '';
+    window.selectedStudioObjectIds = [];
+    window.renderPlacedList?.();
     if (typeof window.renderPlaced3DObjectsOnMap === 'function') {
       window.renderPlaced3DObjectsOnMap();
     }

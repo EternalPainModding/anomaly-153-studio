@@ -113,7 +113,7 @@ class TestLtxValidateRoute(unittest.TestCase):
             _write(unpacked / "configs", rel, text)
         return tmp, unpacked
 
-    def _dispatch(self, tmp, unpacked, content, path="mods/mymod.ltx"):
+    def _dispatch(self, tmp, unpacked, content, path="mod_simulation_mymod.ltx"):
         with mock.patch.object(server, "ROOT", Path(tmp.name)), \
              mock.patch.object(server, "UNPACKED_DIR", unpacked):
             status, _ctype, payload = server.dispatch_inprocess_request(
@@ -206,6 +206,34 @@ class TestLtxValidateRoute(unittest.TestCase):
                                       path="../../../etc/passwd.ltx")
         self.assertEqual(status, 400)
         self.assertFalse(data["ok"])
+
+    def test_unchanged_base_file_override_passes_validation(self):
+        """Full-file project overrides are not DLTX patches — unchanged
+        ``alife.ltx`` must not conflict with its own ``[alife]`` section."""
+        body = "\n".join([
+            "[alife]",
+            "actor_respawn_factor = 1",
+            "",
+        ])
+        tmp, unpacked = self._base_configs({"alife.ltx": body})
+        status, data = self._dispatch(tmp, unpacked, body, path="alife.ltx")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"], data.get("conflicts"))
+        self.assertEqual(data["conflicts"], [])
+
+    def test_mod_dltx_patch_still_flags_plain_duplicate(self):
+        tmp, unpacked = self._base_configs({
+            "misc/simulation.ltx": "[prom_9]\nstalker_sim_squad_novice = 1\n",
+        })
+        status, data = self._dispatch(
+            tmp, unpacked,
+            "[prom_9]\nstalker_sim_squad_novice = 1\n",
+            path="mod_simulation_mymod.ltx",
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(data["ok"])
+        self.assertEqual(
+            data["conflicts"][0]["code"], "DLTX_PLAIN_DUPLICATE_SECTION")
 
 
 if __name__ == "__main__":

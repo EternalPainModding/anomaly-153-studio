@@ -14,6 +14,7 @@
       window.studioStorageSet('anomaly_studio_show_experimental_labs', on ? '1' : '0');
     }
     applyExperimentalLabsVisibility();
+    window.studioSegmentNav?.syncCanonicalTabStrip?.(true);
   };
   applyExperimentalLabsVisibility();
 

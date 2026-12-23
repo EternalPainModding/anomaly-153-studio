@@ -265,8 +265,11 @@ class TestPreviewHonestyWiring(unittest.TestCase):
         cls.index = read_shell_js()
 
     def test_groups_ui_wiring(self):
-        for token in ("selPlacedEntityList\" class=\"search-box\" multiple",
-                      "chkPlacedGroupHidden", "chkPlacedGroupLocked",
+        placement = (ROOT / "frontend" / "modules" / "placement_3d_workspace.js").read_text(
+            encoding="utf-8", errors="replace")
+        self.assertIn("leftBar.id = \"v010PlacementBar\"", placement)
+        self.assertNotIn("selPlacedEntityList", placement)
+        for token in ("chkPlacedGroupHidden", "chkPlacedGroupLocked",
                       "lblPlacedGroupStateTarget", "group_assign",
                       "group_state", "effectiveSelectedPlacedIds",
                       "guardSingleUnlockedSelection",

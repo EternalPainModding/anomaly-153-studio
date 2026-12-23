@@ -53,6 +53,12 @@ def parse_ltx_sections(text: str) -> List[Dict[str, Any]]:
     return sections
 
 
+def is_mod_dltx_patch(rel: str) -> bool:
+    """True for ``mod_*.ltx`` DLTX patch files (not full-file project overrides)."""
+    name = Path(rel).name.lower()
+    return name.startswith("mod_") and name.endswith(".ltx")
+
+
 def validate_ltx_sections(
     sections: List[Dict[str, Any]],
     base_sections: List[str],
@@ -98,6 +104,23 @@ def validate_ltx_sections(
                     ),
                 })
     return conflicts, warnings
+
+
+def validate_ltx_content(
+    rel: str,
+    sections: List[Dict[str, Any]],
+    base_sections: List[str],
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Validate edited LTX for save/export pre-flight.
+
+  Full-file project overrides (anything that is not a ``mod_*.ltx`` DLTX
+  patch) replace the entire mounted file, so plain ``[section]`` headers
+  do not trigger DLTX duplicate-section conflicts.  DLTX rules apply only
+  to ``mod_*.ltx`` patches per ``docs/dltx-override-rules.md``.
+    """
+    if not is_mod_dltx_patch(rel):
+        return [], []
+    return validate_ltx_sections(sections, base_sections)
 
 
 def collect_base_sections(configs_dir: Path) -> List[str]:
@@ -299,7 +322,7 @@ def handle_post(handler, path, body) -> bool:
         except OSError:
             base_sections = []
         sections = parse_ltx_sections(content)
-        conflicts, warnings = validate_ltx_sections(sections, base_sections)
+        conflicts, warnings = validate_ltx_content(rel, sections, base_sections)
         handler.send_json(
             {
                 "ok": not conflicts,

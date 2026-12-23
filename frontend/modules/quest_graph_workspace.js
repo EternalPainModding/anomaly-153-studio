@@ -3436,8 +3436,13 @@ function escapeHtml(value) {
         st.questNode.spawn_level = d.object.level;
         window.placedStudioObjects = d.objects || [];
         window.selectedStudioObjectId = d.object.id;
+        window.selectedStudioObjectIds = [d.object.id];
         window.recordPlacedObjectHistory?.(`Place quest item '${st.itemSection}'`);
+        if (st.questNode && typeof window.bindQuestNodeToObject === "function") {
+          window.bindQuestNodeToObject(st.questNode.id, "placed", d.object.id, d.object);
+        }
         if (typeof window.renderPlaced3DObjectsOnMap === "function") window.renderPlaced3DObjectsOnMap();
+        window.renderPlacedList?.();
       }
       const banner = document.getElementById("quest3DPickBanner");
       if (banner) {

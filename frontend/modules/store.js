@@ -11,18 +11,16 @@
  *   const store = createStudioStore({ undoLimit: 200, now: Date.now });
  *   store.setProject("my_mod");
  *   store.select([objId], { active: objId, mode: "translate" });
- *   store.push({ label: "Move spawn", undo: () => {...}, redo: () => {...} });
- *   store.undo(); store.redo();
  *   store.notify({ level: "info", message: "Spawn placed." });
  *   store.subscribe((topic, payload) => { ... });
  *
  * Every public mutation emits (topic, payload) to subscribers:
- *   "project", "selection", "history", "notification"
+ *   "project", "selection", "notification"
+ *   (``getState().history`` mirrors ``window.studioHistory`` in the browser.)
  */
 
 "use strict";
 
-const DEFAULT_UNDO_LIMIT = 200;
 const DEFAULT_MAX_NOTIFICATIONS = 256;
 const VALID_MODES = new Set(["translate", "rotate", "scale", "place"]);
 
@@ -33,13 +31,11 @@ function isFunction(value) {
 /**
  * Create a store. Options:
  *   initialProjectId  starting project id (default "default")
- *   undoLimit         max undo steps; oldest entries are trimmed (default 200)
  *   maxNotifications  max retained notifications; oldest are dropped (default 256)
  *   now               clock, default Date.now (inject a deterministic one for tests)
  */
 export function createStudioStore(opts = {}) {
   const now = isFunction(opts.now) ? opts.now : () => Date.now();
-  const undoLimit = Math.max(1, Math.floor(Number(opts.undoLimit || DEFAULT_UNDO_LIMIT)));
   const maxNotifications = Math.max(1, Math.floor(Number(opts.maxNotifications || DEFAULT_MAX_NOTIFICATIONS)));
   const initialProjectId = opts.initialProjectId == null ? "default" : String(opts.initialProjectId);
 
@@ -50,11 +46,8 @@ export function createStudioStore(opts = {}) {
     dirty: false,
   };
   let selection = { activeId: null, ids: [], mode: "translate", kind: null };
-  let undoStack = [];
-  let redoStack = [];
   let notifications = [];
   let notificationSeq = 0;
-  let historyBusy = false;
   const listeners = new Set();
   let mapSpawnMirror = {
     level: null,
@@ -96,10 +89,8 @@ export function createStudioStore(opts = {}) {
       loadedAt: null,
       dirty: false,
     };
-    // A project switch drops selection, history, and map spawn mirror.
+    // A project switch drops selection and map spawn mirror (undo: studioHistory).
     selection = { activeId: null, ids: [], mode: selection.mode, kind: null };
-    undoStack = [];
-    redoStack = [];
     mapSpawnMirror = {
       level: null,
       spawns: [],
@@ -172,90 +163,19 @@ export function createStudioStore(opts = {}) {
     return next;
   }
 
-  // ---------------- undo / redo ----------------
-
-  function cloneEntry(entry) {
-    return { id: entry.id, label: entry.label, timestamp: entry.timestamp };
-  }
-
-  function push(entry) {
-    if (!entry || typeof entry !== "object") {
-      throw new Error("store.push: entry must be an object");
+  function getHistorySnapshot() {
+    if (typeof globalThis !== "undefined" &&
+        globalThis.studioHistory &&
+        typeof globalThis.studioHistory.state === "function") {
+      const st = globalThis.studioHistory.state();
+      return {
+        undoCount: st.undoCount,
+        redoCount: st.redoCount,
+        undoLabel: st.undoLabel,
+        redoLabel: st.redoLabel,
+      };
     }
-    if (typeof entry.label !== "string" || !entry.label) {
-      throw new Error("store.push: entry.label required");
-    }
-    if (entry.undo !== undefined && !isFunction(entry.undo)) {
-      throw new Error("store.push: entry.undo must be a function");
-    }
-    if (entry.redo !== undefined && !isFunction(entry.redo)) {
-      throw new Error("store.push: entry.redo must be a function");
-    }
-    const stamp = now();
-    const record = {
-      id: String(entry.id || `stamp-${stamp}`),
-      label: String(entry.label),
-      timestamp: stamp,
-      undo: entry.undo || null,
-      redo: entry.redo || null,
-    };
-    undoStack.push(record);
-    redoStack = [];
-    if (undoStack.length > undoLimit) undoStack.shift();
-    emit("history", { action: "push", entry: cloneEntry(record), undoCount: undoStack.length, redoCount: 0 });
-    return record.id;
-  }
-
-  function runUndoable(stack, otherStack, kind) {
-    if (stack.length === 0) return { ok: false, reason: "empty" };
-    if (historyBusy) return { ok: false, reason: "busy" };
-    const record = stack.pop();
-    historyBusy = true;
-    let result;
-    try {
-      const fn = kind === "undo" ? record.undo : record.redo;
-      if (isFunction(fn)) fn();
-      result = { ok: true, label: record.label };
-      // The inverse entry can undo or redo this step, so callbacks are preserved.
-      otherStack.push({
-        id: record.id, label: record.label, timestamp: record.timestamp,
-        undo: record.undo, redo: record.redo,
-      });
-    } catch (err) {
-      // A throwing callback keeps the entry on its stack; nothing is lost.
-      stack.push(record);
-      result = { ok: false, reason: "error", message: String((err && err.message) || err) };
-    } finally {
-      historyBusy = false;
-    }
-    emit("history", {
-      action: kind, entry: cloneEntry(record), ok: result.ok,
-      undoCount: undoStack.length, redoCount: redoStack.length,
-    });
-    return result;
-  }
-
-  function undo() {
-    return runUndoable(undoStack, redoStack, "undo");
-  }
-
-  function redo() {
-    return runUndoable(redoStack, undoStack, "redo");
-  }
-
-  function canUndo() {
-    return undoStack.length > 0;
-  }
-
-  function canRedo() {
-    return redoStack.length > 0;
-  }
-
-  function clearHistory() {
-    undoStack = [];
-    redoStack = [];
-    historyBusy = false;
-    emit("history", { action: "clear", undoCount: 0, redoCount: 0 });
+    return { undoCount: 0, redoCount: 0, undoLabel: null, redoLabel: null };
   }
 
   // ---------------- notifications ----------------
@@ -358,12 +278,7 @@ export function createStudioStore(opts = {}) {
       project: getProject(),
       mapSpawn: getMapSpawn(),
       selection: getSelection(),
-      history: {
-        undoCount: undoStack.length,
-        redoCount: redoStack.length,
-        undoLabel: undoStack.length ? undoStack[undoStack.length - 1].label : null,
-        redoLabel: redoStack.length ? redoStack[redoStack.length - 1].label : null,
-      },
+      history: getHistorySnapshot(),
       notifications: getNotifications(),
     };
   }
@@ -382,12 +297,6 @@ export function createStudioStore(opts = {}) {
     selectOnly,
     clearSelection,
     setGizmoMode,
-    push,
-    undo,
-    redo,
-    canUndo,
-    canRedo,
-    clearHistory,
     notify,
     dismiss,
     clearNotifications,
