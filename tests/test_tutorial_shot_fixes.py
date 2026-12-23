@@ -1,3 +1,4 @@
+from v010_sources import read_v010_alpha_js
 """Tutorial-shot fixes: invisible visuals, F framing, zoom.
 
 - inventory_box visual is glow/glow_ghost (alpha 0, model_aref):
@@ -9,6 +10,7 @@
 """
 import pathlib
 import unittest
+from frontend_shell_sources import read_shell_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -16,8 +18,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class Case(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-        cls.js = (ROOT / "frontend" / "studio_v010_alpha.js").read_text(encoding="utf-8")
+        cls.html = read_shell_js()
+        cls.js = read_v010_alpha_js()
 
     def test_invisible_visual_flagged_and_placeholder_kept(self):
         self.assertIn("invisibleVisual", self.html)

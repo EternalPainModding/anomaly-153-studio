@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket H: typed quest pins (schema/migration/validation),
 info-portion producers, all.spawn reference registry."""
 import copy
@@ -316,8 +317,7 @@ class TestReferenceRegistry(unittest.TestCase):
 class TestFrontendWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.js = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(
-            encoding="utf-8")
+        cls.js = read_pro_tabs_js()
 
     def test_typed_pin_ui_present(self):
         for needle in ("QUEST_PIN_TYPES", "bp-pin-chip",

@@ -19,6 +19,7 @@ import sys
 import tempfile
 import unittest
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
@@ -184,8 +185,7 @@ class TestExportGateCarriesScaleWarning(unittest.TestCase):
 
 class TestFrontendWiring(unittest.TestCase):
     def test_ui_warns_about_editor_only_scale(self):
-        alpha = (ROOT / "frontend/studio_v010_alpha.js").read_text(
-            encoding="utf-8")
+        alpha = read_v010_alpha_js()
         pa = (ROOT / "frontend/modules/project_actions.js").read_text(
             encoding="utf-8")
         self.assertIn("lblPlacedScaleWarning", alpha)
@@ -196,9 +196,8 @@ class TestFrontendWiring(unittest.TestCase):
         # v010 keeps only the thin call-time delegate.
         self.assertIn("res.warnings", pa)
         self.assertNotIn("res.warnings", alpha)
-        index = (ROOT / "frontend/index.html").read_text(
-            encoding="utf-8")
-        self.assertIn("editor-only for placed objects", index)
+        index_html = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
+        self.assertIn("editor-only for placed objects", index_html)
         # Handbook prose removed 2026-12-21 (shortcuts only); the
         # editor-only warning above stays in the UI itself.
         # No multi-scale op was invented.

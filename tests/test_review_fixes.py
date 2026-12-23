@@ -1,3 +1,4 @@
+from v010_sources import read_v010_alpha_js
 """Regression tests for the CODE_REVIEW findings (C-1/M-5..M-9).
 
 All filesystem state lives in temporary directories; repository globals
@@ -386,10 +387,10 @@ class LauncherAndReleaseToolingTests(unittest.TestCase):
         build_releases = importlib.import_module("build_releases")
         with tempfile.TemporaryDirectory() as td:
             root = Path(td) / "src"
-            (root / "frontend").mkdir(parents=True)
+            (root / "frontend" / "modules").mkdir(parents=True)
             (root / "config").mkdir()
             (root / "index" / "spawns_parsed").mkdir(parents=True)
-            (root / "frontend" / "index.html").write_text("html",
+            (root / "frontend" / "modules" / "index_app.js").write_text("html",
                                                           encoding="utf-8")
             (root / "config" / "studio_settings.local.json").write_text(
                 '{"anomaly_path": "/secret"}', encoding="utf-8")
@@ -397,7 +398,7 @@ class LauncherAndReleaseToolingTests(unittest.TestCase):
                 "[]", encoding="utf-8")
             stage = Path(td) / "stage"
             build_releases.populate_common_tree(stage, root=root)
-            self.assertTrue((stage / "frontend" / "index.html").is_file())
+            self.assertTrue((stage / "frontend" / "modules" / "index_app.js").is_file())
             self.assertFalse(
                 (stage / "config" / "studio_settings.local.json").exists())
             self.assertFalse((stage / "index" / "spawns_parsed").exists())
@@ -474,15 +475,14 @@ class LowSeverityCleanupTests(unittest.TestCase):
             self.assertFalse((unpacked / "configs" / "demo.ltx").exists())
 
     def test_ogf_upload_has_size_guard_and_chunked_conversion(self):
-        text = (ROOT / "frontend" / "studio_v010_alpha.js").read_text(
-            encoding="utf-8")
+        text = read_v010_alpha_js()
         self.assertIn("MAX_OGF_UPLOAD_BYTES", text)
         self.assertIn("f.size > MAX_OGF_UPLOAD_BYTES", text)
         self.assertIn("bytes.subarray(i, i + chunkSize)", text)
         self.assertNotIn("binary += String.fromCharCode(bytes[i])", text)
 
     def test_ltx_undo_button_uses_class_not_duplicate_id(self):
-        text = (ROOT / "frontend" / "index.html").read_text(
+        text = (ROOT / "frontend" / "modules" / "ltx_editor_tab.js").read_text(
             encoding="utf-8")
         self.assertNotIn("ltxOverrideUndoBtn", text)
         self.assertIn("ltx-override-undo-btn", text)

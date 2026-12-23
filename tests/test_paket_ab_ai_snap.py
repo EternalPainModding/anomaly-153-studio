@@ -1,3 +1,5 @@
+from frontend_shell_sources import read_shell_js
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AB: real AI-node snap instead of the 0.7m grid fake.
 
 The "Vertex/AI-Snap" checkbox used to round X/Z to a 0.7m grid
@@ -115,10 +117,10 @@ class TestPythonFallback(AiGraphCase):
 class TestFrontendWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = (ROOT / "frontend" / "index.html").read_text(
+        cls.index = read_shell_js()
+        cls.index_html = (ROOT / "frontend" / "index.html").read_text(
             encoding="utf-8")
-        cls.pro = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(
-            encoding="utf-8")
+        cls.pro = read_pro_tabs_js()
 
     def test_grid_fake_gone(self):
         self.assertNotIn("Math.round(sx * 0.7) / 0.7", self.index)
@@ -128,7 +130,7 @@ class TestFrontendWiring(unittest.TestCase):
                          "while dragging", self.index)
 
     def test_real_ai_snap_wired(self):
-        self.assertIn("AI-Node Snap (G)", self.index)
+        self.assertIn("AI-Node Snap (G)", self.index_html)
         self.assertIn("fetchAiNodeSnap", self.index)
         self.assertIn("/api/nearest_ai_node/", self.index)
         self.assertIn("AI_NODE_SNAP_MAX_DIST = 10.0", self.index)
@@ -144,7 +146,7 @@ class TestFrontendWiring(unittest.TestCase):
     def test_shortcuts_tab_documents_ai_snap_key(self):
         # Handbook removed 2026-12-21 (shortcuts only); the control
         # itself lives in index.html, the G key in the shortcuts tab.
-        self.assertIn("AI-Node Snap", self.index)
+        self.assertIn("AI-Node Snap", self.index_html)
         self.assertIn("Snap selection to ground (AI node", self.pro)
 
 

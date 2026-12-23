@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AO: honest placed-object/pick/grass/model failures.
 
 Next layer after Paket AN, found by scanning the remaining raw
@@ -24,7 +25,9 @@ import json
 import pathlib
 import subprocess
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 
@@ -49,7 +52,7 @@ def run_node(code):
 
 class TestPlacedObjectHonesty(unittest.TestCase):
     def test_refresh_delete_gizmo_cores_under_node(self):
-        v010 = read("studio_v010_alpha.js")
+        v010 = read_v010_alpha_js()
         gizmo = extract(
             v010, "  function findPlacedThreeGroup(objectId)",
             "  // B-09/B-10: one synchronous")
@@ -206,7 +209,7 @@ async function postPlacementAction(body) {{
 
 class TestWiringPins(unittest.TestCase):
     def test_quest_pick_network_failure(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         core = extract(pro, "window.completeQuest3DPickAtPoint",
                        "window.quest3DPickState = null;\n"
                        "      if (typeof window.hideStudio3DGhostPreview")
@@ -220,7 +223,7 @@ class TestWiringPins(unittest.TestCase):
         self.assertEqual(catch.count("quest3DPickState = null"), 1)
 
     def test_wire_logs_use_honest_append(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertNotIn('fetch("/api/console_logs/append"', pro)
         # 2 wire logs + 2 QA-harness results
         self.assertEqual(pro.count("window.appendStudioLog"), 6)
@@ -232,7 +235,7 @@ class TestWiringPins(unittest.TestCase):
         self.assertIn("resp.json().catch(() => null)", seg)
 
     def test_spawn_model_and_texture_toast_once(self):
-        idx = read("index.html")
+        idx = read_shell_js()
         self.assertIn("_spawnModelFailToastLevel", idx)
         self.assertIn("Some spawn 3D models could not be loaded",
                       idx)
@@ -241,7 +244,7 @@ class TestWiringPins(unittest.TestCase):
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertIn("Keyboard & Mouse Shortcuts", pro)
         self.assertNotIn("Complete Handbook", pro)
 

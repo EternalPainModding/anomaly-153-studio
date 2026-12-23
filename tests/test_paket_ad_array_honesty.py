@@ -1,3 +1,4 @@
+from frontend_shell_sources import read_shell_js
 """Paket AD: array placement + honest truncation + camera near.
 
 Array (audit placement row: "kein Array/Copy-Paste"): N
@@ -28,6 +29,7 @@ import sys
 import tempfile
 import unittest
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
@@ -218,8 +220,7 @@ class TestArray(Case):
 
 class TestWiring(unittest.TestCase):
     def test_frontend_array_wiring_and_honest_labels(self):
-        js = (ROOT / "frontend" / "studio_v010_alpha.js") \
-            .read_text(encoding="utf-8")
+        js = read_v010_alpha_js()
         for token in ("btnArrayPlacedGroup",
                       "inpPlacedArrayCount",
                       "arraySelectedPlacedGroup",
@@ -232,8 +233,7 @@ class TestWiring(unittest.TestCase):
         self.assertIn("Array Selected", js)
 
     def test_spawn_patrol_truncation_and_dynamic_near(self):
-        html = (ROOT / "frontend" / "index.html") \
-            .read_text(encoding="utf-8")
+        html = read_shell_js()
         for token in ("SPAWN_GROUP_RENDER_CAP",
                       "spawn-chips",
                       "Show more",

@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AT: corrupt stores must not be overwritten silently.
 
 Next layer after Paket AS.  AS fixed the export path for a corrupt
@@ -15,6 +16,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from frontend_shell_sources import read_shell_js
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -102,7 +104,7 @@ class TestLegacyClaimReadPath(unittest.TestCase):
         # fixing the meta invalidates a cached exclusion.
         self.assertIn("claim_meta", src)
         # Parsed-path warning must reach the meta line too.
-        self.assertIn("spData.warning", read("index.html"))
+        self.assertIn("spData.warning", read_shell_js())
 
 
 class TestCustomTemplatesStore(unittest.TestCase):
@@ -229,7 +231,7 @@ class TestWiringPins(unittest.TestCase):
         # v010 keeps only the thin call-time delegate.
         self.assertIn("p.manifest_warning", PM)
         self.assertIn("custom_templates_warning",
-                      read("studio_pro_tabs.js"))
+                      read_pro_tabs_js())
 
     def test_no_fake_ok_service_fallbacks(self):
         src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")

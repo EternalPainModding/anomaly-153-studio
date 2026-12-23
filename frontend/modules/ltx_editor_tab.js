@@ -1,0 +1,385 @@
+/**
+ * frontend/modules/ltx_editor_tab.js  (M2.3 slice 27)
+ * Tab 3: LTX editor, overrides, diff
+ */
+"use strict";
+
+// === TAB 3: LTX CONFIG EDITOR ===
+let currentLtxRel = '';
+let ltxLoadedRel = '';
+let ltxLoadToken = 0;
+async function searchLtxList() {
+  const q = document.getElementById('ltxSearch').value;
+  const header = document.getElementById('ltxFilesHeader');
+  const container = document.getElementById('ltxList');
+  let data;
+  try {
+    const res = await fetch(`/api/ltx_list?q=${encodeURIComponent(q)}&limit=250`);
+    data = await res.json().catch(() => null);
+    // Paket AM: same honesty as the OGF list -- a backend error
+    // is not "no LTX files match".
+    if (!res.ok || !data || data.ok === false
+        || !Array.isArray(data.matches)) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+  } catch (err) {
+    if (header) header.textContent = 'LTX Configs (?)';
+    container.innerHTML = '<div class="list-item" style="color:#d29a86;">'
+      + `LTX list could not be loaded (${escapeHtml((err && err.message) || String(err))}). `
+      + 'Nothing is listed; search again to retry.</div>';
+    return [];
+  }
+  const matches = data.matches;
+  if (header) {
+    header.textContent = data.truncated
+      ? `LTX Configs (${matches.length} of ${data.total} shown, refine search)`
+      : `LTX Configs (${matches.length})`;
+  }
+  container.innerHTML = matches.length ? ''
+    : '<div class="list-item" style="color:#a3a49b;">No LTX files in the mounted data match. Mount a full Anomaly installation in Settings for base-game configs.</div>';
+  renderGroupedPathList(container, matches, Boolean(q.trim()), loadLtxFile, 'ltx');
+  return matches;
+}
+
+async function loadLtxFile(rel, opts = null) {
+  const token = ++ltxLoadToken;
+  const statusEl = document.getElementById('ltxSaveStatus');
+  try {
+    const res = await fetch(`/api/ltx/${encodeURIComponent(rel)}`);
+    const data = await res.json().catch(() => null);
+    if (token !== ltxLoadToken) return;
+    if (!res.ok || !data || typeof data.content !== 'string') {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    // Pfad/Editor erst nach Erfolg setzen: ein Ladefehler darf nie einen
+    // leeren Editor auf eine echte Datei zeigen (Save wuerde sie leeren).
+    currentLtxRel = rel;
+    ltxLoadedRel = rel;
+    document.getElementById('currentLtxPath').textContent = rel;
+    document.getElementById('ltxEditor').value = data.content;
+    if (statusEl) {
+      statusEl.style.color = '';
+      // Paket U: say when the file came from the saved project
+      // override (that copy is what the export ships).
+      statusEl.textContent = data.source === 'project_override'
+        ? `Project override (project '${data.project || ''}') — exports as ${data.export_path || ('gamedata/configs/' + rel)}`
+        : '';
+    }
+  } catch (err) {
+    if (token !== ltxLoadToken) return;
+    if (statusEl) {
+      statusEl.style.color = '#d29a86';
+      statusEl.textContent = (opts && opts.silent)
+        ? `No LTX loaded yet: ${rel} is not in the mounted data (base-game file? set the Anomaly path in Settings). Pick a file from the list.`
+        : `LTX load failed (${rel}): ${err.message || err} — previous file stays open.`;
+    }
+    if (!opts || !opts.silent) {
+      window.showStudioToast?.(`LTX load failed (${rel}): ${err.message || err}`, true);
+    }
+  }
+}
+
+async function saveCurrentLtx() {
+  const statusEl = document.getElementById('ltxSaveStatus');
+  if (!currentLtxRel || currentLtxRel !== ltxLoadedRel) {
+    if (statusEl) {
+      statusEl.style.color = '#d29a86';
+      statusEl.textContent = 'Save blocked: no LTX file loaded successfully.';
+    }
+    return;
+  }
+  const relAtSave = currentLtxRel;
+  const content = document.getElementById('ltxEditor').value;
+  try {
+    const res = await fetch('/api/save_ltx', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: relAtSave, content })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || data.message_en || `HTTP ${res.status}`);
+    }
+    if (statusEl) {
+      statusEl.style.color = '';
+      // Paket U: persistent, honest save receipt -- the edit lives
+      // in the project and ships in the export at this path.  It
+      // used to vanish after 3.5 s and only ever reached the mount
+      // cache, so exports silently missed LTX edits.
+      statusEl.textContent = data.export_path
+        ? `Saved to project '${data.project || ''}' (${data.bytes} Bytes) — exports as ${data.export_path}`
+        : `Saved (${data.bytes} Bytes)`;
+    }
+    hideLtxDiff(); // a shown diff is stale after a save
+    refreshLtxOverrides();
+  } catch (err) {
+    if (statusEl) {
+      statusEl.style.color = '#d29a86';
+      statusEl.textContent = `Save failed (${relAtSave}): ${err.message || err}`;
+    }
+    window.showStudioToast?.(`LTX save failed: ${err.message || err}`, true);
+  }
+}
+
+// === TAB 3b: LTX PROJECT OVERRIDES (Paket V) ===
+// List/delete for the overrides Paket U introduced.  Delete is a
+// soft-delete into the project trash with an Undo token; the
+// confirmation says exactly what happens (export, mount cache,
+// editor reload) before anything moves.
+let ltxOverrideUndo = null; // {path, trash_token} of last delete
+
+function setLtxOverrideStatus(html) {
+  const el = document.getElementById('ltxOverrideStatus');
+  if (!el) return;
+  el.innerHTML = html || '';
+  el.style.display = html ? '' : 'none';
+}
+
+async function refreshLtxOverrides() {
+  const list = document.getElementById('ltxOverrideList');
+  const header = document.getElementById('ltxOverridesHeader');
+  if (!list) return;
+  try {
+    const res = await fetch('/api/ltx_overrides');
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !Array.isArray(data.files)) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    if (header) {
+      header.textContent =
+        `Project Overrides (${data.count}) — ${data.project || ''}`;
+    }
+    // Paket W: trash/originals are never auto-deleted; show their
+    // size so the growth is a visible decision, not a surprise.
+    const storageEl = document.getElementById('ltxOverrideStorage');
+    if (storageEl && data.storage) {
+      const t = data.storage.trash || {};
+      const o = data.storage.originals || {};
+      const capped = (t.truncated || o.truncated)
+        ? ' (scan capped, actual size may be larger)' : '';
+      storageEl.textContent =
+        `Trash: ${t.files || 0} file(s), ${t.bytes || 0} Bytes · `
+        + `Pre-edit snapshots: ${o.files || 0} file(s), `
+        + `${o.bytes || 0} Bytes${capped} — nothing is `
+        + 'auto-deleted; no rotation yet.';
+      storageEl.style.display = '';
+    }
+    list.innerHTML = '';
+    if (!data.files.length) {
+      list.innerHTML = '<div class="list-item" style="color:#a3a49b;">'
+        + 'No LTX overrides in this project yet. Saving a file in '
+        + 'the editor creates one; it then ships in the export.</div>';
+    }
+    data.files.forEach(f => {
+      const div = document.createElement('div');
+      div.className = 'list-item';
+      div.style.alignItems = 'flex-start';
+      const info = document.createElement('div');
+      info.style.cssText = 'word-break:break-all; flex:1;';
+      info.innerHTML = `<div>${escapeHtml(f.path)}</div>`
+        + `<div style="color:#a3a49b; font-size:11px;">${f.bytes} Bytes`
+        + ` — exports as ${escapeHtml(f.export_path || '')}`
+        + (f.has_original ? '' : ' — no pre-edit snapshot (legacy)')
+        + '</div>';
+      info.title = 'Open in editor';
+      info.onclick = () => loadLtxFile(f.path);
+      const diffBtn = document.createElement('button');
+      diffBtn.className = 'btn';
+      diffBtn.textContent = 'Diff';
+      diffBtn.title = f.has_original
+        ? 'Show diff: pre-edit original vs. this override'
+        : 'No pre-edit snapshot (legacy) — diff unavailable, '
+          + 'click for the honest reason';
+      diffBtn.style.cssText = 'padding:2px 8px; font-size:11px;';
+      diffBtn.onclick = (ev) => { ev.stopPropagation(); showLtxDiff(f); };
+      const del = document.createElement('button');
+      del.className = 'btn';
+      del.textContent = 'Delete';
+      del.title = 'Move this override to the project trash (Undo available)';
+      del.style.cssText = 'padding:2px 8px; font-size:11px; color:#d29a86;';
+      del.onclick = (ev) => { ev.stopPropagation(); deleteLtxOverride(f); };
+      div.appendChild(info);
+      div.appendChild(diffBtn);
+      div.appendChild(del);
+      list.appendChild(div);
+    });
+    if (Array.isArray(data.errors) && data.errors.length) {
+      setLtxOverrideStatus('<span style="color:#d29a86;">Export blocked: '
+        + data.errors.map(e => escapeHtml(e.message_en || e.code || ''))
+            .join('; ') + '</span>');
+    }
+    return data;
+  } catch (err) {
+    if (header) header.textContent = 'Project Overrides (?)';
+    list.innerHTML = '<div class="list-item" style="color:#d29a86;">'
+      + `Override list failed: ${escapeHtml(err.message || String(err))}</div>`;
+    return null;
+  }
+}
+
+// === TAB 3c: LTX OVERRIDE DIFF (Paket W) ===
+// Unified diff of an override against its pre-edit snapshot.
+// Legacy overrides have no snapshot: the panel then shows the
+// honest reason instead of a diff against the mount cache, which
+// may already contain the edit and would lie about the change.
+let ltxDiffToken = 0;
+
+function hideLtxDiff() {
+  ltxDiffToken++;
+  const panel = document.getElementById('ltxDiffPanel');
+  if (panel) panel.style.display = 'none';
+}
+
+async function showLtxDiff(f) {
+  const token = ++ltxDiffToken;
+  const panel = document.getElementById('ltxDiffPanel');
+  const title = document.getElementById('ltxDiffTitle');
+  const body = document.getElementById('ltxDiffBody');
+  if (!panel || !title || !body) return;
+  panel.style.display = '';
+  title.textContent = `Diff: ${f.path} (loading…)`;
+  body.textContent = '';
+  try {
+    const res = await fetch(
+      `/api/ltx_overrides/diff?path=${encodeURIComponent(f.path)}`);
+    const data = await res.json().catch(() => null);
+    if (token !== ltxDiffToken) return;
+    if (!res.ok || !data || !data.ok) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    if (!data.diff_available) {
+      title.textContent = `Diff unavailable: ${data.path}`;
+      body.style.whiteSpace = 'normal'; // prose wraps, diff lines don't
+      body.textContent = data.reason
+        || 'No original available to diff against.';
+      return;
+    }
+    body.style.whiteSpace = '';
+    title.textContent = `Diff: ${data.path} — `
+      + `+${data.added_lines} / -${data.removed_lines} line(s) `
+      + 'vs. pre-edit original';
+    body.textContent = '';
+    if (!data.diff) {
+      body.style.whiteSpace = 'normal';
+      body.textContent = 'No differences — this override is '
+        + 'identical to the pre-edit original.';
+    } else {
+      // textContent per line: diff content is user file content
+      // and must never be parsed as HTML.
+      data.diff.split('\n').forEach(line => {
+        const div = document.createElement('div');
+        div.textContent = line || ' ';
+        if (line.startsWith('+++') || line.startsWith('---')) {
+          div.className = 'ltx-diff-meta';
+        } else if (line.startsWith('+')) {
+          div.className = 'ltx-diff-add';
+        } else if (line.startsWith('-')) {
+          div.className = 'ltx-diff-del';
+        } else if (line.startsWith('@@')) {
+          div.className = 'ltx-diff-hunk';
+        }
+        body.appendChild(div);
+      });
+    }
+    if (data.diff_truncated && data.reason) {
+      const note = document.createElement('div');
+      note.className = 'ltx-diff-meta';
+      note.textContent = data.reason;
+      body.appendChild(note);
+    }
+  } catch (err) {
+    if (token !== ltxDiffToken) return;
+    title.textContent = `Diff failed: ${f.path}`;
+    body.style.whiteSpace = 'normal';
+    body.textContent = `Diff failed (${f.path}): `
+      + `${err.message || String(err)}`;
+  }
+}
+
+async function deleteLtxOverride(f) {
+  const isOpen = currentLtxRel === f.path;
+  const cacheLine = f.has_original
+    ? 'The mount cache is restored to the pre-edit original.'
+    : 'No pre-edit snapshot exists for this legacy override, so the '
+      + 'mount cache still shows the edit until the next remount.';
+  const ok = await window.studioConfirm({
+    title: `Delete LTX override "${f.path}"?`,
+    message: `It will no longer be exported as ${f.export_path}. `
+      + 'The file is moved to the project trash (not erased) and '
+      + 'Undo can restore it.\n'
+      + cacheLine
+      + (isOpen ? '\nThe editor reloads this file; unsaved editor '
+        + 'changes are lost.' : ''),
+    confirmLabel: 'Delete override',
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch('/api/ltx_overrides/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: f.path })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    ltxOverrideUndo = { path: data.path, trash_token: data.trash_token };
+    setLtxOverrideStatus(
+      `<span>${escapeHtml(data.message || 'Override deleted.')}</span> `
+      + '<button class="btn ltx-override-undo-btn" '
+      + 'style="padding:2px 8px; font-size:11px;">Undo</button>');
+    document.querySelector('.ltx-override-undo-btn').onclick =
+      undoDeleteLtxOverride;
+    hideLtxDiff();
+    await refreshLtxOverrides();
+    if (isOpen) await loadLtxFile(f.path);
+  } catch (err) {
+    setLtxOverrideStatus('<span style="color:#d29a86;">Delete failed '
+      + `(${escapeHtml(f.path)}): ${escapeHtml(err.message || String(err))}</span>`);
+    window.showStudioToast?.(`LTX override delete failed: ${err.message || err}`, true);
+  }
+}
+
+async function undoDeleteLtxOverride() {
+  if (!ltxOverrideUndo) return;
+  const undo = ltxOverrideUndo;
+  try {
+    const res = await fetch('/api/ltx_overrides/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(undo)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    ltxOverrideUndo = null;
+    setLtxOverrideStatus(escapeHtml(
+      data.message || `Override restored: ${data.path}`));
+    hideLtxDiff();
+    await refreshLtxOverrides();
+    if (currentLtxRel === data.path) await loadLtxFile(data.path);
+  } catch (err) {
+    // Keep the Undo handle: a conflict (newer override saved) is
+    // resolved by deleting that one first, then Undo works again.
+    setLtxOverrideStatus('<span style="color:#d29a86;">Undo failed: '
+      + `${escapeHtml(err.message || String(err))}</span> `
+      + '<button class="btn ltx-override-undo-btn" '
+      + 'style="padding:2px 8px; font-size:11px;">Undo</button>');
+    document.querySelector('.ltx-override-undo-btn').onclick =
+      undoDeleteLtxOverride;
+  }
+}
+export function createStub() { return {}; }
+if (typeof window !== "undefined") {
+  window.searchLtxList = searchLtxList;
+  window.loadLtxFile = loadLtxFile;
+  window.saveCurrentLtx = saveCurrentLtx;
+  window.setLtxOverrideStatus = setLtxOverrideStatus;
+  window.refreshLtxOverrides = refreshLtxOverrides;
+  window.hideLtxDiff = hideLtxDiff;
+  window.showLtxDiff = showLtxDiff;
+  window.deleteLtxOverride = deleteLtxOverride;
+  window.undoDeleteLtxOverride = undoDeleteLtxOverride;
+}
+

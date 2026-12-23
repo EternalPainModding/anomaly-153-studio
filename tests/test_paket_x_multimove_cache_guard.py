@@ -1,3 +1,4 @@
+from v010_sources import read_v010_alpha_js
 """Paket X: group multi-move, cache-registry gaps, guard gaps.
 
 Prioritization (honest): of the remaining candidates, multi-move
@@ -231,8 +232,7 @@ class TestCacheRegistryGaps(unittest.TestCase):
 
 class TestWiring(unittest.TestCase):
     def test_frontend_and_server_wiring(self):
-        alpha = (ROOT / "frontend" / "studio_v010_alpha.js").read_text(
-            encoding="utf-8")
+        alpha = read_v010_alpha_js()
         for needle in ("btnMovePlacedGroup", "inpPlacedMoveDx",
                        "moveSelectedPlacedGroup", '"group_move"'):
             self.assertIn(needle, alpha)

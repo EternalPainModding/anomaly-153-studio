@@ -15,7 +15,9 @@ Die Browser-Belege stehen in docs/AUDIT.md (Paket S).
 """
 import pathlib
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 
@@ -24,8 +26,9 @@ def read_fe(name):
     return (FE / name).read_text(encoding="utf-8")
 
 
-INDEX = read_fe("index.html")
-V010 = read_fe("studio_v010_alpha.js")
+INDEX = read_shell_js()
+INDEX_HTML = read_fe("index.html")
+V010 = read_v010_alpha_js()
 
 
 class TestQa05OgfEmptyState(unittest.TestCase):
@@ -70,7 +73,7 @@ class TestQa06SpawnCheckPackLog(unittest.TestCase):
         self.assertIn("showStudioToast", MOD)
         self.assertIn(".run()", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/spawn_load_check.js', INDEX)
+        self.assertIn('/modules/spawn_load_check.js', INDEX_HTML)
         # v010 keeps only a thin call-time delegate; the inline fetch/toast
         # body is gone (zero dead inline copy).
         self.assertRegex(

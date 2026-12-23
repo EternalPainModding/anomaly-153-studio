@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket M: graph reset to fresh config + custom-graph selection.
 
 A persisted campaign/dialog/custom graph always won on load (Paket L)
@@ -210,8 +211,7 @@ class GraphResetTests(IsolatedResetTestCase):
 class FrontendWiringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.js = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(
-            encoding="utf-8")
+        cls.js = read_pro_tabs_js()
         cls.server = (ROOT / "backend" / "server.py").read_text(
             encoding="utf-8")
 

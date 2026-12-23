@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AF: history panel + jump, Eden RMB-hold WASD fly.
 
 The jump logic itself is executed for real under Node
@@ -9,7 +10,9 @@ the hold, and shortcuts-tab/HUD honesty about pan moving to Ctrl+LMB.
 """
 import pathlib
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 
@@ -23,8 +26,8 @@ class TestHistoryPanelWiring(unittest.TestCase):
     def setUpClass(cls):
         cls.index = read("index.html")
         cls.hist = read("studio_history.js")
-        cls.v010 = read("studio_v010_alpha.js")
-        cls.pro = read("studio_pro_tabs.js")
+        cls.v010 = read_v010_alpha_js()
+        cls.pro = read_pro_tabs_js()
 
     def test_panel_element_in_inspector(self):
         self.assertIn('id="historyPanel"', self.index)
@@ -59,12 +62,13 @@ class TestHistoryPanelWiring(unittest.TestCase):
 class TestRmbFlyWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = read("index.html")
-        cls.pro = read("studio_pro_tabs.js")
+        cls.index = read_shell_js()
+        cls.index_html = read("index.html")
+        cls.pro = read_pro_tabs_js()
 
     def test_rmb_is_fly_not_pan_and_pan_survives_on_ctrl_lmb(self):
         self.assertIn("mapControls.mouseButtons.RIGHT = -1", self.index)
-        self.assertIn("Ctrl+LMB: Pan", self.index)
+        self.assertIn("Ctrl+LMB: Pan", self.index_html)
         self.assertIn("Ctrl/Cmd + Left-drag", self.pro)
         self.assertNotIn("right-click pan", self.pro)
 
@@ -86,7 +90,7 @@ class TestRmbFlyWiring(unittest.TestCase):
         self.assertIn("addEventListener('contextmenu'", self.index)
 
     def test_hud_and_shortcuts_document_fly(self):
-        self.assertIn("Hold RMB + WASD/QE + Mouse: Fly", self.index)
+        self.assertIn("Hold RMB + WASD/QE + Mouse: Fly", self.index_html)
         self.assertIn("Hold Right Mouse + W A S D", self.pro)
         self.assertIn("Hold Right Mouse + Q / E", self.pro)
 

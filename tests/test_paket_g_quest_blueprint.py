@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket G: quest-blueprint live validation, bound-object references,
 simulation order (backend) + frontend wiring."""
 import pathlib
@@ -146,8 +147,7 @@ class TestValidatorPaketG(unittest.TestCase):
 class TestFrontendWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.js = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(
-            encoding="utf-8")
+        cls.js = read_pro_tabs_js()
 
     def test_live_validation_ui_present(self):
         for needle in ("qValidationBadge", "qValidationPanel",

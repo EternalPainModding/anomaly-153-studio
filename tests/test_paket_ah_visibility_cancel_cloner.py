@@ -19,7 +19,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 sys.path.insert(0, str(ROOT / "backend"))
@@ -256,7 +258,7 @@ console.log(JSON.stringify([
             self.assertIn(token, seg)
 
     def test_visibility_ui_wiring(self):
-        v010js = read("studio_v010_alpha.js")
+        v010js = read_v010_alpha_js()
         for token in ("btnHidePlacedGroup", "btnSoloPlacedGroup",
                       "btnShowAllPlaced", "lblPlacedHiddenCount",
                       "setPlacedObjectVisibility",
@@ -265,7 +267,7 @@ console.log(JSON.stringify([
             self.assertIn(token, v010js)
 
     def test_load_cancel_wiring(self):
-        index = read("index.html")
+        index = read_shell_js()
         for token in ("btnCancelLevelLoad", "cancelLevelLoad",
                       "new AbortController()",
                       "{ signal: loadSignal }",
@@ -281,8 +283,8 @@ console.log(JSON.stringify([
 
     def test_controls_exist_in_frontend(self):
         # Handbook removed 2026-12-21; pin the real controls instead.
-        v010 = read("studio_v010_alpha.js")
-        index = read("index.html")
+        v010 = read_v010_alpha_js()
+        index = read_shell_js()
         for token in ("Hide Selected", "Solo Selected"):
             self.assertIn(token, v010)
         # "Item Cloner" and "Show All" are EN-only UI strings; the

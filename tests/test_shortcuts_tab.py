@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Tab 5 (howto) is shortcuts only; the handbook comes later.
 
 Nils, 2026-12-21: "handbook shortcuts nur shortcuts, handbuecher
@@ -20,7 +21,7 @@ def read(name):
 class TestShortcutsTab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.pro = read("studio_pro_tabs.js")
+        cls.pro = read_pro_tabs_js()
         start = cls.pro.index('pHowto.id = "tab-howto"')
         end = cls.pro.index("bodyEl.appendChild(pHowto)", start)
         cls.tab = cls.pro[start:end]

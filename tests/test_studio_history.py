@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Unified undo history: real Node logic tests + wiring invariants.
 
 The history core (frontend/studio_history.js) is DOM-free, so its
@@ -11,7 +12,9 @@ import pathlib
 import shutil
 import subprocess
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 
@@ -41,15 +44,17 @@ class TestHistoryLogicNode(unittest.TestCase):
 class TestHistoryWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = read("index.html")
-        cls.pro = read("studio_pro_tabs.js")
-        cls.v010 = read("studio_v010_alpha.js")
+        cls.index_html = read("index.html")
+        cls.index = read_shell_js()
+        cls.pro = read_pro_tabs_js()
+        cls.v010 = read_v010_alpha_js()
 
     def test_history_loaded_before_inline_script(self):
-        self.assertIn('<script src="studio_history.js"></script>', self.index)
+        self.assertIn('<script src="studio_history.js"></script>', self.index_html)
+        self.assertIn('/modules/index_app.js', self.index_html)
         self.assertLess(
-            self.index.index("studio_history.js"),
-            self.index.index("<script>\n"),
+            self.index_html.index("studio_history.js"),
+            self.index_html.index("/modules/index_app.js"),
         )
 
     def test_no_parallel_stacks_left(self):

@@ -11,7 +11,9 @@ headless sight check is documented in docs/AUDIT.md (Paket AG).
 import pathlib
 import subprocess
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 
@@ -37,7 +39,8 @@ def run_node(code):
 class TestPlainModeLogic(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = read("index.html")
+        cls.index = read_shell_js()
+        cls.index_html = read("index.html")
         cls.core = extract(
             cls.index, "const _plainMaterialStash",
             "window.studioPlainTexturesActive")
@@ -77,25 +80,26 @@ console.log(JSON.stringify({
         self.assertIn('"atlasColor":16777215', lines[1])  # white back
 
     def test_wiring_checkbox_and_late_materials(self):
-        self.assertIn('id="chkPlainTextures"', self.index)
-        self.assertIn("Plain (no textures)", self.index)
+        self.assertIn('id="chkPlainTextures"', self.index_html)
+        self.assertIn("Plain (no textures)", self.index_html)
         # Late atlas/splat/spawn-OGF arrivals re-run the layer
         # pass, so they join plain/wireframe instead of popping
         # in textured.
         self.assertGreaterEqual(
             self.index.count("toggleMapLayers(); //"), 3)
-        v010 = read("studio_v010_alpha.js")
+        v010 = read_v010_alpha_js()
         self.assertIn("window.toggleMapLayers?.(); // wireframe/plain",
                       v010)
         # Honest scope in the tooltip: markers/ghost excluded.
         self.assertIn("Markers, rings and the placement ghost",
-                      self.index)
+                      self.index_html)
 
 
 class TestGizmoSpaceLogic(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = read("index.html")
+        cls.index = read_shell_js()
+        cls.index_html = read("index.html")
         cls.core = extract(
             cls.index, "function applyGizmoSpace",
             "window.applyGizmoSpace")
@@ -122,17 +126,17 @@ console.log(applyGizmoSpace(undefined), transformControl.space);
         self.assertEqual(lines[2], "world world")
 
     def test_wiring_select_persisted_and_honest_scale_note(self):
-        self.assertIn('id="gizmoSpaceSelect"', self.index)
-        self.assertIn("Gizmo: World", self.index)
-        self.assertIn("Gizmo: Local", self.index)
-        self.assertIn("Scale is always local", self.index)
+        self.assertIn('id="gizmoSpaceSelect"', self.index_html)
+        self.assertIn("Gizmo: World", self.index_html)
+        self.assertIn("Gizmo: Local", self.index_html)
+        self.assertIn("Scale is always local", self.index_html)
         self.assertIn("anomaly_studio_gizmo_space", self.index)
 
 
 class TestClipboardPersistenceLogic(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.v010 = read("studio_v010_alpha.js")
+        cls.v010 = read_v010_alpha_js()
         cls.core = extract(
             cls.v010, "function validatedStoredClipboard",
             "window.studioPlacedClipboard = null;")

@@ -1,3 +1,5 @@
+from frontend_shell_sources import read_shell_js
+from v010_sources import read_v010_alpha_js
 """Paket N: group depth (multi-select assignment, persisted
 per-level+group visibility/lock), preview-panel honesty, and
 fuzz/stress caps on the graph/config-index/persistence APIs."""
@@ -263,14 +265,12 @@ class TestGroupVisibilityLock(GroupStateCase):
 class TestPreviewHonestyWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.pro = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(
-            encoding="utf-8", errors="replace")
+        from pro_tabs_sources import read_pro_tabs_js
+        cls.pro = read_pro_tabs_js()
         cls.nav = (ROOT / "frontend" / "studio_segment_nav.js").read_text(
             encoding="utf-8", errors="replace")
-        cls.v010js = (ROOT / "frontend" / "studio_v010_alpha.js").read_text(
-            encoding="utf-8", errors="replace")
-        cls.index = (ROOT / "frontend" / "index.html").read_text(
-            encoding="utf-8", errors="replace")
+        cls.v010js = read_v010_alpha_js()
+        cls.index = read_shell_js()
 
     def test_groups_ui_wiring(self):
         for token in ("selPlacedEntityList\" class=\"search-box\" multiple",
@@ -290,11 +290,13 @@ class TestPreviewHonestyWiring(unittest.TestCase):
                       "Postprocess & Env (325)", "LTX Configs (1,148)",
                       "LTX Configs (1.148)"):
             self.assertNotIn(token, self.pro + self.index)
+        particles_mod = (ROOT / "frontend" / "modules" / "particles_panel.js").read_text(
+            encoding="utf-8", errors="replace")
         for token in ("Particle Preview (2D approximation)",
                       "does not change the game",
                       "Preview only: this tab shows a prebuilt index",
                       "not in this build"):
-            self.assertIn(token, self.pro)
+            self.assertIn(token, self.pro + particles_mod)
         # M2.3 slice 22: the particle panel moved to
         # frontend/modules/particles_panel.js, which renders the honest
         # "no catalog in this build" state.
@@ -314,7 +316,9 @@ class TestPreviewHonestyWiring(unittest.TestCase):
         self.assertIn("Bake Static 3D Prop + CFORM — not in this build",
                       self.nav)
         # AI layer is view-only, navmesh builder stays disabled.
-        self.assertIn("AI nodes, view only (Z)", self.index)
+        index_html = (ROOT / "frontend" / "index.html").read_text(
+            encoding="utf-8", errors="replace")
+        self.assertIn("AI nodes, view only (Z)", index_html)
         self.assertIn('id="btnNavMeshTools" type="button" disabled',
                       self.nav)
 

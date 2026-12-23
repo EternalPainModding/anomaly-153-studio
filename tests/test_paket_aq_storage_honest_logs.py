@@ -17,7 +17,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 sys.path.insert(0, str(ROOT / "backend"))
@@ -63,12 +65,12 @@ console.log(JSON.stringify(out));
         self.assertTrue(out["toasts"][0][1])
 
     def test_unguarded_sites_routed_through_helper(self):
-        index = read("index.html")
+        index = read_shell_js()
         self.assertIn("window.studioStorageGet('anomaly_studio_lang'",
                       index)
         self.assertIn("window.studioStorageSet('anomaly_studio_lang'",
                       index)
-        v010 = read("studio_v010_alpha.js")
+        v010 = read_v010_alpha_js()
         qi = read("modules/quest_inspector.js")
         self.assertIn('window.studioStorageGet("anomaly_studio_lang"',
                       v010)

@@ -18,6 +18,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from frontend_shell_sources import read_shell_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
@@ -124,7 +125,7 @@ class TestLtxOverrides(unittest.TestCase):
         self.assertIn('"/api/ltx_overrides"', server)
         self.assertIn('"stored_in_project": True', server)
         self.assertIn('"source": "project_override"', server)
-        index = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
+        index = read_shell_js()
         self.assertIn("exports as ${data.export_path}", index)
         self.assertIn("Project override (project", index)
 
@@ -168,7 +169,7 @@ class TestSlimArchive(unittest.TestCase):
     def _repo(self, td):
         repo = pathlib.Path(td) / "repo"
         files = {
-            "frontend/index.html": "<html>ANOMALY</html>",
+            "frontend/modules/index_app.js": "<html>ANOMALY</html>",
             "docs/PLAYTEST.md": "# Playtest\n",
             "docs/AUDIT.md": "# internal\n",
             "docs/RELEASE_CHECKLIST.md": "# internal\n",

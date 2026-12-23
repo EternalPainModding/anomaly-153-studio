@@ -1,3 +1,4 @@
+from frontend_shell_sources import read_shell_js
 """Paket AC: align/distribute multi-select + hover highlight.
 
 Align sets every selected object's axis coordinate (object
@@ -24,6 +25,7 @@ import sys
 import tempfile
 import unittest
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
@@ -256,8 +258,7 @@ class TestDistribute(Case):
 
 class TestWiring(unittest.TestCase):
     def test_frontend_align_distribute_honest_labels(self):
-        js = (ROOT / "frontend" / "studio_v010_alpha.js") \
-            .read_text(encoding="utf-8")
+        js = read_v010_alpha_js()
         for token in ("btnAlignPlacedGroup",
                       "btnDistributePlacedGroup",
                       "selPlacedAlignAxis", "selPlacedAlignMode",
@@ -272,16 +273,14 @@ class TestWiring(unittest.TestCase):
         self.assertIn("Distribute Selected", js)
 
     def test_hover_highlight_and_focus_wiring(self):
-        html = (ROOT / "frontend" / "index.html") \
-            .read_text(encoding="utf-8")
+        html = read_shell_js()
         for token in ("hoverRingMesh", "studioHover",
                       "clearStudioHover", "pointerleave",
                       "studioObjectId"):
             self.assertIn(token, html)
         # F must not collapse a multi-selection to the primary.
         self.assertIn("keepMulti: true", html)
-        js = (ROOT / "frontend" / "studio_v010_alpha.js") \
-            .read_text(encoding="utf-8")
+        js = read_v010_alpha_js()
         self.assertIn("framePlacedSelection", js)
 
 

@@ -1,0 +1,2470 @@
+/** frontend/modules/placement_3d_workspace.js (M2.3 slice 27)
+ * 3D object placement bar, transforms, groups and map rendering.
+ */
+"use strict";
+
+function tr(key) {
+  const v010 = window.I18N_V010 || {};
+  const dict = v010[window.currentLang] || v010.en || {};
+  if (Object.prototype.hasOwnProperty.call(dict, key)) return String(dict[key]);
+  if (v010.en && Object.prototype.hasOwnProperty.call(v010.en, key)) return String(v010.en[key]);
+  return key;
+}
+  window.placedStudioObjects = [];
+  window.selectedStudioObjectId = null;
+  // Paket N: multi-select (primary = selectedStudioObjectId) and
+  // persisted editor group state {level: {group: {visible, locked}}}.
+  window.selectedStudioObjectIds = [];
+  window.placedGroupState = {};
+  window.studioPlacementGroup3D = null;
+  window.studioGhostGroup3D = null;
+  window.studioGhostRotY = 0;
+  let studioPlacementGroup3D = null;
+  let _currentGhostMeshPath = "";
+  let _ghostLoadingPath = "";
+
+  const TOPBAR_KEY_TO_PRESET = {
+    "quest_box": "quest_case_01|dynamics\\equipments\\quest\\box_black.ogf|item",
+    "pda": "device_pda_1|dynamics\\devices\\dev_pda\\dev_pda.ogf|item",
+    "ecolog": "stalker_sim_ecolog|actors\\stalker_ecologist\\stalker_ecolog.ogf|npc",
+    "ak74": "wpn_ak74|dynamics\\weapons\\wpn_ak74\\wpn_ak74.ogf|weapon",
+    "medusa": "af_medusa|dynamics\\artefacts\\af_medusa.ogf|artefact",
+    "stash": "inv_backpack|dynamics\\equipments\\sumka1.ogf|stash",
+    // Toolbar-Quick-Presets (placePresetSelect in index.html) 1:1 abbilden,
+    // sonst platzierte der Place-Modus das Default-Preset statt der Auswahl.
+    "stalker": "sim_default_stalker_0|actors/stalker_neutral/stalker_neutral_1.ogf|npc",
+    "bandit": "sim_default_bandit_0|actors/stalker_bandit/stalker_bandit_1.ogf|npc",
+    "boar": "boar_normal|monsters/boar/boar.ogf|mutant",
+    "medkit": "medkit|dynamics/devices/dev_medkit/dev_medkit.ogf|item",
+    "box": "box_wood_01|dynamics/box/box_wood_01.ogf|item",
+    "smart_terrain": "smart_terrain||logic",
+    "anomaly": "zone_mine_gravitational_weak||logic",
+    "clone": "__clone_selected__"
+  };
+
+  function getActivePlacementSpec() {
+    if (window.quest3DPickState && window.quest3DPickState.active) {
+      return {
+        section: window.quest3DPickState.itemSection || window.quest3DPickState.targetSection || "quest_target",
+        mesh: window.quest3DPickState.itemMesh || "dynamics\\equipments\\quest\\box_black.ogf",
+        category: "quest_target"
+      };
+    }
+    const topSel = document.getElementById("placePresetSelect");
+    const topKey = topSel?.value;
+    if (topKey === "clone") {
+      const spec = typeof window.getSelectedSpawnPlacementSpec === "function"
+        ? window.getSelectedSpawnPlacementSpec()
+        : null;
+      return spec || { section: "", mesh: "", category: "clone", cloneUnavailable: true };
+    }
+    if (topKey && TOPBAR_KEY_TO_PRESET[topKey] && TOPBAR_KEY_TO_PRESET[topKey] !== "__clone_selected__") {
+      const [section, mesh, category] = TOPBAR_KEY_TO_PRESET[topKey].split("|");
+      return { section, mesh: mesh || "", category: category || "item" };
+    }
+    const selEl = document.getElementById("selPlacePreset");
+    const val = selEl?.value || "quest_case_01|dynamics\\equipments\\quest\\box_black.ogf|item";
+    const [section, mesh, category] = val.split("|");
+    return { section: section || "quest_case_01", mesh: mesh || "dynamics\\equipments\\quest\\box_black.ogf", category: category || "item" };
+  }
+
+  async function ensureGhostMeshLoaded(meshPath) {
+    const THREE = window.THREE;
+    const scene = window.mapScene;
+    if (!THREE || !scene) return;
+    if (!window.studioGhostGroup3D) {
+      const gg = new THREE.Group();
+      gg.name = "StudioSDK3DGhostGroup";
+      gg.visible = false;
+
+      // SDK Ground Target Ring + Crosshair + Forward Arrow + Normal Line
+      const ringGeom = new THREE.RingGeometry(0.55, 0.82, 32);
+      ringGeom.rotateX(-Math.PI / 2);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x7d8a5f, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.92 });
+      const ringMesh = new THREE.Mesh(ringGeom, ringMat);
+      ringMesh.position.y = 0.04;
+      ringMesh.renderOrder = 995;
+      gg.add(ringMesh);
+
+      const arrowGeom = new THREE.ConeGeometry(0.18, 0.5, 10);
+      arrowGeom.rotateX(Math.PI / 2);
+      const arrowMat = new THREE.MeshBasicMaterial({ color: 0x8ab8b8, depthTest: false, transparent: true, opacity: 0.9 });
+      const arrowMesh = new THREE.Mesh(arrowGeom, arrowMat);
+      arrowMesh.position.set(0, 0.12, 0.95);
+      arrowMesh.renderOrder = 996;
+      gg.add(arrowMesh);
+
+      const normPoints = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1.6, 0)];
+      const normGeom = new THREE.BufferGeometry().setFromPoints(normPoints);
+      const normLine = new THREE.Line(normGeom, new THREE.LineBasicMaterial({ color: 0x7d8a5f, depthTest: false, transparent: true, opacity: 0.75 }));
+      normLine.renderOrder = 995;
+      gg.add(normLine);
+
+      const meshHolder = new THREE.Group();
+      meshHolder.name = "GhostOgfHolder";
+      gg.add(meshHolder);
+
+      window.studioGhostGroup3D = gg;
+      scene.add(gg);
+    }
+
+    const normPath = (meshPath || "").replace(/\\/g, "/").trim();
+    if (!normPath || normPath === _currentGhostMeshPath || normPath === _ghostLoadingPath) return;
+    if (typeof window.fetchOgfCached !== "function" || typeof window.createThreeObjectFromOgfData !== "function") return;
+
+    _ghostLoadingPath = normPath;
+    try {
+      const data = await window.fetchOgfCached(normPath, window.currentLevel || "l01_escape");
+      if (!data || data.error) {
+        // Paket AR: the ghost silently stayed a ring/arrow when
+        // its mesh could not load -- name it once per mesh.
+        const seen = window._ghostModelToastSeen
+          || (window._ghostModelToastSeen = new Set());
+        if (!seen.has(normPath)) {
+          seen.add(normPath);
+          window.showStudioToast?.(
+            `Placement ghost model could not be loaded (${normPath}) -- ` +
+            "showing the ring/arrow placeholder; placement still works.",
+            true);
+        }
+      }
+      if (data && !data.error && window.studioGhostGroup3D) {
+        const holder = window.studioGhostGroup3D.getObjectByName("GhostOgfHolder");
+        if (holder) {
+          while (holder.children.length > 0) {
+            const oldGhost = holder.children[0];
+            holder.remove(oldGhost);
+            window.disposeStudioObject3D?.(oldGhost);
+          }
+          const ogfObj = window.createThreeObjectFromOgfData(data, window.currentLevel || "l01_escape", true, false);
+          ogfObj.traverse((m) => {
+            if (m.isMesh && m.material) {
+              m.material = m.material.clone();
+              m.material.transparent = true;
+              m.material.opacity = 0.72;
+              if (m.material.emissive) m.material.emissive.setHex(0x51583b);
+            }
+          });
+          holder.add(ogfObj);
+          _currentGhostMeshPath = normPath;
+        }
+      }
+    } catch (e) {
+      // keep ring fallback
+    } finally {
+      _ghostLoadingPath = "";
+    }
+  }
+
+  window.hideStudio3DGhostPreview = function () {
+    if (window.studioGhostGroup3D) {
+      window.studioGhostGroup3D.visible = false;
+    }
+  };
+
+  window.updateStudio3DGhostPreview = function (e, raycaster, cformMeshes, tip, mapRenderer) {
+    const visibleCform = (cformMeshes || []).filter(
+      (m, idx) => m && m.visible && idx <= 2);
+    if (!visibleCform.length) return false;
+    const spec = getActivePlacementSpec();
+    ensureGhostMeshLoaded(spec.mesh);
+
+    const hits = raycaster.intersectObjects(visibleCform, false);
+    if (!hits.length) {
+      if (window.studioGhostGroup3D) window.studioGhostGroup3D.visible = false;
+      return false;
+    }
+
+    const hit = hits[0];
+    const snapped = window.computePlacementSnapPoint(hit.point);
+    const sx = snapped.x;
+    const sy = snapped.y;
+    const sz = snapped.z;
+
+    if (window.studioGhostGroup3D) {
+      window.studioGhostGroup3D.position.set(sx, sy, sz);
+      window.studioGhostGroup3D.rotation.set(0, ((window.studioGhostRotY || 0) * Math.PI) / 180, 0);
+      window.studioGhostGroup3D.visible = true;
+    }
+
+    if (mapRenderer?.domElement) {
+      mapRenderer.domElement.style.cursor = "crosshair";
+    }
+    if (tip) {
+      tip.style.display = "block";
+      tip.style.left = (e.clientX + 16) + "px";
+      tip.style.top = (e.clientY + 16) + "px";
+      const isQuestPick = Boolean(window.quest3DPickState && window.quest3DPickState.active);
+      tip.innerHTML =
+        `<div style="border-left:3px solid #7d8a5f;padding-left:6px;">` +
+        `<strong style="color:#7d8a5f;">${isQuestPick ? "SDK 3D QUEST TARGET PICK" : "SDK 3D PLACEMENT PREVIEW (LMB TO PLACE)"}</strong><br/>` +
+        `Section: <code>${escapeHtml(spec.section)}</code> | Mesh: <code>${escapeHtml(spec.mesh.split(/[\\/]/).pop())}</code><br/>` +
+        `World XYZ: <code>${sx.toFixed(2)}, ${sy.toFixed(2)}, ${sz.toFixed(2)}</code> | Yaw: <code>${window.studioGhostRotY || 0} deg</code> <span style="color:#a3a49b;">(Q/E rotate, Shift=Multi, Esc=Exit)</span>` +
+        `</div>`;
+    }
+    return true;
+  };
+
+  window.onStudioGizmoModeChanged = function (mode) {
+    const btnInteractive = document.getElementById("btnInteractivePlace3D");
+    if (btnInteractive) {
+      if (mode === "place") {
+        btnInteractive.classList.add("primary");
+        btnInteractive.textContent = "Click Terrain to Place (Active - Esc to Exit)";
+        const spec = getActivePlacementSpec();
+        ensureGhostMeshLoaded(spec.mesh);
+      } else {
+        btnInteractive.classList.remove("primary");
+        btnInteractive.textContent = "Click-to-Place on Terrain (R)";
+        window.hideStudio3DGhostPreview();
+      }
+    }
+  };
+
+  // Q/E im Place-Modus behandelt der zentrale Shortcut-Handler in
+  // index.html (sonst wuerde E gleichzeitig Rotate-Modus + Ghost drehen).
+  window.rotateStudioGhost = function (deltaDeg) {
+    window.studioGhostRotY = (((window.studioGhostRotY || 0) + deltaDeg) % 360 + 360) % 360;
+  };
+
+  function inject3DPlacementBar() {
+    const mapTab = document.getElementById("tab-map");
+    if (mapTab && !document.getElementById("v010PlacementBar")) {
+      const inspBody = mapTab.querySelector(".sidebar-right .inspector-body");
+      if (inspBody) {
+        const bar = document.createElement("div");
+        bar.id = "v010PlacementBar";
+        bar.className = "stat-card";
+        bar.style.cssText =
+          "display:flex;flex-direction:column;gap:6px;padding:10px;background:#202326;border:1px solid #174b50;border-left:3px solid #8ab8b8;font-size:11.5px;";
+        bar.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="color:#8ab8b8;">${tr("place_bar_title")}</strong>
+            <span style="font-size:10px;color:#7d8a5f;font-family:monospace;">SDK 0.7 OGF + Raycast</span>
+          </div>
+          <select id="selPlacePreset" class="search-box" style="width:100%;padding:4px 6px;font-size:11px;">
+            <option value="quest_case_01|dynamics\equipments\quest\box_black.ogf|item">Quest Box: Supply Case (quest_case_01)</option>
+            <option value="device_pda_1|dynamics\devices\dev_pda\dev_pda.ogf|item">Quest PDA: Stalker PDA (device_pda_1)</option>
+            <option value="stalker_sim_ecolog|actors\stalker_ecologist\stalker_ecolog.ogf|npc">NPC: Ecolog Stalker (stalker_sim_ecolog)</option>
+            <option value="sim_default_duty_2|actors\stalker_dolg\stalker_dolg_2.ogf|npc">NPC: Duty Veteran (sim_default_duty_2)</option>
+            <option value="wpn_ak74|dynamics\weapons\wpn_ak74\wpn_ak74.ogf|weapon">Weapon: AK-74 (wpn_ak74)</option>
+            <option value="af_medusa|dynamics\artefacts\af_medusa.ogf|artefact">Artefact: Jellyfish (af_medusa)</option>
+            <option value="inv_backpack|dynamics\equipments\sumka1.ogf|stash">Stash: Backpack (inv_backpack)</option>
+          </select>
+          <button class="btn" id="btnInteractivePlace3D" style="padding:5px 8px;font-size:11px;border-color:#7d8a5f;color:#7d8a5f;font-weight:600;">Click-to-Place on Terrain (R)</button>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+            <button class="btn primary" id="btnPlace3DObj" style="padding:5px 8px;font-size:11px;" title="Place 3D object right onto terrain at camera crosshair">${tr("btn_place_obj")}</button>
+            <button class="btn" id="btnMove3DObj" style="padding:5px 8px;font-size:11px;">${tr("btn_move_obj")}</button>
+            <button class="btn" id="btnRot3DObj" style="padding:5px 8px;font-size:11px;" title="Rotate +45 deg and scale x1.15 (single selection). Warning: scale is editor-only -- the engine spawn has no scale, the object spawns at scale 1 in-game.">${tr("btn_rot_obj")}</button>
+            <button class="btn" id="btnDel3DObj" style="padding:5px 8px;font-size:11px;border-color:#b96a55;color:#d29a86;">${tr("btn_del_obj")}</button>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <label style="display:inline-flex;align-items:center;gap:5px;color:#a3a49b;cursor:pointer;font-size:11px;">
+              <input type="checkbox" id="chkGridSnap3D" checked> ${tr("lbl_snap_grid")}
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;color:#a3a49b;cursor:pointer;font-size:11px;">
+              <input type="checkbox" id="chkCformSnap3D" checked> ${tr("lbl_snap_cform")}
+            </label>
+            <button class="btn" id="btnSnapSelectedGround3D" style="padding:2px 7px;font-size:10.5px;margin-left:auto;border-color:#7d8a5f;color:#a9b287;" title="Snap selected 3D object or spawn onto terrain surface (Shortcut: G)">Snap to Ground (G)</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr auto;gap:5px;">
+            <input type="text" id="inpPlacedSearch" class="search-box" placeholder="Search placed objects (name / section / type / group)..." style="padding:4px 6px;font-size:11px;">
+            <select id="selPlacedGroupFilter" class="search-box" title="Filter by editor group/layer" style="padding:4px 6px;font-size:11px;max-width:150px;">
+              <option value="">All groups</option>
+            </select>
+          </div>
+          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Rotate, Align, Distribute, Duplicate, Array, Copy, Hide, Solo and Delete Selected apply to all selected; scale needs a single selection).">
+            <option value="">-- Placed Objects (0) --</option>
+          </select>
+          <div id="lblPlacedSelection" style="font-size:10.5px;color:#a3a49b;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
+          <div id="lblPlacedScaleWarning" style="display:none;font-size:10.5px;color:#d6a055;border:1px solid #c58a3a;background:#4a3a20;border-radius:4px;padding:4px 6px;"></div>
+          <label style="display:inline-flex;align-items:center;gap:5px;color:#a3a49b;cursor:pointer;font-size:11px;" title="Layer filter: non-matching placed objects are hidden in the 3D viewport (not deleted)">
+            <input type="checkbox" id="chkPlacedHideFiltered"> Hide non-matching in 3D (layer filter)
+          </label>
+          <div style="display:grid;grid-template-columns:1fr auto;gap:5px;">
+            <input type="text" id="inpPlacedGroup" class="search-box" list="dlPlacedGroups" placeholder="Group / layer for selected (e.g. Promzone Base)..." maxlength="64" style="padding:4px 6px;font-size:11px;">
+            <datalist id="dlPlacedGroups"></datalist>
+            <button class="btn" id="btnSetPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;" title="Assign all selected placed objects to this group (persisted, atomic; empty = ungrouped). New placements also use it.">Set Group</button>
+          </div>
+          <div style="display:grid;grid-template-columns:auto 1fr 1fr 1fr auto;gap:5px;align-items:center;" title="Move all selected placed objects by this delta in metres (atomic, one undo step; locked groups refuse). Duplicate uses the same Δ fields as copy offset.">
+            <span style="font-size:10.5px;color:#a3a49b;">Move Δ</span>
+            <input type="text" inputmode="decimal" id="inpPlacedMoveDx" class="search-box" value="0" step="0.5" title="Delta X (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <input type="text" inputmode="decimal" id="inpPlacedMoveDy" class="search-box" value="0" step="0.5" title="Delta Y / height (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <input type="text" inputmode="decimal" id="inpPlacedMoveDz" class="search-box" value="0" step="0.5" title="Delta Z (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <button class="btn" id="btnMovePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a9c8c4;color:#a9c8c4;">Move Selected</button>
+          </div>
+          <div style="display:grid;grid-template-columns:auto 1fr auto;gap:5px;align-items:center;" title="Rotate all selected placed objects around their selection centre (mean X/Z, height unchanged) by this angle; each object's yaw turns by the same angle. Atomic, one undo step; locked groups refuse.">
+            <span style="font-size:10.5px;color:#a3a49b;">Rotate Δ°</span>
+            <input type="text" inputmode="decimal" id="inpPlacedRotateDeg" class="search-box" value="45" step="15" title="Rotation angle (degrees, around the selection centre)" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <button class="btn" id="btnRotatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#d6a055;color:#d6a055;">Rotate Selected</button>
+          </div>
+          <div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:5px;align-items:center;" title="Align/Distribute act on the object origin along the chosen axis (no mesh-edge alignment). Atomic, one undo step; locked groups refuse.">
+            <span style="font-size:10.5px;color:#a3a49b;">Align axis</span>
+            <select id="selPlacedAlignAxis" class="search-box" title="Axis for Align/Distribute (object origin)" style="padding:4px 6px;font-size:11px;min-width:0;">
+              <option value="x">X</option>
+              <option value="y">Y (height)</option>
+              <option value="z">Z</option>
+            </select>
+            <select id="selPlacedAlignMode" class="search-box" title="Align target: selection minimum, mean (centre of origins) or maximum along the axis" style="padding:4px 6px;font-size:11px;min-width:0;">
+              <option value="min">to Min</option>
+              <option value="mean" selected>to Centre (mean)</option>
+              <option value="max">to Max</option>
+            </select>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+            <button class="btn" id="btnAlignPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Align all selected placed objects (at least 2) to the same axis coordinate of their object origin -- min, mean or max of the selection. Atomic, one undo step; locked groups refuse.">Align Selected</button>
+            <button class="btn" id="btnDistributePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Distribute all selected placed objects (at least 3) evenly along the axis between the current extremes; endpoints stay, order is kept. Atomic, one undo step; locked groups refuse.">Distribute Selected</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+            <button class="btn" id="btnDuplicatePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a9b287;color:#a9b287;" title="Duplicate all selected placed objects, offset by the Move Δ values above (0/0/0 = copies on top, then Move Selected). Copies get fresh ids/names; story_id is cleared on copies so it stays unique. Atomic, one undo step; locked groups refuse. The copies become the selection.">Duplicate Selected</button>
+            <button class="btn" id="btnDeletePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#b96a55;color:#d29a86;" title="Delete all selected placed objects (atomic, one undo step; locked groups refuse the whole delete).">Delete Selected</button>
+          </div>
+          <div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:5px;align-items:center;" title="Array: create this many additional copies of every selected placed object, each one Move Δ step further along (rows of fence posts, lamps, crates). Copies keep group/rotation/scale, story_id is cleared, AI ids are rebound per copy. Atomic, one undo step; locked groups refuse. The copies become the selection.">
+            <span style="font-size:10.5px;color:#a3a49b;">Array copies</span>
+            <input type="text" inputmode="numeric" id="inpPlacedArrayCount" class="search-box" value="3" title="Additional copies per selected object (1-100), each one Move Δ step further" style="padding:4px 6px;font-size:11px;min-width:0;">
+            <button class="btn" id="btnArrayPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a9b287;color:#a9b287;" title="Array all selected placed objects: N additional copies each, stepped by the Move Δ values above (step must not be 0/0/0). Atomic, one undo step; locked groups refuse.">Array Selected</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
+            <button class="btn" id="btnCopyPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Copy all selected placed objects to the studio clipboard (Ctrl+C). The clipboard survives a level switch and a browser restart (stored in this browser only), so a built base can be pasted into another level later. story_id and AI ids are not copied.">Copy Selected</button>
+            <button class="btn" id="btnPastePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Paste the clipboard into this level, offset by the Move Δ values above (Ctrl+V). Pasted objects get fresh ids/names, story_id stays cleared, AI ids are rebound at the paste position. Atomic, one undo step; locked target groups refuse. The pasted objects become the selection.">Paste</button>
+            <button class="btn" id="btnSelectAllPlaced" style="padding:4px 8px;font-size:11px;" title="Select all placed objects matching the current search/group filter on this level (Ctrl+A). Clear the filter to select everything on the level.">Select All</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
+            <button class="btn" id="btnHidePlacedGroup" style="padding:4px 8px;font-size:11px;" title="Hide the selected placed objects in the 3D viewport (editor only, persisted, one undo step). They stay in the list -- marked [hidden] -- and in exports. Show them again with Solo/Show All or Undo.">Hide Selected</button>
+            <button class="btn" id="btnSoloPlacedGroup" style="padding:4px 8px;font-size:11px;" title="Solo: show only the selected placed objects in 3D, hide every other placed object on this level (editor only, persisted, one undo step). Hidden objects stay in the list and in exports.">Solo Selected</button>
+            <button class="btn" id="btnShowAllPlaced" style="padding:4px 8px;font-size:11px;" title="Show all placed objects on this level in 3D again (clears per-object hide; group hide below is separate). Editor only, one undo step.">Show All</button>
+          </div>
+          <div id="lblPlacedHiddenCount" style="display:none;font-size:10.5px;color:#a3a49b;"></div>
+          <div id="placedGroupStateBox" style="border:1px solid #174b50;background:#1d2123;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
+            <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Group visibility / lock (editor only)</div>
+            <div id="lblPlacedGroupStateTarget" style="font-size:10.5px;color:#a3a49b;">Pick a group in the group filter above to hide or lock it. Hidden/locked objects still export.</div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:5px;color:#bdbcb2;cursor:pointer;font-size:11px;" title="Hide this group in the 3D viewport (persisted per level+group). Objects stay in the list and in exports.">
+                <input type="checkbox" id="chkPlacedGroupHidden" disabled> Hide group in 3D
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:5px;color:#bdbcb2;cursor:pointer;font-size:11px;" title="Lock this group: its objects cannot be moved, renamed, reassigned or deleted until unlocked (persisted per level+group, enforced by the backend). Objects still export.">
+                <input type="checkbox" id="chkPlacedGroupLocked" disabled> Lock group
+              </label>
+            </div>
+          </div>
+          <div id="placedQuestBindBox" style="border:1px solid #c58a3a;background:#1d2123;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
+            <div style="font-size:11px;font-weight:700;color:#d6a055;">Quest Binding (selected object / spawn)</div>
+            <div id="placedQuestBindStatus" style="font-size:11px;color:#bdbcb2;">Select a placed object or spawn to see bound quests.</div>
+            <div style="display:flex;gap:5px;">
+              <select id="selBindQuestNode" class="search-box" style="flex:1;font-size:11px;padding:4px;min-width:0;">
+                <option value="">-- Bind quest node to selection --</option>
+              </select>
+              <button class="btn" id="btnBindQuestToSelected" style="padding:4px 8px;font-size:11px;border-color:#c58a3a;color:#d6a055;white-space:nowrap;">Bind</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr auto;gap:5px;margin-top:2px;">
+            <button class="btn primary" id="btnLuaPlacerSim3D" style="padding:5px 8px;font-size:11px;background:#3e4630;border-color:#7d8a5f;color:#e9e7de;font-weight:700;" title="Compile placed 3D objects to Lua .script and run ALife VM spawn simulation">Lua Placer: Build &amp; Simulate ALife (.script)</button>
+            <button class="btn" id="btnOpenLuaPlacerCode3D" style="padding:5px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Open generated Lua spawn script in Project Manager">View Lua</button>
+          </div>
+          <div id="lblLuaPlacerStatus3D" style="font-size:10.5px;color:#a9b287;font-family:monospace;display:none;padding:4px 6px;background:#2e3527;border:1px solid #51583b;border-radius:4px;"></div>
+        `;
+        inspBody.insertBefore(bar, inspBody.children[1] || inspBody.firstChild);
+
+        document.getElementById("selPlacePreset")?.addEventListener("change", (ev) => {
+          const val = ev.target.value || "";
+          const [, mesh] = val.split("|");
+          const topSel = document.getElementById("placePresetSelect");
+          if (topSel) topSel.value = "";
+          if (mesh) ensureGhostMeshLoaded(mesh);
+        });
+
+        document.getElementById("placePresetSelect")?.addEventListener("change", (ev) => {
+          const key = ev.target.value;
+          const mapped = TOPBAR_KEY_TO_PRESET[key];
+          const sel = document.getElementById("selPlacePreset");
+          if (mapped && mapped !== "__clone_selected__" && sel) {
+            for (let i = 0; i < sel.options.length; i++) {
+              if (sel.options[i].value === mapped) {
+                sel.selectedIndex = i;
+                break;
+              }
+            }
+            const [, mesh] = mapped.split("|");
+            if (mesh) ensureGhostMeshLoaded(mesh.replace(/\//g, "\\"));
+          }
+        });
+
+        document.getElementById("btnInteractivePlace3D")?.addEventListener("click", () => {
+          const nextMode = window.editorMode === "place" ? "translate" : "place";
+          if (typeof window.setGizmoMode === "function") {
+            window.setGizmoMode(nextMode);
+          }
+        });
+
+        document.getElementById("chkGridSnap3D")?.addEventListener("change", (ev) => {
+          const gSel = document.getElementById("gridSnapSelect");
+          const mode = ev.target.checked ? "0.5" : "off";
+          if (gSel) gSel.value = mode;
+          if (typeof window.applyGridSnap === "function") window.applyGridSnap(mode);
+        });
+        document.getElementById("btnSnapSelectedGround3D")?.addEventListener("click", () => {
+          if (typeof window.snapSelectedSpawnToGround === "function") window.snapSelectedSpawnToGround();
+        });
+        document.getElementById("btnPlace3DObj")?.addEventListener("click", () => window.placeStudio3DObject());
+        document.getElementById("btnMove3DObj")?.addEventListener("click", () => window.moveSelectedStudio3DObject(2.0, 0.0, 2.0));
+        document.getElementById("btnRot3DObj")?.addEventListener("click", () => window.rotateSelectedStudio3DObject(45.0, 1.15));
+        document.getElementById("btnDel3DObj")?.addEventListener("click", () => window.deleteSelectedStudio3DObject());
+        document.getElementById("btnLuaPlacerSim3D")?.addEventListener("click", () => window.runLuaPlacerSimulation());
+        document.getElementById("btnOpenLuaPlacerCode3D")?.addEventListener("click", () => window.openProjectManagerModal());
+        document.getElementById("selPlacedEntityList")?.addEventListener("change", (e) => {
+          // Paket N multi-select: Ctrl/Cmd/Shift+click in the list.
+          // The newly added object becomes the primary selection
+          // (inspector); Set Group applies to all selected.
+          const ids = [...e.target.selectedOptions]
+            .map((o) => o.value).filter(Boolean);
+          const prev = window.selectedStudioObjectIds || [];
+          const added = ids.filter((id) => !prev.includes(id));
+          window.selectedStudioObjectIds = ids;
+          const primary = added[added.length - 1] || ids[0] || null;
+          if (primary) {
+            window.selectStudioPlaced3DObject(primary, ids.length === 1,
+              { keepMulti: true });
+          } else {
+            window.selectedStudioObjectId = null;
+            renderPlaced3DObjectsOnMap();
+          }
+        });
+        // Paket I: placed-object search/group/layer + quest binding.
+        let _placedSearchTimer = null;
+        document.getElementById("inpPlacedSearch")?.addEventListener("input", () => {
+          clearTimeout(_placedSearchTimer);
+          _placedSearchTimer = setTimeout(() => renderPlaced3DObjectsOnMap(), 150);
+        });
+        document.getElementById("selPlacedGroupFilter")?.addEventListener("change", () => {
+          renderPlaced3DObjectsOnMap();
+        });
+        document.getElementById("chkPlacedHideFiltered")?.addEventListener("change", () => {
+          renderPlaced3DObjectsOnMap();
+        });
+        document.getElementById("btnSetPlacedGroup")?.addEventListener("click", () => {
+          window.setSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnMovePlacedGroup")?.addEventListener("click", () => {
+          window.moveSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnRotatePlacedGroup")?.addEventListener("click", () => {
+          window.rotateSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnAlignPlacedGroup")?.addEventListener("click", () => {
+          window.alignSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnDistributePlacedGroup")?.addEventListener("click", () => {
+          window.distributeSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnDuplicatePlacedGroup")?.addEventListener("click", () => {
+          window.duplicateSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnDeletePlacedGroup")?.addEventListener("click", () => {
+          window.deleteSelectedPlacedGroup?.();
+        });
+        document.getElementById("btnArrayPlacedGroup")?.addEventListener("click", () => {
+          window.arraySelectedPlacedGroup?.();
+        });
+        document.getElementById("btnCopyPlacedGroup")?.addEventListener("click", () => {
+          window.copySelectedPlacedGroup?.();
+        });
+        document.getElementById("btnPastePlacedGroup")?.addEventListener("click", () => {
+          window.pastePlacedClipboard?.();
+        });
+        document.getElementById("btnSelectAllPlaced")?.addEventListener("click", () => {
+          window.selectAllPlacedObjects?.();
+        });
+        document.getElementById("btnHidePlacedGroup")?.addEventListener("click", () => {
+          window.setPlacedObjectVisibility?.("hide");
+        });
+        document.getElementById("btnSoloPlacedGroup")?.addEventListener("click", () => {
+          window.setPlacedObjectVisibility?.("solo");
+        });
+        document.getElementById("btnShowAllPlaced")?.addEventListener("click", () => {
+          window.setPlacedObjectVisibility?.("show_all");
+        });
+        document.getElementById("inpPlacedGroup")?.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") window.setSelectedPlacedGroup?.();
+        });
+        document.getElementById("chkPlacedGroupHidden")?.addEventListener("change", (ev) => {
+          window.setPlacedGroupState?.({ visible: !ev.target.checked });
+        });
+        document.getElementById("chkPlacedGroupLocked")?.addEventListener("change", (ev) => {
+          window.setPlacedGroupState?.({ locked: ev.target.checked });
+        });
+        document.getElementById("btnBindQuestToSelected")?.addEventListener("click", () => {
+          window.bindSelectedObjectToQuest?.();
+        });
+      }
+    }
+
+    // Enhance Tab 3 (3D Asset & OGF Viewer) with Custom .ogf Import & Quest Item Preview shortcuts
+    const ogfTab = document.getElementById("tab-ogf");
+    if (ogfTab && !document.getElementById("v010OgfImportBox")) {
+      const ogfSidebar = ogfTab.querySelector(".sidebar");
+      const ogfToolbar = ogfTab.querySelector(".viewport-toolbar");
+      if (ogfSidebar) {
+        const impBox = document.createElement("div");
+        impBox.id = "v010OgfImportBox";
+        impBox.style.cssText = "padding:8px 10px;background:#202326;border-bottom:1px solid #174b50;display:flex;flex-direction:column;gap:6px;";
+        impBox.innerHTML = `
+          <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Import Custom .OGF Model & Quest Items</div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <label for="inpCustomOgfFile" class="btn" style="padding:3px 8px;font-size:10.5px;cursor:pointer;white-space:nowrap;">Select .OGF File</label>
+            <span id="lblCustomOgfFileName" style="font-size:10.5px;color:#a3a49b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">No file selected</span>
+            <input type="file" id="inpCustomOgfFile" accept=".ogf" style="display:none;">
+          </div>
+          <div style="display:flex;gap:4px;">
+            <input type="text" id="inpCustomOgfRelPath" class="search-box" placeholder="dynamics/equipments/quest/my_item.ogf" style="flex:1;font-size:10.5px;padding:4px 6px;font-family:monospace;">
+            <button class="btn primary" id="btnUploadCustomOgf" style="padding:4px 8px;font-size:10.5px;white-space:nowrap;">Import & View</button>
+          </div>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <button class="btn" data-qogf="dynamics/equipments/quest/box_black.ogf" style="font-size:10px;padding:3px 6px;">Supply Box (x16)</button>
+            <button class="btn" data-qogf="dynamics/equipments/quest/notes_document_case_1.ogf" style="font-size:10px;padding:3px 6px;">Field Case</button>
+            <button class="btn" data-qogf="dynamics/devices/dev_pda/dev_pda.ogf" style="font-size:10px;padding:3px 6px;">Stalker PDA</button>
+            <button class="btn" data-qogf="dynamics/artefacts/af_medusa.ogf" style="font-size:10px;padding:3px 6px;">Artifact</button>
+          </div>
+        `;
+        ogfSidebar.insertBefore(impBox, ogfSidebar.children[1] || ogfSidebar.firstChild);
+
+        impBox.querySelectorAll("[data-qogf]").forEach((b) => {
+          b.addEventListener("click", () => {
+            if (typeof window.loadOgfModel === "function") window.loadOgfModel(b.dataset.qogf);
+          });
+        });
+
+        document.getElementById("inpCustomOgfFile")?.addEventListener("change", (ev) => {
+          const f = ev.target.files?.[0];
+          const lbl = document.getElementById("lblCustomOgfFileName");
+          if (lbl) lbl.textContent = f ? f.name : "No file selected";
+          if (f) {
+            const relInp = document.getElementById("inpCustomOgfRelPath");
+            if (relInp && !relInp.value.trim()) {
+              relInp.value = `dynamics/equipments/quest/${f.name}`;
+            }
+          }
+        });
+
+        document.getElementById("btnUploadCustomOgf")?.addEventListener("click", async () => {
+          const fileEl = document.getElementById("inpCustomOgfFile");
+          const f = fileEl?.files?.[0];
+          if (!f) {
+            window.showStudioToast?.("Please select a local .ogf file first.", true);
+            return;
+          }
+          if (f.size > MAX_OGF_UPLOAD_BYTES) {
+            window.showStudioToast?.(
+              `OGF file is too large (${f.size} bytes; limit ${MAX_OGF_UPLOAD_BYTES} bytes in browser upload).`,
+              true);
+            return;
+          }
+          const relPath = (document.getElementById("inpCustomOgfRelPath")?.value || `dynamics/equipments/quest/${f.name}`).trim();
+          const btn = document.getElementById("btnUploadCustomOgf");
+          if (btn) btn.disabled = true;
+          try {
+          const buf = await f.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let binary = "";
+          const chunkSize = 0x8000;
+          for (let i = 0; i < bytes.byteLength; i += chunkSize) {
+            binary += String.fromCharCode.apply(
+              null, bytes.subarray(i, i + chunkSize));
+          }
+          const b64 = btoa(binary);
+          const r = await fetch("/api/ogf/import_custom", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rel_path: relPath, filename: f.name, base64_data: b64 }),
+          });
+          const d = await r.json().catch(() => null);
+          if (r.ok && d && d.ok) {
+            window.showStudioToast?.(`Imported custom OGF: ${d.rel_path} (${d.vertex_count} verts, ${d.face_count} tris)`, false);
+            if (typeof window.searchOgfList === "function") await window.searchOgfList();
+            if (typeof window.loadOgfModel === "function") await window.loadOgfModel(d.rel_path);
+          } else {
+            window.showStudioToast?.(
+              `OGF import failed: ${window.studioBackendError(d, r.status)} -- nothing was imported.`, true);
+          }
+          } catch (e) {
+            // Paket AN: file-read/network/non-JSON failures were
+            // unhandled rejections -- the click did nothing visible.
+            window.showStudioToast?.(
+              `OGF import failed (${(e && e.message) || e}) -- nothing was imported.`, true);
+          } finally {
+            if (btn) btn.disabled = false;
+          }
+        });
+      }
+
+      if (ogfToolbar && !document.getElementById("btnUseOgfInQuest")) {
+        const useBtn = document.createElement("button");
+        useBtn.className = "btn primary";
+        useBtn.id = "btnUseOgfInQuest";
+        useBtn.style.cssText = "padding:4px 9px;font-size:11px;margin-left:auto;";
+        useBtn.textContent = "Use Model in Active Quest / 3D Spawn";
+        useBtn.addEventListener("click", () => {
+          const curOgf = document.getElementById("ogfTitle")?.textContent?.trim() || "dynamics/equipments/quest/box_black.ogf";
+          const inpVis = document.getElementById("inspVisual");
+          if (inpVis) inpVis.value = curOgf;
+          window.showStudioToast?.(`Selected 3D mesh "${curOgf}" for Quest Item / 3D Spawn!`, false);
+        });
+        ogfToolbar.appendChild(useBtn);
+      }
+    }
+  }
+
+  function raycastCameraCenterTerrain() {
+    const THREE = window.THREE;
+    const cam = window.mapCamera;
+    const cform = (window.cformMeshes || []).filter((m) => m && m.visible);
+    if (THREE && cam && cform.length > 0) {
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(new THREE.Vector2(0, 0), cam);
+      const hits = rc.intersectObjects(cform, false);
+      if (hits.length > 0) {
+        return hits[0].point;
+      }
+    }
+    return window.mapControls?.target || { x: -145.0, y: -19.8, z: -145.0 };
+  }
+
+  function syncInspectorToStudioObject(o) {
+    if (!o) return;
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v;
+    };
+    setVal("inspName", o.name || o.id || "");
+    setVal("inspSection", o.section || "");
+    setVal("inspVisual", o.mesh || "");
+    setVal("inspPosX", Number((o.x || 0).toFixed(3)));
+    setVal("inspPosY", Number((o.y || 0).toFixed(3)));
+    setVal("inspPosZ", Number((o.z || 0).toFixed(3)));
+    setVal("inspRotX", 0);
+    setVal("inspRotY", Number((o.rot_y || 0).toFixed(1))); // Grad, wie im Inspektor beschriftet
+    setVal("inspRotZ", 0);
+    setVal("inspGvid", o.game_vertex_id || o.gvid || 0);
+    setVal("inspLvid", o.level_vertex_id || o.lvid || 0);
+    setVal("inpPlacedGroup", o.group || "");
+    const presetSel = document.getElementById("selPlacePreset");
+    if (presetSel && o.section) {
+      for (let i = 0; i < presetSel.options.length; i++) {
+        if (presetSel.options[i].value.startsWith(o.section + "|")) {
+          presetSel.selectedIndex = i;
+          break;
+        }
+      }
+    }
+    if (typeof window.updateUniversalPickCard === "function") {
+      window.updateUniversalPickCard(
+        "PLACED 3D OBJECT (SDK 0.7)",
+        `${Number(o.x || 0).toFixed(2)}, ${Number(o.y || 0).toFixed(2)}, ${Number(o.z || 0).toFixed(2)}`,
+        `${o.name || o.id} [${o.section || "custom"}]`,
+        `3D OGF: ${o.mesh || "dynamics/equipments/quest/box_black.ogf"} · Yaw: ${o.rot_y || 0}°`,
+        o
+      );
+    }
+  }
+
+  // Paket AC: frame the whole (multi-)selection, not just the
+  // primary object -- F used to collapse a multi-selection to
+  // [primary] and fly to that one object, losing the selection
+  // the user was about to align/move.
+  // Tutorial-shot fix: distance now comes from the rendered
+  // object bounds (mesh/placeholder children, not ring/cage/label)
+  // and the camera FOV, so a single NPC/item frames at ~4 m
+  // instead of the old fixed ~20 m.  Viewing direction is kept,
+  // lifted to a minimum elevation so close shots are not at
+  // floor level; zoom (wheel) then dollies smoothly from there.
+  window.framePlacedSelection = function (primaryObj) {
+    if (!window.mapControls || !window.mapCamera) return;
+    const THREE = window.THREE;
+    const ids = new Set(effectiveSelectedPlacedIds());
+    const sel = (window.placedStudioObjects || [])
+      .filter((o) => ids.has(o.id)
+        && [o.x, o.y, o.z].every(Number.isFinite));
+    const objs = sel.length ? sel : (primaryObj ? [primaryObj] : []);
+    if (!objs.length) return;
+    let center = null;
+    let radius = 0;
+    if (THREE && window.studioPlacementGroup3D) {
+      const box = new THREE.Box3();
+      const tmp = new THREE.Box3();
+      objs.forEach((o) => {
+        const g = window.studioPlacementGroup3D.children
+          .find((c) => c.userData?.studioObjectId === o.id);
+        if (!g) return;
+        g.children.forEach((child) => {
+          // Direct Mesh children are ring/dir/cage helpers; the
+          // real mesh and the placeholder are Groups.  Sprites
+          // (role labels) would inflate the bounds.
+          if (!child.isGroup) return;
+          child.traverse((m) => {
+            if (!m.isMesh) return;
+            tmp.setFromObject(m);
+            if (!tmp.isEmpty()) box.union(tmp);
+          });
+        });
+      });
+      if (!box.isEmpty()) {
+        center = box.getCenter(new THREE.Vector3());
+        radius = box.getSize(new THREE.Vector3()).length() / 2;
+      }
+    }
+    if (!center) {
+      const xs = objs.map((o) => o.x), ys = objs.map((o) => o.y),
+        zs = objs.map((o) => o.z);
+      center = new THREE.Vector3(
+        (Math.min(...xs) + Math.max(...xs)) / 2,
+        (Math.min(...ys) + Math.max(...ys)) / 2 + 0.8,
+        (Math.min(...zs) + Math.max(...zs)) / 2);
+      radius = Math.max(0.6, Math.hypot(
+        Math.max(...xs) - Math.min(...xs),
+        Math.max(...zs) - Math.min(...zs)) / 2 + 0.6);
+    }
+    const cam = window.mapCamera;
+    const vFov = THREE.MathUtils.degToRad(cam.fov || 60);
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (cam.aspect || 1.6));
+    const fit = radius / Math.sin(Math.min(vFov, hFov) / 2);
+    const dist = Math.min(600, Math.max(4.2, fit * 1.35));
+    const dir = cam.position.clone()
+      .sub(window.mapControls.target);
+    if (dir.lengthSq() < 0.01) dir.set(1, 0.7, 1);
+    dir.normalize();
+    if (dir.y < 0.32) { dir.y = 0.32; dir.normalize(); }
+    window.mapControls.target.copy(center);
+    cam.position.copy(center).addScaledVector(dir, dist);
+    window.mapControls.update();
+    return { center: center.toArray(), radius, distance: dist };
+  };
+
+  window.selectStudioPlaced3DObject = function (id, flyTo = false, opts) {
+    if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup && window.mapScene) { window.mapScene.remove(window._selectedStaticVisual.proxyGroup); window._selectedStaticVisual = null; }
+    window.selectedStudioObjectId = id;
+    if (!opts || !opts.keepMulti) {
+      window.selectedStudioObjectIds = id ? [id] : [];
+    }
+    const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
+    if (obj) {
+      window.applyInspectorTransformFieldsReadOnly?.(false);
+      syncInspectorToStudioObject(obj);
+      if (typeof window.updateUniversalPickCard === "function") {
+        window.updateUniversalPickCard(
+          "PLACED 3D OBJECT (SDK 0.7)",
+          `${Number(obj.x || 0).toFixed(2)}, ${Number(obj.y || 0).toFixed(2)}, ${Number(obj.z || 0).toFixed(2)}`,
+          `${obj.name || obj.id} [${obj.section}]`,
+          `3D OGF: ${obj.mesh || "dynamics/equipments/quest/box_black.ogf"} · Yaw: ${obj.rot_y || 0}°`,
+          obj
+        );
+      }
+      if (flyTo && window.mapControls && window.mapCamera) {
+        window.framePlacedSelection(obj);
+      }
+    }
+    renderPlaced3DObjectsOnMap();
+  };
+
+  window.updateStudioObjectFromInspector = function () {
+    if (!guardSingleUnlockedSelection("Inspector edit")) return;
+    const id = window.selectedStudioObjectId;
+    if (!id) return;
+    const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
+    if (!obj) return;
+    obj.name = document.getElementById("inspName")?.value || obj.name;
+    obj.section = document.getElementById("inspSection")?.value || obj.section;
+    obj.x = parseFloat(document.getElementById("inspPosX")?.value) || 0;
+    obj.y = parseFloat(document.getElementById("inspPosY")?.value) || 0;
+    obj.z = parseFloat(document.getElementById("inspPosZ")?.value) || 0;
+    const rotYDeg = parseFloat(document.getElementById("inspRotY")?.value) || 0;
+    obj.rot_y = Number(rotYDeg.toFixed(1));
+    const rotYRad = (rotYDeg * Math.PI) / 180;
+    if (window.studioPlacementGroup3D) {
+      const g = window.studioPlacementGroup3D.children.find((c) => c.userData?.studioObjectId === id);
+      if (g) {
+        g.position.set(obj.x, obj.y, obj.z);
+        g.rotation.y = rotYRad;
+        window.commitStudioObjectGizmoTransform(g, {
+          label: `Edit placed object '${obj.name || obj.id}'`,
+          coalesceKey: `placed-inspector:${obj.id}`,
+        });
+      }
+    }
+  };
+
+  function findPlacedThreeGroup(objectId) {
+    if (!objectId || !window.studioPlacementGroup3D) return null;
+    return window.studioPlacementGroup3D.children.find(
+      (c) => c.userData?.studioObjectId === objectId) || null;
+  }
+
+  function applyStudioObjectDataToGroup(obj, threeGroup) {
+    if (!obj || !threeGroup) return;
+    threeGroup.position.set(obj.x || 0, obj.y || 0, obj.z || 0);
+    threeGroup.rotation.y = ((obj.rot_y || 0) * Math.PI) / 180;
+    const sc = obj.scale || 1.0;
+    threeGroup.scale.set(sc, sc, sc);
+  }
+
+  function readStudioObjectTransformFromGroup(threeGroup, obj) {
+    if (!threeGroup || !obj) return false;
+    obj.x = Number(threeGroup.position.x.toFixed(3));
+    obj.y = Number(threeGroup.position.y.toFixed(3));
+    obj.z = Number(threeGroup.position.z.toFixed(3));
+    obj.rot_y = Number((((threeGroup.rotation.y * 180) / Math.PI) % 360).toFixed(1));
+    const sx = threeGroup.scale.x || 1.0;
+    const sy = threeGroup.scale.y || 1.0;
+    const sz = threeGroup.scale.z || 1.0;
+    const uniform = Number((((sx + sy + sz) / 3) || 1.0).toFixed(2));
+    obj.scale = uniform;
+    if (Math.abs(sx - uniform) > 0.0005 || Math.abs(sy - uniform) > 0.0005
+        || Math.abs(sz - uniform) > 0.0005) {
+      threeGroup.scale.set(uniform, uniform, uniform);
+    }
+    return true;
+  }
+  window.readStudioObjectTransformFromGroup = readStudioObjectTransformFromGroup;
+
+  function refreshPlacedEntityListDropdown() {
+    refreshPlacedGroupOptions();
+    const filtered = filteredPlacedObjects();
+    const sel = document.getElementById("selPlacedEntityList");
+    if (!sel) return;
+    const total = (window.placedStudioObjects || []).length;
+    const byGroup = {};
+    filtered.forEach((o) => {
+      const g = o.group || "";
+      (byGroup[g] = byGroup[g] || []).push(o);
+    });
+    const selectedIds = new Set(effectiveSelectedPlacedIds());
+    const level = window.currentLevel || "l01_escape";
+    const opt = (o) =>
+      `<option value="${escapeHtml(o.id)}" ${selectedIds.has(o.id) ? "selected" : ""}>${escapeHtml(o.name)} [${escapeHtml(o.section)}${o.category ? " - " + escapeHtml(o.category) : ""}] (${escapeHtml(o.x)}, ${escapeHtml(o.y)}, ${escapeHtml(o.z)})${o.hidden === true ? " [hidden]" : ""}${groupStateSuffix(o.level || level, o.group || "")}</option>`;
+    sel.innerHTML =
+      `<option value="">-- Placed Objects (${filtered.length}${filtered.length !== total ? " of " + total : ""}) --</option>` +
+      Object.keys(byGroup).sort((a, b) =>
+        (a === "") - (b === "") || a.localeCompare(b))
+        .map((g) => {
+          const opts = byGroup[g].map(opt).join("");
+          return g
+            ? `<optgroup label="${escapeHtml(g)} (${byGroup[g].length})${groupStateSuffix(level, g)}">${opts}</optgroup>`
+            : opts;
+        }).join("");
+    window.refreshPlacedQuestBinding?.();
+  }
+
+  function refreshPlacedObjectUiAfterTransform(obj, opts) {
+    if (!obj) return;
+    syncInspectorToStudioObject(obj);
+    refreshPlacedEntityListDropdown();
+    const ring = window.selectionRingMesh;
+    if (ring) {
+      ring.position.set(obj.x, obj.y + 0.12, obj.z);
+      ring.visible = true;
+    }
+    if (opts && opts.reattachGizmo) {
+      attachTransformControlToPlacedObject(obj.id);
+    }
+  }
+  window.refreshPlacedObjectUiAfterTransform = refreshPlacedObjectUiAfterTransform;
+
+  function attachTransformControlToPlacedObject(objectId) {
+    if (!objectId || !window.transformControl) return;
+    if (window.editorMode === "place") return;
+    if (!guardSingleUnlockedSelection("Transform")) return;
+    const obj = (window.placedStudioObjects || []).find((o) => o.id === objectId);
+    if (!obj || isPlacedLockedUI(obj)) return;
+    if (effectiveSelectedPlacedIds().length > 1) return;
+    const g = findPlacedThreeGroup(objectId);
+    if (!g) return;
+    const mode = window.editorMode === "rotate" ? "rotate"
+      : window.editorMode === "scale" ? "scale" : "translate";
+    window.transformControl.attach(g);
+    window.transformControl.setMode(mode);
+  }
+  window.attachTransformControlToPlacedObject = attachTransformControlToPlacedObject;
+
+  window.beginStudioObjectGizmoDrag = function (threeGroup) {
+    if (!guardSingleUnlockedSelection("Transform")) {
+      renderPlaced3DObjectsOnMap();
+      return false;
+    }
+    const id = threeGroup?.userData?.studioObjectId;
+    const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
+    if (!obj) return false;
+    window._studioGizmoDragPrev = {
+      x: obj.x, y: obj.y, z: obj.z, rot_y: obj.rot_y, scale: obj.scale,
+    };
+    return true;
+  };
+
+  window.syncStudioObjectGizmoLive = function (threeGroup, opts) {
+    const force = Boolean(opts && opts.force);
+    if (!force && !window._transformDragging) return;
+    if (!guardSingleUnlockedSelection("Transform")) return;
+    const id = threeGroup?.userData?.studioObjectId;
+    const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
+    if (!obj) return;
+    readStudioObjectTransformFromGroup(threeGroup, obj);
+    syncInspectorToStudioObject(obj);
+    const ring = window.selectionRingMesh;
+    if (ring) {
+      ring.position.set(obj.x, obj.y + 0.12, obj.z);
+      ring.visible = true;
+    }
+  };
+
+  window.commitStudioObjectGizmoTransform = async function (threeGroup, opts) {
+    if (!guardSingleUnlockedSelection("Transform")) {
+      renderPlaced3DObjectsOnMap();
+      return { ok: false, error: "locked_or_multi" };
+    }
+    const id = threeGroup?.userData?.studioObjectId;
+    const obj = (window.placedStudioObjects || []).find((o) => o.id === id);
+    if (!obj) return { ok: false };
+    const prevTransform = window._studioGizmoDragPrev || {
+      x: obj.x, y: obj.y, z: obj.z, rot_y: obj.rot_y, scale: obj.scale,
+    };
+    readStudioObjectTransformFromGroup(threeGroup, obj);
+    const o = opts || {};
+    const res = await postPlacementAction({
+      op: "update",
+      id: obj.id,
+      level: obj.level || window.currentLevel || "l01_escape",
+      name: obj.name,
+      section: obj.section,
+      x: obj.x,
+      y: obj.y,
+      z: obj.z,
+      rot_y: obj.rot_y || 0,
+      scale: obj.scale || 1.0,
+    });
+    if (res && res.ok && res.changed) {
+      window.recordPlacedObjectHistory?.(o.label || `Transform placed object '${obj.name || obj.id}'`, {
+        coalesceKey: o.coalesceKey || null,
+      });
+      refreshPlacedObjectUiAfterTransform(obj, { reattachGizmo: true });
+    } else if (res && !res.ok) {
+      Object.assign(obj, prevTransform);
+      applyStudioObjectDataToGroup(obj, threeGroup);
+      refreshPlacedObjectUiAfterTransform(obj, { reattachGizmo: true });
+      window.showStudioToast?.(
+        `Transform failed: ${window.studioBackendError(res)}`
+        + " -- object restored to its previous position.", true);
+    }
+    window._studioGizmoDragPrev = null;
+    await pollConsoleLogs();
+    return res;
+  };
+
+  // B-09/B-10: one synchronous UI sync for placed objects. The list
+  // and the inspector must reflect place/move/rotate in the same tick
+  // as the click, not only after the backend round-trip (under load /
+  // software rendering that looked like "list still 0, inspector
+  // stale"). Callers apply the change locally first, then reconcile
+  // with the backend response (and roll back on failure).
+  function syncPlacedObjectUI(obj) {
+    if (obj) {
+      window.selectedStudioObjectId = obj.id;
+      window.selectedStudioObjectIds = [obj.id];
+      syncInspectorToStudioObject(obj);
+    }
+    renderPlaced3DObjectsOnMap();
+  }
+
+  // Backend "objects" is filtered by level; if the acted-on object is
+  // missing from it (level mismatch on legacy objects), upsert it
+  // instead of silently dropping it from the list/inspector.
+  function mergePlacedObjects(objects, object) {
+    const list = Array.isArray(objects) ? objects.slice() : [];
+    if (object && object.id && !list.some((o) => o.id === object.id)) {
+      list.push(object);
+    }
+    return list;
+  }
+
+  window.placeStudio3DObject = async function (customParams) {
+    const spec = getActivePlacementSpec();
+    if (!customParams?.section && spec.cloneUnavailable) {
+      window.showStudioToast?.(
+        "Clone Selected: nothing selected to clone — select a spawn/object first, or pick a preset in the toolbar / inspector (right).",
+        true
+      );
+      return { ok: false, error: "clone_unavailable" };
+    }
+    const section = spec.section;
+    const mesh = spec.mesh;
+    const category = spec.category;
+    const hitPt = customParams?.x !== undefined ? customParams : raycastCameraCenterTerrain();
+    const snapped = window.computePlacementSnapPoint(hitPt);
+    const x = snapped.x;
+    const y = snapped.y;
+    const z = snapped.z;
+    const rotY = customParams?.rot_y ?? (window.studioGhostRotY || 0);
+
+    // Paket I: new placements join the group from the group field.
+    const placeGroup = (customParams?.group ??
+      document.getElementById("inpPlacedGroup")?.value ?? "")
+      .trim().slice(0, 64);
+    if (placedGroupEntryUI(window.currentLevel || "l01_escape",
+                           placeGroup).locked) {
+      window.showStudioToast?.(
+        `Place refused: group '${placeGroup || "(ungrouped)"}' is locked in the editor. Unlock it first or clear the group field.`,
+        true);
+      return { ok: false, error: "group_locked" };
+    }
+    // Optimistic entry: list + inspector update immediately (B-09).
+    const pendingObj = {
+      id: `pending_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      name: `${customParams?.section || section} (placing…)`,
+      section: customParams?.section || section,
+      mesh: customParams?.mesh || mesh,
+      category: customParams?.category || category,
+      group: placeGroup,
+      level: window.currentLevel || "l01_escape",
+      x, y, z, rot_y: rotY, scale: 1.0,
+    };
+    window.placedStudioObjects = [...(window.placedStudioObjects || []), pendingObj];
+    syncPlacedObjectUI(pendingObj);
+
+    const res = await postPlacementAction({
+      op: "place",
+      level: window.currentLevel || "l01_escape",
+      section: customParams?.section || section,
+      mesh: customParams?.mesh || mesh,
+      category: customParams?.category || category,
+      group: placeGroup,
+      x,
+      y,
+      z,
+      rot_y: rotY,
+      snap_to_ai_y: customParams?.x === undefined,
+    });
+
+    if (res.ok) {
+      window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
+      syncPlacedGroupState(res);
+      if (!placedGroupEntryUI(window.currentLevel || "l01_escape",
+                              placeGroup).visible) {
+        window.showStudioToast?.(
+          `Placed into group '${placeGroup}', which is hidden in 3D (still in the list and exports).`,
+          false);
+      }
+      window.recordPlacedObjectHistory?.(`Place 3D object '${res.object?.name || section}' (${customParams?.section || section})`);
+      syncPlacedObjectUI(res.object || null);
+      const stayInPlaceMode = Boolean(customParams?.stayInPlaceMode);
+      if (!stayInPlaceMode) {
+        if (window.editorMode === "place" && typeof window.setGizmoMode === "function") {
+          window.setGizmoMode("translate");
+        } else if (res.object?.id) {
+          attachTransformControlToPlacedObject(res.object.id);
+        }
+      }
+      window.refreshActiveProjectBadge?.();
+      await pollConsoleLogs();
+    } else {
+      // Roll back the optimistic entry; never leave a phantom object.
+      window.placedStudioObjects = (window.placedStudioObjects || []).filter((o) => o.id !== pendingObj.id);
+      if (window.selectedStudioObjectId === pendingObj.id) window.selectedStudioObjectId = null;
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(`Place failed: ${window.studioBackendError(res)}`, true);
+    }
+    return res;
+  };
+
+  window.moveSelectedStudio3DObject = async function (dx = 2.0, dy = 0.0, dz = 2.0) {
+    if (!guardSingleUnlockedSelection("Move")) return { ok: false };
+    const id = window.selectedStudioObjectId || window.placedStudioObjects[window.placedStudioObjects.length - 1]?.id;
+    const obj = window.placedStudioObjects.find((o) => o.id === id);
+    if (!obj) return { ok: false };
+    if (String(obj.id).startsWith("pending_")) {
+      window.showStudioToast?.("Object is still being placed — try again in a moment.", true);
+      return { ok: false, error: "placing" };
+    }
+    // B-10: apply + sync inspector/list synchronously, then confirm.
+    const prev = { x: obj.x, y: obj.y, z: obj.z };
+    obj.x = Number((obj.x + dx).toFixed(3));
+    obj.y = Number((obj.y + dy).toFixed(3));
+    obj.z = Number((obj.z + dz).toFixed(3));
+    syncPlacedObjectUI(obj);
+    const res = await postPlacementAction({
+      op: "move",
+      id: obj.id,
+      level: obj.level || window.currentLevel || "l01_escape",
+      x: obj.x, y: obj.y, z: obj.z,
+    });
+    if (res.ok) {
+      window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
+      syncPlacedGroupState(res);
+      if (res.changed) window.recordPlacedObjectHistory?.(`Move placed object '${obj.name || obj.id}'`);
+      syncPlacedObjectUI(res.object || obj);
+      window.refreshActiveProjectBadge?.();
+      await pollConsoleLogs();
+    } else {
+      Object.assign(obj, prev);
+      syncPlacedObjectUI(obj);
+      window.showStudioToast?.(`Move failed: ${window.studioBackendError(res)}`, true);
+    }
+    return res;
+  };
+
+  window.rotateSelectedStudio3DObject = async function (dRot = 45.0, scaleMult = 1.1) {
+    if (!guardSingleUnlockedSelection("Rotate/scale")) return { ok: false };
+    const id = window.selectedStudioObjectId || window.placedStudioObjects[window.placedStudioObjects.length - 1]?.id;
+    const obj = window.placedStudioObjects.find((o) => o.id === id);
+    if (!obj) return { ok: false };
+    if (String(obj.id).startsWith("pending_")) {
+      window.showStudioToast?.("Object is still being placed — try again in a moment.", true);
+      return { ok: false, error: "placing" };
+    }
+    // B-10: rotation/scale in the inspector must change with the click.
+    const prev = { rot_y: obj.rot_y || 0, scale: obj.scale || 1.0 };
+    obj.rot_y = Number((((obj.rot_y || 0) + dRot) % 360).toFixed(2));
+    obj.scale = Number(((obj.scale || 1.0) * scaleMult).toFixed(2));
+    syncPlacedObjectUI(obj);
+    const res = await postPlacementAction({
+          op: "rotate_scale",
+          id: obj.id,
+          level: obj.level || window.currentLevel || "l01_escape",
+          rot_y: obj.rot_y,
+          scale: obj.scale,
+        });
+    if (res.ok) {
+      window.placedStudioObjects = mergePlacedObjects(res.objects, res.object);
+      syncPlacedGroupState(res);
+      if (res.changed) window.recordPlacedObjectHistory?.(`Rotate/scale placed object '${obj.name || obj.id}'`);
+      syncPlacedObjectUI(res.object || obj);
+      window.refreshActiveProjectBadge?.();
+      if (Math.abs((obj.scale || 1) - 1) > 0.0005) {
+        window.showStudioToast?.(
+          `Scale is now ${obj.scale} (editor-only: the engine spawn has no scale, this object spawns at scale 1 in-game).`,
+          true);
+      }
+      await pollConsoleLogs();
+    } else {
+      Object.assign(obj, prev);
+      syncPlacedObjectUI(obj);
+      window.showStudioToast?.(`Rotate failed: ${window.studioBackendError(res)}`, true);
+    }
+    return res;
+  };
+
+  window.deleteSelectedStudio3DObject = async function () {
+    if (!guardSingleUnlockedSelection("Delete")) return { ok: false };
+    const id = window.selectedStudioObjectId || window.placedStudioObjects[window.placedStudioObjects.length - 1]?.id;
+    if (!id) return { ok: false };
+    const res = await postPlacementAction({
+      op: "delete",
+      id,
+      level: window.currentLevel || "l01_escape",
+    });
+    if (res.ok) {
+      window.placedStudioObjects = res.objects || [];
+      syncPlacedGroupState(res);
+      window.recordPlacedObjectHistory?.(`Delete placed object '${id}'`);
+      window.selectedStudioObjectId = window.placedStudioObjects[0]?.id || null;
+      window.selectedStudioObjectIds =
+        window.selectedStudioObjectId ? [window.selectedStudioObjectId] : [];
+      renderPlaced3DObjectsOnMap();
+      window.refreshActiveProjectBadge?.();
+      await pollConsoleLogs();
+    } else {
+      window.showStudioToast?.(
+        `Delete failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  window.refreshPlacedObjectsForLevel = function (levelName) {
+    const level = levelName || window.currentLevel || "l01_escape";
+    return postPlacementAction({ op: "list", level })
+      .then((d) => {
+        if (!d || d.ok === false || !Array.isArray(d.objects)) {
+          throw new Error(window.studioBackendError(d));
+        }
+        // Stale guard (N-01): a slow list response for a level the
+        // user already left must not overwrite the current list.
+        if (window.currentLevel && window.currentLevel !== level) {
+          return false;
+        }
+        if (d.objects) {
+          window.placedStudioObjects = d.objects;
+          syncPlacedGroupState(d);
+          window.selectedStudioObjectIds =
+            (window.selectedStudioObjectIds || []).filter((id) =>
+              d.objects.some((o) => o.id === id));
+          if (window.selectedStudioObjectId &&
+              !d.objects.some((o) => o.id === window.selectedStudioObjectId)) {
+            window.selectedStudioObjectId = null;
+          }
+          renderPlaced3DObjectsOnMap();
+        }
+        return true;
+      })
+      .catch((e) => {
+        // Paket AO: was .catch(() => {}) and ok:false bodies were
+        // ignored -- the previous level's placed objects stayed on
+        // screen as if they belonged to this level.
+        if (window.currentLevel && window.currentLevel !== level) {
+          return false;
+        }
+        window.showStudioToast?.(
+          `Placed objects for ${level} could not be loaded `
+          + `(${(e && e.message) || e}) -- shown objects may be `
+          + "stale; reload the level to retry.", true);
+        return false;
+      });
+  };
+
+  let _placedShared = null;
+  function placedSharedAssets(THREE) {
+    if (_placedShared) return _placedShared;
+    const ringGeom = new THREE.RingGeometry(0.45, 0.68, 28);
+    ringGeom.rotateX(-Math.PI / 2);
+    const dirGeom = new THREE.ConeGeometry(0.14, 0.38, 8);
+    dirGeom.rotateX(Math.PI / 2);
+    const mk = (params) => {
+      const { line, ...rest } = params;
+      const m = line ? new THREE.LineBasicMaterial(rest) : new THREE.MeshBasicMaterial(rest);
+      m.userData.shared = true;
+      return m;
+    };
+    [ringGeom, dirGeom].forEach((g) => { g.userData.shared = true; });
+    const cageGeom = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.75, 1.2, 0.75));
+    cageGeom.userData.shared = true;
+    _placedShared = {
+      ringGeom,
+      dirGeom,
+      cageGeom,
+      ringMat: mk({ color: 0x8ab8b8, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.7 }),
+      ringMatSel: mk({ color: 0xc58a3a, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }),
+      dirMat: mk({ color: 0x8ab8b8, depthTest: false }),
+      dirMatSel: mk({ color: 0x7d8a5f, depthTest: false }),
+      cageMat: mk({ line: true, color: 0x8ab8b8, transparent: true, opacity: 0.25 }),
+      cageMatSel: mk({ line: true, color: 0xc58a3a, transparent: true, opacity: 0.95, depthTest: false }),
+      cageMatHidden: mk({ line: true, color: 0x8ab8b8, transparent: true, opacity: 0.0 }),
+      cageMatSelLoaded: mk({ line: true, color: 0xc58a3a, transparent: true, opacity: 0.95, depthTest: false }),
+      // Paket AC: non-primary multi-selected objects get their
+      // own colour (violet) instead of looking unselected --
+      // only the primary (green) carries the gizmo/inspector.
+      ringMatMulti: mk({ color: 0xa9b287, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }),
+      dirMatMulti: mk({ color: 0xa9b287, depthTest: false }),
+      cageMatMulti: mk({ line: true, color: 0xa9b287, transparent: true, opacity: 0.5 }),
+      cageMatMultiLoaded: mk({ line: true, color: 0xa9b287, transparent: true, opacity: 0.6 }),
+      ringMatLocked: mk({ color: 0x777873, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.8 }),
+      dirMatLocked: mk({ color: 0x777873, depthTest: false }),
+      cageMatLocked: mk({ line: true, color: 0x777873, transparent: true, opacity: 0.35 }),
+    };
+    return _placedShared;
+  }
+
+  // Paket I: placed-object search (name/section/type/group),
+  // group/layer filter, persisted group assignment, and quest
+  // binding from the 3D inspector. Filter logic is the pure
+  // StudioQuestWire module (Node-tested); group names persist on
+  // the object via /api/placement/action (backend `group` field).
+  // Paket N: multi-select assignment + persisted per-level+group
+  // visibility/lock (editor-only; backend enforces the lock).
+  function effectiveSelectedPlacedIds() {
+    const existing = new Set(
+      (window.placedStudioObjects || []).map((o) => o.id));
+    const ids = (window.selectedStudioObjectIds || [])
+      .filter((id) => existing.has(id));
+    if (window.selectedStudioObjectId
+        && existing.has(window.selectedStudioObjectId)
+        && !ids.includes(window.selectedStudioObjectId)) {
+      ids.push(window.selectedStudioObjectId);
+    }
+    return ids;
+  }
+  window.effectiveSelectedPlacedIds = effectiveSelectedPlacedIds;
+
+  function syncPlacedGroupState(res) {
+    if (res && res.group_state
+        && typeof res.group_state === "object") {
+      window.placedGroupState = res.group_state;
+    }
+  }
+
+  function placedGroupEntryUI(level, group) {
+    const wire = window.StudioQuestWire;
+    return wire
+      ? wire.placedGroupEntry(window.placedGroupState || {},
+                              level || "", group || "")
+      : { visible: true, locked: false };
+  }
+
+  function isPlacedLockedUI(obj) {
+    const wire = window.StudioQuestWire;
+    return Boolean(obj && wire
+      && wire.isPlacedObjectLocked(obj, window.placedGroupState || {}));
+  }
+  window.isPlacedObjectLockedUI = isPlacedLockedUI;
+
+  // Move/rotate/delete/inspector edits act on the primary object
+  // only; with a multi-selection or a locked primary they refuse
+  // honestly instead of silently touching one of many / a locked
+  // object (the backend would refuse the lock case anyway).
+  window.guardSingleUnlockedSelection = function guardSingleUnlockedSelection(action) {
+    const ids = effectiveSelectedPlacedIds();
+    if (ids.length > 1) {
+      window.showStudioToast?.(
+        `${action}: ${ids.length} objects are selected — ` +
+        "multi-select applies to Set Group and Move/Rotate/Align/Distribute/Duplicate/Array/Copy/Hide/Solo/Delete Selected. " +
+        "Select a single " +
+        "object first (click without Ctrl/Shift).", true);
+      return false;
+    }
+    const obj = (window.placedStudioObjects || [])
+      .find((o) => o.id === window.selectedStudioObjectId);
+    if (obj && isPlacedLockedUI(obj)) {
+      window.showStudioToast?.(
+        `${action}: group '${obj.group || "(ungrouped)"}' is ` +
+        "locked in the editor. Unlock it first (group filter -> " +
+        "Lock group). Locked objects still export.", true);
+      return false;
+    }
+    return true;
+  };
+  function placedFilterState() {
+    return {
+      query: document.getElementById("inpPlacedSearch")?.value || "",
+      group: document.getElementById("selPlacedGroupFilter")?.value || "",
+      hideNonMatching: Boolean(
+        document.getElementById("chkPlacedHideFiltered")?.checked),
+    };
+  }
+  function filteredPlacedObjects() {
+    const { query, group } = placedFilterState();
+    const wire = window.StudioQuestWire;
+    return wire
+      ? wire.filterPlacedObjects(window.placedStudioObjects || [], query, group)
+      : (window.placedStudioObjects || []);
+  }
+  window.filteredPlacedObjects = filteredPlacedObjects;
+
+  function groupStateSuffix(level, group) {
+    const entry = placedGroupEntryUI(level, group);
+    return `${entry.visible ? "" : " [hidden]"}${entry.locked ? " [locked]" : ""}`;
+  }
+
+  function refreshPlacedGroupOptions() {
+    const wire = window.StudioQuestWire;
+    const groups = wire ? wire.placedGroups(window.placedStudioObjects || []) : [];
+    const level = window.currentLevel || "l01_escape";
+    const sel = document.getElementById("selPlacedGroupFilter");
+    if (sel) {
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">All groups (${(window.placedStudioObjects || []).length})</option>` +
+        groups.map((g) => g.name
+          ? `<option value="${escapeHtml(g.name)}">${escapeHtml(g.name)} (${g.count})${groupStateSuffix(level, g.name)}</option>`
+          : `<option value="__ungrouped__">Ungrouped (${g.count})${groupStateSuffix(level, "")}</option>`
+        ).join("");
+      // Keep the active filter if it still exists.
+      sel.value = [...sel.options].some((o) => o.value === cur) ? cur : "";
+    }
+    const dl = document.getElementById("dlPlacedGroups");
+    if (dl) {
+      dl.innerHTML = groups.filter((g) => g.name)
+        .map((g) => `<option value="${escapeHtml(g.name)}">`).join("");
+    }
+    refreshPlacedGroupStateControls();
+    const ids = effectiveSelectedPlacedIds();
+    const lbl = document.getElementById("lblPlacedSelection");
+    if (lbl) {
+      lbl.textContent = ids.length === 0
+        ? "No placed object selected. Ctrl/Cmd+click in the list for multi-select."
+        : ids.length === 1
+          ? "1 placed object selected."
+          : `${ids.length} placed objects selected — Set Group, Move, Rotate, Align, Distribute, Duplicate, Array, Copy, Hide, Solo and Delete Selected apply to all; scale needs a single selection and is editor-only (spawns at scale 1 in-game).`;
+    }
+    // Paket AA: scale != 1 never reaches the engine spawn
+    // (alife_create has position/angle only).  Say so where the
+    // objects are, with the exact count, instead of letting the
+    // viewport promise a size the game will not have.
+    const scaleWarn = document.getElementById("lblPlacedScaleWarning");
+    if (scaleWarn) {
+      const scaled = (window.placedStudioObjects || []).filter((o) => {
+        const sc = Number(o.scale);
+        return !Number.isFinite(sc) || Math.abs(sc - 1) > 0.0005;
+      });
+      scaleWarn.style.display = scaled.length ? "block" : "none";
+      scaleWarn.textContent = scaled.length
+        ? `Warning: ${scaled.length} placed object(s) here have editor scale != 1. Scale is editor-only -- the engine spawn has no scale, so they spawn at scale 1 in-game (export warns too).`
+        : "";
+    }
+    const btn = document.getElementById("btnSetPlacedGroup");
+    if (btn) {
+      btn.textContent = ids.length > 1
+        ? `Set Group (${ids.length})` : "Set Group";
+    }
+    const moveBtn = document.getElementById("btnMovePlacedGroup");
+    if (moveBtn) {
+      moveBtn.textContent = ids.length > 1
+        ? `Move Selected (${ids.length})` : "Move Selected";
+    }
+    const rotBtn = document.getElementById("btnRotatePlacedGroup");
+    if (rotBtn) {
+      rotBtn.textContent = ids.length > 1
+        ? `Rotate Selected (${ids.length})` : "Rotate Selected";
+    }
+    const alignBtn = document.getElementById("btnAlignPlacedGroup");
+    if (alignBtn) {
+      alignBtn.textContent = ids.length > 1
+        ? `Align Selected (${ids.length})` : "Align Selected";
+    }
+    const distBtn = document.getElementById("btnDistributePlacedGroup");
+    if (distBtn) {
+      distBtn.textContent = ids.length > 1
+        ? `Distribute Selected (${ids.length})`
+        : "Distribute Selected";
+    }
+    const dupBtn = document.getElementById("btnDuplicatePlacedGroup");
+    if (dupBtn) {
+      dupBtn.textContent = ids.length > 1
+        ? `Duplicate Selected (${ids.length})` : "Duplicate Selected";
+    }
+    const delBtn = document.getElementById("btnDeletePlacedGroup");
+    if (delBtn) {
+      delBtn.textContent = ids.length > 1
+        ? `Delete Selected (${ids.length})` : "Delete Selected";
+    }
+    const arrayBtn = document.getElementById("btnArrayPlacedGroup");
+    if (arrayBtn) {
+      arrayBtn.textContent = ids.length > 1
+        ? `Array Selected (${ids.length})` : "Array Selected";
+    }
+    const copyBtn = document.getElementById("btnCopyPlacedGroup");
+    if (copyBtn) {
+      copyBtn.textContent = ids.length > 1
+        ? `Copy Selected (${ids.length})` : "Copy Selected";
+    }
+    const pasteBtn = document.getElementById("btnPastePlacedGroup");
+    if (pasteBtn) {
+      const clip = window.studioPlacedClipboard;
+      pasteBtn.textContent = clip && clip.objects.length
+        ? `Paste (${clip.objects.length})` : "Paste";
+    }
+    // Paket AH: hide/solo counts + honest hidden total, so a
+    // hidden object is never just "gone" without a trace.
+    const hideBtn = document.getElementById("btnHidePlacedGroup");
+    if (hideBtn) {
+      hideBtn.textContent = ids.length > 1
+        ? `Hide Selected (${ids.length})` : "Hide Selected";
+    }
+    const soloBtn = document.getElementById("btnSoloPlacedGroup");
+    if (soloBtn) {
+      soloBtn.textContent = ids.length > 1
+        ? `Solo Selected (${ids.length})` : "Solo Selected";
+    }
+    const hiddenLbl = document.getElementById("lblPlacedHiddenCount");
+    if (hiddenLbl) {
+      const hiddenCount = (window.placedStudioObjects || [])
+        .filter((o) => o.hidden === true).length;
+      hiddenLbl.style.display = hiddenCount ? "block" : "none";
+      hiddenLbl.textContent = hiddenCount
+        ? `${hiddenCount} placed object(s) hidden in 3D on this level (marked [hidden] in the list, still exported). Show All brings them back.`
+        : "";
+    }
+  }
+
+  // Hide/lock checkboxes act on the group chosen in the filter
+  // ("" = All groups has no single target, so they stay disabled
+  // with the reason shown; "__ungrouped__" targets ungrouped).
+  function placedGroupStateTarget() {
+    const value = document.getElementById("selPlacedGroupFilter")?.value;
+    if (!value) return null;
+    return value === "__ungrouped__" ? "" : value;
+  }
+
+  function refreshPlacedGroupStateControls() {
+    const target = placedGroupStateTarget();
+    const level = window.currentLevel || "l01_escape";
+    const lbl = document.getElementById("lblPlacedGroupStateTarget");
+    const chkHidden = document.getElementById("chkPlacedGroupHidden");
+    const chkLocked = document.getElementById("chkPlacedGroupLocked");
+    if (!lbl || !chkHidden || !chkLocked) return;
+    if (target === null) {
+      lbl.textContent = "Pick a group in the group filter above to hide or lock it. Hidden/locked objects still export.";
+      chkHidden.disabled = true;
+      chkLocked.disabled = true;
+      chkHidden.checked = false;
+      chkLocked.checked = false;
+      return;
+    }
+    const entry = placedGroupEntryUI(level, target);
+    const count = (window.placedStudioObjects || [])
+      .filter((o) => (o.group || "") === target).length;
+    lbl.textContent = `Group '${target || "(ungrouped)"}' on ${level} (${count} object(s)): `
+      + `${entry.visible ? "visible" : "hidden"} in 3D, `
+      + `${entry.locked ? "locked" : "unlocked"}. Editor only — still exported.`;
+    chkHidden.disabled = false;
+    chkLocked.disabled = false;
+    chkHidden.checked = !entry.visible;
+    chkLocked.checked = entry.locked;
+  }
+
+  window.setPlacedGroupState = async function (patch) {
+    const target = placedGroupStateTarget();
+    if (target === null) {
+      window.showStudioToast?.(
+        "Group visibility/lock: pick a group in the group filter first.", true);
+      refreshPlacedGroupStateControls();
+      return { ok: false };
+    }
+    const level = window.currentLevel || "l01_escape";
+    const res = await postPlacementAction({
+      op: "group_state", level, group: target, ...patch,
+    });
+    if (res && res.ok) {
+      syncPlacedGroupState(res);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          `Group '${target || "(ungrouped)"}' on ${level}: `
+          + `${res.entry.visible ? "visible" : "hidden"}, `
+          + `${res.entry.locked ? "locked" : "unlocked"}`);
+      }
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Group '${target || "(ungrouped)"}' (${res.member_count} object(s)): `
+        + `${res.entry.visible ? "visible" : "hidden"} in 3D, `
+        + `${res.entry.locked ? "locked" : "unlocked"} — editor only, still exported.`,
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Group state failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  // Paket AH: per-object hide/solo/show-all.  The backend op is
+  // atomic and editor-only (hidden objects still export); the
+  // viewport only changes after the backend confirms, so a
+  // refusal never leaves the 3D view lying about the state.
+  window.setPlacedObjectVisibility = async function (mode) {
+    const ids = effectiveSelectedPlacedIds();
+    if (mode !== "show_all" && !ids.length) {
+      window.showStudioToast?.(
+        `${mode === "solo" ? "Solo" : "Hide"} Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).`, true);
+      return { ok: false };
+    }
+    const level = window.currentLevel || "l01_escape";
+    const res = await postPlacementAction({
+          op: "object_visibility", mode, level,
+          ...(mode === "show_all" ? {} : { ids }),
+        });
+    if (res && res.ok) {
+      if (Array.isArray(res.objects)) {
+        window.placedStudioObjects = res.objects;
+      }
+      syncPlacedGroupState(res);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          `Object visibility (${mode}) on ${level}: `
+          + `${res.changed_count} changed, `
+          + `${res.hidden_count} hidden in 3D`);
+      }
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        res.changed
+          ? `Visibility (${mode}): ${res.changed_count} object(s) changed, ${res.hidden_count} hidden in 3D on ${level} — editor only, still exported.`
+          : `Visibility (${mode}): nothing changed (${res.hidden_count} hidden in 3D on ${level}).`,
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Visibility failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  window.setSelectedPlacedGroup = async function () {
+    // Paket N: applies to the whole multi-selection, atomically
+    // (backend group_assign validates every id first; one locked
+    // or missing object refuses the whole assignment).
+    const ids = effectiveSelectedPlacedIds();
+    const group = (document.getElementById("inpPlacedGroup")?.value || "")
+      .trim().slice(0, 64);
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Set Group: select placed object(s) first (Ctrl/Cmd+click for multi-select; new placements use the group field too).", true);
+      return { ok: false };
+    }
+    const level = window.currentLevel || "l01_escape";
+    const prevById = {};
+    (window.placedStudioObjects || []).forEach((o) => {
+      if (ids.includes(o.id)) {
+        prevById[o.id] = o.group || "";
+        o.group = group;
+      }
+    });
+    renderPlaced3DObjectsOnMap();
+    const res = await postPlacementAction({ op: "group_assign", ids, level, group });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          `Assign ${res.changed_count} placed object(s) to group '${group || "(ungrouped)"}'`);
+      }
+      renderPlaced3DObjectsOnMap();
+      const destHidden = !placedGroupEntryUI(level, group).visible;
+      window.showStudioToast?.(
+        (group
+          ? `${res.changed_count} object(s) assigned to group '${group}'`
+          : `${res.changed_count} object(s) ungrouped`)
+        + (destHidden
+          ? " — note: that group is hidden in 3D (still in the list and exports)."
+          : ""),
+        false);
+    } else {
+      (window.placedStudioObjects || []).forEach((o) => {
+        if (o.id in prevById) o.group = prevById[o.id];
+      });
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Set group failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  // Strict Δ parsing: an empty field is a missing number, not a
+  // silent 0 (Number("") === 0 would move/duplicate by a delta
+  // the user never typed).
+  function placedDeltaValues() {
+    const num = (id) => {
+      const raw = (document.getElementById(id)?.value || "").trim();
+      if (!raw) return NaN;
+      const v = Number(raw);
+      return Number.isFinite(v) ? v : NaN;
+    };
+    return [num("inpPlacedMoveDx"), num("inpPlacedMoveDy"),
+            num("inpPlacedMoveDz")];
+  }
+
+  window.moveSelectedPlacedGroup = async function () {
+    // Paket X: atomic multi-move by delta.  The backend validates
+    // every id (exists, same level, not locked) before mutating;
+    // the whole move is one undo step.  No optimistic local move:
+    // on refusal the viewport must show the unmoved truth.
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Move Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const [dx, dy, dz] = placedDeltaValues();
+    if (![dx, dy, dz].every(Number.isFinite)) {
+      window.showStudioToast?.(
+        "Move Selected: ΔX/ΔY/ΔZ must be numbers (metres, empty is not 0).", true);
+      return { ok: false };
+    }
+    if (!dx && !dy && !dz) {
+      window.showStudioToast?.(
+        "Move Selected: delta is 0/0/0 — nothing to move.", true);
+      return { ok: false };
+    }
+    const level = window.currentLevel || "l01_escape";
+    const res = await postPlacementAction({ op: "group_move", ids, level, dx, dy, dz });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          `Move ${res.changed_count} placed object(s) by (${dx}, ${dy}, ${dz})`);
+      }
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Moved ${res.changed_count} object(s) by (${dx}, ${dy}, ${dz})`
+        + (res.ai_rebound !== undefined
+          ? ` — AI ids rebound for ${res.ai_rebound}.` : "."),
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Move selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+
+  async function placedGroupOp(op, extra) {
+    const level = window.currentLevel || "l01_escape";
+    return postPlacementAction({ op, level, ...extra });
+  }
+
+  window.rotateSelectedPlacedGroup = async function () {
+    // Paket Z: atomic pivot rotation around the selection centre
+    // (backend group_rotate; height unchanged, each yaw turns by
+    // the same angle, one undo step, locked groups refuse).  No
+    // optimistic local rotation: on refusal the viewport shows
+    // the unrotated truth.
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Rotate Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const raw = (document.getElementById("inpPlacedRotateDeg")?.value || "").trim();
+    const angle = raw ? Number(raw) : NaN;
+    if (!Number.isFinite(angle)) {
+      window.showStudioToast?.(
+        "Rotate Selected: angle must be a number (degrees, empty is not 0).", true);
+      return { ok: false };
+    }
+    if (((angle % 360) + 360) % 360 === 0) {
+      window.showStudioToast?.(
+        "Rotate Selected: angle is a full turn — nothing to rotate.", true);
+      return { ok: false };
+    }
+    const res = await placedGroupOp("group_rotate",
+      { ids, angle_deg: angle });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          `Rotate ${res.changed_count} placed object(s) by ${res.angle_deg} degrees around selection centre (${res.pivot?.x}, ${res.pivot?.z})`);
+      }
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        res.changed
+          ? `Rotated ${res.changed_count} object(s) by ${res.angle_deg}° around selection centre (${res.pivot?.x}, ${res.pivot?.z})`
+            + (res.ai_rebound !== undefined
+              ? ` — AI ids rebound for ${res.ai_rebound}.` : ".")
+          : "Rotate Selected: nothing changed (angle too small to move any object).",
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Rotate selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  // Paket AC: align/distribute along one axis (backend
+  // group_align/group_distribute; object origin, atomic, one
+  // undo step, locked groups refuse).  No optimistic local
+  // move: on refusal the viewport shows the unmoved truth.
+  async function alignDistributePlacedGroup(op) {
+    const ids = effectiveSelectedPlacedIds();
+    const isAlign = op === "group_align";
+    const label = isAlign ? "Align Selected" : "Distribute Selected";
+    const need = isAlign ? 2 : 3;
+    if (ids.length < need) {
+      window.showStudioToast?.(
+        `${label}: select at least ${need} placed objects first (Ctrl/Cmd+click for multi-select).`, true);
+      return { ok: false };
+    }
+    const axis = document.getElementById("selPlacedAlignAxis")?.value || "x";
+    const mode = document.getElementById("selPlacedAlignMode")?.value || "mean";
+    const res = await placedGroupOp(op,
+      isAlign ? { ids, axis, mode } : { ids, axis });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      if (res.changed) {
+        window.recordPlacedObjectHistory?.(
+          isAlign
+            ? `Align ${res.selected_count} placed object(s) to ${axis.toUpperCase()}=${res.target} (${mode})`
+            : `Distribute ${res.selected_count} placed object(s) evenly along ${axis.toUpperCase()}`);
+      }
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        res.changed
+          ? (isAlign
+            ? `Aligned ${res.changed_count} of ${res.selected_count} object(s) to ${axis.toUpperCase()}=${res.target} (${mode}, object origin)`
+            : `Distributed ${res.changed_count} of ${res.selected_count} object(s) evenly along ${axis.toUpperCase()} (step ${res.step}m, endpoints stayed)`)
+            + (res.ai_rebound !== undefined
+              ? ` — AI ids rebound for ${res.ai_rebound}.` : ".")
+          : `${label}: nothing changed (already ${isAlign ? "aligned" : "evenly distributed"} along ${axis.toUpperCase()}).`,
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `${label} failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  }
+
+  window.alignSelectedPlacedGroup = function () {
+    return alignDistributePlacedGroup("group_align");
+  };
+
+  window.distributeSelectedPlacedGroup = function () {
+    return alignDistributePlacedGroup("group_distribute");
+  };
+
+  window.duplicateSelectedPlacedGroup = async function () {
+    // Paket Y: atomic multi-duplicate; the Move Δ fields are the
+    // copy offset (0/0/0 copies in place, copies become the
+    // selection so Move Selected can shift them).  No optimistic
+    // local copies: on refusal nothing appears.
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Duplicate Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const [dx, dy, dz] = placedDeltaValues();
+    if (![dx, dy, dz].every(Number.isFinite)) {
+      window.showStudioToast?.(
+        "Duplicate Selected: ΔX/ΔY/ΔZ (copy offset) must be numbers (metres, empty is not 0).", true);
+      return { ok: false };
+    }
+    const res = await placedGroupOp("group_duplicate",
+      { ids, dx, dy, dz });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      window.selectedStudioObjectIds = res.duplicated_ids || [];
+      window.selectedStudioObjectId =
+        window.selectedStudioObjectIds[0] || null;
+      window.recordPlacedObjectHistory?.(
+        `Duplicate ${res.changed_count} placed object(s) by (${dx}, ${dy}, ${dz})`);
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Duplicated ${res.changed_count} object(s) by (${dx}, ${dy}, ${dz}) — copies are now selected`
+        + (res.ai_rebound !== undefined
+          ? `; AI ids rebound for ${res.ai_rebound} copy/copies` : "")
+        + (res.story_ids_cleared
+          ? `; story_id cleared on ${res.story_ids_cleared} copy/copies (must stay unique).`
+          : "."),
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Duplicate selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+
+  window.arraySelectedPlacedGroup = async function () {
+    // Paket AD: atomic array -- N additional copies of every
+    // selected object, each one Move Δ step further along
+    // (backend group_array; one undo step, locked groups
+    // refuse, story_id cleared, AI ids rebound per copy).
+    // No optimistic local copies: on refusal nothing appears.
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Array Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const rawCount = (document.getElementById("inpPlacedArrayCount")?.value || "").trim();
+    const count = /^\d+$/.test(rawCount) ? Number(rawCount) : NaN;
+    if (!Number.isInteger(count) || count < 1 || count > 100) {
+      window.showStudioToast?.(
+        "Array Selected: copies must be a whole number between 1 and 100 (additional copies per selected object).", true);
+      return { ok: false };
+    }
+    const [dx, dy, dz] = placedDeltaValues();
+    if (![dx, dy, dz].every(Number.isFinite)) {
+      window.showStudioToast?.(
+        "Array Selected: ΔX/ΔY/ΔZ (array step) must be numbers (metres, empty is not 0).", true);
+      return { ok: false };
+    }
+    if (!dx && !dy && !dz) {
+      window.showStudioToast?.(
+        "Array Selected: step is 0/0/0 — copies would stack on the originals. Set a Move Δ step first.", true);
+      return { ok: false };
+    }
+    const res = await placedGroupOp("group_array",
+      { ids, count, dx, dy, dz });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      window.selectedStudioObjectIds = res.array_ids
+        || res.duplicated_ids || [];
+      window.selectedStudioObjectId =
+        window.selectedStudioObjectIds[0] || null;
+      window.recordPlacedObjectHistory?.(
+        `Array ${ids.length} placed object(s) x${count} step (${dx}, ${dy}, ${dz})`);
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Arrayed ${ids.length} object(s): ${res.changed_count} copies (${count} step(s) of ${dx}, ${dy}, ${dz}) — copies are now selected`
+        + (res.ai_rebound !== undefined
+          ? `; AI ids rebound for ${res.ai_rebound} copy/copies` : "")
+        + (res.story_ids_cleared
+          ? `; story_id cleared on ${res.story_ids_cleared} copy/copies (must stay unique).`
+          : "."),
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Array selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  // Paket AE: copy/paste placed objects.  The clipboard is a
+  // snapshot (window.studioPlacedClipboard) that survives a
+  // level switch, so a built base can be pasted into another
+  // level; the backend group_paste op validates every entry,
+  // clears story_id, never reads clipboard AI ids and rebinds
+  // LVID/GVID at the paste position (ai_ids_missing is reported
+  // honestly when no level.ai is mounted).
+  // Paket AG: the clipboard also survives a browser restart via
+  // localStorage (this browser only, nothing leaves the machine).
+  // story_id is never persisted.  A stored value is restored
+  // only if it passes the same shape/caps the backend enforces
+  // (<=1000 objects, string caps, finite numbers, scale bounds);
+  // anything else is ignored, never half-restored.  If storage
+  // is blocked/full, copy still works for the session and the
+  // toast says it was not persisted.
+  const PLACED_CLIPBOARD_STORAGE_KEY =
+    "anomaly_studio_placed_clipboard_v1";
+  function validatedStoredClipboard(raw) {
+    let data;
+    try { data = JSON.parse(raw || "null"); } catch (e) { return null; }
+    if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+    if (typeof data.source_level !== "string"
+        || data.source_level.length > 128) return null;
+    if (!Array.isArray(data.objects) || !data.objects.length
+        || data.objects.length > 1000) return null;
+    const caps = { name: 256, section: 128, mesh: 512,
+                   category: 64, group: 64 };
+    const objects = [];
+    for (const o of data.objects) {
+      if (!o || typeof o !== "object" || Array.isArray(o)) return null;
+      const entry = { story_id: "" };
+      for (const [key, cap] of Object.entries(caps)) {
+        const val = o[key] ?? (key === "category" ? "npc" : "");
+        if (typeof val !== "string" || val.length > cap) return null;
+        entry[key] = val;
+      }
+      if (!entry.section.trim()) return null;
+      for (const key of ["x", "y", "z", "rot_y", "scale"]) {
+        const val = o[key] ?? (key === "scale" ? 1 : 0);
+        if (typeof val !== "number" || !Number.isFinite(val)) return null;
+        entry[key] = val;
+      }
+      if (entry.scale < 0.05 || entry.scale > 20) return null;
+      objects.push(entry);
+    }
+    return { source_level: data.source_level, objects };
+  }
+  window.studioPlacedClipboard = null;
+  try {
+    window.studioPlacedClipboard = validatedStoredClipboard(
+      localStorage.getItem(PLACED_CLIPBOARD_STORAGE_KEY));
+  } catch (e) { window.studioPlacedClipboard = null; }
+  window.studioPlacedClipboardRestored =
+    Boolean(window.studioPlacedClipboard);
+
+  window.copySelectedPlacedGroup = function () {
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Copy Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const byId = new Map((window.placedStudioObjects || [])
+      .map((o) => [o.id, o]));
+    const objects = ids.map((id) => byId.get(id)).filter(Boolean)
+      .map((o) => ({
+        name: o.name || "", section: o.section || "",
+        mesh: o.mesh || "", category: o.category || "npc",
+        group: o.group || "",
+        x: o.x, y: o.y, z: o.z,
+        rot_y: o.rot_y || 0, scale: o.scale ?? 1,
+        story_id: o.story_id || "",
+      }));
+    window.studioPlacedClipboard = {
+      source_level: window.currentLevel || "l01_escape",
+      objects,
+    };
+    let persisted = false;
+    try {
+      localStorage.setItem(PLACED_CLIPBOARD_STORAGE_KEY, JSON.stringify({
+        source_level: window.studioPlacedClipboard.source_level,
+        objects: objects.map((o) => ({ ...o, story_id: "" })),
+      }));
+      persisted = true;
+    } catch (e) { persisted = false; }
+    refreshPlacedGroupOptions();
+    window.showStudioToast?.(
+      `Copied ${objects.length} placed object(s) from ${window.studioPlacedClipboard.source_level} — Paste (Ctrl+V) inserts them here or on another level, offset by Move Δ. story_id/AI ids are not copied.`
+      + (persisted
+        ? " Clipboard is stored in this browser and survives a restart."
+        : " Note: browser storage is blocked/full, so this clipboard only lives for this session."),
+      !persisted);
+    return { ok: true, count: objects.length };
+  };
+
+  window.pastePlacedClipboard = async function () {
+    const clip = window.studioPlacedClipboard;
+    if (!clip || !clip.objects.length) {
+      window.showStudioToast?.(
+        "Paste: clipboard is empty — Copy Selected (Ctrl+C) first.", true);
+      return { ok: false };
+    }
+    const [dx, dy, dz] = placedDeltaValues();
+    if (![dx, dy, dz].every(Number.isFinite)) {
+      window.showStudioToast?.(
+        "Paste: ΔX/ΔY/ΔZ (paste offset) must be numbers (metres, empty is not 0).", true);
+      return { ok: false };
+    }
+    const res = await placedGroupOp("group_paste", {
+      objects: clip.objects, source_level: clip.source_level,
+      dx, dy, dz,
+    });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      window.selectedStudioObjectIds = res.pasted_ids || [];
+      window.selectedStudioObjectId =
+        window.selectedStudioObjectIds[0] || null;
+      window.recordPlacedObjectHistory?.(
+        `Paste ${res.changed_count} placed object(s) on ${res.level}`
+        + (res.cross_level ? ` (from ${res.source_level})` : ""));
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Pasted ${res.changed_count} object(s) on ${res.level}`
+        + (res.cross_level ? ` (copied from ${res.source_level})` : "")
+        + ` offset by (${dx}, ${dy}, ${dz}) — pasted objects are now selected`
+        + `; AI ids rebound for ${res.ai_rebound}`
+        + (res.ai_ids_missing
+          ? `, ${res.ai_ids_missing} without fresh AI ids (no level.ai mounted — move/snap them after mounting so the export ids match)`
+          : "")
+        + (res.story_ids_cleared
+          ? `; story_id cleared on ${res.story_ids_cleared} (must stay unique).`
+          : "."),
+        Boolean(res.ai_ids_missing));
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Paste failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  window.selectAllPlacedObjects = function () {
+    // Selects what the search/group filter shows on this level;
+    // the toast says filtered-vs-total so a filtered Select All
+    // never silently pretends to be the whole level.
+    const shown = filteredPlacedObjects();
+    const total = (window.placedStudioObjects || []).length;
+    if (!shown.length) {
+      window.showStudioToast?.(
+        total
+          ? "Select All: no placed objects match the current search/group filter."
+          : "Select All: no placed objects on this level.",
+        true);
+      return { ok: false };
+    }
+    window.selectedStudioObjectIds = shown.map((o) => o.id);
+    window.selectedStudioObjectId = shown[0].id;
+    renderPlaced3DObjectsOnMap();
+    window.showStudioToast?.(
+      shown.length === total
+        ? `Selected all ${total} placed object(s) on this level.`
+        : `Selected ${shown.length} of ${total} placed object(s) (search/group filter active — clear it to select the whole level).`,
+      false);
+    return { ok: true, count: shown.length, total };
+  };
+
+  window.deleteSelectedPlacedGroup = async function () {
+    // Paket Y: atomic multi-delete, one undo step.  Confirm first
+    // (names capped); backend refuses the whole delete if any
+    // object sits in a locked group.
+    const ids = effectiveSelectedPlacedIds();
+    if (!ids.length) {
+      window.showStudioToast?.(
+        "Delete Selected: select placed object(s) first (Ctrl/Cmd+click for multi-select).", true);
+      return { ok: false };
+    }
+    const names = (window.placedStudioObjects || [])
+      .filter((o) => ids.includes(o.id))
+      .map((o) => o.name || o.id);
+    const shown = names.slice(0, 10).join(", ")
+      + (names.length > 10 ? `, … (+${names.length - 10} more)` : "");
+    const confirmed = await window.studioConfirm({
+      title: `Delete ${ids.length} placed object(s)?`,
+      message: `${shown}\nOne undo step (Ctrl+Z) restores them.`,
+      confirmLabel: "Delete",
+    });
+    if (!confirmed) {
+      return { ok: false, cancelled: true };
+    }
+    const res = await placedGroupOp("group_delete", { ids });
+    if (res && res.ok) {
+      window.placedStudioObjects = res.objects
+        || window.placedStudioObjects;
+      syncPlacedGroupState(res);
+      window.selectedStudioObjectIds = [];
+      window.selectedStudioObjectId = null;
+      window.recordPlacedObjectHistory?.(
+        `Delete ${res.changed_count} placed object(s)`);
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Deleted ${res.changed_count} object(s) — Ctrl+Z undoes.`,
+        false);
+    } else {
+      renderPlaced3DObjectsOnMap();
+      window.showStudioToast?.(
+        `Delete selected failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
+        true);
+    }
+    return res;
+  };
+
+  // Selected placed object wins; otherwise the selected level spawn.
+  function currentBindingTarget() {
+    const obj = (window.placedStudioObjects || [])
+      .find((o) => o.id === window.selectedStudioObjectId);
+    if (obj) {
+      return { kind: "placed", refId: obj.id, obj,
+               label: `${obj.name || obj.id} [${obj.section || ""}]`,
+               refIds: [obj.id, obj.name, obj.story_id] };
+    }
+    const spawns = (typeof currentSpawns !== "undefined" &&
+                    Array.isArray(currentSpawns)) ? currentSpawns : [];
+    const idx = (typeof selectedSpawnIndex !== "undefined")
+      ? selectedSpawnIndex : -1;
+    const sp = idx >= 0 ? spawns[idx] : null;
+    if (sp) {
+      const nm = sp.entity_name || sp.name || "";
+      if (nm) {
+        return { kind: "spawn", refId: nm, obj: sp,
+                 label: `${nm} [${sp.section_name || sp.section || ""}]`,
+                 refIds: [nm, sp.story_id] };
+      }
+    }
+    return null;
+  }
+
+  window.refreshPlacedQuestBinding = function () {
+    const status = document.getElementById("placedQuestBindStatus");
+    const sel = document.getElementById("selBindQuestNode");
+    if (!status || !sel) return;
+    const target = currentBindingTarget();
+    const nodes = window.questNodesForBinding
+      ? window.questNodesForBinding() : [];
+    const curSel = sel.value;
+    sel.innerHTML = `<option value="">-- Bind quest node to selection --</option>` +
+      nodes.map((n) =>
+        `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)} — ${escapeHtml(n.title)}${n.bound_object_id ? ` (bound: ${escapeHtml(n.bound_object_id)})` : ""}</option>`
+      ).join("");
+    if ([...sel.options].some((o) => o.value === curSel)) sel.value = curSel;
+    if (!target) {
+      status.textContent = nodes.length
+        ? "Select a placed object or spawn to see bound quests."
+        : "No quest graph loaded yet — open the Quests tab first, then bind from here.";
+      return;
+    }
+    const bound = window.questNodesBoundTo
+      ? window.questNodesBoundTo(target.refIds) : [];
+    status.innerHTML = bound.length
+      ? `<b>${escapeHtml(target.label)}</b> bound to: ` +
+        bound.map((n) =>
+          `<a href="#" class="placed-bound-quest" data-nid="${escapeHtml(n.id)}" style="color:#d6a055;" title="Open in Quests tab">${escapeHtml(n.id)}</a>`
+        ).join(", ")
+      : `<b>${escapeHtml(target.label)}</b> — no quest bound yet.`;
+    status.querySelectorAll(".placed-bound-quest").forEach((a) => {
+      a.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        window.openQuestNodeInQuestTab?.(a.dataset.nid);
+      });
+    });
+  };
+
+  window.bindSelectedObjectToQuest = function () {
+    const target = currentBindingTarget();
+    const nodeId = document.getElementById("selBindQuestNode")?.value || "";
+    if (!target) {
+      window.showStudioToast?.("Bind: select a placed object or spawn first.", true);
+      return { ok: false };
+    }
+    if (!nodeId) {
+      window.showStudioToast?.("Bind: choose a quest node first (load a graph in the Quests tab if the list is empty).", true);
+      return { ok: false };
+    }
+    const res = window.bindQuestNodeToObject
+      ? window.bindQuestNodeToObject(nodeId, target.kind, target.refId, target.obj)
+      : { ok: false };
+    if (res && res.ok) {
+      window.showStudioToast?.(
+        `Bound quest "${nodeId}" to ${target.label} (${res.guidedField} filled; open the quest inspector to regenerate target/condlist, then Save).`, false);
+      window.refreshPlacedQuestBinding();
+    } else {
+      window.showStudioToast?.(`Bind failed: quest node "${nodeId}" not found in the loaded graph.`, true);
+    }
+    return res;
+  };
+
+  // NPC/item placeholder silhouettes: placed objects must never be
+  // invisible just because a base-game mesh is not mounted.  The
+  // placeholder shows immediately, carries the role as a label, and
+  // is removed as soon as the real OGF model loads.
+  function placedRoleLabel(o) {
+    const s = `${o.role || ""} ${o.category || ""} ${o.section || ""} ${o.name || ""}`.toLowerCase();
+    if (s.includes("trader")) return "NPC · Trader";
+    if (s.includes("mechanic")) return "NPC · Mechanic";
+    if (s.includes("guard")) return "NPC · Guard";
+    if (s.includes("patrol")) return "NPC · Patrol";
+    if (s.includes("campfire")) return "Campfire";
+    if (s.includes("personal_box") || s.includes("inventory_box") || s.includes("stash")) return "Personal stash";
+    if (s.includes("sleep")) return "Sleeping place";
+    if (s.includes("workbench") || s.includes("toolkit")) return "Workbench";
+    if ((o.category || "") === "npc" || s.includes("stalker")) return "NPC · Stalker";
+    return (o.category || "Item").replace(/^./, (c) => c.toUpperCase());
+  }
+  function placedLabelSprite(THREE, text) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512; canvas.height = 96;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "rgba(41,45,48,0.88)";
+    ctx.fillRect(0, 0, 512, 96);
+    ctx.strokeStyle = "#c58a3a"; ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 506, 90);
+    ctx.fillStyle = "#f2ede3";
+    ctx.font = "bold 40px sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(text, 256, 50, 480);
+    const tex = new THREE.CanvasTexture(canvas);
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial(
+      { map: tex, depthTest: false, transparent: true }));
+    spr.scale.set(1.7, 0.32, 1);
+    spr.renderOrder = 995;
+    return spr;
+  }
+  function buildPlacedPlaceholder(THREE, o) {
+    const label = placedRoleLabel(o);
+    const g = new THREE.Group();
+    g.name = "PlacedPlaceholder";
+    const mat = (c) => new THREE.MeshBasicMaterial({ color: c });
+    const olive = mat(0x51583b), petrol = mat(0x174b50),
+      amber = mat(0xc58a3a), concrete = mat(0x777873),
+      graphite = mat(0x292d30);
+    const add = (geom, material, x, y, z, rx, ry, rz) => {
+      const m = new THREE.Mesh(geom, material);
+      m.position.set(x, y, z);
+      if (rx) m.rotation.x = rx;
+      if (ry) m.rotation.y = ry;
+      if (rz) m.rotation.z = rz;
+      m.userData = { studioObjectId: o.id, placedObject: o };
+      g.add(m); return m;
+    };
+    if (label.startsWith("NPC")) {
+      // Humanoid silhouette ~1.8 m: legs, torso, arms, head, backpack.
+      add(new THREE.BoxGeometry(0.18, 0.8, 0.22), graphite, -0.13, 0.4, 0);
+      add(new THREE.BoxGeometry(0.18, 0.8, 0.22), graphite, 0.13, 0.4, 0);
+      add(new THREE.BoxGeometry(0.52, 0.68, 0.3), olive, 0, 1.14, 0);
+      add(new THREE.BoxGeometry(0.14, 0.62, 0.18), olive, -0.36, 1.12, 0, 0, 0, 0.12);
+      add(new THREE.BoxGeometry(0.14, 0.62, 0.18), olive, 0.36, 1.12, 0, 0, 0, -0.12);
+      add(new THREE.SphereGeometry(0.17, 12, 10), concrete, 0, 1.66, 0);
+      add(new THREE.ConeGeometry(0.21, 0.3, 12), petrol, 0, 1.82, 0);
+      add(new THREE.BoxGeometry(0.42, 0.55, 0.2), petrol, 0, 1.18, -0.26);
+      add(new THREE.BoxGeometry(0.56, 0.1, 0.34), amber, 0, 1.46, 0);
+    } else if (label === "Campfire") {
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        add(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6), graphite,
+          Math.cos(a) * 0.22, 0.1, Math.sin(a) * 0.22,
+          Math.PI / 2.4, 0, a);
+      }
+      add(new THREE.ConeGeometry(0.34, 0.95, 10),
+        new THREE.MeshBasicMaterial({ color: 0xc58a3a, transparent: true, opacity: 0.9 }),
+        0, 0.62, 0);
+      add(new THREE.ConeGeometry(0.18, 0.6, 10),
+        new THREE.MeshBasicMaterial({ color: 0xf2c14e, transparent: true, opacity: 0.95 }),
+        0, 0.55, 0);
+    } else if (label === "Sleeping place") {
+      add(new THREE.BoxGeometry(0.75, 0.18, 2.0), petrol, 0, 0.1, 0);
+      add(new THREE.BoxGeometry(0.6, 0.14, 0.45), concrete, 0, 0.16, -0.72);
+      add(new THREE.BoxGeometry(0.78, 0.06, 0.5), amber, 0, 0.2, 0.55);
+    } else if (label === "Workbench") {
+      add(new THREE.BoxGeometry(1.5, 0.12, 0.8), concrete, 0, 0.82, 0);
+      [[-0.65, -0.3], [0.65, -0.3], [-0.65, 0.3], [0.65, 0.3]].forEach(([x, z]) =>
+        add(new THREE.BoxGeometry(0.1, 0.82, 0.1), graphite, x, 0.41, z));
+      add(new THREE.BoxGeometry(0.55, 0.28, 0.4), amber, 0.25, 1.02, 0);
+    } else {
+      // Stash / generic item: solid crate with amber lid stripe.
+      add(new THREE.BoxGeometry(0.85, 0.6, 0.65), olive, 0, 0.3, 0);
+      add(new THREE.BoxGeometry(0.9, 0.12, 0.7), petrol, 0, 0.66, 0);
+      add(new THREE.BoxGeometry(0.92, 0.08, 0.18), amber, 0, 0.45, 0);
+    }
+    const spr = placedLabelSprite(THREE, label);
+    spr.position.y = label.startsWith("NPC") ? 2.2 : 1.15;
+    spr.userData = { studioObjectId: o.id, placedObject: o };
+    g.add(spr);
+    g.traverse((c) => { c.userData = { studioObjectId: o.id, placedObject: o }; });
+    return g;
+  }
+  window.buildPlacedPlaceholder = buildPlacedPlaceholder;
+  window.placedRoleLabel = placedRoleLabel;
+
+  window.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;
+  function renderPlaced3DObjectsOnMap() {
+    refreshPlacedEntityListDropdown();
+    const scene = window.mapScene;
+    const THREE = window.THREE;
+    if (!scene || !THREE) return;
+    if (window.transformControl && window.transformControl.object?.userData?.studioObjectId) {
+      window.transformControl.detach();
+    }
+    if (studioPlacementGroup3D) {
+      scene.remove(studioPlacementGroup3D);
+      window.disposeStudioObject3D?.(studioPlacementGroup3D);
+    }
+    studioPlacementGroup3D = new THREE.Group();
+    studioPlacementGroup3D.name = "StudioPlacedObjects3D";
+    window.studioPlacementGroup3D = studioPlacementGroup3D;
+
+    // Paket N: hidden groups leave the 3D viewport (they stay in
+    // the list above and in exports), on top of the layer filter.
+    const filtered = filteredPlacedObjects();
+    const wire3d = window.StudioQuestWire;
+    const shownIn3D = wire3d
+      ? wire3d.placedObjectsShownIn3D(
+          placedFilterState().hideNonMatching
+            ? filtered : (window.placedStudioObjects || []),
+          window.placedGroupState || {})
+      : (placedFilterState().hideNonMatching
+          ? filtered : (window.placedStudioObjects || []));
+    const selectedIdSet = new Set(effectiveSelectedPlacedIds());
+    const multiSelected = selectedIdSet.size > 1;
+    shownIn3D.forEach((o) => {
+      const isSel = o.id === window.selectedStudioObjectId;
+      const isMulti = !isSel && selectedIdSet.has(o.id);
+      const g = new THREE.Group();
+      g.position.set(o.x || 0, o.y || 0, o.z || 0);
+      g.rotation.y = ((o.rot_y || 0) * Math.PI) / 180;
+      const sc = o.scale || 1.0;
+      g.scale.set(sc, sc, sc);
+      g.userData = { studioObjectId: o.id, placedObject: o };
+
+      // 1. SDK Ground Ring + Facing Direction Cone (shared geom/materials)
+      const shared = placedSharedAssets(THREE);
+      const isLocked = isPlacedLockedUI(o);
+      const ringMesh = new THREE.Mesh(
+        shared.ringGeom,
+        isSel ? shared.ringMatSel
+          : isMulti ? shared.ringMatMulti
+          : isLocked ? shared.ringMatLocked : shared.ringMat);
+      ringMesh.position.y = 0.03;
+      ringMesh.renderOrder = 990;
+      ringMesh.userData = { studioObjectId: o.id, placedObject: o };
+      g.add(ringMesh);
+
+      const dirMesh = new THREE.Mesh(
+        shared.dirGeom,
+        isSel ? shared.dirMatSel
+          : isMulti ? shared.dirMatMulti
+          : isLocked ? shared.dirMatLocked : shared.dirMat);
+      dirMesh.position.set(0, 0.08, 0.78);
+      dirMesh.renderOrder = 991;
+      dirMesh.userData = { studioObjectId: o.id, placedObject: o };
+      g.add(dirMesh);
+
+      // 2. Fallback wireframe cage (shown immediately and kept as subtle selection bounds)
+      const fallbackCage = new THREE.LineSegments(
+        shared.cageGeom,
+        isSel ? shared.cageMatSel
+          : isMulti ? shared.cageMatMulti
+          : isLocked ? shared.cageMatLocked : shared.cageMat);
+      fallbackCage.position.y = 0.6;
+      fallbackCage.userData = { studioObjectId: o.id, placedObject: o };
+      g.add(fallbackCage);
+
+      // 2b. Visible role placeholder until the real mesh loads;
+      // kept (with label) when the mesh is missing from mounted data.
+      const placeholder = buildPlacedPlaceholder(THREE, o);
+      g.add(placeholder);
+
+      // 3. Load and attach the REAL 3D .OGF Model + DDS Texture from VFS!
+      const meshPath = (o.mesh || "").replace(/\\/g, "/");
+      if (meshPath && typeof window.fetchOgfCached === "function" && typeof window.createThreeObjectFromOgfData === "function") {
+        const placedLevel = o.level || window.currentLevel || "l01_escape";
+        const placedModelFailed = () => {
+          // Paket AR: placed objects silently stayed wireframe
+          // cages when their model failed (spawn models already
+          // toast since Paket AO).  Once per level, not per object.
+          if (window._placedModelToastLevel !== placedLevel) {
+            window._placedModelToastLevel = placedLevel;
+            window.showStudioToast?.(
+              "Some placed-object models failed to load -- affected " +
+              "objects show a wireframe cage placeholder. See console.",
+              true);
+          }
+        };
+        window.fetchOgfCached(meshPath, placedLevel).then((data) => {
+          if (!data || data.error) { placedModelFailed(); return; }
+          const ogfObj = window.createThreeObjectFromOgfData(data, o.level || window.currentLevel || "l01_escape", true, false);
+          ogfObj.userData = { ...ogfObj.userData, studioObjectId: o.id, placedObject: o };
+          ogfObj.traverse((child) => {
+            // traverse includes ogfObj itself: merge, never replace,
+            // or invisibleVisual is lost before the check below.
+            child.userData = { ...child.userData, studioObjectId: o.id, placedObject: o };
+          });
+          if (ogfObj.userData.invisibleVisual) {
+            // Engine-invisible visual (glow texture): keep the
+            // role placeholder so the placed object stays visible
+            // and selectable in the editor.
+            window.disposeStudioObject3D?.(ogfObj);
+          } else {
+            g.add(ogfObj);
+            g.remove(placeholder);
+            window.disposeStudioObject3D?.(placeholder);
+          }
+          window.toggleMapLayers?.(); // wireframe/plain also for late OGFs
+          // Adjust selection box to fit real OGF bounding box
+          const box = new THREE.Box3().setFromObject(ogfObj);
+          if (!box.isEmpty()) {
+            const sz = new THREE.Vector3();
+            const center = new THREE.Vector3();
+            box.getSize(sz);
+            box.getCenter(center);
+            g.worldToLocal(center);
+            fallbackCage.scale.set(
+              Math.max(sz.x, 0.35) / 0.75,
+              Math.max(sz.y, 0.35) / 1.2,
+              Math.max(sz.z, 0.35) / 0.75
+            );
+            fallbackCage.position.copy(center);
+            fallbackCage.material = isSel ? shared.cageMatSelLoaded
+              : isMulti ? shared.cageMatMultiLoaded : shared.cageMatHidden;
+          }
+        }).catch((err) => {
+          console.warn("Placed-object model failed:", meshPath, err);
+          placedModelFailed();
+        });
+      }
+
+      studioPlacementGroup3D.add(g);
+
+      // No gizmo for a locked primary or a multi-selection:
+      // dragging would move one object the user did not single out
+      // (or one the backend refuses to move).
+      if (isSel && !multiSelected && !isPlacedLockedUI(o)
+          && window.transformControl && window.editorMode !== "place") {
+        window.transformControl.attach(g);
+      }
+    });
+    scene.add(studioPlacementGroup3D);
+  }
+  window.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;
+
+  // -------------------------------------------------------------------------
+  
+
+export function createStub() { return {}; }

@@ -13,6 +13,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from frontend_shell_sources import read_shell_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
@@ -174,7 +175,7 @@ class TestServerFrontendWiring(unittest.TestCase):
         self.assertIn('"/api/ltx_overrides/diff"', server)
         self.assertIn("ltx_override_diff", server)
         self.assertIn("ltx_override_storage", server)
-        index = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
+        index = read_shell_js()
         for marker in ("ltxDiffPanel", "showLtxDiff", "hideLtxDiff",
                        "/api/ltx_overrides/diff",
                        "Diff unavailable",

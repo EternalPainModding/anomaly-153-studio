@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AI: last window.prompt flows become panels/fields.
 
 Prioritisation (docs/AUDIT.md Paket AI): release blockers still
@@ -171,7 +172,7 @@ console.log(JSON.stringify({
 class TestWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.text = read("studio_pro_tabs.js")
+        cls.text = read_pro_tabs_js()
 
     def test_mod_panel_wiring(self):
         module = read("modules/mod_archive_panel.js")
@@ -213,7 +214,7 @@ class TestWiring(unittest.TestCase):
         # which delegates measurement to ruler_tool.js and bookmark
         # state/CRUD/persistence to camera_bookmarks.js. The monolith
         # keeps only a thin call-time delegate.
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         module = read("modules/pro_toolbar.js")
         cb = read("modules/camera_bookmarks.js")
         for needle in (
@@ -268,7 +269,7 @@ class TestWiring(unittest.TestCase):
 
     def test_panel_buttons_exist(self):
         # Handbook removed 2026-12-21; pin the real buttons instead.
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         self.assertIn("Export All Custom (.zip)", pro)
         module = read("modules/pro_toolbar.js")
         for needle in ('saveBtn.textContent = "Save view"', 'deleteBtn.textContent = "Delete view"'):

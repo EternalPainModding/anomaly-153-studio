@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """String/structure regression tests for the frontend audit (Fix Team C).
 
 Frontend modules are browser scripts without a test harness; these tests
@@ -7,7 +8,9 @@ pin the verified audit findings as structural invariants
 import pathlib
 import re
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 
@@ -16,9 +19,10 @@ def read(name):
     return (FE / name).read_text(encoding="utf-8")
 
 
-INDEX = read("index.html")
-PRO = read("studio_pro_tabs.js")
-V010 = read("studio_v010_alpha.js")
+INDEX_HTML = read("index.html")
+INDEX = read_shell_js()
+PRO = read_pro_tabs_js()
+V010 = read_v010_alpha_js()
 CONSOLE = read("modules/console_panel.js")
 SEG = read("studio_segment_nav.js")
 PLAY = read("studio_play_mode.js")
@@ -40,7 +44,7 @@ class TestLevelLoadRace(unittest.TestCase):
     def test_save_blocked_while_loading_or_level_mismatch(self):
         self.assertIn("loadedLevelName", INDEX)
         self.assertRegex(INDEX, r"levelLoading")
-        self.assertIn("btnSaveSpawns", INDEX)
+        self.assertIn("btnSaveSpawns", INDEX_HTML)
 
     def test_autosave_bound_to_level_and_snapshot(self):
         self.assertIn("boundLevel", INDEX)
@@ -73,7 +77,7 @@ class TestShortcutsUndo(unittest.TestCase):
     def test_single_central_undo_handler(self):
         # v010 darf keinen eigenen Ctrl+Z/Y-Handler mehr registrieren.
         self.assertNotRegex(V010, r'addEventListener\("keydown"[^}]*triggerStudioUndo')
-        self.assertIn("tab-map", INDEX)
+        self.assertIn("tab-map", INDEX_HTML)
 
     def test_json_content_type_for_undo_redo_clear(self):
         for endpoint in ("/api/undo", "/api/redo"):
@@ -107,7 +111,7 @@ class TestSettingsProjectFakeSuccess(unittest.TestCase):
         for endpoint in ("/api/settings", "/api/settings/importable_mods", "/api/settings/import_mod", "/api/settings/browse_dir"):
             self.assertIn(endpoint, MOD)
         # Module is loaded by index.html before the monoliths.
-        self.assertIn('modules/settings_modal.js', INDEX)
+        self.assertIn('modules/settings_modal.js', INDEX_HTML)
         # Monolith keeps only a thin lazy delegate (no inline modal body).
         self.assertIn("window.studioSettingsModal?.open", V010)
         self.assertNotIn("inpSettingAnomalyPath", V010)
@@ -188,7 +192,7 @@ class TestSdk07TabExtracted(unittest.TestCase):
         self.assertIn("Skeletal Animations", read("modules/sdk07_tab.js"))
 
     def test_sdk07_module_script_tag_in_index(self):
-        self.assertIn('src="/modules/sdk07_tab.js?v=m23_slice_16"', INDEX)
+        self.assertIn('src="/modules/sdk07_tab.js?v=m23_slice_16"', INDEX_HTML)
 
 
 class TestQuestPresetsAndPick(unittest.TestCase):
@@ -281,11 +285,11 @@ class Test3dBugs(unittest.TestCase):
         self.assertIn("spawnList", fn)
 
     def test_rotation_degrees_in_inspector(self):
-        self.assertIn("in degrees", INDEX)
+        self.assertIn("in degrees", INDEX_HTML)
         self.assertRegex(INDEX, r"180 / Math\.PI|Math\.PI / 180")
 
     def test_snap_defaults_unified(self):
-        self.assertRegex(INDEX, r'<option value="0\.5"[^>]*selected')
+        self.assertRegex(INDEX_HTML, r'<option value="0\.5"[^>]*selected')
         self.assertIn("chkGridSnap3D", INDEX[INDEX.index("function applyGridSnap"):][:900])
 
     def test_export_deploy_default_exports(self):
@@ -301,8 +305,8 @@ class Test3dBugs(unittest.TestCase):
 class TestModArchivePanelExtracted(unittest.TestCase):
     def test_mod_archive_panel_lives_in_its_own_module(self):
         MOD = read("modules/mod_archive_panel.js")
-        PRO = read("studio_pro_tabs.js")
-        INDEX = read("index.html")
+        PRO = read_pro_tabs_js()
+        INDEX_HTML = read("index.html")
         # Single implementation: factory + singleton + legacy names live in the module.
         self.assertIn("export function createStudioModArchivePanel", MOD)
         self.assertIn("window.studioModArchivePanel", MOD)
@@ -311,7 +315,7 @@ class TestModArchivePanelExtracted(unittest.TestCase):
         self.assertIn("/api/quests/export_mod", MOD)
         self.assertIn("Will write exports/", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/mod_archive_panel.js', INDEX)
+        self.assertIn('/modules/mod_archive_panel.js', INDEX_HTML)
         # The monolith no longer carries the inline panel DOM or its handlers.
         self.assertNotIn("modArchivePanel", PRO)
         self.assertNotIn("ensureModArchivePanel", PRO)
@@ -322,8 +326,8 @@ class TestModArchivePanelExtracted(unittest.TestCase):
 class TestDirPickerExtracted(unittest.TestCase):
     def test_dir_picker_lives_in_its_own_module(self):
         MOD = read("modules/dir_picker.js")
-        V010 = read("studio_v010_alpha.js")
-        INDEX = read("index.html")
+        V010 = read_v010_alpha_js()
+        INDEX = read_shell_js()
         # Single implementation: factory + singleton + legacy delegate live in the module.
         self.assertIn("export function createStudioDirPicker", MOD)
         self.assertIn("window.studioDirPicker", MOD)
@@ -331,7 +335,7 @@ class TestDirPickerExtracted(unittest.TestCase):
         self.assertIn("/api/settings/list_dirs", MOD)
         self.assertIn("v010CrossDirPickerModal", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/dir_picker.js', INDEX)
+        self.assertIn('/modules/dir_picker.js', INDEX_HTML)
         # The monolith no longer carries the inline picker DOM or render loop.
         self.assertNotIn("renderDirView", V010)
         self.assertNotIn("v010CrossDirPickerModal", V010)
@@ -345,13 +349,13 @@ class TestRulerToolExtracted(unittest.TestCase):
     def test_ruler_tool_lives_in_its_own_module(self):
         MOD = read("modules/ruler_tool.js")
         TOOLBAR = read("modules/pro_toolbar.js")
-        PRO = read("studio_pro_tabs.js")
-        INDEX = read("index.html")
+        PRO = read_pro_tabs_js()
+        INDEX = read_shell_js()
         # Single implementation: factory lives in the module.
         self.assertIn("export function createStudioRulerTool", MOD)
         self.assertIn("window.createStudioRulerTool", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/ruler_tool.js', INDEX)
+        self.assertIn('/modules/ruler_tool.js', INDEX_HTML)
         # The monolith no longer carries inline ruler state or drawing logic.
         self.assertNotIn("let rulerActive", PRO)
         self.assertNotIn("let rulerPoints", PRO)
@@ -370,8 +374,8 @@ class TestRulerToolExtracted(unittest.TestCase):
 class TestBoxSelectExtracted(unittest.TestCase):
     def test_box_select_lives_in_its_own_module(self):
         MOD = read("modules/box_select.js")
-        PRO = read("studio_pro_tabs.js")
-        INDEX = read("index.html")
+        PRO = read_pro_tabs_js()
+        INDEX = read_shell_js()
         # Single implementation: factory + window registration live in the module.
         self.assertIn("export function createStudioBoxSelect", MOD)
         self.assertIn("window.createStudioBoxSelect", MOD)
@@ -379,7 +383,7 @@ class TestBoxSelectExtracted(unittest.TestCase):
         self.assertIn("getMarqueeSpawnPositions", MOD)
         self.assertIn("applyMarqueeSpawnSelection", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/box_select.js', INDEX)
+        self.assertIn('/modules/box_select.js', INDEX_HTML)
         # The monolith no longer carries the inline box-select DOM or handlers.
         self.assertNotIn("function setupShiftDragBoxSelection", PRO)
         self.assertNotIn("overlay.id = \"boxSelectOverlay\"", PRO)
@@ -392,8 +396,8 @@ class TestBoxSelectExtracted(unittest.TestCase):
 class TestAutosaveUiExtracted(unittest.TestCase):
     def test_autosave_ui_lives_in_its_own_module(self):
         MOD = read("modules/autosave_ui.js")
-        V010 = read("studio_v010_alpha.js")
-        INDEX = read("index.html")
+        V010 = read_v010_alpha_js()
+        INDEX = read_shell_js()
         # Single implementation: factory + window registration live in the module.
         self.assertIn("export function createStudioAutosaveUI", MOD)
         self.assertIn("window.createStudioAutosaveUI", MOD)
@@ -405,7 +409,7 @@ class TestAutosaveUiExtracted(unittest.TestCase):
         self.assertIn("stopPeriodic", MOD)
         self.assertIn("15000", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/autosave_ui.js', INDEX)
+        self.assertIn('/modules/autosave_ui.js', INDEX_HTML)
         # The monolith delegates at call time instead of carrying inline logic.
         self.assertRegex(V010, r"window\.createStudioAutosaveUI[\s\S]{0,220}window\.studioAutosaveUI")
         self.assertIn("window.studioAutosaveUI.startPeriodic()", V010)
@@ -421,8 +425,8 @@ class TestAutosaveUiExtracted(unittest.TestCase):
 class TestProToolbarExtracted(unittest.TestCase):
     def test_pro_toolbar_lives_in_its_own_module(self):
         MOD = read("modules/pro_toolbar.js")
-        PRO = read("studio_pro_tabs.js")
-        INDEX = read("index.html")
+        PRO = read_pro_tabs_js()
+        INDEX = read_shell_js()
         # Single implementation: factory + window registration live in the module,
         # which delegates to ruler_tool.js and camera_bookmarks.js.
         self.assertIn("export function createStudioPro3DToolbar", MOD)
@@ -440,7 +444,7 @@ class TestProToolbarExtracted(unittest.TestCase):
         self.assertIn("containerEl", MOD)
         self.assertIn("viewportEl", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/pro_toolbar.js', INDEX)
+        self.assertIn('/modules/pro_toolbar.js', INDEX_HTML)
         # The monolith no longer carries the inline toolbar DOM or the
         # ruler/camera wiring logic.
         self.assertNotIn("wrap.innerHTML = `", PRO)
@@ -459,8 +463,8 @@ class TestProToolbarExtracted(unittest.TestCase):
 class TestParticlesPanelExtracted(unittest.TestCase):
     def test_particles_panel_lives_in_its_own_module(self):
         MOD = read("modules/particles_panel.js")
-        PRO = read("studio_pro_tabs.js")
-        INDEX = read("index.html")
+        PRO = read_pro_tabs_js()
+        INDEX = read_shell_js()
         # Single implementation: factory + window registration live in the module.
         self.assertIn("export function createStudioParticlesPanel", MOD)
         self.assertIn("window.createStudioParticlesPanel = createStudioParticlesPanel;", MOD)
@@ -472,7 +476,7 @@ class TestParticlesPanelExtracted(unittest.TestCase):
         self.assertIn("Particle Preview", MOD)
         self.assertIn("Nothing to save: no particle effect selected", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/particles_panel.js', INDEX)
+        self.assertIn('/modules/particles_panel.js', INDEX_HTML)
         # The monolith no longer carries inline particle state or logic.
         self.assertNotIn("let ptAnimId", PRO)
         self.assertNotIn("let ptParticles", PRO)
@@ -492,8 +496,8 @@ class TestParticlesPanelExtracted(unittest.TestCase):
 class TestProjectManagerExtracted(unittest.TestCase):
     def test_project_manager_lives_in_its_own_module(self):
         MOD = read("modules/project_manager.js")
-        V010 = read("studio_v010_alpha.js")
-        INDEX = read("index.html")
+        V010 = read_v010_alpha_js()
+        INDEX = read_shell_js()
         # Single implementation: factory + window registration live in the module.
         self.assertIn("export function createStudioProjectManager", MOD)
         self.assertIn("window.createStudioProjectManager = createStudioProjectManager;", MOD)
@@ -505,7 +509,7 @@ class TestProjectManagerExtracted(unittest.TestCase):
         self.assertIn("/api/projects/generate_lua_spawns", MOD)
         self.assertIn("openExportDb0Modal", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/project_manager.js', INDEX)
+        self.assertIn('/modules/project_manager.js', INDEX_HTML)
         # The monolith no longer carries the inline modal DOM or handlers.
         self.assertNotIn("btnSaveProjManifest", V010)
         self.assertNotIn("btnCreateNewProj", V010)
@@ -522,8 +526,8 @@ class TestProjectManagerExtracted(unittest.TestCase):
 class TestProjectActionsExtracted(unittest.TestCase):
     def test_project_actions_live_in_their_own_module(self):
         MOD = read("modules/project_actions.js")
-        V010 = read("studio_v010_alpha.js")
-        INDEX = read("index.html")
+        V010 = read_v010_alpha_js()
+        INDEX = read_shell_js()
         # Single implementation: factory + window registration live in the module.
         self.assertIn("export function createStudioProjectActions", MOD)
         self.assertIn("window.createStudioProjectActions = createStudioProjectActions;", MOD)
@@ -535,7 +539,7 @@ class TestProjectActionsExtracted(unittest.TestCase):
         self.assertIn(".db0 export failed", MOD)
         self.assertIn("Exported ", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/project_actions.js', INDEX)
+        self.assertIn('/modules/project_actions.js', INDEX_HTML)
         # The monolith no longer carries the inline fetch bodies or badge logic.
         self.assertNotIn("simulate_lua_spawns", V010)
         self.assertNotIn("PASS: ${res.spawned_first_update}", V010)
@@ -549,8 +553,8 @@ class TestProjectActionsExtracted(unittest.TestCase):
 class TestQuestInspectorExtracted(unittest.TestCase):
     def test_quest_inspector_lives_in_its_own_module(self):
         MOD = read("modules/quest_inspector.js")
-        V010 = read("studio_v010_alpha.js")
-        INDEX = read("index.html")
+        V010 = read_v010_alpha_js()
+        INDEX = read_shell_js()
         # Single implementation: factory + window registration live in the module.
         self.assertIn("export function createStudioQuestInspector", MOD)
         self.assertIn("window.createStudioQuestInspector", MOD)
@@ -561,7 +565,7 @@ class TestQuestInspectorExtracted(unittest.TestCase):
         self.assertIn("280px", MOD)
         self.assertIn("780px", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/quest_inspector.js', INDEX)
+        self.assertIn('/modules/quest_inspector.js', INDEX_HTML)
         # The monolith no longer carries the inspector DOM or drag logic
         # (the two remaining ".sidebar-right"/"tab-quests" mentions in v010
         # belong to the map inspector and the QA harness, not this splitter).
@@ -577,8 +581,8 @@ class TestQuestInspectorExtracted(unittest.TestCase):
 class TestSpawnLoadCheckExtracted(unittest.TestCase):
     def test_spawn_load_check_lives_in_its_own_module(self):
         MOD = read("modules/spawn_load_check.js")
-        V010 = read("studio_v010_alpha.js")
-        INDEX = read("index.html")
+        V010 = read_v010_alpha_js()
+        INDEX = read_shell_js()
         # Single implementation: factory + singleton live in the module.
         self.assertIn("export function createStudioSpawnLoadCheck", MOD)
         self.assertIn("window.createStudioSpawnLoadCheck", MOD)
@@ -590,7 +594,7 @@ class TestSpawnLoadCheckExtracted(unittest.TestCase):
         self.assertIn("document.getElementById(\"packResultLog\")", MOD)
         self.assertIn("showStudioToast", MOD)
         # The shell loads the module before the monoliths.
-        self.assertIn('/modules/spawn_load_check.js', INDEX)
+        self.assertIn('/modules/spawn_load_check.js', INDEX_HTML)
         # The monolith no longer carries the inline fetch / toast / pack-log logic.
         self.assertNotIn('fetch("/api/spawn_load_check"', V010)
         self.assertNotIn("pass_count", V010)
@@ -617,7 +621,7 @@ class TestXssAndMisc(unittest.TestCase):
         self.assertNotIn('autosave_ready: "Autosave: ON"', V010)
 
     def test_bookmarks_defensive_parse(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         toolbar = read("modules/pro_toolbar.js")
         mod = read("modules/camera_bookmarks.js")
         iv = read("modules/input_validation.js")

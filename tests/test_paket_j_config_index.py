@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket J: config index for NPC/item/squad/task/dialog/string
 references, per-kind validator resolution, give_task simulation
 start conditions, functor-gate honesty, Promzone base validation
@@ -366,8 +367,7 @@ class TestPromzoneAgainstIndex(unittest.TestCase):
 
 class TestFrontendWiring(unittest.TestCase):
     def test_config_index_ui_present(self):
-        js = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(
-            encoding="utf-8")
+        js = read_pro_tabs_js()
         for needle in ("config_index", "Config index:",
                        "functor gates not evaluated",
                        "waiting for give_task",

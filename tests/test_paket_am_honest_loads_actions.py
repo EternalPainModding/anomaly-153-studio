@@ -1,3 +1,4 @@
+from pro_tabs_sources import read_pro_tabs_js
 """Paket AM: honest loads/actions, next layer after Paket AL.
 
 Found scanning for the largest remaining solvable items:
@@ -24,7 +25,9 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+from frontend_shell_sources import read_shell_js
 
+from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 
@@ -49,7 +52,7 @@ def run_node(code):
 
 class TestIndexListAndExportHonesty(unittest.TestCase):
     def _run(self, fetch_impl):
-        index = read("index.html")
+        index = read_shell_js()
         helper = extract(index, "const pathListState",
                          "async function searchOgfList")
         ogf = extract(index, "async function searchOgfList",
@@ -57,7 +60,7 @@ class TestIndexListAndExportHonesty(unittest.TestCase):
         ltx = extract(index, "async function searchLtxList",
                       "async function loadLtxFile")
         db0 = extract(index, "async function buildDbArchive",
-                      "window.addEventListener('DOMContentLoaded'")
+                      "export function createStub")
         code = f"""
 const els = {{}};
 function mkEl(id) {{
@@ -159,13 +162,13 @@ class TestDirPickerTruncation(unittest.TestCase):
 
 class TestWiringPins(unittest.TestCase):
     def test_overview_failure_not_empty_installation(self):
-        index = read("index.html")
+        index = read_shell_js()
         self.assertIn("Level overview could not be loaded", index)
         self.assertIn("do not change paths for this", index)
         self.assertIn("!Array.isArray(data.levels)", index)
 
     def test_spawn_check_and_lua_sim_no_fake_pass(self):
-        v010 = read("studio_v010_alpha.js")
+        v010 = read_v010_alpha_js()
         MOD = read("modules/project_actions.js")
         SPAWN = read("modules/spawn_load_check.js")
         # M2.3 slice 21: window.runStudioSpawnLoadCheck moved to
@@ -200,7 +203,7 @@ class TestWiringPins(unittest.TestCase):
         self.assertNotIn("simulate_lua_spawns", v010)
 
     def test_silent_settings_paths_now_speak(self):
-        v010 = read("studio_v010_alpha.js")
+        v010 = read_v010_alpha_js()
         MOD = read("modules/settings_modal.js")
         DIR = read("modules/dir_picker.js")
         PM = read("modules/project_manager.js")
@@ -239,7 +242,7 @@ class TestWiringPins(unittest.TestCase):
         self.assertRegex(v010, r"window\.openCrossPlatformDirPicker[\s\S]{0,120}window\.studioDirPicker")
 
     def test_quest_and_particle_loads(self):
-        pro = read("studio_pro_tabs.js")
+        pro = read_pro_tabs_js()
         module = read("modules/particles_panel.js")
         self.assertIn("overview.ok === false", pro)
         self.assertIn("Quest presets could not be loaded", pro)
