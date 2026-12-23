@@ -31,6 +31,9 @@ class TestEsModuleGlobalBridges(unittest.TestCase):
         self.assertIn("window.initOgf3D?.()", src)
         self.assertIn("publishMapSpawnBridge", src)
         self.assertIn("installMapSpawnWindowAccessors", src)
+        self.assertIn("syncMapSpawnStoreFromLocals", src)
+        self.assertNotRegex(src, r"window\.currentSpawns\s*=")
+        self.assertIn('set: (v) =>', src)
 
     def test_placement_exports_runtime_bridges(self):
         src = read_mod("placement_3d_workspace.js")

@@ -21,13 +21,8 @@ let multiSelectedSpawnIndices = new Set();
 const RAD2DEG = 180 / Math.PI;
 const DEG2RAD = Math.PI / 180;
 
-function publishMapSpawnBridge() {
+function syncMapSpawnStoreFromLocals() {
   if (typeof window === "undefined") return;
-  window.currentSpawns = currentSpawns;
-  window.selectedSpawnIndex = selectedSpawnIndex;
-  window.spawnGroup = spawnGroup;
-  window.spawnOgfGroup = spawnOgfGroup;
-  window.currentLevel = currentLevel;
   window.studioStore?.syncMapSpawn?.({
     level: currentLevel,
     spawns: currentSpawns,
@@ -37,20 +32,39 @@ function publishMapSpawnBridge() {
   });
 }
 
+function publishMapSpawnBridge() {
+  if (typeof window === "undefined") return;
+  syncMapSpawnStoreFromLocals();
+}
+
 function installMapSpawnWindowAccessors() {
   if (typeof window === "undefined" || window.__mapSpawnAccessorsInstalled) return;
   window.__mapSpawnAccessorsInstalled = true;
-  const define = (name, getter) => {
+  const defineRW = (name, getLocal, setLocal) => {
     Object.defineProperty(window, name, {
       configurable: true,
       enumerable: true,
-      get: getter,
+      get: getLocal,
+      set: (v) => {
+        setLocal(v);
+        syncMapSpawnStoreFromLocals();
+      },
     });
   };
-  define("currentSpawns", () => currentSpawns);
-  define("selectedSpawnIndex", () => selectedSpawnIndex);
-  define("spawnGroup", () => spawnGroup);
-  define("spawnOgfGroup", () => spawnOgfGroup);
+  defineRW("currentSpawns", () => currentSpawns, (v) => {
+    currentSpawns = Array.isArray(v) ? v : [];
+  });
+  defineRW("selectedSpawnIndex", () => selectedSpawnIndex, (v) => {
+    selectedSpawnIndex = Number(v);
+    if (!Number.isFinite(selectedSpawnIndex)) selectedSpawnIndex = -1;
+    selectedSpawnIndex = Math.trunc(selectedSpawnIndex);
+  });
+  defineRW("spawnGroup", () => spawnGroup, (v) => {
+    spawnGroup = v ?? null;
+  });
+  defineRW("spawnOgfGroup", () => spawnOgfGroup, (v) => {
+    spawnOgfGroup = v ?? null;
+  });
 }
 
 function updateSpawnSaveButtonState() {
