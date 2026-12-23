@@ -45,8 +45,13 @@ class ListNavigationTest(unittest.TestCase):
 
     def test_quest_dialog_particle_caps(self):
         for token in ("_listNavState", "_showMoreHtml", "_groupHeads",
-                      "questShown", "dialogShown", "particleShown"):
+                      "questShown", "dialogShown"):
             self.assertIn(token, PRO)
+        # particleShown now lives in frontend/modules/particles_panel.js (M2.3 slice 22).
+        particles = (ROOT / "frontend" / "modules" / "particles_panel.js").read_text(
+            encoding="utf-8", errors="replace")
+        self.assertIn("particleShown", particles)
+        self.assertNotIn("particleShown", PRO)
 
     def test_spawn_item_ellipsis_layout(self):
         for token in (".spawn-name{", "text-overflow:ellipsis",

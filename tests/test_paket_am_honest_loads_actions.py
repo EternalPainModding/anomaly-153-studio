@@ -240,10 +240,14 @@ class TestWiringPins(unittest.TestCase):
 
     def test_quest_and_particle_loads(self):
         pro = read("studio_pro_tabs.js")
+        module = read("modules/particles_panel.js")
         self.assertIn("overview.ok === false", pro)
         self.assertIn("Quest presets could not be loaded", pro)
-        self.assertIn("!Array.isArray(data.particles)", pro)
-        self.assertIn("catalog failed to load", pro)
+        # Particle load/failure UI moved to the module (M2.3 slice 22).
+        self.assertIn("!Array.isArray(data.particles)", module)
+        self.assertIn("catalog failed to load", module)
+        self.assertNotIn("!Array.isArray(data.particles)", pro)
+        self.assertNotIn("catalog failed to load", pro)
 
 
 if __name__ == "__main__":

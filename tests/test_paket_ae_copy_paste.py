@@ -227,9 +227,12 @@ class TestFrontendWiring(unittest.TestCase):
     def test_no_silent_truncation_left(self):
         tabs = self.read("frontend/studio_pro_tabs.js")
         self.assertNotIn("]).slice(0, 2000)", tabs)
+        module = self.read("frontend/modules/particles_panel.js")
         self.assertIn("Showing first ${filtered.length} of "
-                      "${matching.length} particles", tabs)
-        self.assertIn("No particles match", tabs)
+                      "${matching.length} particles", module)
+        self.assertIn("No particles match", module)
+        self.assertNotIn("Showing first ${filtered.length} of ", tabs)
+        self.assertNotIn("No particles match", tabs)
         # M2.3 slice 16: the SDK07 list render (truncation notice + empty
         # state) moved verbatim into frontend/modules/sdk07_tab.js; the
         # monolith keeps only a thin delegate.

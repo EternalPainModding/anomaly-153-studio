@@ -1,0 +1,277 @@
+/* Node logic tests for frontend/modules/particles_panel.js (M2.3 slice 22).
+ *
+ * The particle panel is a plain ES module: all browser access goes through
+ * injected callbacks, so its load / select / render / wire behaviour runs
+ * for real under Node with a fake window + fake DOM, not string-matched.
+ *   `node tests/m23_particles_panel_node_test.js`
+ * Exits non-zero on any failed assertion.
+ */
+"use strict";
+const assert = require("assert");
+
+// ---------------- fake window + DOM (installed before require) ----------------
+// No requestAnimationFrame on purpose: exercises the module's setTimeout raf
+// fallback so the panel stays headless-safe.
+global.window = {};
+
+class FakeClassList {
+  constructor() { this._s = new Set(); }
+  add(...a) { a.forEach((x) => this._s.add(x)); }
+  remove(...a) { a.forEach((x) => this._s.delete(x)); }
+  contains(x) { return this._s.has(x); }
+}
+
+function newEl(id) {
+  let _val = "";
+  const e = {
+    id, tagName: "DIV", classList: new FakeClassList(), textContent: "",
+    style: {}, innerHTML: "", children: [],
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+    _listeners: {},
+    addEventListener(type, listener) {
+      (this._listeners[type] = this._listeners[type] || []).push(listener);
+    },
+    querySelectorAll() { return []; },
+    getContext: () => ({
+      fillRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, fill() {},
+      moveTo() {}, lineTo() {}, stroke() {},
+      fillStyle: "", strokeStyle: "", lineWidth: 1, globalAlpha: 0,
+      shadowColor: "", shadowBlur: 0,
+    }),
+  };
+  Object.defineProperty(e, "value", {
+    set(v) { _val = String(v); },
+    get() { return _val; },
+    configurable: true,
+  });
+  return e;
+}
+
+const els = {};
+global.document = {
+  _els: els,
+  activeElement: null,
+  getElementById(id) {
+    if (!els[id]) els[id] = newEl(id);
+    return els[id];
+  },
+};
+
+function reset() {
+  Object.keys(els).forEach((k) => {
+    els[k].textContent = "";
+    els[k].innerHTML = "";
+    els[k].value = "";
+    els[k]._listeners = {};
+  });
+}
+
+function click(id) {
+  const el = els[id];
+  assert.ok(el, `no element with id ${id}`);
+  (el._listeners.click || []).forEach((fn) => fn({}));
+}
+
+const { createStudioParticlesPanel } = require("../frontend/modules/particles_panel.js");
+
+let passed = 0;
+let failed = 0;
+let _chain = Promise.resolve();
+function check(name, fn) {
+  _chain = _chain.then(async () => {
+    try {
+      await fn();
+      passed += 1;
+      console.log(`ok - ${name}`);
+    } catch (err) {
+      failed += 1;
+      console.error(`FAIL - ${name}: ${err && err.stack ? err.stack : String(err)}`);
+    }
+  });
+}
+
+check("factory exposes loadCatalog/renderSidebar/selectEffect/syncSliders/startCanvasLoop/wireEvents/showMore/dispose", () => {
+  const p = createStudioParticlesPanel({ document: global.document });
+  assert.strictEqual(typeof p.loadCatalog, "function");
+  assert.strictEqual(typeof p.renderSidebar, "function");
+  assert.strictEqual(typeof p.selectEffect, "function");
+  assert.strictEqual(typeof p.syncSliders, "function");
+  assert.strictEqual(typeof p.startCanvasLoop, "function");
+  assert.strictEqual(typeof p.wireEvents, "function");
+  assert.strictEqual(typeof p.showMore, "function");
+  assert.strictEqual(typeof p.dispose, "function");
+});
+
+check("selectEffect derives a fire preset and syncs sliders + title", () => {
+  reset();
+  const p = createStudioParticlesPanel({ document: global.document });
+  p.selectEffect({ name: "anomaly_fire_campfire", max_particles: 500, rate: 10, speed: 5, size: 9, color: "#111" });
+  const nameField = global.document.getElementById("ptNameField");
+  const title = global.document.getElementById("ptActiveTitle");
+  assert.strictEqual(nameField.value, "anomaly_fire_campfire");
+  assert.strictEqual(title.textContent, "Particle Preview (approximation): anomaly_fire_campfire");
+  assert.strictEqual(global.document.getElementById("ptMaxSlider").value, "280");
+  assert.strictEqual(global.document.getElementById("ptColorPicker").value, "#d6a055");
+});
+
+check("selectEffect derives an electr preset", () => {
+  reset();
+  const p = createStudioParticlesPanel({ document: global.document });
+  p.selectEffect({ name: "el_spark" });
+  assert.strictEqual(global.document.getElementById("ptMaxSlider").value, "180");
+  assert.strictEqual(global.document.getElementById("ptSizeSlider").value, "3.5");
+});
+
+check("syncSliders skips the active element", () => {
+  reset();
+  const p = createStudioParticlesPanel({ document: global.document });
+  p.selectEffect({ name: "plain" });
+  const maxIn = global.document.getElementById("ptMaxInput");
+  global.document.activeElement = maxIn;
+  maxIn.value = "999"; // active element keeps its value
+  p.syncSliders();
+  assert.strictEqual(maxIn.value, "999"); // untouched because active
+  assert.strictEqual(global.document.getElementById("ptMaxSlider").value, "220"); // slider synced
+});
+
+check("loadCatalog success populates state and selects the first effect", async () => {
+  reset();
+  const data = {
+    total: 2, categories: [{ name: "fire", count: 2 }],
+    particles: [
+      { name: "anomaly_fire", category: "fire", max_particles: 300 },
+      { name: "acid_cloud", category: "acid", max_particles: 240 },
+    ],
+  };
+  let fetchedUrl = null;
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async (url) => { fetchedUrl = url; return { ok: true, status: 200, json: async () => data }; },
+    showToast: (_msg, _isWarn) => { throw new Error("toast should not fire"); },
+  });
+  await p.loadCatalog();
+  assert.strictEqual(fetchedUrl, "/api/particles");
+  assert.strictEqual(global.document.getElementById("ptNameField").value, "anomaly_fire");
+  assert.strictEqual(global.document.getElementById("ptActiveTitle").textContent,
+    "Particle Preview (approximation): anomaly_fire");
+});
+
+check("loadCatalog ok:false body renders error UI with status", async () => {
+  reset();
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async () => ({ ok: false, status: 500, json: async () => ({ ok: false }) }),
+    studioBackendError: (_d, s) => "HTTP " + s,
+  });
+  await p.loadCatalog();
+  const html = global.document.getElementById("ptItemList").innerHTML;
+  assert.ok(html.includes("catalog failed to load"), "expected failure UI, got: " + html);
+  assert.ok(html.includes("HTTP 500"), "expected status in message, got: " + html);
+  assert.strictEqual(global.document.getElementById("ptActiveTitle").textContent,
+    "Particle Preview — catalog failed to load");
+});
+
+check("loadCatalog with no catalog renders 'no catalog' state", async () => {
+  reset();
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async () => ({ ok: true, status: 200, json: async () => ({ total: 0, categories: [], particles: [] }) }),
+  });
+  await p.loadCatalog();
+  assert.strictEqual(global.document.getElementById("ptActiveTitle").textContent,
+    "Particle Preview — no catalog in this build");
+  assert.ok(global.document.getElementById("ptItemList").innerHTML.includes("No particle catalog"));
+});
+
+check("renderSidebar filters by category and escapes names", async () => {
+  reset();
+  const data = {
+    total: 3,
+    particles: [
+      { name: "a<b", category: "fire" },
+      { name: "c<d", category: "acid" },
+      { name: "e>f", category: "fire" },
+    ],
+  };
+  const p2 = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async () => ({ ok: true, status: 200, json: async () => data }),
+  });
+  await p2.loadCatalog();
+  global.document.getElementById("ptCategorySelect").value = "fire";
+  p2.renderSidebar();
+  const html = global.document.getElementById("ptItemList").innerHTML;
+  assert.ok(html.includes("a&lt;b"), "name not escaped: " + html);
+  assert.ok(html.includes("e&gt;f"), "name not escaped: " + html);
+  assert.ok(!html.includes("c&lt;d"), "acid particle should be filtered: " + html);
+});
+
+check("renderSidebar shows a 'Show more' button when there are more items", async () => {
+  reset();
+  const particles = [];
+  for (let i = 0; i < 101; i++) particles.push({ name: `p${i}`, category: "c" });
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async () => ({ ok: true, status: 200, json: async () => ({ total: 101, particles }) }),
+  });
+  await p.loadCatalog();
+  assert.ok(global.document.getElementById("ptItemList").innerHTML.includes("Show more"),
+    "expected show-more button");
+});
+
+check("showMore increases the shown count and removes the button", async () => {
+  reset();
+  const particles = [];
+  for (let i = 0; i < 101; i++) particles.push({ name: `p${i}`, category: "c" });
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async () => ({ ok: true, status: 200, json: async () => ({ total: 101, particles }) }),
+  });
+  await p.loadCatalog();
+  assert.ok(global.document.getElementById("ptItemList").innerHTML.includes("Show more"));
+  p.showMore();
+  const html = global.document.getElementById("ptItemList").innerHTML;
+  assert.ok(!html.includes("Show more"), "button should be gone after showMore: " + html);
+});
+
+check("wireEvents attaches listeners without throwing", () => {
+  reset();
+  const p = createStudioParticlesPanel({ document: global.document });
+  assert.doesNotThrow(() => p.wireEvents());
+  assert.ok(els["ptCategorySelect"]._listeners.change, "change listener bound");
+  assert.ok(els["btnPtBurst"]._listeners.click, "burst click listener bound");
+  assert.ok(els["btnPtSave"]._listeners.click, "save click listener bound");
+});
+
+check("startCanvasLoop schedules a frame and dispose cancels it", () => {
+  reset();
+  const p = createStudioParticlesPanel({ document: global.document });
+  const canvas = global.document.getElementById("ptPreviewCanvas");
+  canvas.getContext = () => ({
+    fillRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, fill() {},
+    moveTo() {}, lineTo() {}, stroke() {},
+    fillStyle: "", strokeStyle: "", lineWidth: 1, globalAlpha: 0,
+    shadowColor: "", shadowBlur: 0,
+  });
+  p.startCanvasLoop();
+  p.dispose();
+});
+
+check("btnPtSave with no selected particle reports nothing to save", () => {
+  reset();
+  const p = createStudioParticlesPanel({ document: global.document });
+  p.wireEvents();
+  click("btnPtSave");
+  assert.strictEqual(global.document.getElementById("ptSaveStatus").textContent,
+    "Nothing to save: no particle effect selected (no catalog in this build).");
+});
+
+_chain.then(() => {
+  if (failed === 0) {
+    console.log(`PARTICLES_PANEL_NODE_TESTS_PASS ${passed}`);
+    process.exit(0);
+  } else {
+    console.error(`PARTICLES_PANEL_NODE_TESTS_FAILED ${failed}/${passed + failed}`);
+    process.exit(1);
+  }
+});

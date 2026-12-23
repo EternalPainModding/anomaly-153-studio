@@ -291,11 +291,17 @@ class TestPreviewHonestyWiring(unittest.TestCase):
                       "LTX Configs (1.148)"):
             self.assertNotIn(token, self.pro + self.index)
         for token in ("Particle Preview (2D approximation)",
-                      "no catalog in this build",
                       "does not change the game",
                       "Preview only: this tab shows a prebuilt index",
                       "not in this build"):
             self.assertIn(token, self.pro)
+        # M2.3 slice 22: the particle panel moved to
+        # frontend/modules/particles_panel.js, which renders the honest
+        # "no catalog in this build" state.
+        particles = (ROOT / "frontend" / "modules" / "particles_panel.js").read_text(
+            encoding="utf-8", errors="replace")
+        self.assertIn("no catalog in this build", particles)
+        self.assertNotIn("no catalog in this build", self.pro)
         # M2.3 slice 16: "Validator is not in this build" moved with the
         # SDK07 tab into frontend/modules/sdk07_tab.js.
         sdk07 = (ROOT / "frontend" / "modules" / "sdk07_tab.js").read_text(

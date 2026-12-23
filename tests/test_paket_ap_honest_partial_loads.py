@@ -142,9 +142,13 @@ class TestParticlesOverridesWarning(unittest.TestCase):
             self.assertNotIn("custom_overrides_warning", data)
 
     def test_frontend_surfaces_warning(self):
+        module = read("modules/particles_panel.js")
         pro = read("studio_pro_tabs.js")
-        self.assertIn("data.custom_overrides_warning", pro)
-        self.assertIn("particlesData.custom_overrides_warning", pro)
+        # The particle panel now lives in frontend/modules/particles_panel.js
+        # (M2.3 slice 22); studio_pro_tabs.js only delegates to it.
+        self.assertIn("data.custom_overrides_warning", module)
+        self.assertIn("particlesData.custom_overrides_warning", module)
+        self.assertNotIn("particlesData.custom_overrides_warning", pro)
 
 
 class TestAutosaveStorage(unittest.TestCase):

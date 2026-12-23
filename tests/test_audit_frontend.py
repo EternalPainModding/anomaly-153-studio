@@ -456,6 +456,39 @@ class TestProToolbarExtracted(unittest.TestCase):
         self.assertRegex(PRO, r"window\.createStudioPro3DToolbar[\s\S]{0,700}window\.studioPro3DToolbar\?\.inject\(\)")
 
 
+class TestParticlesPanelExtracted(unittest.TestCase):
+    def test_particles_panel_lives_in_its_own_module(self):
+        MOD = read("modules/particles_panel.js")
+        PRO = read("studio_pro_tabs.js")
+        INDEX = read("index.html")
+        # Single implementation: factory + window registration live in the module.
+        self.assertIn("export function createStudioParticlesPanel", MOD)
+        self.assertIn("window.createStudioParticlesPanel = createStudioParticlesPanel;", MOD)
+        # The module owns the particle catalog fetch, preset presets, slider sync,
+        # 2D canvas preview loop, and pt* DOM wiring.
+        self.assertIn("/api/particles", MOD)
+        self.assertIn('/api/save_particle', MOD)
+        self.assertIn("ptPreviewCanvas", MOD)
+        self.assertIn("Particle Preview", MOD)
+        self.assertIn("Nothing to save: no particle effect selected", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/particles_panel.js', INDEX)
+        # The monolith no longer carries inline particle state or logic.
+        self.assertNotIn("let ptAnimId", PRO)
+        self.assertNotIn("let ptParticles", PRO)
+        self.assertNotIn("let ptConfig", PRO)
+        self.assertNotIn("let particlesData", PRO)
+        self.assertNotIn("let selectedParticle", PRO)
+        self.assertNotIn("function loadParticlesCatalog", PRO)
+        self.assertNotIn("function renderParticlesSidebar", PRO)
+        self.assertNotIn("function wireParticleTabEvents", PRO)
+        self.assertNotIn("particleShown", PRO)
+        # The thin call-time delegate builds the module instance at call time.
+        self.assertRegex(PRO, r"createStudioParticlesPanel[\s\S]{0,220}window\.studioParticlesPanel")
+        self.assertRegex(PRO, r"window\.studioParticlesPanel\?\.loadCatalog\(\)")
+        self.assertRegex(PRO, r"window\.studioParticlesPanel\?\.wireEvents\(\)")
+
+
 class TestProjectManagerExtracted(unittest.TestCase):
     def test_project_manager_lives_in_its_own_module(self):
         MOD = read("modules/project_manager.js")

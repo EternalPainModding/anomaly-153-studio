@@ -142,8 +142,14 @@ class TestHonestSaveSites(unittest.TestCase):
 
     def test_particle_and_eden_save_report_failure(self):
         pro = read("studio_pro_tabs.js")
-        self.assertIn('window.studioFetchJson("/api/save_particle"', pro)
-        self.assertIn("(preset not stored)", pro)
+        module = read("modules/particles_panel.js")
+        # The particle save flow now lives in frontend/modules/particles_panel.js
+        # (M2.3 slice 22); studio_pro_tabs.js only delegates to it.
+        self.assertIn('fetchJson("/api/save_particle"', module)
+        self.assertIn("(preset not stored)", module)
+        self.assertNotIn('window.studioFetchJson("/api/save_particle"', pro)
+        self.assertNotIn("(preset not stored)", pro)
+        # Eden save stays in the monolith.
         self.assertIn('window.studioFetchJson("/api/eden/save"', pro)
         self.assertIn("was NOT saved:", pro)
         # Last native alert fallback is gone from the frontend.
