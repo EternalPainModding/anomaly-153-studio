@@ -167,8 +167,24 @@ class TestWiringPins(unittest.TestCase):
     def test_spawn_check_and_lua_sim_no_fake_pass(self):
         v010 = read("studio_v010_alpha.js")
         MOD = read("modules/project_actions.js")
-        self.assertIn('typeof res.pass_count !== "number"', v010)
-        self.assertIn("No result -- this is not a PASS", v010)
+        SPAWN = read("modules/spawn_load_check.js")
+        # M2.3 slice 21: window.runStudioSpawnLoadCheck moved to
+        # frontend/modules/spawn_load_check.js; v010 keeps only a thin
+        # call-time delegate (no inline fetch, toast, or pack-log logic).
+        # The ok-check-before-PASS-badge ordering (no fake PASS for an
+        # ok:false body) survives in the module.
+        self.assertIn("async function run(", SPAWN)
+        self.assertIn('typeof res.pass_count !== "number"', SPAWN)
+        self.assertIn("No result -- this is not a PASS", SPAWN)
+        self.assertIn("/api/spawn_load_check", SPAWN)
+        self.assertIn("window.studioSpawnLoadCheck", SPAWN)
+        self.assertRegex(
+            v010,
+            r"window\.runStudioSpawnLoadCheck[\s\S]{0,160}window\.studioSpawnLoadCheck\?\.run\(\)",
+        )
+        self.assertNotIn("pass_count", v010)
+        self.assertNotIn('fetch("/api/spawn_load_check"', v010)
+        self.assertNotIn("Spawn & Load Check complete:", v010)
         # M2.3 slice 18: window.runLuaPlacerSimulation moved to
         # frontend/modules/project_actions.js; v010 keeps only a thin
         # call-time delegate. The ok-check-before-PASS-badge ordering (no

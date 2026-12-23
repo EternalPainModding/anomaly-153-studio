@@ -541,6 +541,35 @@ class TestQuestInspectorExtracted(unittest.TestCase):
         )
 
 
+class TestSpawnLoadCheckExtracted(unittest.TestCase):
+    def test_spawn_load_check_lives_in_its_own_module(self):
+        MOD = read("modules/spawn_load_check.js")
+        V010 = read("studio_v010_alpha.js")
+        INDEX = read("index.html")
+        # Single implementation: factory + singleton live in the module.
+        self.assertIn("export function createStudioSpawnLoadCheck", MOD)
+        self.assertIn("window.createStudioSpawnLoadCheck", MOD)
+        self.assertIn("window.studioSpawnLoadCheck", MOD)
+        # The module owns the /api endpoint, the PASS/WARN/FAIL toast, the
+        # console-panel reveal, and the pack-tab result-log write.
+        self.assertIn("/api/spawn_load_check", MOD)
+        self.assertIn("Spawn & Load Check complete:", MOD)
+        self.assertIn("document.getElementById(\"packResultLog\")", MOD)
+        self.assertIn("showStudioToast", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/spawn_load_check.js', INDEX)
+        # The monolith no longer carries the inline fetch / toast / pack-log logic.
+        self.assertNotIn('fetch("/api/spawn_load_check"', V010)
+        self.assertNotIn("pass_count", V010)
+        self.assertNotIn("Spawn & Load Check complete:", V010)
+        self.assertNotIn("setStudioConsoleCollapsed", V010)
+        # The legacy name stays wired as a thin call-time delegate to the module.
+        self.assertRegex(
+            V010,
+            r"window\.runStudioSpawnLoadCheck[\s\S]{0,160}window\.studioSpawnLoadCheck\?\.run\(\)",
+        )
+
+
 class TestXssAndMisc(unittest.TestCase):
     def test_eden_numeric_fields_coerced(self):
         fn = PRO[PRO.index("function showEdenEntityInspector"):]

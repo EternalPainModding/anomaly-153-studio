@@ -239,50 +239,14 @@
 
   // -------------------------------------------------------------------------
   // 5. SPAWN & LOAD CHECK (Query -> Console)
+  //    Delegated to frontend/modules/spawn_load_check.js (M2.3 slice 21):
+  //    the module owns the /api/spawn_load_check fetch, the PASS/WARN/FAIL
+  //    toast, the console-panel reveal, and the pack-tab result log; v010
+  //    keeps only the thin call-time delegate -- zero dead inline copy,
+  //    single implementation in the module.
   // -------------------------------------------------------------------------
   window.runStudioSpawnLoadCheck = async function () {
-    const level = window.currentLevel || "l01_escape";
-    const campaign = document.getElementById("qCampaignSelect")?.value || "tm_escape.ltx";
-    const dialog = window.currentDialogId || "inf_trader_buy_transitions";
-    try {
-      const r = await fetch("/api/spawn_load_check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ level, campaign, dialog }),
-      });
-      const res = await r.json().catch(() => null);
-      // Paket AM: an ok:false body used to toast "complete:
-      // undefined PASS, undefined WARN, undefined FAIL" as a
-      // success (fail_count undefined is not > 0).
-      if (!r.ok || !res || res.ok === false
-          || typeof res.pass_count !== "number") {
-        throw new Error(window.studioBackendError(res, r.status));
-      }
-      await pollConsoleLogs();
-      const panel = document.getElementById("studioConsolePanel");
-      if (panel && window.studioConsolePanel?.isCollapsed()) {
-        window.setStudioConsoleCollapsed(false);
-      }
-      const msg =
-        `Spawn & Load Check complete: ${res.pass_count} PASS, ${res.warn_count} WARN, ${res.fail_count} FAIL`;
-      window.showStudioToast?.(msg, res.fail_count > 0);
-      // Paket S QA-06: the pack tab's own result log must show the
-      // outcome too, not stay on "Ready..." after its button ran.
-      const packLog = document.getElementById("packResultLog");
-      if (packLog) {
-        const lines = (res.checks || []).map(
-          (c) => `[${c.status}] (${c.code || ""}) ${c.msg_en || ""}`.trim());
-        packLog.textContent = [msg, ...lines].join("\n");
-      }
-      return res;
-    } catch (e) {
-      const packLog = document.getElementById("packResultLog");
-      if (packLog) {
-        packLog.textContent =
-          `Spawn & Load Check failed: ${(e && e.message) || e}. No result -- this is not a PASS.`;
-      }
-      window.showStudioToast?.("Spawn & Load Check error: " + ((e && e.message) || e), true);
-    }
+    await window.studioSpawnLoadCheck?.run();
   };
 
   // -------------------------------------------------------------------------

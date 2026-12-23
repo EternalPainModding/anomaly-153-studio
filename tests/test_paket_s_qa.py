@@ -56,14 +56,30 @@ class TestQa05OgfEmptyState(unittest.TestCase):
 
 class TestQa06SpawnCheckPackLog(unittest.TestCase):
     def test_spawn_check_writes_pack_result_log(self):
-        fn = V010[V010.index("window.runStudioSpawnLoadCheck = async"):]
-        fn = fn[: fn.index("window.openCrossPlatformDirPicker")]
-        self.assertIn('document.getElementById("packResultLog")', fn)
+        MOD = read_fe("modules/spawn_load_check.js")
+        # Single implementation: factory + singleton + the /api endpoint live
+        # in the module, not in the monolith (M2.3 slice 21).
+        self.assertIn("export function createStudioSpawnLoadCheck", MOD)
+        self.assertIn("window.studioSpawnLoadCheck", MOD)
+        self.assertIn("/api/spawn_load_check", MOD)
+        self.assertIn('document.getElementById("packResultLog")', MOD)
         # Echte Backend-Felder (rec() in run_spawn_and_load_check).
-        self.assertIn("c.code", fn)
-        self.assertIn("c.msg_en", fn)
+        self.assertIn("c.code", MOD)
+        self.assertIn("c.msg_en", MOD)
         # Toast bleibt bestehen.
-        self.assertIn("showStudioToast", fn)
+        self.assertIn("showStudioToast", MOD)
+        self.assertIn(".run()", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/spawn_load_check.js', INDEX)
+        # v010 keeps only a thin call-time delegate; the inline fetch/toast
+        # body is gone (zero dead inline copy).
+        self.assertRegex(
+            V010,
+            r"window\.runStudioSpawnLoadCheck[\s\S]{0,160}window\.studioSpawnLoadCheck\?\.run\(\)",
+        )
+        self.assertNotIn("pass_count", V010)
+        self.assertNotIn("Spawn & Load Check complete:", V010)
+        self.assertNotIn('fetch("/api/spawn_load_check"', V010)
 
 
 if __name__ == "__main__":
