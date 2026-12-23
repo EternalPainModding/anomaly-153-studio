@@ -928,4 +928,21 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `node --check` clean on `frontend/modules/ltx_editor_tab.js` and `tests/m34_ltx_conflict_ui_node_test.js` (`index.html` is HTML).
 - `py_compile` clean on `tests/test_m34_ltx_conflict_ui.py`.
 - `python3 -m unittest discover -s tests` → **1371 ran, OK (skipped=1, 0 failed)** (baseline 1369 ran; +2 new runner tests, 0 regressions). The "Exception: no vfs in tests" traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated.
+
+## Completed this round — M3.4 `[x]` (LTX & DLTX Editor Full Workflow — 100% complete)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.4 `[~]` → marked `[x]` (all slices complete and verified).
+
+**Finding:** M3.4 is fully implemented in-tree; no code change was needed this round beyond confirming completeness:
+- `POST /api/ltx/validate` live LTX/DLTX section validation (`backend/routes/ltx_dltx.py`, wired via `routes.ltx_dltx.handle_post`) with `DLTX_PLAIN_DUPLICATE_SECTION` conflicts and `DLTX_OVERRIDE_OF_NOTHING` warnings (`tests/test_m34_ltx_validate.py`, 16 tests).
+- Conflict-warning UI in Tab 3 LTX editor (`frontend/modules/ltx_editor_tab.js`: `validateLtx`/`renderLtxValidation`, save blocked on conflict, warnings never block) + Node suite `LTX_CONFLICT_UI_NODE_TESTS_PASS 11` (`tests/test_m34_ltx_conflict_ui.py`).
+- X-Ray Typechecker validation wired into the export pre-flight pipeline via `export_bundle.reference_validation` → `export_service` (gvid/dialog/lua/string-table/ogf-visual checks).
+- Reference Index wiring: `config_index_service.clear_cache()` on LTX save/delete/restore.
+- Export-pipeline wiring: `export_bundle` bundles LTX overrides into the `.db0` export.
+
+**Verification:**
+- `py_compile` clean on `backend/routes/ltx_dltx.py`.
+- `node --check` clean on `frontend/modules/ltx_editor_tab.js` and `tests/m34_ltx_conflict_ui_node_test.js`.
+- `python3 -m unittest discover -s tests` → **1371 ran, OK (skipped=1, 0 failed)** (0 regressions vs. slice 2 baseline).
+- `studio-browser-check` → `ok: true`, 0 page/console/HTTP errors, all 6 tabs clickable, live WebGL canvas (screenshots in `/tmp/studio-browser-check/*.png`).
 - `studio-browser-check` → **`ok: true`, webglSupported true, live WebGL canvas, all 6 tabs clickable, `pageErrors/consoleErrors/httpErrors: []`** (screenshots in `/tmp/studio-browser-check/*.png`).
