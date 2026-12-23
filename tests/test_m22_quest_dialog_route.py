@@ -4,10 +4,10 @@ Direct unit tests for backend/routes/quest_dialog.py (M2.2 slice 2).
 
 These tests call ``quest_dialog.handle_get`` / ``handle_post`` directly with a
 fake request handler.  They deliberately do NOT use
-``server.dispatch_inprocess_request`` -- server.py keeps its own inline copies
-of these handlers (source-stable for the source-text audit tests) and is
-covered by the audit tests; this module is the canonical, directly tested
-implementation of the quest/dialog route group.
+``server.dispatch_inprocess_request`` -- server.py delegates these routes to
+this module (M2.2) and the dead inline copies were removed from server.py;
+this module is the canonical, directly tested implementation of the
+quest/dialog route group.
 
 ``backend/`` is on ``sys.path`` (same as server.py and every other backend
 test) so the route module's top-level imports (``studio_context``-free here;

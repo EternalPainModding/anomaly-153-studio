@@ -410,9 +410,9 @@ class FrontendWiringTests(unittest.TestCase):
             encoding="utf-8")
         self.assertIn("flushQuestGraphPersistence", alpha)
         self.assertIn("resetQuestGraphForProjectSwitch", alpha)
-        server = (ROOT / "backend" / "server.py").read_text(
+        qd = (ROOT / "backend" / "routes" / "quest_dialog.py").read_text(
             encoding="utf-8")
-        self.assertIn('path == "/api/quests/graph"', server)
+        self.assertIn('path == "/api/quests/graph"', qd)
 
 
 if __name__ == "__main__":

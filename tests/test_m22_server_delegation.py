@@ -101,6 +101,18 @@ class TestServerDelegatesToRoutes(unittest.TestCase):
                     mock_handle.assert_called_once()
                     self.assertEqual(mock_handle.call_args[0][1], path)
 
+    def test_no_dead_inline_quest_dialog_get_copies_in_server(self):
+        """M2.2: dead inline copies of quest_dialog GET routes must not linger
+        in server.py (they are unreachable because routes.quest_dialog handles
+        them first in the delegation block)."""
+        src = pathlib.Path(server.__file__).read_text(encoding="utf-8")
+        self.assertNotIn('if path == "/api/quests/graph":', src)
+        self.assertNotIn(
+            'path.startswith("/api/quests/campaign/")', src)
+        self.assertNotIn(
+            'path.startswith("/api/quests/dialog/")', src)
+        self.assertNotIn('path == "/api/loadscreen_tips"', src)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -616,26 +616,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             })
             return
 
-        if path == "/api/quests/graph":
-            # Paket L: persisted whole quest/dialog graph of the
-            # active project (found:false = none saved yet, corrupt
-            # entries are an honest 409, never silently replaced).
-            self.send_service_json(v010_core_service.load_graph_payload(
-                qs.get("kind", ["quest"])[0],
-                qs.get("graph_id", ["custom"])[0],
-                project=qs.get("project", [None])[0]))
-            return
-
-        if path.startswith("/api/quests/campaign/"):
-            fname = unquote(path.split("/api/quests/campaign/")[1])
-            self.send_service_json(quest_logic_service.build_campaign_graph(fname))
-            return
-
-        if path.startswith("/api/quests/dialog/"):
-            did = unquote(path.split("/api/quests/dialog/")[1])
-            self.send_service_json(quest_logic_service.get_dialog_graph(did))
-            return
-
         if path.startswith("/api/quests/download_mod/"):
             zname = sanitize_component(Path(unquote(path.split("/api/quests/download_mod/")[1])).name)
             zpath = ROOT / "exports" / zname
@@ -654,10 +634,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         if path.startswith("/api/eden/"):
             lvl = unquote(path.split("/api/eden/")[1])
             self.send_json(quest_logic_service.get_eden_campaign(lvl))
-            return
-
-        if path == "/api/loadscreen_tips":
-            self.send_json({"tips": quest_logic_service.get_loadscreen_tips()})
             return
 
         if path == "/api/overview":

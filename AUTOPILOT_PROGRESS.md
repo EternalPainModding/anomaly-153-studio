@@ -493,3 +493,20 @@ shared-state handling or a test review):
 - Updated legacy source-text tests to assert modular wiring (roadmap rule): `tests/test_audit_frontend.py` gains `TestAutosaveUiExtracted` (factory/window registration/`/api/autosave`/periodic timer in module; script tag in index.html; delegate wiring; inline badge styling + localStorage init + backup write + inline fetch removed from v010); `tests/test_paket_ap_honest_partial_loads.py` `test_cores_under_node` now runs the extracted module under Node (backup-throws→backend-save-still-runs, toast once per session, throwing-storage toggle safe) and `test_init_getitem_guarded` asserts the module's try/catch storage read; `tests/test_bugfixes_server.py` `test_autosave_badge_checks_response` asserts `autosave_error`/`if (!res.ok)`/error-badge path in the module + v010 delegation.
 - Verified: `node --check` clean on `frontend/modules/autosave_ui.js`, `frontend/studio_v010_alpha.js`, `tests/m23_autosave_ui_node_test.js`; `py_compile` clean on all new/modified `.py`; `python3 -m unittest discover -s tests` → **1250 ran, OK (skipped=1, 0 failed)** (baseline 1247 ran; +3 new tests, 0 regressions); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, WebGL supported, live canvas 1700×1207 px (`/tmp/studio-browser-check/01_initial.png`).
 - Monoliths still above the ~400–500 line target (`studio_pro_tabs.js` 6123, `studio_v010_alpha.js` 3976, `index.html` 4905), so M2.3 stays `[~]` until further slices achieve measurable shrink + clean browser smoke (smoke already green).
+
+## Completed this round — M2.2 finalization: removed last dead inline quest_dialog GET copies from `backend/server.py` (solidifying the already-`[x]` M2.2 item)
+
+**Context / sequence note:** `FEATURE_ROADMAP.md` M2.2 is already marked `[x]` at HEAD, and `AUTOPILOT_PROGRESS.md` confirms the strict active item per top-to-bottom order is **M2.3 `[~]`** (frontend monolith shrink). This round's backend work solidified M2.2's own definition ("no dead sidecar copies"): `server.py` still held unreachable inline copies of the quest_dialog GET routes (`/api/quests/graph`, `/api/quests/campaign/*`, `/api/quests/dialog/*`, `/api/loadscreen_tips`) — dead because `routes.quest_dialog.handle_get` (called first in the M2.2 delegation block at `server.py:517`) returns `True` for all of them before any inline body runs.
+
+**Changes:**
+- `backend/server.py` (−24 lines, 1409→1385): removed the 4 dead inline GET blocks. `v010_core_service`, `quest_logic_service` and `unquote` remain used elsewhere, so no unused imports. Delegation block (`routes.diagnostics → vfs_level → quest_dialog → ltx_dltx → settings_projects`) now flows directly to the remaining inline-only routes (`/api/projects`, …).
+- `tests/test_paket_l_graph_persistence.py`: moved the source-text pin `path == "/api/quests/graph"` from `server.py` to `backend/routes/quest_dialog.py` (the real modular home), per rule 8 — audit tests assert modular wiring, not inline monolith copies.
+- `tests/test_m22_quest_dialog_route.py`: updated docstring to reflect that `server.py` delegates these routes to the module (dead inline copies removed).
+- `tests/test_m22_server_delegation.py`: added `test_no_dead_inline_quest_dialog_get_copies_in_server` guardrail asserting the 4 dead inline expressions are absent from `server.py` source.
+
+**Verification:**
+- `py_compile` clean on all 4 modified files.
+- `python3 -m unittest discover -s tests` → **1253 ran, OK (skipped=1, 0 failed)** (baseline 1250 ran; +3 new tests, 0 regressions). The "Exception: no vfs in tests" traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated.
+- Frontend untouched (no JS changes; no `node --check` / browser check needed).
+
+M2.2 remains `[x]` (now truly no dead sidecar copies). Per strict top-to-bottom order, the active item stays **M2.3 `[~]`** — to be started next round with a small ES-module slice (frontend slices are DOM-entangled and not mixed with backend changes in one round).
