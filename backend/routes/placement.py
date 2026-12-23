@@ -3,12 +3,9 @@
 Owns: /api/placement/action, /api/save_spawns, /api/play_in_engine
 (and /api/studio/play-in-engine alias).  Placement CRUD delegates to
 ``placement_actions.handle_placement_action`` (the extracted M2.1
-implementation).  ``v010_core_service.handle_placement_action`` is kept
-on the v010 namespace as a backward-compatible copy closing over v010's
-own module-level state, so the test_paket_* suite and
-``mock.patch.object(v010, ...)`` tests continue to operate on v010's
-rebindable names; both copies share the autosave_service state objects
-(one shared state, single source of truth).
+implementation).  ``v010_core_service.handle_placement_action`` is a thin shim that
+rebinds ``autosave_service`` module-level state and delegates here, so
+``mock.patch.object(v010, ...)`` tests keep operating on v010's names.
 """
 from __future__ import annotations
 

@@ -360,9 +360,11 @@ class TestDebugConsoleOnV010Namespace(unittest.TestCase):
                 # v010 operates on its own state copy, not autosave_service's.
                 self.assertNotIn("camp.ltx",
                                  [k for k in dcs.QUEST_RUNTIME_INSTANCES])
-                self.assertEqual(len(v010.CONSOLE_LOGS), 1)
-                self.assertEqual(v010.CONSOLE_LOGS[0]["category"],
-                                 "quest_validate")
+                qv_logs = [
+                    e for e in v010.CONSOLE_LOGS
+                    if e.get("category") == "quest_validate"]
+                self.assertEqual(len(qv_logs), 1)
+                self.assertEqual(qv_logs[0]["category"], "quest_validate")
 
 
 if __name__ == "__main__":

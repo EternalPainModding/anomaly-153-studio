@@ -28,9 +28,8 @@ import time
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+import autosave_service  # noqa: E402
 from autosave_service import (  # noqa: E402
-    CURRENT_STATE,
-    _STATE_LOCK,
     load_autosave_state,
     perform_redo,
     perform_undo,
@@ -58,8 +57,10 @@ _SUPPORTED_COMMANDS = (
 
 def _default_active_campaign() -> str:
     """Campaign id used when a quest command omits its <id> argument."""
-    with _STATE_LOCK:
-        return str(CURRENT_STATE.get("active_campaign") or _DEFAULT_CAMPAIGN)
+    with autosave_service._STATE_LOCK:
+        return str(
+            autosave_service.CURRENT_STATE.get("active_campaign")
+            or _DEFAULT_CAMPAIGN)
 
 
 # ---------------------------------------------------------------------------
@@ -81,8 +82,9 @@ def perform_hot_reload() -> Dict[str, Any]:
                        exc_info=True)
     db0_vfs.ensure_core_configs_mounted(vfs)
     cache_report = cache_registry.invalidate_caches("hot_reload")
-    with _STATE_LOCK:
-        active_project = CURRENT_STATE.get("project", "default")
+    with autosave_service._STATE_LOCK:
+        active_project = autosave_service.CURRENT_STATE.get(
+            "project", "default")
     load_autosave_state(active_project, apply_to_current=True)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     append_log(
@@ -97,7 +99,7 @@ def perform_hot_reload() -> Dict[str, Any]:
         "archives_count": vfs.total_archives,
         "total_files": len(vfs.entries),
         "cache_invalidation": cache_report,
-        "state": CURRENT_STATE,
+        "state": autosave_service.CURRENT_STATE,
     }
 
 
@@ -157,7 +159,7 @@ def execute_debug_console_command(cmd_line: Optional[str]) -> Dict[str, Any]:
         return {"ok": True, "command": cmd, "message_en": msg_en}
 
     if cmd == "quest.complete":
-        with _STATE_LOCK:
+        with autosave_service._STATE_LOCK:
             inst = QUEST_RUNTIME_INSTANCES.setdefault(
                 arg, {"id": arg, "state": "Inactive", "history": []})
             prev = inst["state"]
@@ -167,12 +169,14 @@ def execute_debug_console_command(cmd_line: Optional[str]) -> Dict[str, Any]:
                  "ts": datetime.now().strftime("%H:%M:%S")})
         msg_en = (f"[QuestManager] '{arg}' state transition: "
                   f"{prev} -> Active -> Complete (OnQuestCompleted fired).")
-        append_log("INFO", msg_en, category="quest_sim", details=inst)
+        msg_ru = (f"[QuestManager] '{arg}' переход состояния: "
+                  f"{prev} -> Active -> Complete (событие OnQuestCompleted).")
+        append_log("INFO", msg_en, msg_ru, category="quest_sim", details=inst)
         return {"ok": True, "command": cmd, "quest_id": arg,
-                "instance": inst, "message_en": msg_en}
+                "instance": inst, "message_en": msg_en, "message_ru": msg_ru}
 
     if cmd == "quest.abandon":
-        with _STATE_LOCK:
+        with autosave_service._STATE_LOCK:
             inst = QUEST_RUNTIME_INSTANCES.setdefault(
                 arg, {"id": arg, "state": "Active", "history": []})
             prev = inst["state"]
@@ -188,7 +192,7 @@ def execute_debug_console_command(cmd_line: Optional[str]) -> Dict[str, Any]:
                 "instance": inst, "message_en": msg_en}
 
     if cmd == "quest.reset":
-        with _STATE_LOCK:
+        with autosave_service._STATE_LOCK:
             inst = QUEST_RUNTIME_INSTANCES.setdefault(
                 arg, {"id": arg, "state": "Complete", "history": []})
             prev = inst["state"]
@@ -206,8 +210,8 @@ def execute_debug_console_command(cmd_line: Optional[str]) -> Dict[str, Any]:
         # Lazy import: quest_validation_service pulls in quest_pin_schema.
         import quest_validation_service  # noqa: E402
         graph_id = arg
-        with _STATE_LOCK:
-            graphs = CURRENT_STATE.get("graphs")
+        with autosave_service._STATE_LOCK:
+            graphs = autosave_service.CURRENT_STATE.get("graphs")
             if not isinstance(graphs, dict):
                 graphs = {}
             graph = None
@@ -234,11 +238,18 @@ def execute_debug_console_command(cmd_line: Optional[str]) -> Dict[str, Any]:
                   f"{int(vres.get('warn_count', 0))} WARN, "
                   f"{int(vres.get('info_count', 0))} INFO -> "
                   f"{'PASS' if vres.get('ok') else 'FAIL'}")
-        append_log("INFO" if vres.get("ok") else "WARN", msg_en,
+        msg_ru = (f"[QuestValidator] Граф '{graph_id}': "
+                  f"{int(vres.get('node_count', 0))} узлов, "
+                  f"{int(vres.get('edge_count', 0))} связей -> "
+                  f"{err_cnt} ОШИБОК, "
+                  f"{int(vres.get('warn_count', 0))} ПРЕДУПР., "
+                  f"{int(vres.get('info_count', 0))} ИНФО -> "
+                  f"{'ПРОЙДЁН' if vres.get('ok') else 'НЕ ПРОЙДЁН'}")
+        append_log("INFO" if vres.get("ok") else "WARN", msg_en, msg_ru,
                    category="quest_validate", details=vres)
         return {"ok": bool(vres.get("ok", False)), "command": cmd,
                 "quest_id": graph_id, "validation": vres,
-                "message_en": msg_en}
+                "message_en": msg_en, "message_ru": msg_ru}
 
     if cmd == "vfs.reload":
         return perform_hot_reload()
