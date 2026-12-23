@@ -454,6 +454,16 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - Verified: `node --check` clean on `frontend/modules/ruler_tool.js` and `frontend/studio_pro_tabs.js`; Node suite 13/13; `py_compile` clean on every modified/added `.py`; `python3 -m unittest discover -s tests` → **1244 ran, OK (skipped=1, 0 failed)** (baseline 1241 ran; +3 new tests, 0 regressions); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, WebGL supported, live canvas 1700×1207 px (`/tmp/studio-browser-check/01_initial.png`); custom Playwright script verified the live module instance arm/disarm readout with zero page/console errors.
 - Current monolith sizes: `studio_pro_tabs.js` 6177, `studio_v010_alpha.js` 4044, `index.html` 4903. M2.3 stays `[~]` until the monoliths shrink further with more genuine delegation (exit criteria: measurable shrink + genuine delegation + clean browser smoke — smoke already green).
 
+## Completed this round — M2.2 dead inline-copy removal (cleanup; M2.2 already `[x]` at HEAD)
+
+- `backend/server.py` (−109 lines): removed dead inline GET handlers already owned by extracted route modules. Since the M2.2 delegation block runs first and returns `True`, these inline blocks were unreachable dead code:
+  - `/api/level_details/`, `/api/level_ai/`, `/api/nearest_ai_node/`, `/api/level_cform_bin/`, `/api/ogf_list`, `/api/ogf/`, `/api/ltx_list` (one contiguous block, all owned by `backend/routes/vfs_level.py`)
+  - `/api/hom_snd/` and `/api/terrain_textures/` (also `vfs_level`-owned)
+  - Source-stable shims pinned by source-text audit tests (`/api/quests/graph`, `/api/level_geom/`, `/api/ltx_overrides*`, `/api/quests/export_mod` shim, …) intentionally left in place.
+- `backend/routes/vfs_level.py`: updated stale docstring (server.py now delegates these routes; inline copies removed).
+- Verified: `py_compile` clean on both files; `python3 -m unittest discover -s tests` → **1244 ran, OK (skipped=1, 0 failed)** (baseline 1241; +0, 0 regressions); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, live WebGL canvas 1700×1207 px.
+- Note: `FEATURE_ROADMAP.md` M2.2 was already `[x]` at HEAD. Per strict top-to-bottom order, the active item is now **M2.3** `[~]` (frontend monolith shrink) — to be started next round with a small ES-module slice (frontend slices are DOM-entangled and not mixed with backend changes in one round).
+
 ## Queued for later rounds
 
 (note: `debug_console_service` touches globals that

@@ -12,9 +12,8 @@ paths return ``False`` so ``server.py`` can fall through to its own chains.
 This module is standalone: it imports only backend services and the studio
 context -- no ``server`` module-level state (``_SPAWN_RESPONSE_CACHE``,
 ``_project_spawns_file``, ...).  It can therefore be unit-tested directly
-without importing ``server.py``.  ``server.py`` keeps its own inline copies of
-these handlers (source-stable for the source-text audit tests) until a later
-M2.2 slice delegates to this module.
+without importing ``server.py``.  ``server.py`` delegates these GET routes to
+this module (M2.2) and no longer keeps inline copies of them.
 """
 from __future__ import annotations
 

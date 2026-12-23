@@ -552,10 +552,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 pass
             return
 
-        if path.startswith("/api/hom_snd/"):
-            self._unavailable("hom_snd_env")
-            return
-
         if path.startswith("/api/smart_terrains/"):
             lvl = unquote(path.split("/api/smart_terrains/")[1]) or "l01_escape"
             if smart_terrain_waypoint_service:
@@ -681,16 +677,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/addons":
             self.send_json({"addons": get_addons_status()})
-            return
-
-        if path.startswith("/api/terrain_textures/"):
-            lvl = unquote(path[len("/api/terrain_textures/"):])
-            tex_set = terrain_texture_set(lvl)
-            if not tex_set:
-                self.send_json(
-                    {"error": f"No terrain base texture for {lvl}"}, 404)
-                return
-            self.send_json(tex_set)
             return
 
         if path.startswith("/api/texture/"):
@@ -886,101 +872,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                     _SPAWN_RESPONSE_CACHE.clear()
                 _SPAWN_RESPONSE_CACHE[cache_key] = body
             self.send_json_bytes(body)
-            return
-
-        if path.startswith("/api/level_details/"):
-            lvl = unquote(path.split("/api/level_details/")[1])
-            max_inst = self.parse_int(qs, "max_instances", 22000, min_value=1, max_value=1000000)
-            if max_inst is None:
-                return
-            if level_details_grass_service:
-                self.send_json(level_details_grass_service.load_level_details_grass(lvl, max_instances=max_inst))
-            else:
-                self.send_json({"ok": False, "error": "level_details_grass_service not loaded"}, 503)
-            return
-
-        if path.startswith("/api/level_ai/"):
-            lvl = unquote(path.split("/api/level_ai/")[1])
-            addon_id = qs.get("addon", [None])[0]
-            max_nodes = self.parse_int(qs, "max_nodes", 25000, min_value=1, max_value=1000000)
-            if max_nodes is None:
-                return
-            ai_payload = load_ai_point_cloud(lvl, max_nodes=max_nodes, addon_id=addon_id)
-            # Error body with HTTP 200 was a fake-ok; frontend already
-            # treats non-ok AI responses as "no AI overlay".
-            self.send_json(ai_payload, status=404 if "error" in ai_payload else 200)
-            return
-
-        if path.startswith("/api/nearest_ai_node/"):
-            lvl = unquote(path.split("/api/nearest_ai_node/")[1])
-            addon_id = qs.get("addon", [None])[0]
-            qx = self.parse_float(qs, "x", 0.0)
-            if qx is None:
-                return
-            qy = self.parse_float(qs, "y", 0.0)
-            if qy is None:
-                return
-            qz = self.parse_float(qs, "z", 0.0)
-            if qz is None:
-                return
-            res = find_nearest_ai_node(lvl, qx, qy, qz, addon_id=addon_id)
-            self.send_json(res, status=404 if "error" in res else 200)
-            return
-
-        if path.startswith("/api/level_cform_bin/"):
-            lvl = unquote(path.split("/api/level_cform_bin/")[1])
-            payload = load_cform_binary_payload(lvl)
-            if payload is None:
-                self.send_json({"error": f"Failed to load binary cform for {lvl}"}, 404)
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(len(payload)))
-            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
-            self.end_headers()
-            self.wfile.write(payload)
-            return
-
-        if path == "/api/ogf_list":
-            q = qs.get("q", [""])[0].lower()
-            limit = self.parse_int(qs, "limit", 300, max_value=50000)
-            if limit is None:
-                return
-            if limit <= 0:
-                limit = 300
-            all_matches = [f for f in OGF_FILES if q in f.lower()]
-            matches = all_matches[:limit]
-            self.send_json({
-                "total": len(all_matches),
-                "matches": matches,
-                "returned": len(matches),
-                "limit": limit,
-                "truncated": len(all_matches) > len(matches),
-            })
-            return
-
-        if path.startswith("/api/ogf/"):
-            rel = unquote(path[len("/api/ogf/"):])
-            lvl = qs.get("level", [None])[0]
-            self.send_json(load_ogf_mesh(rel, level_name=lvl))
-            return
-
-        if path == "/api/ltx_list":
-            q = qs.get("q", [""])[0].lower()
-            limit = self.parse_int(qs, "limit", 300, max_value=50000)
-            if limit is None:
-                return
-            if limit <= 0:
-                limit = 300
-            all_matches = [f for f in LTX_FILES if q in f.lower()]
-            matches = all_matches[:limit]
-            self.send_json({
-                "total": len(all_matches),
-                "matches": matches,
-                "returned": len(matches),
-                "limit": limit,
-                "truncated": len(all_matches) > len(matches),
-            })
             return
 
         if path == "/api/ltx_overrides":
