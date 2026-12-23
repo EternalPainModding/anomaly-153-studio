@@ -105,6 +105,54 @@ class TestValidateLtxSections(unittest.TestCase):
         self.assertEqual([w["section"] for w in warnings], ["prom_99"])
 
 
+class TestValidateLtxContent(unittest.TestCase):
+    def setUp(self):
+        self.base = ["prom_9", "grim_2", "alife", "stalker"]
+        self.tmp = TemporaryDirectory()
+        self.configs = Path(self.tmp.name) / "configs"
+
+    def test_full_file_excludes_own_sections_unchanged_alife(self):
+        own = "\n".join(["[alife]", "actor_respawn_factor = 1", ""])
+        _write(self.configs, "alife.ltx", own)
+        sections = ltx_dltx.parse_ltx_sections(own)
+        conflicts, warnings = ltx_dltx.validate_ltx_content(
+            "alife.ltx", sections, self.base, configs_dir=self.configs)
+        self.assertEqual(conflicts, [])
+        self.assertEqual(warnings, [])
+
+    def test_full_file_still_flags_cross_file_plain_duplicate(self):
+        _write(self.configs, "alife.ltx", "[alife]\nx = 1\n")
+        _write(self.configs, "misc/simulation.ltx",
+               "[prom_9]\nstalker_sim_squad_novice = 1\n")
+        base = ltx_dltx.collect_base_sections(self.configs)
+        content = "\n".join(["[alife]", "x = 1", "[prom_9]", "y = 2", ""])
+        sections = ltx_dltx.parse_ltx_sections(content)
+        conflicts, warnings = ltx_dltx.validate_ltx_content(
+            "alife.ltx", sections, base, configs_dir=self.configs)
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(conflicts[0]["section"], "prom_9")
+        self.assertEqual(conflicts[0]["code"], "DLTX_PLAIN_DUPLICATE_SECTION")
+        self.assertEqual(warnings, [])
+
+    def test_full_file_still_warns_override_of_nothing(self):
+        _write(self.configs, "alife.ltx", "[alife]\nx = 1\n")
+        sections = ltx_dltx.parse_ltx_sections("![prom_99]\nx = 1\n")
+        conflicts, warnings = ltx_dltx.validate_ltx_content(
+            "alife.ltx", sections, self.base, configs_dir=self.configs)
+        self.assertEqual(conflicts, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0]["code"], "DLTX_OVERRIDE_OF_NOTHING")
+
+    def test_mod_patch_uses_full_base_no_self_exclusion(self):
+        _write(self.configs, "mod_simulation_mymod.ltx", "![prom_9]\n")
+        sections = ltx_dltx.parse_ltx_sections("[prom_9]\nx = 1\n")
+        conflicts, _warnings = ltx_dltx.validate_ltx_content(
+            "mod_simulation_mymod.ltx", sections, self.base,
+            configs_dir=self.configs)
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(conflicts[0]["section"], "prom_9")
+
+
 class TestLtxValidateRoute(unittest.TestCase):
     def _base_configs(self, files):
         tmp = TemporaryDirectory()
@@ -220,6 +268,18 @@ class TestLtxValidateRoute(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(data["ok"], data.get("conflicts"))
         self.assertEqual(data["conflicts"], [])
+
+    def test_full_file_override_reports_cross_file_duplicate(self):
+        tmp, unpacked = self._base_configs({
+            "alife.ltx": "[alife]\nx = 1\n",
+            "misc/simulation.ltx": "[prom_9]\nstalker_sim_squad_novice = 1\n",
+        })
+        content = "\n".join(["[alife]", "x = 1", "[prom_9]", "y = 2", ""])
+        status, data = self._dispatch(tmp, unpacked, content, path="alife.ltx")
+        self.assertEqual(status, 200)
+        self.assertFalse(data["ok"])
+        self.assertEqual(len(data["conflicts"]), 1)
+        self.assertEqual(data["conflicts"][0]["section"], "prom_9")
 
     def test_mod_dltx_patch_still_flags_plain_duplicate(self):
         tmp, unpacked = self._base_configs({

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pathlib
+import subprocess
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -24,6 +25,22 @@ class TestReviewInboxCleanroomFixes(unittest.TestCase):
         mp = read("modules/map_viewport.js")
         self.assertIn("function renderPlacedList()", mp)
         self.assertIn("window.renderPlacedList?.();", read("modules/placement_3d_workspace.js"))
+
+    def test_placed_list_multiselect_behavior(self):
+        mp = read("modules/map_viewport.js")
+        self.assertIn("applyPlacedOutlinerPointerSelect", mp)
+        self.assertIn("placedListSelectionClick", read("studio_quest_wire.js"))
+        proc = subprocess.run(
+            ["node", str(ROOT / "tests" / "quest_wire_node_test.js")],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+            cwd=str(ROOT),
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("placed list: shift+click range", proc.stdout)
 
     def test_quest_pick_auto_binds_placed_object(self):
         qg = read("modules/quest_graph_workspace.js")

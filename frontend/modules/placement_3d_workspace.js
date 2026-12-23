@@ -786,7 +786,9 @@ async function postPlacementAction(body) {
     }
     renderPlaced3DObjectsOnMap();
     window.renderPlacedList?.();
-    if (id && typeof window.studioStore?.select === "function") {
+    if (typeof window.syncPlacedSelectionToStore === "function") {
+      window.syncPlacedSelectionToStore(id);
+    } else if (id && typeof window.studioStore?.select === "function") {
       const placedId = `placed:${id}`;
       window.studioStore.select([placedId], {
         active: placedId,

@@ -322,6 +322,59 @@ check("expression edit resyncs compiled tokens", () => {
   assert.ok(!ns[3].cond_0.includes("medkit"));
 });
 
+check("placed list: plain click replaces selection", () => {
+  const vis = ["a", "b", "c"];
+  const r = wire.placedListSelectionClick({
+    visibleIds: vis,
+    currentIds: ["b", "c"],
+    clickedId: "a",
+    anchorId: "c",
+    shiftKey: false,
+    ctrlOrMeta: false,
+  });
+  assert.deepStrictEqual(r.ids, ["a"]);
+  assert.strictEqual(r.primary, "a");
+  assert.strictEqual(r.anchor, "a");
+});
+
+check("placed list: ctrl+click toggles without clearing others", () => {
+  const vis = ["a", "b", "c"];
+  let r = wire.placedListSelectionClick({
+    visibleIds: vis,
+    currentIds: ["a"],
+    clickedId: "c",
+    anchorId: "a",
+    shiftKey: false,
+    ctrlOrMeta: true,
+  });
+  assert.deepStrictEqual(r.ids, ["a", "c"]);
+  assert.strictEqual(r.primary, "c");
+  r = wire.placedListSelectionClick({
+    visibleIds: vis,
+    currentIds: ["a", "c"],
+    clickedId: "a",
+    anchorId: "c",
+    shiftKey: false,
+    ctrlOrMeta: true,
+  });
+  assert.deepStrictEqual(r.ids, ["c"]);
+  assert.strictEqual(r.primary, "c");
+});
+
+check("placed list: shift+click range from anchor", () => {
+  const vis = ["a", "b", "c", "d"];
+  const r = wire.placedListSelectionClick({
+    visibleIds: vis,
+    currentIds: ["a"],
+    clickedId: "c",
+    anchorId: "a",
+    shiftKey: true,
+    ctrlOrMeta: false,
+  });
+  assert.deepStrictEqual(r.ids, ["a", "b", "c"]);
+  assert.strictEqual(r.primary, "c");
+});
+
 check("compileWire refuses kind nodes (sync owns them)", () => {
   const ns = kindNodes();
   assert.strictEqual(wire.compileWire(ns, "a", "c", "event").ok, false);

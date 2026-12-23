@@ -546,6 +546,58 @@
   // Multi-token AND search over name/id/section/type(category)/
   // group/mesh/story_id/level; groupFilter "" = all groups,
   // "__ungrouped__" = objects without a group.
+  // Paket N / M3.2 outliner: Ctrl/Cmd+click toggles; Shift+click
+  // selects a contiguous range in the visible list (anchor = last
+  // plain click). Returns { ids, primary, anchor }.
+  function placedListSelectionClick(opts) {
+    const visibleIds = (opts && opts.visibleIds || [])
+      .map((id) => String(id)).filter(Boolean);
+    const currentIds = (opts && opts.currentIds || [])
+      .map((id) => String(id)).filter(Boolean);
+    const clickedId = String((opts && opts.clickedId) || "");
+    if (!clickedId) {
+      return { ids: [], primary: null, anchor: opts && opts.anchorId || null };
+    }
+    const shiftKey = Boolean(opts && opts.shiftKey);
+    const ctrlOrMeta = Boolean(opts && opts.ctrlOrMeta);
+    let anchor = opts && opts.anchorId != null
+      ? String(opts.anchorId) : null;
+    let ids = currentIds.slice();
+
+    const rangeSelect = () => {
+      const a = anchor && visibleIds.includes(anchor) ? anchor : clickedId;
+      const i0 = visibleIds.indexOf(a);
+      const i1 = visibleIds.indexOf(clickedId);
+      if (i0 < 0 || i1 < 0) return [clickedId];
+      const lo = Math.min(i0, i1);
+      const hi = Math.max(i0, i1);
+      return visibleIds.slice(lo, hi + 1);
+    };
+
+    if (shiftKey) {
+      const range = rangeSelect();
+      ids = ctrlOrMeta
+        ? [...new Set([...ids, ...range])]
+        : range.slice();
+    } else if (ctrlOrMeta) {
+      if (ids.includes(clickedId)) {
+        ids = ids.filter((id) => id !== clickedId);
+      } else {
+        ids.push(clickedId);
+      }
+      anchor = clickedId;
+    } else {
+      ids = [clickedId];
+      anchor = clickedId;
+    }
+
+    const added = ids.filter((id) => !currentIds.includes(id));
+    const primary = added.length
+      ? added[added.length - 1]
+      : (ids.includes(clickedId) ? clickedId : (ids[0] || null));
+    return { ids, primary, anchor };
+  }
+
   function filterPlacedObjects(objects, query, groupFilter) {
     const tokens = String(query || "").toLowerCase()
       .split(/\s+/).filter(Boolean);
@@ -628,6 +680,7 @@
     normalizeConditionExpr, normalizeActionExpr,
     conditionGroups, actionTokens,
     desiredKindCompiles, syncKindCompiles,
+    placedListSelectionClick,
     filterPlacedObjects, placedGroups, boundQuestNodes,
     placedGroupEntry, isPlacedObjectHidden, isPlacedObjectLocked,
     placedObjectsShownIn3D,

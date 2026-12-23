@@ -106,21 +106,51 @@ def validate_ltx_sections(
     return conflicts, warnings
 
 
+def section_names_in_mounted_ltx(
+    configs_dir: Path,
+    rel: str,
+) -> set[str]:
+    """Section headers declared in the mounted base file at *rel* (if any)."""
+    try:
+        fp = safe_join(configs_dir, rel)
+    except PathTraversalError:
+        return set()
+    if fp.is_symlink() or not fp.is_file():
+        return set()
+    try:
+        text = fp.read_text(encoding="cp1251", errors="replace")
+    except OSError:
+        return set()
+    return {
+        s["section"]
+        for s in parse_ltx_sections(text)
+        if s["section"]
+    }
+
+
 def validate_ltx_content(
     rel: str,
     sections: List[Dict[str, Any]],
     base_sections: List[str],
+    *,
+    configs_dir: Optional[Path] = None,
 ) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Validate edited LTX for save/export pre-flight.
 
-  Full-file project overrides (anything that is not a ``mod_*.ltx`` DLTX
-  patch) replace the entire mounted file, so plain ``[section]`` headers
-  do not trigger DLTX duplicate-section conflicts.  DLTX rules apply only
-  to ``mod_*.ltx`` patches per ``docs/dltx-override-rules.md``.
+    ``mod_*.ltx`` DLTX patches use the full merged base section list.
+    Full-file project overrides exclude sections declared in the mounted
+    target file so an unchanged base ``.ltx`` is not blocked as a
+    duplicate of itself; cross-file plain duplicates and
+    ``![section]``-of-nothing warnings still apply per
+    ``docs/dltx-override-rules.md``.
     """
-    if not is_mod_dltx_patch(rel):
-        return [], []
-    return validate_ltx_sections(sections, base_sections)
+    if is_mod_dltx_patch(rel):
+        return validate_ltx_sections(sections, base_sections)
+    exclude: set[str] = set()
+    if configs_dir is not None:
+        exclude = section_names_in_mounted_ltx(configs_dir, rel)
+    base_for_check = [s for s in base_sections if s not in exclude]
+    return validate_ltx_sections(sections, base_for_check)
 
 
 def collect_base_sections(configs_dir: Path) -> List[str]:
@@ -316,13 +346,14 @@ def handle_post(handler, path, body) -> bool:
                 400,
             )
             return True
+        configs_dir = _unpacked_dir() / "configs"
         try:
-            base_sections = collect_base_sections(
-                _unpacked_dir() / "configs")
+            base_sections = collect_base_sections(configs_dir)
         except OSError:
             base_sections = []
         sections = parse_ltx_sections(content)
-        conflicts, warnings = validate_ltx_content(rel, sections, base_sections)
+        conflicts, warnings = validate_ltx_content(
+            rel, sections, base_sections, configs_dir=configs_dir)
         handler.send_json(
             {
                 "ok": not conflicts,

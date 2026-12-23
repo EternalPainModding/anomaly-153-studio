@@ -2379,6 +2379,75 @@ function renderSpawnList(spawns) {
 // place / delete) and writes each click through the shared
 // studioStore selection contract so Outliner, viewport ring/gizmo and
 // Inspector stay in sync for `kind: placed`.
+let _placedListSelectionAnchor = null;
+
+window.syncPlacedSelectionToStore = function syncPlacedSelectionToStore(primaryId) {
+  const existing = new Set(
+    (window.placedStudioObjects || []).map((o) => o.id));
+  const ids = (window.selectedStudioObjectIds || [])
+    .filter((id) => existing.has(id));
+  if (primaryId && existing.has(primaryId) && !ids.includes(primaryId)) {
+    ids.push(primaryId);
+  }
+  if (!primaryId && window.selectedStudioObjectId
+      && existing.has(window.selectedStudioObjectId)) {
+    if (!ids.includes(window.selectedStudioObjectId)) {
+      ids.push(window.selectedStudioObjectId);
+    }
+  }
+  window.selectedStudioObjectIds = ids;
+  if (typeof window.studioStore?.select === 'function') {
+    if (!ids.length) {
+      window.studioStore.clearSelection?.();
+    } else {
+      const active = primaryId || window.selectedStudioObjectId || ids[0];
+      window.studioStore.select(
+        ids.map((id) => `placed:${id}`),
+        {
+          active: `placed:${active}`,
+          mode: window.editorMode || 'translate',
+          kind: 'placed',
+        });
+    }
+  }
+}
+
+window.applyPlacedOutlinerPointerSelect = function (clickedId, event) {
+  const objects = placedObjectsForOutliner();
+  const visibleIds = objects.map((o) => o.id);
+  const wire = window.StudioQuestWire;
+  const cur = (window.selectedStudioObjectIds || []).slice();
+  let result = { ids: clickedId ? [clickedId] : [], primary: clickedId || null,
+    anchor: _placedListSelectionAnchor };
+  if (wire && typeof wire.placedListSelectionClick === 'function' && clickedId) {
+    result = wire.placedListSelectionClick({
+      visibleIds,
+      currentIds: cur,
+      clickedId,
+      anchorId: _placedListSelectionAnchor,
+      shiftKey: Boolean(event && event.shiftKey),
+      ctrlOrMeta: Boolean(event && (event.ctrlKey || event.metaKey)),
+    });
+  }
+  _placedListSelectionAnchor = result.anchor;
+  window.selectedStudioObjectIds = result.ids;
+  const primary = result.primary;
+  if (primary) {
+    if (typeof window.selectStudioPlaced3DObject === 'function') {
+      window.selectStudioPlaced3DObject(primary,
+        result.ids.length === 1 && !(event && event.shiftKey),
+        { keepMulti: true });
+    }
+  } else {
+    window.selectedStudioObjectId = null;
+    window.renderPlacedList?.();
+    if (typeof window.renderPlaced3DObjectsOnMap === 'function') {
+      window.renderPlaced3DObjectsOnMap();
+    }
+    window.syncPlacedSelectionToStore(null);
+  }
+};
+
 function placedObjectsForOutliner() {
   const all = Array.isArray(window.placedStudioObjects) ? window.placedStudioObjects : [];
   const wire = window.StudioQuestWire;
@@ -2412,13 +2481,8 @@ function renderPlacedList() {
     div.className = 'list-item' + (isSelected ? ' selected' : '');
     div.title = `${obj.name || obj.id} [${obj.section || '-'}]`;
     div.innerHTML = `<div class="spawn-main"><div class="spawn-name-row"><strong class="spawn-name">${escapeHtml(obj.name || obj.id)}</strong></div><div class="sub spawn-meta">${escapeHtml(obj.section || '-')} · ${Number(obj.x || 0).toFixed(1)}, ${Number(obj.y || 0).toFixed(1)}, ${Number(obj.z || 0).toFixed(1)}</div></div><span class="spawn-index">${String(obj.id).slice(-6)}</span>`;
-    div.onclick = () => {
-      if (typeof window.selectStudioPlaced3DObject === 'function') {
-        window.selectStudioPlaced3DObject(obj.id);
-      }
-      if (typeof window.studioStore?.select === 'function') {
-        window.studioStore.select([`placed:${obj.id}`], { active: `placed:${obj.id}`, mode: 'translate', kind: 'placed' });
-      }
+    div.onclick = (e) => {
+      window.applyPlacedOutlinerPointerSelect?.(obj.id, e);
     };
     container.appendChild(div);
   });
@@ -3600,9 +3664,13 @@ function onMapPointerUp(e) {
       while (cur && cur.userData?.studioObjectId === undefined && cur.userData?.spawnIndex === undefined) {
         cur = cur.parent;
       }
-      if (cur && cur.userData?.studioObjectId !== undefined && typeof window.selectStudioPlaced3DObject === 'function') {
+      if (cur && cur.userData?.studioObjectId !== undefined) {
         if (highlightTriMesh) highlightTriMesh.visible = false;
-        window.selectStudioPlaced3DObject(cur.userData.studioObjectId, false);
+        if (e.shiftKey || e.ctrlKey || e.metaKey) {
+          window.applyPlacedOutlinerPointerSelect?.(cur.userData.studioObjectId, e);
+        } else if (typeof window.selectStudioPlaced3DObject === 'function') {
+          window.selectStudioPlaced3DObject(cur.userData.studioObjectId, false);
+        }
         return;
       }
       if (cur && cur.userData?.spawnIndex !== undefined) {
