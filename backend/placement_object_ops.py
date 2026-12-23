@@ -8,9 +8,11 @@ from typing import Any, Dict, List
 import autosave_service
 from console_log import append_log, make_error_response
 from placement_validation import (
+    _placement_ids,
     _placement_int,
     _placement_number,
     _placement_str,
+    _placement_targets,
     normalize_placement_category,
 )
 from placement_helpers import (

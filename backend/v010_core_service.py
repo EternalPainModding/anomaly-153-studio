@@ -17,6 +17,7 @@ import sys
 import copy
 import json
 import logging
+from contextlib import contextmanager
 import math
 import os
 import re
@@ -98,7 +99,141 @@ from placement_helpers import (  # noqa: E402  backward-compat names on v010
 )
 import debug_console_service  # noqa: E402  (M2.1 debug console; canonical impl, wired live via backend/routes/diagnostics.py)
 
+# Quest graph helpers (promzone + export gates still import via v010 names).
+_known_by_kind = quest_validation_service._known_by_kind
+_ref_resolved = quest_validation_service._ref_resolved
+_known_reference_ids = quest_validation_service._known_reference_ids
+
+from debug_console_service import QUEST_RUNTIME_INSTANCES  # noqa: E402
+
 logger = logging.getLogger(__name__)
+
+_V010_SHIM_LOCK = threading.RLock()
+
+
+def _autosave_module_shim_needed(*, include_limits: bool = False) -> bool:
+    import autosave_service as _asm
+
+    need = (
+        _asm.CURRENT_STATE is not CURRENT_STATE
+        or _asm.UNDO_STACK is not UNDO_STACK
+        or _asm.REDO_STACK is not REDO_STACK
+    )
+    if include_limits:
+        need = need or (
+            _asm.MAX_PLACED_OBJECTS is not MAX_PLACED_OBJECTS
+            or _asm.MAX_GROUP_MOVE_DELTA is not MAX_GROUP_MOVE_DELTA
+            or _asm.MAX_GROUP_ROTATE_DEG is not MAX_GROUP_ROTATE_DEG
+            or _asm.MAX_ARRAY_COPIES is not MAX_ARRAY_COPIES
+            or _asm.MIN_PLACED_SCALE is not MIN_PLACED_SCALE
+            or _asm.MAX_PLACED_SCALE is not MAX_PLACED_SCALE
+            or _asm.MAX_GROUPS_PER_LEVEL is not MAX_GROUPS_PER_LEVEL
+            or _asm.GROUP_NAME_MAX is not GROUP_NAME_MAX
+        )
+    return need
+
+
+@contextmanager
+def _v010_autosave_shim(*, include_limits: bool = False):
+    """Rebind autosave_service module attrs only when v010 tests patched v010.*."""
+    import autosave_service as _asm
+
+    if not _autosave_module_shim_needed(include_limits=include_limits):
+        yield
+        return
+    with _V010_SHIM_LOCK:
+        saved = (
+            _asm.CURRENT_STATE,
+            _asm.UNDO_STACK,
+            _asm.REDO_STACK,
+        )
+        saved_limits = ()
+        if include_limits:
+            saved_limits = (
+                _asm.MAX_PLACED_OBJECTS,
+                _asm.MAX_GROUP_MOVE_DELTA,
+                _asm.MAX_GROUP_ROTATE_DEG,
+                _asm.MAX_ARRAY_COPIES,
+                _asm.MIN_PLACED_SCALE,
+                _asm.MAX_PLACED_SCALE,
+                _asm.MAX_GROUPS_PER_LEVEL,
+                _asm.GROUP_NAME_MAX,
+            )
+        _asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK = (
+            CURRENT_STATE,
+            UNDO_STACK,
+            REDO_STACK,
+        )
+        if include_limits:
+            (
+                _asm.MAX_PLACED_OBJECTS,
+                _asm.MAX_GROUP_MOVE_DELTA,
+                _asm.MAX_GROUP_ROTATE_DEG,
+                _asm.MAX_ARRAY_COPIES,
+                _asm.MIN_PLACED_SCALE,
+                _asm.MAX_PLACED_SCALE,
+                _asm.MAX_GROUPS_PER_LEVEL,
+                _asm.GROUP_NAME_MAX,
+            ) = (
+                MAX_PLACED_OBJECTS,
+                MAX_GROUP_MOVE_DELTA,
+                MAX_GROUP_ROTATE_DEG,
+                MAX_ARRAY_COPIES,
+                MIN_PLACED_SCALE,
+                MAX_PLACED_SCALE,
+                MAX_GROUPS_PER_LEVEL,
+                GROUP_NAME_MAX,
+            )
+        try:
+            yield
+        finally:
+            _asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK = saved
+            if include_limits:
+                (
+                    _asm.MAX_PLACED_OBJECTS,
+                    _asm.MAX_GROUP_MOVE_DELTA,
+                    _asm.MAX_GROUP_ROTATE_DEG,
+                    _asm.MAX_ARRAY_COPIES,
+                    _asm.MIN_PLACED_SCALE,
+                    _asm.MAX_PLACED_SCALE,
+                    _asm.MAX_GROUPS_PER_LEVEL,
+                    _asm.GROUP_NAME_MAX,
+                ) = saved_limits
+
+
+@contextmanager
+def _v010_debug_exec_shim():
+    """Rebind dcs/console_log only when v010 test patches diverge from live modules."""
+    import autosave_service as _asm
+    import console_log as _cl
+    import debug_console_service as _dcs
+
+    need_asm = _autosave_module_shim_needed(include_limits=False)
+    need_log = (
+        _cl.CONSOLE_LOGS is not CONSOLE_LOGS
+        or _cl._LOG_SEQ is not _LOG_SEQ
+    )
+    need_qri = _dcs.QUEST_RUNTIME_INSTANCES is not QUEST_RUNTIME_INSTANCES
+    if not (need_asm or need_log or need_qri):
+        yield
+        return
+    with _V010_SHIM_LOCK:
+        saved_asm = (_asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK)
+        saved_qri = _dcs.QUEST_RUNTIME_INSTANCES
+        saved_log = (_cl.CONSOLE_LOGS, _cl._LOG_SEQ)
+        _asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK = (
+            CURRENT_STATE,
+            UNDO_STACK,
+            REDO_STACK,
+        )
+        _dcs.QUEST_RUNTIME_INSTANCES = QUEST_RUNTIME_INSTANCES
+        _cl.CONSOLE_LOGS, _cl._LOG_SEQ = CONSOLE_LOGS, _LOG_SEQ
+        try:
+            yield
+        finally:
+            _asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK = saved_asm
+            _dcs.QUEST_RUNTIME_INSTANCES = saved_qri
+            _cl.CONSOLE_LOGS, _cl._LOG_SEQ = saved_log
 
 # Locking model (the HTTP server and the native IPC pool call these
 # services from several threads):
@@ -222,35 +357,12 @@ from autosave_service import (  # noqa: E402
 def handle_placement_action(body: Dict[str, Any], find_nearest_ai_fn=None,
                             get_ground_height_fn=None) -> Dict[str, Any]:
     """Thin shim: delegate to placement_actions with v010-rebindable state."""
-    import autosave_service as _asm
-    saved = (
-        _asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK,
-        _asm.MAX_PLACED_OBJECTS, _asm.MAX_GROUP_MOVE_DELTA,
-        _asm.MAX_GROUP_ROTATE_DEG, _asm.MAX_ARRAY_COPIES,
-        _asm.MIN_PLACED_SCALE, _asm.MAX_PLACED_SCALE,
-        _asm.MAX_GROUPS_PER_LEVEL, _asm.GROUP_NAME_MAX,
-    )
-    _asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK = (
-        CURRENT_STATE, UNDO_STACK, REDO_STACK)
-    (_asm.MAX_PLACED_OBJECTS, _asm.MAX_GROUP_MOVE_DELTA,
-     _asm.MAX_GROUP_ROTATE_DEG, _asm.MAX_ARRAY_COPIES,
-     _asm.MIN_PLACED_SCALE, _asm.MAX_PLACED_SCALE,
-     _asm.MAX_GROUPS_PER_LEVEL, _asm.GROUP_NAME_MAX) = (
-        MAX_PLACED_OBJECTS, MAX_GROUP_MOVE_DELTA, MAX_GROUP_ROTATE_DEG,
-        MAX_ARRAY_COPIES, MIN_PLACED_SCALE, MAX_PLACED_SCALE,
-        MAX_GROUPS_PER_LEVEL, GROUP_NAME_MAX)
-    try:
+    with _v010_autosave_shim(include_limits=True):
         return placement_actions.handle_placement_action(
             body,
             find_nearest_ai_fn=find_nearest_ai_fn,
             get_ground_height_fn=get_ground_height_fn,
         )
-    finally:
-        (_asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK,
-         _asm.MAX_PLACED_OBJECTS, _asm.MAX_GROUP_MOVE_DELTA,
-         _asm.MAX_GROUP_ROTATE_DEG, _asm.MAX_ARRAY_COPIES,
-         _asm.MIN_PLACED_SCALE, _asm.MAX_PLACED_SCALE,
-         _asm.MAX_GROUPS_PER_LEVEL, _asm.GROUP_NAME_MAX) = saved
 
 # 4. SPAWN & LOAD CHECK (Query -> Console) AGAINST PACKED .DB0 VFS
 #
@@ -329,7 +441,6 @@ append_log(
 # ---------------------------------------------------------------------------
 # 6. SDK BEST PRACTICES: MANIFEST, HOT-RELOAD, GRAPH SOFTLOCK VALIDATOR & DEBUG CONSOLE
 # ---------------------------------------------------------------------------
-QUEST_RUNTIME_INSTANCES: Dict[str, Dict[str, Any]] = {}
 
 
 def get_sdk_manifest(has_fast_cform: bool = True) -> Dict[str, Any]:
@@ -373,14 +484,8 @@ def get_sdk_manifest(has_fast_cform: bool = True) -> Dict[str, Any]:
 
 def perform_hot_reload() -> Dict[str, Any]:
     """Thin shim over debug_console_service.perform_hot_reload."""
-    import autosave_service as _asm
-    saved = (_asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK)
-    _asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK = (
-        CURRENT_STATE, UNDO_STACK, REDO_STACK)
-    try:
+    with _v010_autosave_shim(include_limits=False):
         return debug_console_service.perform_hot_reload()
-    finally:
-        _asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK = saved
 
 
 
@@ -405,20 +510,6 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def execute_debug_console_command(cmd_line: str) -> Dict[str, Any]:
     """Thin shim: delegate to debug_console_service with v010 state."""
-    import autosave_service as _asm
-    import console_log as _cl
-    import debug_console_service as _dcs
-    saved_asm = (_asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK)
-    saved_qri = _dcs.QUEST_RUNTIME_INSTANCES
-    saved_log = (_cl.CONSOLE_LOGS, _cl._LOG_SEQ)
-    _asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK = (
-        CURRENT_STATE, UNDO_STACK, REDO_STACK)
-    _dcs.QUEST_RUNTIME_INSTANCES = QUEST_RUNTIME_INSTANCES
-    _cl.CONSOLE_LOGS, _cl._LOG_SEQ = CONSOLE_LOGS, _LOG_SEQ
-    try:
-        return _dcs.execute_debug_console_command(cmd_line)
-    finally:
-        _asm.CURRENT_STATE, _asm.UNDO_STACK, _asm.REDO_STACK = saved_asm
-        _dcs.QUEST_RUNTIME_INSTANCES = saved_qri
-        _cl.CONSOLE_LOGS, _cl._LOG_SEQ = saved_log
+    with _v010_debug_exec_shim():
+        return debug_console_service.execute_debug_console_command(cmd_line)
 

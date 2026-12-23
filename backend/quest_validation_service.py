@@ -190,7 +190,11 @@ def _known_reference_ids(payload: Dict[str, Any]) -> set:
 # Quest / dialog graph validation.
 # ---------------------------------------------------------------------------
 
-def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
+def validate_quest_or_dialog_graph(
+    payload: Dict[str, Any],
+    *,
+    log_result: bool = True,
+) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         payload = {}
     nodes = [n for n in (payload.get("nodes") or []) if isinstance(n, dict)]
@@ -702,14 +706,15 @@ def validate_quest_or_dialog_graph(payload: Dict[str, Any]) -> Dict[str, Any]:
     err_cnt = sum(1 for i in issues if i["severity"] == "ERROR")
     warn_cnt = sum(1 for i in issues if i["severity"] == "WARN")
     info_cnt = sum(1 for i in issues if i["severity"] == "INFO")
-    append_log(
-        "INFO" if err_cnt == 0 else "WARN",
-        f"Graph Validation [{graph_id}]: {len(nodes)} nodes, "
-        f"{len(edges)} edges -> {err_cnt} ERROR, {warn_cnt} WARN.",
-        f"Проверка графа [{graph_id}]: {len(nodes)} узлов, "
-        f"{len(edges)} связей -> {err_cnt} ОШИБОК, {warn_cnt} ПРЕДУПР.",
-        category="quest_validator",
-    )
+    if log_result:
+        append_log(
+            "INFO" if err_cnt == 0 else "WARN",
+            f"Graph Validation [{graph_id}]: {len(nodes)} nodes, "
+            f"{len(edges)} edges -> {err_cnt} ERROR, {warn_cnt} WARN.",
+            f"Проверка графа [{graph_id}]: {len(nodes)} узлов, "
+            f"{len(edges)} связей -> {err_cnt} ОШИБОК, {warn_cnt} ПРЕДУПР.",
+            category="quest_validator",
+        )
     return {
         "ok": err_cnt == 0,
         "graph_id": graph_id,

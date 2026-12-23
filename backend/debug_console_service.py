@@ -229,7 +229,9 @@ def execute_debug_console_command(cmd_line: Optional[str]) -> Dict[str, Any]:
         vres = quest_validation_service.validate_quest_or_dialog_graph(
             {"id": graph_id,
              "nodes": graph.get("nodes") or [],
-             "edges": graph.get("edges") or []})
+             "edges": graph.get("edges") or []},
+            log_result=False,
+        )
         err_cnt = int(vres.get("error_count", 0))
         msg_en = (f"[QuestValidator] Graph '{graph_id}': "
                   f"{int(vres.get('node_count', 0))} nodes, "

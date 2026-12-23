@@ -16,6 +16,7 @@ from placement_validation import (
     _placement_number,
     _placement_str,
     _placement_targets,
+    normalize_placement_category,
 )
 from placement_helpers import (
     _group_locked_error,
