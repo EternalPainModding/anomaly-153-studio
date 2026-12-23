@@ -64,16 +64,14 @@ REDO_STACK: List[Dict[str, Any]] = []
 
 
 def get_project_generation() -> int:
-    import autosave_service as facade  # noqa: PLC0415 — lazy, breaks import cycle
-
-    with _STATE_LOCK:
-        return facade._PROJECT_GENERATION
+    with ag._STATE_LOCK:
+        return ag._PROJECT_GENERATION
 
 
 def bump_project_generation() -> int:
-    import autosave_service as facade  # noqa: PLC0415
+    import autosave_service as facade  # noqa: PLC0415 — mutate facade-owned counter
 
-    with _STATE_LOCK:
+    with ag._STATE_LOCK:
         facade._PROJECT_GENERATION += 1
         return facade._PROJECT_GENERATION
 
@@ -82,11 +80,10 @@ def check_payload_project_guard(payload: Any,
                                 check_project: bool = True) -> Optional[Dict[str, Any]]:
     """Error dict when *payload* predates a project switch, else None."""
     from project_scope import check_project_guard
-    import autosave_service as facade  # noqa: PLC0415
 
-    with _STATE_LOCK:
-        active = str(CURRENT_STATE.get("project") or "default")
-        generation = facade._PROJECT_GENERATION
+    with ag._STATE_LOCK:
+        active = str(ag.CURRENT_STATE.get("project") or "default")
+        generation = ag._PROJECT_GENERATION
     return check_project_guard(
         payload, active_project=active, generation=generation,
         check_project=check_project)

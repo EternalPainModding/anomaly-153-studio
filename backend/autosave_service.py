@@ -49,10 +49,6 @@ from autosave_state import (  # noqa: E402
     get_project_generation,
 )
 
-# save_autosave_payload on level switch: invalidate_caches(
-#     "level_change",
-#     exclude=("vfs_ensured_levels", "config_index", "spawn_data"))
-
 from autosave_persistence import (  # noqa: E402
     _persist_autosave,
     _undo_history_state_locked,

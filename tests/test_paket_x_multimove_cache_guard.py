@@ -239,10 +239,13 @@ class TestWiring(unittest.TestCase):
         # LTX save/delete/restore drop the config index.
         self.assertGreaterEqual(
             server.count("config_index_service.clear_cache()"), 2)
-        asvc = (ROOT / "backend" / "autosave_service.py").read_text(
+        persistence = (
+            ROOT / "backend" / "autosave_persistence.py").read_text(
             encoding="utf-8")
-        self.assertIn('"config_index"', asvc.split("level_change")[1]
-                      .split("))")[0])
+        self.assertIn(
+            '"config_index"',
+            persistence.split("level_change")[1].split("))")[0],
+        )
 
 
 if __name__ == "__main__":
