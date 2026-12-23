@@ -178,6 +178,7 @@ class TestWiringPins(unittest.TestCase):
     def test_silent_settings_paths_now_speak(self):
         v010 = read("studio_v010_alpha.js")
         DIR = read("modules/dir_picker.js")
+        PM = read("modules/project_manager.js")
         # Honest error strings still present in the settings modal (v010).
         for needle in (
                 "saving it failed",
@@ -185,9 +186,12 @@ class TestWiringPins(unittest.TestCase):
                 "Native folder dialog failed",
                 "Project: ?",
                 "may be stale",
-                "Lua spawn script was NOT regenerated",
                 "Nothing was packed"):
             self.assertIn(needle, v010)
+        # M2.3 slice 15: the Lua spawn regenerate honesty string moved with
+        # the Project Workspace Manager modal into project_manager.js;
+        # v010 keeps only the thin call-time delegate.
+        self.assertIn("Lua spawn script was NOT regenerated", PM)
         # Paket AM: the folder-picker error UI and the truncation notice
         # were extracted from v010 into frontend/modules/dir_picker.js
         # (M2.3 slice 9); v010 keeps only the thin call-time delegate.

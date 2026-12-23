@@ -103,11 +103,18 @@ class TestSettingsProjectFakeSuccess(unittest.TestCase):
         self.assertRegex(V010, r"btnSaveSettingsModal[^\n]*disabled|disabled[^\n]*btnSaveSettingsModal")
 
     def test_project_actions_check_ok(self):
+        # Paket AM / M2.3 slice 15: the project create/switch/save actions
+        # moved with the Project Workspace Manager modal into
+        # frontend/modules/project_manager.js, which fetches through the
+        # injected fetchJson (wired to window.studioFetchJson by the monolith
+        # delegate) and handles failures honestly via try/catch -- no fake
+        # success. Pin that here instead of v010.
+        MOD = read("modules/project_manager.js")
         for endpoint in ("/api/projects/create", "/api/projects/switch",
                          "/api/projects/save"):
-            idx = V010.index(endpoint)
-            snippet = V010[max(0, idx - 120): idx + 700]
-            self.assertRegex(snippet, r"studioFetchJson|\.ok\b", endpoint)
+            idx = MOD.index(endpoint)
+            snippet = MOD[max(0, idx - 120): idx + 200]
+            self.assertRegex(snippet, r"fetchJson", endpoint)
 
 
 class TestUnavailable503Ui(unittest.TestCase):
@@ -396,6 +403,36 @@ class TestProToolbarExtracted(unittest.TestCase):
         self.assertNotIn("camBookmarks?.applySelected()", PRO)
         # The thin call-time delegate builds the module instance and mounts it.
         self.assertRegex(PRO, r"window\.createStudioPro3DToolbar[\s\S]{0,700}window\.studioPro3DToolbar\?\.inject\(\)")
+
+
+class TestProjectManagerExtracted(unittest.TestCase):
+    def test_project_manager_lives_in_its_own_module(self):
+        MOD = read("modules/project_manager.js")
+        V010 = read("studio_v010_alpha.js")
+        INDEX = read("index.html")
+        # Single implementation: factory + window registration live in the module.
+        self.assertIn("export function createStudioProjectManager", MOD)
+        self.assertIn("window.createStudioProjectManager = createStudioProjectManager;", MOD)
+        self.assertIn("return { open };", MOD)
+        # The module owns the project manifest/save/create/switch/export fetches.
+        self.assertIn("/api/projects/save", MOD)
+        self.assertIn("/api/projects/create", MOD)
+        self.assertIn("/api/projects/switch", MOD)
+        self.assertIn("/api/projects/generate_lua_spawns", MOD)
+        self.assertIn("openExportDb0Modal", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/project_manager.js', INDEX)
+        # The monolith no longer carries the inline modal DOM or handlers.
+        self.assertNotIn("btnSaveProjManifest", V010)
+        self.assertNotIn("btnCreateNewProj", V010)
+        self.assertNotIn("btnRegenLuaSpawn", V010)
+        self.assertNotIn("v010ProjectModal", V010)
+        self.assertNotIn("Save project.anomaly & Generate Lua", V010)
+        # The legacy name stays wired as a thin call-time delegate to the module.
+        # The delegate comment block pushes createStudioProjectManager beyond
+        # 200 chars after openProjectManagerModal (283 chars), so allow 700.
+        self.assertRegex(V010, r"window\.openProjectManagerModal[\s\S]{0,700}window\.createStudioProjectManager")
+        self.assertRegex(V010, r"await mgr\.open\(\)")
 
 
 class TestXssAndMisc(unittest.TestCase):

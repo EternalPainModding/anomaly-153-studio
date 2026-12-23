@@ -223,7 +223,11 @@ class TestCorruptManifest(unittest.TestCase):
 
 class TestWiringPins(unittest.TestCase):
     def test_frontend_surfaces_warnings(self):
-        self.assertIn("p.manifest_warning", read("studio_v010_alpha.js"))
+        PM = read("modules/project_manager.js")
+        # M2.3 slice 15: the project-list manifest-warning rendering moved
+        # with the Project Workspace Manager modal into project_manager.js;
+        # v010 keeps only the thin call-time delegate.
+        self.assertIn("p.manifest_warning", PM)
         self.assertIn("custom_templates_warning",
                       read("studio_pro_tabs.js"))
 

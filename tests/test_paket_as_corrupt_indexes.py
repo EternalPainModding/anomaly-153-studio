@@ -246,8 +246,12 @@ console.log(JSON.stringify(window.toasts));
         nav = read("studio_segment_nav.js")
         self.assertIn("_tabSwitchFallbackToastShown", nav)
         v010 = read("studio_v010_alpha.js")
-        self.assertIn("Counts unreliable:", v010)
-        self.assertIn("p.stats_warning", v010)
+        PM = read("modules/project_manager.js")
+        # M2.3 slice 15: the project-list stats-warning rendering moved with
+        # the Project Workspace Manager modal into project_manager.js;
+        # v010 keeps only the thin call-time delegate.
+        self.assertIn("Counts unreliable:", PM)
+        self.assertIn("p.stats_warning", PM)
         quest = (ROOT / "backend" / "quest_logic_service.py") \
             .read_text(encoding="utf-8")
         self.assertIn("validation ran "
