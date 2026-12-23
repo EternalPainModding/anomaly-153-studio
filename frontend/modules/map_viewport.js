@@ -3,6 +3,12 @@
  */
 "use strict";
 
+import {
+  spawnCategory,
+  isMarkerCategoryVisible,
+  installMarkerCategoryGlobals,
+} from "./map_viewport_spawn_categories.js";
+
 let overviewData = null;
 let allLevels = [];
 let currentLevel = "l01_escape";
@@ -2213,67 +2219,9 @@ function rebuildSpawnMarkers() {
   mapScene.add(spawnGroup);
 }
 
-// Entity-category visibility for 3D spawn markers / meshes in the World tab.
-// Default: every entity category's 3D markers are visible. Toggled from the
-// World left sidebar (Marker Categories). Keys match spawnCategory() keys.
-const MARKER_CATEGORY_KEYS = [
-  'transitions', 'smart', 'anomalies', 'logic', 'npcs', 'mutants',
-  'items', 'props', 'other',
-];
-const markerCategoryVisibility = Object.fromEntries(
-  MARKER_CATEGORY_KEYS.map((key) => [key, true])
-);
-
-// Pure: category key for a spawn (first element of the spawnCategory pair).
-function markerCategoryKey(sp) {
-  const cat = spawnCategory(sp);
-  return (cat && cat[0]) || 'other';
-}
-
-// Pure: is this spawn's entity category currently visible in the 3D viewport?
-function isMarkerCategoryVisible(sp) {
-  return markerCategoryVisibility[markerCategoryKey(sp)] !== false;
-}
-
-window.toggleMarkerCategory = function (key) {
-  if (!(key in markerCategoryVisibility)) return;
-  markerCategoryVisibility[key] = !markerCategoryVisibility[key];
-  if (typeof window !== "undefined" && typeof rebuildSpawnMarkers === "function") {
-    try { rebuildSpawnMarkers(); } catch (e) { /* viewport not ready yet */ }
-  }
-  if (typeof window !== "undefined" && typeof updateSpawnMarkerHighlight === "function") {
-    try { updateSpawnMarkerHighlight(); } catch (e) { /* viewport not ready yet */ }
-  }
-};
-window.getMarkerCategoryVisibility = function () {
-  return { ...markerCategoryVisibility };
-};
-window.refreshMarkerCategoryChips = function () {
-  const vis = getMarkerCategoryVisibility();
-  MARKER_CATEGORY_KEYS.forEach((key) => {
-    const el = document.getElementById('chkMarker-' + key);
-    if (el) el.checked = vis[key] !== false;
-  });
-};
-
 const SPAWN_LIST_RENDER_CAP = 350;
 const SPAWN_GROUP_RENDER_CAP = 100;
 const spawnListState = { category: 'all', expanded: new Set(), shown: {} };
-
-function spawnCategory(sp) {
-  const sec = (sp.section_name || sp.section || '').toLowerCase();
-  const name = (sp.entity_name || sp.name || '').toLowerCase();
-  const vis = (sp.visual || '').toLowerCase();
-  if (sp.level_changer || sec.includes('level_changer')) return ['transitions', 'Transitions'];
-  if (sec.includes('smart_terrain') || name.includes('smart_terrain')) return ['smart', 'Smart Terrains'];
-  if (sec.includes('anomal') || sec.includes('zone_') || name.includes('anomal_zone')) return ['anomalies', 'Anomaly Zones'];
-  if (sec.includes('space_restrictor') || sec.includes('smart_cover') || sec.includes('camp_zone') || sec.includes('graph_point')) return ['logic', 'Logic / Restrictors'];
-  if (/stalker|bandit|military|monolith|ecolog|duty|freedom|mercenary|actor|npc|trader|mechanic/.test(sec + ' ' + vis)) return ['npcs', 'NPCs'];
-  if (/boar|flesh|dog|pseudodog|bloodsucker|snork|chimera|burer|controller|poltergeist|zombie|mutant|rat|cat|tushkano|izlom|gigant|psysucker/.test(sec + ' ' + vis)) return ['mutants', 'Mutants'];
-  if (vis.includes('dynamics/') || /wpn_|ammo|medkit|bandage|food|drink|device|detector|artefact|artifact|box|inventory|item/.test(sec)) return ['items', 'Items & Props'];
-  if (vis) return ['props', 'Props & Objects'];
-  return ['other', 'Other'];
-}
 
 function spawnItemElement(sp) {
   const realIndex = currentSpawns.indexOf(sp);
@@ -2510,14 +2458,6 @@ window.togglePlacePalette = function () {
   if (!panel) return;
   const hidden = panel.style.display === 'none';
   panel.style.display = hidden ? '' : 'none';
-};
-
-window.toggleMarkerCategoryMenu = function () {
-  const panel = document.getElementById('markerCategory');
-  if (!panel) return;
-  const hidden = panel.style.display === 'none';
-  panel.style.display = hidden ? '' : 'none';
-  if (!hidden) window.refreshMarkerCategoryChips?.();
 };
 
 function filterSpawns() {
@@ -4014,6 +3954,10 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 export function createStub() { return {}; }
 if (typeof window !== "undefined") {
+  installMarkerCategoryGlobals(() => {
+    try { rebuildSpawnMarkers(); } catch (_e) { /* viewport not ready */ }
+    try { updateSpawnMarkerHighlight(); } catch (_e) { /* viewport not ready */ }
+  });
   window.updateSpawnSaveButtonState = updateSpawnSaveButtonState;
   window.disposeStudioObject3D = disposeStudioObject3D;
   window.getThreeTexture = getThreeTexture;
