@@ -66,46 +66,11 @@
   // 2. RESIZABLE QUEST/DIALOG RIGHT INSPECTOR (280px..780px drag handle)
   // -------------------------------------------------------------------------
   function setupResizableQuestInspector() {
-    const qTab = document.getElementById("tab-quests");
-    if (!qTab) return;
-    const rightSidebar = qTab.querySelector(".sidebar-right");
-    if (!rightSidebar || document.getElementById("qInspectorSplitter")) return;
-
-    const savedW = parseInt(window.studioStorageGet("anomaly_qinspector_width", "420") || "420", 10); // Paket AQ
-    rightSidebar.style.width = Math.min(780, Math.max(280, savedW)) + "px";
-    rightSidebar.style.minWidth = "280px";
-    rightSidebar.style.maxWidth = "780px";
-    rightSidebar.style.position = "relative";
-    rightSidebar.style.flexShrink = "0";
-
-    const splitter = document.createElement("div");
-    splitter.id = "qInspectorSplitter";
-    splitter.title = "Drag to resize Quest/Dialog Inspector (280px - 780px)";
-    splitter.style.cssText =
-      "position:absolute;left:-5px;top:0;bottom:0;width:10px;cursor:col-resize;z-index:50;background:transparent;display:flex;align-items:center;justify-content:center;";
-    splitter.innerHTML = `<div style="width:2px;height:48px;background:#8ab8b8;border-radius:2px;opacity:0.65;"></div>`;
-    rightSidebar.appendChild(splitter);
-
-    let dragging = false, startX = 0, startW = 0;
-    splitter.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      dragging = true;
-      startX = e.clientX;
-      startW = rightSidebar.getBoundingClientRect().width;
-      const onMove = (me) => {
-        if (!dragging) return;
-        const newW = Math.min(780, Math.max(280, startW - (me.clientX - startX)));
-        rightSidebar.style.width = newW + "px";
-        window.studioStorageSet("anomaly_qinspector_width", String(Math.round(newW))); // Paket AQ
-      };
-      const onUp = () => {
-        dragging = false;
-        window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
-      };
-      window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
-    });
+    // Delegated to frontend/modules/quest_inspector.js (M2.3 slice 20):
+    // the module owns the splitter DOM, drag geometry and the persisted
+    // inspector width; this file only triggers init at call time — zero
+    // dead inline copy, single implementation in the module.
+    window.studioQuestInspector?.init();
   }
 
   // -------------------------------------------------------------------------

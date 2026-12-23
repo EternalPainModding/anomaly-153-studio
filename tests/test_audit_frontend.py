@@ -535,6 +535,34 @@ class TestProjectActionsExtracted(unittest.TestCase):
         self.assertRegex(V010, r"window\.openExportDb0Modal[\s\S]{0,120}window\.studioProjectActions")
 
 
+class TestQuestInspectorExtracted(unittest.TestCase):
+    def test_quest_inspector_lives_in_its_own_module(self):
+        MOD = read("modules/quest_inspector.js")
+        V010 = read("studio_v010_alpha.js")
+        INDEX = read("index.html")
+        # Single implementation: factory + window registration live in the module.
+        self.assertIn("export function createStudioQuestInspector", MOD)
+        self.assertIn("window.createStudioQuestInspector", MOD)
+        self.assertIn("window.studioQuestInspector", MOD)
+        # The module owns the persisted width key and the 280/780 clamp bounds.
+        self.assertIn('STORAGE_KEY = "anomaly_qinspector_width"', MOD)
+        self.assertIn("Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, n))", MOD)
+        self.assertIn("280px", MOD)
+        self.assertIn("780px", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/quest_inspector.js', INDEX)
+        # The monolith no longer carries the inspector DOM or drag logic
+        # (the two remaining ".sidebar-right"/"tab-quests" mentions in v010
+        # belong to the map inspector and the QA harness, not this splitter).
+        self.assertNotIn("qInspectorSplitter", V010)
+        self.assertNotIn('storageSet("anomaly_qinspector_width"', V010)
+        # The legacy name stays wired as a thin call-time delegate to the module.
+        self.assertRegex(
+            V010,
+            r"function setupResizableQuestInspector[\s\S]{0,700}window\.studioQuestInspector\?\.init\(\)",
+        )
+
+
 class TestXssAndMisc(unittest.TestCase):
     def test_eden_numeric_fields_coerced(self):
         fn = PRO[PRO.index("function showEdenEntityInspector"):]

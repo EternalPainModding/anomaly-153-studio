@@ -69,12 +69,17 @@ console.log(JSON.stringify(out));
         self.assertIn("window.studioStorageSet('anomaly_studio_lang'",
                       index)
         v010 = read("studio_v010_alpha.js")
+        qi = read("modules/quest_inspector.js")
         self.assertIn('window.studioStorageGet("anomaly_studio_lang"',
                       v010)
-        self.assertIn('window.studioStorageGet("anomaly_qinspector_width"',
-                      v010)
-        self.assertIn('window.studioStorageSet("anomaly_qinspector_width"',
-                      v010)
+        # M2.3 slice 20: the inspector width storage moved verbatim into the
+        # extracted module (storageGet/storageSet + the anomaly_qinspector_width
+        # key); v010 keeps only the thin call-time delegate.
+        self.assertIn("anomaly_qinspector_width", qi)
+        self.assertIn("storageGet(STORAGE_KEY", qi)
+        self.assertIn("storageSet(STORAGE_KEY", qi)
+        self.assertIn("window.studioQuestInspector?.init()", v010)
+        self.assertNotIn("qInspectorSplitter", v010)
         pie = read("studio_play_mode.js")
         self.assertNotIn("localStorage.", pie)
         self.assertIn("studioStorageGet('studio_pie_launch_mode'", pie)
