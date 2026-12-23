@@ -301,8 +301,10 @@ async function postPlacementAction(body) {
             <datalist id="dlPlacedGroups"></datalist>
             <button class="btn" id="btnSetPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;" title="Assign all selected placed objects to this group (persisted, atomic; empty = ungrouped). New placements also use it.">Set Group</button>
           </div>
-          <div style="display:grid;grid-template-columns:auto 1fr 1fr 1fr auto;gap:5px;align-items:center;" title="Move all selected placed objects by this delta in metres (atomic, one undo step; locked groups refuse). Duplicate uses the same Δ fields as copy offset.">
-            <span style="font-size:10.5px;color:#a3a49b;">Move Δ</span>
+          <details id="placedMultiEdit" style="border:1px solid #174b50;border-radius:6px;padding:8px;margin-top:6px;background:#1d2123;">
+            <summary style="cursor:pointer;color:#8ab8b8;font-size:11px;font-weight:600;">Multi-edit (collapsed)</summary>
+            <div style="display:grid;grid-template-columns:auto 1fr 1fr 1fr auto;gap:5px;align-items:center;" title="Move all selected placed objects by this delta in metres (atomic, one undo step; locked groups refuse). Duplicate uses the same Δ fields as copy offset.">
+              <span style="font-size:10.5px;color:#a3a49b;">Move Δ</span>
             <input type="text" inputmode="decimal" id="inpPlacedMoveDx" class="search-box" value="0" step="0.5" title="Delta X (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
             <input type="text" inputmode="decimal" id="inpPlacedMoveDy" class="search-box" value="0" step="0.5" title="Delta Y / height (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
             <input type="text" inputmode="decimal" id="inpPlacedMoveDz" class="search-box" value="0" step="0.5" title="Delta Z (metres)" style="padding:4px 6px;font-size:11px;min-width:0;">
@@ -339,6 +341,7 @@ async function postPlacementAction(body) {
             <input type="text" inputmode="numeric" id="inpPlacedArrayCount" class="search-box" value="3" title="Additional copies per selected object (1-100), each one Move Δ step further" style="padding:4px 6px;font-size:11px;min-width:0;">
             <button class="btn" id="btnArrayPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#a9b287;color:#a9b287;" title="Array all selected placed objects: N additional copies each, stepped by the Move Δ values above (step must not be 0/0/0). Atomic, one undo step; locked groups refuse.">Array Selected</button>
           </div>
+          </details>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
             <button class="btn" id="btnCopyPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Copy all selected placed objects to the studio clipboard (Ctrl+C). The clipboard survives a level switch and a browser restart (stored in this browser only), so a built base can be pasted into another level later. story_id and AI ids are not copied.">Copy Selected</button>
             <button class="btn" id="btnPastePlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Paste the clipboard into this level, offset by the Move Δ values above (Ctrl+V). Pasted objects get fresh ids/names, story_id stays cleared, AI ids are rebound at the paste position. Atomic, one undo step; locked target groups refuse. The pasted objects become the selection.">Paste</button>

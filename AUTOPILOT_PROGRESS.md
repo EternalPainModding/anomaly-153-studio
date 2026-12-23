@@ -787,4 +787,19 @@ M3.2 stays `[~]`: slim Inspector per §4.2/§5.2 remains pending.
 - `python3 -m unittest discover -s tests` → **1335 ran, OK (skipped=1, 0 failed)** (baseline 1335 ran; frontend-only change, 0 regressions).
 - `studio-browser-check` → exit 0, `ok: true`, 0 console/page/HTTP errors, WebGL supported, live non-zero WebGL canvas 1700×1208, all 6 tabs clickable incl. "2. 3D World & Eden Placement" (screenshots in /tmp/studio-browser-check/*.png).
 
-M3.2 stays `[~]`: collapsed multi-edit Inspector section, quest pick round-trip banner, and remaining §4.1/§5.2 polish remain as further slices.
+## Completed this round — M3.2 slice: collapsed multi-edit Inspector section (§5.2)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.2 `[~]` (Tab 2 World & Placement coherence; one clean slice per round until 100%).
+
+**Root cause / goal:** `docs/EDITOR_UX_GUIDELINES.md` §5.2 requires the World-tab multi-edit numeric tools (delta move/rotate, align, distribute, array) to live in a **collapsed** Inspector section so the default-open Inspector stays uncluttered. In `inject3DPlacementBar` these tools were always expanded inside the placement bar stat-card.
+
+**Changes:**
+- `frontend/modules/placement_3d_workspace.js` (+2 lines): wrapped the multi-edit numeric block (Move Δ, Rotate Δ°, Align axis + Align/Distribute, Array copies) in `<details id="placedMultiEdit">` with summary "Multi-edit (collapsed)", collapsed by default (no `open` attribute). Duplicate/Delete/Copy/Paste/Hide/Solo/Show All and the group hide/lock box remain outside the collapsed section. Zero JS logic change — pure structural HTML within the existing template.
+- New regression test: `tests/test_m32_collapsed_multi_edit.py` (1 test): asserts `id="placedMultiEdit"` and "Multi-edit (collapsed)" summary are present, the details element has no `open` attribute (collapsed by default), and the move/array inputs remain in the module.
+
+**Verification:**
+- `node --check frontend/modules/placement_3d_workspace.js` clean.
+- `python3 -m unittest discover -s tests` → **1336 ran, OK (skipped=1, 0 failed)** (baseline 1335 ran; +1 new test, 0 regressions).
+- `studio-browser-check` → `ok: true`, WebGL supported, live canvases 1700×1208, all 6 tabs clickable, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []` (screenshots in `/tmp/studio-browser-check/*.png`).
+
+M3.2 stays `[~]`: place palette (category chips vs. the current preset select) and remaining §4.1/§5.2 polish remain as further slices.
