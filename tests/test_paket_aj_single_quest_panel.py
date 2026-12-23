@@ -9,8 +9,14 @@ JS = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(
 
 class SingleQuestPanelTests(unittest.TestCase):
     def test_panel_opener_exists(self):
-        self.assertIn("window.openSingleQuestExportPanel", JS)
-        self.assertIn("Export Single Quest (.zip)", JS)
+        MOD = (ROOT / "frontend" / "modules" / "mod_archive_panel.js").read_text(
+            encoding="utf-8", errors="replace")
+        # The panel opener definition now lives entirely in the extracted
+        # module (single source of truth), not as an inline copy in the monolith.
+        self.assertIn("window.openSingleQuestExportPanel = function", MOD)
+        self.assertIn("Export Single Quest (.zip)", MOD)
+        # studio_pro_tabs.js only delegates to it at call time.
+        self.assertIn("window.openSingleQuestExportPanel(", JS)
 
     def test_single_quest_uses_panel_not_hardcoded(self):
         start = JS.index("window.exportSingleQuestMo2Zip = async")

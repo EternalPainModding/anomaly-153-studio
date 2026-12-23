@@ -89,24 +89,6 @@
     });
   }
 
-  // Paket AJ: single-quest export reuses the shared panel so name,
-  // version and author are editable with the same live preview and
-  // validation instead of hardcoded 1.0.0/EternalPain.
-  window.openSingleQuestExportPanel = function (opts) {
-    const p = window.studioModArchivePanel;
-    if (!p || !opts) return;
-    p.open({
-      title: `Export Single Quest (.zip): ${opts.questId}`,
-      desc: "Packages only this quest (plus its string table and "
-        + "custom 3D spawns) into a Mod Organizer 2 / ModDB ready "
-        + ".zip under exports/ (local only, then downloaded). An existing "
-        + "archive with the same filename is replaced.",
-      modName: opts.modName,
-      buildPayload: typeof opts.buildPayload === "function" ? opts.buildPayload : null,
-      onExported: typeof opts.onExported === "function" ? opts.onExported : null,
-    });
-  };
-
   function get3DScene() { return window.mapScene || (typeof mapScene !== "undefined" ? mapScene : null); }
   function get3DCamera() { return window.mapCamera || (typeof mapCamera !== "undefined" ? mapCamera : null); }
   function get3DControls() { return window.mapControls || (typeof mapControls !== "undefined" ? mapControls : null); }
