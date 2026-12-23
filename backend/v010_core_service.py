@@ -67,7 +67,6 @@ from autosave_service import (  # noqa: E402
     REDO_STACK,
     _STATE_LOCK,
     _AUTOSAVE_LOCK,
-    _PROJECT_GENERATION,
     STUDIO_ROOT,
     PROJECTS_DIR,
     EXPORTS_DIR,

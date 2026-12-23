@@ -307,7 +307,7 @@ export function createStudioProjectManager(opts = {}) {
       }
       if (typeof globalThis.applyActiveProjectSnapshot === "function") {
         globalThis.applyActiveProjectSnapshot({
-          active_project: project_id,
+          active_project: createRes?.active_project || project_id,
           project_generation: createRes?.project_generation,
         }, { projectSwitch: true });
       }
@@ -337,7 +337,7 @@ export function createStudioProjectManager(opts = {}) {
         }
         if (typeof globalThis.applyActiveProjectSnapshot === "function") {
           globalThis.applyActiveProjectSnapshot({
-            active_project: pid,
+            active_project: switchRes?.active_project || pid,
             project_generation: switchRes?.project_generation,
           }, { projectSwitch: true });
         }

@@ -44,6 +44,20 @@ check("projectSwitch clears globals and store", async () => {
   assert.strictEqual(window.studioHistory.cleared, true);
 });
 
+check("first generation fill null to 0 does not bump epoch or wipe placed", async () => {
+  installWindow();
+  window.placedStudioObjects = [{ id: "keep-me" }];
+  assert.strictEqual(window.activeStudioProjectGeneration, null);
+  const epoch = captureProjectSwitchEpoch();
+  const out = applyActiveProjectSnapshot(
+    { active_project: "default", project_generation: 0 },
+  );
+  assert.strictEqual(out.switched, false);
+  assert.strictEqual(captureProjectSwitchEpoch(), epoch);
+  assert.strictEqual(window.activeStudioProjectGeneration, 0);
+  assert.deepStrictEqual(window.placedStudioObjects, [{ id: "keep-me" }]);
+});
+
 check("badge refresh without identity change does not bump epoch", async () => {
   installWindow();
   applyActiveProjectSnapshot(

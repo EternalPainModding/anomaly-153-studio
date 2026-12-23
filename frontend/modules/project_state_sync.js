@@ -40,9 +40,6 @@ export function rejectIfStaleProjectResponse(epoch, context = "request") {
 }
 
 function _resetCrossTabUi(store) {
-  if (store && typeof store.setProject === "function") {
-    /* setProject already ran — only extra mirrors here */
-  }
   if (store && typeof store.syncMapSpawn === "function") {
     store.syncMapSpawn({
       level: null,
@@ -90,9 +87,13 @@ export function applyActiveProjectSnapshot(snapshot = {}, options = {}) {
 
   const prevId = window.activeStudioProjectId || "default";
   const prevGen = window.activeStudioProjectGeneration;
+  const prevGenKnown = Number.isInteger(prevGen);
+  const genChanged = prevGenKnown
+    && generation !== null
+    && generation !== prevGen;
   const switched = Boolean(options.projectSwitch)
     || prevId !== projectId
-    || (generation !== null && prevGen !== generation);
+    || genChanged;
 
   if (switched) {
     _switchEpoch += 1;

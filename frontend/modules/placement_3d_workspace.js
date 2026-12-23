@@ -1191,9 +1191,15 @@ async function postPlacementAction(body) {
   };
 
   window.refreshPlacedObjectsForLevel = function (levelName) {
+    const switchEpoch = window.captureProjectSwitchEpoch?.();
     const level = levelName || window.currentLevel || "l01_escape";
     return postPlacementAction({ op: "list", level })
       .then((d) => {
+        const staleEpoch = window.rejectIfStaleProjectResponse?.(
+          switchEpoch, "placed object list");
+        if (staleEpoch) {
+          return false;
+        }
         if (!d || d.ok === false || !Array.isArray(d.objects)) {
           throw new Error(window.studioBackendError(d));
         }
@@ -1220,6 +1226,11 @@ async function postPlacementAction(body) {
         // Paket AO: was .catch(() => {}) and ok:false bodies were
         // ignored -- the previous level's placed objects stayed on
         // screen as if they belonged to this level.
+        const staleEpoch = window.rejectIfStaleProjectResponse?.(
+          switchEpoch, "placed object list");
+        if (staleEpoch) {
+          return false;
+        }
         if (window.currentLevel && window.currentLevel !== level) {
           return false;
         }

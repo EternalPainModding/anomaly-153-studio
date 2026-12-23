@@ -1095,6 +1095,11 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/undo":
             import autosave_service  # noqa: PLC0415
 
+            guard = autosave_service.check_payload_project_guard(
+                body if isinstance(body, dict) else {})
+            if guard is not None:
+                self.send_json(guard, 409)
+                return
             res = autosave_service.perform_undo()
             self.send_json(res, 200 if res.get("ok") else 400)
             return
@@ -1102,6 +1107,11 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/redo":
             import autosave_service  # noqa: PLC0415
 
+            guard = autosave_service.check_payload_project_guard(
+                body if isinstance(body, dict) else {})
+            if guard is not None:
+                self.send_json(guard, 409)
+                return
             res = autosave_service.perform_redo()
             self.send_json(res, 200 if res.get("ok") else 400)
             return

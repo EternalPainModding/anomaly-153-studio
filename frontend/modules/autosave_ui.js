@@ -96,11 +96,20 @@ export function createStudioAutosaveUI(opts = {}) {
     const boundCampaign = campaignEl && campaignEl.value !== undefined
       ? campaignEl.value
       : "tm_escape.ltx";
+    const boundProject =
+      (typeof globalThis.activeStudioProjectId === "string"
+        && globalThis.activeStudioProjectId.trim())
+        ? globalThis.activeStudioProjectId.trim()
+        : "default";
     const payload = {
       record_undo: false,
       active_level: boundLevel,
       active_campaign: boundCampaign,
+      project: boundProject,
     };
+    if (boundGeneration !== null) {
+      payload.project_generation = boundGeneration;
+    }
     let backupFailed = false;
     try {
       storage.setItem("anomaly_studio_autosave_backup", JSON.stringify(payload));

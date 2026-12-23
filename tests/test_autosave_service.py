@@ -388,7 +388,8 @@ class TestAutosaveServiceOnV010Namespace(unittest.TestCase):
 
     def test_names_present_on_v010(self):
         for name in ("CURRENT_STATE", "UNDO_STACK", "REDO_STACK", "_STATE_LOCK",
-                     "_AUTOSAVE_LOCK", "_PROJECT_GENERATION",
+                     "_AUTOSAVE_LOCK", "get_project_generation",
+                     "bump_project_generation", "check_payload_project_guard",
                      "push_undo_snapshot", "perform_undo", "perform_redo",
                      "save_autosave_payload", "load_autosave_state",
                      "_persist_autosave", "_autosave_dir", "_default_state",
