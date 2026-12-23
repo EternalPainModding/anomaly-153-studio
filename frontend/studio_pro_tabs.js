@@ -26,35 +26,11 @@
   let particlesData = { total: 0, categories: [], particles: [] };
   let selectedParticle = null;
 
-  // Camera bookmark persistence now lives entirely in
-  // frontend/modules/input_validation.js (cameraBookmarkLoad /
-  // cameraBookmarkSave), which is a deferred ES module and therefore not
-  // ready at this IIFE's load time.  This file only owns the in-memory
-  // cache and delegates load/save to the module via localStorage.
-  let cameraBookmarks = [];
-  let cameraBookmarksLoaded = false;
-
-  function loadCameraBookmarks() {
-    if (cameraBookmarksLoaded) return;
-    cameraBookmarksLoaded = true;
-    try {
-      cameraBookmarks = window.studioInputValidation
-        ? window.studioInputValidation.cameraBookmarkLoad(localStorage)
-        : [];
-    } catch (e) {
-      cameraBookmarks = [];
-    }
-  }
-
-  function persistCameraBookmarks() {
-    try {
-      return window.studioInputValidation
-        ? window.studioInputValidation.cameraBookmarkSave(localStorage, cameraBookmarks)
-        : false;
-    } catch (e) {
-      return false;
-    }
-  }
+  // Camera bookmarks now live entirely in
+  // frontend/modules/camera_bookmarks.js (M2.3 slice 13): the module
+  // owns the bookmark state, CRUD and localStorage persistence; this
+  // file only builds the instance at call time inside inject3DProToolbar
+  // and wires the buttons/dropdown to it.
 
   // Paket AI: mod-archive export panel instead of a window.prompt
   // with hardcoded version/author.  Preview shows the exact zip
@@ -4507,99 +4483,66 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       vp.addEventListener("click", (ev) => rulerTool.handleCanvasClick(ev));
     }
 
-    function refreshBookmarkDropdown() {
-      loadCameraBookmarks();
-      const sel = document.getElementById("camBookmarkSelect");
-      if (!sel) return;
-      sel.innerHTML =
-        `<option value="">Camera bookmarks (${cameraBookmarks.length})...</option>` +
-        cameraBookmarks.map((b, i) => `<option value="${i}">${escapeHtml(b.name)}</option>`).join("");
-      const delBtn = document.getElementById("btnDeleteCamBookmark");
-      if (delBtn) delBtn.disabled = sel.value === "";
-    }
-    refreshBookmarkDropdown();
+    // Camera bookmarks: state + CRUD + persistence now live in
+    // frontend/modules/camera_bookmarks.js (M2.3 slice 13). This
+    // toolbar builds the instance at call time and wires the
+    // buttons/dropdown to it; the module owns all bookmark state.
+    const camBookmarks = window.createStudioCameraBookmarks
+      ? window.createStudioCameraBookmarks({
+          storage: localStorage,
+          getCamera: get3DCamera,
+          getControls: get3DControls,
+          getElements: () => ({
+            select: document.getElementById("camBookmarkSelect"),
+            nameInput: document.getElementById("inpCamBookmarkName"),
+            saveBtn: document.getElementById("btnSaveCamBookmark"),
+            deleteBtn: document.getElementById("btnDeleteCamBookmark"),
+          }),
+          toast: (msg, isWarn) => (window.showStudioToast || console.log)(msg, isWarn),
+          escapeHtml,
+          onChange: () => {
+            // Mutators rebuild the dropdown internally; keep the
+            // delete-button state in sync on every change.
+            camBookmarks?.refreshDropdown();
+          },
+        })
+      : null;
+    window.studioCameraBookmarks = camBookmarks;
+    camBookmarks?.refreshDropdown();
+
     const bookmarkNameInput = document.getElementById("inpCamBookmarkName");
     if (bookmarkNameInput && !bookmarkNameInput.value) {
-      bookmarkNameInput.value = `View ${cameraBookmarks.length + 1}`;
+      const count = camBookmarks ? camBookmarks.getBookmarks().length : 0;
+      bookmarkNameInput.value = `View ${count + 1}`;
     }
 
-    // Paket AI: inline name field instead of window.prompt.
-    // Duplicate names refuse instead of silently stacking two
-    // indistinguishable entries, bookmarks can finally be deleted
-    // (the list only ever grew), and a localStorage failure is
-    // reported instead of throwing after the in-memory push.
-    function saveCameraBookmark() {
-      loadCameraBookmarks();
-      const toast = window.showStudioToast || console.log;
-      if (!get3DCamera() || !get3DControls()) {
-        toast("Camera bookmark: 3D camera is not ready yet -- "
-          + "load a level first. Nothing was saved.", true);
-        return;
-      }
-      const v = window.studioInputValidation.cameraBookmarkValidateName(
-        bookmarkNameInput ? bookmarkNameInput.value : "",
-        cameraBookmarks.map((b) => b.name));
-      if (!v.ok) {
-        toast(v.error, true);
-        return;
-      }
-      cameraBookmarks.push({
-        name: v.name,
-        pos: [get3DCamera().position.x, get3DCamera().position.y, get3DCamera().position.z],
-        target: [get3DControls().target.x, get3DControls().target.y, get3DControls().target.z],
-      });
-      const persisted = persistCameraBookmarks();
-      refreshBookmarkDropdown();
+    function commitSave() {
+      const persisted = camBookmarks
+        ? camBookmarks.save(bookmarkNameInput ? bookmarkNameInput.value : "")
+        : false;
       if (bookmarkNameInput) {
-        bookmarkNameInput.value = `View ${cameraBookmarks.length + 1}`;
+        const count = camBookmarks ? camBookmarks.getBookmarks().length : 0;
+        bookmarkNameInput.value = `View ${count + 1}`;
       }
-      toast(persisted
-        ? `Camera bookmark "${v.name}" saved (${cameraBookmarks.length} total, stored in this browser).`
-        : `Camera bookmark "${v.name}" kept for this session only -- `
-          + "browser storage refused it (full or blocked), so it "
-          + "will be gone after a reload.",
-        !persisted);
+      return persisted;
     }
     document.getElementById("btnSaveCamBookmark")
-      ?.addEventListener("click", saveCameraBookmark);
+      ?.addEventListener("click", commitSave);
     bookmarkNameInput?.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") {
         ev.preventDefault();
-        saveCameraBookmark();
+        commitSave();
       }
     });
 
     document.getElementById("btnDeleteCamBookmark")
       ?.addEventListener("click", () => {
-        loadCameraBookmarks();
-        const toast = window.showStudioToast || console.log;
-        const sel = document.getElementById("camBookmarkSelect");
-        const idx = sel ? parseInt(sel.value, 10) : NaN;
-        if (isNaN(idx) || !cameraBookmarks[idx]) {
-          toast("Delete camera bookmark: select one in the "
-            + "bookmark list first. Nothing was deleted.", true);
-          return;
-        }
-        const removed = cameraBookmarks.splice(idx, 1)[0];
-        const persisted = persistCameraBookmarks();
-        refreshBookmarkDropdown();
-        toast(persisted
-          ? `Camera bookmark "${removed.name}" deleted (${cameraBookmarks.length} left).`
-          : `Camera bookmark "${removed.name}" deleted for this `
-            + "session only -- browser storage refused the update, "
-            + "so it may reappear after a reload.",
-          !persisted);
+        camBookmarks?.deleteSelected();
       });
 
-    document.getElementById("camBookmarkSelect")?.addEventListener("change", (e) => {
-      const delBtn = document.getElementById("btnDeleteCamBookmark");
-      if (delBtn) delBtn.disabled = e.target.value === "";
-      const idx = parseInt(e.target.value, 10);
-      if (isNaN(idx) || !cameraBookmarks[idx] || !get3DCamera() || !get3DControls()) return;
-      const b = cameraBookmarks[idx];
-      get3DCamera().position.set(b.pos[0], b.pos[1], b.pos[2]);
-      get3DControls().target.set(b.target[0], b.target[1], b.target[2]);
-      get3DControls().update();
+    document.getElementById("camBookmarkSelect")?.addEventListener("change", () => {
+      camBookmarks?.refreshDropdown();
+      camBookmarks?.applySelected();
     });
   }
 

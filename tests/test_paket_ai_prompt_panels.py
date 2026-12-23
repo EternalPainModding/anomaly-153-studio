@@ -211,17 +211,35 @@ class TestWiring(unittest.TestCase):
         for needle in (
                 'id="inpCamBookmarkName"',
                 'id="btnDeleteCamBookmark"',
-                "cameraBookmarkValidateName(",
-                "persistCameraBookmarks()",
-                "kept for this session only",
-                "may reappear after a reload"):
+                "window.createStudioCameraBookmarks(",
+                "camBookmarks.save(",
+                "camBookmarks?.deleteSelected();",
+                "camBookmarks?.applySelected();"):
             self.assertTrue(needle in self.text, needle)
-        # The old unguarded write is gone.
+        # The old inline wrappers and unguarded localStorage write are gone.
+        self.assertNotIn("function loadCameraBookmarks()", self.text)
+        self.assertNotIn("function persistCameraBookmarks()", self.text)
+        self.assertNotIn("cameraBookmarkLoad(localStorage)", self.text)
+        self.assertNotIn("cameraBookmarkSave(localStorage, cameraBookmarks)", self.text)
         self.assertNotIn(
             'localStorage.setItem("anomaly_cam_bookmarks_v1", '
             "JSON.stringify(cameraBookmarks));\n"
             "      refreshBookmarkDropdown();",
             self.text)
+        # Bookmark CRUD, the storage key and the honest session-only
+        # toast strings now live in the extracted module.
+        module = read("modules/camera_bookmarks.js")
+        for needle in (
+                "export function createStudioCameraBookmarks",
+                "anomaly_cam_bookmarks_v1",
+                "cameraBookmarkValidateName(",
+                "kept for this session only",
+                "may reappear after a reload",
+                "function save(nameRaw) {",
+                "function deleteSelected() {",
+                "function applySelected() {",
+                "function refreshDropdown() {"):
+            self.assertTrue(needle in module, needle)
 
     def test_panel_buttons_exist(self):
         # Handbook removed 2026-12-21; pin the real buttons instead.

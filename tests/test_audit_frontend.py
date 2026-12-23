@@ -373,22 +373,42 @@ class TestXssAndMisc(unittest.TestCase):
 
     def test_bookmarks_defensive_parse(self):
         pro = read("studio_pro_tabs.js")
-        mod = read("modules/input_validation.js")
-        # Camera-bookmark load/save now delegate to the extracted module
-        # (frontend/modules/input_validation.js). The wrappers keep their
-        # defensive try/catch so a corrupt or blocked store never kills
-        # the UI, and the monolith no longer carries inline localStorage
-        # logic (zero dead inline copy).
-        self.assertRegex(pro, r"function loadCameraBookmarks\(\)[\s\S]{0,160}try\s*\{")
-        self.assertRegex(pro, r"function persistCameraBookmarks\(\)[\s\S]{0,160}try\s*\{")
-        self.assertIn("cameraBookmarkLoad(localStorage)", pro)
-        self.assertIn("cameraBookmarkSave(localStorage, cameraBookmarks)", pro)
+        mod = read("modules/camera_bookmarks.js")
+        iv = read("modules/input_validation.js")
+        # Camera-bookmark state, CRUD and persistence now live entirely in
+        # frontend/modules/camera_bookmarks.js (M2.3 slice 13). The monolith
+        # only builds the instance at call time inside inject3DProToolbar and
+        # wires the buttons/dropdown to it (zero dead inline copy; the old
+        # loadCameraBookmarks/persistCameraBookmarks wrappers are gone).
+        self.assertIn("window.createStudioCameraBookmarks(", pro)
+        self.assertIn("window.studioCameraBookmarks = camBookmarks;", pro)
+        self.assertIn("getCamera: get3DCamera,", pro)
+        self.assertIn("getControls: get3DControls,", pro)
+        self.assertIn("camBookmarks.save(", pro)
+        self.assertIn("camBookmarks?.deleteSelected();", pro)
+        self.assertIn("camBookmarks?.applySelected();", pro)
+        self.assertNotIn("function loadCameraBookmarks()", pro)
+        self.assertNotIn("function persistCameraBookmarks()", pro)
+        self.assertNotIn("cameraBookmarkLoad(localStorage)", pro)
+        self.assertNotIn("cameraBookmarkSave(localStorage, cameraBookmarks)", pro)
+        self.assertNotIn("window.studioInputValidation.cameraBookmarkValidateName(", pro)
         self.assertNotIn("anomaly_cam_bookmarks_v1", pro)
-        # The storage key, defensive parse and pure save live in the module.
+        # The storage key, factory and all CRUD live in the module, which
+        # reuses the pure validators from input_validation.js.
+        self.assertIn("export function createStudioCameraBookmarks", mod)
         self.assertIn("anomaly_cam_bookmarks_v1", mod)
-        self.assertIn("export function cameraBookmarkLoad", mod)
-        self.assertIn("export function cameraBookmarkSave", mod)
-        self.assertIn("if (!Array.isArray(parsed)) return [];", mod)
+        self.assertIn("cameraBookmarkLoad(", mod)
+        self.assertIn("cameraBookmarkSave(", mod)
+        self.assertIn("cameraBookmarkValidateName(", mod)
+        self.assertIn("function save(nameRaw) {", mod)
+        self.assertIn("function deleteSelected() {", mod)
+        self.assertIn("function applySelected() {", mod)
+        self.assertIn("function refreshDropdown() {", mod)
+        self.assertIn("window.createStudioCameraBookmarks = createStudioCameraBookmarks;", mod)
+        # The pure validators themselves remain in input_validation.js.
+        self.assertIn("export function cameraBookmarkLoad", iv)
+        self.assertIn("export function cameraBookmarkSave", iv)
+        self.assertIn("if (!Array.isArray(parsed)) return [];", iv)
 
 
 if __name__ == "__main__":
