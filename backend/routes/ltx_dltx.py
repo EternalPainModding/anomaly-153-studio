@@ -116,6 +116,8 @@ def _empty_base_scan() -> Dict[str, Any]:
         "sections": [],
         "section_to_files": {},
         "plain_sections_by_file": {},
+        "known_base_stems": [],
+        "base_rels_by_stem": {},
         "ltx_files_scanned": 0,
         "truncated": False,
     }
@@ -158,19 +160,83 @@ def _target_stem(rel: str) -> str:
     return Path(rel).stem.lower()
 
 
-def _is_mod_patch_for_stem(patch_rel: str, stem: str) -> bool:
-    """True when *patch_rel* is a ``mod_<stem>_… .ltx`` DLTX patch."""
+def _mod_patch_inner_name(patch_rel: str) -> Optional[str]:
     name = Path(patch_rel).name.lower()
     if not (name.startswith("mod_") and name.endswith(".ltx")):
+        return None
+    return name[4:-4]
+
+
+def _is_mod_patch_for_stem(
+    patch_rel: str,
+    stem: str,
+    known_stems: frozenset[str],
+) -> bool:
+    """True when *patch_rel* is ``mod_<stem>_<slug>.ltx`` for this *stem*.
+
+    A longer target stem (e.g. ``simulation_objects_props``) must not inherit
+    patches named ``mod_simulation_objects_props_*.ltx`` when matching the
+    shorter ``simulation`` stem.
+    """
+    inner = _mod_patch_inner_name(patch_rel)
+    if inner is None:
         return False
-    rest = name[4:-4]
-    return rest == stem or rest.startswith(f"{stem}_")
+    if inner == stem:
+        return True
+    prefix = f"{stem}_"
+    if not inner.startswith(prefix):
+        return False
+    for other in known_stems:
+        if other == stem:
+            continue
+        if not other.startswith(prefix):
+            continue
+        if inner == other or inner.startswith(f"{other}_"):
+            return False
+    return True
+
+
+def _stem_for_mod_patch(
+    patch_rel: str,
+    known_stems: frozenset[str],
+) -> Optional[str]:
+    """Longest base stem targeted by a ``mod_*.ltx`` patch filename."""
+    inner = _mod_patch_inner_name(patch_rel)
+    if inner is None or not known_stems:
+        return None
+    candidates = [
+        s for s in known_stems
+        if inner == s or inner.startswith(f"{s}_")
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=len)
+
+
+def _all_ltx_paths(section_to_files: Dict[str, Any]) -> set[str]:
+    paths: set[str] = set()
+    for paths_raw in section_to_files.values():
+        for p in paths_raw:
+            paths.add(_norm_ltx_rel(p))
+    return paths
+
+
+def _mod_patch_paths_for_stem(
+    stem: str,
+    section_to_files: Dict[str, Any],
+    known_stems: frozenset[str],
+) -> set[str]:
+    return {
+        p for p in _all_ltx_paths(section_to_files)
+        if _is_mod_patch_for_stem(p, stem, known_stems)
+    }
 
 
 def _scan_base_config_sections_uncached(configs_dir: Path) -> Dict[str, Any]:
     """Walk every mounted ``.ltx`` and map sections → declaring files."""
     section_to_files: Dict[str, set[str]] = {}
     plain_sections_by_file: Dict[str, set[str]] = {}
+    base_rels_by_stem: Dict[str, set[str]] = {}
     count = 0
     if not configs_dir.is_dir() or configs_dir.is_symlink():
         return _empty_base_scan()
@@ -186,6 +252,9 @@ def _scan_base_config_sections_uncached(configs_dir: Path) -> Dict[str, Any]:
                 continue
             rel = fp.relative_to(configs_dir).as_posix()
             count += 1
+            if not is_mod_dltx_patch(rel):
+                stem = _target_stem(rel)
+                base_rels_by_stem.setdefault(stem, set()).add(rel)
             try:
                 text = fp.read_text(encoding="cp1251", errors="replace")
             except OSError:
@@ -206,10 +275,15 @@ def _scan_base_config_sections_uncached(configs_dir: Path) -> Dict[str, Any]:
     plain_serializable = {
         path: sorted(names) for path, names in plain_sections_by_file.items()
     }
+    stems_serializable = {
+        stem: sorted(rels) for stem, rels in base_rels_by_stem.items()
+    }
     return {
         "sections": sorted(section_to_files.keys()),
         "section_to_files": serializable,
         "plain_sections_by_file": plain_serializable,
+        "known_base_stems": sorted(base_rels_by_stem.keys()),
+        "base_rels_by_stem": stems_serializable,
         "ltx_files_scanned": count,
         "truncated": False,
     }
@@ -232,16 +306,13 @@ def collect_base_sections(configs_dir: Path) -> List[str]:
     return scan_base_config_sections(configs_dir)["sections"]
 
 
-def _merged_target_mod_patch_paths(
-    rel: str,
-    section_to_files: Dict[str, Any],
-) -> set[str]:
-    all_paths: set[str] = set()
-    for paths_raw in section_to_files.values():
-        for p in paths_raw:
-            all_paths.add(_norm_ltx_rel(p))
-    stem = _target_stem(rel)
-    return {p for p in all_paths if _is_mod_patch_for_stem(p, stem)}
+def _known_stems_from_scan(scan: Dict[str, Any]) -> frozenset[str]:
+    return frozenset(scan.get("known_base_stems") or [])
+
+
+def _base_paths_for_stem(stem: str, scan: Dict[str, Any]) -> set[str]:
+    rels = (scan.get("base_rels_by_stem") or {}).get(stem) or []
+    return {_norm_ltx_rel(r) for r in rels}
 
 
 def _merged_sections_for_target(
@@ -281,8 +352,10 @@ def validate_full_file_ltx_sections(
     """
     section_to_files = scan.get("section_to_files") or {}
     plain_by_file = scan.get("plain_sections_by_file") or {}
+    known_stems = _known_stems_from_scan(scan)
     rel_n = _norm_ltx_rel(rel)
-    mod_paths = _merged_target_mod_patch_paths(rel, section_to_files)
+    stem = _target_stem(rel)
+    mod_paths = _mod_patch_paths_for_stem(stem, section_to_files, known_stems)
     merged_target = _merged_sections_for_target(
         rel_n, mod_paths, section_to_files)
     conflicts: List[Dict[str, Any]] = []
@@ -340,6 +413,66 @@ def validate_full_file_ltx_sections(
     return conflicts, warnings
 
 
+def validate_mod_dltx_patch_sections(
+    rel: str,
+    sections: List[Dict[str, Any]],
+    scan: Dict[str, Any],
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Validate a ``mod_*.ltx`` patch against its target file's merged base."""
+    section_to_files = scan.get("section_to_files") or {}
+    known_stems = _known_stems_from_scan(scan)
+    rel_n = _norm_ltx_rel(rel)
+    target_stem = _stem_for_mod_patch(rel, known_stems)
+    if not target_stem:
+        return validate_ltx_sections(sections, [])
+    base_paths = _base_paths_for_stem(target_stem, scan)
+    mod_paths = _mod_patch_paths_for_stem(
+        target_stem, section_to_files, known_stems)
+    other_mods = mod_paths - {rel_n}
+    merged_all: set[str] = set()
+    merged_without_self: set[str] = set()
+    for sec, paths_raw in section_to_files.items():
+        paths = {_norm_ltx_rel(p) for p in paths_raw}
+        if paths & (base_paths | mod_paths):
+            merged_all.add(sec)
+        if paths & (base_paths | other_mods):
+            merged_without_self.add(sec)
+    conflicts: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, Any]] = []
+    for s in sections:
+        name = s["section"]
+        if not name:
+            continue
+        if s["is_override"]:
+            if name not in merged_all:
+                warnings.append({
+                    "line_no": s["line_no"],
+                    "section": name,
+                    "code": "DLTX_OVERRIDE_OF_NOTHING",
+                    "message": (
+                        f"`![{name}]` overrides a section that does not "
+                        f"exist in the merged base for "
+                        f"`{target_stem}.ltx` (+ mod_{target_stem}_*.ltx); "
+                        f"use a plain `[{name}]` for a new section."
+                    ),
+                })
+        else:
+            if name in merged_without_self:
+                conflicts.append({
+                    "line_no": s["line_no"],
+                    "section": name,
+                    "code": "DLTX_PLAIN_DUPLICATE_SECTION",
+                    "message": (
+                        f"Plain `[{name}]` redeclares a section that "
+                        f"already exists in the merged base for "
+                        f"`{target_stem}.ltx`. Engine abort: 'Duplicate "
+                        f"section ... wasn't marked as override'. Use "
+                        f"`![{name}]`."
+                    ),
+                })
+    return conflicts, warnings
+
+
 def validate_ltx_content(
     rel: str,
     sections: List[Dict[str, Any]],
@@ -347,12 +480,11 @@ def validate_ltx_content(
 ) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Validate edited LTX for save/export pre-flight.
 
-    ``mod_*.ltx`` DLTX patches use the merged section-name list.
-    Full-file overrides use :func:`validate_full_file_ltx_sections`.
+    Both ``mod_*.ltx`` patches and full-file overrides use per-target-file
+    merged configs (see ``docs/dltx-override-rules.md``).
     """
-    base_sections = scan.get("sections") or []
     if is_mod_dltx_patch(rel):
-        return validate_ltx_sections(sections, base_sections)
+        return validate_mod_dltx_patch_sections(rel, sections, scan)
     return validate_full_file_ltx_sections(rel, sections, scan)
 
 

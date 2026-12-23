@@ -146,6 +146,32 @@ class TestBaseConfigScan(unittest.TestCase):
         self.assertIn("b", third["sections"])
 
 
+class TestModPatchStemMatching(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.configs = Path(self.tmp.name) / "configs"
+        ltx_dltx.invalidate_base_section_scan_cache()
+
+    def test_longer_stem_does_not_inherit_shorter_targets_mod_patches(self):
+        _write(self.configs, "misc/simulation.ltx", "[grim_2]\nx = 1\n")
+        _write(self.configs, "misc/simulation_objects_props.ltx",
+               "[prom_1]\ny = 1\n")
+        _write(self.configs, "misc/mod_simulation_addon.ltx", "[a]\nx = 1\n")
+        _write(self.configs, "misc/mod_simulation_objects_props_nl.ltx",
+               "[prom_2]\nz = 1\n")
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
+        known = ltx_dltx._known_stems_from_scan(scan)
+        sim_mods = ltx_dltx._mod_patch_paths_for_stem(
+            "simulation", scan["section_to_files"], known)
+        props_mods = ltx_dltx._mod_patch_paths_for_stem(
+            "simulation_objects_props", scan["section_to_files"], known)
+        self.assertEqual(sim_mods, {"misc/mod_simulation_addon.ltx"})
+        self.assertEqual(
+            props_mods, {"misc/mod_simulation_objects_props_nl.ltx"})
+        self.assertNotIn(
+            "misc/mod_simulation_objects_props_nl.ltx", sim_mods)
+
+
 class TestValidateLtxContent(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
@@ -245,23 +271,37 @@ class TestValidateLtxContent(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertEqual(warnings[0]["code"], "DLTX_OVERRIDE_OF_NOTHING")
 
-    def test_mod_patch_uses_full_base_no_self_exclusion(self):
-        scan = {
-            "sections": ["prom_9", "grim_2", "alife", "stalker"],
-            "section_to_files": {
-                "prom_9": ["misc/simulation.ltx"],
-                "grim_2": ["misc/a.ltx"],
-                "alife": ["alife.ltx"],
-                "stalker": ["misc/b.ltx"],
-            },
-            "ltx_files_scanned": 4,
-            "truncated": False,
-        }
+    def test_mod_patch_plain_prom_9_conflicts_with_simulation_merged(self):
+        _write(self.configs, "misc/simulation.ltx",
+               "[prom_9]\nstalker_sim_squad_novice = 1\n")
         sections = ltx_dltx.parse_ltx_sections("[prom_9]\nx = 1\n")
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
         conflicts, _warnings = ltx_dltx.validate_ltx_content(
-            "mod_simulation_mymod.ltx", sections, scan)
+            "misc/mod_simulation_mymod.ltx", sections, scan)
         self.assertEqual(len(conflicts), 1)
         self.assertEqual(conflicts[0]["section"], "prom_9")
+
+    def test_mod_simulation_patch_ignores_props_file_section_names(self):
+        """``prom_11`` in ``simulation_objects_props.ltx`` is not simulation merge."""
+        _write(self.configs, "misc/simulation.ltx", "[grim_2]\nx = 1\n")
+        _write(self.configs, "misc/simulation_objects_props.ltx",
+               "[prom_11]\ny = 1\n")
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
+        sections = ltx_dltx.parse_ltx_sections("[prom_11]\nz = 2\n")
+        conflicts, warnings = ltx_dltx.validate_ltx_content(
+            "misc/mod_simulation_mymod.ltx", sections, scan)
+        self.assertEqual(conflicts, [])
+        self.assertEqual(warnings, [])
+
+    def test_mod_props_patch_flags_plain_duplicate_in_props_merged(self):
+        _write(self.configs, "misc/simulation_objects_props.ltx",
+               "[prom_11]\ny = 1\n")
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
+        sections = ltx_dltx.parse_ltx_sections("[prom_11]\nz = 2\n")
+        conflicts, _warnings = ltx_dltx.validate_ltx_content(
+            "misc/mod_simulation_objects_props_mymod.ltx", sections, scan)
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(conflicts[0]["section"], "prom_11")
 
 
 class TestLtxValidateRoute(unittest.TestCase):
