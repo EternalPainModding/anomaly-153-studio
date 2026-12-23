@@ -251,6 +251,28 @@ class TestModArchivePanelExtracted(unittest.TestCase):
         self.assertNotIn("Will write exports/", PRO)
 
 
+class TestDirPickerExtracted(unittest.TestCase):
+    def test_dir_picker_lives_in_its_own_module(self):
+        MOD = read("modules/dir_picker.js")
+        V010 = read("studio_v010_alpha.js")
+        INDEX = read("index.html")
+        # Single implementation: factory + singleton + legacy delegate live in the module.
+        self.assertIn("export function createStudioDirPicker", MOD)
+        self.assertIn("window.studioDirPicker", MOD)
+        self.assertIn("window.openCrossPlatformDirPicker", MOD)
+        self.assertIn("/api/settings/list_dirs", MOD)
+        self.assertIn("v010CrossDirPickerModal", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/dir_picker.js', INDEX)
+        # The monolith no longer carries the inline picker DOM or render loop.
+        self.assertNotIn("renderDirView", V010)
+        self.assertNotIn("v010CrossDirPickerModal", V010)
+        self.assertNotIn("btnSelectThisFolder", V010)
+        self.assertNotIn("No subdirectories in this folder.", V010)
+        # The legacy name stays wired as a thin delegate to the module (call-time).
+        self.assertRegex(V010, r"window\.openCrossPlatformDirPicker[\s\S]{0,120}window\.studioDirPicker")
+
+
 class TestXssAndMisc(unittest.TestCase):
     def test_eden_numeric_fields_coerced(self):
         fn = PRO[PRO.index("function showEdenEntityInspector"):]

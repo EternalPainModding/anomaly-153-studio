@@ -377,113 +377,13 @@
   // -------------------------------------------------------------------------
   // 6. ANOMALY & MO2 PATH SETTINGS MODAL + .DB0 EXPORT MODAL
   // -------------------------------------------------------------------------
+  // The cross-platform folder picker now lives entirely in
+  // frontend/modules/dir_picker.js; this is a thin call-time delegate
+  // (the deferred module loads after this classic script).
   window.openCrossPlatformDirPicker = async function (targetInputId, titleText) {
-    let picker = document.getElementById("v010CrossDirPickerModal");
-    if (!picker) {
-      picker = document.createElement("div");
-      picker.id = "v010CrossDirPickerModal";
-      picker.style.cssText =
-        "position:fixed;inset:0;background:rgba(0,0,0,0.82);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;";
-      document.body.appendChild(picker);
-    }
-    const inp = document.getElementById(targetInputId);
-    let currentDir = inp ? inp.value.trim() : "";
-
-    async function renderDirView(dirPath) {
-      let res;
-      try {
-        res = await window.studioFetchJson("/api/settings/list_dirs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ path: dirPath || "" }),
-        });
-      } catch (err) {
-        // Paket AM: was an unhandled rejection -- the picker
-        // silently never opened (or kept the previous folder
-        // looking current).
-        picker.style.display = "flex";
-        picker.innerHTML = `<div style="width:520px;max-width:95vw;background:#1d2123;border:1px solid #8a4a3a;border-radius:10px;padding:16px;color:#d29a86;font-size:13px;">
-          <strong>Folder list could not be loaded:</strong> ${escapeHtml(err.message || String(err))}<br>
-          No folder was selected and nothing was changed.
-          <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
-            <button class="btn" id="btnRetryDirPicker">Retry</button>
-            <button class="btn" id="btnCloseDirPickerErr">Close</button>
-          </div></div>`;
-        document.getElementById("btnRetryDirPicker").onclick =
-          () => renderDirView(dirPath);
-        document.getElementById("btnCloseDirPickerErr").onclick =
-          () => (picker.style.display = "none");
-        return;
-      }
-      currentDir = res.current_path || "";
-      const roots = res.roots || [];
-      const subdirs = res.subdirs || [];
-
-      picker.style.display = "flex";
-      picker.innerHTML = `
-        <div style="width:680px;max-width:95vw;max-height:85vh;background:#1d2123;border:1px solid #8ab8b8;border-radius:10px;padding:16px;color:#e9e7de;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 50px rgba(0,0,0,0.9);">
-          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303438;padding-bottom:8px;">
-            <strong style="color:#8ab8b8;font-size:14px;">${escapeHtml(titleText || "Select Folder (Native Linux & Windows Navigator)")}</strong>
-            <button class="btn" id="btnCloseDirPicker">Cancel</button>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <span style="font-size:11px;color:#a3a49b;">Drives / Roots:</span>
-            ${roots
-              .map(
-                (rt) =>
-                  `<button class="btn btn-dir-root" data-root="${escapeHtml(rt)}" style="padding:2px 8px;font-size:11px;">${escapeHtml(rt)}</button>`
-              )
-              .join("")}
-            <button class="btn" id="btnDirUp" style="padding:2px 8px;font-size:11px;margin-left:auto;">Up One Level (..)</button>
-          </div>
-          <div style="display:flex;gap:6px;align-items:center;">
-            <input id="inpDirPickerCurrent" type="text" class="search-box" style="flex:1;margin:0;font-family:monospace;font-size:12px;" value="${escapeHtml(currentDir)}">
-            <button class="btn" id="btnDirGo" style="padding:4px 10px;font-size:11px;">Go</button>
-          </div>
-          <div style="flex:1;min-height:240px;max-height:360px;overflow-y:auto;background:#202326;border:1px solid #303438;border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:3px;">
-            ${
-              subdirs.length === 0
-                ? `<div style="padding:12px;color:#777873;font-size:12px;">No subdirectories in this folder.</div>`
-                : subdirs
-                    .map(
-                      (sd) => `
-                  <div class="dir-row-item" data-path="${escapeHtml(sd.path)}" style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;border-radius:4px;cursor:pointer;background:#202326;border:1px solid #303438;font-size:12px;">
-                    <span style="font-family:monospace;color:#e9e7de;">[DIR] ${escapeHtml(sd.name)}</span>
-                    <span style="font-size:10px;color:#a9b287;">
-                      ${sd.is_anomaly_candidate ? "[db/*.db0 detected]" : sd.is_mo2_candidate ? "[MO2 detected]" : ""}
-                    </span>
-                  </div>`
-                    )
-                    .join("")
-            }
-            ${res.truncated
-              ? `<div style="padding:8px;color:#a3a49b;font-size:11px;">Showing first ${subdirs.length} of ${res.total_subdirs} subdirectories — type the path above or open a parent folder to reach the rest.</div>`
-              : ""}
-          </div>
-          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #303438;">
-            <button class="btn primary" id="btnSelectThisFolder" style="font-weight:700;">Use This Folder</button>
-          </div>
-        </div>
-      `;
-
-      document.getElementById("btnCloseDirPicker").onclick = () => (picker.style.display = "none");
-      document.getElementById("btnDirUp").onclick = () => renderDirView(res.parent_path || currentDir);
-      document.getElementById("btnDirGo").onclick = () =>
-        renderDirView(document.getElementById("inpDirPickerCurrent").value.trim());
-      document.getElementById("btnSelectThisFolder").onclick = () => {
-        const chosen = document.getElementById("inpDirPickerCurrent").value.trim() || currentDir;
-        if (inp && chosen) inp.value = chosen;
-        picker.style.display = "none";
-      };
-      picker.querySelectorAll(".btn-dir-root").forEach((b) => {
-        b.onclick = () => renderDirView(b.getAttribute("data-root"));
-      });
-      picker.querySelectorAll(".dir-row-item").forEach((row) => {
-        row.onclick = () => renderDirView(row.getAttribute("data-path"));
-      });
-    }
-
-    await renderDirView(currentDir);
+    const p = window.studioDirPicker;
+    if (!p) return;
+    await p.open(targetInputId, titleText);
   };
 
   window.openStudioSettingsModal = async function (isFirstRunPrompt = false) {

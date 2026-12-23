@@ -9,8 +9,9 @@ re-exports and unit tests for every extracted piece.
 | File | Lines | Status |
 |------|-------|--------|
 | frontend/studio_pro_tabs.js | 6562 | backlog |
-| frontend/index.html | 5036 | backlog |
-| frontend/studio_v010_alpha.js | 4580 | backlog |
+| frontend/index.html | 4902 | backlog |
+| frontend/studio_v010_alpha.js | 4044 | backlog |
+| frontend/modules/dir_picker.js | 249 | new (M2.3 slice 9: cross-platform dir picker) |
 | backend/v010_core_service.py | 3245 | facade (M2.1 live-path delegation: all 5 inline bodies replaced with thin shims; 4489→3245 lines, −1244) |
 | backend/placement_validation.py | 172 | new (slice 1) |
 | backend/console_log.py | 112 | new (slice 2: log ring buffer + make_error_response) |
@@ -428,6 +429,18 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - Verified: `py_compile` clean on the modified `.py`; `node --check frontend/studio_pro_tabs.js` clean; `python3 -m unittest discover -s tests` → **1238 ran, OK (skipped=1, 0 failed)** (baseline 1238; the updated test still passes, 0 regressions); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, live non-zero WebGL canvas 1700×1207 px.
   - Note: `studio-browser-check` reports `clickedTabs: []` because the `v010SettingsModal` is open on initial load and intercepts pointer events (pre-existing UI state, unrelated to this slice — all 11 nav-tab buttons exist and are enabled; the automated `ok` gate requires no errors + live WebGL, both satisfied).
 - Current monolith sizes: `studio_pro_tabs.js` 6192, `studio_v010_alpha.js` 4144, `index.html` 4901. M2.3 stays `[~]` until the monoliths measurably shrink further with further genuine delegation.
+
+## Completed this round — M2.3 slice 9: cross-platform folder picker module
+
+**M2.3 — Strangler-Split Frontend Monoliths — `[~]` (slice 9 of several; slices remain).**
+- New module `frontend/modules/dir_picker.js` (249 lines): `createStudioDirPicker({ window })` factory returning `{ open, close }`; drives `POST /api/settings/list_dirs` via the captured `win.studioFetchJson`, renders drives/roots, subdirectories and an editable path input, writes the chosen path back into the target input, honest error UI (retry/close) when the backend fails or `studioFetchJson` is missing — no fake fallbacks. Extracted verbatim (behaviour-wise) from `frontend/studio_v010_alpha.js` (`window.openCrossPlatformDirPicker`, old lines 380-487).
+- `frontend/studio_v010_alpha.js` (4144 → 4044 lines, −100): inline picker body replaced by a thin call-time delegate over `window.studioDirPicker.open(targetInputId, titleText)` (the deferred module loads after the classic scripts); internal callers in `openStudioSettingsModal` unaffected.
+- `frontend/index.html` (4901 → 4902 lines): loads `<script type="module" src="/modules/dir_picker.js?v=m23_slice_9">` before the monoliths — live-path wiring, zero dead sidecar copies.
+- New tests: `tests/m23_dir_picker_node_test.js` (10 real logic checks under Node with a fake window/DOM: no-window load, open/reuse/close, root/subdir/Go/Up interactions, "Use This Folder" write-back, empty list, backend failure + retry, missing `studioFetchJson` honest error) + `tests/test_m23_dir_picker.py` (runner: node suite + `node --check`). Suite `DIR_PICKER_NODE_TESTS_PASS 10`, exit 0.
+- `tests/test_audit_frontend.py` (`TestDirPickerExtracted`): asserts factory + singleton + legacy delegate live in the module, `/api/settings/list_dirs` owned by the module, the module script tag in `index.html`, inline picker DOM/render loop removed from v010, delegate present in v010.
+- `tests/test_paket_am_honest_loads_actions.py` (`test_silent_settings_paths_now_speak`): updated per the roadmap rule — `"Folder list could not be loaded"` and the truncation notice are now asserted in `modules/dir_picker.js` (their new modular home), with the v010 delegate asserted separately.
+- Verified: `node --check` clean on `frontend/modules/dir_picker.js`, `frontend/studio_v010_alpha.js`, `tests/m23_dir_picker_node_test.js`; `py_compile` clean on every modified/added `.py`; `python3 -m unittest discover -s tests` → **1241 ran, OK (skipped=1, 0 failed)** (baseline 1235 ran at the start of this round; +3 new test methods, 0 regressions); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, WebGL supported, live canvas 1700×1207 px (`/tmp/studio-browser-check/01_initial.png`).
+- Current monolith sizes: `studio_pro_tabs.js` 6191, `studio_v010_alpha.js` 4044, `index.html` 4902. M2.3 stays `[~]` until the monoliths shrink further with more genuine delegation.
 
 ## Queued for later rounds
 

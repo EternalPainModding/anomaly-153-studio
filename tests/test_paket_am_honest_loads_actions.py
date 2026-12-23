@@ -177,11 +177,10 @@ class TestWiringPins(unittest.TestCase):
 
     def test_silent_settings_paths_now_speak(self):
         v010 = read("studio_v010_alpha.js")
+        DIR = read("modules/dir_picker.js")
+        # Honest error strings still present in the settings modal (v010).
         for needle in (
                 "saving it failed",
-                "Folder list could not be loaded",
-                "Showing first ${subdirs.length} of "
-                "${res.total_subdirs} subdirectories",
                 "Mod list could not be loaded",
                 "Native folder dialog failed",
                 "Project: ?",
@@ -189,6 +188,15 @@ class TestWiringPins(unittest.TestCase):
                 "Lua spawn script was NOT regenerated",
                 "Nothing was packed"):
             self.assertIn(needle, v010)
+        # Paket AM: the folder-picker error UI and the truncation notice
+        # were extracted from v010 into frontend/modules/dir_picker.js
+        # (M2.3 slice 9); v010 keeps only the thin call-time delegate.
+        for needle in (
+                "Folder list could not be loaded",
+                "Showing first ${subdirs.length} of ",
+                "${res.total_subdirs} subdirectories"):
+            self.assertIn(needle, DIR)
+        self.assertRegex(v010, r"window\.openCrossPlatformDirPicker[\s\S]{0,120}window\.studioDirPicker")
 
     def test_quest_and_particle_loads(self):
         pro = read("studio_pro_tabs.js")
