@@ -377,3 +377,18 @@
     .place-chip:active {
       background: #33383d;
     }
+
+    /* Marker category toggles (M3.2: entity category visibility) */
+    #markerCategory label {
+      display: block;
+      font-size: 11px;
+      padding: 2px 8px;
+      cursor: pointer;
+      user-select: none;
+    }
+    #markerCategory label:hover {
+      background: rgba(255,255,255,0.04);
+    }
+    #markerCategory input[type="checkbox"] {
+      margin-right: 6px;
+    }

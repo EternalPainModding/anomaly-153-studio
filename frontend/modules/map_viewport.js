@@ -2174,7 +2174,7 @@ function updateSpawnMarkerHighlight() {
     if (!sp) return;
     const hasLoadedOgf = loadedOgf.has(idx);
     const isLogic = isInvisibleLogicSpawn(sp);
-    mesh.visible = (idx === selectedSpawnIndex && !hasLoadedOgf) || (!hasLoadedOgf && (!isLogic || showLogic));
+    mesh.visible = ((idx === selectedSpawnIndex && !hasLoadedOgf) || (!hasLoadedOgf && (!isLogic || showLogic))) && isMarkerCategoryVisible(sp);
     const inMulti = idx === selectedSpawnIndex || multiSelectedSpawnIndices.has(idx);
     mesh.material = spawnMarkerMaterial(getSpawnMarkerBaseColor(sp), inMulti);
   });
@@ -2201,11 +2201,54 @@ function rebuildSpawnMarkers() {
     const isLogic = isInvisibleLogicSpawn(sp);
     mesh.userData = { spawnIndex: i, isMarkerSphere: true, isLogicZone: isLogic };
     const hasLoadedOgf = loadedOgf.has(i);
-    mesh.visible = (i === selectedSpawnIndex && !hasLoadedOgf) || (!hasLoadedOgf && (!isLogic || showLogic));
+    mesh.visible = ((i === selectedSpawnIndex && !hasLoadedOgf) || (!hasLoadedOgf && (!isLogic || showLogic))) && isMarkerCategoryVisible(sp);
     spawnGroup.add(mesh);
   });
   mapScene.add(spawnGroup);
 }
+
+// Entity-category visibility for 3D spawn markers / meshes in the World tab.
+// Default: every entity category's 3D markers are visible. Toggled from the
+// World left sidebar (Marker Categories). Keys match spawnCategory() keys.
+const MARKER_CATEGORY_KEYS = [
+  'transitions', 'smart', 'anomalies', 'logic', 'npcs', 'mutants',
+  'items', 'props', 'other',
+];
+const markerCategoryVisibility = Object.fromEntries(
+  MARKER_CATEGORY_KEYS.map((key) => [key, true])
+);
+
+// Pure: category key for a spawn (first element of the spawnCategory pair).
+function markerCategoryKey(sp) {
+  const cat = spawnCategory(sp);
+  return (cat && cat[0]) || 'other';
+}
+
+// Pure: is this spawn's entity category currently visible in the 3D viewport?
+function isMarkerCategoryVisible(sp) {
+  return markerCategoryVisibility[markerCategoryKey(sp)] !== false;
+}
+
+window.toggleMarkerCategory = function (key) {
+  if (!(key in markerCategoryVisibility)) return;
+  markerCategoryVisibility[key] = !markerCategoryVisibility[key];
+  if (typeof window !== "undefined" && typeof rebuildSpawnMarkers === "function") {
+    try { rebuildSpawnMarkers(); } catch (e) { /* viewport not ready yet */ }
+  }
+  if (typeof window !== "undefined" && typeof updateSpawnMarkerHighlight === "function") {
+    try { updateSpawnMarkerHighlight(); } catch (e) { /* viewport not ready yet */ }
+  }
+};
+window.getMarkerCategoryVisibility = function () {
+  return { ...markerCategoryVisibility };
+};
+window.refreshMarkerCategoryChips = function () {
+  const vis = getMarkerCategoryVisibility();
+  MARKER_CATEGORY_KEYS.forEach((key) => {
+    const el = document.getElementById('chkMarker-' + key);
+    if (el) el.checked = vis[key] !== false;
+  });
+};
 
 const SPAWN_LIST_RENDER_CAP = 350;
 const SPAWN_GROUP_RENDER_CAP = 100;
@@ -2386,6 +2429,14 @@ window.togglePlacePalette = function () {
   if (!panel) return;
   const hidden = panel.style.display === 'none';
   panel.style.display = hidden ? '' : 'none';
+};
+
+window.toggleMarkerCategoryMenu = function () {
+  const panel = document.getElementById('markerCategory');
+  if (!panel) return;
+  const hidden = panel.style.display === 'none';
+  panel.style.display = hidden ? '' : 'none';
+  if (!hidden) window.refreshMarkerCategoryChips?.();
 };
 
 function filterSpawns() {

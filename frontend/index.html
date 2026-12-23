@@ -73,6 +73,23 @@
     </div>
     <div id="placedList" class="list-scroll" style="max-height: 22%;"></div>
 
+    <div class="panel-header" style="cursor:pointer;" onclick="window.toggleMarkerCategoryMenu?.()">
+      <span>Marker Categories</span>
+      <span id="markerCategoryStatus" style="color:var(--text-muted);font-size:10px;"></span>
+    </div>
+    <div id="markerCategory" class="list-scroll" style="display:none;max-height:26%;">
+      <div style="font-size:10px;color:var(--text-muted);padding:4px 8px;">Show 3D markers/meshes per entity category</div>
+      <label style="display:block;font-size:11px;padding:2px 8px;"><input type="checkbox" checked onchange="window.toggleMarkerCategory?.('transitions')" id="chkMarker-transitions" /> Transitions</label>
+      <label style="display:block;font-size:11px;padding:2px 8px;"><input type="checkbox" checked onchange="window.toggleMarkerCategory?.('smart')" id="chkMarker-smart" /> Smart Terrains</label>
+      <label style="display:block;font-size:11px;padding:2px 8px;"><input type="checkbox" checked onchange="window.toggleMarkerCategory?.('anomalies')" id="chkMarker-anomalies" /> Anomaly Zones</label>
+      <label style="display:block;font-size:11px;padding:2px 8px;"><input type="checkbox" checked onchange="window.toggleMarkerCategory?.('logic')" id="chkMarker-logic" /> Logic / Restrictors</label>
+      <label style="display:block;font-size:11px;padding:2px 8px;"><input type="checkbox" checked onchange="window.toggleMarkerCategory?.('npcs')" id="chkMarker-npcs" /> NPCs</label>
+      <label style="display:block;font-size:11px;padding:2px 8px;"><input type="checkbox" checked onchange="window.toggleMarkerCategory?.('mutants')" id="chkMarker-mutants" /> Mutants</label>
+      <label style="display:block;font-size:11px;padding:2px 8px;"><input type="checkbox" checked onchange="window.toggleMarkerCategory?.('items')" id="chkMarker-items" /> Items &amp; Props</label>
+      <label style="display:block;font-size:11px;padding:2px 8px;"><input type="checkbox" checked onchange="window.toggleMarkerCategory?.('props')" id="chkMarker-props" /> Props &amp; Objects</label>
+      <label style="display:block;font-size:11px;padding:2px 8px;"><input type="checkbox" checked onchange="window.toggleMarkerCategory?.('other')" id="chkMarker-other" /> Other</label>
+    </div>
+
     <div class="panel-header" style="cursor:pointer;" onclick="window.togglePlacePalette?.()">
       <span>Place Palette</span>
       <span id="placePaletteStatus" style="color:var(--text-muted);font-size:10px;"></span>
