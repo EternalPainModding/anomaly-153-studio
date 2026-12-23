@@ -131,10 +131,17 @@ class TestNormalizePlacementCategory(unittest.TestCase):
         self.assertNotIn("create_squad", code)
 
 
-class TestDefaultMapTab(unittest.TestCase):
-    def test_init_switches_to_map_without_query_tab(self):
-        self.assertRegex(INDEX, r"switchTab\('map'\)")
-        self.assertIn("!spInit.get('tab')", INDEX)
+class TestDefaultStartupTab(unittest.TestCase):
+    def test_map_viewport_does_not_switch_to_map_when_tab_unset(self):
+        mv = read_fe("modules/map_viewport.js")
+        self.assertNotRegex(
+            mv,
+            r"!spInit\.get\('tab'\)[\s\S]{0,160}switchTab\('map'\)",
+            "map init must not override the quests default tab",
+        )
+
+    def test_v010_defaults_to_quests_without_query_tab(self):
+        self.assertRegex(V010, r'get\("tab"\)\s*\|\|\s*"quests"')
 
 
 if __name__ == "__main__":

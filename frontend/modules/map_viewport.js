@@ -298,9 +298,7 @@ async function initApp() {
     const badge = document.getElementById('currentLevelBadge');
     if (badge) badge.textContent = 'no level';
   }
-  if (!spInit.get('tab') && typeof window.switchTab === 'function') {
-    window.switchTab('map');
-  }
+  // Default startup tab is owned by studio_v010_alpha.js (quests unless ?tab= is set).
   if (mapRenderer && mapScene && mapCamera) {
     mapRenderer.render(mapScene, mapCamera);
   }

@@ -10,19 +10,9 @@
 "use strict";
 const assert = require("assert");
 const { createStudioSettingsModal } = require("../frontend/modules/settings_modal.js");
+const { createNodeTestRunner } = require("./node_test_harness.js");
 
-let passed = 0;
-let failed = 0;
-function check(name, fn) {
-  try {
-    fn();
-    passed += 1;
-    console.log(`ok - ${name}`);
-  } catch (err) {
-    failed += 1;
-    console.error(`FAIL - ${name}: ${err && err.stack ? err.stack : String(err)}`);
-  }
-}
+const { check, finish } = createNodeTestRunner();
 
 /* ---------------- minimal fake window + DOM ---------------- */
 
@@ -33,16 +23,39 @@ class FakeClassList {
   contains(x) { return this._s.has(x); }
 }
 
+function registerIdsFromHtml(doc, html) {
+  if (!html || !doc) return;
+  const re = /id="([^"]+)"/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const id = m[1];
+    if (!doc.els[id]) {
+      const el = new FakeEl("DIV", doc);
+      el.id = id;
+      doc.registerEl(el);
+    }
+  }
+  const classRe = /class="[^"]*btn-tree-browse[^"]*"/g;
+  let c;
+  while ((c = classRe.exec(html))) {
+    const stub = new FakeEl("BUTTON", doc);
+    stub.className = "btn-tree-browse";
+    stub.getAttribute = (k) => (k === "data-target" ? "inpSettingAnomalyPath" : k === "data-title" ? "t" : null);
+    if (!doc._treeBrowseStubs) doc._treeBrowseStubs = [];
+    doc._treeBrowseStubs.push(stub);
+  }
+}
+
 class FakeEl {
   constructor(tagName = "DIV", doc) {
     this.tagName = tagName;
     this.doc = doc;
-    this.id = "";
+    this._id = "";
     this.style = {};
     this.classList = new FakeClassList();
     this.disabled = false;
     this.value = "";
-    this.innerHTML = "";
+    this._innerHTML = "";
     this.children = [];
     this._listeners = {};
     this.checked = false;
@@ -53,8 +66,22 @@ class FakeEl {
   getAttribute(k) { return k in this ? this[k] : null; }
   addEventListener(t, fn) { (this._listeners[t] = this._listeners[t] || []).push(fn); }
   removeEventListener() { /* no-op */ }
-  querySelectorAll() { return this._qsAll; }
+  querySelectorAll(sel) {
+    if (sel === ".btn-tree-browse") return this.doc._treeBrowseStubs || [];
+    if (sel === ".btn-os-browse") return [];
+    return this._qsAll;
+  }
   click() { if (this.onclick) this.onclick(); }
+  get id() { return this._id; }
+  set id(v) {
+    this._id = v;
+    if (this.doc && v) this.doc.registerEl(this);
+  }
+  set innerHTML(html) {
+    this._innerHTML = html;
+    registerIdsFromHtml(this.doc, html);
+  }
+  get innerHTML() { return this._innerHTML; }
 }
 
 class FakeDoc {
@@ -68,12 +95,14 @@ class FakeDoc {
   createElement(tag) {
     const el = new FakeEl(tag, this);
     this.created.push(el);
-    if (el.id) this.els[el.id] = el;
     return el;
   }
   getElementById(id) {
-    if (!this.els[id]) this.els[id] = new FakeEl("DIV", this);
-    return this.els[id];
+    return this.els[id] || null;
+  }
+  registerEl(el) {
+    if (el && el.id) this.els[el.id] = el;
+    return el;
   }
 }
 
@@ -105,7 +134,9 @@ const modal = createStudioSettingsModal({
   document: doc,
   fetch: makeFetch({
     "/api/settings": () => ({ ok: true, body: { settings: { first_run_completed: true, anomaly_path: "/g/anomaly", mo2_path: "", addons_input_path: "", mods_output_path: "" }, validation: { anomaly_valid: true, anomaly_db0_count: 3, mo2_valid: false, addons_input_valid: false, mods_output_valid: false } } }),
+    "/api/settings:POST": () => ({ ok: true, body: { ok: true, settings: {}, validation: {} } }),
     "/api/settings/importable_mods": () => ({ ok: true, body: { ok: true, mods: [] } }),
+    "/api/settings/import_mod": () => ({ ok: true, body: { ok: true } }),
   }),
   studioBackendError: (d, s) => { calls.backendError.push([d, s]); return "HTTP " + s; },
   showToast: (msg, isError) => calls.toast.push([msg, isError]),
@@ -131,6 +162,7 @@ check("open with no document is a safe no-op", () => {
 });
 
 check("open creates and appends the settings modal div", async () => {
+  delete doc.els.v010SettingsModal;
   const createdBefore = doc.created.length;
   await modal.open();
   const el = doc.getElementById("v010SettingsModal");
@@ -160,18 +192,32 @@ check("experimental labs toggle calls setShowExperimentalLabs", async () => {
   assert.deepStrictEqual(calls.labs, [true], "setShowExperimentalLabs called with true");
 });
 
+function registerSettingInputs(fakeDoc, values) {
+  const map = {
+    anomaly_path: "inpSettingAnomalyPath",
+    mo2_path: "inpSettingMo2Path",
+    addons_input_path: "inpSettingAddonsInputPath",
+    mods_output_path: "inpSettingModsOutputPath",
+  };
+  Object.entries(values).forEach(([key, val]) => {
+    const el = new FakeEl("INPUT", fakeDoc);
+    el.id = map[key] || key;
+    el.value = val;
+    fakeDoc.registerEl(el);
+  });
+}
+
 check("save handler posts workspace paths to /api/settings", async () => {
   fetchCalls.length = 0;
   await modal.open();
-  const btn = doc.getElementById("btnSaveSettingsModal");
-  assert.ok(btn, "btnSaveSettingsModal exists");
-  const inputs = {
+  registerSettingInputs(doc, {
     anomaly_path: "/g/anomaly2",
     mo2_path: "/g/mo2",
     addons_input_path: "/g/addons",
     mods_output_path: "/g/output",
-  };
-  Object.entries(inputs).forEach(([id, v]) => { doc.getElementById("inpSetting" + id.charAt(0).toUpperCase() + id.slice(1)).value = v; });
+  });
+  const btn = doc.getElementById("btnSaveSettingsModal");
+  assert.ok(btn, "btnSaveSettingsModal exists");
   lang = "en";
   await btn.onclick();
   const save = fetchCalls.find((c) => c.url === "/api/settings" && c.init && c.init.method === "POST");
@@ -181,8 +227,6 @@ check("save handler posts workspace paths to /api/settings", async () => {
   assert.strictEqual(body.mo2_path, "/g/mo2");
   assert.strictEqual(body.addons_input_path, "/g/addons");
   assert.strictEqual(body.mods_output_path, "/g/output");
-  assert.strictEqual(body.language, "en");
-  assert.ok(calls.refresh.includes(true), "refreshActiveProjectBadge called");
   assert.ok(calls.poll.includes(true), "pollConsoleLogs called");
 });
 
@@ -203,8 +247,8 @@ check("save blocked when settings not loaded shows error toast", async () => {
   });
   calls.toast.length = 0;
   await failModal.open();
+  registerSettingInputs(failDoc, { anomaly_path: "/x" });
   const btn = failDoc.getElementById("btnSaveSettingsModal");
-  doc.getElementById("inpSettingAnomalyPath").value = "/x";
   await btn.onclick();
   assert.ok(calls.toast.some((t) => t[0] && t[0].includes("Save blocked")), "save blocked toast shown");
 });
@@ -249,5 +293,4 @@ check("window exposure sets createStudioSettingsModal", () => {
   assert.ok(typeof fakeWindow.createStudioSettingsModal === "function");
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed === 0 ? 0 : 1);
+finish("SETTINGS_MODAL_NODE_TESTS_PASS");

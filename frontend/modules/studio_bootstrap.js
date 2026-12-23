@@ -3,8 +3,13 @@
  */
 "use strict";
 
+import { createStudioStore } from "./store.js";
+
 if (typeof window !== "undefined") {
-  if (!window.studioStore && typeof window.createStudioStore === "function") {
+  if (!window.createStudioStore) {
+    window.createStudioStore = createStudioStore;
+  }
+  if (!window.studioStore) {
     window.studioStore = window.createStudioStore();
   }
 }

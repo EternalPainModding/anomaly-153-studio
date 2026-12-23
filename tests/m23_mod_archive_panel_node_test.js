@@ -10,19 +10,9 @@
 "use strict";
 const assert = require("assert");
 const { createStudioModArchivePanel } = require("../frontend/modules/mod_archive_panel.js");
+const { createNodeTestRunner } = require("./node_test_harness.js");
 
-let passed = 0;
-let failed = 0;
-function check(name, fn) {
-  try {
-    fn();
-    passed += 1;
-    console.log(`ok - ${name}`);
-  } catch (err) {
-    failed += 1;
-    console.error(`FAIL - ${name}: ${err && err.stack ? err.stack : String(err)}`);
-  }
-}
+const { check, finish } = createNodeTestRunner();
 
 /* ---------------- minimal fake window + DOM ---------------- */
 
@@ -38,11 +28,26 @@ class FakeClassList {
   contains(x) { return this._s.has(x); }
 }
 
+function registerIdsFromHtml(doc, html) {
+  if (!html || !doc) return;
+  const re = /id="([^"]+)"/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const id = m[1];
+    if (!doc.els[id]) {
+      const tag = /\<input/i.test(html.slice(Math.max(0, m.index - 20), m.index + 40)) ? "INPUT" : "DIV";
+      const el = new FakeEl(tag, doc);
+      el._id = id;
+      doc.els[id] = el;
+    }
+  }
+}
+
 class FakeEl {
   constructor(tagName = "DIV", doc) {
     this.tagName = tagName;
     this.doc = doc;
-    this.id = "";
+    this._id = "";
     this.style = {};
     this.dataset = {};
     this.classList = new FakeClassList();
@@ -52,7 +57,7 @@ class FakeEl {
     this.title = "";
     this.textContent = "";
     this.value = "";
-    this.innerHTML = "";
+    this._innerHTML = "";
     this.children = [];
     this._listeners = {};
     this.focused = false;
@@ -75,6 +80,17 @@ class FakeEl {
   focus() { this.focused = true; }
   select() { this.selected = true; }
   click() { this.clicked = true; }
+  remove() { this._removed = true; }
+  get id() { return this._id; }
+  set id(v) {
+    this._id = v;
+    if (this.doc && v) this.doc.els[v] = this;
+  }
+  set innerHTML(html) {
+    this._innerHTML = html;
+    registerIdsFromHtml(this.doc, html);
+  }
+  get innerHTML() { return this._innerHTML; }
 }
 
 class FakeDoc {
@@ -129,16 +145,8 @@ function mkWindow() {
   return { win, doc, calls, toasts, el };
 }
 
-const PANEL_IDS = [
-  "modArchivePanel", "lblModArchiveTitle", "lblModArchiveDesc",
-  "inpModArchiveName", "inpModArchiveVersion", "inpModArchiveAuthor",
-  "lblModArchivePreview", "lblModArchiveStatus",
-  "btnModArchiveClose", "btnModArchiveExport",
-];
-
 function mkPanelWindow() {
   const { win, doc, calls, toasts, el } = mkWindow();
-  PANEL_IDS.forEach((id) => el(id));
   win.studioInputValidation = {
     modArchiveValidateInput: (name, version, author) => {
       const n = String(name || "").trim();
@@ -246,8 +254,8 @@ check("export success POSTs the default payload, downloads and notifies onExport
     buildPayload: (v) => ({ mod_name: v.modName, version: v.version, author: v.author, include_loadscreen: true }),
     onExported: (out, warnings) => { onExportedArgs = [out, warnings]; },
   });
-  el("btnModArchiveExport")._listeners["click"][0]();
-  await Promise.resolve(); // let the async export handler run
+  const exportClick = el("btnModArchiveExport")._listeners["click"][0]();
+  await exportClick;
 
   assert.strictEqual(calls.length, 1);
   assert.strictEqual(calls[0].url, "/api/quests/export_mod");
@@ -255,8 +263,11 @@ check("export success POSTs the default payload, downloads and notifies onExport
   const body = JSON.parse(calls[0].body);
   assert.deepStrictEqual(body, { mod_name: "My_Mod", version: "1.0.0", author: "Me", include_loadscreen: true });
 
-  const anchor = doc.created[doc.created.length - 1];
-  assert.strictEqual(anchor.tagName, "A");
+  const anchor = doc.created.filter(
+    (e) => String(e.tagName).toLowerCase() === "a" && e.clicked,
+  ).pop();
+  assert.ok(anchor, "download anchor created");
+  assert.strictEqual(String(anchor.tagName).toUpperCase(), "A");
   assert.strictEqual(anchor.href, "/api/quests/download_mod/out.zip");
   assert.strictEqual(anchor.download, "out.zip");
   assert.strictEqual(anchor.clicked, true);
@@ -271,8 +282,7 @@ check("export uses a custom buildPayload when provided", async () => {
   const { win, doc, el, calls } = mkPanelWindow();
   const p = createStudioModArchivePanel({ window: win });
   p.open({ modName: "X", buildPayload: (v) => ({ custom: true, mod_name: v.modName }) });
-  el("btnModArchiveExport")._listeners["click"][0]();
-  await Promise.resolve();
+  await el("btnModArchiveExport")._listeners["click"][0]();
   assert.strictEqual(calls.length, 1);
   assert.deepStrictEqual(JSON.parse(calls[0].body), { custom: true, mod_name: "X" });
 });
@@ -280,9 +290,9 @@ check("export uses a custom buildPayload when provided", async () => {
 check("export with invalid input posts nothing and shows the error", async () => {
   const { win, doc, el, calls } = mkPanelWindow();
   const p = createStudioModArchivePanel({ window: win });
-  p.open({ modName: "" });
-  el("btnModArchiveExport")._listeners["click"][0]();
-  await Promise.resolve();
+  p.open();
+  el("inpModArchiveName").value = "";
+  await el("btnModArchiveExport")._listeners["click"][0]();
   assert.strictEqual(calls.length, 0, "no export request when validation fails");
   assert.strictEqual(el("lblModArchiveStatus").textContent,
     "Mod archive name is empty -- enter one. Nothing was exported.");
@@ -294,8 +304,7 @@ check("export backend failure shows the error and toasts", async () => {
   win.setFetchFail();
   const p = createStudioModArchivePanel({ window: win });
   p.open({ modName: "My_Mod" });
-  el("btnModArchiveExport")._listeners["click"][0]();
-  await Promise.resolve();
+  await el("btnModArchiveExport")._listeners["click"][0]();
   assert.strictEqual(calls.length, 1);
   assert.strictEqual(el("lblModArchiveStatus").textContent.includes("Mod archive export failed: backend down"), true);
   assert.strictEqual(el("lblModArchiveStatus").style.color, "#d29a86");
@@ -325,6 +334,4 @@ check("close button, Escape and backdrop click all close the panel", () => {
   assert.strictEqual(panel.style.display, "none");
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-console.log(`MOD_ARCHIVE_PANEL_NODE_TESTS_PASS ${passed}`);
-process.exit(failed === 0 ? 0 : 1);
+finish("MOD_ARCHIVE_PANEL_NODE_TESTS_PASS");
