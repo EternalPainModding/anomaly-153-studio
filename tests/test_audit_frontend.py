@@ -190,8 +190,18 @@ class Test3dBugs(unittest.TestCase):
             self.assertIn(key, V010)
 
     def test_marquee_real_selection(self):
-        self.assertIn("applyMarqueeSpawnSelection", INDEX)
-        self.assertIn("applyMarqueeSpawnSelection", PRO)
+        MOD = read("modules/box_select.js")
+        # The marquee selection call now lives in the extracted box_select
+        # module (frontend/modules/box_select.js), which invokes the global
+        # window.applyMarqueeSpawnSelection handler defined in index.html.
+        self.assertIn("applyMarqueeSpawnSelection", MOD)
+        self.assertIn("window.applyMarqueeSpawnSelection(hits)", MOD)
+        # The global handler stays in index.html.
+        self.assertIn("window.applyMarqueeSpawnSelection = function (indices)", INDEX)
+        # studio_pro_tabs.js no longer carries the inline box-select logic;
+        # it only delegates at call time via the module factory.
+        self.assertNotIn("function setupShiftDragBoxSelection", PRO)
+        self.assertRegex(PRO, r"window\.createStudioBoxSelect[\s\S]{0,220}window\.studioBoxSelect\.attach\(\)")
 
     def test_wireframe_state_reapplied_after_atlas(self):
         # Atlas-/Splat-Callbacks rufen toggleMapLayers() erneut auf.
@@ -295,6 +305,28 @@ class TestRulerToolExtracted(unittest.TestCase):
         # UI strings are English (regression guard for the ruler readout).
         self.assertIn("Click point 1...", MOD)
         self.assertIn("Click point 2...", MOD)
+
+
+class TestBoxSelectExtracted(unittest.TestCase):
+    def test_box_select_lives_in_its_own_module(self):
+        MOD = read("modules/box_select.js")
+        PRO = read("studio_pro_tabs.js")
+        INDEX = read("index.html")
+        # Single implementation: factory + window registration live in the module.
+        self.assertIn("export function createStudioBoxSelect", MOD)
+        self.assertIn("window.createStudioBoxSelect", MOD)
+        self.assertIn("boxSelectOverlay", MOD)
+        self.assertIn("getMarqueeSpawnPositions", MOD)
+        self.assertIn("applyMarqueeSpawnSelection", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/box_select.js', INDEX)
+        # The monolith no longer carries the inline box-select DOM or handlers.
+        self.assertNotIn("function setupShiftDragBoxSelection", PRO)
+        self.assertNotIn("overlay.id = \"boxSelectOverlay\"", PRO)
+        self.assertNotIn("Echte Auswahl", PRO)
+        self.assertNotIn("hinter der Kamera", PRO)
+        # The thin call-time delegate wires the viewport + camera to the module.
+        self.assertRegex(PRO, r"window\.createStudioBoxSelect[\s\S]{0,220}window\.studioBoxSelect\.attach\(\)")
 
 
 class TestXssAndMisc(unittest.TestCase):

@@ -97,7 +97,14 @@
     inject3DProToolbar();
     injectArmaEdenToolbar();
     injectLandscapeToolbarAndDrawer();
-    setupShiftDragBoxSelection();
+    if (typeof window.createStudioBoxSelect === "function") {
+      window.studioBoxSelect = window.createStudioBoxSelect({
+        viewportId: "mapCanvas",
+        overlayId: "boxSelectOverlay",
+        getCamera: get3DCamera,
+      });
+      window.studioBoxSelect.attach();
+    }
     handleUrlParamsAndQA();
   }
 
@@ -4595,67 +4602,6 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       get3DControls().update();
     });
   }
-
-  function setupShiftDragBoxSelection() {
-    const vp = document.getElementById("mapCanvas");
-    if (!vp) return;
-    const overlay = document.createElement("div");
-    overlay.id = "boxSelectOverlay";
-    vp.style.position = "relative";
-    vp.appendChild(overlay);
-
-    let boxSelecting = false, sx = 0, sy = 0;
-    vp.addEventListener("mousedown", (e) => {
-      if (!e.shiftKey || e.button !== 0) return;
-      boxSelecting = true;
-      const r = vp.getBoundingClientRect();
-      sx = e.clientX - r.left;
-      sy = e.clientY - r.top;
-      overlay.style.left = sx + "px";
-      overlay.style.top = sy + "px";
-      overlay.style.width = "0px";
-      overlay.style.height = "0px";
-      overlay.style.display = "block";
-    });
-
-    window.addEventListener("mousemove", (e) => {
-      if (!boxSelecting) return;
-      const r = vp.getBoundingClientRect();
-      const cx = e.clientX - r.left;
-      const cy = e.clientY - r.top;
-      overlay.style.left = Math.min(sx, cx) + "px";
-      overlay.style.top = Math.min(sy, cy) + "px";
-      overlay.style.width = Math.abs(cx - sx) + "px";
-      overlay.style.height = Math.abs(cy - sy) + "px";
-    });
-
-    window.addEventListener("mouseup", (e) => {
-      if (!boxSelecting) return;
-      boxSelecting = false;
-      overlay.style.display = "none";
-      // Echte Auswahl: Spawn-Positionen in Bildschirmkoordinaten projizieren
-      // und alle Treffer im Rechteck an index.html uebergeben.
-      const r = vp.getBoundingClientRect();
-      const x1 = Math.min(sx, e.clientX - r.left), x2 = Math.max(sx, e.clientX - r.left);
-      const y1 = Math.min(sy, e.clientY - r.top), y2 = Math.max(sy, e.clientY - r.top);
-      if (x2 - x1 < 4 || y2 - y1 < 4) return;
-      const cam = get3DCamera();
-      if (!cam || !window.THREE || typeof window.getMarqueeSpawnPositions !== "function") return;
-      const v = new window.THREE.Vector3();
-      const hits = [];
-      window.getMarqueeSpawnPositions().forEach((sp) => {
-        v.set(sp.x, sp.y + 1.2, sp.z).project(cam);
-        if (v.z > 1) return; // hinter der Kamera
-        const px = ((v.x + 1) / 2) * r.width;
-        const py = ((1 - v.y) / 2) * r.height;
-        if (px >= x1 && px <= x2 && py >= y1 && py <= y2) hits.push(sp.index);
-      });
-      if (typeof window.applyMarqueeSpawnSelection === "function") {
-        window.applyMarqueeSpawnSelection(hits);
-      }
-    });
-  }
-
 
   // =========================================================================
   // ARMA 3 EDEN-STYLE 3D MISSION & CAMPAIGN BUILDER (DIRECT IN 3D VIEWPORT)

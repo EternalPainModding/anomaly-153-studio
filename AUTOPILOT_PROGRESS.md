@@ -469,3 +469,15 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 (note: `debug_console_service` touches globals that
 `test_qa_fixes_20261220.py` patches via `v010.<name>`, so it needs
 shared-state handling or a test review):
+
+## Completed this round — M2.3 slice 11: shift+drag marquee box selection module
+
+**M2.3 — Strangler-Split Frontend Monoliths — `[~]` (slice 11 of several; slices remain).**
+
+- New module `frontend/modules/box_select.js` (157 lines): `createStudioBoxSelect(opts)` factory owning the shift+drag marquee overlay, pointer wiring and screen-space spawn projection, with injected `getCamera`/`getSpawnPositions`/`applySelection` so it loads headless under Node. Exposed as `window.createStudioBoxSelect`; monolith builds the configured instance at call time and calls `attach()`. German comments translated to English (EN-only rule).
+- `frontend/studio_pro_tabs.js` (6177 → 6123 lines, −54): inline `setupShiftDragBoxSelection()` definition removed (zero dead inline copy); `initProStudioExtensions` now delegates via `window.createStudioBoxSelect({...})` + `window.studioBoxSelect.attach()`.
+- `frontend/index.html` (4903 → 4904): loads `<script type="module" src="/modules/box_select.js?v=m23_slice_11">` before the monoliths — live-path wiring, zero dead sidecar copies.
+- New tests: `tests/m23_box_select_node_test.js` (11 real logic checks under Node with fake window/DOM/THREE: factory API, attach no-op without viewport, overlay creation + listener registration, shift+mousedown starts drag, non-shift/right-button ignored, mousemove resizes overlay, real screen-space hit test reports spawn index, empty hit list, sub-4px gate, detach teardown, window factory registration) + `tests/test_m23_box_select.py` (Node suite runner + `node --check`). Suite `BOX_SELECT_NODE_TESTS_PASS 11`, exit 0.
+- `tests/test_audit_frontend.py`: `TestBoxSelectExtracted` asserts factory + window registration + module load tag + inline logic removed from monolith + thin delegate wiring; `test_marquee_real_selection` updated to assert the modular wiring (`applyMarqueeSpawnSelection` call in `modules/box_select.js`, global handler still in `index.html`, delegate in `studio_pro_tabs.js`) per the roadmap rule that legacy source-text tests assert modular wiring, not inline monolith copies.
+- Verified: `node --check` clean on `frontend/modules/box_select.js`, `frontend/studio_pro_tabs.js`; Node suite `BOX_SELECT_NODE_TESTS_PASS 11`; `py_compile` clean on all new/modified `.py`; `python3 -m unittest discover -s tests` → **1247 ran, OK (skipped=1, 0 failed)** (baseline 1244 ran; +3 new tests, 0 regressions); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, live WebGL canvas 1700×1207 px (`/tmp/studio-browser-check/01_initial.png`).
+- Monoliths still above the ~400–500 line target (`studio_pro_tabs.js` 6123, `studio_v010_alpha.js` 4044, `index.html` 4904), so M2.3 stays `[~]` until further slices achieve measurable shrink + clean browser smoke (smoke already green).
