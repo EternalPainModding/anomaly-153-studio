@@ -98,9 +98,20 @@ class TestShortcutsUndo(unittest.TestCase):
 
 
 class TestSettingsProjectFakeSuccess(unittest.TestCase):
-    def test_settings_load_failure_blocks_save(self):
-        self.assertIn("settingsLoaded", V010)
-        self.assertRegex(V010, r"btnSaveSettingsModal[^\n]*disabled|disabled[^\n]*btnSaveSettingsModal")
+    def test_settings_modal_extracted_to_settings_modal_js(self):
+        MOD = read("modules/settings_modal.js")
+        # settingsLoaded save-blocking gate + Save button live in the module.
+        self.assertIn("settingsLoaded", MOD)
+        self.assertRegex(MOD, r"btnSaveSettingsModal[^\n]*disabled|disabled[^\n]*btnSaveSettingsModal")
+        # The module owns the settings endpoints.
+        for endpoint in ("/api/settings", "/api/settings/importable_mods", "/api/settings/import_mod", "/api/settings/browse_dir"):
+            self.assertIn(endpoint, MOD)
+        # Module is loaded by index.html before the monoliths.
+        self.assertIn('modules/settings_modal.js', INDEX)
+        # Monolith keeps only a thin lazy delegate (no inline modal body).
+        self.assertIn("window.studioSettingsModal?.open", V010)
+        self.assertNotIn("inpSettingAnomalyPath", V010)
+        self.assertNotRegex(V010, r"modal\.innerHTML = `")
 
     def test_project_actions_check_ok(self):
         # Paket AM / M2.3 slice 15: the project create/switch/save actions

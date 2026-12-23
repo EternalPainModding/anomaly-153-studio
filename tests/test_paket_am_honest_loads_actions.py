@@ -185,17 +185,23 @@ class TestWiringPins(unittest.TestCase):
 
     def test_silent_settings_paths_now_speak(self):
         v010 = read("studio_v010_alpha.js")
+        MOD = read("modules/settings_modal.js")
         DIR = read("modules/dir_picker.js")
         PM = read("modules/project_manager.js")
         PA = read("modules/project_actions.js")
-        # Honest error strings still present in the settings modal (v010).
-        for needle in (
-                "saving it failed",
-                "Mod list could not be loaded",
-                "Native folder dialog failed",
-                "Project: ?",
-                "may be stale"):
+        # Honest error strings that stayed inline in v010.
+        for needle in ("saving it failed", "Project: ?", "may be stale"):
             self.assertIn(needle, v010)
+        # M2.3 slice 19: the settings modal (Mod list could not be loaded /
+        # Native folder dialog failed) moved to
+        # frontend/modules/settings_modal.js; v010 keeps only the thin lazy
+        # delegate.
+        for needle in ("Mod list could not be loaded", "Native folder dialog failed"):
+            self.assertIn(needle, MOD)
+        self.assertNotIn("Mod list could not be loaded", v010)
+        self.assertNotIn("Native folder dialog failed", v010)
+        self.assertIn("modules/settings_modal.js", read("index.html"))
+        self.assertIn("window.studioSettingsModal?.open", v010)
         # M2.3 slice 18: "Nothing was packed" (.db0 export error honesty)
         # moved with window.openExportDb0Modal to
         # frontend/modules/project_actions.js; v010 keeps only the thin
