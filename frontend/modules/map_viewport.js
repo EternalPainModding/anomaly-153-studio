@@ -2762,6 +2762,12 @@ function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   const spawnId = `spawn:${currentLevel}:${index}`;
   window.studioStore?.select([spawnId], { active: spawnId, mode: "translate" });
   applyInspectorTransformFieldsReadOnly(false);
+  // M3.2 §5.2: an object is selected → show the transform/edit fields and
+  // hide the "No selection" empty state.
+  const editFields = document.getElementById('inspectorEditFields');
+  const emptyState = document.getElementById('inspectorEmptyState');
+  if (editFields) editFields.style.display = '';
+  if (emptyState) emptyState.style.display = 'none';
   // Paket I: quest-binding box follows the spawn selection.
   if (typeof window.refreshPlacedQuestBinding === 'function') {
     window.refreshPlacedQuestBinding();
@@ -3057,6 +3063,12 @@ function clearInspector() {
   if (status) status.textContent = '';
   const btnDel = el('btnDeleteSpawn');
   if (btnDel) btnDel.disabled = true;
+  // M3.2 §5.2: nothing selected → show the "No selection" empty state and
+  // hide the transform/edit fields so the Inspector stays uncluttered.
+  const editFields = el('inspectorEditFields');
+  const emptyState = el('inspectorEmptyState');
+  if (editFields) editFields.style.display = 'none';
+  if (emptyState) emptyState.style.display = '';
   if (selectionRingMesh) selectionRingMesh.visible = false;
   if (transformControl) transformControl.detach();
 }

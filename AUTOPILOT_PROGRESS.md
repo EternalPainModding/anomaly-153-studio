@@ -832,3 +832,16 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - New tests: `tests/test_m32_marker_category_visibility.py` (7 tests): visibility state/defaults, pure helpers, window toggle/getter/chip refresh exposure, visibility gate wired into both marker-rendering sites, and index.html UI checkboxes wired per category. map_viewport.js is not headless-Node loadable (top-level THREE/DOM), so this pins the real modular wiring in source per the M3.2 precedent (`test_m32_collapsed_multi_edit.py`); runtime behavior is verified by studio-browser-check.
 
 **Verification:** `node --check frontend/modules/map_viewport.js` clean; `python3 -m py_compile` clean on the new test; `python3 -m unittest discover -s tests` → **1345 ran, OK (skipped=1, 0 failed)** (baseline 1339 ran; +6 new tests, 0 regressions); `studio-browser-check` → `ok: true`, 0 page/console/HTTP errors, live WebGL canvas 1700×1208, all 6 tabs clickable incl. "2. 3D World & Eden Placement". M3.2 stays `[~]` (slim inspector polish remains; M5.1 responsive matrix is its own milestone).
+
+## Completed this round — M3.2 slice: slim Inspector empty state per §5.2
+
+**Active item:** `FEATURE_ROADMAP.md` M3.2 `[~]`.
+
+**Root cause / goal:** `docs/EDITOR_UX_GUIDELINES.md` §5.2 table, row "Nothing selected": the World-tab Inspector must show a "No selection" title with a one-sentence body and hide the transform/edit fields until an object is selected. `clearInspector()` cleared field values but left all transform fields visible, so the Inspector stayed cluttered with empty inputs when nothing was selected.
+
+**Changes:**
+- `frontend/index.html` (~+18 lines): wrapped the Inspector field groups (entity name, section, visual, position, rotation, GVID/LVID, duplicate/delete, save status) in `<div id="inspectorEditFields">` and added a hidden-by-default `<div id="inspectorEmptyState">` ("No selection" title + one-sentence body) per §5.2.
+- `frontend/modules/map_viewport.js` (~+10 lines): `clearInspector()` now hides `#inspectorEditFields`, reveals `#inspectorEmptyState`, and disables Delete; `selectSpawn()` now shows `#inspectorEditFields` and hides `#inspectorEmptyState`, so the Inspector reflects selection state per §5.2.
+- New test: `tests/test_m32_inspector_empty_state.py` (4 tests): empty-state HTML present with hidden default, edit fields wrapped in the hide/show wrapper, `clearInspector()` hides fields/shows empty state, `selectSpawn()` shows fields/hides empty state (source-pin precedent — `map_viewport.js` is not headless-Node loadable).
+
+**Verification:** `node --check frontend/modules/map_viewport.js` clean; `python3 -m py_compile` clean on the new test; `python3 -m unittest discover -s tests` → **1349 ran, OK (skipped=1, 0 failed)** (baseline 1345 ran; +4 new tests, 0 regressions); `studio-browser-check` → `ok: true`, 0 page/console/HTTP errors, live canvases, all 6 tabs clickable incl. "2. 3D World & Eden Placement" (screenshots in `/tmp/studio-browser-check/*.png`). M3.2 stays `[~]` (placed-object groups hide/lock + multi-assign, and reliable alife_create Lua/LTX spawn generation remain; M5.1 responsive matrix is its own milestone).

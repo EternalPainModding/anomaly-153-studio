@@ -246,49 +246,58 @@
         </details>
       </div>
 
-      <div class="field-group">
-        <label data-i18n="fld_entity_name">Selected Spawn (Entity Name)</label>
-        <input type="text" id="inspName" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
-      </div>
-      <div class="field-group">
-        <label data-i18n="fld_section_name">LTX Section Name</label>
-        <input type="text" id="inspSection" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
-      </div>
-      <div class="field-group">
-        <label data-i18n="fld_visual_ogf">3D Visual (.ogf Mesh)</label>
-        <div style="display:flex; gap:5px;">
-          <input type="text" id="inspVisual" readonly />
-          <button class="btn" onclick="openSelectedSpawnInOgfViewer()" title="Open in 3D OGF Viewer">3D</button>
+      <!-- Inspector edit fields — shown only when an object is selected (M3.2 §5.2). -->
+      <div id="inspectorEditFields">
+        <div class="field-group">
+          <label data-i18n="fld_entity_name">Selected Spawn (Entity Name)</label>
+          <input type="text" id="inspName" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
         </div>
-      </div>
-      <div class="field-group">
-        <label data-i18n="fld_pos">Position (X, Y, Z)</label>
-        <div class="xyz-row">
-          <input type="number" step="0.1" id="inspPosX" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
-          <input type="number" step="0.1" id="inspPosY" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
-          <input type="number" step="0.1" id="inspPosZ" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+        <div class="field-group">
+          <label data-i18n="fld_section_name">LTX Section Name</label>
+          <input type="text" id="inspSection" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
         </div>
-      </div>
-      <div class="field-group">
-        <label data-i18n="fld_rot">Rotation (X, Y, Z in degrees)</label>
-        <div class="xyz-row">
-          <input type="number" step="1" id="inspRotX" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
-          <input type="number" step="1" id="inspRotY" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
-          <input type="number" step="1" id="inspRotZ" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+        <div class="field-group">
+          <label data-i18n="fld_visual_ogf">3D Visual (.ogf Mesh)</label>
+          <div style="display:flex; gap:5px;">
+            <input type="text" id="inspVisual" readonly />
+            <button class="btn" onclick="openSelectedSpawnInOgfViewer()" title="Open in 3D OGF Viewer">3D</button>
+          </div>
         </div>
-      </div>
-      <div class="field-group">
-        <label>Game Vertex ID / Level Vertex ID</label>
-        <div class="xyz-row" style="grid-template-columns: 1fr 1fr;">
-          <input type="number" id="inspGvid" readonly />
-          <input type="number" id="inspLvid" readonly />
+        <div class="field-group">
+          <label data-i18n="fld_pos">Position (X, Y, Z)</label>
+          <div class="xyz-row">
+            <input type="number" step="0.1" id="inspPosX" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+            <input type="number" step="0.1" id="inspPosY" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+            <input type="number" step="0.1" id="inspPosZ" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+          </div>
         </div>
+        <div class="field-group">
+          <label data-i18n="fld_rot">Rotation (X, Y, Z in degrees)</label>
+          <div class="xyz-row">
+            <input type="number" step="1" id="inspRotX" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+            <input type="number" step="1" id="inspRotY" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+            <input type="number" step="1" id="inspRotZ" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+          </div>
+        </div>
+        <div class="field-group">
+          <label>Game Vertex ID / Level Vertex ID</label>
+          <div class="xyz-row" style="grid-template-columns: 1fr 1fr;">
+            <input type="number" id="inspGvid" readonly />
+            <input type="number" id="inspLvid" readonly />
+          </div>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button class="btn" style="flex:1;" onclick="duplicateSelectedSpawn()" data-i18n="btn_dup_spawn">+ Duplicate Spawn Here</button>
+          <button class="btn" id="btnDeleteSpawn" style="border-color:var(--accent-red);color:var(--accent-red);" onclick="deleteSelectedSpawn()" title="Shortcut: Del / Backspace" data-i18n="btn_del_spawn">Delete / Del</button>
+        </div>
+        <div id="saveSpawnStatus" style="color:var(--accent-green); font-size:11px;"></div>
       </div>
-      <div style="display:flex; gap:6px;">
-        <button class="btn" style="flex:1;" onclick="duplicateSelectedSpawn()" data-i18n="btn_dup_spawn">+ Duplicate Spawn Here</button>
-        <button class="btn" id="btnDeleteSpawn" style="border-color:var(--accent-red);color:var(--accent-red);" onclick="deleteSelectedSpawn()" title="Shortcut: Del / Backspace" data-i18n="btn_del_spawn">Delete / Del</button>
+
+      <!-- Inspector empty state — shown when nothing is selected (M3.2 §5.2). -->
+      <div id="inspectorEmptyState" style="display:none; padding:14px 10px; color:var(--text-muted); font-size:12px; text-align:center; background:#23272a; border-radius:6px; margin:8px 0;">
+        <div style="color:var(--accent-green); font-weight:700; font-size:13px; margin-bottom:4px;">No selection</div>
+        <div style="font-size:11px;">Click an object in the 3D viewport to inspect its identity, transform, and AI node ids.</div>
       </div>
-      <div id="saveSpawnStatus" style="color:var(--accent-green); font-size:11px;"></div>
     </div>
   </div>
 </div>
