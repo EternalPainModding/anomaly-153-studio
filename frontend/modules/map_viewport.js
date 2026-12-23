@@ -9,6 +9,7 @@ import {
   installMarkerCategoryGlobals,
 } from "./map_viewport_spawn_categories.js";
 import { createStudioGizmoTransform } from "./gizmo_transform.js";
+import { createStudioStaticLevelVisual } from "./static_level_visual.js";
 
 let overviewData = null;
 let allLevels = [];
@@ -113,6 +114,39 @@ const gizmo = createStudioGizmoTransform({
   fetchFn: fetch,
   RAD2DEG,
 });
+// Static level visual selection (read-only static geometry inspector) lives in
+// static_level_visual.js; this viewport builds one configured instance and
+// delegates live to it.
+const staticVisual = createStudioStaticLevelVisual({
+  getGeomGroups: () => window._currentLevelGeomGroups,
+  getTransformControl: () => transformControl,
+  getMapScene: () => mapScene,
+  disposeObject3D: disposeStudioObject3D,
+  getSelectedStudioObjectId: () => window.selectedStudioObjectId,
+  setSelectedStudioObjectId: (v) => {
+    window.selectedStudioObjectId = v;
+  },
+  setSelectedStudioObjectIds: (v) => {
+    window.selectedStudioObjectIds = v;
+  },
+  renderPlacedList: window.renderPlacedList,
+  renderPlaced3DObjectsOnMap: window.renderPlaced3DObjectsOnMap,
+  setSelectedSpawnIndex: (v) => {
+    selectedSpawnIndex = v;
+  },
+  setInspectorField: (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.value = value;
+  },
+  getSaveSpawnStatusEl: () => document.getElementById("saveSpawnStatus"),
+  getSelectionRingMesh: () => selectionRingMesh,
+  updateUniversalPickCard,
+  getEl: (id) => document.getElementById(id),
+  THREE,
+});
+// Expose the live instance so other modules (e.g. placement_3d_workspace) can
+// clear a static visual selection without re-owning the state.
+window.studioStaticLevelVisual = staticVisual;
 const texLoader = new THREE.TextureLoader();
 // Bounded LRU caches (Phase 1.6 performance): unbounded caches pinned
 // every texture/model of every visited level for the whole session.
@@ -385,7 +419,7 @@ async function initApp() {
           } catch (ePlace) { console.error(ePlace); }
           await new Promise(r => setTimeout(r, 750));
         }
-        if (sp.get('demo_click_bldg') === '1' && cformMeshes[1] && typeof selectStaticLevelVisualFromHit === 'function') {
+        if (sp.get('demo_click_bldg') === '1' && cformMeshes[1] && typeof staticVisual.selectStaticLevelVisualFromHit === 'function') {
           try {
             if (camPreset === 'rookie') {
               mapControls.target.set(-195.5, -18.5, -135.0);
@@ -394,7 +428,7 @@ async function initApp() {
             }
             raycaster.setFromCamera(new THREE.Vector2(-0.15, 0.1), mapCamera);
             const bh = raycaster.intersectObject(cformMeshes[1], false);
-            if (bh.length > 0) selectStaticLevelVisualFromHit(bh[0]);
+            if (bh.length > 0) staticVisual.selectStaticLevelVisualFromHit(bh[0]);
           } catch (eBldg) { console.error(eBldg); }
           await new Promise(r => setTimeout(r, 250));
         }
@@ -926,8 +960,8 @@ function initMap3D() {
         // Paket AC: keepMulti -- F frames the whole selection
         // instead of collapsing it to the primary object.
         window.selectStudioPlaced3DObject(window.selectedStudioObjectId, true, { keepMulti: true });
-      } else if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) {
-        const p = window._selectedStaticVisual.proxyGroup.position;
+      } else if (staticVisual.getSelectedStaticVisual()?.proxyGroup) {
+        const p = staticVisual.getSelectedStaticVisual().proxyGroup.position;
         mapControls.target.set(p.x, p.y, p.z);
         mapCamera.position.set(p.x + 14, p.y + 12, p.z + 14);
         mapControls.update();
@@ -2591,7 +2625,7 @@ async function snapSelectedSpawnToGround() {
     }
   }
 
-  if (window._selectedStaticVisual?.proxyGroup) {
+  if (staticVisual.getSelectedStaticVisual()?.proxyGroup) {
     window.showStudioToast?.(
       'Static level.geom geometry is read-only and cannot be moved. Edit spawns or placed Studio objects instead.',
       true
@@ -2644,7 +2678,7 @@ function updateUniversalPickCard(typeLabel, coordsText, title, subtitle, deepObj
 function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   if (index < 0 || index >= currentSpawns.length) return;
   if (!keepMultiSelection) multiSelectedSpawnIndices = new Set([index]);
-  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) { mapScene.remove(window._selectedStaticVisual.proxyGroup); disposeStudioObject3D(window._selectedStaticVisual.proxyGroup); window._selectedStaticVisual = null; }
+  staticVisual.clearSelectedStaticVisual();
   window.selectedStudioObjectId = null;
   window.selectedStudioObjectIds = [];
   window.renderPlacedList?.();
@@ -2654,7 +2688,7 @@ function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   // and Inspector stay in sync.
   const spawnId = `spawn:${currentLevel}:${index}`;
   window.studioStore?.select([spawnId], { active: spawnId, mode: "translate", kind: 'spawn' });
-  applyInspectorTransformFieldsReadOnly(false);
+  staticVisual.applyInspectorTransformFieldsReadOnly(false);
   // M3.2 §5.2: an object is selected → show the transform/edit fields and
   // hide the "No selection" empty state.
   const editFields = document.getElementById('inspectorEditFields');
@@ -2807,7 +2841,7 @@ function applySpawnSnapshot(snap) {
 function pushUndoSnapshot(label = 'Spawn edit') {
   if (!window.studioHistory) return;
   if (window.selectedStudioObjectId) return;
-  if (window._selectedStaticVisual?.proxyGroup) return;
+  if (staticVisual.getSelectedStaticVisual()?.proxyGroup) return;
   window.studioHistory.recordSnapshot({
     kind: 'spawn',
     label,
@@ -2862,7 +2896,7 @@ function updateSelectedSpawnField() {
     window.updateStudioObjectFromInspector();
     return;
   }
-  if (window._selectedStaticVisual?.proxyGroup) return;
+  if (staticVisual.getSelectedStaticVisual()?.proxyGroup) return;
   if (selectedSpawnIndex < 0 || !currentSpawns[selectedSpawnIndex]) return;
   const sp = currentSpawns[selectedSpawnIndex];
   const ename = document.getElementById('inspName').value || `spawn_${sp.idx ?? selectedSpawnIndex}`;
@@ -3061,241 +3095,6 @@ const CAT_NAMES = [
 ];
 
 
-window._selectedStaticVisual = null;
-window._staticVisualSelectionBox = null;
-
-const STATIC_LEVEL_GEOM_READ_ONLY_NOTICE =
-  'Read-only: static level.geom geometry is baked into the level and cannot be moved or saved. Use spawns or placed Studio objects for movable content.';
-
-function applyInspectorTransformFieldsReadOnly(readOnly) {
-  const ids = ['inspName', 'inspSection', 'inspPosX', 'inspPosY', 'inspPosZ', 'inspRotX', 'inspRotY', 'inspRotZ'];
-  ids.forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.readOnly = readOnly;
-  });
-}
-window.applyInspectorTransformFieldsReadOnly = applyInspectorTransformFieldsReadOnly;
-
-function selectStaticLevelVisualFromHit(hit) {
-  if (!hit || !hit.object || hit.faceIndex === undefined) return false;
-  const groupsMeta = window._currentLevelGeomGroups;
-  const geom = hit.object.geometry;
-  if (!Array.isArray(groupsMeta) || !geom || !geom.index) return false;
-  const triIdx3 = hit.faceIndex * 3;
-  let foundGroup = null;
-  let foundDraw = null;
-  let drawIdxInGroup = -1;
-  for (let gi = 0; gi < groupsMeta.length; gi++) {
-    const g = groupsMeta[gi];
-    if (triIdx3 >= g.start && triIdx3 < g.start + g.count) {
-      foundGroup = { ...g, groupIndex: gi };
-      if (Array.isArray(g.draws)) {
-        for (let di = 0; di < g.draws.length; di++) {
-          const dr = g.draws[di];
-          if (triIdx3 >= dr[0] && triIdx3 < dr[0] + dr[1]) {
-            foundDraw = dr;
-            drawIdxInGroup = di;
-            break;
-          }
-        }
-      }
-      break;
-    }
-  }
-  if (!foundGroup) return false;
-
-  const dStart = foundDraw ? foundDraw[0] : foundGroup.start;
-  const dCount = foundDraw ? foundDraw[1] : foundGroup.count;
-  const posAttr = geom.getAttribute('position');
-  const normAttr = geom.getAttribute('normal');
-  const uvAttr = geom.getAttribute('uv');
-  const idxArr = geom.index.array;
-
-  // Extract the exact connected 3D object component starting from the clicked triangle (merging across UV/normal seams via 5cm spatial quantization, capped at 16m radius from hit.point so long fences/roads stay local)
-  const numTris = Math.floor(dCount / 3);
-  const clickedLocalTri = Math.floor((triIdx3 - dStart) / 3);
-  const vKey = (vi) => `${Math.round(posAttr.getX(vi) * 20)},${Math.round(posAttr.getY(vi) * 20)},${Math.round(posAttr.getZ(vi) * 20)}`;
-
-  let selectedTriIndices = [];
-  if (numTris > 0 && clickedLocalTri >= 0 && clickedLocalTri < numTris && numTris <= 25000) {
-    const vertToTris = new Map();
-    for (let t = 0; t < numTris; t++) {
-      const base = dStart + t * 3;
-      const k0 = vKey(idxArr[base]);
-      const k1 = vKey(idxArr[base + 1]);
-      const k2 = vKey(idxArr[base + 2]);
-      let l0 = vertToTris.get(k0); if (!l0) { l0 = []; vertToTris.set(k0, l0); } l0.push(t);
-      let l1 = vertToTris.get(k1); if (!l1) { l1 = []; vertToTris.set(k1, l1); } l1.push(t);
-      let l2 = vertToTris.get(k2); if (!l2) { l2 = []; vertToTris.set(k2, l2); } l2.push(t);
-    }
-    const visited = new Uint8Array(numTris);
-    const queue = [clickedLocalTri];
-    visited[clickedLocalTri] = 1;
-    const hx = hit.point.x, hy = hit.point.y, hz = hit.point.z;
-    const maxDistSq = 16.0 * 16.0;
-    while (queue.length > 0 && selectedTriIndices.length < 6000) {
-      const curr = queue.pop();
-      selectedTriIndices.push(curr);
-      const base = dStart + curr * 3;
-      const keys = [vKey(idxArr[base]), vKey(idxArr[base + 1]), vKey(idxArr[base + 2])];
-      for (let ki = 0; ki < 3; ki++) {
-        const nbrs = vertToTris.get(keys[ki]);
-        if (!nbrs) continue;
-        for (let ni = 0; ni < nbrs.length; ni++) {
-          const nb = nbrs[ni];
-          if (!visited[nb]) {
-            const nbVi = idxArr[dStart + nb * 3];
-            const dx = posAttr.getX(nbVi) - hx, dy = posAttr.getY(nbVi) - hy, dz = posAttr.getZ(nbVi) - hz;
-            if (dx * dx + dy * dy + dz * dz <= maxDistSq) {
-              visited[nb] = 1;
-              queue.push(nb);
-            }
-          }
-        }
-      }
-    }
-  }
-
-  let minX = Infinity, minY = Infinity, minZ = Infinity;
-  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-  const vertMap = new Map();
-  const subPos = [];
-  const subNorm = [];
-  const subUv = [];
-  const subIdx = [];
-
-  const addVertexIndex = (vi) => {
-    let localVi = vertMap.get(vi);
-    if (localVi === undefined) {
-      localVi = subPos.length / 3;
-      vertMap.set(vi, localVi);
-      const vx = posAttr.getX(vi), vy = posAttr.getY(vi), vz = posAttr.getZ(vi);
-      subPos.push(vx, vy, vz);
-      if (normAttr) subNorm.push(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi));
-      if (uvAttr) subUv.push(uvAttr.getX(vi), uvAttr.getY(vi));
-      if (vx < minX) minX = vx; if (vx > maxX) maxX = vx;
-      if (vy < minY) minY = vy; if (vy > maxY) maxY = vy;
-      if (vz < minZ) minZ = vz; if (vz > maxZ) maxZ = vz;
-    }
-    subIdx.push(localVi);
-  };
-
-  if (selectedTriIndices.length > 0) {
-    for (let ti = 0; ti < selectedTriIndices.length; ti++) {
-      const base = dStart + selectedTriIndices[ti] * 3;
-      addVertexIndex(idxArr[base]);
-      addVertexIndex(idxArr[base + 1]);
-      addVertexIndex(idxArr[base + 2]);
-    }
-  } else {
-    for (let i = dStart; i < dStart + dCount; i++) {
-      addVertexIndex(idxArr[i]);
-    }
-  }
-  if (!subPos.length) return false;
-
-  const cx = (minX + maxX) * 0.5;
-  const cy = (minY + maxY) * 0.5;
-  const cz = (minZ + maxZ) * 0.5;
-  const sx = Math.max(0.25, maxX - minX);
-  const sy = Math.max(0.25, maxY - minY);
-  const sz = Math.max(0.25, maxZ - minZ);
-
-  for (let i = 0; i < subPos.length; i += 3) {
-    subPos[i] -= cx;
-    subPos[i + 1] -= cy;
-    subPos[i + 2] -= cz;
-  }
-
-  if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup) {
-    if (transformControl && transformControl.object === window._selectedStaticVisual.proxyGroup) {
-      transformControl.detach();
-    }
-    mapScene.remove(window._selectedStaticVisual.proxyGroup);
-    disposeStudioObject3D(window._selectedStaticVisual.proxyGroup);
-  }
-
-  // Deselect any active Studio placed object or spawn so only this clicked 3D object is selected
-  if (window.selectedStudioObjectId) {
-    window.selectedStudioObjectId = null;
-    window.selectedStudioObjectIds = [];
-    window.renderPlacedList?.();
-    if (typeof window.renderPlaced3DObjectsOnMap === 'function') {
-      window.renderPlaced3DObjectsOnMap();
-    }
-  }
-  selectedSpawnIndex = -1;
-
-  const boxWire = new THREE.Mesh(
-    new THREE.BoxGeometry(sx + 0.08, sy + 0.08, sz + 0.08),
-    new THREE.MeshBasicMaterial({ color: 0x7d8a5f, wireframe: true, transparent: true, opacity: 0.9, depthTest: false })
-  );
-  boxWire.renderOrder = 995;
-
-  const proxyGroup = new THREE.Group();
-  proxyGroup.position.set(cx, cy, cz);
-  const objName = `level_visual_${(foundGroup.tex || 'obj').split('/').pop()}_${drawIdxInGroup >= 0 ? drawIdxInGroup : foundGroup.groupIndex}`;
-  const triCount = Math.round(subIdx.length / 3);
-  proxyGroup.userData = {
-    isStaticLevelVisual: true,
-    name: objName,
-    tex: foundGroup.tex || 'unknown',
-    dStart,
-    dCount,
-    triangles: triCount,
-    bboxSize: [sx, sy, sz]
-  };
-  proxyGroup.add(boxWire);
-  mapScene.add(proxyGroup);
-
-  window._selectedStaticVisual = {
-    proxyGroup,
-    name: objName,
-    tex: foundGroup.tex || 'unknown',
-    dStart,
-    dCount,
-    triangles: triCount,
-    bboxSize: [sx, sy, sz]
-  };
-
-  applyInspectorTransformFieldsReadOnly(true);
-  document.getElementById('inspName').value = objName;
-  document.getElementById('inspSection').value = 'static_level_visual';
-  document.getElementById('inspVisual').value = `textures/${foundGroup.tex}.dds`;
-  document.getElementById('inspPosX').value = Number(cx.toFixed(2));
-  document.getElementById('inspPosY').value = Number(cy.toFixed(2));
-  document.getElementById('inspPosZ').value = Number(cz.toFixed(2));
-  document.getElementById('inspRotX').value = 0;
-  document.getElementById('inspRotY').value = 0;
-  document.getElementById('inspRotZ').value = 0;
-
-  const statusEl = document.getElementById('saveSpawnStatus');
-  if (statusEl) {
-    statusEl.style.color = 'var(--text-muted)';
-    statusEl.textContent = STATIC_LEVEL_GEOM_READ_ONLY_NOTICE;
-  }
-  updateUniversalPickCard(
-    'STATIC LEVEL GEOMETRY (read-only)',
-    `${cx.toFixed(2)}, ${cy.toFixed(2)}, ${cz.toFixed(2)}`,
-    `${objName} [${foundGroup.tex}]`,
-    `${STATIC_LEVEL_GEOM_READ_ONLY_NOTICE} Tris: ${triCount}; size ${sx.toFixed(1)} x ${sy.toFixed(1)} x ${sz.toFixed(1)} m; texture ${foundGroup.tex}.dds.`,
-    {
-      type: 'static_level_visual',
-      name: objName,
-      texture: foundGroup.tex,
-      triangles: triCount,
-      center: [Number(cx.toFixed(2)), Number(cy.toFixed(2)), Number(cz.toFixed(2))],
-      dimensions_m: [Number(sx.toFixed(2)), Number(sy.toFixed(2)), Number(sz.toFixed(2))]
-    }
-  );
-
-  if (selectionRingMesh) {
-    selectionRingMesh.position.set(cx, minY + 0.08, cz);
-    selectionRingMesh.visible = true;
-  }
-  if (transformControl) transformControl.detach();
-  return true;
-}
 
 // Paket AC: hover highlight.  clearStudioHover is the single
 // exit path (no hit, pointer leave, place/quest-pick mode,
@@ -3498,7 +3297,7 @@ function onMapPointerUp(e) {
     const bldgHits = raycaster.intersectObject(cformMeshes[1], false);
     if (bldgHits.length > 0) {
       if (highlightTriMesh) highlightTriMesh.visible = false;
-      if (selectStaticLevelVisualFromHit(bldgHits[0])) {
+      if (staticVisual.selectStaticLevelVisualFromHit(bldgHits[0])) {
         return;
       }
     }
@@ -3884,8 +3683,8 @@ if (typeof window !== "undefined") {
   window.duplicateSelectedSpawn = duplicateSelectedSpawn;
   window.deleteSelectedSpawn = deleteSelectedSpawn;
   window.saveCurrentSpawns = saveCurrentSpawns;
-  window.applyInspectorTransformFieldsReadOnly = applyInspectorTransformFieldsReadOnly;
-  window.selectStaticLevelVisualFromHit = selectStaticLevelVisualFromHit;
+  window.applyInspectorTransformFieldsReadOnly = staticVisual.applyInspectorTransformFieldsReadOnly;
+  window.selectStaticLevelVisualFromHit = staticVisual.selectStaticLevelVisualFromHit;
   window.clearStudioHover = clearStudioHover;
   window.onMapPointerMove = onMapPointerMove;
   window.onMapPointerUp = onMapPointerUp;

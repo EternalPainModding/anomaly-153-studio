@@ -68,7 +68,9 @@ class TestHistoryWiring(unittest.TestCase):
         # spawn snapshots (index); static level visuals are inspect-only,
         # graph snapshots (pro tabs), placed-object commands (v010 + pro tabs)
         self.assertIn('kind: \'spawn\'', self.index)
-        self.assertIn("if (window._selectedStaticVisual?.proxyGroup) return;", self.index)
+        # Static-visual guard now lives in the extracted static_level_visual
+        # module; map_viewport delegates to staticVisual.getSelectedStaticVisual.
+        self.assertIn("staticVisual.getSelectedStaticVisual()?.proxyGroup", self.index)
         self.assertIn('kind: "graph"', self.pro)
         self.assertIn('kind: "placed"', self.v010)
         self.assertGreaterEqual(self.pro.count("recordPlacedObjectHistory"), 2)

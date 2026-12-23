@@ -42,6 +42,7 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
     def setUpClass(cls):
         cls.index = read_shell_js()
         cls.v010 = read_v010_alpha_js()
+        cls.static_visual = read("modules/static_level_visual.js")
 
     # ---- §1: Selection Z-fighting / flickering on static level objects ----
 
@@ -49,21 +50,25 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
         # selectStaticLevelVisualFromHit() must build a wireframe bounding
         # box with depthTest: false (no coplanar proxy surface over
         # cformMeshes[1] that z-fights with the level draw call).
-        self.assertIn(
-            "new THREE.MeshBasicMaterial({ color: 0x7d8a5f, wireframe: true, "
-            "transparent: true, opacity: 0.9, depthTest: false })", self.index)
-        self.assertIn("boxWire.renderOrder = 995;", self.index)
-        sel = section(self.index, "function selectStaticLevelVisualFromHit",
-                      "window._selectedStaticVisual = {")
+        # The wireframe bounding box (depthTest: false) lives in the extracted
+        # static_level_visual module; assert the invariant pieces are present.
+        self.assertIn("color: 0x7d8a5f", self.static_visual)
+        self.assertIn("wireframe: true", self.static_visual)
+        self.assertIn("depthTest: false", self.static_visual)
+        self.assertIn("opacity: 0.9", self.static_visual)
+        self.assertIn("boxWire.renderOrder = 995;", self.static_visual)
+        sel = section(self.static_visual, "function selectStaticLevelVisualFromHit",
+                      "  return true;")
         self.assertIn("proxyGroup.add(boxWire);", sel)
-        self.assertIn("mapScene.add(proxyGroup);", sel)
+        self.assertIn("scene.add(proxyGroup);", sel)
 
     def test_static_level_selection_detaches_gizmo_read_only_inspector(self):
         # Static geometry is inspect-only: the gizmo is detached and the
         # inspector transform fields are read-only.
-        sel = section(self.index, "function selectStaticLevelVisualFromHit",
-                      "return true;")
-        self.assertIn("if (transformControl) transformControl.detach();", sel)
+        sel = section(self.static_visual, "function selectStaticLevelVisualFromHit",
+                      "  return true;")
+        self.assertIn("getTransformControl()", sel)
+        self.assertIn("if (tc) tc.detach();", sel)
         self.assertIn("applyInspectorTransformFieldsReadOnly(true);", sel)
         self.assertIn("STATIC_LEVEL_GEOM_READ_ONLY_NOTICE", sel)
 

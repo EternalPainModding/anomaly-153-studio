@@ -1007,4 +1007,26 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `py_compile` clean on `tests/test_audit_frontend.py`; `ast.parse` (Python 3.10) clean on all `backend`, `cli`, `tools`, `tests` `.py` files (0 bad).
 - `python3 -m unittest discover -s tests` → **1430 ran, OK (skipped=1, 0 failed)** (0 regressions).
 - `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable, live WebGL canvas 1700×1208** (screenshots in `/tmp/studio-browser-check/*.png`). Both page errors resolved.
-- `docs/REVIEW_INBOX.md` browser-check P1 item marked `[x]` with evidence. Zero open P0/P1 items remain in the inbox.
+- `docs/REVIEW_INBOX.md` browser-check P1 item marked `[x]` with evidence.
+
+## Completed this round — M2.3 finish slice 1: extract static level visual selection out of `frontend/modules/map_viewport.js`
+
+**Active item:** `docs/REVIEW_INBOX.md:10` — `[P1] M2.3 is not finished: the extracted frontend modules are still monoliths.` Kept at `[~]` (one slice done; more slices remain: `quest_graph_workspace.js`, `placement_3d_workspace.js`, `studio_play_mode.js`, `studio_segment_nav.js`). Per the inbox, only this item is worked on this round; M3.5 not started.
+
+**Root cause / goal:** `map_viewport.js` is the largest remaining frontend monolith at 3896 lines. Extracted the cohesive static-level-visual selection block (`selectStaticLevelVisualFromHit` + `applyInspectorTransformFieldsReadOnly` + read-only notice, ~245 lines) into a new plain ES module `frontend/modules/static_level_visual.js`, keeping live delegation (no dead sidecar copies).
+
+**Changes:**
+- NEW `frontend/modules/static_level_visual.js` (~245 lines): `createStudioStaticLevelVisual(opts)` factory owning `selectStaticLevelVisualFromHit`, `clearSelectedStaticVisual`, `getSelectedStaticVisual`, `applyInspectorTransformFieldsReadOnly`; all browser/Three.js/DOM access injected via opts (loads headless under Node); exposed as `window.createStudioStaticLevelVisual`.
+- `frontend/modules/map_viewport.js` (3896 → 3692 lines, −204): removed the inline static-level-visual block; imports + builds `const staticVisual = createStudioStaticLevelVisual({...})` with real closures; exposes it as `window.studioStaticLevelVisual`; all former `window._selectedStaticVisual` reads and `selectStaticLevelVisualFromHit`/`applyInspectorTransformFieldsReadOnly` calls delegate to `staticVisual.*`; re-exports `window.applyInspectorTransformFieldsReadOnly` / `window.selectStaticLevelVisualFromHit` as delegates.
+- `frontend/modules/placement_3d_workspace.js` (−1 line): `selectStudioPlaced3DObject` now clears via `window.studioStaticLevelVisual?.clearSelectedStaticVisual()` instead of touching `window._selectedStaticVisual`/`window.mapScene` directly.
+- `frontend/index.html`: loads `<script type="module" src="/modules/static_level_visual.js?v=m23_slice_static_visual">`.
+- Legacy source-text tests retargeted to modular wiring (rule 8): `tests/test_m14_viewport_gizmo_bugfixes.py` (wireframe/depthTest/read-only/section pins now read `static_level_visual.js`); `tests/test_studio_history.py` (`window._selectedStaticVisual` pin → `staticVisual.getSelectedStaticVisual()?.proxyGroup`).
+- NEW node tests: `tests/static_level_visual_node_test.js` (20 real logic checks under Node with fake getters/THREE) + `tests/test_m23_static_level_visual.py` (runner + `node --check`).
+
+**Verification:**
+- `node --check` clean on `static_level_visual.js`, `map_viewport.js`, `placement_3d_workspace.js`, `static_level_visual_node_test.js`.
+- Node suite `STATIC_LEVEL_VISUAL_NODE_TESTS_PASS 20/20`, exit 0.
+- `py_compile` clean on every modified/added `.py`.
+- `python3 -m unittest discover -s tests` → **1432 ran, OK (skipped=1, 0 failed)** (baseline 1430 ran; +2 new runner tests, 0 regressions).
+- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `docs/REVIEW_INBOX.md:10` kept at `[~]` (map_viewport.js now 3692 lines; `quest_graph_workspace.js` 3678, `placement_3d_workspace.js` 2500, `studio_play_mode.js` 1685, `studio_segment_nav.js` 1181 still need splitting below ~500 lines; `studio_pro_tabs.js` 1787 left alone per roadmap).

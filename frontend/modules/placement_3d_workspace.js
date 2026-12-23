@@ -762,7 +762,7 @@ async function postPlacementAction(body) {
   };
 
   window.selectStudioPlaced3DObject = function (id, flyTo = false, opts) {
-    if (window._selectedStaticVisual && window._selectedStaticVisual.proxyGroup && window.mapScene) { window.mapScene.remove(window._selectedStaticVisual.proxyGroup); window._selectedStaticVisual = null; }
+    window.studioStaticLevelVisual?.clearSelectedStaticVisual();
     window.selectedStudioObjectId = id;
     if (!opts || !opts.keepMulti) {
       window.selectedStudioObjectIds = id ? [id] : [];
