@@ -21,8 +21,11 @@ the clone route reports an honest 503 instead of crashing, mirroring
 """
 from __future__ import annotations
 
+from pathlib import Path
 from urllib.parse import unquote
 
+from path_security import sanitize_component
+from studio_context import ROOT
 import autosave_service
 import v010_core_service
 import spawn_data_service
@@ -148,6 +151,28 @@ def handle_get(handler, path, qs) -> bool:
                 "(addon-only data has no tm_*.ltx / dialogs*.xml)."
             ),
         })
+        return True
+
+    if path.startswith("/api/quests/download_mod/"):
+        zname = sanitize_component(
+            Path(unquote(path.split("/api/quests/download_mod/")[1])).name)
+        zpath = ROOT / "exports" / zname
+        if zpath.is_file():
+            raw = zpath.read_bytes()
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/zip")
+            handler.send_header(
+                "Content-Disposition", f'attachment; filename="{zname}"')
+            handler.send_header("Content-Length", str(len(raw)))
+            handler.end_headers()
+            handler.wfile.write(raw)
+            return True
+        handler.send_json({"ok": False, "error": "Archive not found"}, 404)
+        return True
+
+    if path.startswith("/api/eden/"):
+        lvl = unquote(path.split("/api/eden/")[1])
+        handler.send_json(_quest_logic_service().get_eden_campaign(lvl))
         return True
 
     return False

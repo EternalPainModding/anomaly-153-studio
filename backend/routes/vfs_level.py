@@ -26,10 +26,15 @@ from cform_service import load_cform_binary_payload
 import config_index_service
 from level_geometry import (
     MEM_LEVEL_GEOM_TEX_STATS,
+    build_level_geom_atlas_png,
     load_level_geom_binary_payload,
 )
 from ogf_geometry import load_ogf_mesh
-from texture_pipeline import terrain_texture_set
+from texture_pipeline import (
+    build_level_terrain_splat_png,
+    load_texture_bytes,
+    terrain_texture_set,
+)
 import spawn_data_service
 
 
@@ -139,6 +144,45 @@ def handle_get(handler, path, qs) -> bool:
             handler.send_json({"error": f"Failed to load binary cform for {lvl}"}, 404)
             return True
         _send_octet_stream(handler, payload)
+        return True
+
+    if path.startswith("/api/texture/"):
+        tex_rel = unquote(path[len("/api/texture/"):])
+        level_name = qs.get("level", [None])[0]
+        if tex_rel == "terrain_splat":
+            res = build_level_terrain_splat_png(level_name or "l01_escape")
+        elif tex_rel == "level_geom_atlas":
+            try:
+                atlas_page = int(qs.get("page", ["0"])[0])
+            except (TypeError, ValueError):
+                atlas_page = -1
+            res = build_level_geom_atlas_png(
+                level_name or "l01_escape", page=atlas_page)
+        else:
+            res = load_texture_bytes(tex_rel, level_name)
+        if not res:
+            handler.send_json(
+                {"error": f"Texture not found: {tex_rel}"}, 404)
+            return True
+        data, mime = res
+        handler.send_response(200)
+        handler.send_header("Content-Type", mime)
+        handler.send_header("Content-Length", str(len(data)))
+        handler.send_header(
+            "Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        if tex_rel == "level_geom_atlas":
+            _stats = MEM_LEVEL_GEOM_TEX_STATS.get(
+                level_name or "l01_escape") or {}
+            handler.send_header(
+                "X-Studio-Atlas",
+                f"missing={_stats.get('atlas_missing', 0)}"
+                f";built={_stats.get('atlas_tiles_built', 0)}"
+                f";page={atlas_page}")
+        handler.end_headers()
+        try:
+            handler.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
         return True
 
     if path.startswith("/api/level_geom/"):

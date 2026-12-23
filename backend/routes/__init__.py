@@ -20,25 +20,31 @@ Route groups:
 - ``ltx_dltx``      — LTX overrides read/save/delete/restore
 - ``export_preflight`` — .db0 export, pack_db, spawn/load check
 - ``settings_projects`` — settings, projects, and remaining mutating/read routes
+- ``studio_catalog``   — overview, addons, smart terrain listing (GET)
+- ``level_spawns_read`` — cached /api/level_spawns/<level> reads
 """
 from __future__ import annotations
 
 from . import assets  # noqa: F401  (modules register themselves; imported for side effects)
 from . import diagnostics  # noqa: F401
 from . import export_preflight  # noqa: F401
+from . import level_spawns_read  # noqa: F401
 from . import ltx_dltx  # noqa: F401
 from . import placement  # noqa: F401
 from . import quest_dialog  # noqa: F401  (M2.2 slice 2: quest/dialog route group)
 from . import settings_projects  # noqa: F401
+from . import studio_catalog  # noqa: F401
 from . import vfs_level  # noqa: F401  (M2.2 slice 1: VFS/level/asset read routes)
 
 __all__ = [
     "assets",
     "diagnostics",
     "export_preflight",
+    "level_spawns_read",
     "ltx_dltx",
     "placement",
     "quest_dialog",
     "settings_projects",
+    "studio_catalog",
     "vfs_level",
 ]

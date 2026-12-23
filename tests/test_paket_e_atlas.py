@@ -118,7 +118,8 @@ class MultiPageAtlasTests(unittest.TestCase):
             geom.MEM_LEVEL_GEOM_TEX_LIST.update(saved)
 
     def test_server_page_param_and_header(self):
-        src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
+        src = (ROOT / "backend" / "routes" / "vfs_level.py").read_text(
+            encoding="utf-8")
         self.assertIn('qs.get("page"', src)
         self.assertIn("page=atlas_page", src)
         self.assertIn(";pages=", src)

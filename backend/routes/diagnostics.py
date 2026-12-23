@@ -69,7 +69,8 @@ def handle_get(handler, path, qs) -> bool:
 
     if path == "/api/qa_hold_until_done":
         if not _qa_enabled():
-            return False
+            handler._qa_gate()
+            return True
         t0 = time.time()
         init_logs = v010_core_service.get_logs(since_id=0).get("logs", [])
         max_init_id = max(
