@@ -162,7 +162,19 @@ class TestValidateLtxContent(unittest.TestCase):
         self.assertEqual(conflicts, [])
         self.assertEqual(warnings, [])
 
-    def test_full_file_still_flags_cross_file_plain_duplicate(self):
+    def test_full_file_allows_same_name_in_unrelated_base_file(self):
+        """Section names are per target file (docs/dltx-override-rules.md)."""
+        logic_body = "\n".join(["[logic]", "x = 1", ""])
+        _write(self.configs, "default_custom_data.ltx", logic_body)
+        _write(self.configs, "system.ltx", "[logic]\ny = 1\n")
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
+        sections = ltx_dltx.parse_ltx_sections(logic_body)
+        conflicts, warnings = ltx_dltx.validate_ltx_content(
+            "default_custom_data.ltx", sections, scan)
+        self.assertEqual(conflicts, [])
+        self.assertEqual(warnings, [])
+
+    def test_full_file_plain_prom_9_in_alife_not_blocked_by_simulation(self):
         _write(self.configs, "alife.ltx", "[alife]\nx = 1\n")
         _write(self.configs, "misc/simulation.ltx",
                "[prom_9]\nstalker_sim_squad_novice = 1\n")
@@ -171,22 +183,46 @@ class TestValidateLtxContent(unittest.TestCase):
         sections = ltx_dltx.parse_ltx_sections(content)
         conflicts, warnings = ltx_dltx.validate_ltx_content(
             "alife.ltx", sections, scan)
+        self.assertEqual(conflicts, [])
+        self.assertEqual(warnings, [])
+
+    def test_full_file_flags_plain_duplicate_in_target_merged_config(self):
+        _write(self.configs, "misc/simulation.ltx", "[grim_2]\nx = 1\n")
+        _write(self.configs, "misc/mod_simulation_addon.ltx",
+               "[prom_9]\nstalker_sim_squad_novice = 1\n")
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
+        sections = ltx_dltx.parse_ltx_sections(
+            "[grim_2]\nx = 1\n[prom_9]\ny = 2\n")
+        conflicts, warnings = ltx_dltx.validate_ltx_content(
+            "misc/simulation.ltx", sections, scan)
         self.assertEqual(len(conflicts), 1)
         self.assertEqual(conflicts[0]["section"], "prom_9")
         self.assertEqual(conflicts[0]["code"], "DLTX_PLAIN_DUPLICATE_SECTION")
         self.assertEqual(warnings, [])
 
-    def test_full_file_flags_same_section_name_in_another_base_file(self):
-        """Name-only exclusion wrongly hid conflicts for shared section names."""
-        _write(self.configs, "alife.ltx", "[logic]\nx = 1\n")
-        _write(self.configs, "misc/other.ltx", "[logic]\ny = 1\n")
+    def test_full_file_flags_plain_when_section_only_in_target_mod_patch(self):
+        _write(self.configs, "misc/simulation.ltx", "[grim_2]\nx = 1\n")
+        _write(self.configs, "misc/mod_simulation_newlevels.ltx",
+               "![prom_9]\nstalker_sim_squad_novice = 1\n")
         scan = ltx_dltx.scan_base_config_sections(self.configs)
-        sections = ltx_dltx.parse_ltx_sections("[logic]\nz = 2\n")
-        conflicts, warnings = ltx_dltx.validate_ltx_content(
-            "alife.ltx", sections, scan)
+        sections = ltx_dltx.parse_ltx_sections(
+            "[grim_2]\nx = 1\n[prom_9]\ny = 2\n")
+        conflicts, _warnings = ltx_dltx.validate_ltx_content(
+            "misc/simulation.ltx", sections, scan)
         self.assertEqual(len(conflicts), 1)
-        self.assertEqual(conflicts[0]["section"], "logic")
-        self.assertIn("misc/other.ltx", conflicts[0]["message"])
+        self.assertEqual(conflicts[0]["section"], "prom_9")
+
+    def test_full_file_simulation_unchanged_with_mod_override_prom_9(self):
+        """Base ``[prom_9]`` plus ``![prom_9]`` mod patch is normal — not blocked."""
+        body = "\n".join(["[prom_9]", "stalker_sim_squad_novice = 1", ""])
+        _write(self.configs, "misc/simulation.ltx", body)
+        _write(self.configs, "misc/mod_simulation_newlevels.ltx",
+               "![prom_9]\nfreedom_sim_squad_advanced = 1\n")
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
+        sections = ltx_dltx.parse_ltx_sections(body)
+        conflicts, warnings = ltx_dltx.validate_ltx_content(
+            "misc/simulation.ltx", sections, scan)
+        self.assertEqual(conflicts, [])
         self.assertEqual(warnings, [])
 
     def test_full_file_allows_section_only_declared_in_target_file(self):
@@ -364,13 +400,14 @@ class TestLtxValidateRoute(unittest.TestCase):
         self.assertTrue(data["ok"], data.get("conflicts"))
         self.assertEqual(data["conflicts"], [])
 
-    def test_full_file_override_reports_cross_file_duplicate(self):
+    def test_full_file_override_flags_target_merged_duplicate(self):
         tmp, unpacked = self._base_configs({
-            "alife.ltx": "[alife]\nx = 1\n",
-            "misc/simulation.ltx": "[prom_9]\nstalker_sim_squad_novice = 1\n",
+            "misc/simulation.ltx": "[grim_2]\nx = 1\n",
+            "misc/mod_simulation_addon.ltx": "[prom_9]\nz = 1\n",
         })
-        content = "\n".join(["[alife]", "x = 1", "[prom_9]", "y = 2", ""])
-        status, data = self._dispatch(tmp, unpacked, content, path="alife.ltx")
+        content = "[grim_2]\nx = 1\n[prom_9]\ny = 2\n"
+        status, data = self._dispatch(
+            tmp, unpacked, content, path="misc/simulation.ltx")
         self.assertEqual(status, 200)
         self.assertFalse(data["ok"])
         self.assertEqual(len(data["conflicts"]), 1)

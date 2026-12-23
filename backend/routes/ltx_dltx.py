@@ -115,6 +115,7 @@ def _empty_base_scan() -> Dict[str, Any]:
     return {
         "sections": [],
         "section_to_files": {},
+        "plain_sections_by_file": {},
         "ltx_files_scanned": 0,
         "truncated": False,
     }
@@ -153,9 +154,23 @@ def _ltx_scan_signature(configs_dir: Path) -> frozenset[tuple[str, int]]:
     return frozenset(entries)
 
 
+def _target_stem(rel: str) -> str:
+    return Path(rel).stem.lower()
+
+
+def _is_mod_patch_for_stem(patch_rel: str, stem: str) -> bool:
+    """True when *patch_rel* is a ``mod_<stem>_… .ltx`` DLTX patch."""
+    name = Path(patch_rel).name.lower()
+    if not (name.startswith("mod_") and name.endswith(".ltx")):
+        return False
+    rest = name[4:-4]
+    return rest == stem or rest.startswith(f"{stem}_")
+
+
 def _scan_base_config_sections_uncached(configs_dir: Path) -> Dict[str, Any]:
     """Walk every mounted ``.ltx`` and map sections → declaring files."""
     section_to_files: Dict[str, set[str]] = {}
+    plain_sections_by_file: Dict[str, set[str]] = {}
     count = 0
     if not configs_dir.is_dir() or configs_dir.is_symlink():
         return _empty_base_scan()
@@ -175,17 +190,26 @@ def _scan_base_config_sections_uncached(configs_dir: Path) -> Dict[str, Any]:
                 text = fp.read_text(encoding="cp1251", errors="replace")
             except OSError:
                 continue
+            plain_here: set[str] = set()
             for s in parse_ltx_sections(text):
                 sec = s["section"]
                 if not sec:
                     continue
                 section_to_files.setdefault(sec, set()).add(rel)
+                if not s["is_override"]:
+                    plain_here.add(sec)
+            if plain_here:
+                plain_sections_by_file[rel] = plain_here
     serializable = {
         sec: sorted(paths) for sec, paths in section_to_files.items()
+    }
+    plain_serializable = {
+        path: sorted(names) for path, names in plain_sections_by_file.items()
     }
     return {
         "sections": sorted(section_to_files.keys()),
         "section_to_files": serializable,
+        "plain_sections_by_file": plain_serializable,
         "ltx_files_scanned": count,
         "truncated": False,
     }
@@ -208,52 +232,106 @@ def collect_base_sections(configs_dir: Path) -> List[str]:
     return scan_base_config_sections(configs_dir)["sections"]
 
 
+def _merged_target_mod_patch_paths(
+    rel: str,
+    section_to_files: Dict[str, Any],
+) -> set[str]:
+    all_paths: set[str] = set()
+    for paths_raw in section_to_files.values():
+        for p in paths_raw:
+            all_paths.add(_norm_ltx_rel(p))
+    stem = _target_stem(rel)
+    return {p for p in all_paths if _is_mod_patch_for_stem(p, stem)}
+
+
+def _merged_sections_for_target(
+    rel_n: str,
+    mod_paths: set[str],
+    section_to_files: Dict[str, Any],
+) -> set[str]:
+    contrib = {rel_n} | mod_paths
+    merged: set[str] = set()
+    for sec, paths_raw in section_to_files.items():
+        paths = {_norm_ltx_rel(p) for p in paths_raw}
+        if paths & contrib:
+            merged.add(sec)
+    return merged
+
+
+def _section_in_mounted_base_file(
+    section: str,
+    rel_n: str,
+    section_to_files: Dict[str, Any],
+) -> bool:
+    paths_raw = section_to_files.get(section) or []
+    return rel_n in {_norm_ltx_rel(p) for p in paths_raw}
+
+
 def validate_full_file_ltx_sections(
     rel: str,
     sections: List[Dict[str, Any]],
-    section_to_files: Dict[str, Any],
+    scan: Dict[str, Any],
 ) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Validate a full-file override at *rel* against per-file base maps.
+    """Validate a full-file override against that file's merged base config.
 
-    Plain ``[section]`` conflicts only when the same section name is already
-    declared in a **different** mounted base file.  Sections that appear only
-    in the target file do not self-conflict when the override is unchanged.
+    Per ``docs/dltx-override-rules.md``, section existence is **per target
+  file**: the merged base for ``misc/simulation.ltx`` is ``simulation.ltx``
+    plus ``mod_simulation_*.ltx`` patches, not unrelated ``.ltx`` files that
+    happen to reuse a section name (e.g. ``[logic]`` in ``system.ltx``).
     """
+    section_to_files = scan.get("section_to_files") or {}
+    plain_by_file = scan.get("plain_sections_by_file") or {}
     rel_n = _norm_ltx_rel(rel)
-    all_sections = set(section_to_files.keys())
+    mod_paths = _merged_target_mod_patch_paths(rel, section_to_files)
+    merged_target = _merged_sections_for_target(
+        rel_n, mod_paths, section_to_files)
     conflicts: List[Dict[str, Any]] = []
     warnings: List[Dict[str, Any]] = []
     for s in sections:
         name = s["section"]
         if not name:
             continue
-        paths_raw = section_to_files.get(name) or []
-        paths = {_norm_ltx_rel(p) for p in paths_raw}
         if s["is_override"]:
-            if name not in all_sections:
+            if name not in merged_target:
                 warnings.append({
                     "line_no": s["line_no"],
                     "section": name,
                     "code": "DLTX_OVERRIDE_OF_NOTHING",
                     "message": (
                         f"`![{name}]` overrides a section that does not "
-                        f"exist in the mounted base config; use a plain "
-                        f"`[{name}]` for a new section."
+                        f"exist in the merged base for this file "
+                        f"({rel_n} + mod_{_target_stem(rel)}_*.ltx); "
+                        f"use a plain `[{name}]` for a new section."
                     ),
                 })
         else:
-            other_files = sorted(paths - {rel_n})
-            if other_files:
-                where = ", ".join(other_files[:3])
-                if len(other_files) > 3:
-                    where += ", …"
+            paths_raw = section_to_files.get(name) or []
+            decl_mod = {
+                _norm_ltx_rel(p) for p in paths_raw
+            } & mod_paths
+            plain_in_mod = any(
+                name in (plain_by_file.get(mod) or [])
+                for mod in decl_mod
+            )
+            in_mod_only = bool(decl_mod) and not _section_in_mounted_base_file(
+                name, rel_n, section_to_files)
+            if plain_in_mod or in_mod_only:
+                where_parts: list[str] = []
+                if plain_in_mod:
+                    where_parts.append(
+                        "plain header in "
+                        + ", ".join(sorted(decl_mod)[:2]))
+                if in_mod_only:
+                    where_parts.append(
+                        "declared in target mod patch only")
+                where = "; ".join(where_parts)
                 conflicts.append({
                     "line_no": s["line_no"],
                     "section": name,
                     "code": "DLTX_PLAIN_DUPLICATE_SECTION",
                     "message": (
                         f"Plain `[{name}]` redeclares a section that "
-                        f"already exists in the base config "
+                        f"already exists in this file's merged config "
                         f"({where}). Engine abort: 'Duplicate section "
                         f"... wasn't marked as override'. Use "
                         f"`![{name}]`."
@@ -275,8 +353,7 @@ def validate_ltx_content(
     base_sections = scan.get("sections") or []
     if is_mod_dltx_patch(rel):
         return validate_ltx_sections(sections, base_sections)
-    return validate_full_file_ltx_sections(
-        rel, sections, scan.get("section_to_files") or {})
+    return validate_full_file_ltx_sections(rel, sections, scan)
 
 
 def _root():
