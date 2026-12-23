@@ -25,6 +25,8 @@ import settings_service
 import spawn_catalog_service as spawn
 import v010_core_service as v010
 
+from studio_autosave_testkit import patch_shared_autosave_globals  # noqa: E402
+
 
 class IsolatedStudioTestCase(unittest.TestCase):
     def setUp(self):
@@ -45,20 +47,7 @@ class IsolatedStudioTestCase(unittest.TestCase):
         patch(quest, "TASKS_CACHE", None)
 
         patch(project_service, "PROJECTS_DIR", self.root / "projects")
-        patch(v010, "PROJECTS_DIR", self.root / "projects")
-        patch(v010, "EXPORTS_DIR", self.root / "exports")
-        patch(v010, "CURRENT_STATE", {
-            "project": "default",
-            "active_level": "l01_escape",
-            "active_campaign": "tm_escape.ltx",
-            "active_dialog": "inf_trader_buy_transitions",
-            "placed_objects": [],
-            "quest_edits": {},
-            "dialog_edits": {},
-            "updated_at": "",
-        })
-        patch(v010, "UNDO_STACK", [])
-        patch(v010, "REDO_STACK", [])
+        patch_shared_autosave_globals(patch, self.root)
 
         patch(settings_service, "PROJECTS_DIR", self.root / "projects")
         patch(settings_service, "SETTINGS_FILE",

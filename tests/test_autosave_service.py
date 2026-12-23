@@ -382,17 +382,14 @@ class TestAutosaveServiceOnV010Namespace(unittest.TestCase):
     """All autosave names must remain on v010 and behave patchably."""
 
     def setUp(self):
-        v010.CURRENT_STATE.clear()
-        v010.CURRENT_STATE.update(copy.deepcopy(v010._default_state("default")))
-        v010.UNDO_STACK.clear()
-        v010.REDO_STACK.clear()
-        v010.CONSOLE_LOGS.clear()
+        _reset_asvc()
         cl.CONSOLE_LOGS.clear()
         cl._LOG_SEQ = 0
 
     def test_names_present_on_v010(self):
         for name in ("CURRENT_STATE", "UNDO_STACK", "REDO_STACK", "_STATE_LOCK",
-                     "_AUTOSAVE_LOCK", "_PROJECT_GENERATION",
+                     "_AUTOSAVE_LOCK", "get_project_generation",
+                     "bump_project_generation", "check_payload_project_guard",
                      "push_undo_snapshot", "perform_undo", "perform_redo",
                      "save_autosave_payload", "load_autosave_state",
                      "_persist_autosave", "_autosave_dir", "_default_state",
@@ -400,29 +397,28 @@ class TestAutosaveServiceOnV010Namespace(unittest.TestCase):
             self.assertTrue(hasattr(v010, name), name)
 
     def test_patchable_undo_redo_through_v010(self):
-        # Mirrors tests/test_qa_fixes_20261220.py: rebinding v010's names
-        # must steer the shim functions closing over v010's own globals.
+        # M2.4: v010 re-exports autosave_service; patches target the
+        # canonical module while calling through the v010 namespace.
         with tempfile.TemporaryDirectory() as tmp:
             state = {
                 "project": "default",
                 "active_level": "l01_escape",
                 "placed_objects": [{"id": "o1", "level": "l01_escape"}],
             }
-            with mock.patch.object(v010, "CURRENT_STATE", dict(state)), \
-                    mock.patch.object(v010, "UNDO_STACK", []), \
-                    mock.patch.object(v010, "REDO_STACK", []), \
-                    mock.patch.object(v010, "CONSOLE_LOGS", []), \
-                    mock.patch.object(v010, "PROJECTS_DIR",
+            with mock.patch.object(asvc, "CURRENT_STATE", dict(state)), \
+                    mock.patch.object(asvc, "UNDO_STACK", []), \
+                    mock.patch.object(asvc, "REDO_STACK", []), \
+                    mock.patch.object(asvc, "PROJECTS_DIR",
                                       pathlib.Path(tmp)):
                 v010.push_undo_snapshot("Place 3D object 'o1'")
-                v010.CURRENT_STATE["placed_objects"] = []
+                asvc.CURRENT_STATE["placed_objects"] = []
                 res = v010.perform_undo()
                 self.assertTrue(res["ok"])
-                self.assertEqual(len(v010.UNDO_STACK), 0)
-                self.assertEqual(len(v010.REDO_STACK), 1)
-                self.assertEqual(v010.CURRENT_STATE["placed_objects"],
+                self.assertEqual(len(asvc.UNDO_STACK), 0)
+                self.assertEqual(len(asvc.REDO_STACK), 1)
+                self.assertEqual(asvc.CURRENT_STATE["placed_objects"],
                                  [{"id": "o1", "level": "l01_escape"}])
-                undo_logs = [l for l in v010.CONSOLE_LOGS
+                undo_logs = [l for l in cl.CONSOLE_LOGS
                              if l["msg_en"].startswith("Undo applied")]
                 self.assertEqual(len(undo_logs), 1)
                 state_file = pathlib.Path(tmp) / "default" / "autosave" \
@@ -431,20 +427,19 @@ class TestAutosaveServiceOnV010Namespace(unittest.TestCase):
 
                 res = v010.perform_redo()
                 self.assertTrue(res["ok"])
-                self.assertEqual(len(v010.REDO_STACK), 0)
-                self.assertEqual(v010.CURRENT_STATE["placed_objects"], [])
-                redo_logs = [l for l in v010.CONSOLE_LOGS
+                self.assertEqual(len(asvc.REDO_STACK), 0)
+                self.assertEqual(asvc.CURRENT_STATE["placed_objects"], [])
+                redo_logs = [l for l in cl.CONSOLE_LOGS
                              if l["msg_en"].startswith("Redo applied")]
                 self.assertEqual(len(redo_logs), 1)
 
     def test_save_autosave_payload_through_v010_applies_and_persists(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(v010, "CURRENT_STATE",
-                                   copy.deepcopy(v010._default_state("default"))), \
-                    mock.patch.object(v010, "UNDO_STACK", []), \
-                    mock.patch.object(v010, "REDO_STACK", []), \
-                    mock.patch.object(v010, "CONSOLE_LOGS", []), \
-                    mock.patch.object(v010, "PROJECTS_DIR",
+            with mock.patch.object(asvc, "CURRENT_STATE",
+                                   copy.deepcopy(asvc._default_state("default"))), \
+                    mock.patch.object(asvc, "UNDO_STACK", []), \
+                    mock.patch.object(asvc, "REDO_STACK", []), \
+                    mock.patch.object(asvc, "PROJECTS_DIR",
                                       pathlib.Path(tmp)):
                 res = v010.save_autosave_payload({
                     "project": "default", "action_en": "Place",
@@ -452,7 +447,7 @@ class TestAutosaveServiceOnV010Namespace(unittest.TestCase):
                 })
                 self.assertTrue(res["ok"])
                 self.assertTrue(res["changed"])
-                self.assertEqual(v010.CURRENT_STATE["placed_objects"],
+                self.assertEqual(asvc.CURRENT_STATE["placed_objects"],
                                  [{"id": "o1"}])
                 self.assertTrue((pathlib.Path(tmp) / "default" / "autosave"
                                  / "state_latest.json").is_file())

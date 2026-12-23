@@ -95,8 +95,8 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         self.assertEqual(h.sent, [])
 
     def test_get_quests_graph_passes_query_through(self):
-        with patch.object(quest_dialog, "v010_core_service") as mock_v010:
-            mock_v010.load_graph_payload.return_value = {"ok": True, "graph": {}}
+        with patch.object(quest_dialog, "autosave_service") as mock_asvc:
+            mock_asvc.load_graph_payload.return_value = {"ok": True, "graph": {}}
             h = FakeHandler()
             self.assertTrue(
                 quest_dialog.handle_get(
@@ -110,15 +110,15 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         self.assertEqual(kind, "json")
         self.assertEqual(status, 200)
         self.assertEqual(payload, {"ok": True, "graph": {}})
-        mock_v010.load_graph_payload.assert_called_once_with(
+        mock_asvc.load_graph_payload.assert_called_once_with(
             "dialog", "my_graph", project="p1")
 
     def test_get_quests_graph_uses_defaults(self):
-        with patch.object(quest_dialog, "v010_core_service") as mock_v010:
-            mock_v010.load_graph_payload.return_value = {"ok": False, "code": "NOT_FOUND"}
+        with patch.object(quest_dialog, "autosave_service") as mock_asvc:
+            mock_asvc.load_graph_payload.return_value = {"ok": False, "code": "NOT_FOUND"}
             h = FakeHandler()
             self.assertTrue(quest_dialog.handle_get(h, "/api/quests/graph", {}))
-        mock_v010.load_graph_payload.assert_called_once_with(
+        mock_asvc.load_graph_payload.assert_called_once_with(
             "quest", "custom", project=None)
 
     def test_get_quests_campaign_decodes_path_segment(self):
@@ -151,20 +151,20 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         self.assertEqual(h.sent[0][2], 200)
 
     def test_post_quests_graph_persists_body(self):
-        with patch.object(quest_dialog, "v010_core_service") as mock_v010:
-            mock_v010.save_graph_payload.return_value = {"ok": True}
+        with patch.object(quest_dialog, "autosave_service") as mock_asvc:
+            mock_asvc.save_graph_payload.return_value = {"ok": True}
             h = FakeHandler()
             body = {"kind": "quest", "nodes": []}
             self.assertTrue(quest_dialog.handle_post(h, "/api/quests/graph", body))
-        mock_v010.save_graph_payload.assert_called_once_with(body)
+        mock_asvc.save_graph_payload.assert_called_once_with(body)
         self.assertEqual(h.sent[0][1], {"ok": True})
 
     def test_post_quests_graph_reset(self):
-        with patch.object(quest_dialog, "v010_core_service") as mock_v010:
-            mock_v010.reset_graph_payload.return_value = {"ok": True, "code": "GRAPH_RESET"}
+        with patch.object(quest_dialog, "autosave_service") as mock_asvc:
+            mock_asvc.reset_graph_payload.return_value = {"ok": True, "code": "GRAPH_RESET"}
             h = FakeHandler()
             self.assertTrue(quest_dialog.handle_post(h, "/api/quests/graph/reset", {"graph_id": "x"}))
-        mock_v010.reset_graph_payload.assert_called_once_with({"graph_id": "x"})
+        mock_asvc.reset_graph_payload.assert_called_once_with({"graph_id": "x"})
 
     def test_post_quests_validate_graph_enriches_payload(self):
         with patch.object(quest_dialog, "spawn_data_service") as mock_spawn, \

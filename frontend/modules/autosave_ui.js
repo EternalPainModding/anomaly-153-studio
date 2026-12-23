@@ -83,16 +83,33 @@ export function createStudioAutosaveUI(opts = {}) {
 
   async function runAutosaveNow() {
     if (isLevelLoading()) return false;
+    const switchEpoch =
+      (typeof globalThis.captureProjectSwitchEpoch === "function")
+        ? globalThis.captureProjectSwitchEpoch()
+        : null;
+    const boundGeneration =
+      (typeof globalThis.activeStudioProjectGeneration === "number")
+        ? globalThis.activeStudioProjectGeneration
+        : null;
     const boundLevel = getCurrentLevel() || "l01_escape";
     const campaignEl = getCampaignSelect();
     const boundCampaign = campaignEl && campaignEl.value !== undefined
       ? campaignEl.value
       : "tm_escape.ltx";
+    const boundProject =
+      (typeof globalThis.activeStudioProjectId === "string"
+        && globalThis.activeStudioProjectId.trim())
+        ? globalThis.activeStudioProjectId.trim()
+        : "default";
     const payload = {
       record_undo: false,
       active_level: boundLevel,
       active_campaign: boundCampaign,
+      project: boundProject,
     };
+    if (boundGeneration !== null) {
+      payload.project_generation = boundGeneration;
+    }
     let backupFailed = false;
     try {
       storage.setItem("anomaly_studio_autosave_backup", JSON.stringify(payload));
@@ -107,6 +124,12 @@ export function createStudioAutosaveUI(opts = {}) {
       });
       if (!res.ok) {
         throw new Error((res && res.error) || (res && res.status != null ? `HTTP ${res.status}` : "HTTP error"));
+      }
+      const stale = globalThis.rejectIfStaleProjectResponse?.(switchEpoch, "meta-autosave");
+      if (stale) return false;
+      if (boundGeneration !== null
+          && globalThis.activeStudioProjectGeneration !== boundGeneration) {
+        return false;
       }
       if ((getCurrentLevel() || "l01_escape") !== boundLevel) return false;
       syncBadgeUI(new Date().toLocaleTimeString(), false);

@@ -96,11 +96,19 @@ export function createStudioStore(opts = {}) {
       loadedAt: null,
       dirty: false,
     };
-    // A project switch drops selection and history: nothing carries over.
+    // A project switch drops selection, history, and map spawn mirror.
     selection = { activeId: null, ids: [], mode: selection.mode };
     undoStack = [];
     redoStack = [];
+    mapSpawnMirror = {
+      level: null,
+      spawns: [],
+      selectedIndex: -1,
+      spawnGroup: null,
+      spawnOgfGroup: null,
+    };
     emit("project", { project: getProject(), previous });
+    emit("mapSpawn", { mapSpawn: getMapSpawn() });
     return previous;
   }
 

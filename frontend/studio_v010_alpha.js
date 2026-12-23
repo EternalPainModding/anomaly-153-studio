@@ -300,9 +300,13 @@
         return;
       }
       if (data && data.ok) {
-        window.activeStudioProjectId = data.active_project || "default";
-        if (Number.isInteger(data.project_generation)) {
-          window.activeStudioProjectGeneration = data.project_generation;
+        if (typeof window.applyActiveProjectSnapshot === "function") {
+          window.applyActiveProjectSnapshot(data);
+        } else {
+          window.activeStudioProjectId = data.active_project || "default";
+          if (Number.isInteger(data.project_generation)) {
+            window.activeStudioProjectGeneration = data.project_generation;
+          }
         }
         const btn = document.getElementById("btnV010ProjectMgr");
         const count = data.active_summary?.stats?.placed_objects_count ?? 0;
@@ -393,21 +397,29 @@
   // tab-based guessing, no double-undo fallback chain.
   // -------------------------------------------------------------------------
   async function backendHistorySteps(direction, entry) {
+    const switchEpoch = window.captureProjectSwitchEpoch?.();
     const wanted = Math.max(1, Math.floor(entry.steps || 1));
     let done = 0;
     let last = null;
     for (let i = 0; i < wanted; i += 1) {
-      const res = await fetch(direction === "undo" ? "/api/undo" : "/api/redo", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      })
-        .then(async (x) => {
-          const d = await x.json().catch(() => ({}));
-          if (!x.ok && !d.message_en && !d.error) d.message_en = window.studioBackendError(d, x.status);
-          return d;
-        })
-        .catch((err) => ({ ok: false, message_en: String(err.message || err) }));
+      let res;
+      try {
+        res = await window.studioFetchJson(
+          direction === "undo" ? "/api/undo" : "/api/redo",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({}),
+          },
+        );
+      } catch (err) {
+        res = { ok: false, message_en: String(err.message || err) };
+      }
+      const stale = window.rejectIfStaleProjectResponse?.(switchEpoch, `${direction} step`);
+      if (stale) {
+        last = stale;
+        break;
+      }
       if (!res.ok) {
         last = res;
         break;
@@ -556,44 +568,56 @@
   // No local Ctrl+Z/Y handler here: the central handler in index.html calls
   // triggerStudioUndo/Redo tab-independently on the single history.
 
-  // --- Studio autosave UI now lives in frontend/modules/autosave_ui.js
-  // (M2.3 slice 12). This file keeps a thin call-time delegate so the
-  // existing `window.studioAutosaveEnabled`, `syncAutosaveBadgeUI`,
-  // `runStudioAutosaveNow` and `toggleStudioAutosave` entry points keep
-  // working; the module owns state and the badge/fetch/toast logic.
-  if (typeof window.createStudioAutosaveUI === "function") {
+  // --- Studio autosave UI: frontend/modules/autosave_ui.js (M2.3).
+  // Deferred ES modules load after this classic script, so binding must
+  // run on DOMContentLoaded (and lazily on first use), not at parse time.
+  function ensureStudioAutosaveUIBound() {
+    if (window.studioAutosaveUI) {
+      return true;
+    }
+    if (typeof window.createStudioAutosaveUI !== "function") {
+      return false;
+    }
     window.studioAutosaveUI = window.createStudioAutosaveUI({
       storage: localStorage,
       getBadgeEl: () => document.getElementById("v010AutosaveBadge"),
       getCampaignSelect: () => document.getElementById("qCampaignSelect"),
       getCurrentLevel: () => window.currentLevel,
       isLevelLoading: () => !!window.__levelLoading,
-      fetchJson: (url, init) => window.fetch(url, init).then(async (r) => ({
-        ok: !!r.ok,
-        ...(await r.json().catch(() => ({}))),
-      })),
+      fetchJson: (url, init) => window.studioFetchJson(url, init)
+        .then((data) => ({ ok: true, ...data }))
+        .catch((err) => ({ ok: false, error: String(err.message || err) })),
       showToast: (msg, isError) => window.showStudioToast?.(msg, isError),
       t: (key) => tr(key),
       lang: () => window.currentLang,
       intervalMs: 15000,
     });
-    const _syncEnabled = () => { window.studioAutosaveEnabled = window.studioAutosaveUI.isEnabled(); };
     window.studioAutosaveEnabled = window.studioAutosaveUI.isEnabled();
-    window.syncAutosaveBadgeUI = function (lastTimeStr, isError) {
-      window.studioAutosaveUI.syncBadgeUI(lastTimeStr, isError);
-    };
-    window.runStudioAutosaveNow = async function () {
-      const ok = await window.studioAutosaveUI.runAutosaveNow();
-      _syncEnabled();
-      return ok;
-    };
-    window.toggleStudioAutosave = function (forceState) {
-      const next = window.studioAutosaveUI.toggleAutosave(forceState);
-      _syncEnabled();
-      return next;
-    };
     window.studioAutosaveUI.startPeriodic();
+    return true;
   }
+  function _syncAutosaveEnabled() {
+    if (window.studioAutosaveUI) {
+      window.studioAutosaveEnabled = window.studioAutosaveUI.isEnabled();
+    }
+  }
+  window.ensureStudioAutosaveUIBound = ensureStudioAutosaveUIBound;
+  window.syncAutosaveBadgeUI = function (lastTimeStr, isError) {
+    if (!ensureStudioAutosaveUIBound() || !window.studioAutosaveUI) return;
+    window.studioAutosaveUI.syncBadgeUI(lastTimeStr, isError);
+  };
+  window.runStudioAutosaveNow = async function () {
+    if (!ensureStudioAutosaveUIBound() || !window.studioAutosaveUI) return false;
+    const ok = await window.studioAutosaveUI.runAutosaveNow();
+    _syncAutosaveEnabled();
+    return ok;
+  };
+  window.toggleStudioAutosave = function (forceState) {
+    if (!ensureStudioAutosaveUIBound() || !window.studioAutosaveUI) return false;
+    const next = window.studioAutosaveUI.toggleAutosave(forceState);
+    _syncAutosaveEnabled();
+    return next;
+  };
 
   // -------------------------------------------------------------------------
   // 8. X-RAY SDK 0.7 3D PLACEMENT PIPELINE (Live 3D OGF Ghost, Real OGF Meshes, Gizmo & Terrain Raycast)
@@ -721,13 +745,14 @@
     setupResizableQuestInspector();
     window.injectConsolePanel?.();
     window.inject3DPlacementBar?.();
-    
+    ensureStudioAutosaveUIBound();
 
     // Open Tab #1 (Story, Dialog & Quest Builder) by default on startup
     setTimeout(() => {
       setupTopControlsAndTabOrder();
       setupResizableQuestInspector();
       window.inject3DPlacementBar?.();
+      ensureStudioAutosaveUIBound();
       
       if (typeof window.switchTab === "function") {
         const reqTab = new URLSearchParams(window.location.search).get("tab") || "quests";

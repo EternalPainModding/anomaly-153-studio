@@ -92,11 +92,14 @@ check("project switch drops selection and history but keeps gizmo mode", () => {
   const s = mkStore();
   s.select(["x"], { mode: "scale" });
   s.push({ label: "h", undo: () => {}, redo: () => {} });
+  s.syncMapSpawn({ level: "l01", spawns: [{ id: 1 }], selectedIndex: 0 });
   s.setProject("switched");
   assert.deepStrictEqual(s.getSelection(), { activeId: null, ids: [], mode: "scale" });
   assert.strictEqual(s.canUndo(), false);
   assert.strictEqual(s.canRedo(), false);
   assert.strictEqual(s.getProject().id, "switched");
+  assert.strictEqual(s.getMapSpawn().level, null);
+  assert.deepStrictEqual(s.getMapSpawn().spawns, []);
 });
 
 // ---------------- selection ----------------
@@ -363,13 +366,13 @@ check("subscribe calls listener with topic and payload on each mutation", () => 
   s.select(["a"], { mode: "rotate" });
   s.push({ label: "h", undo: () => {}, redo: () => {} });
   s.notify({ message: "n" });
-  assert.deepStrictEqual(events.map((e) => e[0]), ["project", "selection", "history", "notification"]);
+  assert.deepStrictEqual(events.map((e) => e[0]), ["project", "mapSpawn", "selection", "history", "notification"]);
   assert.strictEqual(events[0][1].project.id, "p1");
   assert.strictEqual(events[0][1].previous, "default");
-  assert.strictEqual(events[1][1].selection.activeId, "a");
-  assert.strictEqual(events[2][1].action, "push");
-  assert.strictEqual(events[3][1].action, "add");
-  assert.strictEqual(events[3][1].notifications.length, 1);
+  assert.strictEqual(events[2][1].selection.activeId, "a");
+  assert.strictEqual(events[3][1].action, "push");
+  assert.strictEqual(events[4][1].action, "add");
+  assert.strictEqual(events[4][1].notifications.length, 1);
 });
 
 check("unsubscribe stops further events", () => {
@@ -379,7 +382,7 @@ check("unsubscribe stops further events", () => {
   s.setProject("p1");
   unsub();
   s.setProject("p2");
-  assert.deepStrictEqual(events, ["project"]);
+  assert.deepStrictEqual(events, ["project", "mapSpawn"]);
 });
 
 check("subscribe requires a function", () => {
@@ -393,7 +396,7 @@ check("a throwing listener does not prevent other listeners", () => {
   s.subscribe(() => { throw new Error("boom listener"); });
   s.subscribe((topic) => events.push(topic));
   s.setProject("p1");
-  assert.deepStrictEqual(events, ["project"]);
+  assert.deepStrictEqual(events, ["project", "mapSpawn"]);
 });
 
 check("each store owns independent module-level state", () => {

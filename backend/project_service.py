@@ -32,6 +32,7 @@ from studio_root import get_studio_root  # noqa: E402
 from path_security import escape_lua_string, safe_join  # noqa: E402
 
 import settings_service
+import autosave_service as autosave
 import v010_core_service
 from atomic_io import atomic_write_bytes, atomic_write_text  # noqa: E402
 
@@ -238,11 +239,11 @@ def get_project_summary(project_id: str, active_project_id: str = "default") -> 
     dialog_count = 0
     graph_count = 0
     stats_warning = None
-    with v010_core_service._STATE_LOCK:
+    with autosave._STATE_LOCK:
         live_state = (
-            copy.deepcopy(v010_core_service.CURRENT_STATE)
+            copy.deepcopy(autosave.CURRENT_STATE)
             if pid == active_project_id
-            and v010_core_service.CURRENT_STATE.get("project") == pid
+            and autosave.CURRENT_STATE.get("project") == pid
             else None
         )
     if live_state is not None:
@@ -310,10 +311,10 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
     manifest = load_manifest(pid)  # read-only; preview must not create (B07)
     pdir = _project_dir(pid, create=write_to_disk)
 
-    with v010_core_service._STATE_LOCK:
+    with autosave._STATE_LOCK:
         live_state = (
-            copy.deepcopy(v010_core_service.CURRENT_STATE)
-            if v010_core_service.CURRENT_STATE.get("project") == pid
+            copy.deepcopy(autosave.CURRENT_STATE)
+            if autosave.CURRENT_STATE.get("project") == pid
             else None
         )
     if live_state is not None:
@@ -567,7 +568,7 @@ def list_projects() -> Dict[str, Any]:
     return {
         "ok": True,
         "active_project": active_pid,
-        "project_generation": v010_core_service.get_project_generation(),
+        "project_generation": autosave.get_project_generation(),
         "active_summary": active_summary,
         "projects": items,
         "lua_spawn_script": lua_preview,
@@ -671,7 +672,7 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     # as .corrupt-<ts> BEFORE the switch resets state and persists an
     # empty default over it.  If the backup itself fails, abort the
     # switch instead of destroying the only copy.
-    corrupt_info = v010_core_service.quarantine_corrupt_autosave(target_pid)
+    corrupt_info = autosave.quarantine_corrupt_autosave(target_pid)
     switch_warnings: List[str] = []
     if corrupt_info is not None:
         if not corrupt_info.get("backup_path"):
@@ -686,20 +687,20 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
             f"Autosave state of project '{target_pid}' was corrupt "
             f"({corrupt_info['problem']}); original preserved as "
             f"{corrupt_info['backup_path']} and defaults were loaded")
-    v010_core_service._persist_autosave("Pre-switch autosave", "Автосохранение перед переключением")
+    autosave._persist_autosave("Pre-switch autosave", "Автосохранение перед переключением")
 
     settings_service.save_settings({"active_project": target_pid})
     # Invalidate any in-flight mutating request composed for the
     # previous project (generation token, Phase 1.6).
-    v010_core_service.bump_project_generation()
+    autosave.bump_project_generation()
     _project_dir(target_pid, create=True)
     manifest = load_manifest(target_pid)
 
-    with v010_core_service._STATE_LOCK:
-        v010_core_service.UNDO_STACK.clear()
-        v010_core_service.REDO_STACK.clear()
-        v010_core_service.CURRENT_STATE.clear()
-        v010_core_service.CURRENT_STATE.update({
+    with autosave._STATE_LOCK:
+        autosave.UNDO_STACK.clear()
+        autosave.REDO_STACK.clear()
+        autosave.CURRENT_STATE.clear()
+        autosave.CURRENT_STATE.update({
             "project": target_pid,
             "active_level": manifest.get("entry_level", "l01_escape"),
             "active_campaign": manifest.get("entry_campaign", "tm_escape.ltx"),
@@ -713,11 +714,11 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
         # Re-entrant: load_autosave_state re-acquires _STATE_LOCK for
         # the update; holding it across the reset+load keeps another
         # thread from mutating the half-switched state.
-        v010_core_service.load_autosave_state(
+        autosave.load_autosave_state(
             target_pid, apply_to_current=True, _quarantine_corrupt=False)
-        v010_core_service.CURRENT_STATE["project"] = target_pid
-        placed_count = len(v010_core_service.CURRENT_STATE.get("placed_objects", []))
-    v010_core_service._persist_autosave()
+        autosave.CURRENT_STATE["project"] = target_pid
+        placed_count = len(autosave.CURRENT_STATE.get("placed_objects", []))
+    autosave._persist_autosave()
     # Project switch: project-scoped caches must not leak the previous
     # project's data into the new one (B17).
     from cache_registry import invalidate_caches
@@ -731,7 +732,7 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
         category="project",
     )
     res = list_projects()
-    res["state"] = v010_core_service.CURRENT_STATE
+    res["state"] = autosave.CURRENT_STATE
     res["lua_spawn_script"] = lua_res
     if switch_warnings:
         res["warnings"] = switch_warnings
@@ -758,8 +759,8 @@ def save_project_and_snapshot(payload: Dict[str, Any]) -> Dict[str, Any]:
             "switch to it before saving",
             409,
         )
-    with v010_core_service._STATE_LOCK:
-        state_pid = v010_core_service.CURRENT_STATE.get("project")
+    with autosave._STATE_LOCK:
+        state_pid = autosave.CURRENT_STATE.get("project")
     if state_pid and state_pid != pid:
         return _project_error(
             "STATE_PROJECT_MISMATCH",
@@ -768,9 +769,9 @@ def save_project_and_snapshot(payload: Dict[str, Any]) -> Dict[str, Any]:
             409,
         )
     manifest = save_manifest(pid, payload)
-    with v010_core_service._STATE_LOCK:
-        v010_core_service.CURRENT_STATE["project"] = pid
-    v010_core_service._persist_autosave("Project Save", "Сохранение проекта")
+    with autosave._STATE_LOCK:
+        autosave.CURRENT_STATE["project"] = pid
+    autosave._persist_autosave("Project Save", "Сохранение проекта")
     lua_res = generate_lua_spawn_script(pid, write_to_disk=True)
 
     snap_file = None
@@ -784,8 +785,8 @@ def save_project_and_snapshot(payload: Dict[str, Any]) -> Dict[str, Any]:
         snap_path = snap_dir / f"{ts}_{uuid.uuid4().hex[:8]}_{label or 'snap'}.json"
         while snap_path.exists():
             snap_path = snap_dir / f"{ts}_{uuid.uuid4().hex[:8]}_{label or 'snap'}.json"
-        with v010_core_service._STATE_LOCK:
-            state_snapshot = copy.deepcopy(v010_core_service.CURRENT_STATE)
+        with autosave._STATE_LOCK:
+            state_snapshot = copy.deepcopy(autosave.CURRENT_STATE)
         snap_payload = {
             "manifest": manifest,
             "state": state_snapshot,

@@ -56,9 +56,14 @@
         && Number.isInteger(global.activeStudioProjectGeneration)) {
       try {
         const payload = JSON.parse(options.body);
-        if (payload && typeof payload === "object" && !Array.isArray(payload)
-            && payload.project_generation === undefined) {
-          payload.project_generation = global.activeStudioProjectGeneration;
+        if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+          if (payload.project_generation === undefined) {
+            payload.project_generation = global.activeStudioProjectGeneration;
+          }
+          if (payload.project === undefined && payload.project_id === undefined
+              && global.activeStudioProjectId) {
+            payload.project = String(global.activeStudioProjectId);
+          }
           options = Object.assign({}, options, { body: JSON.stringify(payload) });
         }
       } catch (e) { /* non-JSON body: send unchanged */ }

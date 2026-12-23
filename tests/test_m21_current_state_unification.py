@@ -41,14 +41,16 @@ class TestCurrentStateUnification(unittest.TestCase):
         autosave_service.CURRENT_STATE["active_level"] = "l02_garbage"
         self.assertEqual(v010.CURRENT_STATE["active_level"], "l02_garbage")
 
-    def test_patch_object_isolates_v010_state(self):
-        with mock.patch.object(v010, "CURRENT_STATE", {"project": "patched"}):
+    def test_patch_object_updates_shared_state_when_both_bound(self):
+        # M2.4 live routes call autosave_service; tests patch both names to the
+        # same dict (see tests/studio_autosave_testkit.py).
+        patched = copy.deepcopy(autosave_service.CURRENT_STATE)
+        patched["project"] = "patched"
+        with mock.patch.object(autosave_service, "CURRENT_STATE", patched), \
+                mock.patch.object(v010, "CURRENT_STATE", patched):
+            self.assertEqual(autosave_service.CURRENT_STATE["project"], "patched")
             self.assertEqual(v010.CURRENT_STATE["project"], "patched")
-            # autosave_service's instance must not be affected by the patch.
-            self.assertEqual(autosave_service.CURRENT_STATE["project"], "default")
-        # After the patch, v010 is back on the shared instance.
         self.assertIs(v010.CURRENT_STATE, autosave_service.CURRENT_STATE)
-        self.assertEqual(v010.CURRENT_STATE["project"], "default")
 
 
 if __name__ == "__main__":

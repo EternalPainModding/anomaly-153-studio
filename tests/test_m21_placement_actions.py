@@ -33,6 +33,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 import autosave_service as asvc  # noqa: E402
 import console_log as cl  # noqa: E402 (placement logs via append_log)
 import placement_actions as pa  # noqa: E402
+import autosave_service as autosave  # noqa: E402
 import v010_core_service as v010  # noqa: E402
 
 
@@ -273,10 +274,17 @@ class TestPlacementActionsOnV010Namespace(unittest.TestCase):
                 "quest_edits": {}, "dialog_edits": {}, "graphs": {},
                 "updated_at": "",
             }
-            with mock.patch.object(v010, "CURRENT_STATE", dict(state)), \
-                     mock.patch.object(v010, "UNDO_STACK", []), \
-                     mock.patch.object(v010, "REDO_STACK", []), \
+            undo_stack, redo_stack = [], []
+            state = dict(state)
+            with mock.patch.object(v010, "CURRENT_STATE", state), \
+                     mock.patch.object(autosave, "CURRENT_STATE", state), \
+                     mock.patch.object(v010, "UNDO_STACK", undo_stack), \
+                     mock.patch.object(autosave, "UNDO_STACK", undo_stack), \
+                     mock.patch.object(v010, "REDO_STACK", redo_stack), \
+                     mock.patch.object(autosave, "REDO_STACK", redo_stack), \
                      mock.patch.object(v010, "CONSOLE_LOGS", []), \
+                     mock.patch.object(autosave, "PROJECTS_DIR",
+                                       pathlib.Path(tmp)), \
                      mock.patch.object(v010, "PROJECTS_DIR",
                                        pathlib.Path(tmp)):
                 res = v010.handle_placement_action({
@@ -287,7 +295,7 @@ class TestPlacementActionsOnV010Namespace(unittest.TestCase):
                 self.assertEqual(len(v010.CURRENT_STATE["placed_objects"]), 1)
                 self.assertEqual(v010.CURRENT_STATE["placed_objects"][0]["x"],
                                  1.0)
-                self.assertEqual(len(v010.UNDO_STACK), 1)
+                self.assertEqual(len(undo_stack), 1)
                 self.assertEqual(len(v010.REDO_STACK), 0)
                 state_file = pathlib.Path(tmp) / "default" / "autosave" \
                     / "state_latest.json"
@@ -303,10 +311,17 @@ class TestPlacementActionsOnV010Namespace(unittest.TestCase):
                 "quest_edits": {}, "dialog_edits": {}, "graphs": {},
                 "updated_at": "",
             }
-            with mock.patch.object(v010, "CURRENT_STATE", dict(state)), \
-                     mock.patch.object(v010, "UNDO_STACK", []), \
-                     mock.patch.object(v010, "REDO_STACK", []), \
+            undo_stack, redo_stack = [], []
+            state = dict(state)
+            with mock.patch.object(v010, "CURRENT_STATE", state), \
+                     mock.patch.object(autosave, "CURRENT_STATE", state), \
+                     mock.patch.object(v010, "UNDO_STACK", undo_stack), \
+                     mock.patch.object(autosave, "UNDO_STACK", undo_stack), \
+                     mock.patch.object(v010, "REDO_STACK", redo_stack), \
+                     mock.patch.object(autosave, "REDO_STACK", redo_stack), \
                      mock.patch.object(v010, "CONSOLE_LOGS", []), \
+                     mock.patch.object(autosave, "PROJECTS_DIR",
+                                       pathlib.Path(tmp)), \
                      mock.patch.object(v010, "PROJECTS_DIR",
                                        pathlib.Path(tmp)):
                 res = v010.handle_placement_action({
@@ -317,7 +332,7 @@ class TestPlacementActionsOnV010Namespace(unittest.TestCase):
                 self.assertEqual(len(v010.CURRENT_STATE["placed_objects"]), 1)
                 self.assertEqual(v010.CURRENT_STATE["placed_objects"][0]["x"],
                                  5.0)
-                self.assertEqual(len(v010.UNDO_STACK), 1)
+                self.assertEqual(len(undo_stack), 1)
                 self.assertTrue(
                     (pathlib.Path(tmp) / "default" / "autosave"
                      / "state_latest.json").is_file())

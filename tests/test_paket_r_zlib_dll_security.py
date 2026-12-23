@@ -36,6 +36,8 @@ import graph_persistence  # noqa: E402
 import quest_logic_service  # noqa: E402
 import v010_core_service as v010  # noqa: E402
 
+from studio_autosave_testkit import patch_shared_autosave_globals  # noqa: E402
+
 
 def minimal_graph(graph_id="custom"):
     return {
@@ -56,14 +58,7 @@ class GraphCapAndDepthTest(unittest.TestCase):
             setattr(module, name, value)
             self.addCleanup(setattr, module, name, old)
 
-        patch(v010, "PROJECTS_DIR", root / "projects")
-        patch(v010, "CURRENT_STATE", {
-            "project": "default", "active_level": "l01_escape",
-            "placed_objects": [], "quest_edits": {},
-            "dialog_edits": {}, "graphs": {}, "updated_at": "",
-        })
-        patch(v010, "UNDO_STACK", [])
-        patch(v010, "REDO_STACK", [])
+        patch_shared_autosave_globals(patch, root)
 
     def test_save_graph_enforces_shared_graph_cap(self):
         cap = graph_persistence.MAX_GRAPHS_PER_PROJECT
