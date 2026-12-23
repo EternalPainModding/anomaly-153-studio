@@ -803,3 +803,18 @@ M3.2 stays `[~]`: slim Inspector per §4.2/§5.2 remains pending.
 - `studio-browser-check` → `ok: true`, WebGL supported, live canvases 1700×1208, all 6 tabs clickable, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []` (screenshots in `/tmp/studio-browser-check/*.png`).
 
 M3.2 stays `[~]`: place palette (category chips vs. the current preset select) and remaining §4.1/§5.2 polish remain as further slices.
+
+## Completed this round — M3.2 slice: Place palette + R ghost is the place loop (first unchecked item top-to-bottom after M2.3 `[x]`)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.2 `[~]`.
+
+**Root cause / goal:** M3.2 acceptance requires "Place palette + R ghost is the place loop" (§2.3 World left pane required structure: place palette collapsed by default, category chips NPC/Mutant/Item/Stash/Smart Terrain/Anomaly/Quest box). The World tab had only an "Add (R)" button with no palette, so there was no discoverable preset source for Place mode.
+
+**Changes:**
+- `frontend/index.html` (+~55 lines): added a collapsed-by-default Place Palette panel to the World left Outliner (below Placed Objects) with 7 category chips — Quest Box, Stalker, Boar, Medkit, Stash, Anomaly, Smart Terrain — each calling `window.placePalettePick(section, mesh, category)`. Toggled by `window.togglePlacePalette()`.
+- `frontend/studio_index.css` (+~20 lines): `.place-chips` / `.place-chip` styles (flex wrap, min-width 92px, hover/active states, no inline hex beyond `--ds`/var tokens).
+- `frontend/modules/map_viewport.js` (+~30 lines): `window.studioPlacePaletteSpec`; `window.placePalettePick(section, mesh, category)` sets the spec, updates status text, enters Place mode via `setGizmoMode('place')`, shows an EN toast; `window.togglePlacePalette()` shows/hides the panel.
+- `frontend/modules/placement_3d_workspace.js` (+~5 lines): `getActivePlacementSpec()` reads `window.studioPlacePaletteSpec` before quest-pick state / topbar preset / default preset, so the palette is the primary preset source. Additive — default behaviour unchanged when the palette is unused.
+- `tests/test_audit_frontend.py`: new `TestPlacePalette` class (3 tests): palette panel HTML present with all 7 chips + toggle + pick wiring; `placePalettePick`/`togglePlacePalette` exposed in map_viewport.js; ghost spec reads palette first in placement_3d_workspace.js.
+
+**Verification:** `node --check` clean on `frontend/modules/map_viewport.js`, `frontend/modules/placement_3d_workspace.js`; `python3 -m py_compile` clean on `tests/test_audit_frontend.py`; `python3 -m unittest discover -s tests` → **1339 ran, OK (skipped=1, 0 failed)** (baseline 1336 ran; +3 new tests, 0 regressions); `studio-browser-check` → `ok: True`, 0 page/console/HTTP errors, all 6 tabs clickable incl. "2. 3D World & Eden Placement", live WebGL canvas (screenshots in /tmp/studio-browser-check/*.png). M3.2 stays `[~]` (entity category visibility → 3D markers, quest pick round-trip, slim inspector polish, M5.1 matrix remain).

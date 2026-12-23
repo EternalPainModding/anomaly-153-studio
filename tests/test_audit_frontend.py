@@ -662,5 +662,30 @@ class TestXssAndMisc(unittest.TestCase):
         self.assertIn("if (!Array.isArray(parsed)) return [];", iv)
 
 
+class TestPlacePalette(unittest.TestCase):
+    """M3.2: World left outliner gains a Place palette; palette spec is the
+    primary preset source in placement_3d_workspace.getActivePlacementSpec."""
+
+    def test_place_palette_section_in_index(self):
+        self.assertIn('id="placePalette"', INDEX_HTML)
+        self.assertIn('onclick="window.togglePlacePalette?.()"', INDEX_HTML)
+        for chip in ("Quest Box", "Stalker", "Boar", "Medkit", "Stash", "Anomaly", "Smart Terrain"):
+            self.assertIn(chip, INDEX_HTML)
+        self.assertIn('window.placePalettePick?.(', INDEX_HTML)
+
+    def test_place_palette_pick_exposed_in_map_viewport(self):
+        MV = read("modules/map_viewport.js")
+        self.assertIn("window.placePalettePick = function (section, mesh, category)", MV)
+        self.assertIn("window.togglePlacePalette = function ()", MV)
+        self.assertIn("window.studioPlacePaletteSpec", MV)
+        self.assertIn("setGizmoMode('place')", MV)
+
+    def test_ghost_spec_reads_palette_first(self):
+        PL = read("modules/placement_3d_workspace.js")
+        self.assertIn("M3.2 Place palette: palette pick wins over every other preset source.", PL)
+        self.assertIn("const palette = window.studioPlacePaletteSpec;", PL)
+        self.assertIn("if (palette && palette.mesh) {", PL)
+
+
 if __name__ == "__main__":
     unittest.main()

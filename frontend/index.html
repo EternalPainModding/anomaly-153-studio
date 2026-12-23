@@ -72,6 +72,23 @@
       <span id="placedCountBadge">0</span>
     </div>
     <div id="placedList" class="list-scroll" style="max-height: 22%;"></div>
+
+    <div class="panel-header" style="cursor:pointer;" onclick="window.togglePlacePalette?.()">
+      <span>Place Palette</span>
+      <span id="placePaletteStatus" style="color:var(--text-muted);font-size:10px;"></span>
+    </div>
+    <div id="placePalette" class="list-scroll" style="display:none;">
+      <div style="font-size:10px;color:var(--text-muted);padding:4px 8px;text-transform:uppercase;letter-spacing:0.5px;">Pick a preset → click terrain to place (R = Place mode)</div>
+      <div class="place-chips" style="display:flex;flex-wrap:wrap;gap:4px;padding:4px 8px;">
+        <button class="place-chip" onclick="window.placePalettePick?.('quest_box','dynamics/equipments/quest/box_black.ogf','item')" title="Quest box / objective container">Quest Box</button>
+        <button class="place-chip" onclick="window.placePalettePick?.('stalker','actors/stalker_neutral/stalker_neutral_1.ogf','npc')" title="Stalker NPC">Stalker</button>
+        <button class="place-chip" onclick="window.placePalettePick?.('boar','monsters/boar/boar.ogf','mutant')" title="Boar mutant">Boar</button>
+        <button class="place-chip" onclick="window.placePalettePick?.('medkit','dynamics/devices/dev_medkit/dev_medkit.ogf','item')" title="Medkit item">Medkit</button>
+        <button class="place-chip" onclick="window.placePalettePick?.('stash','dynamics/equipments/sumka1.ogf','stash')" title="Stash backpack">Stash</button>
+        <button class="place-chip" onclick="window.placePalettePick?.('anomaly','zone_mine_gravitational_weak','logic')" title="Gravity anomaly">Anomaly</button>
+        <button class="place-chip" onclick="window.placePalettePick?.('smart_terrain','','logic')" title="Smart terrain patrol anchor">Smart Terrain</button>
+      </div>
+    </div>
   </div>
 
   <div class="viewport-container">

@@ -2364,6 +2364,30 @@ function renderPlacedList() {
   });
 }
 
+// M3.2 Place palette: user picks a preset → enters Place mode → ghost follows
+// cursor on CFORM → click places. `window.studioPlacePaletteSpec` is read first
+// by getActivePlacementSpec() in placement_3d_workspace.js before any other
+// preset source. Additive — default behaviour unchanged when the palette is unused.
+window.studioPlacePaletteSpec = null;
+
+window.placePalettePick = function (section, mesh, category) {
+  window.studioPlacePaletteSpec = { section: section || "", mesh: mesh || "", category: category || "item" };
+  const status = document.getElementById('placePaletteStatus');
+  if (status) status.textContent = `(section: ${escapeHtml(section || '-')}) · ${escapeHtml(category || 'item')}`;
+  // Enter Place mode so the ghost follows the cursor and click places.
+  if (typeof window.setGizmoMode === 'function') window.setGizmoMode('place');
+  if (typeof window.showStudioToast === 'function') {
+    window.showStudioToast(`Place palette: ${escapeHtml(category || 'item')} ready — click terrain to place`, true);
+  }
+};
+
+window.togglePlacePalette = function () {
+  const panel = document.getElementById('placePalette');
+  if (!panel) return;
+  const hidden = panel.style.display === 'none';
+  panel.style.display = hidden ? '' : 'none';
+};
+
 function filterSpawns() {
   const tokens = document.getElementById('spawnSearch').value
     .toLowerCase().split(/\s+/).filter(Boolean);

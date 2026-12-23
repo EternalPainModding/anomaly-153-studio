@@ -58,6 +58,11 @@ async function postPlacementAction(body) {
   };
 
   function getActivePlacementSpec() {
+    // M3.2 Place palette: palette pick wins over every other preset source.
+    const palette = window.studioPlacePaletteSpec;
+    if (palette && palette.mesh) {
+      return { section: palette.section || "", mesh: palette.mesh, category: palette.category || "item" };
+    }
     if (window.quest3DPickState && window.quest3DPickState.active) {
       return {
         section: window.quest3DPickState.itemSection || window.quest3DPickState.targetSection || "quest_target",

@@ -351,3 +351,29 @@
     .studio-popover .btn.btn-pie-engine {
       width: auto;
     }
+
+    /* Place palette chips (M3.2: Place palette + R ghost is the place loop) */
+    .place-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 4px 8px;
+    }
+    .place-chip {
+      flex: 1 1 96px;
+      min-width: 92px;
+      padding: 5px 7px;
+      font-size: 10px;
+      text-align: left;
+      background: #2a2e31;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .place-chip:hover {
+      border-color: var(--accent);
+    }
+    .place-chip:active {
+      background: #33383d;
+    }
