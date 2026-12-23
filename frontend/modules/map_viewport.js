@@ -3666,6 +3666,149 @@ function resetCamera() {
   mapCamera.position.set(c[0], c[1] + 160, c[2] + 240);
   mapControls.update();
 }
+
+// M3.2 §4.1 — World toolbar popover toggle (View / Snap / Camera bookmarks).
+// Only one popover is open at a time; clicking outside any .tgroup closes them.
+window.toggleStudioMenu = function (menuId) {
+  const menu = document.getElementById(menuId);
+  if (!menu) return;
+  const alreadyOpen = menu.style.display === 'grid' || menu.style.display === 'block';
+  document.querySelectorAll('.studio-popover').forEach((m) => {
+    m.style.display = 'none';
+  });
+  const btn = document.querySelector(`[onclick*="${menuId}"]`);
+  if (btn) btn.setAttribute('aria-expanded', String(!alreadyOpen));
+  if (!alreadyOpen) menu.style.display = 'grid';
+};
+window.addEventListener('click', (e) => {
+  if (!e.target.closest('.tgroup')) {
+    document.querySelectorAll('.studio-popover').forEach((m) => {
+      m.style.display = 'none';
+    });
+    document.querySelectorAll('[aria-expanded="true"]').forEach((b) => {
+      b.setAttribute('aria-expanded', 'false');
+    });
+  }
+});
+
+// Frame the current selection (Focus, Shortcut F). Falls back to the level
+// overview (Home) when nothing is selected.
+window.focusStudioSelection = function () {
+  const id = window.selectedStudioObjectId;
+  if (id && typeof window.selectStudioPlaced3DObject === 'function') {
+    window.selectStudioPlaced3DObject(id, true, { keepMulti: true });
+    return;
+  }
+  if (window.selectedSpawnIndex >= 0 && typeof window.selectSpawn === 'function') {
+    window.selectSpawn(window.selectedSpawnIndex, true);
+    return;
+  }
+  resetCamera();
+};
+
+// --- Camera bookmarks popover (Camera group) -------------------------------
+function cameraBookmarksInstance() {
+  return window.studioCameraBookmarks || window.createStudioCameraBookmarks?.();
+}
+
+function escapeHtmlText(value) {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+window.refreshCameraBookmarksMenu = function () {
+  const cb = cameraBookmarksInstance();
+  const status = document.getElementById('cameraBookmarksStatus');
+  const list = document.getElementById('cameraBookmarksList');
+  if (!cb) {
+    if (status) status.textContent = 'Camera bookmarks are managed in the 3D Pro toolbar (right pane).';
+    if (list) list.innerHTML = '';
+    return;
+  }
+  const marks = cb.getBookmarks() || [];
+  if (status) status.textContent = `${marks.length} bookmark${marks.length !== 1 ? 's' : ''} (stored in this browser).`;
+  if (!list) return;
+  list.innerHTML = '';
+  if (marks.length === 0) {
+    list.innerHTML = '<div style="font-size:11px;color:var(--text-muted);">No bookmarks yet — save a view below.</div>';
+    return;
+  }
+  marks.forEach((b, i) => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:6px;align-items:center;';
+    row.innerHTML = `<span style="flex:1;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtmlText(b.name)}</span>`;
+    const applyBtn = document.createElement('button');
+    applyBtn.className = 'btn';
+    applyBtn.style.cssText = 'padding:2px 7px;font-size:11px;';
+    applyBtn.textContent = 'Apply';
+    applyBtn.onclick = () => { cb.applySelected(); window.refreshCameraBookmarksMenu(); };
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn';
+    delBtn.style.cssText = 'padding:2px 7px;font-size:11px;border-color:#b96a55;color:#d29a86;';
+    delBtn.textContent = 'Del';
+    delBtn.onclick = () => { cb.deleteSelected(); window.refreshCameraBookmarksMenu(); };
+    row.appendChild(applyBtn);
+    row.appendChild(delBtn);
+    list.appendChild(row);
+  });
+};
+
+window.saveCameraBookmark = function () {
+  const cb = cameraBookmarksInstance();
+  if (!cb) return;
+  const input = document.getElementById('cameraBookmarkName');
+  const name = input ? input.value : '';
+  if (cb.save(name)) {
+    if (input) input.value = '';
+    window.refreshCameraBookmarksMenu();
+  }
+};
+
+// --- 3D Ruler (More group) --------------------------------------------------
+// Lazily builds the ruler tool (state lives in ruler_tool.js) the first time
+// the Ruler button is clicked, since pro_toolbar.js skips its own injection
+// once btn3DRuler is declared in index.html.
+window.toggleStudioRuler = function () {
+  let tool = window.studioRulerTool;
+  if (!tool) {
+    tool = window.createStudioRulerTool?.({
+      getCamera: () => mapCamera,
+      getScene: () => mapScene,
+      distTextId: 'rulerDistText',
+      btnId: 'btn3DRuler',
+      onPointOne: () => {},
+      onDistanceMeters: () => {},
+      onClear: () => {},
+    });
+    if (tool) window.studioRulerTool = tool;
+  }
+  if (tool) {
+    tool.toggle();
+    const canvas = document.getElementById('mapCanvas');
+    if (canvas && !canvas.__studioRulerClickWired) {
+      canvas.__studioRulerClickWired = true;
+      canvas.addEventListener('click', (ev) => tool.handleCanvasClick(ev));
+    }
+  }
+};
+
+// Open the bookmarks menu already filled in (lazy, so the bookmark module is ready).
+const _origToggleBookmarks = null;
+window.addEventListener('DOMContentLoaded', () => {
+  const btn = document.getElementById('btnCameraBookmarks');
+  if (btn) {
+    const orig = btn.onclick;
+    btn.onclick = (e) => {
+      if (typeof orig === 'function') orig.call(btn, e);
+      window.refreshCameraBookmarksMenu();
+    };
+  }
+});
 export function createStub() { return {}; }
 if (typeof window !== "undefined") {
   window.updateSpawnSaveButtonState = updateSpawnSaveButtonState;

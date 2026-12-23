@@ -60,8 +60,9 @@ class TestPlacementFixes(unittest.TestCase):
         self.assertIn("computePlacementSnapPoint", INDEX)
 
     def test_ak74_preset_mapped(self):
+        # §4.1 removed the preset <select> from the World toolbar; the
+        # ak74 preset mapping now lives in the modular v010 placement spec.
         self.assertIn('"ak74": "wpn_ak74', V010)
-        self.assertIn('value="ak74"', INDEX_HTML)
 
     def test_placement_uses_post_placement_helper(self):
         self.assertIn("async function postPlacementAction", V010)

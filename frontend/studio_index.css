@@ -317,3 +317,37 @@
       color: var(--text-muted);
       pointer-events: none;
     }
+
+    /* M3.2 §4.1 — World toolbar groups & popovers */
+    .tgroup { display: inline-flex; align-items: center; gap: 4px; position: relative; }
+    .tsep { color: var(--border); font-size: 11px; white-space: nowrap; }
+    .studio-popover {
+      display: none;
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 120;
+      background: rgba(32, 35, 38, 0.98);
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      padding: 10px 12px;
+      min-width: 260px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.8);
+    }
+    .studio-popover label,
+    .studio-popover select,
+    .studio-popover input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      font-size: 11px;
+    }
+    .studio-popover .btn {
+      width: 100%;
+      text-align: left;
+      justify-content: flex-start;
+    }
+    .studio-popover .btn.btn-primary,
+    .studio-popover .btn.btn-pie-play,
+    .studio-popover .btn.btn-pie-engine {
+      width: auto;
+    }

@@ -75,11 +75,11 @@
   </div>
 
   <div class="viewport-container">
-    <div class="viewport-toolbar" style="position:absolute;top:10px;left:10px;right:10px;z-index:10;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px;">
-      <!-- Compact Layer Filter Dropdown -->
-      <div style="position:relative;display:inline-block;">
-        <button class="btn" id="btnToggleLayerMenu" onclick="const m=document.getElementById('layerDropdownMenu');m.style.display=m.style.display==='grid'?'none':'grid';" title="Toggle visible 3D layers (Shortcut: V)">Layers & Visibility</button>
-        <div id="layerDropdownMenu" style="display:none;position:absolute;top:34px;left:0;z-index:120;background:rgba(32,35,38,0.98);border:1px solid var(--accent);border-radius:6px;padding:10px 12px;grid-template-columns:1fr 1fr;gap:7px 14px;min-width:340px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
+    <div class="viewport-toolbar" style="position:absolute;top:10px;left:10px;right:10px;z-index:10;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px;overflow-x:auto;">
+      <!-- GROUP: View — geometry & entity layer visibility -->
+      <div class="tgroup" data-group="view" style="position:relative;display:inline-flex;align-items:center;gap:4px;">
+        <button class="btn" id="btnToggleLayerMenu" onclick="window.toggleStudioMenu?.('layerDropdownMenu')" title="Toggle visible 3D layers (Shortcut: V)">Layers & Visibility</button>
+        <div id="layerDropdownMenu" class="studio-popover" style="display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:120;background:rgba(32,35,38,0.98);border:1px solid var(--accent);border-radius:6px;padding:10px 12px;grid-template-columns:1fr 1fr;gap:7px 14px;min-width:340px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
           <label><input type="checkbox" id="chkTerrain" checked onchange="toggleMapLayers()" /> <span data-i18n="lbl_terrain">Terrain & Roads</span></label>
           <label><input type="checkbox" id="chkBuildings" checked onchange="toggleMapLayers()" /> <span data-i18n="lbl_buildings">Buildings & Props</span></label>
           <label><input type="checkbox" id="chkWater" checked onchange="toggleMapLayers()" /> <span data-i18n="lbl_water">Water Surfaces</span></label>
@@ -96,54 +96,79 @@
           <button class="btn btn-primary" onclick="loadSpawn3DModelsBatch(40)" style="grid-column:span 2;margin-top:4px;" data-i18n="btn_load_more_ogf">Load +40 3D OGF Models</button>
         </div>
       </div>
+      <span class="tsep" style="color:var(--border);font-size:11px;">|</span>
 
-      <span style="color:var(--border);">|</span>
+      <!-- GROUP: Tools — Select / Move / Rotate / Scale / Place -->
+      <div class="tgroup" data-group="tools" style="display:inline-flex;align-items:center;gap:4px;">
+        <button class="btn btn-primary" id="btnModeSelect" aria-pressed="true" onclick="setGizmoMode('translate')" title="Shortcut: W or 1 — SDK Move: Drag the selected object with the transform gizmo (or axis handles)" data-i18n="btn_mode_move">Move (W)</button>
+        <button class="btn" id="btnModeRotate" aria-pressed="false" onclick="setGizmoMode('rotate')" title="Shortcut: E or 2 — SDK Rotate: Rotate object in 3D space" data-i18n="btn_mode_rotate">Rotate (E)</button>
+        <button class="btn" id="btnModeScale" aria-pressed="false" onclick="setGizmoMode('scale')" title="Shortcut: S or 4 — SDK Scale: Scale object or zone (editor-only for placed objects: the engine spawn has no scale, they spawn at scale 1 in-game)" data-i18n="btn_mode_scale">Scale (S)</button>
+        <button class="btn" id="btnModePlace" aria-pressed="false" onclick="setGizmoMode('place')" title="Shortcut: R or 3 — SDK Add: Click places new spawn on surface" data-i18n="btn_mode_place">Add (R)</button>
+      </div>
+      <span class="tsep" style="color:var(--border);font-size:11px;">|</span>
 
-      <!-- Transform & Placement Tools -->
-      <button class="btn btn-primary" id="btnModeSelect" onclick="setGizmoMode('translate')" title="Shortcut: W or 1 — SDK Move: Drag the selected object with the transform gizmo (or axis handles)" data-i18n="btn_mode_move">Move (W)</button>
-      <button class="btn" id="btnModeRotate" onclick="setGizmoMode('rotate')" title="Shortcut: E or 2 — SDK Rotate: Rotate object in 3D space" data-i18n="btn_mode_rotate">Rotate (E)</button>
-      <button class="btn" id="btnModeScale" onclick="setGizmoMode('scale')" title="Shortcut: S or 4 — SDK Scale: Scale object or zone (editor-only for placed objects: the engine spawn has no scale, they spawn at scale 1 in-game)" data-i18n="btn_mode_scale">Scale (S)</button>
-      <button class="btn" id="btnModePlace" onclick="setGizmoMode('place')" title="Shortcut: R or 3 — SDK Add: Click places new spawn on surface" data-i18n="btn_mode_place">Add (R)</button>
-      <select id="sdkAxisLockSelect" style="width:auto;padding:4px 6px;font-size:11px;" onchange="applySdkAxisLock(this.value)" title="X-Ray SDK 0.7 Axis Constraint (X / Y / Z / ZX Plane / XYZ)">
-        <option value="XYZ">Axes: XYZ</option>
-        <option value="ZX">SDK: ZX Plane</option>
-        <option value="X">SDK: X Only</option>
-        <option value="Y">SDK: Y Only (Height)</option>
-        <option value="Z">SDK: Z Only</option>
-      </select>
-      <select id="gizmoSpaceSelect" style="width:auto;padding:4px 6px;font-size:11px;" onchange="applyGizmoSpace(this.value)" title="Gizmo axes: World = fixed map axes, Local = the selected object's own rotated axes (move/rotate along its facing). Scale is always local in the gizmo. The choice is remembered in this browser.">
-        <option value="world" selected>Gizmo: World</option>
-        <option value="local">Gizmo: Local</option>
-      </select>
-      <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#303438;padding:3px 7px;border:1px solid var(--border);border-radius:4px;" title="X-Ray SDK Normal Alignment: Automatically aligns the object to the surface normal when dragging/snapping (Key N)">
-        <input type="checkbox" id="chkSdkNormalAlign" /> Normal-Snap (N)
-      </label>
-      <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#303438;padding:3px 7px;border:1px solid var(--border);border-radius:4px;" title="AI-Node Snap: with Ground (G), the selected placed object/spawn moves onto the nearest real AI navmesh node (level.ai, max 10m away) instead of a grid. Needs a mounted level.ai; without one nothing moves and an error is shown. While gizmo-dragging it only ground-snaps the height.">
-        <input type="checkbox" id="chkSdkVertexSnap" /> AI-Node Snap (G)
-      </label>
-      <select id="placePresetSelect" style="width:auto;max-width:185px;padding:4px 7px;font-size:11px;" onchange="setGizmoMode('place')" title="Quick-Spawn Preset (empty = preset from the inspector panel on the right)">
-        <option value="" selected data-i18n="preset_inspector">Preset: Inspector (right)</option>
-        <option value="clone" data-i18n="preset_clone">Clone Selected</option>
-        <option value="stalker" data-i18n="preset_stalker">Stalker (Neutral)</option>
-        <option value="bandit" data-i18n="preset_bandit">‍Bandit</option>
-        <option value="boar" data-i18n="preset_boar">Mutant: Boar</option>
-        <option value="medkit" data-i18n="preset_medkit">Item: Medkit</option>
-        <option value="box" data-i18n="preset_box">Physics Crate</option>
-        <option value="smart_terrain" data-i18n="preset_smart">Smart Terrain</option>
-        <option value="anomaly" data-i18n="preset_anomaly">Anomaly Zone</option>
-        <option value="ak74">Weapon: AK-74 (wpn_ak74)</option>
-        <option value="medusa">Artefact: Jellyfish (af_medusa)</option>
-        <option value="ecolog">NPC: Ecolog (stalker_sim_ecolog)</option>
-        <option value="stash">Stash: Backpack (inv_backpack)</option>
-      </select>
-      <select id="gridSnapSelect" style="width:auto;padding:4px 7px;font-size:11px;" onchange="applyGridSnap(this.value)" title="Grid & Angle Snap">
-        <option value="off" data-i18n="snap_off">Snap: Off</option>
-        <option value="0.5" data-i18n="snap_05" selected>0.5m / 15°</option>
-        <option value="1.0" data-i18n="snap_10">1.0m / 15°</option>
-        <option value="15deg" data-i18n="snap_15deg">15°</option>
-      </select>
-      <button class="btn" onclick="snapSelectedSpawnToGround()" title="Shortcut: G — Snaps the selected spawn onto ground collision" data-i18n="btn_snap_ground">Ground (G)</button>
-      <button class="btn" onclick="resetCamera()" title="Shortcut: Home — Reset camera" data-i18n="btn_reset_cam">Reset</button>
+      <!-- GROUP: Snap — grid step, CFORM ground, normal align, AI-node snap, axis lock, gizmo space -->
+      <div class="tgroup" data-group="snap" style="position:relative;display:inline-flex;align-items:center;gap:4px;">
+        <button class="btn" id="btnSnapPopover" aria-expanded="false" onclick="window.toggleStudioMenu?.('snapDropdownMenu')" title="Snap settings (Shortcut: G / N)">Snap ▾</button>
+        <div id="snapDropdownMenu" class="studio-popover" style="display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:120;background:rgba(32,35,38,0.98);border:1px solid var(--accent);border-radius:6px;padding:10px 12px;grid-template-columns:1fr 1fr;gap:7px 14px;min-width:300px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
+          <select id="gridSnapSelect" style="width:100%;padding:4px 6px;font-size:11px;" onchange="applyGridSnap(this.value)" title="Grid & Angle Snap">
+            <option value="off" data-i18n="snap_off">Snap: Off</option>
+            <option value="0.5" data-i18n="snap_05" selected>0.5m / 15°</option>
+            <option value="1.0" data-i18n="snap_10">1.0m / 15°</option>
+            <option value="15deg" data-i18n="snap_15deg">15°</option>
+          </select>
+          <button class="btn" onclick="snapSelectedSpawnToGround()" style="width:100%;" title="Shortcut: G — Snaps the selected spawn onto ground collision" data-i18n="btn_snap_ground">Ground (G)</button>
+          <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#303438;padding:3px 7px;border:1px solid var(--border);border-radius:4px;width:100%;box-sizing:border-box;" title="X-Ray SDK Normal Alignment: Automatically aligns the object to the surface normal when dragging/snapping (Key N)">
+            <input type="checkbox" id="chkSdkNormalAlign" /> Normal-Snap (N)
+          </label>
+          <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#303438;padding:3px 7px;border:1px solid var(--border);border-radius:4px;width:100%;box-sizing:border-box;" title="AI-Node Snap: with Ground (G), the selected placed object/spawn moves onto the nearest real AI navmesh node (level.ai, max 10m away) instead of a grid. Needs a mounted level.ai; without one nothing moves and an error is shown. While gizmo-dragging it only ground-snaps the height.">
+            <input type="checkbox" id="chkSdkVertexSnap" /> AI-Node Snap (G)
+          </label>
+          <select id="sdkAxisLockSelect" style="width:100%;padding:4px 6px;font-size:11px;" onchange="applySdkAxisLock(this.value)" title="X-Ray SDK 0.7 Axis Constraint (X / Y / Z / ZX Plane / XYZ)">
+            <option value="XYZ">Axes: XYZ</option>
+            <option value="ZX">SDK: ZX Plane</option>
+            <option value="X">SDK: X Only</option>
+            <option value="Y">SDK: Y Only (Height)</option>
+            <option value="Z">SDK: Z Only</option>
+          </select>
+          <select id="gizmoSpaceSelect" style="width:100%;padding:4px 6px;font-size:11px;" onchange="applyGizmoSpace(this.value)" title="Gizmo axes: World = fixed map axes, Local = the selected object's own rotated axes (move/rotate along its facing). Scale is always local in the gizmo. The choice is remembered in this browser.">
+            <option value="world" selected>Gizmo: World</option>
+            <option value="local">Gizmo: Local</option>
+          </select>
+        </div>
+      </div>
+      <span class="tsep" style="color:var(--border);font-size:11px;">|</span>
+
+      <!-- GROUP: Camera — Focus / Home / Bookmarks -->
+      <div class="tgroup" data-group="camera" style="display:inline-flex;align-items:center;gap:4px;">
+        <button class="btn" id="btnCameraFocus" onclick="window.focusStudioSelection?.()" title="Shortcut: F — Frame the current selection in the viewport">Focus (F)</button>
+        <button class="btn" onclick="resetCamera()" title="Shortcut: Home — Reset camera" data-i18n="btn_reset_cam">Reset (Home)</button>
+        <button class="btn" id="btnCameraBookmarks" onclick="window.toggleStudioMenu?.('cameraBookmarksMenu')" title="Camera bookmarks: save current view, apply a saved view, delete">Bookmarks ▾</button>
+        <div id="cameraBookmarksMenu" class="studio-popover" style="display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:120;background:rgba(32,35,38,0.98);border:1px solid var(--accent);border-radius:6px;padding:10px 12px;min-width:240px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
+          <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;" id="cameraBookmarksStatus">Loading bookmarks…</div>
+          <div id="cameraBookmarksList" style="display:flex;flex-direction:column;gap:4px;"></div>
+          <div style="margin-top:8px;border-top:1px solid #42474a;padding-top:6px;">
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="cameraBookmarkName" class="search-box" placeholder="Bookmark name" style="flex:1;padding:3px 6px;font-size:11px;">
+              <button class="btn btn-primary" id="cameraBookmarkSave" style="width:auto;padding:3px 8px;font-size:11px;" onclick="window.saveCameraBookmark?.()">Save</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="tsep" style="color:var(--border);font-size:11px;">|</span>
+
+      <!-- GROUP: Play — Play Here / Play in Engine -->
+      <div class="tgroup" data-group="play" style="display:inline-flex;align-items:center;gap:4px;">
+        <button class="btn btn-pie-play" id="btnPlayHere" onclick="window.togglePlayHereMode?.()" title="Shortcut: F5 — First-Person S.T.A.L.K.E.R. Play Mode with CFORM gravity & collision">Play Here (F5)</button>
+        <button class="btn btn-pie-engine" id="btnPlayInEngine" onclick="window.triggerPlayInEngine?.(false)" title="POST /api/play_in_engine — Generate teleport script & launch native engine here">Play in Engine</button>
+      </div>
+      <span class="tsep" style="color:var(--border);font-size:11px;">|</span>
+
+      <!-- GROUP: More — Ruler / Shortcuts -->
+      <div class="tgroup" data-group="more" style="display:inline-flex;align-items:center;gap:4px;">
+        <button class="btn" id="btn3DRuler" onclick="window.toggleStudioRuler?.()" title="Shortcut: M — 3D ruler measurement (two clicks on terrain)">Ruler (M)</button>
+        <button class="btn" onclick="typeof window.toggleShortcutsModal === 'function' ? window.toggleShortcutsModal() : null" title="Shortcut: ? — Open the shortcuts handbook">Shortcuts (?)</button>
+      </div>
     </div>
     <div id="hoverTooltip" style="position:fixed;display:none;pointer-events:none;z-index:999;background:rgba(32,35,38,0.95);border:1px solid var(--accent);color:var(--text);padding:6px 10px;border-radius:5px;font-size:11px;box-shadow:0 4px 12px rgba(0,0,0,0.5);"></div>
     <div id="mapCanvas" style="flex:1; width:100%; height:100%; position:relative;"></div>

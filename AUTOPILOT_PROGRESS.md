@@ -750,3 +750,24 @@ M3.2 stays `[~]`: World toolbar rebuild per §4.1 and slim Inspector remain as f
 - `node --check frontend/modules/map_viewport.js` clean (`index.html` is HTML, not node-checkable).
 - `python3 -m unittest discover -s tests` → **1335 ran, OK (skipped=1, 0 failed)** (baseline 1335 ran; 3 source-text pins retargeted to assert HUD removal, 0 regressions).
 - `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, live non-zero WebGL canvas 1700×1208, all 6 tabs clickable incl. "2. 3D World & Eden Placement" (screenshots in /tmp/studio-browser-check/*.png).
+
+## Completed this round — M3.2 slice: rebuild World toolbar to §4.1; remove canvas overlays/preset select
+
+**Active item:** `FEATURE_ROADMAP.md` M3.2 `[~]`.
+
+**Root cause / goal:** `docs/EDITOR_UX_GUIDELINES.md` §4.1 — World toolbar must be one row ≤ `--ds-control-h`+12px with 6 groups (View/Tools/Snap/Camera/Play/More), ≤5 controls each, no preset `<select>` on the toolbar; inline snap/bookmark/ruler details moved to popovers; live-path wiring (no dead copies). The previous inline `placePresetSelect` dropdown violated §4.1 and was removed.
+
+**Changes:**
+- `frontend/index.html`: restructured `#tab-map .viewport-toolbar` into `.tgroup` divs (View/Layers, Tools/Move-Rotate-Scale-Add, Snap, Camera/Focus-Reset-Bookmarks, Play/Play Here-Play in Engine, More/Ruler-Shortcuts); `placePresetSelect` removed; Play Here / Play in Engine declared structurally; ruler + shortcuts in More group; each group toggles its own `studio-popover`.
+- `frontend/studio_index.css`: added `.tgroup`, `.tsep`, `.studio-popover` rules.
+- `frontend/modules/map_viewport.js`: added `window.toggleStudioMenu(menuId)` (one popover at a time, closes on outside click), `window.focusStudioSelection` (Focus/F), `window.refreshCameraBookmarksMenu`, `window.saveCameraBookmark`, `window.toggleStudioRuler` handlers; `btn3DRuler` now declared in index.html and lazily built (idempotent with pro_toolbar.js).
+- `tests/test_qa_fixes_20261220.py::test_topbar_no_preset_dropdown_per_ux_41`: asserts `placePresetSelect` absent from index.html, `selPlacePreset` still owned by `modules/placement_3d_workspace.js`, clone wiring (`topKey === "clone"`) in the placement bar module (rule 8: modular wiring, not inline topbar pins).
+- `tests/test_console_placement_ui_p2.py::test_ak74_preset_mapped`: dropped the `value="ak74"` pin on index.html (preset select removed per §4.1); keeps the `"ak74": "wpn_ak74"` mapping assertion in v010 (modular wiring).
+
+**Verification:**
+- `node --check frontend/*.js frontend/modules/*.js` clean; `py_compile` clean on touched tests.
+- `python3 -m unittest discover -s tests` → **1335 ran, OK (skipped=1, 0 failed)** (baseline 1335 ran; 2 source-text pins retargeted to modular wiring, 0 regressions).
+- `python3 cli/release_gate_check.py` → STAGE 1 PASS.
+- `studio-browser-check` → exit 0, `ok: true`, 0 console/page/HTTP errors, live WebGL canvas, Tab 2 (3D World & Eden Placement) renders the rebuilt 6-group toolbar.
+
+M3.2 stays `[~]`: slim Inspector per §4.2/§5.2 remains pending.

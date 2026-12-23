@@ -34,13 +34,15 @@ CSS = read_fe("studio_responsive.css")
 
 
 class TestB08DefaultPlacement(unittest.TestCase):
-    def test_topbar_default_is_inspector_preset_not_clone(self):
-        sel = INDEX_HTML[INDEX_HTML.index('id="placePresetSelect"'):]
-        sel = sel[: sel.index("</select>")]
-        first_option = re.search(r"<option[^>]*>", sel).group(0)
-        self.assertIn('value=""', first_option)
-        self.assertIn("selected", first_option)
-        self.assertIn('value="clone"', sel)  # Clone bleibt waehlbar
+    def test_topbar_no_preset_dropdown_per_ux_41(self):
+        # §4.1 forbids a preset <select> on the World toolbar: preset comes
+        # from the palette / Assets handoff, not a toolbar dropdown.
+        self.assertNotIn('id="placePresetSelect"', INDEX_HTML)
+        # The placement bar still owns selPlacePreset (packets N / QA-06),
+        # which the toolbar removal must not disturb.
+        self.assertIn('id="selPlacePreset"', read_fe("modules/placement_3d_workspace.js"))
+        # Clone wiring lives in the placement bar module (modular, not v010 inline).
+        self.assertIn('topKey === "clone"', read_fe("modules/placement_3d_workspace.js"))
 
     def test_clone_only_when_explicitly_chosen(self):
         fn = V010[V010.index("function getActivePlacementSpec"):]
