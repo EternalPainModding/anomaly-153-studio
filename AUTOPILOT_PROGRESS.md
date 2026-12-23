@@ -685,3 +685,18 @@ M2.2 remains `[x]` (now truly no dead sidecar copies). Per strict top-to-bottom 
 **Verification:** `py_compile` clean on all 3 touched files; `python3 -m unittest discover -s tests` → **1327 ran, OK (skipped=1, 0 failed)** (baseline 1324 ran at M3.2 slice 1; +3 new tests, 0 regressions). Backend/route-only change → no frontend/JS changed, no `node --check` / browser check needed.
 
 M3.2 stays `[~]`: real CFORM ground-height provider wiring (level.cform height query) and Tab-1 target-pick sync remain as further coherence slices.
+
+## Completed this round — M3.2 slice 3: real CFORM ground-height provider wired into the live placement route
+
+**Active item:** `FEATURE_ROADMAP.md` M3.2 `[~]` (large milestone; one clean slice per round until 100%).
+
+**Root cause / goal:** M3.2's CFORM/terrain ground-height snapping had the infrastructure (`_snap_y_to_ground`, the `get_ground_height_fn` param in `placement_actions.handle_placement_action`) but the live route forwarded `get_ground_height_fn=None`, so snap-to-ground never actually snapped in production — there was no real level.cform height query anywhere.
+
+**Changes:**
+- `backend/cform_service.py` (+~95 lines): added `ground_height_at(level_name, x, z) -> float | None` — a pure-Python level.cform parser (36-byte header + vertcount*12 B float32x3 vertices + facecount*16 B faces = 3 uint32 indices + 1 uint32 material) that returns the highest covering triangle's interpolated height at (x, z) via barycentric edge tests, or `None` when the file is missing/malformed, the point is outside the level bbox, or no triangle covers the point. Never raises for untrusted input. Helper `_triangle_height_at_xz` does the barycentric solve.
+- `backend/routes/placement.py`: imports `cform_service` and forwards `get_ground_height_fn=_ground_height_fn` (a small wrapper calling `cform_service.ground_height_at`) instead of `None` on `/api/placement/action`, so snap-to-ground now queries real level.cform terrain while keeping the original y honestly when the provider returns None.
+- New hermetic tests: `tests/test_m32_cform_ground_height.py` (9 tests) building synthetic level.cform fixtures in temp dirs (no local Anomaly install) with `resolve_level_dir` patched: interpolated height, highest-covering-triangle wins, point outside all triangles → None, missing file → None, outside bbox → None, truncated file → None, out-of-range face index skipped, degenerate triangle → None.
+
+**Verification:** `py_compile` clean on all 3 changed/added files; `python3 -m unittest discover -s tests` → **1335 ran, OK (skipped=1, 0 failed)** (baseline 1327 ran; +8 new tests, 0 regressions). Backend/route-only change → no frontend/JS changed, no `node --check` / browser check needed. The `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated.
+
+M3.2 stays `[~]` (Tab-1 target-pick sync and editor-UX coherence slices remain).

@@ -17,10 +17,20 @@ from pathlib import Path
 
 from atomic_io import atomic_write_text
 from path_security import sanitize_component, safe_join
+import cform_service
 import play_in_engine
 import placement_actions
 import project_scope
 from ai_graph import find_nearest_ai_node
+
+
+def _ground_height_fn(level: str, x: float, z: float):
+    """Real CFORM ground-height provider for placement snap-to-ground.
+
+    Queries level.cform for the terrain height at (x, z); returns None
+    when the level/cform is unavailable so placement keeps the original y
+    honestly (no invented terrain)."""
+    return cform_service.ground_height_at(level, x, z)
 
 
 def _spawns_cache_dir():
@@ -38,7 +48,7 @@ def handle_post(handler, path, body) -> bool:
     if path == "/api/placement/action":
         res = placement_actions.handle_placement_action(
             body, find_nearest_ai_fn=find_nearest_ai_node,
-            get_ground_height_fn=None
+            get_ground_height_fn=_ground_height_fn
         )
         code = res.get("code")
         status = 200 if res.get("ok") else (404 if code == "OBJ_NOT_FOUND" else 400)
