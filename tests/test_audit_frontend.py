@@ -145,6 +145,41 @@ class TestUnavailable503Ui(unittest.TestCase):
         self.assertNotIn('fetch("/api/console_logs/exec"', CONSOLE)
 
 
+class TestSdk07TabExtracted(unittest.TestCase):
+    """M2.3 slice 16: the SDK07 preview tab lives in frontend/modules/sdk07_tab.js;
+    studio_pro_tabs.js keeps only thin call-time delegates (zero dead inline copy)."""
+
+    def test_sdk07_module_owns_backend_endpoints(self):
+        MOD = read("modules/sdk07_tab.js")
+        self.assertIn("export function createStudioSdk07Tab", MOD)
+        self.assertIn("/api/sdk07/overview", MOD)
+        self.assertIn("/api/sdk07/inspect", MOD)
+        self.assertIn("/api/sdk07/validate", MOD)
+        # Honest 503/absence handling, no invented fallback numbers.
+        self.assertIn("backend 503", MOD)
+        self.assertNotIn("|| 397", MOD)
+        self.assertNotIn("|| 115", MOD)
+
+    def test_sdk07_monolith_delegates_only(self):
+        self.assertIn("window.createStudioSdk07Tab", PRO)
+        self.assertIn("sdk07TabInstance", PRO)
+        # No inline SDK07 state or implementation remains in the monolith --
+        # only thin call-time delegates (wiring) do.
+        self.assertNotIn("sdk07Data", PRO)
+        self.assertNotIn("sdk07SubMode", PRO)
+        self.assertNotIn("window._currentSdk07Items", PRO)
+        self.assertNotIn('fetch("/api/sdk07/overview"', PRO)
+        self.assertNotIn("fetch(`/api/sdk07/inspect", PRO)
+        self.assertNotIn("fetch(\"/api/sdk07/validate\"", PRO)
+        # German label removed from the UI (English-only rule); English label
+        # lives in the module.
+        self.assertNotIn("Skelett-Animationen", PRO)
+        self.assertIn("Skeletal Animations", read("modules/sdk07_tab.js"))
+
+    def test_sdk07_module_script_tag_in_index(self):
+        self.assertIn('src="/modules/sdk07_tab.js?v=m23_slice_16"', INDEX)
+
+
 class TestQuestPresetsAndPick(unittest.TestCase):
     def test_promise_cached_and_awaited(self):
         self.assertIn("_questPresetsPromise", PRO)

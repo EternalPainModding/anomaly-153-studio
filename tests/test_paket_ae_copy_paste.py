@@ -230,9 +230,15 @@ class TestFrontendWiring(unittest.TestCase):
         self.assertIn("Showing first ${filtered.length} of "
                       "${matching.length} particles", tabs)
         self.assertIn("No particles match", tabs)
+        # M2.3 slice 16: the SDK07 list render (truncation notice + empty
+        # state) moved verbatim into frontend/modules/sdk07_tab.js; the
+        # monolith keeps only a thin delegate.
+        sdk07 = self.read("frontend/modules/sdk07_tab.js")
         self.assertIn("Showing first ${shownSdk07.length} of "
-                      "${items.length} entries", tabs)
-        self.assertIn("No entries match the search", tabs)
+                      "${items.length} entries", sdk07)
+        self.assertIn("No entries match the search", sdk07)
+        self.assertIn("window.createStudioSdk07Tab", tabs)
+        self.assertIn("modules/sdk07_tab.js", self.read("frontend/index.html"))
 
 
 if __name__ == "__main__":

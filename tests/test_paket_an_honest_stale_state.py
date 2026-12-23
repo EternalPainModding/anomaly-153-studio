@@ -184,11 +184,21 @@ class TestWiringPins(unittest.TestCase):
         self.assertIn("r.ok && d && d.ok", seg)
 
     def test_sdk07_inspect_network_failure(self):
-        pro = read("studio_pro_tabs.js")
-        seg = extract(pro, "window.inspectSdk07Item",
+        # M2.3 slice 16: inspectSdk07Item moved verbatim into
+        # frontend/modules/sdk07_tab.js; the monolith keeps only a thin
+        # delegate wired to window.createStudioSdk07Tab.
+        mod = read("modules/sdk07_tab.js")
+        seg = extract(mod, "async function inspectItem(idx)",
                       'it.type === "lanim"')
         self.assertIn("Loading SDK07 inspect", seg)
         self.assertIn("click it again to retry", seg)
+        pro = read("studio_pro_tabs.js")
+        self.assertIn("window.createStudioSdk07Tab", pro)
+        # The delegate signature remains as wiring; the state and
+        # implementation body moved to the module.
+        self.assertNotIn("sdk07Data", pro)
+        self.assertNotIn("let sdk07Data = null;", pro)
+        self.assertNotIn("window._currentSdk07Items", pro)
 
     def test_seed_and_texture_failures_speak(self):
         v010 = read("studio_v010_alpha.js")

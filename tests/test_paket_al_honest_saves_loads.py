@@ -172,8 +172,13 @@ class TestHonestSaveSites(unittest.TestCase):
             self.assertIn(f'"{url}"', pro, url)
         self.assertIn("Nothing to compile:", pro)
         self.assertIn("could not be read in the browser", pro)
-        self.assertIn("SDK 0.7 preview index could not be loaded", pro)
-        self.assertIn("reopen the tab to retry", pro)
+        # M2.3 slice 16: the SDK07 load-failure messages moved verbatim into
+        # frontend/modules/sdk07_tab.js; the monolith keeps only a thin
+        # delegate wired to window.createStudioSdk07Tab.
+        sdk07 = read("modules/sdk07_tab.js")
+        self.assertIn("SDK 0.7 preview index could not be loaded", sdk07)
+        self.assertIn("reopen the tab to retry", sdk07)
+        self.assertIn("window.createStudioSdk07Tab", pro)
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).

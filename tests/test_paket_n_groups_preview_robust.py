@@ -294,9 +294,14 @@ class TestPreviewHonestyWiring(unittest.TestCase):
                       "no catalog in this build",
                       "does not change the game",
                       "Preview only: this tab shows a prebuilt index",
-                      "Validator is not in this build",
                       "not in this build"):
             self.assertIn(token, self.pro)
+        # M2.3 slice 16: "Validator is not in this build" moved with the
+        # SDK07 tab into frontend/modules/sdk07_tab.js.
+        sdk07 = (ROOT / "frontend" / "modules" / "sdk07_tab.js").read_text(
+            encoding="utf-8", errors="replace")
+        self.assertIn("Validator is not in this build", sdk07)
+        self.assertNotIn("Validator is not in this build", self.pro)
         # Static-prop bake button is disabled like the other 503s.
         self.assertIn('id="btnPlaceStaticProp" type="button" disabled',
                       self.nav)
