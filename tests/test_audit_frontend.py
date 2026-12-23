@@ -1,8 +1,8 @@
-"""String-/Struktur-Regressionstests fuer das Frontend-Audit (Fix-Team C).
+"""String/structure regression tests for the frontend audit (Fix Team C).
 
-Die Frontend-Module sind Browser-Skripte ohne Test-Harness; diese Tests
-sichern die verifizierten Audit-Befunde als Struktur-Invarianten ab
-(Load-Token, ok-Pruefungen, keine Fake-Erfolge/Fallback-Zahlen usw.).
+Frontend modules are browser scripts without a test harness; these tests
+pin the verified audit findings as structural invariants
+(load tokens, ok checks, no fake success/fixture numbers).
 """
 import pathlib
 import re
@@ -271,6 +271,30 @@ class TestDirPickerExtracted(unittest.TestCase):
         self.assertNotIn("No subdirectories in this folder.", V010)
         # The legacy name stays wired as a thin delegate to the module (call-time).
         self.assertRegex(V010, r"window\.openCrossPlatformDirPicker[\s\S]{0,120}window\.studioDirPicker")
+
+
+class TestRulerToolExtracted(unittest.TestCase):
+    def test_ruler_tool_lives_in_its_own_module(self):
+        MOD = read("modules/ruler_tool.js")
+        PRO = read("studio_pro_tabs.js")
+        INDEX = read("index.html")
+        # Single implementation: factory lives in the module.
+        self.assertIn("export function createStudioRulerTool", MOD)
+        self.assertIn("window.createStudioRulerTool", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/ruler_tool.js', INDEX)
+        # The monolith no longer carries inline ruler state or drawing logic.
+        self.assertNotIn("let rulerActive", PRO)
+        self.assertNotIn("let rulerPoints", PRO)
+        self.assertNotIn("let rulerGroup", PRO)
+        self.assertNotIn("draw3DRulerLine", PRO)
+        self.assertNotIn("Punkt 2 klicken", PRO)
+        # The thin call-time delegate wires button + canvas click to the module.
+        self.assertRegex(PRO, r"window\.createStudioRulerTool[\s\S]{0,220}get3DCamera")
+        self.assertRegex(PRO, r"rulerTool\.handleCanvasClick\(ev\)")
+        # UI strings are English (regression guard for the ruler readout).
+        self.assertIn("Click point 1...", MOD)
+        self.assertIn("Click point 2...", MOD)
 
 
 class TestXssAndMisc(unittest.TestCase):

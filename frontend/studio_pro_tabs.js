@@ -26,10 +26,6 @@
   let particlesData = { total: 0, categories: [], particles: [] };
   let selectedParticle = null;
 
-  let rulerActive = false;
-  let rulerPoints = [];
-  let rulerGroup = null;
-
   // Camera bookmark persistence now lives entirely in
   // frontend/modules/input_validation.js (cameraBookmarkLoad /
   // cameraBookmarkSave), which is a deferred ES module and therefore not
@@ -4458,58 +4454,58 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
     wrap.innerHTML = `
       <button class="btn" id="btn3DRuler" title="3D Ruler: Click two points on the map to measure distance in meters" style="padding:5px 9px;font-size:12px;">Ruler: <span id="rulerDistText">Off</span></button>
       <select id="camBookmarkSelect" class="search-box" style="width:135px;padding:4px 6px;font-size:11px;margin:0;" title="Jump to a saved camera bookmark (stored in this browser)">
-        <option value="">Kamera-Lesezeichen...</option>
+        <option value="">Camera bookmarks...</option>
       </select>
       <input type="text" id="inpCamBookmarkName" class="search-box" maxlength="80" placeholder="Bookmark name" title="Name for the next camera bookmark (Enter saves)" style="width:110px;padding:4px 6px;font-size:11px;margin:0;">
       <button class="btn" id="btnSaveCamBookmark" title="Save current 3D camera position under the name on the left" style="padding:4px 7px;font-size:11px;">Save view</button>
-      <button class="btn" id="btnDeleteCamBookmark" title="Delete the camera bookmark selected in the Kamera-Pos list" style="padding:4px 7px;font-size:11px;" disabled>Delete view</button>
+      <button class="btn" id="btnDeleteCamBookmark" title="Delete the camera bookmark selected in the bookmark list" style="padding:4px 7px;font-size:11px;" disabled>Delete view</button>
 
     `;
     toolbar.appendChild(wrap);
 
+    // 3D Ruler: the measurement logic (armed state, two-click points,
+    // distance math, drawn line) lives in frontend/modules/ruler_tool.js
+    // (M2.3 slice 10).  This toolbar only wires the button, the canvas
+    // click listener and the readout span; the module owns all state.
+    const rulerTool = window.createStudioRulerTool
+      ? window.createStudioRulerTool({
+          getCamera: get3DCamera,
+          getScene: get3DScene,
+          distTextId: "rulerDistText",
+          btnId: "btn3DRuler",
+          onPointOne: () => {
+            document.getElementById("rulerDistText").textContent = "Click point 2...";
+          },
+          onDistanceMeters: (dist, _dx, _dy, _dz) => {
+            document.getElementById("rulerDistText").textContent = `${dist.toFixed(2)} m (ΔY: ${_dy} m)`;
+          },
+          onClear: () => {
+            document.getElementById("rulerDistText").textContent = "Off";
+          },
+        })
+      : null;
+    window.studioRulerTool = rulerTool;
+
     const rulerBtn = document.getElementById("btn3DRuler");
-    rulerBtn?.addEventListener("click", () => {
-      rulerActive = !rulerActive;
-      rulerPoints = [];
-      rulerBtn.classList.toggle("primary", rulerActive);
-      document.getElementById("rulerDistText").textContent = rulerActive ? "Click Point 1..." : "Off";
-    });
+    if (rulerBtn && rulerTool) {
+      rulerBtn.addEventListener("click", () => {
+        rulerTool.toggle();
+        rulerBtn.classList.toggle("primary", rulerTool.isActive());
+      });
+    }
 
     // Listen to 3D canvas clicks for Ruler measurement
     const vp = document.getElementById("mapCanvas");
-    vp?.addEventListener("click", (ev) => {
-      if (!rulerActive || !get3DCamera() || !get3DScene() || !window.THREE) return;
-      const rect = vp.getBoundingClientRect();
-      const mouse = new window.THREE.Vector2(
-        ((ev.clientX - rect.left) / rect.width) * 2 - 1,
-        -((ev.clientY - rect.top) / rect.height) * 2 + 1
-      );
-      const raycaster = new window.THREE.Raycaster();
-      raycaster.setFromCamera(mouse, get3DCamera());
-      const hits = raycaster.intersectObjects(get3DScene().children, true);
-      if (hits.length > 0) {
-        rulerPoints.push(hits[0].point.clone());
-        if (rulerPoints.length === 1) {
-          document.getElementById("rulerDistText").textContent = "Punkt 2 klicken...";
-        } else if (rulerPoints.length >= 2) {
-          const p1 = rulerPoints[rulerPoints.length - 2];
-          const p2 = rulerPoints[rulerPoints.length - 1];
-          const dist = p1.distanceTo(p2);
-          const dx = Math.abs(p2.x - p1.x).toFixed(1);
-          const dy = Math.abs(p2.y - p1.y).toFixed(1);
-          const dz = Math.abs(p2.z - p1.z).toFixed(1);
-          document.getElementById("rulerDistText").textContent = `${dist.toFixed(2)} m (ΔY:${dy}m)`;
-          draw3DRulerLine(p1, p2);
-        }
-      }
-    });
+    if (vp && rulerTool) {
+      vp.addEventListener("click", (ev) => rulerTool.handleCanvasClick(ev));
+    }
 
     function refreshBookmarkDropdown() {
       loadCameraBookmarks();
       const sel = document.getElementById("camBookmarkSelect");
       if (!sel) return;
       sel.innerHTML =
-        `<option value="">Kamera-Pos (${cameraBookmarks.length})...</option>` +
+        `<option value="">Camera bookmarks (${cameraBookmarks.length})...</option>` +
         cameraBookmarks.map((b, i) => `<option value="${i}">${escapeHtml(b.name)}</option>`).join("");
       const delBtn = document.getElementById("btnDeleteCamBookmark");
       if (delBtn) delBtn.disabled = sel.value === "";
@@ -4574,7 +4570,7 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
         const idx = sel ? parseInt(sel.value, 10) : NaN;
         if (isNaN(idx) || !cameraBookmarks[idx]) {
           toast("Delete camera bookmark: select one in the "
-            + "Kamera-Pos list first. Nothing was deleted.", true);
+            + "bookmark list first. Nothing was deleted.", true);
           return;
         }
         const removed = cameraBookmarks.splice(idx, 1)[0];
@@ -4598,16 +4594,6 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       get3DControls().target.set(b.target[0], b.target[1], b.target[2]);
       get3DControls().update();
     });
-  }
-
-  function draw3DRulerLine(p1, p2) {
-    if (!get3DScene() || !window.THREE) return;
-    if (rulerGroup) get3DScene().remove(rulerGroup);
-    rulerGroup = new window.THREE.Group();
-    const geom = new window.THREE.BufferGeometry().setFromPoints([p1, p2]);
-    const mat = new window.THREE.LineBasicMaterial({ color: 0xc58a3a, linewidth: 3 });
-    rulerGroup.add(new window.THREE.Line(geom, mat));
-    get3DScene().add(rulerGroup);
   }
 
   function setupShiftDragBoxSelection() {
