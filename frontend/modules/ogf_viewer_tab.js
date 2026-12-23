@@ -269,6 +269,9 @@ async function loadOgfModel(rel, levelHint = null, opts = null) {
         ${data.bones.map(b => `<div>• <strong>${escapeHtml(b.name)}</strong> <span style="color:var(--text-muted)">← ${escapeHtml(b.parent || 'root')}</span></div>`).join('') || '<div>Static Mesh</div>'}
       </div>
     </div>
+    <div class="stat-card" style="margin-top:8px;">
+      <button class="btn btn-primary" onclick="window.placeIn3DWorld?.()" style="width:100%;font-size:11px;padding:5px 8px;" title="Send this .ogf model into the 3D World placement viewport so you can place it in the level (Add / R mode)">Place in 3D World</button>
+    </div>
   `;
 }
 
@@ -279,6 +282,30 @@ function toggleOgfWireframe() {
     if (m.isMesh && m.material) m.material.wireframe = wire;
   });
 }
+
+// M3.3 Direct placement handoff: send the inspected .ogf model into the
+// Tab 2 3D World placement viewport so it can be placed in the level.
+// Reuses the existing place-palette mechanism: sets studioPlacePaletteSpec
+// (read first by getActivePlacementSpec() in placement_3d_workspace.js),
+// enters Place (R) mode and toasts, then switches to the map tab.
+// `rel` defaults to the currently inspected model so the inspector button
+// can call it with no arguments; an explicit rel makes it testable headless.
+function placeIn3DWorld(rel = currentOgfPath) {
+  if (!rel) {
+    if (typeof window.showStudioToast === 'function') {
+      window.showStudioToast('No .ogf model loaded to place into the 3D World.', true);
+    }
+    return;
+  }
+  const base = String(rel).split('/').pop().replace(/\.ogf$/i, '');
+  const section = base.replace(/[^a-zA-Z0-9_]/g, '_') || 'item';
+  if (typeof window.placePalettePick === 'function') {
+    window.placePalettePick(section, rel, 'item');
+  }
+  if (typeof window.switchTab === 'function') {
+    window.switchTab('map');
+  }
+}
 export function createStub() { return {}; }
 if (typeof window !== "undefined") {
   publishOgfViewportGlobals();
@@ -288,5 +315,6 @@ if (typeof window !== "undefined") {
   window.reloadCurrentOgf = reloadCurrentOgf;
   window.loadOgfModel = loadOgfModel;
   window.toggleOgfWireframe = toggleOgfWireframe;
+  window.placeIn3DWorld = placeIn3DWorld;
 }
 

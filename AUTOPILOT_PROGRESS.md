@@ -860,4 +860,20 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - Reliable `alife_create` Lua spawn generation: `project_service.generate_lua_spawn_script` (position/angle/yaw, story-id dedup, scale-not-exported honesty, atomic cp1251 write).
 - Smooth Tab 1 round-trip: 3D Map Target Picker → LVID/GVID → Story (M3.1).
 
-**Verification (this round):** `python3 -m unittest discover -s tests` → **1349 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (332 tracked files, 0 German umlauts); `studio-browser-check` → **`ok: true`, webglSupported true, live WebGL canvas 1700×1208, all 6 tabs clickable incl. "2. 3D World & Eden Placement", `pageErrors/consoleErrors/httpErrors: []`**; `node --check` clean on `frontend/modules/map_viewport.js` and `frontend/modules/placement_3d_workspace.js`. Marked M3.2 `[x]` in `FEATURE_ROADMAP.md`; next top-to-bottom item is **M3.3**.
+## Completed this round — M3.3 slice 1: direct placement handoff from the OGF viewer into Tab 2 3D Placement
+
+**Active item:** `FEATURE_ROADMAP.md` M3.3 `[~]` (slice 1 of several; DDS previewing remains as a further slice).
+
+**Root cause / goal:** The OGF viewer (`tab-ogf`, `frontend/modules/ogf_viewer_tab.js`) lets users inspect any `.ogf` model but had no path to send that model into the 3D World placement viewport — contradicting M3.3's "one-click handoff ... directly into Tab 2 3D Placement." Added a "Place in 3D World" button in the OGF inspector that reuses the existing place-palette mechanism (`placePalettePick` → `studioPlacePaletteSpec`, read first by `getActivePlacementSpec()` in `placement_3d_workspace.js`), enters Place (R) mode, and switches to the map tab.
+
+**Changes:**
+- `frontend/modules/ogf_viewer_tab.js` (~+13 lines, now ~305): added `placeIn3DWorld(rel = currentOgfPath)` (derives a safe section from the mesh base name, calls `window.placePalettePick(section, rel, 'item')`, then `window.switchTab('map')`, honest no-op/toast when no model), registered as `window.placeIn3DWorld`, and added a "Place in 3D World" button (`onclick="window.placeIn3DWorld?.()"`) in the inspector HTML.
+- `tests/m33_ogf_handoff_node_test.js` (new, 8 real logic checks under Node with a fake window: registration, no-arg fallback to currentOgfPath, palette spec + switchTab('map'), section derivation, sanitization, degradation when placePalettePick/switchTab missing, `createStub` export) + `tests/test_m33_ogf_handoff.py` (runner + `node --check`).
+
+**Verification:**
+- `node --check frontend/*.js frontend/modules/*.js` clean.
+- `node tests/m33_ogf_handoff_node_test.js` → `OGF_HANDOFF_NODE_TESTS_PASS 8`, exit 0.
+- `py_compile` clean on `tests/test_m33_ogf_handoff.py`.
+- `python3 -m unittest discover -s tests` → **1351 ran, OK (skipped=1, 0 failed)** (baseline 1349; +2 new runner tests, 0 regressions).
+- `studio-browser-check` → **`ok: true`, webglSupported true, live WebGL canvas, `clickedTabs` includes "3. 3D Asset & OGF Viewer", `pageErrors/consoleErrors/httpErrors: []`** (screenshots in `/tmp/studio-browser-check/*.png`).
+- M3.3 stays `[~]` (`.dds` previewing slice remains).
