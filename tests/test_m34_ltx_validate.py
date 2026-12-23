@@ -4,7 +4,8 @@ M3.4 slice 1: live LTX/DLTX section validation endpoint.
 
 Tests the pure section parser/validator plus the
 ``POST /api/ltx/validate`` route wired through
-``backend/routes/ltx_dltx.py``.  All file I/O is hermetic (temp dirs;
+``backend/routes/ltx_dltx.py`` (facade over ``ltx_section_validation``).
+All file I/O is hermetic (temp dirs;
 no local Anomaly install required).
 
 ``backend/`` is on ``sys.path`` (same as server.py and every other

@@ -110,7 +110,8 @@ class TestLtxOverrideDeleteUndo(unittest.TestCase):
             self.assertTrue(link.is_symlink())
 
     def test_server_and_frontend_wiring(self):
-        ltx_routes = (ROOT / "backend/routes/ltx_dltx.py").read_text(
+        ltx_routes = (
+            ROOT / "backend/routes/ltx_override_routes.py").read_text(
             encoding="utf-8")
         self.assertIn('"/api/ltx_overrides/delete"', ltx_routes)
         self.assertIn('"/api/ltx_overrides/restore"', ltx_routes)

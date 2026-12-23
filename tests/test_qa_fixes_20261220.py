@@ -193,7 +193,7 @@ class TestB01B02B05B06B07HonestMessages(unittest.TestCase):
         self.assertNotIn("spInit.get('level') || 'l01_escape'", INDEX)
 
     def test_b02_ltx_missing_vs_invalid(self):
-        ltx_routes = read_be("routes/ltx_dltx.py")
+        ltx_routes = read_be("routes/ltx_override_routes.py")
         self.assertIn("LTX_NOT_FOUND", ltx_routes)
         self.assertIn("LTX file not found in mounted data", ltx_routes)
         self.assertIn("INVALID_LTX_PATH", ltx_routes)

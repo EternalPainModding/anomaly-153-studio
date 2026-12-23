@@ -237,7 +237,8 @@ class TestWiring(unittest.TestCase):
         self.assertIn('"/api/settings/import_mod"', guard)
         self.assertIn('"/api/export_db0"', guard)
         # LTX save/delete/restore drop the config index (live routes).
-        ltx_routes = (ROOT / "backend" / "routes" / "ltx_dltx.py").read_text(
+        ltx_routes = (
+            ROOT / "backend" / "routes" / "ltx_override_routes.py").read_text(
             encoding="utf-8")
         self.assertGreaterEqual(
             ltx_routes.count("config_index_service.clear_cache()"), 2)

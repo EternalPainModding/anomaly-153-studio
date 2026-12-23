@@ -120,7 +120,8 @@ class TestLtxOverrides(unittest.TestCase):
             self.assertEqual(report["ltx_override_count"], 0)
 
     def test_server_and_frontend_wiring(self):
-        ltx_routes = (ROOT / "backend/routes/ltx_dltx.py").read_text(
+        ltx_routes = (
+            ROOT / "backend/routes/ltx_override_routes.py").read_text(
             encoding="utf-8")
         self.assertIn("save_ltx_override", ltx_routes)
         self.assertIn('"/api/ltx_overrides"', ltx_routes)
