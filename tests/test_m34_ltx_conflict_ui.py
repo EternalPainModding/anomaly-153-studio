@@ -23,7 +23,7 @@ class TestM34LtxConflictUiNodeSuite(unittest.TestCase):
             text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertIn("LTX_CONFLICT_UI_NODE_TESTS_PASS 11", result.stdout)
+        self.assertIn("LTX_CONFLICT_UI_NODE_TESTS_PASS 12", result.stdout)
 
     def test_node_file_syntax(self):
         result = subprocess.run(

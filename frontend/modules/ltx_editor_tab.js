@@ -62,6 +62,8 @@ async function loadLtxFile(rel, opts = null) {
       window.studioStore.select([rel], { active: rel, mode: "translate", kind: 'ltx' });
     }
     document.getElementById('ltxEditor').value = data.content;
+    // File B must not keep file A's validation banner.
+    renderLtxValidation([], []);
     if (statusEl) {
       statusEl.style.color = '';
       // Paket U: say when the file came from the saved project
@@ -447,7 +449,7 @@ async function undoDeleteLtxOverride() {
   }
 }
 // Exposed for headless Node testing of the M3.4 pre-save validation flow.
-export { validateLtx, renderLtxValidation, saveCurrentLtx };
+export { validateLtx, renderLtxValidation, saveCurrentLtx, loadLtxFile };
 export function setLtxLoadedForTesting(rel) {
   currentLtxRel = rel;
   ltxLoadedRel = rel;

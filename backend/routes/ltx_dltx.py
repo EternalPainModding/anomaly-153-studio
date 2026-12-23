@@ -25,7 +25,8 @@ import config_index_service
 
 # --- LTX section syntax (M3.4 slice 1) --------------------------------------
 
-_SECTION_RE = re.compile(r"^\s*(!?)\[([^\]]+)\](?::[^\]]*)?\s*$")
+_SECTION_RE = re.compile(
+    r"^\s*(!?)\[([^\]]+)\](?::[^\]]*)?\s*(?:;.*)?\s*$")
 
 # Base config tree scanned for existing section names (capped walk).
 _BASE_CONFIG_FILE_CAP = 2000
@@ -153,17 +154,22 @@ def validate_ltx_content(
     return validate_ltx_sections(sections, base_for_check)
 
 
-def collect_base_sections(configs_dir: Path) -> List[str]:
-    """Collect every section name declared in the mounted base .ltx tree.
+def scan_base_config_sections(configs_dir: Path) -> Dict[str, Any]:
+    """Scan mounted ``configs`` for section names + scan metadata.
 
-    The walk is symlink-safe and file-capped so a huge or deep mounted
-    install cannot block the validation endpoint.  Returns a sorted list
-    of unique section names (both plain ``[section]`` and ``![section]``
-    count as existing base sections).
+    The walk is symlink-safe and file-capped so a huge mount cannot block
+    the validation endpoint.  When the cap is hit, ``truncated`` is true
+    so callers can surface incomplete base knowledge to the editor.
     """
     found: set = set()
+    truncated = False
     if not configs_dir.is_dir() or configs_dir.is_symlink():
-        return []
+        return {
+            "sections": [],
+            "ltx_files_scanned": 0,
+            "ltx_file_cap": _BASE_CONFIG_FILE_CAP,
+            "truncated": False,
+        }
     count = 0
     for dirpath, dirnames, filenames in os.walk(
             configs_dir, followlinks=False):
@@ -171,6 +177,7 @@ def collect_base_sections(configs_dir: Path) -> List[str]:
             d for d in dirnames if not (Path(dirpath) / d).is_symlink())
         for name in sorted(filenames):
             if count >= _BASE_CONFIG_FILE_CAP:
+                truncated = True
                 break
             if not name.lower().endswith(".ltx"):
                 continue
@@ -185,9 +192,38 @@ def collect_base_sections(configs_dir: Path) -> List[str]:
             for s in parse_ltx_sections(text):
                 if s["section"]:
                     found.add(s["section"])
-        if count >= _BASE_CONFIG_FILE_CAP:
+        if truncated:
             break
-    return sorted(found)
+    return {
+        "sections": sorted(found),
+        "ltx_files_scanned": count,
+        "ltx_file_cap": _BASE_CONFIG_FILE_CAP,
+        "truncated": truncated,
+    }
+
+
+def collect_base_sections(configs_dir: Path) -> List[str]:
+    """Sorted unique section names from :func:`scan_base_config_sections`."""
+    return scan_base_config_sections(configs_dir)["sections"]
+
+
+def base_scan_truncation_warning(scan: Dict[str, Any]) -> Dict[str, Any] | None:
+    """Editor warning when the base section scan hit the file cap."""
+    if not scan.get("truncated"):
+        return None
+    cap = scan.get("ltx_file_cap", _BASE_CONFIG_FILE_CAP)
+    scanned = scan.get("ltx_files_scanned", 0)
+    return {
+        "line_no": 0,
+        "section": "",
+        "code": "LTX_BASE_SCAN_TRUNCATED",
+        "message": (
+            f"Base config section scan stopped after {scanned} mounted "
+            f".ltx files (cap {cap}). Validation may miss conflicts or "
+            f"show false override-of-nothing warnings until the mount is "
+            f"smaller or search is narrowed."
+        ),
+    }
 
 
 def _root():
@@ -348,12 +384,21 @@ def handle_post(handler, path, body) -> bool:
             return True
         configs_dir = _unpacked_dir() / "configs"
         try:
-            base_sections = collect_base_sections(configs_dir)
+            scan = scan_base_config_sections(configs_dir)
         except OSError:
-            base_sections = []
+            scan = {
+                "sections": [],
+                "ltx_files_scanned": 0,
+                "ltx_file_cap": _BASE_CONFIG_FILE_CAP,
+                "truncated": False,
+            }
+        base_sections = scan["sections"]
         sections = parse_ltx_sections(content)
         conflicts, warnings = validate_ltx_content(
             rel, sections, base_sections, configs_dir=configs_dir)
+        trunc_warn = base_scan_truncation_warning(scan)
+        if trunc_warn is not None:
+            warnings = list(warnings) + [trunc_warn]
         handler.send_json(
             {
                 "ok": not conflicts,
@@ -362,6 +407,9 @@ def handle_post(handler, path, body) -> bool:
                 "warnings": warnings,
                 "sections": sections,
                 "base_section_count": len(base_sections),
+                "base_ltx_files_scanned": scan["ltx_files_scanned"],
+                "base_ltx_file_cap": scan["ltx_file_cap"],
+                "base_scan_truncated": bool(scan["truncated"]),
             }
         )
         return True

@@ -59,6 +59,20 @@ class TestParseLtxSections(unittest.TestCase):
         text = "health = 100\n>files = x\nstalker_sim_squad_novice = 1\n; comment\n"
         self.assertEqual(ltx_dltx.parse_ltx_sections(text), [])
 
+    def test_section_header_with_inline_semicolon_comment(self):
+        text = "\n".join([
+            "[combat_inertion]; Time in which the actor is inert",
+            "[forbidden_npcs] ;NPC or Squad",
+            "![stalker] ; override with comment",
+        ])
+        sections = ltx_dltx.parse_ltx_sections(text)
+        self.assertEqual(
+            [(s["section"], s["is_override"]) for s in sections],
+            [("combat_inertion", False),
+             ("forbidden_npcs", False),
+             ("stalker", True)],
+        )
+
 
 class TestValidateLtxSections(unittest.TestCase):
     def setUp(self):
@@ -103,6 +117,26 @@ class TestValidateLtxSections(unittest.TestCase):
         conflicts, warnings = ltx_dltx.validate_ltx_sections(sections, self.base)
         self.assertEqual([c["section"] for c in conflicts], ["prom_9"])
         self.assertEqual([w["section"] for w in warnings], ["prom_99"])
+
+
+class TestBaseConfigScan(unittest.TestCase):
+    def test_scan_reports_truncation_when_cap_exceeded(self):
+        tmp = TemporaryDirectory()
+        configs = Path(tmp.name) / "configs"
+        for i in range(5):
+            _write(configs, f"f{i}.ltx", f"[sec_{i}]\nx = 1\n")
+        old_cap = ltx_dltx._BASE_CONFIG_FILE_CAP
+        try:
+            ltx_dltx._BASE_CONFIG_FILE_CAP = 3
+            scan = ltx_dltx.scan_base_config_sections(configs)
+            self.assertTrue(scan["truncated"])
+            self.assertEqual(scan["ltx_files_scanned"], 3)
+            self.assertEqual(scan["ltx_file_cap"], 3)
+            warn = ltx_dltx.base_scan_truncation_warning(scan)
+            self.assertIsNotNone(warn)
+            self.assertEqual(warn["code"], "LTX_BASE_SCAN_TRUNCATED")
+        finally:
+            ltx_dltx._BASE_CONFIG_FILE_CAP = old_cap
 
 
 class TestValidateLtxContent(unittest.TestCase):
@@ -254,6 +288,32 @@ class TestLtxValidateRoute(unittest.TestCase):
                                       path="../../../etc/passwd.ltx")
         self.assertEqual(status, 400)
         self.assertFalse(data["ok"])
+
+    def test_validate_route_reports_base_scan_truncation(self):
+        tmp = TemporaryDirectory()
+        unpacked = Path(tmp.name) / "unpacked"
+        configs = unpacked / "configs"
+        for i in range(5):
+            _write(configs, f"misc/file_{i}.ltx", f"[sec_{i}]\nx = 1\n")
+        old_cap = ltx_dltx._BASE_CONFIG_FILE_CAP
+        try:
+            ltx_dltx._BASE_CONFIG_FILE_CAP = 2
+            with mock.patch.object(server, "ROOT", Path(tmp.name)), \
+                 mock.patch.object(server, "UNPACKED_DIR", unpacked):
+                status, _ctype, payload = server.dispatch_inprocess_request(
+                    "POST", "/api/ltx/validate",
+                    json.dumps({
+                        "path": "misc/new.ltx",
+                        "content": "[brand_new]\nx = 1\n",
+                    }).encode("utf-8"))
+            data = json.loads(payload)
+            self.assertEqual(status, 200)
+            self.assertTrue(data["base_scan_truncated"])
+            self.assertEqual(data["base_ltx_files_scanned"], 2)
+            codes = [w["code"] for w in data.get("warnings", [])]
+            self.assertIn("LTX_BASE_SCAN_TRUNCATED", codes)
+        finally:
+            ltx_dltx._BASE_CONFIG_FILE_CAP = old_cap
 
     def test_unchanged_base_file_override_passes_validation(self):
         """Full-file project overrides are not DLTX patches — unchanged
