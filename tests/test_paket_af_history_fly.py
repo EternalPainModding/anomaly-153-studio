@@ -68,7 +68,9 @@ class TestRmbFlyWiring(unittest.TestCase):
 
     def test_rmb_is_fly_not_pan_and_pan_survives_on_ctrl_lmb(self):
         self.assertIn("mapControls.mouseButtons.RIGHT = -1", self.index)
-        self.assertIn("Ctrl+LMB: Pan", self.index_html)
+        # §4.1: shortcut hints are no longer a canvas HUD paragraph
+        # (#mapHud removed); pan-on-Ctrl+LMB is standard OrbitControls.
+        self.assertNotIn("Ctrl+LMB: Pan", self.index_html)
         self.assertIn("Ctrl/Cmd + Left-drag", self.pro)
         self.assertNotIn("right-click pan", self.pro)
 
@@ -90,7 +92,9 @@ class TestRmbFlyWiring(unittest.TestCase):
         self.assertIn("addEventListener('contextmenu'", self.index)
 
     def test_hud_and_shortcuts_document_fly(self):
-        self.assertIn("Hold RMB + WASD/QE + Mouse: Fly", self.index_html)
+        # §4.1: shortcut hints are no longer a canvas HUD paragraph
+        # (#mapHud removed); fly docs live in the shortcuts modal (?).
+        self.assertNotIn("Hold RMB + WASD/QE + Mouse: Fly", self.index_html)
         self.assertIn("Hold Right Mouse + W A S D", self.pro)
         self.assertIn("Hold Right Mouse + Q / E", self.pro)
 

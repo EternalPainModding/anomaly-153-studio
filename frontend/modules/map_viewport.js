@@ -460,7 +460,8 @@ function onAddonFilterChange() {
     const key = first.addon && first.addon !== 'anomaly153' ? `${first.addon}:${first.level}` : first.level;
     loadLevel3D(key);
   }
-  document.getElementById('mapHud').textContent = `Active Profile: ${val} (${allLevels.length} Levels — strictly isolated in addons/)`;
+  const hud = document.getElementById('mapHud');
+  if (hud) hud.textContent = `Active Profile: ${val} (${allLevels.length} Levels — strictly isolated in addons/)`;
 }
 
 const levelListState = { expanded: new Set(['base']) };

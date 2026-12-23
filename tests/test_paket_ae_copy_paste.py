@@ -213,9 +213,10 @@ class TestFrontendWiring(unittest.TestCase):
                       "pastePlacedClipboard",
                       "selectAllPlacedObjects"):
             self.assertIn(token, index_js)
-        for token in ("Ctrl+C/V: Copy/Paste Placed",
-                      "Ctrl+A: Select All Placed"):
-            self.assertIn(token, index_html)
+        # §4.1: shortcut hints are no longer a canvas HUD paragraph
+        # (#mapHud removed); they live in the shortcuts modal (?).
+        self.assertNotIn("Ctrl+C/V: Copy/Paste Placed", index_html)
+        self.assertNotIn("Ctrl+A: Select All Placed", index_html)
         tabs = read_pro_tabs_js()
         # Shortcuts tab lists the keys (handbook removed 2026-12-21).
         self.assertIn("Ctrl/Cmd + C", tabs)

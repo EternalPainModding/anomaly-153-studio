@@ -732,4 +732,21 @@ M3.2 stays `[~]` (Tab-1 target-pick sync and editor-UX coherence slices remain).
 - `python3 -m unittest discover -s tests` → **1335 ran, OK (skipped=1, 0 failed)** (baseline 1335 ran; frontend-only change, 0 regressions).
 - `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, live non-zero WebGL canvas 1700×1208, all tabs clickable incl. "2. 3D World & Eden Placement" (screenshots in /tmp/studio-browser-check/*.png).
 
-M3.2 stays `[~]`: World toolbar rebuild per §4.1, slim Inspector, `#mapHud` removal remain as further slices.
+M3.2 stays `[~]`: World toolbar rebuild per §4.1 and slim Inspector remain as further slices.
+
+## Completed this round — M3.2 slice: remove `#mapHud` canvas HUD paragraph (§4.1)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.2 `[~]`.
+
+**Root cause / goal:** `EDITOR_UX_GUIDELINES.md` §4.1 — "No HUD paragraph. Optional 1-line hint in the status bar." The inline `#mapHud` div was a shortcut paragraph overlaid on the canvas, violating the M3.2 acceptance bullet "#mapHud shortcut paragraph removed".
+
+**Changes:**
+- `frontend/index.html`: removed the `#mapHud` `.hud-overlay` div (its shortcut paragraph) from the `tab-map` viewport area.
+- `frontend/modules/map_viewport.js:463`: `onAddonFilterChange` wrote to `document.getElementById('mapHud').textContent` — now null-guarded (`if (hud) ...`) so removing the element can't throw a runtime JS error.
+- `tests/test_paket_ae_copy_paste.py` `test_copy_paste_select_all_wiring`: `Ctrl+C/V: Copy/Paste Placed` / `Ctrl+A: Select All Placed` are no longer HUD text in index.html → assert `assertNotIn` (shortcuts documented in the shortcuts modal `?` instead).
+- `tests/test_paket_af_history_fly.py`: `Ctrl+LMB: Pan` (line 71) and `Hold RMB + WASD/QE + Mouse: Fly` (line 93) were HUD text → assert `assertNotIn`; fly/pan behaviour still covered by `mapControls.mouseButtons.RIGHT = -1` and the shortcuts modal assertions already present.
+
+**Verification:**
+- `node --check frontend/modules/map_viewport.js` clean (`index.html` is HTML, not node-checkable).
+- `python3 -m unittest discover -s tests` → **1335 ran, OK (skipped=1, 0 failed)** (baseline 1335 ran; 3 source-text pins retargeted to assert HUD removal, 0 regressions).
+- `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, live non-zero WebGL canvas 1700×1208, all 6 tabs clickable incl. "2. 3D World & Eden Placement" (screenshots in /tmp/studio-browser-check/*.png).
