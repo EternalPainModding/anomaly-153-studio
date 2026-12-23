@@ -1878,7 +1878,8 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
   mapControls.update();
 
   renderSpawnList(currentSpawns);
-  if (currentSpawns.length > 0) selectSpawn(0, false);
+  // M3.2: a freshly loaded level starts with NO spawn selected -- the
+  // Inspector shows its empty state instead of silently selecting spawn 0.
   toggleMapLayers();
   if (loadToken !== levelLoadToken) return;
   loadedLevelName = levelName;
@@ -2640,6 +2641,11 @@ function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   const selPl = document.getElementById('selPlacedEntityList');
   if (selPl) selPl.value = '';
   selectedSpawnIndex = index;
+  // Write spawn selection through the shared studioStore selection
+  // contract (World ids: spawn:<level>:<index>) so viewport, Outliner
+  // and Inspector stay in sync.
+  const spawnId = `spawn:${currentLevel}:${index}`;
+  window.studioStore?.select([spawnId], { active: spawnId, mode: "translate" });
   applyInspectorTransformFieldsReadOnly(false);
   // Paket I: quest-binding box follows the spawn selection.
   if (typeof window.refreshPlacedQuestBinding === 'function') {
@@ -2724,6 +2730,7 @@ window.applyMarqueeSpawnSelection = function (indices) {
   } else {
     document.querySelectorAll('#spawnList .list-item').forEach(el => el.classList.remove('selected'));
     updateSpawnMarkerHighlight();
+    window.studioStore?.clearSelection();
   }
   window.showStudioToast?.(
     valid.length > 0 ? `${valid.length} spawn(s) selected (marquee)` : 'Marquee: no spawns in selection',

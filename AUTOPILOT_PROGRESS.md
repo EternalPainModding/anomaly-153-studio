@@ -700,3 +700,20 @@ M3.2 stays `[~]`: real CFORM ground-height provider wiring (level.cform height q
 **Verification:** `py_compile` clean on all 3 changed/added files; `python3 -m unittest discover -s tests` → **1335 ran, OK (skipped=1, 0 failed)** (baseline 1327 ran; +8 new tests, 0 regressions). Backend/route-only change → no frontend/JS changed, no `node --check` / browser check needed. The `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated.
 
 M3.2 stays `[~]` (Tab-1 target-pick sync and editor-UX coherence slices remain).
+
+## Completed this round — M3.2 slice: selection contract via studioStore + stop auto-select spawn 0
+
+**Active item:** `FEATURE_ROADMAP.md` M3.2 `[~]` (per `docs/EDITOR_UX_GUIDELINES.md` Appendix B step 1: "Selection contract + stop auto-select spawn 0").
+
+**Root cause / goal:** Level load in `frontend/modules/map_viewport.js` auto-selected spawn 0 (`if (currentSpawns.length > 0) selectSpawn(0, false)` at loadLevel3DInner end), violating the M3.2 acceptance bullet "Level load does not auto-select spawn 0; Inspector empty state is shown." Spawn selection was also not written through the shared `studioStore` selection contract (`studioStore.select` with `spawn:<level>:<index>` ids), so viewport/Outliner/Inspector could drift from the single source of state.
+
+**Changes:**
+- `frontend/modules/map_viewport.js`:
+  1. Removed the auto-select-spawn-0 line on level load; a freshly loaded level now starts with no spawn selected and the Inspector empty state shown.
+  2. `selectSpawn(index, ...)` now writes through `window.studioStore?.select([spawnId], { active: spawnId, mode: "translate" })` where `spawnId = spawn:${currentLevel}:${index}`, so World-tab spawn selection goes through the shared store.
+  3. `applyMarqueeSpawnSelection` empty case now calls `window.studioStore?.clearSelection()`.
+  No store `subscribe` listeners call back into map_viewport, so `store.select` from `selectSpawn` is re-entrancy-safe.
+
+**Verification:** `node --check frontend/modules/map_viewport.js` clean; `python3 -m unittest discover -s tests` → **1335 ran, OK (skipped=1, 0 failed)** (baseline 1335 ran; 0 regressions — frontend-only change, no Python tests added); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, live non-zero WebGL canvas 1700×1208, Tab 2 ("3D World & Eden Placement") clickable. Screenshots in `/tmp/studio-browser-check/*.png`.
+
+M3.2 stays `[~]` (further editor-UX coherence slices remain: World toolbar rebuild per §4.1, placed Outliner to the left, slim Inspector, `#mapHud` removal).
