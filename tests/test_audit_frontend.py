@@ -329,6 +329,35 @@ class TestBoxSelectExtracted(unittest.TestCase):
         self.assertRegex(PRO, r"window\.createStudioBoxSelect[\s\S]{0,220}window\.studioBoxSelect\.attach\(\)")
 
 
+class TestAutosaveUiExtracted(unittest.TestCase):
+    def test_autosave_ui_lives_in_its_own_module(self):
+        MOD = read("modules/autosave_ui.js")
+        V010 = read("studio_v010_alpha.js")
+        INDEX = read("index.html")
+        # Single implementation: factory + window registration live in the module.
+        self.assertIn("export function createStudioAutosaveUI", MOD)
+        self.assertIn("window.createStudioAutosaveUI", MOD)
+        # The module owns the /api/autosave fetch, the backup payload, the badge
+        # styling, and the 15s periodic timer.
+        self.assertIn("/api/autosave", MOD)
+        self.assertIn("anomaly_studio_autosave_backup", MOD)
+        self.assertIn("startPeriodic", MOD)
+        self.assertIn("stopPeriodic", MOD)
+        self.assertIn("15000", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/autosave_ui.js', INDEX)
+        # The monolith delegates at call time instead of carrying inline logic.
+        self.assertRegex(V010, r"window\.createStudioAutosaveUI[\s\S]{0,220}window\.studioAutosaveUI")
+        self.assertIn("window.studioAutosaveUI.startPeriodic()", V010)
+        self.assertIn("window.studioAutosaveEnabled = window.studioAutosaveUI.isEnabled()", V010)
+        # Inline badge styling, the localStorage init read, the backup write and
+        # the inline /api/autosave fetch moved to the module (zero dead inline copy).
+        self.assertNotIn('badge.style.color = "#d29a86"', V010)
+        self.assertNotIn('localStorage.getItem("anomaly_studio_autosave_enabled")', V010)
+        self.assertNotIn("anomaly_studio_autosave_backup", V010)
+        self.assertNotIn('fetch("/api/autosave"', V010)
+
+
 class TestXssAndMisc(unittest.TestCase):
     def test_eden_numeric_fields_coerced(self):
         fn = PRO[PRO.index("function showEdenEntityInspector"):]

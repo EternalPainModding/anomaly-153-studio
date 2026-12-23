@@ -149,57 +149,53 @@ class TestParticlesOverridesWarning(unittest.TestCase):
 
 class TestAutosaveStorage(unittest.TestCase):
     def test_cores_under_node(self):
-        v010 = read("studio_v010_alpha.js")
-        core = extract(
-            v010, "  window.runStudioAutosaveNow = async function () {",
-            "  // Periodic Autosave")
-        code = f"""
+        # The autosave core logic now lives in frontend/modules/autosave_ui.js
+        # (M2.3 slice 12). Run it under Node with a fake env: backup throws ->
+        # backend save still runs; toast once per session; toggle with throwing
+        # storage is safe and never crashes.
+        mod_path = str(ROOT / "frontend" / "modules" / "autosave_ui.js")
+        code = f'''
+const {{ createStudioAutosaveUI }} = require({mod_path!r});
 let toasts = [];
 let fetchCalls = 0;
 let storageThrows = true;
-global.localStorage = {{
+const storage = {{
   getItem: () => null,
-  setItem: () => {{ if (storageThrows) throw new Error("quota"); }},
+  setItem: (k, v) => {{ if (storageThrows) throw new Error("quota"); }},
 }};
 global.document = {{ getElementById: () => null }};
-global.fetch = async () => {{
-  fetchCalls += 1;
-  return {{ ok: true, status: 200,
-            json: async () => ({{ ok: true }}) }};
-}};
-global.window = {{
-  currentLevel: "l01_escape",
-  currentLang: "en",
-  studioAutosaveEnabled: true,
-  syncAutosaveBadgeUI: () => {{}},
-  showStudioToast: (m, e) => toasts.push([m, e]),
-}};
-const tr = (k) => k;
-{core}
-(async () => {{
-  const out = {{}};
-  // Backup write throws: backend save must still run + toast once.
-  out.first = await window.runStudioAutosaveNow();
+const ui = createStudioAutosaveUI({{
+  storage,
+  getBadgeEl: () => null,
+  getCampaignSelect: () => null,
+  getCurrentLevel: () => "l01_escape",
+  isLevelLoading: () => false,
+  fetchJson: async () => {{ fetchCalls += 1; return {{ ok: true }}; }},
+  showToast: (m, e) => toasts.push([m, e]),
+  t: (k) => k,
+  lang: () => "en",
+}});
+let out = {{}};
+ui.runAutosaveNow().then((first) => {{
+  out.first = first;
   out.fetchCalls = fetchCalls;
   out.toast1 = toasts[toasts.length - 1];
-  await window.runStudioAutosaveNow();
+  return ui.runAutosaveNow();
+}}).then(() => {{
   out.toastCountAfterSecond = toasts.length;
-  // Toggle with throwing storage: no throw, session-only toast.
-  window.toggleStudioAutosave(false);
-  out.enabled = window.studioAutosaveEnabled;
+  ui.toggleAutosave(false);
+  out.enabled = ui.isEnabled();
   out.toggleToast = toasts[toasts.length - 1];
-  // Storage healthy again: plain success toast, no session note.
   storageThrows = false;
-  window.toggleStudioAutosave(true);
+  ui.toggleAutosave(true);
   out.toggleOkToast = toasts[toasts.length - 1];
   console.log(JSON.stringify(out));
-}})();
-"""
+}});
+'''
         out = json.loads(run_node(code))
         self.assertTrue(out["first"])
         self.assertGreaterEqual(out["fetchCalls"], 1)
-        self.assertIn("browser backup could not be written",
-                      out["toast1"][0])
+        self.assertIn("browser backup could not be written", out["toast1"][0])
         self.assertTrue(out["toast1"][1])
         # Second run: no toast spam (once per session).
         self.assertEqual(out["toastCountAfterSecond"], 1)
@@ -208,8 +204,13 @@ const tr = (k) => k;
         self.assertNotIn("session only", out["toggleOkToast"][0])
 
     def test_init_getitem_guarded(self):
-        v010 = read("studio_v010_alpha.js")
-        self.assertIn("Paket AP: localStorage can throw", v010)
+        # The localStorage read at init is wrapped in try/catch so a blocked
+        # or full store never kills the autosave toggle / init; it now lives
+        # in the extracted module (frontend/modules/autosave_ui.js).
+        mod = read("modules/autosave_ui.js")
+        self.assertIn('storage.getItem("anomaly_studio_autosave_enabled")', mod)
+        self.assertIn("catch (e)", mod)
+        self.assertIn("enabled = true", mod)
 
 
 class TestSilentCaps(unittest.TestCase):

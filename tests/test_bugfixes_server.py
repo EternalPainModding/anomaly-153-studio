@@ -252,9 +252,15 @@ class FrontendStaticTests(unittest.TestCase):
             self.assertIn(tid, src)
 
     def test_autosave_badge_checks_response(self):
+        mod = self._read("modules/autosave_ui.js")
         src = self._read("studio_v010_alpha.js")
-        self.assertIn("autosave_error", src)
-        self.assertIn("if (!res.ok || data.ok === false)", src)
+        # The badge/gate logic now lives in the extracted module (M2.3 slice 12).
+        self.assertIn("autosave_error", mod)
+        self.assertIn("if (!res.ok)", mod)
+        self.assertIn("syncBadgeUI(null, true)", mod)
+        # v010 delegates to the module instead of carrying inline logic.
+        self.assertIn("window.createStudioAutosaveUI(", src)
+        self.assertIn("window.studioAutosaveUI.runAutosaveNow()", src)
 
 
 if __name__ == "__main__":
