@@ -82,7 +82,7 @@ check("factory exposes full camera-bookmark API + window registration", () => {
     getControls: () => ctrl,
     toast: toastCapture,
   });
-  for (const m of ["load", "getBookmarks", "save", "deleteSelected", "applySelected", "refreshDropdown", "dispose"]) {
+  for (const m of ["load", "getBookmarks", "save", "deleteSelected", "deleteByIndex", "applySelected", "applyByIndex", "refreshDropdown", "dispose"]) {
     assert.strictEqual(typeof cb[m], "function", m);
   }
   assert.strictEqual(typeof global.window.createStudioCameraBookmarks, "function");
@@ -350,8 +350,82 @@ check("dispose does not throw", () => {
   assert.doesNotThrow(() => cb.dispose());
 });
 
+check("applyByIndex out of range returns false", () => {
+  reset();
+  const st = makeStorage({ "anomaly_cam_bookmarks_v1": JSON.stringify([{ name: "A", pos: [1, 2, 3], target: [4, 5, 6] }]) });
+  const cb = createStudioCameraBookmarks({
+    storage: st,
+    getCamera: () => camera,
+    getControls: () => ctrl,
+    toast: toastCapture,
+  });
+  assert.strictEqual(cb.applyByIndex(5), false);
+  assert.strictEqual(camera.position.x, 0);
+  assert.strictEqual(ctrl.updated, false);
+});
+
+check("applyByIndex moves camera + controls to the bookmark at the given index", () => {
+  reset();
+  const st = makeStorage({ "anomaly_cam_bookmarks_v1": JSON.stringify([
+    { name: "A", pos: [10, 20, 30], target: [40, 50, 60] },
+    { name: "B", pos: [100, 200, 300], target: [400, 500, 600] },
+  ]) });
+  const cb = createStudioCameraBookmarks({
+    storage: st,
+    getCamera: () => camera,
+    getControls: () => ctrl,
+    toast: toastCapture,
+  });
+  assert.strictEqual(cb.applyByIndex(1), true);
+  assert.strictEqual(camera.position.x, 100);
+  assert.strictEqual(camera.position.y, 200);
+  assert.strictEqual(camera.position.z, 300);
+  assert.strictEqual(ctrl.target.x, 400);
+  assert.strictEqual(ctrl.target.y, 500);
+  assert.strictEqual(ctrl.target.z, 600);
+  assert.strictEqual(ctrl.updated, true);
+});
+
+check("deleteByIndex out of range returns false and warns", () => {
+  reset();
+  const st = makeStorage({ "anomaly_cam_bookmarks_v1": JSON.stringify([{ name: "A", pos: [0, 0, 0], target: [0, 0, 0] }]) });
+  const cb = createStudioCameraBookmarks({
+    storage: st,
+    getCamera: () => camera,
+    getControls: () => ctrl,
+    toast: toastCapture,
+  });
+  assert.strictEqual(cb.deleteByIndex(9), false);
+  assert.strictEqual(toasts.length, 1);
+  assert.ok(toasts[0][1]);
+  assert.ok(toasts[0][0].includes("select one"));
+  assert.strictEqual(cb.getBookmarks().length, 1);
+});
+
+check("deleteByIndex removes the row at the given index and persists", () => {
+  reset();
+  const st = makeStorage({ "anomaly_cam_bookmarks_v1": JSON.stringify([
+    { name: "A", pos: [0, 0, 0], target: [0, 0, 0] },
+    { name: "B", pos: [1, 1, 1], target: [2, 2, 2] },
+  ]) });
+  const cb = createStudioCameraBookmarks({
+    storage: st,
+    getCamera: () => camera,
+    getControls: () => ctrl,
+    toast: toastCapture,
+  });
+  assert.strictEqual(cb.deleteByIndex(0), true);
+  const loaded = cb.getBookmarks();
+  assert.strictEqual(loaded.length, 1);
+  assert.deepStrictEqual(loaded[0].name, "B");
+  assert.strictEqual(st.getItem("anomaly_cam_bookmarks_v1"), JSON.stringify([{ name: "B", pos: [1, 1, 1], target: [2, 2, 2] }]));
+  assert.strictEqual(toasts.length, 1);
+  assert.ok(toasts[0][0].includes("deleted (1 left)"));
+  assert.strictEqual(toasts[0][1], false);
+});
+
 _chain.then(() => {
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
-  console.log("CAMERA_BOOKMARKS_NODE_TESTS_PASS 16");
+  console.log("CAMERA_BOOKMARKS_NODE_TESTS_PASS 20");
 });

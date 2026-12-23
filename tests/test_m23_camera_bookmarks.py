@@ -24,7 +24,7 @@ class TestCameraBookmarksNode(unittest.TestCase):
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("CAMERA_BOOKMARKS_NODE_TESTS_PASS 16", proc.stdout)
+        self.assertIn("CAMERA_BOOKMARKS_NODE_TESTS_PASS 20", proc.stdout)
 
     def test_camera_bookmarks_module_syntax(self):
         proc = subprocess.run(

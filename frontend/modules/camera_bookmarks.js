@@ -23,8 +23,10 @@
  *   cb.load();                    // [] on any error, never throws
  *   cb.getBookmarks();            // [{ name, pos: [x,y,z], target: [x,y,z] }]
  *   cb.save(nameRaw);             // validate + push + persist + toast -> boolean
- *   cb.deleteSelected();          // remove selected + persist + toast -> boolean
- *   cb.applySelected();           // move camera + controls to selected -> boolean
+ *   cb.deleteSelected();          // remove toolbar-selected + persist + toast -> boolean
+ *   cb.deleteByIndex(idx);        // remove bookmark at row index -> boolean
+ *   cb.applySelected();           // move camera + controls to toolbar-selected -> boolean
+ *   cb.applyByIndex(idx);         // move camera + controls to row index -> boolean
  *   cb.refreshDropdown();         // rebuild <option> list + delete-btn state
  */
 
@@ -136,17 +138,21 @@ export function createStudioCameraBookmarks(opts = {}) {
   }
 
   function deleteSelected() {
-    load();
     const { select } = elements();
-    const idx = select ? parseInt(select.value, 10) : NaN;
-    if (isNaN(idx) || !bookmarks[idx]) {
+    return deleteByIndex(select ? select.value : "");
+  }
+
+  function deleteByIndex(idx) {
+    load();
+    const index = parseInt(idx, 10);
+    if (isNaN(index) || !bookmarks[index]) {
       toast(
         "Delete camera bookmark: select one in the bookmark list first. Nothing was deleted.",
         true,
       );
       return false;
     }
-    const removed = bookmarks.splice(idx, 1)[0];
+    const removed = bookmarks.splice(index, 1)[0];
     const persisted = cameraBookmarkSave(storage, bookmarks);
     refreshDropdown();
     toast(
@@ -161,14 +167,18 @@ export function createStudioCameraBookmarks(opts = {}) {
   }
 
   function applySelected() {
-    load();
     const { select } = elements();
-    const idx = select ? parseInt(select.value, 10) : NaN;
-    if (isNaN(idx) || !bookmarks[idx]) return false;
+    return applyByIndex(select ? select.value : "");
+  }
+
+  function applyByIndex(idx) {
+    load();
+    const index = parseInt(idx, 10);
+    if (isNaN(index) || !bookmarks[index]) return false;
     const cam = getCamera ? getCamera() : null;
     const ctrl = getControls ? getControls() : null;
     if (!cam || !ctrl) return false;
-    const b = bookmarks[idx];
+    const b = bookmarks[index];
     cam.position.set(b.pos[0], b.pos[1], b.pos[2]);
     ctrl.target.set(b.target[0], b.target[1], b.target[2]);
     ctrl.update();
@@ -187,7 +197,9 @@ export function createStudioCameraBookmarks(opts = {}) {
     getBookmarks,
     save,
     deleteSelected,
+    deleteByIndex,
     applySelected,
+    applyByIndex,
     refreshDropdown,
     dispose,
   };

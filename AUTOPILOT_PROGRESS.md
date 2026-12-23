@@ -946,3 +946,21 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `python3 -m unittest discover -s tests` → **1371 ran, OK (skipped=1, 0 failed)** (0 regressions vs. slice 2 baseline).
 - `studio-browser-check` → `ok: true`, 0 page/console/HTTP errors, all 6 tabs clickable, live WebGL canvas (screenshots in `/tmp/studio-browser-check/*.png`).
 - `studio-browser-check` → **`ok: true`, webglSupported true, live WebGL canvas, all 6 tabs clickable, `pageErrors/consoleErrors/httpErrors: []`** (screenshots in `/tmp/studio-browser-check/*.png`).
+
+## Completed this round — P1 review fix: Camera bookmark Apply / Del in World toolbar popover are no-ops (`docs/REVIEW_INBOX.md` first unchecked P1 item) — `[x]`.
+
+**Root cause:** Popover row buttons in `frontend/modules/map_viewport.js` called `cb.applySelected()` / `cb.deleteSelected()`, which read the **Pro toolbar `<select>` value** (BOOKMARK_SELECT_ID) instead of the clicked row's bookmark index — so Apply/Del never targeted the clicked row.
+
+**Changes:**
+- `frontend/modules/camera_bookmarks.js` (~+40 lines): added index-based `applyByIndex(idx)` / `deleteByIndex(idx)` operating directly on a row index (load → validate index in range → apply/delete → persist → toast → refreshDropdown → onChange); refactored `applySelected()` / `deleteSelected()` to delegate to these (preserves existing Pro toolbar `<select>` change behavior); both new methods exposed in the returned `api` object.
+- `frontend/modules/map_viewport.js` (−2/+2 lines): popover row buttons now call `cb.applyByIndex(i)` / `cb.deleteByIndex(i)` with the row index `i`.
+- `tests/m23_camera_bookmarks_node_test.js`: +4 regression tests (applyByIndex out-of-range false, applyByIndex moves camera+controls to given index, deleteByIndex out-of-range false + warn toast, deleteByIndex removes row at index + persists); suite count 16 → 20; added `deleteByIndex`/`applyByIndex` to the factory-API method check.
+- `tests/test_m23_camera_bookmarks.py`: `CAMERA_BOOKMARKS_NODE_TESTS_PASS 16` → `20`.
+- `docs/REVIEW_INBOX.md`: camera-bookmark P1 item marked `[x]` with evidence.
+
+**Verification:**
+- `node --check frontend/modules/camera_bookmarks.js` clean; `node --check frontend/modules/map_viewport.js` clean.
+- `node tests/m23_camera_bookmarks_node_test.js` → `CAMERA_BOOKMARKS_NODE_TESTS_PASS 20`, exit 0 (20 passed, 0 failed).
+- `python3 -m py_compile tests/test_m23_camera_bookmarks.py` clean.
+- `python3 -m unittest discover -s tests` → **1371 ran, OK (skipped=1, 0 failed)** (baseline 1371 ran at M3.4 completion; 0 regressions — the `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated).
+- `studio-browser-check` → `ok: true`, 0 page/console/HTTP errors, all 6 tabs clickable, live WebGL canvas (screenshots in `/tmp/studio-browser-check/*.png`).

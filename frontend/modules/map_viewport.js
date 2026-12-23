@@ -3861,12 +3861,12 @@ window.refreshCameraBookmarksMenu = function () {
     applyBtn.className = 'btn';
     applyBtn.style.cssText = 'padding:2px 7px;font-size:11px;';
     applyBtn.textContent = 'Apply';
-    applyBtn.onclick = () => { cb.applySelected(); window.refreshCameraBookmarksMenu(); };
+    applyBtn.onclick = () => { cb.applyByIndex(i); window.refreshCameraBookmarksMenu(); };
     const delBtn = document.createElement('button');
     delBtn.className = 'btn';
     delBtn.style.cssText = 'padding:2px 7px;font-size:11px;border-color:#b96a55;color:#d29a86;';
     delBtn.textContent = 'Del';
-    delBtn.onclick = () => { cb.deleteSelected(); window.refreshCameraBookmarksMenu(); };
+    delBtn.onclick = () => { cb.deleteByIndex(i); window.refreshCameraBookmarksMenu(); };
     row.appendChild(applyBtn);
     row.appendChild(delBtn);
     list.appendChild(row);
