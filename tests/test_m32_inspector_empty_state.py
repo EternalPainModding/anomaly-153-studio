@@ -51,6 +51,16 @@ class TestM32InspectorEmptyState(unittest.TestCase):
         self.assertIn("editFields.style.display = ''", MAP)
         self.assertIn("emptyState.style.display = 'none'", MAP)
 
+    def test_level_load_resets_selection_inspector_and_store(self):
+        # Switching levels must reset selectedSpawnIndex, clear the Inspector,
+        # and clear the shared studioStore selection so no stale spawn from the
+        # previous level leaks onto the newly loaded level (P1 review fix).
+        self.assertIn("selectedSpawnIndex = -1;", MAP)
+        self.assertIn("clearInspector();", MAP)
+        self.assertIn("window.studioStore?.clearSelection();", MAP)
+        # The level-load finalization must NOT auto-select spawn 0.
+        self.assertNotIn("selectSpawn(0", MAP)
+
 
 if __name__ == "__main__":
     unittest.main()

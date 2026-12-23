@@ -964,3 +964,9 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `python3 -m py_compile tests/test_m23_camera_bookmarks.py` clean.
 - `python3 -m unittest discover -s tests` → **1371 ran, OK (skipped=1, 0 failed)** (baseline 1371 ran at M3.4 completion; 0 regressions — the `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated).
 - `studio-browser-check` → `ok: true`, 0 page/console/HTTP errors, all 6 tabs clickable, live WebGL canvas (screenshots in `/tmp/studio-browser-check/*.png`).
+
+## Completed this round — P1 review fix: Level switch leaves stale spawn selection & Inspector desync (`docs/REVIEW_INBOX.md`) — `[x]`.
+
+- `frontend/modules/map_viewport.js`: level-load finalization block now resets `selectedSpawnIndex = -1;`, calls `clearInspector();` and `window.studioStore?.clearSelection();` right before `renderSpawnList(currentSpawns);` so the previous level's spawn never leaks onto the newly loaded level (no `selectSpawn(0` auto-select on load).
+- `tests/test_m32_inspector_empty_state.py`: new regression test `test_level_load_resets_selection_inspector_and_store` pins the three reset statements present in the level-load path and asserts `selectSpawn(0` is absent.
+- Verified: `node --check frontend/modules/map_viewport.js` clean; `py_compile` clean on `tests/test_m32_inspector_empty_state.py`; `python3 -m unittest discover -s tests` → **1372 ran, OK (skipped=1, 0 failed)** (baseline 1371 ran, OK, skipped=1 at prior entry; +1 new test, 0 regressions).

@@ -1878,9 +1878,15 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
   mapCamera.position.set(cx, cy + 160, cz + 240);
   mapControls.update();
 
-  renderSpawnList(currentSpawns);
-  // M3.2: a freshly loaded level starts with NO spawn selected -- the
+  // M3.2 §5.2: a freshly loaded level starts with NO spawn selected -- the
   // Inspector shows its empty state instead of silently selecting spawn 0.
+  // Reset selection state, clear the Inspector, and clear the shared
+  // studioStore so the previous level's spawn never leaks onto the new
+  // level (risk of editing/saving the wrong entity).
+  selectedSpawnIndex = -1;
+  clearInspector();
+  window.studioStore?.clearSelection();
+  renderSpawnList(currentSpawns);
   toggleMapLayers();
   if (loadToken !== levelLoadToken) return;
   loadedLevelName = levelName;
