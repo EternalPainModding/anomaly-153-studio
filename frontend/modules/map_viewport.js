@@ -2766,7 +2766,7 @@ function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   // contract (World ids: spawn:<level>:<index>) so viewport, Outliner
   // and Inspector stay in sync.
   const spawnId = `spawn:${currentLevel}:${index}`;
-  window.studioStore?.select([spawnId], { active: spawnId, mode: "translate" });
+  window.studioStore?.select([spawnId], { active: spawnId, mode: "translate", kind: 'spawn' });
   applyInspectorTransformFieldsReadOnly(false);
   // M3.2 §5.2: an object is selected → show the transform/edit fields and
   // hide the "No selection" empty state.

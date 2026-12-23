@@ -49,7 +49,7 @@ export function createStudioStore(opts = {}) {
     loadedAt: null,
     dirty: false,
   };
-  let selection = { activeId: null, ids: [], mode: "translate" };
+  let selection = { activeId: null, ids: [], mode: "translate", kind: null };
   let undoStack = [];
   let redoStack = [];
   let notifications = [];
@@ -97,7 +97,7 @@ export function createStudioStore(opts = {}) {
       dirty: false,
     };
     // A project switch drops selection, history, and map spawn mirror.
-    selection = { activeId: null, ids: [], mode: selection.mode };
+    selection = { activeId: null, ids: [], mode: selection.mode, kind: null };
     undoStack = [];
     redoStack = [];
     mapSpawnMirror = {
@@ -130,7 +130,7 @@ export function createStudioStore(opts = {}) {
   // ---------------- selection ----------------
 
   function getSelection() {
-    return { activeId: selection.activeId, ids: [...selection.ids], mode: selection.mode };
+    return { activeId: selection.activeId, ids: [...selection.ids], mode: selection.mode, kind: selection.kind };
   }
 
   function normalizeMode(mode) {
@@ -142,13 +142,22 @@ export function createStudioStore(opts = {}) {
     let active = options.active;
     if (active == null) active = list.length > 0 ? list[list.length - 1] : null;
     else if (!list.includes(active)) active = list.length > 0 ? list[0] : null;
-    selection = { activeId: active, ids: list, mode: normalizeMode(options.mode) };
+    selection = {
+      activeId: active,
+      ids: list,
+      mode: normalizeMode(options.mode),
+      kind: options.kind == null ? null : String(options.kind),
+    };
     emit("selection", { selection: getSelection() });
     return getSelection();
   }
 
   function selectOnly(id) {
-    return select(id == null ? [] : [String(id)], { active: id, mode: selection.mode });
+    return select(id == null ? [] : [String(id)], {
+      active: id,
+      mode: selection.mode,
+      kind: selection.kind,
+    });
   }
 
   function clearSelection() {

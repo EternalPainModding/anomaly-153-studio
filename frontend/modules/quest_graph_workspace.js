@@ -2290,6 +2290,9 @@ function escapeHtml(value) {
 
   async function selectBlueprintNode(n) {
     selectedQuestNode = n;
+    if (typeof window.studioStore?.select === 'function') {
+      window.studioStore.select([n.id], { active: n.id, mode: "translate", kind: 'quest' });
+    }
     scheduleGraphPersistence(); // Paket L: selection survives reload
     document.querySelectorAll("#bpNodesContainer .bp-node").forEach((el) => {
       const isSel = el.dataset.nid === n.id;

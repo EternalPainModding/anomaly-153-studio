@@ -208,6 +208,11 @@ if (typeof window !== "undefined") {
 async function loadOgfModel(rel, levelHint = null, opts = null) {
   currentOgfPath = rel;
   document.getElementById('ogfTitle').textContent = rel;
+  // Route OGF/asset selection through the shared studioStore contract so the
+  // Outliner/viewport/Inspector stay in sync for `kind: asset`.
+  if (typeof window.studioStore?.select === 'function') {
+    window.studioStore.select([rel], { active: rel, mode: "translate", kind: 'asset' });
+  }
   const url = `/api/ogf/${encodeURIComponent(rel)}` + (levelHint ? `?level=${encodeURIComponent(levelHint)}` : '');
   let data = null;
   try {

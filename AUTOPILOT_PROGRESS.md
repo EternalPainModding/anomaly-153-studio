@@ -970,3 +970,14 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `frontend/modules/map_viewport.js`: level-load finalization block now resets `selectedSpawnIndex = -1;`, calls `clearInspector();` and `window.studioStore?.clearSelection();` right before `renderSpawnList(currentSpawns);` so the previous level's spawn never leaks onto the newly loaded level (no `selectSpawn(0` auto-select on load).
 - `tests/test_m32_inspector_empty_state.py`: new regression test `test_level_load_resets_selection_inspector_and_store` pins the three reset statements present in the level-load path and asserts `selectSpawn(0` is absent.
 - Verified: `node --check frontend/modules/map_viewport.js` clean; `py_compile` clean on `tests/test_m32_inspector_empty_state.py`; `python3 -m unittest discover -s tests` → **1372 ran, OK (skipped=1, 0 failed)** (baseline 1371 ran, OK, skipped=1 at prior entry; +1 new test, 0 regressions).
+
+## Completed this round — P1 review fix: One selection contract across all tabs (`docs/REVIEW_INBOX.md` line 103) — `[x]`.
+
+- `frontend/modules/store.js`: `selection` now carries a `kind` field (`select(ids, { active, mode, kind })` stores it; `getSelection()`/`getState().selection` return `{ activeId, ids, mode, kind }`; `selectOnly` preserves kind; project switch and empty selection reset kind to `null`). The existing `"selection"` emit topic is the change notification.
+- `frontend/modules/map_viewport.js`: spawn selection passes `kind: 'spawn'` (placed already passed `kind: 'placed'`, now actually stored).
+- `frontend/modules/quest_graph_workspace.js`: `selectBlueprintNode(n)` routes through `store.select([n.id], { kind: 'quest' })`.
+- `frontend/modules/ltx_editor_tab.js`: successful `loadLtxFile(rel)` routes through `store.select([rel], { kind: 'ltx' })`.
+- `frontend/modules/ogf_viewer_tab.js`: `loadOgfModel(rel)` routes through `store.select([rel], { kind: 'asset' })`.
+- New regression tests: `tests/m23_store_node_test.js` (+5 checks: kind stored/defaults to null/cleared on empty/preserved by selectOnly/reset on project switch); existing selection-shape assertions updated to include `kind`.
+- Files changed: `frontend/modules/store.js`, `frontend/modules/map_viewport.js`, `frontend/modules/quest_graph_workspace.js`, `frontend/modules/ltx_editor_tab.js`, `frontend/modules/ogf_viewer_tab.js`, `tests/m23_store_node_test.js`, `docs/REVIEW_INBOX.md`, `AUTOPILOT_PROGRESS.md`.
+- Verified: `node --check` clean on all 6 touched `.js`; `node tests/m23_store_node_test.js` → `STORE_NODE_TESTS_PASS 49`, exit 0; `python3 -m unittest discover -s tests` → **1372 ran, OK (skipped=1, 0 failed)**; `studio-browser-check` → `ok: True`, webglSupported true, 0 page/console/HTTP errors, all 6 tabs clickable (screenshots in `/tmp/studio-browser-check/*.png`).

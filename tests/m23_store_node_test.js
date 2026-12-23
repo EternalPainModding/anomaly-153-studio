@@ -94,7 +94,7 @@ check("project switch drops selection and history but keeps gizmo mode", () => {
   s.push({ label: "h", undo: () => {}, redo: () => {} });
   s.syncMapSpawn({ level: "l01", spawns: [{ id: 1 }], selectedIndex: 0 });
   s.setProject("switched");
-  assert.deepStrictEqual(s.getSelection(), { activeId: null, ids: [], mode: "scale" });
+  assert.deepStrictEqual(s.getSelection(), { activeId: null, ids: [], mode: "scale", kind: null });
   assert.strictEqual(s.canUndo(), false);
   assert.strictEqual(s.canRedo(), false);
   assert.strictEqual(s.getProject().id, "switched");
@@ -106,41 +106,41 @@ check("project switch drops selection and history but keeps gizmo mode", () => {
 
 check("default selection", () => {
   const s = mkStore();
-  assert.deepStrictEqual(s.getSelection(), { activeId: null, ids: [], mode: "translate" });
+  assert.deepStrictEqual(s.getSelection(), { activeId: null, ids: [], mode: "translate", kind: null });
 });
 
 check("select sets ids/active/mode and returns selection", () => {
   const s = mkStore();
   const sel = s.select(["a", "b"], { active: "a", mode: "scale" });
-  assert.deepStrictEqual(sel, { activeId: "a", ids: ["a", "b"], mode: "scale" });
+  assert.deepStrictEqual(sel, { activeId: "a", ids: ["a", "b"], mode: "scale", kind: null });
   assert.deepStrictEqual(s.getSelection(), sel);
 });
 
 check("select without active defaults to last id", () => {
   const s = mkStore();
-  assert.deepStrictEqual(s.select(["a", "b", "c"]), { activeId: "c", ids: ["a", "b", "c"], mode: "translate" });
+  assert.deepStrictEqual(s.select(["a", "b", "c"]), { activeId: "c", ids: ["a", "b", "c"], mode: "translate", kind: null });
 });
 
 check("select active not in list falls back to first id", () => {
   const s = mkStore();
-  assert.deepStrictEqual(s.select(["a", "b"], { active: "missing" }), { activeId: "a", ids: ["a", "b"], mode: "translate" });
+  assert.deepStrictEqual(s.select(["a", "b"], { active: "missing" }), { activeId: "a", ids: ["a", "b"], mode: "translate", kind: null });
 });
 
 check("select empty list clears active", () => {
   const s = mkStore();
   s.select(["a"]);
-  assert.deepStrictEqual(s.select([]), { activeId: null, ids: [], mode: "translate" });
+  assert.deepStrictEqual(s.select([]), { activeId: null, ids: [], mode: "translate", kind: null });
 });
 
 check("selectOnly id", () => {
   const s = mkStore();
-  assert.deepStrictEqual(s.selectOnly("solo"), { activeId: "solo", ids: ["solo"], mode: "translate" });
+  assert.deepStrictEqual(s.selectOnly("solo"), { activeId: "solo", ids: ["solo"], mode: "translate", kind: null });
 });
 
 check("clearSelection", () => {
   const s = mkStore();
   s.select(["a", "b"]);
-  assert.deepStrictEqual(s.clearSelection(), { activeId: null, ids: [], mode: "translate" });
+  assert.deepStrictEqual(s.clearSelection(), { activeId: null, ids: [], mode: "translate", kind: null });
 });
 
 check("setGizmoMode changes mode, no-ops on same mode, normalizes invalid", () => {
@@ -157,6 +157,39 @@ check("selection mode persists across project switch", () => {
   s.select(["x"], { mode: "place" });
   s.setProject("switched");
   assert.strictEqual(s.getSelection().mode, "place");
+});
+
+// ---------------- selection: kind ----------------
+
+check("select stores kind on the selection", () => {
+  const s = mkStore();
+  const sel = s.select(["a", "b"], { active: "a", mode: "scale", kind: "placed" });
+  assert.deepStrictEqual(sel, { activeId: "a", ids: ["a", "b"], mode: "scale", kind: "placed" });
+  assert.deepStrictEqual(s.getSelection(), { activeId: "a", ids: ["a", "b"], mode: "scale", kind: "placed" });
+});
+
+check("select defaults kind to null when omitted", () => {
+  const s = mkStore();
+  assert.deepStrictEqual(s.select(["a", "b"], { active: "a" }), { activeId: "a", ids: ["a", "b"], mode: "translate", kind: null });
+});
+
+check("select empty list clears kind", () => {
+  const s = mkStore();
+  s.select(["a"], { kind: "ltx" });
+  assert.deepStrictEqual(s.select([]), { activeId: null, ids: [], mode: "translate", kind: null });
+});
+
+check("selectOnly preserves kind", () => {
+  const s = mkStore();
+  s.select(["a"], { kind: "asset" });
+  assert.deepStrictEqual(s.selectOnly("b"), { activeId: "b", ids: ["b"], mode: "translate", kind: "asset" });
+});
+
+check("project switch resets kind", () => {
+  const s = mkStore();
+  s.select(["a"], { kind: "quest" });
+  s.setProject("switched");
+  assert.deepStrictEqual(s.getSelection(), { activeId: null, ids: [], mode: "translate", kind: null });
 });
 
 // ---------------- undo / redo ----------------
@@ -440,7 +473,7 @@ check("getState returns the full shape", () => {
   const st = s.getState();
   assert.deepStrictEqual(st.project, { id: "prj", generation: 3, loadedAt: null, dirty: false });
   assert.ok(st.mapSpawn);
-  assert.deepStrictEqual(st.selection, { activeId: "x", ids: ["x", "y"], mode: "scale" });
+  assert.deepStrictEqual(st.selection, { activeId: "x", ids: ["x", "y"], mode: "scale", kind: null });
   assert.deepStrictEqual(st.history, { undoCount: 1, redoCount: 0, undoLabel: "h1", redoLabel: null });
   assert.strictEqual(st.notifications.length, 1);
   assert.strictEqual(st.notifications[0].message, "n1");

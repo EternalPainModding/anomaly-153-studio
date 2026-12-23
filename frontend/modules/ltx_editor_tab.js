@@ -56,6 +56,11 @@ async function loadLtxFile(rel, opts = null) {
     currentLtxRel = rel;
     ltxLoadedRel = rel;
     document.getElementById('currentLtxPath').textContent = rel;
+    // Route LTX selection through the shared studioStore contract so the
+    // Outliner/viewport/Inspector stay in sync for `kind: ltx`.
+    if (typeof window.studioStore?.select === 'function') {
+      window.studioStore.select([rel], { active: rel, mode: "translate", kind: 'ltx' });
+    }
     document.getElementById('ltxEditor').value = data.content;
     if (statusEl) {
       statusEl.style.color = '';
