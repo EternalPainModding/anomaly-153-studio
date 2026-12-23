@@ -68,182 +68,43 @@
   // double-click used to race two exports onto the same file),
   // and network/JSON failures land in the status line instead of
   // an unhandled rejection with no feedback.
-  function ensureModArchivePanel() {
-    let panel = document.getElementById("modArchivePanel");
-    if (panel) return panel;
-    panel = document.createElement("div");
-    panel.id = "modArchivePanel";
-    panel.style.cssText = "display:none;position:fixed;inset:0;z-index:100000;"
-      + "background:rgba(2,6,16,0.72);align-items:center;justify-content:center;";
-    panel.innerHTML = `
-      <div style="background:#202326;border:1px solid #7d8a5f;border-radius:10px;
-                  padding:16px 18px;width:min(480px,92vw);color:#e9e7de;
-                  display:flex;flex-direction:column;gap:8px;">
-        <div id="lblModArchiveTitle" style="font-weight:700;font-size:14px;color:#a9b287;">Export All Custom (.zip)</div>
-        <div id="lblModArchiveDesc" style="font-size:11px;color:#a3a49b;">
-          Packages all custom quests, dialogs, string tables and 3D
-          spawns into a Mod Organizer 2 / ModDB ready .zip under
-          <code>exports/</code> (local only, then downloaded).
-          An existing archive with the same filename is replaced.
-        </div>
-        <label style="font-size:11px;color:#bdbcb2;">Mod archive name
-          <input type="text" id="inpModArchiveName" class="search-box" maxlength="128"
-                 value="Anomaly_153_Custom_Quest_Mod"
-                 style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
-        </label>
-        <label style="font-size:11px;color:#bdbcb2;">Version
-          <input type="text" id="inpModArchiveVersion" class="search-box" maxlength="128"
-                 value="1.0.0"
-                 style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
-        </label>
-        <label style="font-size:11px;color:#bdbcb2;">Author (readme / meta.ini)
-          <input type="text" id="inpModArchiveAuthor" class="search-box" maxlength="4096"
-                 value="EternalPain"
-                 style="width:100%;padding:5px 6px;font-size:12px;margin-top:3px;box-sizing:border-box;">
-        </label>
-        <div id="lblModArchivePreview" style="font-size:11px;color:#a3a49b;font-family:monospace;"></div>
-        <div id="lblModArchiveStatus" style="font-size:11px;color:#bdbcb2;"></div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;">
-          <button type="button" class="btn" id="btnModArchiveClose" style="padding:5px 10px;font-size:12px;">Close</button>
-          <button type="button" class="btn primary" id="btnModArchiveExport" style="padding:5px 10px;font-size:12px;">Export .zip</button>
-        </div>
-      </div>`;
-    document.body.appendChild(panel);
-
-    const inpName = panel.querySelector("#inpModArchiveName");
-    const inpVersion = panel.querySelector("#inpModArchiveVersion");
-    const inpAuthor = panel.querySelector("#inpModArchiveAuthor");
-    const preview = panel.querySelector("#lblModArchivePreview");
-    const status = panel.querySelector("#lblModArchiveStatus");
-    const exportBtn = panel.querySelector("#btnModArchiveExport");
-    const validate = () => window.studioInputValidation.modArchiveValidateInput(
-      inpName.value, inpVersion.value, inpAuthor.value);
-    const refreshPreview = () => {
-      const v = validate();
-      preview.textContent = v.ok
-        ? `Will write exports/${v.zipFilename}`
-          + (v.sanitized ? " (name/version sanitized to this form)" : "")
-          + (v.authorDefaulted
-            ? " -- author empty, backend default author is used" : "")
-        : v.error;
-    };
-    panel._refreshModArchivePreview = refreshPreview;
-    [inpName, inpVersion, inpAuthor].forEach((el) =>
-      el.addEventListener("input", refreshPreview));
-    const close = () => { panel.style.display = "none"; };
-    panel.querySelector("#btnModArchiveClose")
-      .addEventListener("click", close);
-    panel.addEventListener("click", (ev) => {
-      if (ev.target === panel) close();
-    });
-    panel.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") close();
-    });
-    exportBtn.addEventListener("click", async () => {
-      const v = validate();
-      if (!v.ok) {
-        status.textContent = v.error;
-        status.style.color = "#d29a86";
-        return;
-      }
-      exportBtn.disabled = true;
-      status.textContent = "Exporting…";
-      status.style.color = "#bdbcb2";
-      try {
-        const res = await fetch("/api/quests/export_mod", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(panel._buildPayload
-            ? panel._buildPayload(v)
-            : {
-              mod_name: v.modName,
-              version: v.version,
-              author: v.author,
-              include_loadscreen: true,
-            }),
-        });
-        const out = await res.json().catch(() => ({}));
-        if (!res.ok || !out.ok || !out.download_url) {
-          throw new Error(out.error || `HTTP ${res.status}`);
-        }
-        const a = document.createElement("a");
-        a.href = out.download_url;
-        a.download = out.zip_filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        const warnings = Array.isArray(out.warnings) ? out.warnings : [];
-        if (panel._onExported) panel._onExported(out, warnings);
-        const fileCount = Array.isArray(out.included_files)
-          ? out.included_files.length : 0;
-        status.textContent =
-          `Created exports/${out.zip_filename} (${out.size_bytes} bytes, `
-          + `${fileCount} included file(s)).`
-          + (warnings.length
-            ? ` Warnings: ${warnings.join("; ")}` : "");
-        status.style.color = warnings.length ? "#d6a055" : "#a9b287";
-        (window.showStudioToast || console.log)(
-          `Local mod archive created: exports/${out.zip_filename} `
-          + `(${out.size_bytes} bytes, ${fileCount} file(s))`
-          + (warnings.length
-            ? `\nWarnings: ${warnings.join("; ")}` : ""),
-          warnings.length > 0);
-      } catch (err) {
-        status.textContent =
-          `Mod archive export failed: ${err.message || err}. `
-          + "Nothing was downloaded.";
-        status.style.color = "#d29a86";
-        (window.showStudioToast || console.error)(
-          `Mod archive export failed: ${err.message || err}`, true);
-      } finally {
-        exportBtn.disabled = false;
-      }
-    });
-    refreshPreview();
-    return panel;
-  }
-
+  // Paket AI / AJ: the mod-archive export panel (DOM, validation via
+  // frontend/modules/input_validation.js, POST /api/quests/export_mod and
+  // browser download) now lives entirely in frontend/modules/mod_archive_panel.js.
+  // These are thin call-time delegates -- the deferred module owns the
+  // single panel instance; window.* is read at call time because the
+  // module loads after this classic script (deferred ES module).
   function openModArchivePanel() {
-    const panel = ensureModArchivePanel();
-    panel._buildPayload = null;
-    panel._onExported = null;
-    panel.querySelector("#lblModArchiveTitle").textContent =
-      "Export All Custom (.zip)";
-    panel.querySelector("#lblModArchiveDesc").textContent =
-      "Packages all custom quests, dialogs, string tables and 3D "
-      + "spawns into a Mod Organizer 2 / ModDB ready .zip under "
-      + "exports/ (local only, then downloaded). An existing "
-      + "archive with the same filename is replaced.";
-    panel.querySelector("#inpModArchiveName").value =
-      "Anomaly_153_Custom_Quest_Mod";
-    panel.style.display = "flex";
-    panel._refreshModArchivePreview?.();
-    const inp = panel.querySelector("#inpModArchiveName");
-    inp.focus();
-    inp.select();
+    const p = window.studioModArchivePanel;
+    if (!p) return;
+    p.open({
+      title: "Export All Custom (.zip)",
+      desc: "Packages all custom quests, dialogs, string tables and 3D "
+        + "spawns into a Mod Organizer 2 / ModDB ready .zip under "
+        + "exports/ (local only, then downloaded). An existing archive "
+        + "with the same filename is replaced.",
+      modName: "Anomaly_153_Custom_Quest_Mod",
+      buildPayload: null,
+      onExported: null,
+    });
   }
 
-  // Paket AJ: single-quest export reuses this panel so name,
-  // version and author are editable with the same live preview
-  // and validation instead of hardcoded 1.0.0/EternalPain.
+  // Paket AJ: single-quest export reuses the shared panel so name,
+  // version and author are editable with the same live preview and
+  // validation instead of hardcoded 1.0.0/EternalPain.
   window.openSingleQuestExportPanel = function (opts) {
-    const panel = ensureModArchivePanel();
-    panel._buildPayload = opts.buildPayload;
-    panel._onExported = opts.onExported || null;
-    panel.querySelector("#lblModArchiveTitle").textContent =
-      `Export Single Quest (.zip): ${opts.questId}`;
-    panel.querySelector("#lblModArchiveDesc").textContent =
-      "Packages only this quest (plus its string table and "
-      + "custom 3D spawns) into a Mod Organizer 2 / ModDB ready "
-      + ".zip under exports/ (local only, then downloaded). "
-      + "An existing archive with the same filename is replaced.";
-    panel.querySelector("#inpModArchiveName").value = opts.modName;
-    panel.querySelector("#lblModArchiveStatus").textContent = "";
-    panel.style.display = "flex";
-    panel._refreshModArchivePreview?.();
-    const inp = panel.querySelector("#inpModArchiveName");
-    inp.focus();
-    inp.select();
+    const p = window.studioModArchivePanel;
+    if (!p || !opts) return;
+    p.open({
+      title: `Export Single Quest (.zip): ${opts.questId}`,
+      desc: "Packages only this quest (plus its string table and "
+        + "custom 3D spawns) into a Mod Organizer 2 / ModDB ready "
+        + ".zip under exports/ (local only, then downloaded). An existing "
+        + "archive with the same filename is replaced.",
+      modName: opts.modName,
+      buildPayload: typeof opts.buildPayload === "function" ? opts.buildPayload : null,
+      onExported: typeof opts.onExported === "function" ? opts.onExported : null,
+    });
   };
 
   function get3DScene() { return window.mapScene || (typeof mapScene !== "undefined" ? mapScene : null); }
@@ -4312,8 +4173,8 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
       window.exportSingleQuestMo2Zip();
     });
 
-    // Paket AI: panel instead of window.prompt (see
-    // ensureModArchivePanel).  Local disk + browser download only.
+    // Paket AI: shared mod-archive panel in frontend/modules/mod_archive_panel.js
+    // (local disk + browser download only).
     document.getElementById("btnExportModZip")?.addEventListener("click", () => {
       openModArchivePanel();
     });

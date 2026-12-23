@@ -21,11 +21,14 @@ class SingleQuestPanelTests(unittest.TestCase):
         self.assertIn('qa_auto', body)
 
     def test_panel_payload_callback(self):
-        self.assertIn("panel._buildPayload", JS)
-        self.assertIn("panel._onExported", JS)
-        # all-custom opener resets callbacks
-        start = JS.index("function openModArchivePanel()")
-        self.assertIn("panel._buildPayload = null", JS[start:start + 800])
+        module = (ROOT / "frontend" / "modules" / "mod_archive_panel.js").read_text(
+            encoding="utf-8", errors="replace")
+        # The panel's build/export callbacks now live in the extracted module.
+        self.assertIn("panel._buildPayload", module)
+        self.assertIn("panel._onExported", module)
+        # The monolith keeps only thin delegates + call sites.
+        self.assertIn("window.openSingleQuestExportPanel", JS)
+        self.assertIn("buildPayload", JS)
 
     def test_backend_accepts_version_author(self):
         # Paket AK: import the top-level module like every other

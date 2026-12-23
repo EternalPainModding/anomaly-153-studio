@@ -244,7 +244,7 @@ class ExportHttpStatusTest(unittest.TestCase):
         server = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
         block = server.split('if path == "/api/quests/export_mod":')[1][:400]
         self.assertIn("200 if res.get", block)
-        frontend = (ROOT / "frontend" / "studio_pro_tabs.js").read_text(encoding="utf-8")
+        frontend = (ROOT / "frontend" / "modules" / "mod_archive_panel.js").read_text(encoding="utf-8")
         self.assertIn("Mod archive export failed", frontend)
 
 

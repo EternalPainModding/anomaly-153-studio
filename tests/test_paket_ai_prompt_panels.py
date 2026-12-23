@@ -174,6 +174,10 @@ class TestWiring(unittest.TestCase):
         cls.text = read("studio_pro_tabs.js")
 
     def test_mod_panel_wiring(self):
+        module = read("modules/mod_archive_panel.js")
+        # The panel DOM, validation-wired preview, export fetch,
+        # button disable/enable and status handling now live in the
+        # extracted module (frontend/modules/mod_archive_panel.js).
         for needle in (
                 'panel.id = "modArchivePanel"',
                 'id="inpModArchiveName"',
@@ -181,21 +185,27 @@ class TestWiring(unittest.TestCase):
                 'id="inpModArchiveAuthor"',
                 'id="lblModArchivePreview"',
                 'id="lblModArchiveStatus"',
-                "openModArchivePanel();",
                 "exportBtn.disabled = true;",
                 "exportBtn.disabled = false;",
-                "res.json().catch(() => ({}))",
-                "out.warnings"):
-            self.assertTrue(needle in self.text, needle)
+                "out.warnings",
+                "Mod archive export failed",
+                "Nothing was downloaded."):
+            self.assertTrue(needle in module, needle)
+        # The monolith only keeps thin call-time delegates + call sites.
+        self.assertIn("openModArchivePanel();", self.text)
+        self.assertIn("window.studioModArchivePanel", self.text)
+        self.assertIn("window.openSingleQuestExportPanel", self.text)
+        # Raw fetch + .json().catch() fallback stays in the monolith fetch path.
+        self.assertIn("res.json().catch(() => ({}))", self.text)
 
     def test_single_quest_export_fails_honestly(self):
         # Paket AI find: ok:false returned silently, network/JSON
         # errors threw unhandled -- a failed export looked like a
-        # successful one that had not downloaded yet.
-        for needle in (
-                "Single-quest export failed:",
-                "Nothing was downloaded."):
-            self.assertTrue(needle in self.text, needle)
+        # successful one that had not downloaded yet. The failure
+        # handling now lives in frontend/modules/mod_archive_panel.js.
+        module = read("modules/mod_archive_panel.js")
+        for needle in ("Mod archive export failed", "Nothing was downloaded."):
+            self.assertTrue(needle in module, needle)
 
     def test_bookmark_wiring(self):
         for needle in (

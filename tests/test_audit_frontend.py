@@ -230,6 +230,27 @@ class Test3dBugs(unittest.TestCase):
         self.assertIn('deploy_target: "exports"', V010)
 
 
+class TestModArchivePanelExtracted(unittest.TestCase):
+    def test_mod_archive_panel_lives_in_its_own_module(self):
+        MOD = read("modules/mod_archive_panel.js")
+        PRO = read("studio_pro_tabs.js")
+        INDEX = read("index.html")
+        # Single implementation: factory + singleton + legacy names live in the module.
+        self.assertIn("export function createStudioModArchivePanel", MOD)
+        self.assertIn("window.studioModArchivePanel", MOD)
+        self.assertIn("window.openModArchivePanel", MOD)
+        self.assertIn("window.openSingleQuestExportPanel", MOD)
+        self.assertIn("/api/quests/export_mod", MOD)
+        self.assertIn("Will write exports/", MOD)
+        # The shell loads the module before the monoliths.
+        self.assertIn('/modules/mod_archive_panel.js', INDEX)
+        # The monolith no longer carries the inline panel DOM or its handlers.
+        self.assertNotIn("modArchivePanel", PRO)
+        self.assertNotIn("ensureModArchivePanel", PRO)
+        self.assertNotIn("panel.id = \"modArchivePanel\"", PRO)
+        self.assertNotIn("Will write exports/", PRO)
+
+
 class TestXssAndMisc(unittest.TestCase):
     def test_eden_numeric_fields_coerced(self):
         fn = PRO[PRO.index("function showEdenEntityInspector"):]
