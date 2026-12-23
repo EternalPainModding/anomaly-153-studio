@@ -1887,7 +1887,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
   // N-01: placed objects live in backend state; without this fetch the
   // list showed the init-time level's objects (usually 0) until the
   // first place on the new level returned the real list.
-  window.refreshPlacedObjectsForLevel?.(levelName);
+  window.refreshPlacedObjectsForLevel?.(levelName).then(() => renderPlacedList());
 
   // Automatically load the first batch of real textured 3D OGF models for spawns!
   if (document.getElementById('chkSpawnModels').checked) {
@@ -2321,6 +2321,45 @@ function renderSpawnList(spawns) {
       };
       container.appendChild(more);
     }
+  });
+}
+
+// M3.2: Placed Objects outliner on the left sidebar. Renders
+// window.placedStudioObjects (synced from the backend on level load /
+// place / delete) and writes each click through the shared
+// studioStore selection contract so Outliner, viewport ring/gizmo and
+// Inspector stay in sync for `kind: placed`.
+function renderPlacedList() {
+  const container = document.getElementById('placedList');
+  if (!container) return;
+  const badge = document.getElementById('placedCountBadge');
+  const objects = Array.isArray(window.placedStudioObjects) ? window.placedStudioObjects : [];
+  if (badge) badge.textContent = String(objects.length);
+  container.innerHTML = '';
+  if (!objects.length) {
+    const empty = document.createElement('div');
+    empty.className = 'list-item';
+    empty.style.cursor = 'default';
+    empty.innerHTML = '<div><strong>No placed objects</strong>'
+      + '<div class="sub">Place objects in the 3D viewport (R / palette) or import them from a project.</div></div>';
+    container.appendChild(empty);
+    return;
+  }
+  objects.forEach((obj) => {
+    const isSelected = window.selectedStudioObjectId === obj.id;
+    const div = document.createElement('div');
+    div.className = 'list-item' + (isSelected ? ' selected' : '');
+    div.title = `${obj.name || obj.id} [${obj.section || '-'}]`;
+    div.innerHTML = `<div class="spawn-main"><div class="spawn-name-row"><strong class="spawn-name">${escapeHtml(obj.name || obj.id)}</strong></div><div class="sub spawn-meta">${escapeHtml(obj.section || '-')} · ${Number(obj.x || 0).toFixed(1)}, ${Number(obj.y || 0).toFixed(1)}, ${Number(obj.z || 0).toFixed(1)}</div></div><span class="spawn-index">${String(obj.id).slice(-6)}</span>`;
+    div.onclick = () => {
+      if (typeof window.selectStudioPlaced3DObject === 'function') {
+        window.selectStudioPlaced3DObject(obj.id);
+      }
+      if (typeof window.studioStore?.select === 'function') {
+        window.studioStore.select([`placed:${obj.id}`], { active: `placed:${obj.id}`, mode: 'translate', kind: 'placed' });
+      }
+    };
+    container.appendChild(div);
   });
 }
 

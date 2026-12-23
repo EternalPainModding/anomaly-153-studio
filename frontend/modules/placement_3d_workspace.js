@@ -1083,6 +1083,7 @@ async function postPlacementAction(body) {
       renderPlaced3DObjectsOnMap();
       window.showStudioToast?.(`Place failed: ${window.studioBackendError(res)}`, true);
     }
+    window.renderPlacedList?.();
     return res;
   };
 
@@ -1187,6 +1188,7 @@ async function postPlacementAction(body) {
         `Delete failed: ${window.studioBackendError ? window.studioBackendError(res) : "backend error"}`,
         true);
     }
+    window.renderPlacedList?.();
     return res;
   };
 

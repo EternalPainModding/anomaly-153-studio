@@ -716,4 +716,20 @@ M3.2 stays `[~]` (Tab-1 target-pick sync and editor-UX coherence slices remain).
 
 **Verification:** `node --check frontend/modules/map_viewport.js` clean; `python3 -m unittest discover -s tests` → **1335 ran, OK (skipped=1, 0 failed)** (baseline 1335 ran; 0 regressions — frontend-only change, no Python tests added); `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, live non-zero WebGL canvas 1700×1208, Tab 2 ("3D World & Eden Placement") clickable. Screenshots in `/tmp/studio-browser-check/*.png`.
 
-M3.2 stays `[~]` (further editor-UX coherence slices remain: World toolbar rebuild per §4.1, placed Outliner to the left, slim Inspector, `#mapHud` removal).
+## Completed this round — M3.2 slice: Placed Objects outliner on the left sidebar (slice #2 per docs/EDITOR_UX_GUIDELINES.md Appendix B)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.2 `[~]` (Tab 2 3D World & Eden Placement end-to-end coherence & editor usability).
+
+**Root cause / goal:** The World tab's left outliner showed only "Levels" + "Level Spawns"; placed objects had no outliner presence, violating the M3.2 acceptance bullet "World tab uses Left Outliner (Level spawns + Placed objects) / Center viewport / Right Inspector" and the "placed-object list is not in the Inspector" rule.
+
+**Changes:**
+- `frontend/index.html` (+~10 lines): added a "Placed Objects" panel-header + `#placedList` list-scroll section to the `tab-map` left sidebar, below Level Spawns. Reuses existing `.list-scroll`/`.list-item`/`.selected` styling from `studio_index.css`.
+- `frontend/modules/map_viewport.js` (~+45 lines): added `renderPlacedList()` rendering `window.placedStudioObjects` into `#placedList` (empty state "No placed objects" when none). Each row click calls `window.selectStudioPlaced3DObject(id)` and writes through `window.studioStore.select([placed:<id>], { active, mode, kind: 'placed' })` so Outliner / viewport ring / Inspector stay in sync. Chained `renderPlacedList()` after `refreshPlacedObjectsForLevel` resolves on level load (slice #1's "no auto-select spawn 0" contract preserved).
+- `frontend/modules/placement_3d_workspace.js` (+2 calls): `placeStudio3DObject` and `deleteSelectedStudio3DObject` now call `window.renderPlacedList?.();` before returning so the left placed list stays in sync after place/delete/rollback.
+
+**Verification:**
+- `node --check frontend/modules/map_viewport.js frontend/modules/placement_3d_workspace.js` clean (`index.html` not node-checkable).
+- `python3 -m unittest discover -s tests` → **1335 ran, OK (skipped=1, 0 failed)** (baseline 1335 ran; frontend-only change, 0 regressions).
+- `studio-browser-check` → `ok: true`, 0 console/page/HTTP errors, live non-zero WebGL canvas 1700×1208, all tabs clickable incl. "2. 3D World & Eden Placement" (screenshots in /tmp/studio-browser-check/*.png).
+
+M3.2 stays `[~]`: World toolbar rebuild per §4.1, slim Inspector, `#mapHud` removal remain as further slices.
