@@ -634,8 +634,13 @@ class TestGizmoTransformExtracted(unittest.TestCase):
         self.assertNotIn("function fetchAiNodeSnap", MVP)
         self.assertNotIn("window._sdkAxisLock = 'XYZ';", MVP)
         # The legacy window names stay wired as thin delegates to the module.
+        # setGizmoMode delegates to gizmo.setGizmoMode (guarded; it no longer
+        # references the removed local `setGizmoMode` binding).
         self.assertIn("window.applySdkAxisLock = gizmo.applySdkAxisLock", MVP)
-        self.assertIn("window.setGizmoMode = setGizmoMode;", MVP)
+        self.assertIn("window.setGizmoMode = (mode) => {", MVP)
+        self.assertIn("gizmo?.setGizmoMode", MVP)
+        self.assertIn("gizmo.setGizmoMode(mode)", MVP)
+        self.assertNotIn("window.setGizmoMode = setGizmoMode;", MVP)
         self.assertIn("window.raycastGroundAt = gizmo.raycastGroundAt", MVP)
         self.assertIn("window.alignThreeObjectToNormal = gizmo.alignThreeObjectToNormal", MVP)
         self.assertIn("window.fetchAiNodeSnap = gizmo.fetchAiNodeSnap", MVP)

@@ -581,7 +581,9 @@ function initMap3D() {
   window.createThreeObjectFromOgfData = createThreeObjectFromOgfData;
   window.spawnSingle3DOgfInMap = spawnSingle3DOgfInMap;
   window.selectSpawn = selectSpawn;
-  window.setGizmoMode = setGizmoMode;
+  window.setGizmoMode = (mode) => {
+    if (typeof gizmo?.setGizmoMode === 'function') gizmo.setGizmoMode(mode);
+  };
   window.currentLevel = currentLevel;
   window.editorMode = editorMode;
   mapControls = new THREE.OrbitControls(mapCamera, mapRenderer.domElement);
