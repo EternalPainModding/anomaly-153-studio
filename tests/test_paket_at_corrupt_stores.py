@@ -97,7 +97,9 @@ class TestLegacyClaimReadPath(unittest.TestCase):
                     self.assertIn("legacy_spawn_claim_warning", data)
 
     def test_wiring_excludes_and_warns(self):
-        src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
+        src = (
+            ROOT / "backend" / "routes" / "level_spawns_read.py").read_text(
+            encoding="utf-8")
         self.assertIn("legacy_spawn_claim_warning", src)
         self.assertIn("legacy_claim_corrupt is None", src)
         # Claim meta stat is part of the response cache key, so

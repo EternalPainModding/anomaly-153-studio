@@ -79,7 +79,8 @@ class AtlasCapHonestyTests(unittest.TestCase):
         self.assertIn("dropped_indices", src)
 
     def test_server_sends_texture_header(self):
-        src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
+        src = (ROOT / "backend" / "routes" / "vfs_level.py").read_text(
+            encoding="utf-8")
         self.assertIn("X-Studio-Geom-Textures", src)
 
     def test_frontend_warns_on_dropped_textures(self):

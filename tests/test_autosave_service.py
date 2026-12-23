@@ -112,6 +112,30 @@ class TestAutosaveServiceModule(unittest.TestCase):
         self.assertEqual(asvc.bump_project_generation(), 2)
         self.assertEqual(asvc.get_project_generation(), 2)
 
+    def test_check_payload_project_guard_uses_facade_current_state(self):
+        """Rebinding autosave_service.CURRENT_STATE must steer the guard."""
+        import autosave_state as st  # noqa: PLC0415
+
+        shared = asvc.CURRENT_STATE
+        self.assertIs(shared, st.CURRENT_STATE)
+        patched = copy.deepcopy(asvc._default_state("patched_project"))
+        try:
+            asvc.CURRENT_STATE = patched
+            self.assertIsNot(asvc.CURRENT_STATE, st.CURRENT_STATE)
+            self.assertEqual(st.CURRENT_STATE.get("project"), "default")
+
+            err = asvc.check_payload_project_guard(
+                {"project": "patched_project", "project_generation": 0})
+            self.assertIsNone(err)
+
+            mismatch = asvc.check_payload_project_guard(
+                {"project": "still_default"})
+            self.assertIsNotNone(mismatch)
+            self.assertEqual(mismatch["code"], "PROJECT_MISMATCH")
+            self.assertEqual(mismatch["active_project"], "patched_project")
+        finally:
+            asvc.CURRENT_STATE = shared
+
     # --- save_autosave_payload ------------------------------------------
 
     def test_save_autosave_payload_rejects_non_dict(self):

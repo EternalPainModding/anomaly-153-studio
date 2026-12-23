@@ -31,6 +31,7 @@ import routes  # noqa: E402
 import export_service  # noqa: E402
 import spawn_check_service  # noqa: E402
 import quest_validation_service  # noqa: E402
+import placement_actions  # noqa: E402
 
 
 def _call(method, path, body=None):
@@ -76,6 +77,18 @@ class TestM21LivePathDelegation(unittest.TestCase):
             mock_validate.return_value = {"ok": True}
             status, data = _call("POST", "/api/quests/validate_graph", {})
             mock_validate.assert_called_once()
+            self.assertEqual(status, 200)
+            self.assertTrue(data.get("ok"))
+
+    def test_placement_action_hits_placement_actions(self):
+        """POST /api/placement/action calls placement_actions.handle_placement_action."""
+        with patch.object(
+            placement_actions, "handle_placement_action"
+        ) as mock_place:
+            mock_place.return_value = {"ok": True}
+            status, data = _call(
+                "POST", "/api/placement/action", {"op": "list"})
+            mock_place.assert_called_once()
             self.assertEqual(status, 200)
             self.assertTrue(data.get("ok"))
 

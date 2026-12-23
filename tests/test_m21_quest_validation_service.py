@@ -322,6 +322,24 @@ class TestValidator(unittest.TestCase):
         self.assertIn("kind_compiles", r)
 
 
+class TestFacadeAppendLogPatchability(unittest.TestCase):
+    """Graph validation logging must honor quest_validation_service.append_log patches."""
+
+    def test_validate_logs_through_facade_append_log(self):
+        calls: list = []
+
+        def fake_append_log(*args, **kwargs):
+            calls.append((args, kwargs))
+
+        with mock.patch.object(qvs, "append_log", fake_append_log):
+            qvs.validate_quest_or_dialog_graph(
+                {"id": "g", "nodes": [{"id": "a"}], "edges": []},
+                log_result=True,
+            )
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1].get("category"), "quest_validator")
+
+
 class TestV010ShimPatchability(unittest.TestCase):
     """v010 keeps its own shims; tests patching v010.<name> keep working."""
 

@@ -69,12 +69,26 @@ class TestServerDelegatesToRoutes(unittest.TestCase):
         """Every POST route group's handle_post is reachable via dispatch."""
         cases = [
             ("/api/qa_browser_report", routes.diagnostics),
+            ("/api/autosave", routes.diagnostics),
+            ("/api/undo", routes.diagnostics),
+            ("/api/redo", routes.diagnostics),
+            ("/api/save_particle", routes.diagnostics),
             ("/api/placement/action", routes.placement),
+            ("/api/save_spawns", routes.placement),
+            ("/api/play_in_engine", routes.placement),
             ("/api/quests/save", routes.quest_dialog),
+            ("/api/quests/export_mod", routes.quest_dialog),
+            ("/api/quests/typecheck", routes.quest_dialog),
+            ("/api/eden/save", routes.quest_dialog),
             ("/api/ogf/import_custom", routes.assets),
             ("/api/save_ltx", routes.ltx_dltx),
+            ("/api/ltx_overrides/delete", routes.ltx_dltx),
+            ("/api/ltx_overrides/restore", routes.ltx_dltx),
             ("/api/spawn_load_check", routes.export_preflight),
+            ("/api/pack_db", routes.export_preflight),
             ("/api/projects/create", routes.settings_projects),
+            ("/api/map/generate_smart_terrain", routes.studio_catalog),
+            ("/api/landscape/preset", routes.landscape_routes),
         ]
         for path, module in cases:
             with self.subTest(path=path):
@@ -88,10 +102,21 @@ class TestServerDelegatesToRoutes(unittest.TestCase):
         """Every GET route group's handle_get is reachable via dispatch."""
         cases = [
             ("/api/console_logs", routes.diagnostics),
+            ("/api/qa_hold_until_done", routes.diagnostics),
             ("/api/ogf_list", routes.vfs_level),
+            ("/api/texture/act/wpn.dds", routes.vfs_level),
+            ("/api/level_geom/l01_escape", routes.vfs_level),
             ("/api/quests/graph", routes.quest_dialog),
+            ("/api/quests/download_mod/demo.zip", routes.quest_dialog),
+            ("/api/eden/l01_escape", routes.quest_dialog),
             ("/api/ltx_overrides", routes.ltx_dltx),
+            ("/api/ltx_overrides/diff", routes.ltx_dltx),
+            ("/api/ltx/configs/demo.ltx", routes.ltx_dltx),
             ("/api/projects", routes.settings_projects),
+            ("/api/overview", routes.studio_catalog),
+            ("/api/addons", routes.studio_catalog),
+            ("/api/smart_terrains/l01_escape", routes.studio_catalog),
+            ("/api/level_spawns/l01_escape", routes.level_spawns_read),
         ]
         for path, module in cases:
             with self.subTest(path=path):
@@ -112,6 +137,54 @@ class TestServerDelegatesToRoutes(unittest.TestCase):
         self.assertNotIn(
             'path.startswith("/api/quests/dialog/")', src)
         self.assertNotIn('path == "/api/loadscreen_tips"', src)
+
+    def test_no_dead_inline_ltx_and_projects_get_copies_in_server(self):
+        """M2.2: LTX/settings GET routes must not linger as dead inline copies."""
+        src = pathlib.Path(server.__file__).read_text(encoding="utf-8")
+        self.assertNotIn('if path == "/api/projects":', src)
+        self.assertNotIn('if path == "/api/ltx_overrides":', src)
+        self.assertNotIn('if path == "/api/ltx_overrides/diff":', src)
+        self.assertNotIn('if path.startswith("/api/ltx/"):', src)
+
+    def test_no_dead_post_shim_copies_in_server(self):
+        """M2.2: POST paths delegated above must not repeat in dead shims."""
+        src = pathlib.Path(server.__file__).read_text(encoding="utf-8")
+        self.assertNotIn('if path == "/api/quests/export_mod":', src)
+        self.assertNotIn('if path == "/api/save_ltx":', src)
+        self.assertNotIn(
+            'if path in ("/api/ltx_overrides/delete", '
+            '"/api/ltx_overrides/restore"):', src)
+
+    def test_no_dead_inline_remaining_get_copies_in_server(self):
+        """M2.2: moved GET routes must not linger as inline copies in server.py."""
+        src = pathlib.Path(server.__file__).read_text(encoding="utf-8")
+        self.assertNotIn('if path == "/api/qa_hold_until_done":', src)
+        self.assertNotIn('path.startswith("/api/smart_terrains/")', src)
+        self.assertNotIn('path.startswith("/api/quests/download_mod/")', src)
+        self.assertNotIn('path.startswith("/api/eden/")', src)
+        self.assertNotIn('if path == "/api/overview":', src)
+        self.assertNotIn('if path == "/api/addons":', src)
+        self.assertNotIn('path.startswith("/api/texture/")', src)
+        self.assertNotIn('path.startswith("/api/level_geom/")', src)
+        self.assertNotIn('path.startswith("/api/level_spawns/")', src)
+
+    def test_no_dead_inline_remaining_post_copies_in_server(self):
+        """M2.2: moved POST routes must not linger as inline copies in server.py."""
+        src = pathlib.Path(server.__file__).read_text(encoding="utf-8")
+        self.assertNotIn('if path == "/api/qa_browser_report":', src)
+        self.assertNotIn('if path == "/api/autosave":', src)
+        self.assertNotIn('if path == "/api/undo":', src)
+        self.assertNotIn('if path == "/api/redo":', src)
+        self.assertNotIn('if path == "/api/save_particle":', src)
+        self.assertNotIn('if path == "/api/map/generate_smart_terrain":', src)
+        self.assertNotIn('if path == "/api/quests/typecheck":', src)
+        self.assertNotIn('if path == "/api/landscape/patch_5layers":', src)
+        self.assertNotIn('if path == "/api/eden/save":', src)
+        self.assertNotIn('if path == "/api/save_spawns":', src)
+        self.assertNotIn(
+            'if path in ("/api/play_in_engine", "/api/studio/play-in-engine"):',
+            src)
+        self.assertNotIn('if path == "/api/pack_db":', src)
 
 
 if __name__ == "__main__":

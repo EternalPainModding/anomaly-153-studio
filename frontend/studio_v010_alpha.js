@@ -98,13 +98,7 @@
       if (btnOgf && btnPack) tabsBar.insertBefore(btnOgf, btnPack);
     }
 
-    // Hide experimental segment switch buttons in v0.1.1-alpha release view to keep focus 100% on Must-Ship
-    document.querySelectorAll('.segment-switch-btn[data-segment="lab"], .segment-switch-btn[data-segment="all"]').forEach((b) => {
-      b.style.display = "none";
-    });
-    document.querySelectorAll('.nav-btn[data-segment="lab"]').forEach((b) => {
-      if (b.dataset.tab !== "ogf") b.style.display = "none";
-    });
+    window.studioSegmentNav?.syncCanonicalTabStrip?.(false);
 
     // Inject v0.1.1-alpha action cluster into header-right
     const hdrRight = document.querySelector(".header-right");

@@ -464,6 +464,56 @@ class TestExportEndToEnd(unittest.TestCase):
                             for p in deployed), f"deployed: {deployed}")
 
 
+class TestExportFacadePatchability(TestExportEndToEnd):
+    """Regression: extracted export_db0 reads patchable export_service names."""
+
+    def test_rebound_projects_and_exports_dirs(self):
+        alt_proj = self.root / "alt_projects"
+        alt_exp = self.root / "alt_exports"
+        (alt_proj / "default").mkdir(parents=True)
+        (alt_proj / "default" / "project.anomaly").write_text(
+            json.dumps({"project_id": "default"}), encoding="utf-8")
+        alt_exp.mkdir()
+        asvc.CURRENT_STATE["project"] = "default"
+        with mock.patch.object(es, "PROJECTS_DIR", alt_proj), \
+                mock.patch.object(es, "EXPORTS_DIR", alt_exp), \
+                mock.patch.object(es, "validate_write_target",
+                                  lambda p, **kw: alt_exp):
+            res = es.export_project_to_db0({
+                "project": "default", "mod_name": "AltMod",
+                "deploy_target": "exports",
+            })
+        self.assertTrue(res.get("ok"), res)
+        archive = res.get("archive_name")
+        self.assertTrue((alt_exp / archive).is_file(), res)
+        self.assertFalse((self.exp_dir / archive).exists())
+        self.assertTrue(
+            (alt_proj / "default" / "gamedata" / "configs" / "misc"
+             / "task").is_dir(), res)
+
+    def test_rebound_spawn_check_and_validate_write_target(self):
+        custom_out = self.root / "custom_mods_out"
+        custom_out.mkdir()
+        self._mock_get_vfs.return_value = _FakeVfs(
+            total_archives=1,
+            entries={f"k{i}": i for i in range(1001)},
+        )
+        vwt = mock.Mock(return_value=custom_out)
+        spawn = mock.Mock(return_value={
+            "ok": True, "pass_count": 1, "warn_count": 0,
+            "fail_count": 0, "checks": []})
+        with mock.patch.object(es, "validate_write_target", new=vwt), \
+                mock.patch.object(es, "run_spawn_and_load_check", new=spawn):
+            res = self._export({
+                "gq": {"title_text": "Good", "title_id": "gq_title",
+                       "descr_id": "gq_descr"}})
+        self.assertTrue(res.get("ok"), res)
+        vwt.assert_called()
+        spawn.assert_called_once()
+        self.assertEqual(Path(res["output_db0"]).parent.resolve(),
+                         custom_out.resolve())
+
+
 class TestV010ShimPatchable(unittest.TestCase):
     """v010's export shims stay separate and patchable via v010 namespace."""
 

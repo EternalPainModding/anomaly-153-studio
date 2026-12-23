@@ -21,8 +21,11 @@ the clone route reports an honest 503 instead of crashing, mirroring
 """
 from __future__ import annotations
 
+from pathlib import Path
 from urllib.parse import unquote
 
+from path_security import sanitize_component
+from studio_context import ROOT, STUDIO_DIR
 import autosave_service
 import v010_core_service
 import spawn_data_service
@@ -39,6 +42,13 @@ def _quest_logic_service():
     package)."""
     import server as _server  # noqa: PLC0415  (deferred until first call)
     return _server.quest_logic_service
+
+
+def _xray_typechecker_service():
+    """xray_typechecker_service lives in server.py; fetched lazily so tests
+    that patch ``server.xray_typechecker_service`` take effect."""
+    import server as _server  # noqa: PLC0415  (deferred until first call)
+    return _server.xray_typechecker_service
 
 
 def _story_campaign_presets_service():
@@ -150,6 +160,28 @@ def handle_get(handler, path, qs) -> bool:
         })
         return True
 
+    if path.startswith("/api/quests/download_mod/"):
+        zname = sanitize_component(
+            Path(unquote(path.split("/api/quests/download_mod/")[1])).name)
+        zpath = ROOT / "exports" / zname
+        if zpath.is_file():
+            raw = zpath.read_bytes()
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/zip")
+            handler.send_header(
+                "Content-Disposition", f'attachment; filename="{zname}"')
+            handler.send_header("Content-Length", str(len(raw)))
+            handler.end_headers()
+            handler.wfile.write(raw)
+            return True
+        handler.send_json({"ok": False, "error": "Archive not found"}, 404)
+        return True
+
+    if path.startswith("/api/eden/"):
+        lvl = unquote(path.split("/api/eden/")[1])
+        handler.send_json(_quest_logic_service().get_eden_campaign(lvl))
+        return True
+
     return False
 
 
@@ -255,6 +287,35 @@ def handle_post(handler, path, body) -> bool:
 
     if path == "/api/save_loadscreen_tip":
         handler.send_service_json(_quest_logic_service().save_loadscreen_tip(body))
+        return True
+
+    if path == "/api/quests/typecheck":
+        xts = _xray_typechecker_service()
+        if xts:
+            lvl = body.get("level") or body.get("level_name") or "l01_escape"
+            gdir = body.get("gamedata_dir")
+            if not gdir:
+                exp_root = STUDIO_DIR / "exports"
+                cand_dirs = (
+                    sorted(
+                        [d / "gamedata" for d in exp_root.iterdir()
+                         if d.is_dir() and (d / "gamedata").is_dir()],
+                        key=lambda p: p.stat().st_mtime, reverse=True)
+                    if exp_root.is_dir() else [])
+                lvl_match = [p for p in cand_dirs if lvl in p.parent.name]
+                gdir = str(
+                    lvl_match[0] if lvl_match
+                    else (cand_dirs[0] if cand_dirs
+                          else (exp_root / "gamedata")))
+            handler.send_json(xts.run_xray_mod_typechecker(gdir, lvl))
+        else:
+            handler.send_json(
+                {"ok": False, "error": "xray_typechecker_service not loaded"},
+                503)
+        return True
+
+    if path == "/api/eden/save":
+        handler.send_json(_quest_logic_service().save_eden_campaign(body))
         return True
 
     return False

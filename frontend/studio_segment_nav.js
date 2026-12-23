@@ -56,61 +56,21 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
 (function () {
   'use strict';
 
+  // Canonical v0.2 tab strip (docs/EDITOR_UX_GUIDELINES.md §2.2). One ordered
+  // row — no Core/Lab segment switcher splitting the header.
   const TAB_DEFINITIONS = [
-    // Segment 1: Core Modding Studio
-    {
-      tab: 'map',
-      segment: 'core',
-      label: '1. 3D World, AI-NavMesh & Zone Director',
-      i18nKey: 'tab_map'
-    },
-    {
-      tab: 'quests',
-      segment: 'core',
-      label: '2. Story, Dialog & Quest Node-Graph',
-      i18nKey: 'tab_quests'
-    },
-    {
-      tab: 'pack',
-      segment: 'core',
-      label: '3. 1-Click MO2 Export & Typechecker',
-      i18nKey: 'tab_pack'
-    },
-    {
-      tab: 'howto',
-      segment: 'core',
-      label: 'Handbook & Shortcuts (?)',
-      i18nKey: 'tab_howto'
-    },
-    {
-      tab: 'ogf',
-      segment: 'core',
-      label: '3. 3D Asset & OGF Viewer',
-      i18nKey: 'tab_ogf'
-    },
-    // Segment 2: Experimental / Raw Asset Lab
-    {
-      tab: 'ltx',
-      segment: 'lab',
-      label: 'Raw LTX/XML Editor [Alpha]',
-      i18nKey: 'tab_ltx'
-    },
-    {
-      tab: 'particles',
-      segment: 'lab',
-      label: '3D Particle Editor [Alpha]',
-      i18nKey: 'tab_particles'
-    },
-    {
-      tab: 'sdk07',
-      segment: 'lab',
-      label: 'Shaders, PPE & Engine Assets [Exp]',
-      i18nKey: 'tab_sdk07'
-    }
+    { tab: 'quests', segment: 'core', label: 'Story', i18nKey: 'tab_quests' },
+    { tab: 'map', segment: 'core', label: 'World', i18nKey: 'tab_map' },
+    { tab: 'ogf', segment: 'core', label: 'Assets', i18nKey: 'tab_ogf' },
+    { tab: 'ltx', segment: 'core', label: 'Config', i18nKey: 'tab_ltx' },
+    { tab: 'pack', segment: 'core', label: 'Export', i18nKey: 'tab_pack' },
+    { tab: 'howto', segment: 'core', label: 'Handbook', i18nKey: 'tab_howto' },
+    { tab: 'particles', segment: 'lab', label: 'Particles', i18nKey: 'tab_particles' },
+    { tab: 'sdk07', segment: 'lab', label: 'SDK 0.7', i18nKey: 'tab_sdk07' },
   ];
 
-  const CORE_TABS = new Set(['map', 'quests', 'ogf', 'pack', 'howto']);
-  const LAB_TABS = new Set(['ltx', 'particles', 'sdk07']);
+  const CORE_TABS = new Set(['quests', 'map', 'ogf', 'ltx', 'pack', 'howto']);
+  const LAB_TABS = new Set(['particles', 'sdk07']);
 
   let currentSegment = 'core'; // 'core' | 'lab' | 'all'
 
@@ -263,34 +223,11 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
     const navTabs = document.querySelector('.nav-tabs');
     if (!navTabs) return;
 
-    // 1. Insert Segment Switcher on the left of .nav-tabs
-    let segBar = document.getElementById('studioSegmentSwitcher');
-    if (!segBar) {
-      segBar = document.createElement('div');
-      segBar.id = 'studioSegmentSwitcher';
-      segBar.className = 'segment-switcher';
-      segBar.innerHTML = `
-        <button type="button" class="segment-switch-btn active" id="segBtnCore" data-segment="core" title="Shows core workspaces + Handbook">
-          Core Modding Studio
-        </button>
-        <button type="button" class="segment-switch-btn" id="segBtnLab" data-segment="lab" title="Show experimental and raw engine asset tabs">
-          Experimental / Raw Asset Lab
-        </button>
-        <button type="button" class="segment-switch-btn" id="segBtnAll" data-segment="all" title="Show all workspace tabs">
-          Show All
-        </button>
-      `;
-      navTabs.insertBefore(segBar, navTabs.firstChild);
+    // Remove legacy Core/Lab/Show All segment switcher if present from an older build.
+    const legacySeg = document.getElementById('studioSegmentSwitcher');
+    if (legacySeg) legacySeg.remove();
 
-      segBar.querySelectorAll('.segment-switch-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const targetSeg = btn.getAttribute('data-segment') || 'core';
-          setStudioSegment(targetSeg, true);
-        });
-      });
-    }
-
-    // 2. Map existing .nav-btn elements by their tab ID
+    // Map existing .nav-btn elements by their tab ID
     const existingButtons = Array.from(navTabs.querySelectorAll('.nav-btn'));
     const btnByTab = new Map();
     existingButtons.forEach(btn => {
@@ -348,39 +285,37 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
       window.dispatchEvent(new Event('resize'));
     };
 
-    // Apply default segment filter ('core')
-    setStudioSegment(currentSegment, false);
+    syncCanonicalTabStrip(false);
   }
 
-  function setStudioSegment(segment, switchActiveTabIfHidden) {
-    currentSegment = segment;
-    const segBar = document.getElementById('studioSegmentSwitcher');
-    if (segBar) {
-      segBar.querySelectorAll('.segment-switch-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.getAttribute('data-segment') === segment);
-      });
+  function labsEnabled() {
+    if (typeof document !== 'undefined' &&
+        document.body &&
+        document.body.classList.contains('rd-show-experimental-labs')) {
+      return true;
     }
+    if (typeof window !== 'undefined' &&
+        typeof window.studioStorageGet === 'function') {
+      return window.studioStorageGet('anomaly_studio_show_experimental_labs', '0') === '1';
+    }
+    return false;
+  }
 
+  function syncCanonicalTabStrip(switchActiveTabIfHidden) {
     const navButtons = Array.from(document.querySelectorAll('.nav-tabs .nav-btn'));
+    const showLab = labsEnabled();
     navButtons.forEach(btn => {
       const tabId = extractTabIdFromButton(btn);
-      const btnSeg = btn.dataset.segment || (CORE_TABS.has(tabId) ? 'core' : 'lab');
-      const isVisible =
-        segment === 'all' ||
-        (segment === 'core' && btnSeg === 'core') ||
-        (segment === 'lab' && btnSeg === 'lab');
+      const btnSeg = btn.dataset.segment || (LAB_TABS.has(tabId) ? 'lab' : 'core');
+      const isVisible = btnSeg !== 'lab' || showLab;
       btn.style.display = isVisible ? 'inline-flex' : 'none';
     });
+  }
 
-    if (switchActiveTabIfHidden) {
-      const activeBtn = navButtons.find(b => b.classList.contains('active'));
-      const activeTab = activeBtn ? extractTabIdFromButton(activeBtn) : 'map';
-      if (segment === 'core' && !CORE_TABS.has(activeTab)) {
-        window.switchTab('map');
-      } else if (segment === 'lab' && !LAB_TABS.has(activeTab)) {
-        window.switchTab('ogf');
-      }
-    }
+  // Backward-compatible hook: older code called setStudioSegment — now a no-op
+  // that only refreshes lab tab visibility.
+  function setStudioSegment(_segment, switchActiveTabIfHidden) {
+    syncCanonicalTabStrip(Boolean(switchActiveTabIfHidden));
   }
 
   // -------------------------------------------------------------------------
@@ -918,14 +853,17 @@ window.showStudioToast = function(msg, bodyOrIsError, maybeIsError) {
   }
 
   // Expose helper API globally
-  window.StudioSegmentNav = {
+  const api = {
     init: initStudioSegmentNav,
     setSegment: setStudioSegment,
+    syncCanonicalTabStrip,
     getSegment: () => currentSegment,
     triggerQuestItemCloner,
     triggerXrayPreFlightTypecheck,
     triggerPatch5Layers
   };
+  window.StudioSegmentNav = api;
+  window.studioSegmentNav = api;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initStudioSegmentNav);

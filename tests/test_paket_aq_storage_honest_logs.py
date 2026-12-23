@@ -130,7 +130,7 @@ class TestBackendHonesty(unittest.TestCase):
                 "Atlas disk-cache write failed"],
             "backend/export_bundle.py": [
                 "Quest-item template list unavailable"],
-            "backend/v010_core_service.py": [
+            "backend/debug_console_service.py": [
                 "Config-index clear failed during"],
             "backend/ogf_geometry.py": [
                 "ensure_vfs_file failed for meshes/"],

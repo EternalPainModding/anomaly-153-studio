@@ -33,6 +33,13 @@ def _boot_id() -> str:
     return getattr(server, "SERVER_BOOT_ID", "")
 
 
+def _index_dir():
+    """INDEX_DIR is re-exported on server.py; fetched lazily so tests that patch
+    ``server.INDEX_DIR`` take effect (server.py imports this package)."""
+    import server as _server  # noqa: PLC0415  (deferred until first call)
+    return _server.INDEX_DIR
+
+
 def _qa_enabled() -> bool:
     """QA_ENABLED lives in server.py; fetched lazily so tests that patch
     ``server.QA_ENABLED`` take effect (server.py imports this package)."""
@@ -69,7 +76,8 @@ def handle_get(handler, path, qs) -> bool:
 
     if path == "/api/qa_hold_until_done":
         if not _qa_enabled():
-            return False
+            handler._qa_gate()
+            return True
         t0 = time.time()
         init_logs = v010_core_service.get_logs(since_id=0).get("logs", [])
         max_init_id = max(
@@ -148,7 +156,8 @@ def handle_post(handler, path, body) -> bool:
 
     if path == "/api/qa_browser_report":
         if not _qa_enabled():
-            return False
+            handler._qa_gate()
+            return True
         from pathlib import Path  # noqa: PLC0415
 
         Path("/tmp/studio_qa_browser_report.json").write_text(
@@ -179,6 +188,84 @@ def handle_post(handler, path, body) -> bool:
             details=body.get("details"),
         )
         handler.send_json({"ok": True, "entry": entry})
+        return True
+
+    if path == "/api/autosave":
+        import autosave_service  # noqa: PLC0415 — live M2.4 path
+
+        res = autosave_service.save_autosave_payload(body)
+        handler.send_service_json(res)
+        return True
+
+    if path == "/api/undo":
+        import autosave_service  # noqa: PLC0415
+
+        guard = autosave_service.check_payload_project_guard(
+            body if isinstance(body, dict) else {})
+        if guard is not None:
+            handler.send_json(guard, 409)
+            return True
+        res = autosave_service.perform_undo()
+        handler.send_json(res, 200 if res.get("ok") else 400)
+        return True
+
+    if path == "/api/redo":
+        import autosave_service  # noqa: PLC0415
+
+        guard = autosave_service.check_payload_project_guard(
+            body if isinstance(body, dict) else {})
+        if guard is not None:
+            handler.send_json(guard, 409)
+            return True
+        res = autosave_service.perform_redo()
+        handler.send_json(res, 200 if res.get("ok") else 400)
+        return True
+
+    if path == "/api/save_particle":
+        from atomic_io import atomic_write_text  # noqa: PLC0415
+
+        pname = body.get("name", "")
+        if not isinstance(pname, str) or not pname.strip():
+            handler.send_json(
+                {"ok": False, "code": "BAD_REQUEST",
+                 "error": "Particle 'name' is required"}, 400)
+            return True
+        pname = pname.strip()
+        custom_p = _index_dir() / "particles_custom.json"
+        import server as _server  # noqa: PLC0415
+
+        with _server._SPAWN_WRITE_LOCK:
+            try:
+                ov = (
+                    json.loads(custom_p.read_text(encoding="utf-8"))
+                    if custom_p.is_file() else {})
+            except Exception:
+                handler.send_json(
+                    {"ok": False, "code": "PARTICLE_STORE_CORRUPT",
+                     "error": "particles_custom.json is corrupt; "
+                              "refusing to overwrite it"}, 500)
+                return True
+            if not isinstance(ov, dict):
+                handler.send_json(
+                    {"ok": False, "code": "PARTICLE_STORE_CORRUPT",
+                     "error": "particles_custom.json is not an object; "
+                              "refusing to overwrite it"}, 500)
+                return True
+            active_project = project_scope.active_project_id()
+            if any(isinstance(v, dict)
+                   and project_scope.entry_project(v) is None
+                   for v in ov.values()):
+                project_scope.backup_before_migration(custom_p)
+                project_scope.migrate_legacy_entries(
+                    ov.values(), active_project)
+            stored_particle = dict(body)
+            stored_particle[project_scope.PROJECT_TAG] = active_project
+            ov[pname] = stored_particle
+            custom_p.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(
+                custom_p, json.dumps(ov, indent=2, ensure_ascii=False),
+                backup=True)
+        handler.send_json({"ok": True, "name": pname})
         return True
 
     return False

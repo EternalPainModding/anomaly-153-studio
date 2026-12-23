@@ -120,11 +120,13 @@ class TestLtxOverrides(unittest.TestCase):
             self.assertEqual(report["ltx_override_count"], 0)
 
     def test_server_and_frontend_wiring(self):
-        server = (ROOT / "backend/server.py").read_text(encoding="utf-8")
-        self.assertIn("save_ltx_override", server)
-        self.assertIn('"/api/ltx_overrides"', server)
-        self.assertIn('"stored_in_project": True', server)
-        self.assertIn('"source": "project_override"', server)
+        ltx_routes = (
+            ROOT / "backend/routes/ltx_override_routes.py").read_text(
+            encoding="utf-8")
+        self.assertIn("save_ltx_override", ltx_routes)
+        self.assertIn('"/api/ltx_overrides"', ltx_routes)
+        self.assertIn('"stored_in_project": True', ltx_routes)
+        self.assertIn('"source": "project_override"', ltx_routes)
         index = read_shell_js()
         self.assertIn("exports as ${data.export_path}", index)
         self.assertIn("Project override (project", index)

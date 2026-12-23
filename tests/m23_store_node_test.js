@@ -88,15 +88,12 @@ check("setProjectGeneration updates and clears generation", () => {
   assert.strictEqual(s.getProject().generation, null);
 });
 
-check("project switch drops selection and history but keeps gizmo mode", () => {
+check("project switch drops selection but keeps gizmo mode", () => {
   const s = mkStore();
   s.select(["x"], { mode: "scale" });
-  s.push({ label: "h", undo: () => {}, redo: () => {} });
   s.syncMapSpawn({ level: "l01", spawns: [{ id: 1 }], selectedIndex: 0 });
   s.setProject("switched");
   assert.deepStrictEqual(s.getSelection(), { activeId: null, ids: [], mode: "scale", kind: null });
-  assert.strictEqual(s.canUndo(), false);
-  assert.strictEqual(s.canRedo(), false);
   assert.strictEqual(s.getProject().id, "switched");
   assert.strictEqual(s.getMapSpawn().level, null);
   assert.deepStrictEqual(s.getMapSpawn().spawns, []);
@@ -192,118 +189,31 @@ check("project switch resets kind", () => {
   assert.deepStrictEqual(s.getSelection(), { activeId: null, ids: [], mode: "translate", kind: null });
 });
 
-// ---------------- undo / redo ----------------
+// ---------------- history mirror (studioHistory) ----------------
 
-check("push records entry, canUndo true, canRedo false", () => {
+check("getState().history is empty without studioHistory (Node)", () => {
   const s = mkStore();
-  assert.strictEqual(s.push({ label: "place box", undo: () => {}, redo: () => {} }), `stamp-1000000`);
-  assert.strictEqual(s.canUndo(), true);
-  assert.strictEqual(s.canRedo(), false);
-  assert.deepStrictEqual(s.getState().history, { undoCount: 1, redoCount: 0, undoLabel: "place box", redoLabel: null });
+  assert.deepStrictEqual(s.getState().history, {
+    undoCount: 0, redoCount: 0, undoLabel: null, redoLabel: null,
+  });
 });
 
-check("undo reverts and redo reapplies with correct callbacks (round-trip)", () => {
-  const s = mkStore();
-  const log = [];
-  s.push({ label: "place box", undo: () => log.push("revert"), redo: () => log.push("re-apply") });
-  assert.deepStrictEqual(s.undo(), { ok: true, label: "place box" });
-  assert.deepStrictEqual(log, ["revert"]);
-  assert.strictEqual(s.canUndo(), false);
-  assert.strictEqual(s.canRedo(), true);
-  assert.deepStrictEqual(s.redo(), { ok: true, label: "place box" });
-  assert.deepStrictEqual(log, ["revert", "re-apply"]);
-  assert.strictEqual(s.canUndo(), true);
-  assert.strictEqual(s.canRedo(), false);
-});
-
-check("undo/redo on empty stacks report empty", () => {
-  const s = mkStore();
-  assert.deepStrictEqual(s.undo(), { ok: false, reason: "empty" });
-  assert.deepStrictEqual(s.redo(), { ok: false, reason: "empty" });
-  assert.strictEqual(s.canUndo(), false);
-  assert.strictEqual(s.canRedo(), false);
-});
-
-check("new edit after undo clears the redo stack", () => {
-  const s = mkStore();
-  s.push({ label: "one", undo: () => {}, redo: () => {} });
-  s.push({ label: "two", undo: () => {}, redo: () => {} });
-  assert.deepStrictEqual(s.undo(), { ok: true, label: "two" });
-  assert.strictEqual(s.canRedo(), true);
-  s.push({ label: "three", undo: () => {}, redo: () => {} });
-  assert.strictEqual(s.canRedo(), false);
-  assert.strictEqual(s.getState().history.undoLabel, "three");
-});
-
-check("undo limit trims oldest entries", () => {
-  const s = mkStore({ undoLimit: 2 });
-  s.push({ label: "e1", undo: () => {}, redo: () => {} });
-  s.push({ label: "e2", undo: () => {}, redo: () => {} });
-  s.push({ label: "e3", undo: () => {}, redo: () => {} });
-  assert.strictEqual(s.getState().history.undoCount, 2);
-  assert.deepStrictEqual(s.getState().history.undoLabel, "e3");
-});
-
-check("re-entrant undo while busy is rejected (busy)", () => {
-  const s = mkStore();
-  const inner = [];
-  s.push({ label: "a", undo: () => {}, redo: () => {} });
-  s.push({ label: "b", undo: () => { inner.push(s.undo()); }, redo: () => {} });
-  assert.deepStrictEqual(s.undo(), { ok: true, label: "b" });
-  assert.deepStrictEqual(inner, [{ ok: false, reason: "busy" }]);
-  assert.strictEqual(s.canUndo(), true);
-  assert.deepStrictEqual(s.undo(), { ok: true, label: "a" });
-  assert.deepStrictEqual(s.undo(), { ok: false, reason: "empty" });
-});
-
-check("throwing undo keeps the entry and reports error", () => {
-  const s = mkStore();
-  s.push({ label: "boom", undo: () => { throw new Error("kaboom"); }, redo: () => {} });
-  const r = s.undo();
-  assert.deepStrictEqual([r.ok, r.reason], [false, "error"]);
-  assert.match(String(r.message), /kaboom/);
-  assert.strictEqual(s.canUndo(), true); // entry kept on the stack
-  const r2 = s.undo();
-  assert.deepStrictEqual([r2.ok, r2.reason], [false, "error"]);
-  assert.strictEqual(s.canRedo(), false);
-});
-
-check("push validates entry, label, undo and redo", () => {
-  const s = mkStore();
-  assert.throws(() => s.push(null), /entry must be an object/);
-  assert.throws(() => s.push({}), /entry.label required/);
-  assert.throws(() => s.push({ label: "" }), /entry.label required/);
-  assert.throws(() => s.push({ label: "x", undo: "nope" }), /entry.undo must be a function/);
-  assert.throws(() => s.push({ label: "x", redo: 42 }), /entry.redo must be a function/);
-  assert.strictEqual(s.canUndo(), false); // nothing recorded after failed pushes
-});
-
-check("push returns custom id and stamps timestamp", () => {
-  const s = mkStore();
-  assert.match(s.push({ label: "h1", undo: () => {}, redo: () => {} }), /^stamp-1000000$/);
-  assert.strictEqual(s.push({ id: "custom-1", label: "h2", undo: () => {}, redo: () => {} }), "custom-1");
-});
-
-check("history counts and labels in getState after undo/redo", () => {
-  const s = mkStore();
-  s.push({ label: "first", undo: () => {}, redo: () => {} });
-  s.push({ label: "second", undo: () => {}, redo: () => {} });
-  assert.deepStrictEqual(s.getState().history, { undoCount: 2, redoCount: 0, undoLabel: "second", redoLabel: null });
-  s.undo();
-  assert.deepStrictEqual(s.getState().history, { undoCount: 1, redoCount: 1, undoLabel: "first", redoLabel: "second" });
-  s.redo();
-  assert.deepStrictEqual(s.getState().history, { undoCount: 2, redoCount: 0, undoLabel: "second", redoLabel: null });
-});
-
-check("clearHistory empties both stacks and emits clear", () => {
-  const s = mkStore();
-  const events = [];
-  s.subscribe((topic, payload) => events.push([topic, payload.action]));
-  s.push({ label: "x", undo: () => {}, redo: () => {} });
-  s.clearHistory();
-  assert.strictEqual(s.canUndo(), false);
-  assert.strictEqual(s.canRedo(), false);
-  assert.deepStrictEqual(events, [["history", "push"], ["history", "clear"]]);
+check("getState().history mirrors window.studioHistory when present", () => {
+  const prev = global.studioHistory;
+  global.studioHistory = {
+    state: () => ({
+      undoCount: 2, redoCount: 1, undoLabel: "Move spawn", redoLabel: "Place box",
+    }),
+  };
+  try {
+    const s = mkStore();
+    assert.deepStrictEqual(s.getState().history, {
+      undoCount: 2, redoCount: 1, undoLabel: "Move spawn", redoLabel: "Place box",
+    });
+  } finally {
+    if (prev === undefined) delete global.studioHistory;
+    else global.studioHistory = prev;
+  }
 });
 
 // ---------------- notifications ----------------
@@ -397,15 +307,13 @@ check("subscribe calls listener with topic and payload on each mutation", () => 
   s.subscribe((topic, payload) => events.push([topic, payload]));
   s.setProject("p1");
   s.select(["a"], { mode: "rotate" });
-  s.push({ label: "h", undo: () => {}, redo: () => {} });
   s.notify({ message: "n" });
-  assert.deepStrictEqual(events.map((e) => e[0]), ["project", "mapSpawn", "selection", "history", "notification"]);
+  assert.deepStrictEqual(events.map((e) => e[0]), ["project", "mapSpawn", "selection", "notification"]);
   assert.strictEqual(events[0][1].project.id, "p1");
   assert.strictEqual(events[0][1].previous, "default");
   assert.strictEqual(events[2][1].selection.activeId, "a");
-  assert.strictEqual(events[3][1].action, "push");
-  assert.strictEqual(events[4][1].action, "add");
-  assert.strictEqual(events[4][1].notifications.length, 1);
+  assert.strictEqual(events[3][1].action, "add");
+  assert.strictEqual(events[3][1].notifications.length, 1);
 });
 
 check("unsubscribe stops further events", () => {
@@ -467,14 +375,13 @@ check("getState returns the full shape", () => {
   const s = mkStore();
   s.setProject("prj", { generation: 3 });
   s.select(["x", "y"], { active: "x", mode: "scale" });
-  s.push({ label: "h1", undo: () => {}, redo: () => {} });
   s.notify({ level: "info", message: "n1" });
   s.syncMapSpawn({ level: "l01", spawns: [], selectedIndex: -1 });
   const st = s.getState();
   assert.deepStrictEqual(st.project, { id: "prj", generation: 3, loadedAt: null, dirty: false });
   assert.ok(st.mapSpawn);
   assert.deepStrictEqual(st.selection, { activeId: "x", ids: ["x", "y"], mode: "scale", kind: null });
-  assert.deepStrictEqual(st.history, { undoCount: 1, redoCount: 0, undoLabel: "h1", redoLabel: null });
+  assert.deepStrictEqual(st.history, { undoCount: 0, redoCount: 0, undoLabel: null, redoLabel: null });
   assert.strictEqual(st.notifications.length, 1);
   assert.strictEqual(st.notifications[0].message, "n1");
   // getState returns copies, not live references

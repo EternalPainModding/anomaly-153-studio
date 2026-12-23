@@ -249,15 +249,21 @@ async function postPlacementAction(body) {
 
   function inject3DPlacementBar() {
     const mapTab = document.getElementById("tab-map");
-    if (mapTab && !document.getElementById("v010PlacementBar")) {
-      const inspBody = mapTab.querySelector(".sidebar-right .inspector-body");
-      if (inspBody) {
-        const bar = document.createElement("div");
-        bar.id = "v010PlacementBar";
-        bar.className = "stat-card";
-        bar.style.cssText =
-          "display:flex;flex-direction:column;gap:6px;padding:10px;background:#202326;border:1px solid #174b50;border-left:3px solid #8ab8b8;font-size:11.5px;";
-        bar.innerHTML = `
+    if (!mapTab || document.getElementById("v010PlacementBar")) return;
+    const leftSidebar = mapTab.querySelector(".sidebar");
+    const inspBody = mapTab.querySelector(".sidebar-right .inspector-body");
+    if (!leftSidebar || !inspBody) return;
+
+    const shellStyle =
+      "display:flex;flex-direction:column;gap:6px;padding:10px;background:#202326;border:1px solid #174b50;border-left:3px solid #8ab8b8;font-size:11.5px;";
+
+    // M3.2 / EDITOR_UX_GUIDELINES §2.3: placement presets live in the left
+    // pane (with Place palette); selection multi-tools stay in the Inspector.
+    const leftBar = document.createElement("div");
+    leftBar.id = "v010PlacementBar";
+    leftBar.className = "stat-card";
+    leftBar.style.cssText = shellStyle + "margin:6px 8px;";
+    leftBar.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <strong style="color:#8ab8b8;">${tr("place_bar_title")}</strong>
             <span style="font-size:10px;color:#7d8a5f;font-family:monospace;">SDK 0.7 OGF + Raycast</span>
@@ -293,10 +299,20 @@ async function postPlacementAction(body) {
               <option value="">All groups</option>
             </select>
           </div>
-          <select id="selPlacedEntityList" class="search-box" multiple size="6" style="width:100%;padding:4px 6px;font-size:11px;" title="Placed objects. Ctrl/Cmd+click or Shift+click for multi-select (Set Group, Move, Rotate, Align, Distribute, Duplicate, Array, Copy, Hide, Solo and Delete Selected apply to all selected; scale needs a single selection).">
-            <option value="">-- Placed Objects (0) --</option>
-          </select>
-          <div id="lblPlacedSelection" style="font-size:10.5px;color:#a3a49b;">No placed object selected. Ctrl/Cmd+click in the list for multi-select.</div>
+        `;
+    const placePalette = document.getElementById("placePalette");
+    if (placePalette) {
+      leftSidebar.insertBefore(leftBar, placePalette.nextSibling);
+    } else {
+      leftSidebar.appendChild(leftBar);
+    }
+
+    const inspBar = document.createElement("div");
+    inspBar.id = "v010PlacementInspectorBar";
+    inspBar.className = "stat-card";
+    inspBar.style.cssText = shellStyle;
+    inspBar.innerHTML = `
+          <div id="lblPlacedSelection" style="font-size:10.5px;color:#a3a49b;">No placed object selected. Use the left Outliner or viewport.</div>
           <div id="lblPlacedScaleWarning" style="display:none;font-size:10.5px;color:#d6a055;border:1px solid #c58a3a;background:#4a3a20;border-radius:4px;padding:4px 6px;"></div>
           <label style="display:inline-flex;align-items:center;gap:5px;color:#a3a49b;cursor:pointer;font-size:11px;" title="Layer filter: non-matching placed objects are hidden in the 3D viewport (not deleted)">
             <input type="checkbox" id="chkPlacedHideFiltered"> Hide non-matching in 3D (layer filter)
@@ -353,16 +369,16 @@ async function postPlacementAction(body) {
             <button class="btn" id="btnSelectAllPlaced" style="padding:4px 8px;font-size:11px;" title="Select all placed objects matching the current search/group filter on this level (Ctrl+A). Clear the filter to select everything on the level.">Select All</button>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;">
-            <button class="btn" id="btnHidePlacedGroup" style="padding:4px 8px;font-size:11px;" title="Hide the selected placed objects in the 3D viewport (editor only, persisted, one undo step). They stay in the list -- marked [hidden] -- and in exports. Show them again with Solo/Show All or Undo.">Hide Selected</button>
-            <button class="btn" id="btnSoloPlacedGroup" style="padding:4px 8px;font-size:11px;" title="Solo: show only the selected placed objects in 3D, hide every other placed object on this level (editor only, persisted, one undo step). Hidden objects stay in the list and in exports.">Solo Selected</button>
+            <button class="btn" id="btnHidePlacedGroup" style="padding:4px 8px;font-size:11px;" title="Hide the selected placed objects in the 3D viewport (editor only, persisted, one undo step). They stay in the Outliner and in exports. Show them again with Solo/Show All or Undo.">Hide Selected</button>
+            <button class="btn" id="btnSoloPlacedGroup" style="padding:4px 8px;font-size:11px;" title="Solo: show only the selected placed objects in 3D, hide every other placed object on this level (editor only, persisted, one undo step). Hidden objects stay in the Outliner and in exports.">Solo Selected</button>
             <button class="btn" id="btnShowAllPlaced" style="padding:4px 8px;font-size:11px;" title="Show all placed objects on this level in 3D again (clears per-object hide; group hide below is separate). Editor only, one undo step.">Show All</button>
           </div>
           <div id="lblPlacedHiddenCount" style="display:none;font-size:10.5px;color:#a3a49b;"></div>
           <div id="placedGroupStateBox" style="border:1px solid #174b50;background:#1d2123;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
             <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Group visibility / lock (editor only)</div>
-            <div id="lblPlacedGroupStateTarget" style="font-size:10.5px;color:#a3a49b;">Pick a group in the group filter above to hide or lock it. Hidden/locked objects still export.</div>
+            <div id="lblPlacedGroupStateTarget" style="font-size:10.5px;color:#a3a49b;">Pick a group in the left group filter to hide or lock it. Hidden/locked objects still export.</div>
             <div style="display:flex;gap:12px;flex-wrap:wrap;">
-              <label style="display:inline-flex;align-items:center;gap:5px;color:#bdbcb2;cursor:pointer;font-size:11px;" title="Hide this group in the 3D viewport (persisted per level+group). Objects stay in the list and in exports.">
+              <label style="display:inline-flex;align-items:center;gap:5px;color:#bdbcb2;cursor:pointer;font-size:11px;" title="Hide this group in the 3D viewport (persisted per level+group). Objects stay in the Outliner and in exports.">
                 <input type="checkbox" id="chkPlacedGroupHidden" disabled> Hide group in 3D
               </label>
               <label style="display:inline-flex;align-items:center;gap:5px;color:#bdbcb2;cursor:pointer;font-size:11px;" title="Lock this group: its objects cannot be moved, renamed, reassigned or deleted until unlocked (persisted per level+group, enforced by the backend). Objects still export.">
@@ -386,7 +402,7 @@ async function postPlacementAction(body) {
           </div>
           <div id="lblLuaPlacerStatus3D" style="font-size:10.5px;color:#a9b287;font-family:monospace;display:none;padding:4px 6px;background:#2e3527;border:1px solid #51583b;border-radius:4px;"></div>
         `;
-        inspBody.insertBefore(bar, inspBody.children[1] || inspBody.firstChild);
+    inspBody.insertBefore(inspBar, inspBody.children[1] || inspBody.firstChild);
 
         document.getElementById("selPlacePreset")?.addEventListener("change", (ev) => {
           const val = ev.target.value || "";
@@ -434,32 +450,18 @@ async function postPlacementAction(body) {
         document.getElementById("btnDel3DObj")?.addEventListener("click", () => window.deleteSelectedStudio3DObject());
         document.getElementById("btnLuaPlacerSim3D")?.addEventListener("click", () => window.runLuaPlacerSimulation());
         document.getElementById("btnOpenLuaPlacerCode3D")?.addEventListener("click", () => window.openProjectManagerModal());
-        document.getElementById("selPlacedEntityList")?.addEventListener("change", (e) => {
-          // Paket N multi-select: Ctrl/Cmd/Shift+click in the list.
-          // The newly added object becomes the primary selection
-          // (inspector); Set Group applies to all selected.
-          const ids = [...e.target.selectedOptions]
-            .map((o) => o.value).filter(Boolean);
-          const prev = window.selectedStudioObjectIds || [];
-          const added = ids.filter((id) => !prev.includes(id));
-          window.selectedStudioObjectIds = ids;
-          const primary = added[added.length - 1] || ids[0] || null;
-          if (primary) {
-            window.selectStudioPlaced3DObject(primary, ids.length === 1,
-              { keepMulti: true });
-          } else {
-            window.selectedStudioObjectId = null;
-            renderPlaced3DObjectsOnMap();
-          }
-        });
         // Paket I: placed-object search/group/layer + quest binding.
         let _placedSearchTimer = null;
+        const syncPlacedOutlinerAndViewport = () => {
+          window.renderPlacedList?.();
+          renderPlaced3DObjectsOnMap();
+        };
         document.getElementById("inpPlacedSearch")?.addEventListener("input", () => {
           clearTimeout(_placedSearchTimer);
-          _placedSearchTimer = setTimeout(() => renderPlaced3DObjectsOnMap(), 150);
+          _placedSearchTimer = setTimeout(syncPlacedOutlinerAndViewport, 150);
         });
         document.getElementById("selPlacedGroupFilter")?.addEventListener("change", () => {
-          renderPlaced3DObjectsOnMap();
+          syncPlacedOutlinerAndViewport();
         });
         document.getElementById("chkPlacedHideFiltered")?.addEventListener("change", () => {
           renderPlaced3DObjectsOnMap();
@@ -518,8 +520,6 @@ async function postPlacementAction(body) {
         document.getElementById("btnBindQuestToSelected")?.addEventListener("click", () => {
           window.bindSelectedObjectToQuest?.();
         });
-      }
-    }
 
     // Enhance Tab 3 (3D Asset & OGF Viewer) with Custom .ogf Import & Quest Item Preview shortcuts
     const ogfTab = document.getElementById("tab-ogf");
@@ -785,6 +785,19 @@ async function postPlacementAction(body) {
       }
     }
     renderPlaced3DObjectsOnMap();
+    window.renderPlacedList?.();
+    if (typeof window.syncPlacedSelectionToStore === "function") {
+      window.syncPlacedSelectionToStore(id);
+    } else if (id && typeof window.studioStore?.select === "function") {
+      const placedId = `placed:${id}`;
+      window.studioStore.select([placedId], {
+        active: placedId,
+        mode: window.editorMode || "translate",
+        kind: "placed",
+      });
+    } else if (!id) {
+      window.studioStore?.clearSelection?.();
+    }
   };
 
   window.updateStudioObjectFromInspector = function () {
@@ -849,29 +862,7 @@ async function postPlacementAction(body) {
 
   function refreshPlacedEntityListDropdown() {
     refreshPlacedGroupOptions();
-    const filtered = filteredPlacedObjects();
-    const sel = document.getElementById("selPlacedEntityList");
-    if (!sel) return;
-    const total = (window.placedStudioObjects || []).length;
-    const byGroup = {};
-    filtered.forEach((o) => {
-      const g = o.group || "";
-      (byGroup[g] = byGroup[g] || []).push(o);
-    });
-    const selectedIds = new Set(effectiveSelectedPlacedIds());
-    const level = window.currentLevel || "l01_escape";
-    const opt = (o) =>
-      `<option value="${escapeHtml(o.id)}" ${selectedIds.has(o.id) ? "selected" : ""}>${escapeHtml(o.name)} [${escapeHtml(o.section)}${o.category ? " - " + escapeHtml(o.category) : ""}] (${escapeHtml(o.x)}, ${escapeHtml(o.y)}, ${escapeHtml(o.z)})${o.hidden === true ? " [hidden]" : ""}${groupStateSuffix(o.level || level, o.group || "")}</option>`;
-    sel.innerHTML =
-      `<option value="">-- Placed Objects (${filtered.length}${filtered.length !== total ? " of " + total : ""}) --</option>` +
-      Object.keys(byGroup).sort((a, b) =>
-        (a === "") - (b === "") || a.localeCompare(b))
-        .map((g) => {
-          const opts = byGroup[g].map(opt).join("");
-          return g
-            ? `<optgroup label="${escapeHtml(g)} (${byGroup[g].length})${groupStateSuffix(level, g)}">${opts}</optgroup>`
-            : opts;
-        }).join("");
+    window.renderPlacedList?.();
     window.refreshPlacedQuestBinding?.();
   }
 

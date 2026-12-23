@@ -171,10 +171,12 @@ class TestLtxOverrideStorage(unittest.TestCase):
 
 class TestServerFrontendWiring(unittest.TestCase):
     def test_diff_endpoint_and_panel_wired(self):
-        server = (ROOT / "backend/server.py").read_text(encoding="utf-8")
-        self.assertIn('"/api/ltx_overrides/diff"', server)
-        self.assertIn("ltx_override_diff", server)
-        self.assertIn("ltx_override_storage", server)
+        ltx_routes = (
+            ROOT / "backend/routes/ltx_override_routes.py").read_text(
+            encoding="utf-8")
+        self.assertIn('"/api/ltx_overrides/diff"', ltx_routes)
+        self.assertIn("ltx_override_diff", ltx_routes)
+        self.assertIn("ltx_override_storage", ltx_routes)
         index = read_shell_js()
         for marker in ("ltxDiffPanel", "showLtxDiff", "hideLtxDiff",
                        "/api/ltx_overrides/diff",
