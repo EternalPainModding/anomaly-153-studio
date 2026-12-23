@@ -895,4 +895,19 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `studio-browser-check` → **`ok: true`, webglSupported true, live WebGL canvas, all 6 tabs clickable incl. "3. 3D Asset & OGF Viewer", `pageErrors/consoleErrors/httpErrors: []`** (screenshots in `/tmp/studio-browser-check/*.png`).
 - `FEATURE_ROADMAP.md` M3.3 marked `[~]` → `[x]`.
 
-The next top-to-bottom item is **M3.4 `[ ]`** (LTX & DLTX Editor Full Workflow).
+## Completed this round — M3.4 slice 1: live LTX/DLTX section validation endpoint
+
+**Active item:** `FEATURE_ROADMAP.md` M3.4 `[~]` (large milestone; one clean slice per round until 100%).
+
+**Root cause / goal:** The LTX editor (Tab 3) can read/save overrides, but there is no live validation of `![section]` / `[section]` / `>key` syntax against the mounted base config. A plain duplicate of an existing base section (the `prom_9` engine-abort crash from docs/dltx-override-rules.md) ships silently into exports. M3.4 slice 1 adds the validation half: `POST /api/ltx/validate` reports plain-duplicate-section conflicts (engine abort) and `![section]` overrides-of-nothing warnings before anything is saved or exported.
+
+**Changes:**
+- `backend/routes/ltx_dltx.py` (~+170 lines): added `parse_ltx_sections(text)`, `validate_ltx_sections(sections, base_sections)` and `collect_base_sections(configs_dir)` (symlink-safe, file-capped base-config scan). New POST `/api/ltx/validate` handler takes `{path, content}`, validates the path (`.ltx` only, no traversal), scans the mounted `UNPACKED_DIR/configs` for base sections, parses the edited content's sections, and returns `{ok, conflicts, warnings, sections, base_section_count}`. Conflicts use code `DLTX_PLAIN_DUPLICATE_SECTION`; warnings use `DLTX_OVERRIDE_OF_NOTHING`. Auto-wired into live POST delegation (`server.py` already routes `/api/*` POST to `routes.ltx_dltx.handle_post`) — zero dead sidecar copies.
+- `tests/test_m34_ltx_validate.py` (new, 16 tests): pure parser/validator unit tests (plain/override headers, non-section lines ignored, conflict vs. warning vs. clean, mixed) + route tests via `server.dispatch_inprocess_request` with hermetic temp-dir base configs (conflict 200/ok:false, override-of-existing ok:true, override-of-unknown warning, new plain section ok, empty content, missing base dir, non-string content 400, non-.ltx 400, path traversal 400).
+
+**Verification:**
+- `py_compile` clean on `backend/routes/ltx_dltx.py` and `tests/test_m34_ltx_validate.py`.
+- Backend/route-only change → no frontend/JS changed, no `node --check` / browser check needed.
+- `python3 -m unittest discover -s tests` → **1369 ran, OK (skipped=1, 0 failed)** (baseline 1353 ran; +16 new tests, 0 regressions).
+
+`FEATURE_ROADMAP.md` M3.4 marked `[~]` → slices remain (typechecker wiring, conflict-warning UI, Reference Index / Export-pipeline wiring).

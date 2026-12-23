@@ -3,15 +3,138 @@
 Owns: LTX overrides list/diff (GET), save_ltx, and LTX override
 delete/restore.  Logic delegated to ``export_bundle``; config index
 cache is invalidated on any write/delete/restore (Paket X).
+
+M3.4 slice 1: adds POST ``/api/ltx/validate`` — live LTX/DLTX section
+syntax + conflict validation against the mounted base config, so a
+plain duplicate of an existing base section (engine abort, the
+``prom_9`` crash from docs/dltx-override-rules.md) and an override of
+nothing (``![section]`` for an unknown base section) are reported
+before anything is saved or exported.
 """
 from __future__ import annotations
 
+import os
+import re
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from path_security import PathTraversalError, safe_join
 import export_bundle
 import project_scope
 import config_index_service
+
+# --- LTX section syntax (M3.4 slice 1) --------------------------------------
+
+_SECTION_RE = re.compile(r"^\s*(!?)\[([^\]]+)\](?::[^\]]*)?\s*$")
+
+# Base config tree scanned for existing section names (capped walk).
+_BASE_CONFIG_FILE_CAP = 2000
+
+
+def parse_ltx_sections(text: str) -> List[Dict[str, Any]]:
+    """Parse LTX section headers from *text*.
+
+    Returns a list of dicts ``{"line_no": int, "section": str,
+    "is_override": bool, "parent": Optional[str]}`` in file order. Only
+    header lines are reported; bare keys and ``>key`` appends are
+    intentionally not sections.
+    """
+    sections: List[Dict[str, Any]] = []
+    for idx, line in enumerate(text.splitlines(), start=1):
+        m = _SECTION_RE.match(line)
+        if not m:
+            continue
+        bang, name = m.group(1), m.group(2)
+        sections.append({
+            "line_no": idx,
+            "section": name.strip(),
+            "is_override": bool(bang),
+        })
+    return sections
+
+
+def validate_ltx_sections(
+    sections: List[Dict[str, Any]],
+    base_sections: List[str],
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Return ``(conflicts, warnings)`` for edited LTX sections vs base.
+
+    *conflicts*: plain ``[section]`` redeclaring a section that already
+    exists in the mounted base config → engine abort
+    ("Duplicate section ... wasn't marked as override").
+    *warnings*: ``![section]`` for a section absent from the base config
+    → override of nothing; use a plain ``[section]`` for a new section.
+    """
+    base = set(base_sections)
+    conflicts: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, Any]] = []
+    for s in sections:
+        name = s["section"]
+        if not name:
+            continue
+        if s["is_override"]:
+            if name not in base:
+                warnings.append({
+                    "line_no": s["line_no"],
+                    "section": name,
+                    "code": "DLTX_OVERRIDE_OF_NOTHING",
+                    "message": (
+                        f"`![{name}]` overrides a section that does not "
+                        f"exist in the mounted base config; use a plain "
+                        f"`[{name}]` for a new section."
+                    ),
+                })
+        else:
+            if name in base:
+                conflicts.append({
+                    "line_no": s["line_no"],
+                    "section": name,
+                    "code": "DLTX_PLAIN_DUPLICATE_SECTION",
+                    "message": (
+                        f"Plain `[{name}]` redeclares a section that "
+                        f"already exists in the base config. Engine "
+                        f"abort: 'Duplicate section ... wasn't marked "
+                        f"as override'. Use `![{name}]`."
+                    ),
+                })
+    return conflicts, warnings
+
+
+def collect_base_sections(configs_dir: Path) -> List[str]:
+    """Collect every section name declared in the mounted base .ltx tree.
+
+    The walk is symlink-safe and file-capped so a huge or deep mounted
+    install cannot block the validation endpoint.  Returns a sorted list
+    of unique section names (both plain ``[section]`` and ``![section]``
+    count as existing base sections).
+    """
+    found: set = set()
+    if not configs_dir.is_dir() or configs_dir.is_symlink():
+        return []
+    count = 0
+    for dirpath, dirnames, filenames in os.walk(
+            configs_dir, followlinks=False):
+        dirnames[:] = sorted(
+            d for d in dirnames if not (Path(dirpath) / d).is_symlink())
+        for name in sorted(filenames):
+            if count >= _BASE_CONFIG_FILE_CAP:
+                break
+            if not name.lower().endswith(".ltx"):
+                continue
+            fp = Path(dirpath) / name
+            if fp.is_symlink() or not fp.is_file():
+                continue
+            count += 1
+            try:
+                text = fp.read_text(encoding="cp1251", errors="replace")
+            except OSError:
+                continue
+            for s in parse_ltx_sections(text):
+                if s["section"]:
+                    found.add(s["section"])
+        if count >= _BASE_CONFIG_FILE_CAP:
+            break
+    return sorted(found)
 
 
 def _root():
@@ -134,6 +257,61 @@ def handle_get(handler, path, qs) -> bool:
 
 
 def handle_post(handler, path, body) -> bool:
+    if path == "/api/ltx/validate":
+        body = body or {}
+        rel = body.get("path", "")
+        content = body.get("content", "")
+        if not isinstance(rel, str) or not isinstance(content, str):
+            handler.send_json(
+                {
+                    "ok": False,
+                    "code": "BAD_REQUEST",
+                    "error": "'path' and 'content' must be strings",
+                },
+                400,
+            )
+            return True
+        if not rel.lower().endswith(".ltx"):
+            handler.send_json(
+                {
+                    "ok": False,
+                    "code": "INVALID_LTX_PATH",
+                    "error": "Only .ltx files can be validated here",
+                },
+                400,
+            )
+            return True
+        try:
+            safe_join(_unpacked_dir() / "configs", rel)
+        except PathTraversalError:
+            handler.send_json(
+                {
+                    "ok": False,
+                    "code": "INVALID_LTX_PATH",
+                    "error": f"Invalid LTX path: {rel}",
+                },
+                400,
+            )
+            return True
+        try:
+            base_sections = collect_base_sections(
+                _unpacked_dir() / "configs")
+        except OSError:
+            base_sections = []
+        sections = parse_ltx_sections(content)
+        conflicts, warnings = validate_ltx_sections(sections, base_sections)
+        handler.send_json(
+            {
+                "ok": not conflicts,
+                "path": rel,
+                "conflicts": conflicts,
+                "warnings": warnings,
+                "sections": sections,
+                "base_section_count": len(base_sections),
+            }
+        )
+        return True
+
     if path == "/api/save_ltx":
         rel = body.get("path", "")
         content = body.get("content", "")

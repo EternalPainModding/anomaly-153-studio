@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""
+M3.4 slice 1: live LTX/DLTX section validation endpoint.
+
+Tests the pure section parser/validator plus the
+``POST /api/ltx/validate`` route wired through
+``backend/routes/ltx_dltx.py``.  All file I/O is hermetic (temp dirs;
+no local Anomaly install required).
+
+``backend/`` is on ``sys.path`` (same as server.py and every other
+backend test) so the route module's imports resolve.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT))
+
+from routes import ltx_dltx  # noqa: E402
+import server  # noqa: E402  (patch server.ROOT / server.UNPACKED_DIR)
+
+
+def _write(base: Path, rel: str, text: str) -> None:
+    target = base / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="cp1251")
+
+
+class TestParseLtxSections(unittest.TestCase):
+    def test_plain_and_override_headers(self):
+        text = "\n".join([
+            "; comment",
+            "",
+            "[stalker]",
+            "health = 100",
+            "![prom_9]",
+            "stalker_sim_squad_novice = 1",
+            "[dialogs]:parent",
+            ">files = x",
+            "  ![  spaced  ]   ",
+        ])
+        sections = ltx_dltx.parse_ltx_sections(text)
+        self.assertEqual(
+            [(s["section"], s["is_override"], s["line_no"]) for s in sections],
+            [("stalker", False, 3),
+             ("prom_9", True, 5),
+             ("dialogs", False, 7),
+             ("spaced", True, 9)],
+        )
+
+    def test_non_section_lines_ignored(self):
+        text = "health = 100\n>files = x\nstalker_sim_squad_novice = 1\n; comment\n"
+        self.assertEqual(ltx_dltx.parse_ltx_sections(text), [])
+
+
+class TestValidateLtxSections(unittest.TestCase):
+    def setUp(self):
+        self.base = ["prom_9", "grim_2", "stalker"]
+
+    def test_plain_duplicate_of_base_section_is_conflict(self):
+        sections = ltx_dltx.parse_ltx_sections("[prom_9]\nx = 1\n")
+        conflicts, warnings = ltx_dltx.validate_ltx_sections(sections, self.base)
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(conflicts[0]["code"], "DLTX_PLAIN_DUPLICATE_SECTION")
+        self.assertEqual(conflicts[0]["section"], "prom_9")
+        self.assertEqual(warnings, [])
+
+    def test_override_of_existing_section_is_clean(self):
+        sections = ltx_dltx.parse_ltx_sections("![prom_9]\nx = 1\n")
+        conflicts, warnings = ltx_dltx.validate_ltx_sections(sections, self.base)
+        self.assertEqual(conflicts, [])
+        self.assertEqual(warnings, [])
+
+    def test_override_of_unknown_section_is_warning(self):
+        sections = ltx_dltx.parse_ltx_sections("![prom_99]\nx = 1\n")
+        conflicts, warnings = ltx_dltx.validate_ltx_sections(sections, self.base)
+        self.assertEqual(conflicts, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0]["code"], "DLTX_OVERRIDE_OF_NOTHING")
+        self.assertEqual(warnings[0]["section"], "prom_99")
+
+    def test_plain_new_section_is_clean(self):
+        sections = ltx_dltx.parse_ltx_sections("[prom_11]\nx = 1\n")
+        conflicts, warnings = ltx_dltx.validate_ltx_sections(sections, self.base)
+        self.assertEqual(conflicts, [])
+        self.assertEqual(warnings, [])
+
+    def test_mixed_conflicts_and_warnings(self):
+        text = "\n".join([
+            "[prom_9]",          # conflict: plain duplicate
+            "![prom_99]",        # warning: override of nothing
+            "[prom_11]",         # clean: new plain section
+            "![stalker]",        # clean: override of existing
+        ])
+        sections = ltx_dltx.parse_ltx_sections(text)
+        conflicts, warnings = ltx_dltx.validate_ltx_sections(sections, self.base)
+        self.assertEqual([c["section"] for c in conflicts], ["prom_9"])
+        self.assertEqual([w["section"] for w in warnings], ["prom_99"])
+
+
+class TestLtxValidateRoute(unittest.TestCase):
+    def _base_configs(self, files):
+        tmp = TemporaryDirectory()
+        unpacked = Path(tmp.name) / "unpacked"
+        for rel, text in files.items():
+            _write(unpacked / "configs", rel, text)
+        return tmp, unpacked
+
+    def _dispatch(self, tmp, unpacked, content, path="mods/mymod.ltx"):
+        with mock.patch.object(server, "ROOT", Path(tmp.name)), \
+             mock.patch.object(server, "UNPACKED_DIR", unpacked):
+            status, _ctype, payload = server.dispatch_inprocess_request(
+                "POST", "/api/ltx/validate",
+                json.dumps({"path": path, "content": content}).encode("utf-8"))
+        return status, json.loads(payload)
+
+    def test_plain_duplicate_section_conflict(self):
+        tmp, unpacked = self._base_configs({
+            "misc/simulation.ltx": "[prom_9]\nstalker_sim_squad_novice = 1\n",
+        })
+        status, data = self._dispatch(tmp, unpacked,
+                                      "[prom_9]\nstalker_sim_squad_novice = 1\n")
+        self.assertEqual(status, 200)
+        self.assertFalse(data["ok"])
+        self.assertEqual(len(data["conflicts"]), 1)
+        self.assertEqual(data["conflicts"][0]["code"],
+                         "DLTX_PLAIN_DUPLICATE_SECTION")
+        self.assertEqual(data["conflicts"][0]["section"], "prom_9")
+        self.assertEqual(data["base_section_count"], 1)
+
+    def test_override_of_existing_section_is_ok(self):
+        tmp, unpacked = self._base_configs({
+            "misc/simulation.ltx": "[prom_9]\nstalker_sim_squad_novice = 1\n",
+        })
+        status, data = self._dispatch(tmp, unpacked,
+                                      "![prom_9]\nx = 1\n")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["conflicts"], [])
+        self.assertEqual(data["warnings"], [])
+
+    def test_override_of_unknown_section_warning(self):
+        tmp, unpacked = self._base_configs({
+            "misc/simulation.ltx": "[grim_2]\nx = 1\n",
+        })
+        status, data = self._dispatch(tmp, unpacked,
+                                      "![prom_99]\nx = 1\n")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])  # warnings don't fail validation
+        self.assertEqual(len(data["warnings"]), 1)
+        self.assertEqual(data["warnings"][0]["code"],
+                         "DLTX_OVERRIDE_OF_NOTHING")
+
+    def test_new_plain_section_is_ok(self):
+        tmp, unpacked = self._base_configs({
+            "misc/simulation.ltx": "[grim_2]\nx = 1\n",
+        })
+        status, data = self._dispatch(tmp, unpacked,
+                                      "[prom_11]\nx = 1\n")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["conflicts"], [])
+
+    def test_empty_content_is_ok(self):
+        tmp, unpacked = self._base_configs({})
+        status, data = self._dispatch(tmp, unpacked, "")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["sections"], [])
+        self.assertEqual(data["base_section_count"], 0)
+
+    def test_missing_base_config_dir_is_ok(self):
+        tmp = TemporaryDirectory()
+        status, data = self._dispatch(tmp, Path(tmp.name) / "unpacked",
+                                      "[prom_9]\nx = 1\n")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["base_section_count"], 0)
+
+    def test_non_string_content_rejected(self):
+        tmp, unpacked = self._base_configs({})
+        with mock.patch.object(server, "ROOT", Path(tmp.name)), \
+             mock.patch.object(server, "UNPACKED_DIR", unpacked):
+            status, _ctype, payload = server.dispatch_inprocess_request(
+                "POST", "/api/ltx/validate",
+                json.dumps({"path": "x.ltx", "content": 123}).encode("utf-8"))
+        self.assertEqual(status, 400)
+        self.assertFalse(json.loads(payload)["ok"])
+
+    def test_non_ltx_rejected(self):
+        tmp, unpacked = self._base_configs({})
+        status, data = self._dispatch(tmp, unpacked, "[x]\n", path="x.txt")
+        self.assertEqual(status, 400)
+        self.assertFalse(data["ok"])
+
+    def test_path_traversal_rejected(self):
+        tmp, unpacked = self._base_configs({})
+        status, data = self._dispatch(tmp, unpacked, "[x]\n",
+                                      path="../../../etc/passwd.ltx")
+        self.assertEqual(status, 400)
+        self.assertFalse(data["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()
