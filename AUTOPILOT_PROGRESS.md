@@ -876,4 +876,23 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `py_compile` clean on `tests/test_m33_ogf_handoff.py`.
 - `python3 -m unittest discover -s tests` → **1351 ran, OK (skipped=1, 0 failed)** (baseline 1349; +2 new runner tests, 0 regressions).
 - `studio-browser-check` → **`ok: true`, webglSupported true, live WebGL canvas, `clickedTabs` includes "3. 3D Asset & OGF Viewer", `pageErrors/consoleErrors/httpErrors: []`** (screenshots in `/tmp/studio-browser-check/*.png`).
-- M3.3 stays `[~]` (`.dds` previewing slice remains).
+- M3.3 `[x]` — slice 1 (OGF → 3D placement handoff) completed previous round; see slice 1 entry above.
+
+## Completed this round — M3.3 slice 2: `.dds` texture previewing in the OGF/DDS asset viewer — `[x]` (M3.3 now 100%)
+
+**Root cause / goal:** The OGF asset viewer (M3.3 Tab 3) listed `.dds` texture names as plain text but had no real image preview, contradicting "fast, reliable `.dds` previewing ... with honest fallbacks." The backend already serves DDS→PNG via the existing `/api/texture/<rel>` route (`texture_pipeline.load_texture_bytes`, Pillow) — no backend change needed. Added real texture image swatches to the OGF inspector with an honest grey-box fallback on 404/missing/Pillow-unavailable.
+
+**Changes:**
+- `frontend/modules/ogf_viewer_tab.js` (~305 → 362 lines, +57): added pure helpers `ogfTextureUrl(texture, levelName)` (builds `/api/texture/<rel>?level=...`), `renderOgfTextureRow(t, levelName)` (renders a 52×52 image swatch fetched from `/api/texture/` plus the texture name + shader, HTML-escaped), and `ogfTextureMissing(img)` (replaces a broken image with a grey dashed box so the inspector stays readable). The inspector textures section now renders each `.dds` as a real image swatch with `onerror` fallback, or `—` when there are no textures. Exposed `window.ogfTextureUrl` / `window.ogfTextureMissing` / `window.renderOgfTextureRow` in-browser; named-exported the helpers for headless Node testing.
+- New `tests/m33_dds_preview_node_test.js` (8 real logic checks under Node via dynamic import): URL building with/without level, backslash/space encoding, empty texture → empty string, texture row renders img src + name + shader, unsafe text is escaped (no HTML injection), missing texture/shader degrade gracefully, `ogfTextureMissing` grey-box fallback.
+- New `tests/test_m33_dds_preview.py` (2 tests): Node suite runner + `node --check` syntax.
+
+**Verification:**
+- `node --check frontend/modules/ogf_viewer_tab.js` clean; `node --check tests/m33_dds_preview_node_test.js` clean.
+- `node tests/m33_dds_preview_node_test.js` → `DDS_PREVIEW_NODE_TESTS_PASS 8`, exit 0.
+- `py_compile` clean on `tests/test_m33_dds_preview.py`.
+- `python3 -m unittest discover -s tests` → **1353 ran, OK (skipped=1, 0 failed)** (baseline 1351 ran at M3.3 slice 1; +2 new tests, 0 regressions). The "Exception: no vfs in tests" traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated.
+- `studio-browser-check` → **`ok: true`, webglSupported true, live WebGL canvas, all 6 tabs clickable incl. "3. 3D Asset & OGF Viewer", `pageErrors/consoleErrors/httpErrors: []`** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `FEATURE_ROADMAP.md` M3.3 marked `[~]` → `[x]`.
+
+The next top-to-bottom item is **M3.4 `[ ]`** (LTX & DLTX Editor Full Workflow).

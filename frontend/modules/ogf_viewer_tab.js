@@ -164,6 +164,47 @@ function reloadCurrentOgf() {
   if (currentOgfPath) loadOgfModel(currentOgfPath);
 }
 
+// Build the /api/texture/<rel> URL for a .dds texture (DDS->PNG conversion
+// happens server-side via texture_pipeline.load_texture_bytes; the frontend
+// just renders the resulting image with an honest fallback on 404/missing).
+function ogfTextureUrl(texture, levelName) {
+  if (!texture) return "";
+  return `/api/texture/${encodeURIComponent(String(texture))}` + (levelName ? `?level=${encodeURIComponent(String(levelName))}` : '');
+}
+
+// One texture row: real .dds image swatch (fetched from /api/texture/) with a
+// grey-box fallback when the texture is missing / Pillow unavailable / 404,
+// plus the texture name and shader. Honest preview — never invents a texture.
+function renderOgfTextureRow(t, levelName) {
+  const tex = escapeHtml(String(t.texture || ""));
+  const shader = escapeHtml(String(t.shader || ""));
+  const url = ogfTextureUrl(t.texture, levelName);
+  return `
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+      <div style="width:52px;height:52px;background:#1a1c1f;border:1px solid #3b3f44;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;">
+        <img src="${url}" style="max-width:100%;max-height:100%;display:block;" onerror="window.ogfTextureMissing?.(this)" alt="${tex}" />
+      </div>
+      <div style="font-size:10px;line-height:1.25;"><code>${tex}</code> <span style="color:var(--accent)">[${shader}]</span></div>
+    </div>`;
+}
+
+// Honest fallback for a texture image that failed to load (missing .dds,
+// Pillow not installed, or 404): replace the broken image with a grey box so
+// the inspector stays readable instead of showing broken-image icons.
+function ogfTextureMissing(img) {
+  try {
+    img.onerror = null;
+    img.parentElement.innerHTML = '<div style="width:34px;height:34px;border:1px dashed #555;border-radius:3px;background:#24262a;"></div>';
+  } catch (e) {
+    // no-op: never break the inspector on a bad texture
+  }
+}
+if (typeof window !== "undefined") {
+  window.ogfTextureUrl = ogfTextureUrl;
+  window.ogfTextureMissing = ogfTextureMissing;
+  window.renderOgfTextureRow = renderOgfTextureRow;
+}
+
 async function loadOgfModel(rel, levelHint = null, opts = null) {
   currentOgfPath = rel;
   document.getElementById('ogfTitle').textContent = rel;
@@ -259,9 +300,9 @@ async function loadOgfModel(rel, levelHint = null, opts = null) {
       <div style="color:var(--text-muted);font-size:11px;">Vertices / Triangles / Submeshes</div>
       <div class="val">${data.vertex_count.toLocaleString('en-US')} Verts · ${data.face_count.toLocaleString('en-US')} Tris · ${(data.children||[]).length} Submeshes</div>
     </div>
-    <div class="stat-card">
+    <div class="stat-card" style="max-height:210px;overflow-y:auto;">
       <div style="color:var(--text-muted);font-size:11px;margin-bottom:6px;">Textures (.dds) & Shaders (${data.textures.length})</div>
-      ${data.textures.map(t => `<div style="margin-bottom:5px;"><code>${escapeHtml(t.texture)}</code> <span style="color:var(--accent)">[${escapeHtml(t.shader)}]</span></div>`).join('') || '<div>—</div>'}
+      ${data.textures.map(t => renderOgfTextureRow(t, levelHint)).join('') || '<div>—</div>'}
     </div>
     <div class="stat-card">
       <div style="color:var(--text-muted);font-size:11px;margin-bottom:6px;">Skeleton Bones (${data.bones.length})</div>
@@ -307,6 +348,7 @@ function placeIn3DWorld(rel = currentOgfPath) {
   }
 }
 export function createStub() { return {}; }
+export { ogfTextureUrl, renderOgfTextureRow, ogfTextureMissing };
 if (typeof window !== "undefined") {
   publishOgfViewportGlobals();
   window.initOgf3D = initOgf3D;
