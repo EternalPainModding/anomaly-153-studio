@@ -28,8 +28,8 @@ import config_index_service
 _SECTION_RE = re.compile(
     r"^\s*(!?)\[([^\]]+)\](?::[^\]]*)?\s*(?:;.*)?\s*$")
 
-# Base config tree scanned for existing section names (capped walk).
-_BASE_CONFIG_FILE_CAP = 2000
+# In-process cache: full mounted-config scan (invalidated by mtime signature).
+_BASE_SECTION_SCAN_CACHE: Dict[str, Dict[str, Any]] = {}
 
 
 def parse_ltx_sections(text: str) -> List[Dict[str, Any]]:
@@ -107,99 +107,100 @@ def validate_ltx_sections(
     return conflicts, warnings
 
 
-def section_names_in_mounted_ltx(
-    configs_dir: Path,
-    rel: str,
-) -> set[str]:
-    """Section headers declared in the mounted base file at *rel* (if any)."""
-    try:
-        fp = safe_join(configs_dir, rel)
-    except PathTraversalError:
-        return set()
-    if fp.is_symlink() or not fp.is_file():
-        return set()
-    try:
-        text = fp.read_text(encoding="cp1251", errors="replace")
-    except OSError:
-        return set()
+def _norm_ltx_rel(rel: str) -> str:
+    return rel.replace("\\", "/").lstrip("./")
+
+
+def _empty_base_scan() -> Dict[str, Any]:
     return {
-        s["section"]
-        for s in parse_ltx_sections(text)
-        if s["section"]
+        "sections": [],
+        "section_to_files": {},
+        "ltx_files_scanned": 0,
+        "truncated": False,
     }
 
 
-def validate_ltx_content(
-    rel: str,
-    sections: List[Dict[str, Any]],
-    base_sections: List[str],
-    *,
-    configs_dir: Optional[Path] = None,
-) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Validate edited LTX for save/export pre-flight.
-
-    ``mod_*.ltx`` DLTX patches use the full merged base section list.
-    Full-file project overrides exclude sections declared in the mounted
-    target file so an unchanged base ``.ltx`` is not blocked as a
-    duplicate of itself; cross-file plain duplicates and
-    ``![section]``-of-nothing warnings still apply per
-    ``docs/dltx-override-rules.md``.
-    """
-    if is_mod_dltx_patch(rel):
-        return validate_ltx_sections(sections, base_sections)
-    exclude: set[str] = set()
-    if configs_dir is not None:
-        exclude = section_names_in_mounted_ltx(configs_dir, rel)
-    base_for_check = [s for s in base_sections if s not in exclude]
-    return validate_ltx_sections(sections, base_for_check)
+def invalidate_base_section_scan_cache(configs_dir: Path | None = None) -> None:
+    """Drop cached base scans (whole tree or one mount root)."""
+    if configs_dir is None:
+        _BASE_SECTION_SCAN_CACHE.clear()
+        return
+    key = str(configs_dir.resolve())
+    _BASE_SECTION_SCAN_CACHE.pop(key, None)
 
 
-def scan_base_config_sections(configs_dir: Path) -> Dict[str, Any]:
-    """Scan mounted ``configs`` for section names + scan metadata.
-
-    The walk is symlink-safe and file-capped so a huge mount cannot block
-    the validation endpoint.  When the cap is hit, ``truncated`` is true
-    so callers can surface incomplete base knowledge to the editor.
-    """
-    found: set = set()
-    truncated = False
+def _ltx_scan_signature(configs_dir: Path) -> frozenset[tuple[str, int]]:
+    """Per-file mtimes for every mounted ``.ltx`` under *configs_dir*."""
+    entries: list[tuple[str, int]] = []
     if not configs_dir.is_dir() or configs_dir.is_symlink():
-        return {
-            "sections": [],
-            "ltx_files_scanned": 0,
-            "ltx_file_cap": _BASE_CONFIG_FILE_CAP,
-            "truncated": False,
-        }
-    count = 0
+        return frozenset()
     for dirpath, dirnames, filenames in os.walk(
             configs_dir, followlinks=False):
         dirnames[:] = sorted(
             d for d in dirnames if not (Path(dirpath) / d).is_symlink())
         for name in sorted(filenames):
-            if count >= _BASE_CONFIG_FILE_CAP:
-                truncated = True
-                break
             if not name.lower().endswith(".ltx"):
                 continue
             fp = Path(dirpath) / name
             if fp.is_symlink() or not fp.is_file():
                 continue
+            rel = fp.relative_to(configs_dir).as_posix()
+            try:
+                mtime_ns = fp.stat().st_mtime_ns
+            except OSError:
+                continue
+            entries.append((rel, mtime_ns))
+    return frozenset(entries)
+
+
+def _scan_base_config_sections_uncached(configs_dir: Path) -> Dict[str, Any]:
+    """Walk every mounted ``.ltx`` and map sections → declaring files."""
+    section_to_files: Dict[str, set[str]] = {}
+    count = 0
+    if not configs_dir.is_dir() or configs_dir.is_symlink():
+        return _empty_base_scan()
+    for dirpath, dirnames, filenames in os.walk(
+            configs_dir, followlinks=False):
+        dirnames[:] = sorted(
+            d for d in dirnames if not (Path(dirpath) / d).is_symlink())
+        for name in sorted(filenames):
+            if not name.lower().endswith(".ltx"):
+                continue
+            fp = Path(dirpath) / name
+            if fp.is_symlink() or not fp.is_file():
+                continue
+            rel = fp.relative_to(configs_dir).as_posix()
             count += 1
             try:
                 text = fp.read_text(encoding="cp1251", errors="replace")
             except OSError:
                 continue
             for s in parse_ltx_sections(text):
-                if s["section"]:
-                    found.add(s["section"])
-        if truncated:
-            break
-    return {
-        "sections": sorted(found),
-        "ltx_files_scanned": count,
-        "ltx_file_cap": _BASE_CONFIG_FILE_CAP,
-        "truncated": truncated,
+                sec = s["section"]
+                if not sec:
+                    continue
+                section_to_files.setdefault(sec, set()).add(rel)
+    serializable = {
+        sec: sorted(paths) for sec, paths in section_to_files.items()
     }
+    return {
+        "sections": sorted(section_to_files.keys()),
+        "section_to_files": serializable,
+        "ltx_files_scanned": count,
+        "truncated": False,
+    }
+
+
+def scan_base_config_sections(configs_dir: Path) -> Dict[str, Any]:
+    """Full mounted-config scan with an mtime signature cache."""
+    key = str(configs_dir.resolve())
+    signature = _ltx_scan_signature(configs_dir)
+    cached = _BASE_SECTION_SCAN_CACHE.get(key)
+    if cached and cached.get("signature") == signature:
+        return cached["result"]
+    result = _scan_base_config_sections_uncached(configs_dir)
+    _BASE_SECTION_SCAN_CACHE[key] = {"signature": signature, "result": result}
+    return result
 
 
 def collect_base_sections(configs_dir: Path) -> List[str]:
@@ -207,23 +208,75 @@ def collect_base_sections(configs_dir: Path) -> List[str]:
     return scan_base_config_sections(configs_dir)["sections"]
 
 
-def base_scan_truncation_warning(scan: Dict[str, Any]) -> Dict[str, Any] | None:
-    """Editor warning when the base section scan hit the file cap."""
-    if not scan.get("truncated"):
-        return None
-    cap = scan.get("ltx_file_cap", _BASE_CONFIG_FILE_CAP)
-    scanned = scan.get("ltx_files_scanned", 0)
-    return {
-        "line_no": 0,
-        "section": "",
-        "code": "LTX_BASE_SCAN_TRUNCATED",
-        "message": (
-            f"Base config section scan stopped after {scanned} mounted "
-            f".ltx files (cap {cap}). Validation may miss conflicts or "
-            f"show false override-of-nothing warnings until the mount is "
-            f"smaller or search is narrowed."
-        ),
-    }
+def validate_full_file_ltx_sections(
+    rel: str,
+    sections: List[Dict[str, Any]],
+    section_to_files: Dict[str, Any],
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Validate a full-file override at *rel* against per-file base maps.
+
+    Plain ``[section]`` conflicts only when the same section name is already
+    declared in a **different** mounted base file.  Sections that appear only
+    in the target file do not self-conflict when the override is unchanged.
+    """
+    rel_n = _norm_ltx_rel(rel)
+    all_sections = set(section_to_files.keys())
+    conflicts: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, Any]] = []
+    for s in sections:
+        name = s["section"]
+        if not name:
+            continue
+        paths_raw = section_to_files.get(name) or []
+        paths = {_norm_ltx_rel(p) for p in paths_raw}
+        if s["is_override"]:
+            if name not in all_sections:
+                warnings.append({
+                    "line_no": s["line_no"],
+                    "section": name,
+                    "code": "DLTX_OVERRIDE_OF_NOTHING",
+                    "message": (
+                        f"`![{name}]` overrides a section that does not "
+                        f"exist in the mounted base config; use a plain "
+                        f"`[{name}]` for a new section."
+                    ),
+                })
+        else:
+            other_files = sorted(paths - {rel_n})
+            if other_files:
+                where = ", ".join(other_files[:3])
+                if len(other_files) > 3:
+                    where += ", …"
+                conflicts.append({
+                    "line_no": s["line_no"],
+                    "section": name,
+                    "code": "DLTX_PLAIN_DUPLICATE_SECTION",
+                    "message": (
+                        f"Plain `[{name}]` redeclares a section that "
+                        f"already exists in the base config "
+                        f"({where}). Engine abort: 'Duplicate section "
+                        f"... wasn't marked as override'. Use "
+                        f"`![{name}]`."
+                    ),
+                })
+    return conflicts, warnings
+
+
+def validate_ltx_content(
+    rel: str,
+    sections: List[Dict[str, Any]],
+    scan: Dict[str, Any],
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Validate edited LTX for save/export pre-flight.
+
+    ``mod_*.ltx`` DLTX patches use the merged section-name list.
+    Full-file overrides use :func:`validate_full_file_ltx_sections`.
+    """
+    base_sections = scan.get("sections") or []
+    if is_mod_dltx_patch(rel):
+        return validate_ltx_sections(sections, base_sections)
+    return validate_full_file_ltx_sections(
+        rel, sections, scan.get("section_to_files") or {})
 
 
 def _root():
@@ -386,19 +439,10 @@ def handle_post(handler, path, body) -> bool:
         try:
             scan = scan_base_config_sections(configs_dir)
         except OSError:
-            scan = {
-                "sections": [],
-                "ltx_files_scanned": 0,
-                "ltx_file_cap": _BASE_CONFIG_FILE_CAP,
-                "truncated": False,
-            }
+            scan = _empty_base_scan()
         base_sections = scan["sections"]
         sections = parse_ltx_sections(content)
-        conflicts, warnings = validate_ltx_content(
-            rel, sections, base_sections, configs_dir=configs_dir)
-        trunc_warn = base_scan_truncation_warning(scan)
-        if trunc_warn is not None:
-            warnings = list(warnings) + [trunc_warn]
+        conflicts, warnings = validate_ltx_content(rel, sections, scan)
         handler.send_json(
             {
                 "ok": not conflicts,
@@ -408,8 +452,7 @@ def handle_post(handler, path, body) -> bool:
                 "sections": sections,
                 "base_section_count": len(base_sections),
                 "base_ltx_files_scanned": scan["ltx_files_scanned"],
-                "base_ltx_file_cap": scan["ltx_file_cap"],
-                "base_scan_truncated": bool(scan["truncated"]),
+                "base_scan_truncated": False,
             }
         )
         return True
@@ -501,6 +544,7 @@ def handle_post(handler, path, body) -> bool:
                 exc,
             )
         config_index_service.clear_cache()
+        invalidate_base_section_scan_cache(_unpacked_dir() / "configs")
         response = {
             "ok": True,
             "path": rel,
@@ -651,6 +695,7 @@ def handle_post(handler, path, body) -> bool:
             )
             return True
         config_index_service.clear_cache()
+        invalidate_base_section_scan_cache(_unpacked_dir() / "configs")
         result["ok"] = True
         handler.send_json(result)
         return True

@@ -120,37 +120,45 @@ class TestValidateLtxSections(unittest.TestCase):
 
 
 class TestBaseConfigScan(unittest.TestCase):
-    def test_scan_reports_truncation_when_cap_exceeded(self):
+    def test_scan_includes_every_mounted_ltx_file(self):
         tmp = TemporaryDirectory()
         configs = Path(tmp.name) / "configs"
-        for i in range(5):
-            _write(configs, f"f{i}.ltx", f"[sec_{i}]\nx = 1\n")
-        old_cap = ltx_dltx._BASE_CONFIG_FILE_CAP
-        try:
-            ltx_dltx._BASE_CONFIG_FILE_CAP = 3
-            scan = ltx_dltx.scan_base_config_sections(configs)
-            self.assertTrue(scan["truncated"])
-            self.assertEqual(scan["ltx_files_scanned"], 3)
-            self.assertEqual(scan["ltx_file_cap"], 3)
-            warn = ltx_dltx.base_scan_truncation_warning(scan)
-            self.assertIsNotNone(warn)
-            self.assertEqual(warn["code"], "LTX_BASE_SCAN_TRUNCATED")
-        finally:
-            ltx_dltx._BASE_CONFIG_FILE_CAP = old_cap
+        for i in range(12):
+            _write(configs, f"misc/f{i}.ltx", f"[sec_{i}]\nx = 1\n")
+        ltx_dltx.invalidate_base_section_scan_cache()
+        scan = ltx_dltx.scan_base_config_sections(configs)
+        self.assertFalse(scan["truncated"])
+        self.assertEqual(scan["ltx_files_scanned"], 12)
+        self.assertEqual(len(scan["sections"]), 12)
+        self.assertIn("sec_0", scan["section_to_files"])
+        self.assertEqual(scan["section_to_files"]["sec_0"], ["misc/f0.ltx"])
+
+    def test_scan_cache_hits_until_mtime_changes(self):
+        tmp = TemporaryDirectory()
+        configs = Path(tmp.name) / "configs"
+        _write(configs, "a.ltx", "[a]\nx = 1\n")
+        ltx_dltx.invalidate_base_section_scan_cache()
+        first = ltx_dltx.scan_base_config_sections(configs)
+        second = ltx_dltx.scan_base_config_sections(configs)
+        self.assertEqual(first["sections"], second["sections"])
+        (configs / "b.ltx").write_text("[b]\nx=1\n", encoding="cp1251")
+        third = ltx_dltx.scan_base_config_sections(configs)
+        self.assertIn("b", third["sections"])
 
 
 class TestValidateLtxContent(unittest.TestCase):
     def setUp(self):
-        self.base = ["prom_9", "grim_2", "alife", "stalker"]
         self.tmp = TemporaryDirectory()
         self.configs = Path(self.tmp.name) / "configs"
+        ltx_dltx.invalidate_base_section_scan_cache()
 
     def test_full_file_excludes_own_sections_unchanged_alife(self):
         own = "\n".join(["[alife]", "actor_respawn_factor = 1", ""])
         _write(self.configs, "alife.ltx", own)
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
         sections = ltx_dltx.parse_ltx_sections(own)
         conflicts, warnings = ltx_dltx.validate_ltx_content(
-            "alife.ltx", sections, self.base, configs_dir=self.configs)
+            "alife.ltx", sections, scan)
         self.assertEqual(conflicts, [])
         self.assertEqual(warnings, [])
 
@@ -158,31 +166,64 @@ class TestValidateLtxContent(unittest.TestCase):
         _write(self.configs, "alife.ltx", "[alife]\nx = 1\n")
         _write(self.configs, "misc/simulation.ltx",
                "[prom_9]\nstalker_sim_squad_novice = 1\n")
-        base = ltx_dltx.collect_base_sections(self.configs)
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
         content = "\n".join(["[alife]", "x = 1", "[prom_9]", "y = 2", ""])
         sections = ltx_dltx.parse_ltx_sections(content)
         conflicts, warnings = ltx_dltx.validate_ltx_content(
-            "alife.ltx", sections, base, configs_dir=self.configs)
+            "alife.ltx", sections, scan)
         self.assertEqual(len(conflicts), 1)
         self.assertEqual(conflicts[0]["section"], "prom_9")
         self.assertEqual(conflicts[0]["code"], "DLTX_PLAIN_DUPLICATE_SECTION")
         self.assertEqual(warnings, [])
 
+    def test_full_file_flags_same_section_name_in_another_base_file(self):
+        """Name-only exclusion wrongly hid conflicts for shared section names."""
+        _write(self.configs, "alife.ltx", "[logic]\nx = 1\n")
+        _write(self.configs, "misc/other.ltx", "[logic]\ny = 1\n")
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
+        sections = ltx_dltx.parse_ltx_sections("[logic]\nz = 2\n")
+        conflicts, warnings = ltx_dltx.validate_ltx_content(
+            "alife.ltx", sections, scan)
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(conflicts[0]["section"], "logic")
+        self.assertIn("misc/other.ltx", conflicts[0]["message"])
+        self.assertEqual(warnings, [])
+
+    def test_full_file_allows_section_only_declared_in_target_file(self):
+        _write(self.configs, "alife.ltx", "[only_alife]\nx = 1\n")
+        _write(self.configs, "misc/other.ltx", "[other]\ny = 1\n")
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
+        sections = ltx_dltx.parse_ltx_sections("[only_alife]\nz = 2\n")
+        conflicts, warnings = ltx_dltx.validate_ltx_content(
+            "alife.ltx", sections, scan)
+        self.assertEqual(conflicts, [])
+        self.assertEqual(warnings, [])
+
     def test_full_file_still_warns_override_of_nothing(self):
         _write(self.configs, "alife.ltx", "[alife]\nx = 1\n")
+        scan = ltx_dltx.scan_base_config_sections(self.configs)
         sections = ltx_dltx.parse_ltx_sections("![prom_99]\nx = 1\n")
         conflicts, warnings = ltx_dltx.validate_ltx_content(
-            "alife.ltx", sections, self.base, configs_dir=self.configs)
+            "alife.ltx", sections, scan)
         self.assertEqual(conflicts, [])
         self.assertEqual(len(warnings), 1)
         self.assertEqual(warnings[0]["code"], "DLTX_OVERRIDE_OF_NOTHING")
 
     def test_mod_patch_uses_full_base_no_self_exclusion(self):
-        _write(self.configs, "mod_simulation_mymod.ltx", "![prom_9]\n")
+        scan = {
+            "sections": ["prom_9", "grim_2", "alife", "stalker"],
+            "section_to_files": {
+                "prom_9": ["misc/simulation.ltx"],
+                "grim_2": ["misc/a.ltx"],
+                "alife": ["alife.ltx"],
+                "stalker": ["misc/b.ltx"],
+            },
+            "ltx_files_scanned": 4,
+            "truncated": False,
+        }
         sections = ltx_dltx.parse_ltx_sections("[prom_9]\nx = 1\n")
         conflicts, _warnings = ltx_dltx.validate_ltx_content(
-            "mod_simulation_mymod.ltx", sections, self.base,
-            configs_dir=self.configs)
+            "mod_simulation_mymod.ltx", sections, scan)
         self.assertEqual(len(conflicts), 1)
         self.assertEqual(conflicts[0]["section"], "prom_9")
 
@@ -289,31 +330,25 @@ class TestLtxValidateRoute(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertFalse(data["ok"])
 
-    def test_validate_route_reports_base_scan_truncation(self):
+    def test_validate_route_reports_full_scan_count(self):
         tmp = TemporaryDirectory()
         unpacked = Path(tmp.name) / "unpacked"
         configs = unpacked / "configs"
         for i in range(5):
             _write(configs, f"misc/file_{i}.ltx", f"[sec_{i}]\nx = 1\n")
-        old_cap = ltx_dltx._BASE_CONFIG_FILE_CAP
-        try:
-            ltx_dltx._BASE_CONFIG_FILE_CAP = 2
-            with mock.patch.object(server, "ROOT", Path(tmp.name)), \
-                 mock.patch.object(server, "UNPACKED_DIR", unpacked):
-                status, _ctype, payload = server.dispatch_inprocess_request(
-                    "POST", "/api/ltx/validate",
-                    json.dumps({
-                        "path": "misc/new.ltx",
-                        "content": "[brand_new]\nx = 1\n",
-                    }).encode("utf-8"))
-            data = json.loads(payload)
-            self.assertEqual(status, 200)
-            self.assertTrue(data["base_scan_truncated"])
-            self.assertEqual(data["base_ltx_files_scanned"], 2)
-            codes = [w["code"] for w in data.get("warnings", [])]
-            self.assertIn("LTX_BASE_SCAN_TRUNCATED", codes)
-        finally:
-            ltx_dltx._BASE_CONFIG_FILE_CAP = old_cap
+        ltx_dltx.invalidate_base_section_scan_cache()
+        with mock.patch.object(server, "ROOT", Path(tmp.name)), \
+             mock.patch.object(server, "UNPACKED_DIR", unpacked):
+            status, _ctype, payload = server.dispatch_inprocess_request(
+                "POST", "/api/ltx/validate",
+                json.dumps({
+                    "path": "misc/new.ltx",
+                    "content": "[brand_new]\nx = 1\n",
+                }).encode("utf-8"))
+        data = json.loads(payload)
+        self.assertEqual(status, 200)
+        self.assertFalse(data["base_scan_truncated"])
+        self.assertEqual(data["base_ltx_files_scanned"], 5)
 
     def test_unchanged_base_file_override_passes_validation(self):
         """Full-file project overrides are not DLTX patches — unchanged

@@ -65,6 +65,7 @@ const {
   renderLtxValidation,
   saveCurrentLtx,
   loadLtxFile,
+  formatLtxWarningLine,
   setLtxLoadedForTesting,
 } = require("../frontend/modules/ltx_editor_tab.js");
 
@@ -150,6 +151,24 @@ check("renderLtxValidation shows conflicts and hides on empty", () => {
   renderLtxValidation([], []);
   assert.strictEqual(panel.style.display, "none");
   assert.strictEqual(panel.innerHTML, "");
+});
+
+check("renderLtxValidation uses server warning message when provided", () => {
+  reset();
+  const msg = "Base config section scan stopped after 3129 mounted .ltx files.";
+  renderLtxValidation([], [{
+    line_no: 0,
+    section: "",
+    code: "LTX_BASE_SCAN_TRUNCATED",
+    message: msg,
+  }]);
+  const panel = getElementById("ltxValidationPanel");
+  assert.ok(panel.innerHTML.includes(msg), panel.innerHTML);
+  assert.ok(!panel.innerHTML.includes("absent from the base config"));
+  assert.strictEqual(
+    formatLtxWarningLine({ line_no: 0, section: "", message: msg }),
+    `Line 0: ${msg}`,
+  );
 });
 
 check("renderLtxValidation shows warnings (amber) without conflicts", () => {
@@ -256,5 +275,5 @@ check("saveCurrentLtx blocked when no file loaded (unchanged guard)", async () =
 _chain.then(() => {
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
-  console.log("LTX_CONFLICT_UI_NODE_TESTS_PASS 12");
+  console.log("LTX_CONFLICT_UI_NODE_TESTS_PASS 13");
 });

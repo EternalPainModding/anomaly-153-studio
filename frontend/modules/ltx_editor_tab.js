@@ -172,6 +172,22 @@ async function validateLtx(rel, content) {
   }
 }
 
+function formatLtxConflictLine(c) {
+  if (c && c.message) {
+    return `Line ${c.line_no}: ${String(c.message)}`;
+  }
+  const section = String(c.section || '');
+  return `Line ${c.line_no}: [${section}] redeclares an existing base section. Use ![${section}] (override marker).`;
+}
+
+function formatLtxWarningLine(w) {
+  if (w && w.message) {
+    return `Line ${w.line_no}: ${String(w.message)}`;
+  }
+  const section = String(w.section || '');
+  return `Line ${w.line_no}: ![${section}] overrides a section absent from the base config; use a plain [${section}] for a new section.`;
+}
+
 function renderLtxValidation(conflicts, warnings) {
   const panel = document.getElementById('ltxValidationPanel');
   if (!panel) return;
@@ -179,15 +195,13 @@ function renderLtxValidation(conflicts, warnings) {
   if (Array.isArray(conflicts) && conflicts.length) {
     html += '<div style="color:#d29a86; margin-bottom:6px;"><strong>Conflicts (save blocked — engine abort risk):</strong></div>';
     conflicts.forEach(c => {
-      const section = escapeHtml(String(c.section || ''));
-      html += `<div style="margin-left:14px; color:#d29a86;">Line ${c.line_no}: [${section}] redeclares an existing base section. Use ![${section}] (override marker).</div>`;
+      html += `<div style="margin-left:14px; color:#d29a86;">${escapeHtml(formatLtxConflictLine(c))}</div>`;
     });
   }
   if (Array.isArray(warnings) && warnings.length) {
     html += '<div style="color:#e8c27a; margin-bottom:6px;"><strong>Warnings:</strong></div>';
     warnings.forEach(w => {
-      const section = escapeHtml(String(w.section || ''));
-      html += `<div style="margin-left:14px; color:#e8c27a;">Line ${w.line_no}: ![${section}] overrides a section absent from the base config; use a plain [${section}] for a new section.</div>`;
+      html += `<div style="margin-left:14px; color:#e8c27a;">${escapeHtml(formatLtxWarningLine(w))}</div>`;
     });
   }
   if (html) {
@@ -449,7 +463,10 @@ async function undoDeleteLtxOverride() {
   }
 }
 // Exposed for headless Node testing of the M3.4 pre-save validation flow.
-export { validateLtx, renderLtxValidation, saveCurrentLtx, loadLtxFile };
+export {
+  validateLtx, renderLtxValidation, saveCurrentLtx, loadLtxFile,
+  formatLtxWarningLine, formatLtxConflictLine,
+};
 export function setLtxLoadedForTesting(rel) {
   currentLtxRel = rel;
   ltxLoadedRel = rel;
