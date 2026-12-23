@@ -85,7 +85,7 @@ class TestB09B10ImmediateUiSync(unittest.TestCase):
     def test_undo_redo_syncs_inspector_and_clears_stale_selection(self):
         fn = V010[V010.index("async function backendHistorySteps"):]
         fn = fn[: fn.index("window.recordPlacedObjectHistory")]
-        self.assertIn("syncInspectorToStudioObject(sel)", fn)
+        self.assertIn("window.syncInspectorToStudioObject?.(sel)", fn)
         self.assertIn("window.selectedStudioObjectId = null", fn)
 
 

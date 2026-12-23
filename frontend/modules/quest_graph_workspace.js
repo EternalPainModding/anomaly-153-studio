@@ -1075,8 +1075,8 @@ function escapeHtml(value) {
     // the first 2000 spawns, so a reference to spawn 2001+
     // looked unresolved.  All spawns of the level are sent
     // (name/section/story_id only, a few thousand at most).
-    const spawns = (typeof currentSpawns !== "undefined" && Array.isArray(currentSpawns)
-      ? currentSpawns : []).map((sp) => ({
+    const spawns = (Array.isArray(window.currentSpawns)
+      ? window.currentSpawns : []).map((sp) => ({
         name: sp.entity_name || sp.name, section: sp.section_name || sp.section,
         story_id: sp.story_id,
       }));
@@ -2416,8 +2416,8 @@ function escapeHtml(value) {
     const curStash = n.reward_stash !== false;
     // Paket G: bind this quest node to a placed object / level spawn.
     const boundPlaced = window.placedStudioObjects || [];
-    const allBoundSpawns = (typeof currentSpawns !== "undefined" && Array.isArray(currentSpawns)
-      ? currentSpawns : []);
+    const allBoundSpawns = Array.isArray(window.currentSpawns)
+      ? window.currentSpawns : [];
     const boundSpawns = allBoundSpawns.slice(0, 400);
     // Paket AP: the 400 cap was silent -- a bound spawn past it
     // vanished from the dropdown (select showed "not bound").
@@ -2873,7 +2873,7 @@ function escapeHtml(value) {
         const refId = rest.join(":");
         const obj = kind === "placed"
           ? (window.placedStudioObjects || []).find((o) => o.id === refId) || null
-          : (typeof currentSpawns !== "undefined" ? currentSpawns : [])
+          : (Array.isArray(window.currentSpawns) ? window.currentSpawns : [])
               .find((sp) => (sp.entity_name || sp.name) === refId) || null;
         // Fill the guided field that matches the object type, then
         // regenerate target/condlist from it (single source of truth).

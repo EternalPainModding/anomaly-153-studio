@@ -1,36 +1,90 @@
-"""M2.3: cross-module window bridges required after the ES-module split."""
+"""M2.3: cross-module window bridges (per-file; no fake concat scope)."""
+from __future__ import annotations
+
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-FE = ROOT / "frontend" / "modules"
+FE = ROOT / "frontend"
+MOD = FE / "modules"
+
+
+def read_mod(name: str) -> str:
+    return (MOD / name).read_text(encoding="utf-8")
+
+
+def read_fe(name: str) -> str:
+    return (FE / name).read_text(encoding="utf-8")
 
 
 class TestEsModuleGlobalBridges(unittest.TestCase):
     def test_ogf_tab_publishes_viewport_globals(self):
-        src = (FE / "ogf_viewer_tab.js").read_text(encoding="utf-8")
+        src = read_mod("ogf_viewer_tab.js")
         self.assertIn("let ogfScene", src)
         self.assertIn("window.ogfScene = ogfScene", src)
         self.assertIn("window.currentOgfPath = currentOgfPath", src)
 
     def test_map_viewport_does_not_own_duplicate_ogf_state(self):
-        src = (FE / "map_viewport.js").read_text(encoding="utf-8")
+        src = read_mod("map_viewport.js")
         self.assertNotIn("let ogfScene", src)
         self.assertIn("window.initOgf3D?.()", src)
-        self.assertIn("window.ogfRenderer", src)
+        self.assertIn("publishMapSpawnBridge", src)
+        self.assertIn("installMapSpawnWindowAccessors", src)
 
-    def test_placement_exports_inject_bar_for_v010(self):
-        src = (FE / "placement_3d_workspace.js").read_text(encoding="utf-8")
+    def test_placement_exports_runtime_bridges(self):
+        src = read_mod("placement_3d_workspace.js")
         self.assertIn("window.inject3DPlacementBar = inject3DPlacementBar", src)
         self.assertIn("async function postPlacementAction", src)
         self.assertIn("window.postPlacementAction = postPlacementAction", src)
-        v010 = (ROOT / "frontend" / "studio_v010_alpha.js").read_text(encoding="utf-8")
+        self.assertIn("window.syncInspectorToStudioObject = syncInspectorToStudioObject", src)
+        self.assertRegex(src, r"const MAX_OGF_UPLOAD_BYTES\s*=")
+        self.assertIn("window.MAX_OGF_UPLOAD_BYTES = MAX_OGF_UPLOAD_BYTES", src)
+
+    def test_v010_calls_placement_bridges_via_window(self):
+        v010 = read_fe("studio_v010_alpha.js")
         self.assertIn("window.inject3DPlacementBar?.()", v010)
+        self.assertIn("window.syncInspectorToStudioObject?.(sel)", v010)
         self.assertNotIn("async function postPlacementAction", v010)
+        self.assertNotIn("if (sel) syncInspectorToStudioObject(sel)", v010)
+
+    def test_bootstrap_instantiates_shared_store(self):
+        boot = read_mod("studio_bootstrap.js")
+        self.assertIn("window.studioStore = window.createStudioStore()", boot)
+        store = read_mod("store.js")
+        self.assertIn("syncMapSpawn", store)
+        self.assertIn("getMapSpawn", store)
+
+    def test_quest_and_placement_read_spawns_via_window(self):
+        quest = read_mod("quest_graph_workspace.js")
+        place = read_mod("placement_3d_workspace.js")
+        self.assertIn("window.currentSpawns", quest)
+        self.assertNotRegex(quest, r"typeof currentSpawns")
+        self.assertIn("window.currentSpawns", place)
+        self.assertNotRegex(place, r"typeof currentSpawns")
+
+    def test_split_modules_no_bare_cross_file_spawns(self):
+        """Spawn scene handles must not be module-private lets on consumers."""
+        for name in ("quest_graph_workspace.js", "placement_3d_workspace.js"):
+            src = read_mod(name)
+            self.assertNotIn("let spawnGroup", src)
+            self.assertNotIn("let currentSpawns", src)
 
     def test_index_shell_loads_ogf_before_map_viewport(self):
-        agg = (FE / "index_app.js").read_text(encoding="utf-8")
+        agg = read_mod("index_app.js")
         self.assertLess(agg.index("ogf_viewer_tab"), agg.index("map_viewport"))
+
+
+class TestConcatTrapRegression(unittest.TestCase):
+    """Guards that per-file checks stay meaningful vs v010_sources concat."""
+
+    def test_v010_alone_lacks_merged_placement_symbols(self):
+        v010 = read_fe("studio_v010_alpha.js")
+        placement_only = read_mod("placement_3d_workspace.js")
+        self.assertNotIn("async function postPlacementAction", v010)
+        self.assertIn("async function postPlacementAction", placement_only)
+        self.assertNotIn("function syncInspectorToStudioObject", v010)
+        self.assertIn("function syncInspectorToStudioObject", placement_only)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,39 @@ let levelBoundsCenter = null;
 let multiSelectedSpawnIndices = new Set();
 const RAD2DEG = 180 / Math.PI;
 const DEG2RAD = Math.PI / 180;
+
+function publishMapSpawnBridge() {
+  if (typeof window === "undefined") return;
+  window.currentSpawns = currentSpawns;
+  window.selectedSpawnIndex = selectedSpawnIndex;
+  window.spawnGroup = spawnGroup;
+  window.spawnOgfGroup = spawnOgfGroup;
+  window.currentLevel = currentLevel;
+  window.studioStore?.syncMapSpawn?.({
+    level: currentLevel,
+    spawns: currentSpawns,
+    selectedIndex: selectedSpawnIndex,
+    spawnGroup,
+    spawnOgfGroup,
+  });
+}
+
+function installMapSpawnWindowAccessors() {
+  if (typeof window === "undefined" || window.__mapSpawnAccessorsInstalled) return;
+  window.__mapSpawnAccessorsInstalled = true;
+  const define = (name, getter) => {
+    Object.defineProperty(window, name, {
+      configurable: true,
+      enumerable: true,
+      get: getter,
+    });
+  };
+  define("currentSpawns", () => currentSpawns);
+  define("selectedSpawnIndex", () => selectedSpawnIndex);
+  define("spawnGroup", () => spawnGroup);
+  define("spawnOgfGroup", () => spawnOgfGroup);
+}
+
 function updateSpawnSaveButtonState() {
   const btn = document.getElementById('btnSaveSpawns');
   if (!btn) return;
@@ -477,6 +510,8 @@ function filterLevels() {
 }
 
 function initMap3D() {
+  installMapSpawnWindowAccessors();
+  publishMapSpawnBridge();
   const container = document.getElementById('mapCanvas');
   mapScene = new THREE.Scene(); window.mapScene = mapScene;
   mapScene.background = new THREE.Color(0x202326);
@@ -997,6 +1032,7 @@ function initMap3D() {
       window.ogfControls.update();
       window.ogfRenderer.render(window.ogfScene, window.ogfCamera);
     }
+    publishMapSpawnBridge();
   }
   animate();
 }

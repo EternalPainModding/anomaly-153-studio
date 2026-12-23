@@ -407,14 +407,36 @@ check("each store owns independent module-level state", () => {
   assert.strictEqual(a.getNotifications().length, 1);
 });
 
+check("syncMapSpawn mirrors live spawn selection", () => {
+  const s = mkStore();
+  const spawns = [{ name: "a" }];
+  const out = s.syncMapSpawn({
+    level: "l01_escape",
+    spawns,
+    selectedIndex: 2,
+    spawnGroup: { tag: "g" },
+    spawnOgfGroup: { tag: "ogf" },
+  });
+  assert.strictEqual(out.level, "l01_escape");
+  assert.strictEqual(out.selectedIndex, 2);
+  assert.strictEqual(out.spawns.length, 1);
+  assert.strictEqual(out.spawnGroup.tag, "g");
+  const events = [];
+  s.subscribe((topic) => events.push(topic));
+  s.syncMapSpawn({ selectedIndex: 0 });
+  assert.deepStrictEqual(events, ["mapSpawn"]);
+});
+
 check("getState returns the full shape", () => {
   const s = mkStore();
   s.setProject("prj", { generation: 3 });
   s.select(["x", "y"], { active: "x", mode: "scale" });
   s.push({ label: "h1", undo: () => {}, redo: () => {} });
   s.notify({ level: "info", message: "n1" });
+  s.syncMapSpawn({ level: "l01", spawns: [], selectedIndex: -1 });
   const st = s.getState();
   assert.deepStrictEqual(st.project, { id: "prj", generation: 3, loadedAt: null, dirty: false });
+  assert.ok(st.mapSpawn);
   assert.deepStrictEqual(st.selection, { activeId: "x", ids: ["x", "y"], mode: "scale" });
   assert.deepStrictEqual(st.history, { undoCount: 1, redoCount: 0, undoLabel: "h1", redoLabel: null });
   assert.strictEqual(st.notifications.length, 1);

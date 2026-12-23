@@ -3,6 +3,12 @@
  */
 "use strict";
 
+if (typeof window !== "undefined") {
+  if (!window.studioStore && typeof window.createStudioStore === "function") {
+    window.studioStore = window.createStudioStore();
+  }
+}
+
 let currentLang = window.studioStorageGet('anomaly_studio_lang', 'en') === 'ru' ? 'ru' : 'en'; // Paket AQ: throwing storage must not abort the inline script
 function setLanguage(lang) {
   lang = lang === 'ru' ? 'ru' : 'en';

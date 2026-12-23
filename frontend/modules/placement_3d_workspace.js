@@ -3,6 +3,8 @@
  */
 "use strict";
 
+const MAX_OGF_UPLOAD_BYTES = 44 * 1024 * 1024;
+
 function tr(key) {
   const v010 = window.I18N_V010 || {};
   const dict = v010[window.currentLang] || v010.en || {};
@@ -2149,10 +2151,9 @@ async function postPlacementAction(body) {
                label: `${obj.name || obj.id} [${obj.section || ""}]`,
                refIds: [obj.id, obj.name, obj.story_id] };
     }
-    const spawns = (typeof currentSpawns !== "undefined" &&
-                    Array.isArray(currentSpawns)) ? currentSpawns : [];
-    const idx = (typeof selectedSpawnIndex !== "undefined")
-      ? selectedSpawnIndex : -1;
+    const spawns = Array.isArray(window.currentSpawns) ? window.currentSpawns : [];
+    const idx = Number.isInteger(window.selectedSpawnIndex)
+      ? window.selectedSpawnIndex : -1;
     const sp = idx >= 0 ? spawns[idx] : null;
     if (sp) {
       const nm = sp.entity_name || sp.name || "";
@@ -2478,6 +2479,8 @@ async function postPlacementAction(body) {
   window.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;
   window.inject3DPlacementBar = inject3DPlacementBar;
   window.postPlacementAction = postPlacementAction;
+  window.syncInspectorToStudioObject = syncInspectorToStudioObject;
+  window.MAX_OGF_UPLOAD_BYTES = MAX_OGF_UPLOAD_BYTES;
 
   // -------------------------------------------------------------------------
   

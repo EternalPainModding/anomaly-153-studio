@@ -17,8 +17,7 @@
 (function () {
   "use strict";
 
-  // 44 MiB raw -> ~58.7 MiB base64, safely below the 64 MiB server body cap.
-  const MAX_OGF_UPLOAD_BYTES = 44 * 1024 * 1024;
+  // MAX_OGF_UPLOAD_BYTES: frontend/modules/placement_3d_workspace.js
 
   // The console / log panel now lives in frontend/modules/console_panel.js
   // (a deferred ES module, loaded after this classic script). v010 keeps only
@@ -435,7 +434,7 @@
       const sel = (window.placedStudioObjects || []).find(
         (o) => o.id === window.selectedStudioObjectId
       );
-      if (sel) syncInspectorToStudioObject(sel);
+      if (sel) window.syncInspectorToStudioObject?.(sel);
       else window.selectedStudioObjectId = null;
       window.renderPlaced3DObjectsOnMap();
     }
