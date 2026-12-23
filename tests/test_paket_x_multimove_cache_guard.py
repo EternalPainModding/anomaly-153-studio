@@ -236,9 +236,11 @@ class TestWiring(unittest.TestCase):
         guard = server.split("_GUARDED_POST_PATHS")[1].split("}")[0]
         self.assertIn('"/api/settings/import_mod"', guard)
         self.assertIn('"/api/export_db0"', guard)
-        # LTX save/delete/restore drop the config index.
+        # LTX save/delete/restore drop the config index (live routes).
+        ltx_routes = (ROOT / "backend" / "routes" / "ltx_dltx.py").read_text(
+            encoding="utf-8")
         self.assertGreaterEqual(
-            server.count("config_index_service.clear_cache()"), 2)
+            ltx_routes.count("config_index_service.clear_cache()"), 2)
         persistence = (
             ROOT / "backend" / "autosave_persistence.py").read_text(
             encoding="utf-8")

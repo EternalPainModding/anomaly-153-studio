@@ -71,8 +71,11 @@ class TestServerDelegatesToRoutes(unittest.TestCase):
             ("/api/qa_browser_report", routes.diagnostics),
             ("/api/placement/action", routes.placement),
             ("/api/quests/save", routes.quest_dialog),
+            ("/api/quests/export_mod", routes.quest_dialog),
             ("/api/ogf/import_custom", routes.assets),
             ("/api/save_ltx", routes.ltx_dltx),
+            ("/api/ltx_overrides/delete", routes.ltx_dltx),
+            ("/api/ltx_overrides/restore", routes.ltx_dltx),
             ("/api/spawn_load_check", routes.export_preflight),
             ("/api/projects/create", routes.settings_projects),
         ]
@@ -91,6 +94,8 @@ class TestServerDelegatesToRoutes(unittest.TestCase):
             ("/api/ogf_list", routes.vfs_level),
             ("/api/quests/graph", routes.quest_dialog),
             ("/api/ltx_overrides", routes.ltx_dltx),
+            ("/api/ltx_overrides/diff", routes.ltx_dltx),
+            ("/api/ltx/configs/demo.ltx", routes.ltx_dltx),
             ("/api/projects", routes.settings_projects),
         ]
         for path, module in cases:
@@ -112,6 +117,23 @@ class TestServerDelegatesToRoutes(unittest.TestCase):
         self.assertNotIn(
             'path.startswith("/api/quests/dialog/")', src)
         self.assertNotIn('path == "/api/loadscreen_tips"', src)
+
+    def test_no_dead_inline_ltx_and_projects_get_copies_in_server(self):
+        """M2.2: LTX/settings GET routes must not linger as dead inline copies."""
+        src = pathlib.Path(server.__file__).read_text(encoding="utf-8")
+        self.assertNotIn('if path == "/api/projects":', src)
+        self.assertNotIn('if path == "/api/ltx_overrides":', src)
+        self.assertNotIn('if path == "/api/ltx_overrides/diff":', src)
+        self.assertNotIn('if path.startswith("/api/ltx/"):', src)
+
+    def test_no_dead_post_shim_copies_in_server(self):
+        """M2.2: POST paths delegated above must not repeat in dead shims."""
+        src = pathlib.Path(server.__file__).read_text(encoding="utf-8")
+        self.assertNotIn('if path == "/api/quests/export_mod":', src)
+        self.assertNotIn('if path == "/api/save_ltx":', src)
+        self.assertNotIn(
+            'if path in ("/api/ltx_overrides/delete", '
+            '"/api/ltx_overrides/restore"):', src)
 
 
 if __name__ == "__main__":

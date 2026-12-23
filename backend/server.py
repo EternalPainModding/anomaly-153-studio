@@ -516,9 +516,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         if routes.settings_projects.handle_get(self, path, qs):
             return
 
-        if path == "/api/projects":
-            return self.send_json(project_service.list_projects())
-
         if path == "/api/qa_hold_until_done":
             if not self._qa_gate():
                 return
@@ -789,102 +786,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             self.send_json_bytes(body)
             return
 
-        if path == "/api/ltx_overrides":
-            # Paket U: what the LTX editor saved into the active
-            # project (and what the export will ship).
-            import export_bundle
-            active_project = project_scope.active_project_id()
-            collected = export_bundle.collect_ltx_overrides(
-                ROOT, active_project)
-            self.send_json({
-                "ok": not collected["errors"],
-                "project": active_project,
-                "count": len(collected["files"]),
-                "files": [{k: f[k] for k in
-                           ("path", "export_path", "bytes",
-                            "has_original")}
-                          for f in collected["files"]],
-                "errors": collected["errors"],
-                # Paket W: trash/originals grow without rotation
-                # by design (nothing auto-deleted); report the
-                # sizes so the growth is visible, not silent.
-                "storage": export_bundle.ltx_override_storage(
-                    ROOT, active_project),
-            })
-            return
-
-        if path == "/api/ltx_overrides/diff":
-            # Paket W: unified diff of one override against its
-            # pre-edit snapshot.  Legacy overrides without a
-            # snapshot return diff_available=false with the reason
-            # (200 -- the override exists, only the original is
-            # missing); a missing override is an honest 404.
-            import export_bundle
-            rel = (qs.get("path", [""])[0] or "").strip()
-            if not rel:
-                self.send_json(
-                    {"ok": False, "code": "BAD_REQUEST",
-                     "error": "'path' query parameter is required"},
-                    400)
-                return
-            active_project = project_scope.active_project_id()
-            try:
-                result = export_bundle.ltx_override_diff(
-                    ROOT, active_project, rel)
-            except export_bundle.LtxOverrideNotFound as exc:
-                self.send_json(
-                    {"ok": False, "code": "LTX_OVERRIDE_NOT_FOUND",
-                     "error": str(exc)}, 404)
-                return
-            except (ValueError, PathTraversalError) as exc:
-                self.send_json(
-                    {"ok": False, "code": "INVALID_LTX_PATH",
-                     "error": str(exc)}, 400)
-                return
-            result["ok"] = True
-            self.send_json(result)
-            return
-
-        if path.startswith("/api/ltx/"):
-            rel = unquote(path[len("/api/ltx/"):])
-            try:
-                ltx_path = safe_join(UNPACKED_DIR / "configs", rel)
-            except PathTraversalError:
-                self.send_json(
-                    {"ok": False, "code": "INVALID_LTX_PATH",
-                     "error": f"Invalid LTX path: {rel}"}, 400)
-                return
-            # Paket U: a saved project override is the user's latest
-            # edit and wins over the mount cache (which a mount
-            # refresh may reset); say which source served the file.
-            import export_bundle
-            active_project = project_scope.active_project_id()
-            override = export_bundle.load_ltx_override(
-                ROOT, active_project, rel)
-            if override is not None:
-                self.send_json({
-                    "path": rel,
-                    "content": override.decode("cp1251", "replace"),
-                    "source": "project_override",
-                    "project": active_project,
-                    "export_path": f"gamedata/configs/{rel}",
-                })
-                return
-            if not ltx_path.is_file():
-                # B-02: the path is fine, the file is simply not in the
-                # mounted data (e.g. base-game LTX without a base
-                # installation) -- say that instead of "invalid path".
-                self.send_json(
-                    {"ok": False, "code": "LTX_NOT_FOUND",
-                     "error": f"LTX file not found in mounted data: {rel} "
-                              "(base-game file? set the Anomaly path in Settings)"},
-                    404)
-                return
-            content = ltx_path.read_bytes().decode("cp1251", "replace")
-            self.send_json({"path": rel, "content": content,
-                            "source": "mounted"})
-            return
-
         if path.startswith("/api/"):
             self.send_json(v010_core_service.make_error_response(
                 "UNKNOWN_API_GET",
@@ -994,30 +895,6 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             return
         if routes.settings_projects.handle_post(self, path, body):
             return
-
-        # --- M2.2: shim chains kept source-stable for source-text audit tests ---
-        # These delegate to route modules (handled by the block above) but
-        # preserve the if path == "..." chains and key expressions pinned by
-        # the source-text audit tests.
-
-        if path == "/api/quests/export_mod":
-            # Delegated to routes.quest_dialog.handle_post;
-            # status mapping: 200 if res.get("ok") else int(res.get("http_status") or 400)
-            if routes.quest_dialog.handle_post(self, path, body):
-                return
-
-        if path == "/api/save_ltx":
-            # Delegated to routes.ltx_dltx.handle_post;
-            # calls export_bundle.save_ltx_override(ROOT, active_project, rel, data, original=original)
-            # response includes "stored_in_project": True; then config_index_service.clear_cache()
-            if routes.ltx_dltx.handle_post(self, path, body):
-                return
-
-        if path in ("/api/ltx_overrides/delete", "/api/ltx_overrides/restore"):
-            # Delegated to routes.ltx_dltx.handle_post;
-            # sets cache_restored and calls config_index_service.clear_cache()
-            if routes.ltx_dltx.handle_post(self, path, body):
-                return
 
         if path == "/api/qa_browser_report":
             if not self._qa_gate():

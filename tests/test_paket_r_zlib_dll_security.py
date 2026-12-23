@@ -236,8 +236,11 @@ class ExportHttpStatusTest(unittest.TestCase):
     def test_zip_export_failure_is_not_http_200(self):
         # Route-level pin (found in Paket R browser QA: the zip
         # export answered 200 with ok:false).
-        server = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")
-        block = server.split('if path == "/api/quests/export_mod":')[1][:400]
+        quest_routes = (
+            ROOT / "backend" / "routes" / "quest_dialog.py").read_text(
+            encoding="utf-8")
+        block = quest_routes.split(
+            'if path == "/api/quests/export_mod":')[1][:400]
         self.assertIn("200 if res.get", block)
         frontend = (ROOT / "frontend" / "modules" / "mod_archive_panel.js").read_text(encoding="utf-8")
         self.assertIn("Mod archive export failed", frontend)

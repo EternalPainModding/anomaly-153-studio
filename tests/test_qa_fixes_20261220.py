@@ -193,10 +193,10 @@ class TestB01B02B05B06B07HonestMessages(unittest.TestCase):
         self.assertNotIn("spInit.get('level') || 'l01_escape'", INDEX)
 
     def test_b02_ltx_missing_vs_invalid(self):
-        server = read_be("server.py")
-        self.assertIn("LTX_NOT_FOUND", server)
-        self.assertIn("LTX file not found in mounted data", server)
-        self.assertIn("INVALID_LTX_PATH", server)
+        ltx_routes = read_be("routes/ltx_dltx.py")
+        self.assertIn("LTX_NOT_FOUND", ltx_routes)
+        self.assertIn("LTX file not found in mounted data", ltx_routes)
+        self.assertIn("INVALID_LTX_PATH", ltx_routes)
         self.assertIn("silent: true", INDEX)  # kein Fehler-Toast beim Start
 
     def test_b05_ogf_empty_state(self):
