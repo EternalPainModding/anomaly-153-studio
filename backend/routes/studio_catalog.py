@@ -59,5 +59,14 @@ def handle_get(handler, path, qs) -> bool:
 
 
 def handle_post(handler, path, body) -> bool:
-    """This group is read-only; no POST routes."""
+    if path == "/api/map/generate_smart_terrain":
+        if smart_terrain_waypoint_service:
+            handler.send_service_json(
+                smart_terrain_waypoint_service
+                .generate_smart_terrain_and_waypoints(body))
+        else:
+            handler.send_json(
+                {"ok": False,
+                 "error": "smart_terrain_waypoint_service not loaded"}, 503)
+        return True
     return False

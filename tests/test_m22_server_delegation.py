@@ -69,15 +69,26 @@ class TestServerDelegatesToRoutes(unittest.TestCase):
         """Every POST route group's handle_post is reachable via dispatch."""
         cases = [
             ("/api/qa_browser_report", routes.diagnostics),
+            ("/api/autosave", routes.diagnostics),
+            ("/api/undo", routes.diagnostics),
+            ("/api/redo", routes.diagnostics),
+            ("/api/save_particle", routes.diagnostics),
             ("/api/placement/action", routes.placement),
+            ("/api/save_spawns", routes.placement),
+            ("/api/play_in_engine", routes.placement),
             ("/api/quests/save", routes.quest_dialog),
             ("/api/quests/export_mod", routes.quest_dialog),
+            ("/api/quests/typecheck", routes.quest_dialog),
+            ("/api/eden/save", routes.quest_dialog),
             ("/api/ogf/import_custom", routes.assets),
             ("/api/save_ltx", routes.ltx_dltx),
             ("/api/ltx_overrides/delete", routes.ltx_dltx),
             ("/api/ltx_overrides/restore", routes.ltx_dltx),
             ("/api/spawn_load_check", routes.export_preflight),
+            ("/api/pack_db", routes.export_preflight),
             ("/api/projects/create", routes.settings_projects),
+            ("/api/map/generate_smart_terrain", routes.studio_catalog),
+            ("/api/landscape/preset", routes.landscape_routes),
         ]
         for path, module in cases:
             with self.subTest(path=path):
@@ -156,6 +167,24 @@ class TestServerDelegatesToRoutes(unittest.TestCase):
         self.assertNotIn('path.startswith("/api/texture/")', src)
         self.assertNotIn('path.startswith("/api/level_geom/")', src)
         self.assertNotIn('path.startswith("/api/level_spawns/")', src)
+
+    def test_no_dead_inline_remaining_post_copies_in_server(self):
+        """M2.2: moved POST routes must not linger as inline copies in server.py."""
+        src = pathlib.Path(server.__file__).read_text(encoding="utf-8")
+        self.assertNotIn('if path == "/api/qa_browser_report":', src)
+        self.assertNotIn('if path == "/api/autosave":', src)
+        self.assertNotIn('if path == "/api/undo":', src)
+        self.assertNotIn('if path == "/api/redo":', src)
+        self.assertNotIn('if path == "/api/save_particle":', src)
+        self.assertNotIn('if path == "/api/map/generate_smart_terrain":', src)
+        self.assertNotIn('if path == "/api/quests/typecheck":', src)
+        self.assertNotIn('if path == "/api/landscape/patch_5layers":', src)
+        self.assertNotIn('if path == "/api/eden/save":', src)
+        self.assertNotIn('if path == "/api/save_spawns":', src)
+        self.assertNotIn(
+            'if path in ("/api/play_in_engine", "/api/studio/play-in-engine"):',
+            src)
+        self.assertNotIn('if path == "/api/pack_db":', src)
 
 
 if __name__ == "__main__":

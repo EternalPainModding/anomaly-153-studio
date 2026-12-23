@@ -22,12 +22,14 @@ Route groups:
 - ``settings_projects`` — settings, projects, and remaining mutating/read routes
 - ``studio_catalog``   — overview, addons, smart terrain listing (GET)
 - ``level_spawns_read`` — cached /api/level_spawns/<level> reads
+- ``landscape_routes`` — unavailable landscape lab POST endpoints
 """
 from __future__ import annotations
 
 from . import assets  # noqa: F401  (modules register themselves; imported for side effects)
 from . import diagnostics  # noqa: F401
 from . import export_preflight  # noqa: F401
+from . import landscape_routes  # noqa: F401
 from . import level_spawns_read  # noqa: F401
 from . import ltx_dltx  # noqa: F401
 from . import placement  # noqa: F401
@@ -40,6 +42,7 @@ __all__ = [
     "assets",
     "diagnostics",
     "export_preflight",
+    "landscape_routes",
     "level_spawns_read",
     "ltx_dltx",
     "placement",
