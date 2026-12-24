@@ -139,3 +139,27 @@ Scope: confirm `frontend/index.html` on `nemo-docs-side` does **not** load `ltx_
 
 **Pack 7 green — no duplicate `ltx_editor_tab.js` load.** `frontend/index.html` loads `ltx_editor_tab.js` zero times directly and exactly once transitively through `frontend/modules/index_app.js:8`. No script tag removed (none existed). `node --check` on `ltx_editor_tab.js` passes. Report recorded in `docs/OVERNIGHT_PREP.md`; no product/test/cli code touched.
 
+---
+
+## Pack 8 — Frontend audit test file run by itself (this round)
+
+Scope: run `python3 -m unittest tests.test_audit_frontend` standalone (not the full `discover -s tests` suite), read the whole output with `cat`, fix only real failures in copied files, do not skip tests, append result here.
+
+### Run evidence (whole output read with `cat`, not tail)
+
+- `python3 -m py_compile tests/test_audit_frontend.py` → clean (no syntax errors).
+- `python3 -m unittest tests.test_audit_frontend` → **Ran 57 tests in 0.056s, OK, 0 failed.** Full output:
+  ```
+  .........................................................
+  ----------------------------------------------------------------------
+  Ran 57 tests in 0.056s
+
+  OK
+  ```
+  Log saved to `/tmp/opencode/pack8_audit_frontend.log` and read in full with `cat`.
+- The standalone run works because `tests/test_audit_frontend.py` inserts its own directory (`tests/`) into `sys.path` at import time (lines 4-10), so the sibling source-reader modules (`pro_tabs_sources`, `frontend_shell_sources`, `v010_sources`) resolve regardless of invocation directory.
+- **No real failure found:** 57/57 passed, 0 failed, 0 skipped, no test weakened or skipped. Nothing in product/test code needed fixing.
+- Consistent with (and a subset of) the green `python3 -m unittest discover -s tests` → 1468 ran, OK (skipped=1), 0 failed baseline.
+
+**Pack 8 green.** Only this report (`docs/OVERNIGHT_PREP.md`) changed; no frontend/backend/product code touched.
+

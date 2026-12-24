@@ -294,10 +294,10 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - `node --check frontend/modules/ltx_editor_tab.js` → OK.
   - Result recorded in `docs/OVERNIGHT_PREP.md` (Pack 7 section). No product/test/cli code touched.
 
-- [ ] [P1] **Pack 8: Run the frontend audit test file by itself.**
-  - Run `python3 -m unittest tests.test_audit_frontend` and read the whole output with `cat`.
-  - Fix only a real failure in the copied files. Do not skip tests.
-  - Append the result to `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 8: Run the frontend audit test file by itself.** — **VERIFIED DONE (this round, nemo-docs-side).**
+  - `python3 -m py_compile tests/test_audit_frontend.py` → clean.
+  - `python3 -m unittest tests.test_audit_frontend` → **Ran 57 tests in 0.056s, OK, 0 failed.** Whole output read with `cat` (`/tmp/opencode/pack8_audit_frontend.log`): 57 dots, `OK`, exit 0. No real failure found; nothing skipped, weakened, or fixed — the standalone run works via the `sys.path.insert` already in `tests/test_audit_frontend.py` (lines 4-10).
+  - Result appended to `docs/OVERNIGHT_PREP.md` (Pack 8 section). Consistent with `python3 -m unittest discover -s tests` → 1468 ran, OK (skipped=1), 0 failed.
 
 - [ ] [P1] **Pack 9: Run the release gate check and record it.**
   - Run `python3 cli/release_gate_check.py` and read the whole output.
