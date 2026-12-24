@@ -30,7 +30,7 @@ Build **Anomaly Studio** into a **feature-complete, cohesive, release-grade Modd
 2. Implement one complete, clean slice of **only that active roadmap item**, plus targeted unit and/or integration tests in `tests/`.
 3. Verify ruthlessly:
    - Run `python3 -m py_compile` on every modified/added `.py` file.
-   - If frontend/UI/3D viewport/route code was modified/added, syntax-check `.js` files (`node --check`) AND run `/home/nils/.local/bin/studio-browser-check` (headless Chromium with WebGL) to verify zero JS/page/HTTP errors, live WebGL canvas rendering, and inspect `/tmp/studio-browser-check/*.png` screenshots.
+   - If frontend/UI/3D viewport/route code was modified/added, syntax-check `.js` files (`node --check`) AND run `/home/nils/.local/bin/studio-browser-check` (headless Chromium with WebGL) to verify zero JS/page/HTTP errors, live WebGL canvas rendering. Do not open PNG/JPG screenshots with the Read tool: NVIDIA vision requests currently fail and abort the round. Visual screenshot inspection is deferred until after Friday 25 December 2026 13:17 and will be done by Grok.
    - For interactive UI/3D verification (clicking workflows, shortcuts like G/N/Ctrl+Z, 3D canvas/gizmo drags, or 720p–4K/Ultrawide responsive checks), run custom Playwright scripts using `playwright-core` from `/home/nils/.local/share/studio-browser-check/node_modules/playwright-core` and Chromium `/home/nils/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome` with WebGL enabled.
    - Run `python3 -m unittest discover -s tests` — **100% pass required**, fix every failure before finishing.
 4. Update `AUTOPILOT_PROGRESS.md` with concrete verification evidence (item ID, files changed, line counts, exact `unittest` / Playwright pass counts), and only then mark the active item `[~]` (if slices remain) or `[x]` (only when 100% complete and verified) in `FEATURE_ROADMAP.md`.
@@ -39,3 +39,8 @@ Build **Anomaly Studio** into a **feature-complete, cohesive, release-grade Modd
 ## Long test runs and process safety
 - A Playwright matrix over all resolutions takes longer than the shell-command limit (often 5 or 10 minutes). Start such a run in the background and write its full output to a log file. Wait until the process has exited, then read the whole log file with `cat`. Do not pipe it through `tail`, and do not treat a command timeout as proof that the test hung.
 - Never run `pkill -f "backend/server.py"` or otherwise kill server processes you did not start for the current check. That aborts a running matrix and stops the studio server.
+
+## Vision deferred
+- Do not open PNG, JPG, JPEG, or WebP files with the Read tool. The NVIDIA request after an image is attached fails with "content safety screening is temporarily unavailable" or HTTP 429 and aborts the round.
+- Visual screenshot inspection is deferred until after Friday 25 December 2026 13:17 and will be done by Grok. Do not mark M5.1 `[x]` just because screenshot files exist.
+- Still read whole log files with `cat`. Do not judge a test run from `tail`.
