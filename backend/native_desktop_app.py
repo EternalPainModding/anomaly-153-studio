@@ -458,7 +458,14 @@ def run_native_gtk_app(self_test_ms: int = 0) -> int:
         GLib.timeout_add(self_test_ms, _auto_close)
 
     print("[Anomaly Studio v0.1.1-alpha] Running Native Desktop Window (scheme: anomaly://studio/, 0 network ports opened).", flush=True)
-    Gtk.main()
+    try:
+        Gtk.main()
+    finally:
+        # Clean graceful shutdown: stop the IPC worker pool so no worker
+        # threads linger after the GTK main loop exits and the window is
+        # closed. Workers are daemon threads, but an explicit shutdown
+        # guarantees in-flight anomaly:// requests finish before we exit.
+        _IPC_POOL.shutdown(wait=True)
     return 0
 
 

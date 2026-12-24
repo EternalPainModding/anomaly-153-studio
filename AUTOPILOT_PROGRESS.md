@@ -1223,3 +1223,20 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
   - Verified: `python3 -m unittest discover -s tests` → **1457 ran, OK (skipped=1, 0 failed)** (baseline 1455 ran; +2 new tests, 0 regressions); `node --check frontend/*.js frontend/modules/*.js` clean; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0); `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
   - `FEATURE_ROADMAP.md` M3.6 marked `[~]` → `[x]`. M1.1–M3.6 now complete; next top-to-bottom item is **M4.1** (Dedicated Linux Runtime).
 
+## Completed this round — M4.1 `[x]` (Dedicated Linux Runtime & Native Desktop Launcher — 100% complete)
+
+**Active item:** `FEATURE_ROADMAP.md` M4.1 `[ ]` → `[x]` (first unchecked item top-to-bottom after M1.1–M3.6 `[x]`; `docs/REVIEW_INBOX.md` has zero open P0/P1 items).
+
+**Root cause / goal:** M4.1 hardens `backend/native_desktop_app.py`, `launch_anomaly_studio.sh`, and Linux packaging (`AnomalyStudio` binary + `libfast_cform.so`): clean IPC bridge (no `unescape`, TextEncoder, signal forwarding, explicit 400/405/413 errors), proper child-process lifecycle (waitpid retries only EINTR, double-forked xdg-open, signal cleanup handler), clean graceful shutdown. M-7 and M-8 from `docs/CODE_REVIEW.md` were already addressed in-tree; the one remaining gap was that the native app never shut down its `_IPC_POOL` ThreadPoolExecutor on exit, and there were no dedicated unit tests for the headless-testable native-desktop surface.
+
+**Changes:**
+- `backend/native_desktop_app.py` (`run_native_gtk_app`, +7 lines): wrapped `Gtk.main()` in `try/finally` and added `_IPC_POOL.shutdown(wait=True)` so the IPC worker pool is cleanly torn down after the GTK main loop exits / the window closes — no lingering worker threads, in-flight `anomaly://` requests finish before exit.
+- New `tests/test_m41_native_desktop.py` (3 tests, headless, no GTK/game files/ports): `test_native_desktop_imports_without_gtk` (module imports headless; `gi`/`WebKit2`/`Gtk` only lazy), `test_finish_error_graceful_without_glib` (`_finish_error` never crashes / never leaves a request hanging when GLib is absent), `test_run_native_gtk_app_shuts_down_ipc_pool` (source-pin that `_IPC_POOL.shutdown` runs inside a `finally` block of `run_native_gtk_app`).
+
+**Verification:**
+- `python3 -m py_compile backend/native_desktop_app.py tests/test_m41_native_desktop.py` clean.
+- `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)** (baseline 1457 ran at M3.6 completion; +3 new tests, 0 regressions — the `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
+- No frontend/JS changes → no `node --check` / `studio-browser-check` needed.
+- `FEATURE_ROADMAP.md` M4.1 marked `[ ]` → `[x]`. M1.1–M4.1 now complete; next top-to-bottom item is **M4.2** (Dedicated Windows Runtime).
+
