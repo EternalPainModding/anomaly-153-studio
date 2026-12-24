@@ -44,3 +44,18 @@ Build **Anomaly Studio** into a **feature-complete, cohesive, release-grade Modd
 - Do not open PNG, JPG, JPEG, or WebP files with the Read tool. The NVIDIA request after an image is attached fails with "content safety screening is temporarily unavailable" or HTTP 429 and aborts the round.
 - Visual screenshot inspection is deferred until after Friday 25 December 2026 13:17 and will be done by Grok. Do not mark M5.1 `[x]` just because screenshot files exist.
 - Still read whole log files with `cat`. Do not judge a test run from `tail`.
+
+## TEMPORARY SIDE TASK — overrides roadmap order in this checkout only
+This checkout is the side branch `nemo-docs-side`, not `cleanroom`.
+Work only on the first unchecked inbox item about English documentation drafts under `docs/guides/`.
+Do not continue M4.2, M4.3, M5.1, M5.2, or M5.3 here.
+Do not edit frontend, backend, tests, or cli.
+Do not mark any milestone `[x]`.
+Do not push to `cleanroom`, `main`, or `experimental`.
+
+## OVERNIGHT PACK — overrides the documentation-only side task
+Ignore the earlier instruction to write documentation drafts only.
+Work only on the overnight pack in `docs/REVIEW_INBOX.md`, in order.
+This checkout is `nemo-docs-side`. Do not edit `/media/Main/anomaly-studio-cleanroom`.
+Do not push to `cleanroom`, `main`, or `experimental`.
+Do not mark milestones done. Do not start M5.2 or v0.3.

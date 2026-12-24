@@ -230,3 +230,114 @@ This takes priority over M4.1. Do not continue M4.1 or any later milestone while
   4. If opening a PNG fails (for example a content-safety or vision error), say so in the evidence and do not claim the screenshots were inspected. Do not mark M5.1 done on log output alone.
   5. Record in the inbox evidence which PNG files were opened and what was visible on them.
   6. It is completely okay if you cannot do something, including reading a screenshot with vision. Say so plainly in the inbox evidence and in AUTOPILOT_PROGRESS.md: what you could not do, and the exact error. Do not hide it, skip it silently, or write that a check passed when you could not actually perform it. We need to know.
+
+## 2026-12-24 — Temporary side task: English documentation draft only
+
+- [x] [P1] **Write English documentation drafts only. Do not touch the open M5.1 work.** — **DONE (this side checkout only).**
+  - Checkout is side branch `nemo-docs-side`, not `cleanroom`. No frontend/backend/tests/cli/FEATURE_ROADMAP.md changes; no milestone marked done; no release/tag; no push; no PNG/JPG opened.
+  - Added `docs/guides/` (did not exist) with English user-guide drafts describing existing behavior only:
+    - `docs/guides/getting_started.md` — launch, UI shell, 4 tabs, addon profile, shortcuts, safety notes.
+    - `docs/guides/quest_and_dialog_editor.md` — quest/dialog API endpoints, graph canvas, Quest-Item-Cloner, export.
+    - `docs/guides/ltx_dltx_editor.md` — LTX Config Editor, validation panel, DLTX `![section]`/plain/`>key` override rules, Reference Index/export wiring.
+    - `docs/guides/pre_flight_and_export.md` — unified pre-flight (quests/spawns/bundle/assets, dry-run staging tree, PASS not counted as warning, non-active project rules), `.db0` build, MO2 `.zip` pre-flight-gated download, spawn & load check.
+  - Verification: no Cyrillic or German umlauts in `docs/guides/`; `python3 cli/release_gate_check.py` → `[STAGE 1 PASS] ... 0 German umlauts, EXIT 0`; `git status` shows only new `docs/guides/` (plus pre-existing unrelated modifications to `AUTOPILOT_PROMPT.md` and `docs/REVIEW_INBOX.md`). No `node --check` / unittest needed — no product code touched.
+
+## 2026-12-24 — Overnight pack for Nemo on nemo-docs-side only
+
+Work through this pack in order, one item per round. This checkout is `nemo-docs-side`, not `cleanroom`. The open changes from the cleanroom working tree were copied here. Do not edit `/media/Main/anomaly-studio-cleanroom`. Do not push to `cleanroom`, `main`, or `experimental`. Do not open PNG/JPG files. Do not mark M4.2, M4.3, M5.1, M5.2, M5.3, or M5.4 `[x]`. Do not start M5.2 or v0.3. Read whole logs with `cat`, not `tail`. A shell timeout is not a hang. Do not kill `backend/server.py` with `pkill`.
+
+- [x] [P1] **Pack 1: Check the copied open changes before changing them.** — **VERIFIED DONE (this round, nemo-docs-side).** All four code checks already correct in the copied tree; no source rewritten. Findings written to `docs/OVERNIGHT_PREP.md`.
+  - `frontend/index.html` must not load `ltx_editor_tab.js` a second time. `frontend/modules/index_app.js` already imports it.
+    - Verified: `index.html` has zero `ltx_editor_tab.js` references; it loads `index_app.js` (line 425), which imports `ltx_editor_tab.js` exactly once (line 8). No duplicate script tag. `node --check frontend/modules/ltx_editor_tab.js` OK.
+  - Keep `window.validateLtx = validateLtx;` in `frontend/modules/ltx_editor_tab.js`.
+    - Verified: present at `frontend/modules/ltx_editor_tab.js:479`. Retained unchanged.
+  - In `tests/m51_responsive_matrix.mjs`, the console line for an honest `/api/preflight` 400 may be ignored only when that console message names `/api/preflight`, the matching response is status 400, and the pre-flight result log shows the validation outcome. Every other 400 and every other console error must still fail.
+    - Verified: console handler ignores only `Failed to load resource` + `status of 400` + URL `/api/preflight`; response handler counts only status-400 `/api/preflight`; ignored lines are restored to failures unless `preflight400Responses > 0 && preflightLogShowsOutcome`. `node --check tests/m51_responsive_matrix.mjs` OK.
+  - In `tests/test_audit_frontend.py`, `_run_esm_import` should import `(ROOT / module).as_uri()`.
+    - Verified: emits `await import('{(ROOT / module).as_uri()}');` (Windows file-URL fix). `python3 -m py_compile tests/test_audit_frontend.py` OK.
+  - Write the findings to `docs/OVERNIGHT_PREP.md`. Do not rewrite working parts just to rewrite them.
+    - Done: `docs/OVERNIGHT_PREP.md` written (what was already correct, what changed = nothing, syntax results, still-open M5.1 items).
+
+- [ ] [P1] **Pack 2: Run the unit tests and fix only real failures in the copied files.**
+  - Run `python3 -m unittest discover -s tests` and read the whole output.
+  - Run `python3 -m unittest tests.test_audit_frontend.TestLevelLoadRace` or the test `test_level_load_imports_resolve_to_real_exports` if that is the Windows file-URL test.
+  - Do not weaken or skip tests.
+  - Append the result to `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 3: Run the full responsive matrix once and read the whole log.**
+  - Start `node tests/m51_responsive_matrix.mjs` in the background and write the full output to a log file.
+  - Wait until the process exits. Do not treat a command timeout as a hang at 3440x1440 or above 1440p. Headless Chromium can render 4K and 32:9 even if the monitor is 1440p.
+  - If it fails, fix the cause in the copied test or the copied LTX exposure only. Do not change pre-flight or backend behavior to hide an honest `/api/preflight` 400.
+  - Append the result to `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 4: Prepare tomorrow's cleanroom review. Do not apply it to cleanroom.**
+  - Write `docs/OVERNIGHT_PREP.md` as a short English report: what was already correct, what you changed on this side branch, test results, and what is still open for M5.1.
+  - Include the Windows CI point: raw Windows paths fail Node ESM import, `as_uri()` is the intended fix.
+  - Leave the side-branch result for review tomorrow. Do not merge or push it to `cleanroom`.
+
+- [ ] [P1] **Pack 5: If the pack above is finished, prepare the remaining v0.2 gaps without starting new features.**
+  - Read `FEATURE_ROADMAP.md` and list the still-open parts of M4.2, M4.3, M5.1, M5.2, M5.3, and M5.4 in `docs/OVERNIGHT_PREP.md`.
+  - Do not implement M5.2, M5.3, or M5.4. Do not start M6.
+  - If you cannot verify something, say so in the report instead of guessing.
+
+- [ ] [P1] **Pack 6: Check the LTX editor workflow in the copied matrix.**
+  - Confirm it loads `alife.ltx`, requires non-empty editor content, and checks that validation returns a boolean `ok` and a `conflicts` array.
+  - Do not swallow those failures.
+  - Record the evidence in `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 7: Check that `frontend/index.html` on this side branch does not load `ltx_editor_tab.js` twice.**
+  - Compare with `frontend/modules/index_app.js`.
+  - If a duplicate script tag exists here, remove only that duplicate.
+  - Record the result in `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 8: Run the frontend audit test file by itself.**
+  - Run `python3 -m unittest tests.test_audit_frontend` and read the whole output with `cat`.
+  - Fix only a real failure in the copied files. Do not skip tests.
+  - Append the result to `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 9: Run the release gate check and record it.**
+  - Run `python3 cli/release_gate_check.py` and read the whole output.
+  - Do not change release files unless the failure is caused by the copied changes.
+  - Append the result to `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 10: Inventory Windows packaging gaps for M4.2 without changing packaging code.**
+  - Read the Windows runtime files that already exist, including `launch_anomaly_studio.bat` and `tools/win_runtime/` if present.
+  - List what is present, what is missing, and what CI would still need. Do not mark M4.2 done.
+  - Append the inventory to `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 11: Inventory M4.3 release-builder gaps without changing the builder.**
+  - Read `cli/build_releases.py` and `cli/release_gate_check.py`.
+  - List inconsistencies only. Do not mark M4.3 done.
+  - Append the inventory to `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 12: List remaining M5.1 gaps from the roadmap and the matrix file.**
+  - Do not open screenshots.
+  - Say which workflows the matrix actually exercises and which required SDK areas are still missing.
+  - Append the list to `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 13: Prepare M5.2 notes only.**
+  - Read the M5.2 roadmap text.
+  - Write the isolation rules for a later MO2 staging smoke test: fresh profile, do not touch Zona, do not touch main mods.
+  - Do not run the live engine smoke test and do not create an MO2 profile.
+  - Append the notes to `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 14: Prepare M5.3 notes only.**
+  - Write what an adversarial QA pass would have to check later, limited to existing v0.2 behavior.
+  - Do not start M5.3.
+  - Append the notes to `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 15: Prepare M5.4 notes only.**
+  - List which English docs already exist and which M5.4 deliverables are still missing.
+  - Do not create a release, tag, or public GitHub release.
+  - Append the notes to `docs/OVERNIGHT_PREP.md`.
+
+- [ ] [P1] **Pack 16: Cross-check `docs/OVERNIGHT_PREP.md` against the actual command outputs.**
+  - Re-read the report and the logs it cites.
+  - Correct any claim that the logs do not support.
+  - Do not mark any milestone done.
+
+- [ ] [P1] **Pack 17: If every earlier pack item is done, keep preparing instead of starting new features.**
+  - Re-read `docs/OVERNIGHT_PREP.md` and add missing evidence.
+  - Do not edit `/media/Main/anomaly-studio-cleanroom`.
+  - Do not push to `cleanroom`, `main`, or `experimental`.
+  - Do not start M5.2, M5.3, M5.4 implementation, or M6.

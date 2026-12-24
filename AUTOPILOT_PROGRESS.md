@@ -1462,3 +1462,28 @@ Removed every `.catch(() => {})` and `catch {}` so failures surface as resolutio
 - `docs/REVIEW_INBOX.md` gizmo/shortcut P1 item marked `[x]` with evidence. `docs/REVIEW_INBOX.md` now has zero open `[ ]`/`[~]` P0/P1 items.
 
 **Files changed:** `tests/m51_responsive_matrix.mjs`, `docs/REVIEW_INBOX.md`, `AUTOPILOT_PROGRESS.md` (this entry).
+
+## Completed this round — P1 review fix: English documentation drafts under `docs/guides/` (`docs/REVIEW_INBOX.md` first unchecked item) — `[x]` (side checkout `nemo-docs-side` only).
+
+**Scope:** Created `docs/guides/` (did not exist) with English user-guide drafts describing existing behavior only. No product code touched — no edits to `frontend/`, `backend/`, `tests/`, `cli/`, `FEATURE_ROADMAP.md`; no milestone marked done; no release/tag; no push; no PNG/JPG opened.
+
+**Files added:**
+- `docs/guides/getting_started.md` — launch (`python3 server.py` on `http://127.0.0.1:8780`), UI shell, 4 tabs (3D Map & Spawn Editor / 3D OGF Model Viewer / LTX Config Editor / Addons & DB0 Packer), English-only UI, addon profile, shortcuts table, safety notes.
+- `docs/guides/quest_and_dialog_editor.md` — quest/dialog API endpoints (`backend/routes/quest_dialog.py`, delegated live from `server.py`), graph canvas, Quest-Item-Cloner (503 when service absent), export via `/api/quests/export_mod`.
+- `docs/guides/ltx_dltx_editor.md` — LTX Config Editor (Tab 3), validation panel (conflict blocks save; warnings never block), DLTX override rules (`![section]` existing / plain new / `>key` list append), Reference Index `clear_cache()` on save/delete/restore, export bundling.
+- `docs/guides/pre_flight_and_export.md` — unified pre-flight (`POST /api/preflight`, dry-run staging tree, quests/spawns/bundle/assets domains, healthy `PASS` never counted as warning, non-active project `PROJECT_NOT_FOUND`/`CORRUPT_AUTOSAVE_STATE`), `.db0` build (gate-before-pack, no new archive on blocked export), MO2 `.zip` pre-flight-gated download, standalone spawn & load check.
+
+**Verification:** no Cyrillic or German umlauts in `docs/guides/`; `python3 cli/release_gate_check.py` → `[STAGE 1 PASS] ... 0 German umlauts, EXIT 0`; `git status` shows only new untracked `docs/guides/` (plus pre-existing unrelated modifications to `AUTOPILOT_PROMPT.md` and `docs/REVIEW_INBOX.md`). No `node --check` / `unittest` run needed — no product code or tests touched.
+
+**Files changed:** `docs/guides/getting_started.md`, `docs/guides/quest_and_dialog_editor.md`, `docs/guides/ltx_dltx_editor.md`, `docs/guides/pre_flight_and_export.md`, `docs/REVIEW_INBOX.md` (marked `[x]` with evidence), `AUTOPILOT_PROGRESS.md` (this entry).
+
+## Completed this round — Overnight Pack 1: check the copied open changes before changing them (`docs/REVIEW_INBOX.md` first unchecked item) — `[x]` (side checkout `nemo-docs-side` only).
+
+**Scope:** Reviewed the four copied Pack 1 code checks; all were already correct in the copied tree, so no source was rewritten ("do not rewrite working parts just to rewrite them"). Findings written to `docs/OVERNIGHT_PREP.md`. No edits to `frontend/`, `backend/`, `tests/`, `cli/` beyond the pre-existing copied modifications already in the working tree; no milestone done; no release/tag; no push; no PNG/JPG opened.
+
+**Verification:**
+- Pack 1 item 1 (no duplicate `ltx_editor_tab.js` load): `frontend/index.html` has zero `ltx_editor_tab.js` references; it loads `index_app.js` (line 425), which imports `ltx_editor_tab.js` exactly once (line 8). `node --check frontend/modules/ltx_editor_tab.js` OK.
+- Pack 1 item 2 (`window.validateLtx = validateLtx;`): present at `frontend/modules/ltx_editor_tab.js:479`, retained unchanged.
+- Pack 1 item 3 (honest `/api/preflight` 400 console suppression only when message names `/api/preflight`, response is 400, and pre-flight result log shows the outcome; every other 400/console error still fails): `tests/m51_responsive_matrix.mjs` console handler ignores only `Failed to load resource` + `status of 400` + URL `/api/preflight`; response handler counts only status-400 `/api/preflight`; ignored lines restored to `consoleErrors` unless `preflight400Responses > 0 && preflightLogShowsOutcome`. `node --check tests/m51_responsive_matrix.mjs` OK.
+- Pack 1 item 4 (`_run_esm_import` imports `(ROOT / module).as_uri()`): present in `tests/test_audit_frontend.py`. `python3 -m py_compile tests/test_audit_frontend.py` OK.
+- **Files changed:** `docs/OVERNIGHT_PREP.md` (new), `docs/REVIEW_INBOX.md` (Pack 1 marked `[x]` with evidence), `AUTOPILOT_PROGRESS.md` (this entry).
