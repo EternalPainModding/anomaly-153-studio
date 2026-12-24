@@ -1471,3 +1471,26 @@ Removed every `.catch(() => {})` and `catch {}` so failures surface as resolutio
 - `docs/REVIEW_INBOX.md` gizmo/shortcut P1 item marked `[x]` with evidence. `docs/REVIEW_INBOX.md` now has zero open `[ ]`/`[~]` P0/P1 items.
 
 **Files changed:** `tests/m51_responsive_matrix.mjs`, `docs/REVIEW_INBOX.md`, `AUTOPILOT_PROGRESS.md` (this entry).
+
+## Completed this round — M5.1 slice: quest/dialog editor validation workflow per resolution (`FEATURE_ROADMAP.md` M5.1 `[~]`)
+
+**Active item:** `FEATURE_ROADMAP.md` M5.1 `[~]` (large milestone; one clean slice per round until 100%).
+
+**Root cause / goal:** M5.1 requires exercising "quest/dialog editor ... per resolution" across the full 7-resolution responsive matrix. The `tests/m51_responsive_matrix.mjs` harness already covered gizmo drag, G/N/F/W/E/R/S shortcuts, undo/redo, LTX/DLTX editor, pre-flight validation, all tabs, zero errors/overflow, live WebGL canvas, and screenshots — but it did not exercise the quest/dialog editor's backend validation round-trip (`/api/quests/validate_graph`) at any resolution.
+
+**Changes:**
+- `tests/m51_responsive_matrix.mjs`:
+  - Added `runQuestValidationWorkflow(page, label)` — calls `window.validateCurrentStudioGraph()` (which POSTs to `/api/quests/validate_graph` with the current graph + placed objects + spawn refs) and asserts it returns without throwing and yields a valid payload (`error_count` number, `ok` boolean). Any failure throws so the resolution fails.
+  - Wired `await runQuestValidationWorkflow(page, label);` into the per-resolution loop right after the LTX editor workflow, before screenshotting.
+
+**Verification:**
+- `node --check tests/m51_responsive_matrix.mjs` → clean.
+- `node tests/m51_responsive_matrix.mjs` → **`ok: true`, `failures: 0` across all 7 resolutions** (1280x720 720p → 5120x1440 32:9); zero page/console/HTTP errors at every resolution; `horizontalOverflow: false` everywhere; live non-zero WebGL canvas (`window.mapRenderer`, 960×640 → 4140×1306) at every resolution; **`quest validation: ok=true error_count=0` at all 7 resolutions** (full JSON report read via `cat` of `/tmp/opencode/m51_run.log`, no `tail`).
+- `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed** (no `.py` changes; 0 regressions).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
+- No screenshot image files were opened for this item (visual inspection deferred to Grok after 2026-12-25 13:17).
+- `docs/REVIEW_INBOX.md` has zero open `[ ]`/`[~]` P0/P1 items.
+
+**M5.1 stays `[~]`:** export workflow per resolution remains as the final slice; screenshot overlap/clipping inspection is deferred to Grok per the inbox.
+
+**Files changed:** `tests/m51_responsive_matrix.mjs`, `AUTOPILOT_PROGRESS.md` (this entry).

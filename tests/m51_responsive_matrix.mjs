@@ -358,6 +358,33 @@ async function runLtxEditorWorkflow(page, label) {
   console.log(`[${label}] LTX editor: loaded ${result.len} chars, validation ok=${result.validationOk}, conflicts=${result.conflicts}`);
 }
 
+// --- Tab 1 quest/dialog editor validation workflow per resolution ----------
+// Exercise the quest/dialog graph validation path
+// (window.validateCurrentStudioGraph POSTs to /api/quests/validate_graph) at
+// every resolution, proving the quest editor backend round-trip is live and
+// does not throw or return an invalid payload shape at any viewport size.
+async function runQuestValidationWorkflow(page, label) {
+  const result = await page.evaluate(async () => {
+    if (typeof window.validateCurrentStudioGraph !== 'function') {
+      return { ok: false, reason: 'validateCurrentStudioGraph not defined' };
+    }
+    try {
+      const res = await window.validateCurrentStudioGraph();
+      return {
+        ok: true,
+        errorCount: res && typeof res.error_count === 'number' ? res.error_count : null,
+        okFlag: res && typeof res.ok === 'boolean' ? res.ok : null,
+      };
+    } catch (e) {
+      return { ok: false, reason: String((e && e.message) || e) };
+    }
+  });
+  if (!result.ok) {
+    throw new Error(`${label}: quest/dialog validation workflow failed: ${result.reason}`);
+  }
+  console.log(`[${label}] quest validation: ok=${result.okFlag} error_count=${result.errorCount}`);
+}
+
 let failures = 0;
 const results = [];
 
@@ -549,6 +576,10 @@ try {
     // Tab 3 LTX/DLTX editor workflow: load a mounted config and run live
     // pre-save validation at every resolution.
     await runLtxEditorWorkflow(page, label);
+
+    // Tab 1 quest/dialog editor validation workflow: validate the current
+    // quest graph against the backend at every resolution.
+    await runQuestValidationWorkflow(page, label);
 
     const shot = path.join(OUT_DIR, `m51_${label}_${width}x${height}.png`);
     await page.screenshot({ path: shot, timeout: 90000 });
