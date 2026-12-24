@@ -287,10 +287,12 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - Run evidence: `node tests/m51_responsive_matrix.mjs` → `"ok": true`, `"failures": 0` across all 7 resolutions; LTX editor workflow green at every resolution (`alife.ltx` loaded, 1383 chars, non-empty content, `validation.ok === true`, `conflicts` array present length 0). Full log read with `cat` (`/tmp/opencode/pack3_matrix.log`), not `tail`.
   - Evidence recorded in `docs/OVERNIGHT_PREP.md` (Pack 6 section). No product/test code changed.
 
-- [ ] [P1] **Pack 7: Check that `frontend/index.html` on this side branch does not load `ltx_editor_tab.js` twice.**
-  - Compare with `frontend/modules/index_app.js`.
-  - If a duplicate script tag exists here, remove only that duplicate.
-  - Record the result in `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 7: Check that `frontend/index.html` on this side branch does not load `ltx_editor_tab.js` twice.** — **VERIFIED DONE (this round, nemo-docs-side).**
+  - `grep ltx_editor_tab frontend/index.html` → **zero matches**; `index.html` loads only the aggregator at line 425 (`<script type="module" src="/modules/index_app.js?v=m23_slice_30"></script>`).
+  - `frontend/modules/index_app.js:8` is `import "./ltx_editor_tab.js";` — exactly one import.
+  - **No duplicate to remove:** `index.html` does not load `ltx_editor_tab.js` directly, so no script tag was removed; nothing in `frontend/index.html` changed.
+  - `node --check frontend/modules/ltx_editor_tab.js` → OK.
+  - Result recorded in `docs/OVERNIGHT_PREP.md` (Pack 7 section). No product/test/cli code touched.
 
 - [ ] [P1] **Pack 8: Run the frontend audit test file by itself.**
   - Run `python3 -m unittest tests.test_audit_frontend` and read the whole output with `cat`.
