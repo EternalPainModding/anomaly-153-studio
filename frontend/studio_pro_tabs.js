@@ -316,10 +316,10 @@
     bodyEl.appendChild(pParticles);
 
     // =====================================================================
-    // TAB 5: SHORTCUTS ONLY (handbook comes later, per Nils 2026-12-21)
-    // Every entry below is verified against the actual key handlers:
-    // frontend/index.html (central shortcut handler), studio_play_mode.js
-    // (Play Mode), studio_pro_tabs.js (marquee, wire Esc, bookmark Enter).
+    // TAB 5: HANDBOOK & SHORTCUTS (M3.6). Every entry below is verified against
+    // the actual key handlers: frontend/modules/map_viewport.js (map tab),
+    // studio_play_mode.js (Play Mode), studio_pro_tabs.js (marquee, Esc, bookmarks).
+    // Q (Zone Director) and L (Landscape) are reserved for v0.3 and are NOT bound.
     // Do not add shortcuts here that no handler implements.
     // =====================================================================
     const pHowto = document.createElement("div");
@@ -336,7 +336,7 @@
         </style>
         <div style="max-width:1040px;margin:0 auto;">
           <h1 style="color:#8ab8b8;font-size:24px;margin-bottom:6px;">Keyboard & Mouse Shortcuts</h1>
-          <p style="color:#a3a49b;font-size:13px;margin-bottom:20px;">Shortcuts only for now -- the handbook comes later. Single-key shortcuts work in the 3D Map tab and stay out of text fields; Undo/Redo work everywhere outside text fields.</p>
+          <p style="color:#a3a49b;font-size:13px;margin-bottom:20px;">Implemented shortcuts in this build (all work outside text fields). Q (Zone Director) and L (Landscape) are reserved for v0.3 and are not bound as shortcuts in v0.2. The full list is also available via the <kbd>?</kbd> or <kbd>H</kbd> shortcut window.</p>
           <div class="sc-grid">
             <div class="sc-card">
               <h3 style="color:#c58a3a;">3D Camera & Navigation</h3>
@@ -379,8 +379,6 @@
             </div>
             <div class="sc-card">
               <h3 style="color:#d6a055;">Tools & View</h3>
-              <div class="sc-row"><span class="sc-keys">Q</span><span>Toggle Zone 3D Director</span></div>
-              <div class="sc-row"><span class="sc-keys">L</span><span>Toggle Landscape panel (not in this build)</span></div>
               <div class="sc-row"><span class="sc-keys">M</span><span>Toggle 3D ruler</span></div>
               <div class="sc-row"><span class="sc-keys">V</span><span>Toggle layer menu</span></div>
               <div class="sc-row"><span class="sc-keys">Z</span><span>Toggle AI-NavMesh layer</span></div>
@@ -483,8 +481,6 @@
           </div>
           <div>
             <h4 style="margin:0 0 6px 0;color:#8ab8b8;">Tools & Viewport</h4>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Q</kbd> Toggle Zone 3D Director (in place mode: rotate ghost)</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">L</kbd> Toggle 3D Landscape panel (not in this build)</div>
             <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">M</kbd> Toggle 3D ruler (distance & elevation measurement)</div>
             <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">V</kbd> Toggle layer menu | <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Z</kbd> AI-NavMesh | <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Alt+W</kbd> Wireframe</div>
             <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">H</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">?</kbd> Open/close this shortcut window</div>

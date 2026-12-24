@@ -1176,5 +1176,28 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 ## Completed this round — P1 review fix: hollow `test_preflight_defaults_to_active_project_and_level` test (`docs/REVIEW_INBOX.md` line 171) — `[x]`.
 
 - `tests/test_m35_preflight.py` `test_preflight_defaults_to_active_project_and_level` strengthened (no new test count): `bundle_into_gamedata` patched with `side_effect=fake_bundle` recording its `project` argument → asserts `bundle_calls == ["my_proj"]` (project from state); `run_spawn_and_load_check` patched with `side_effect=fake_spawn` recording its payload → asserts `spawn_calls == [{"level": "l02_garbage"}]` (active_level from state). No longer only asserts `seen["edits"] == {}`.
-- Verification: `python3 -m py_compile tests/test_m35_preflight.py` clean; `python3 -m unittest discover -s tests` → **1452 ran, OK (skipped=1, 0 failed)** (baseline 1452 ran; 0 regressions). `docs/REVIEW_INBOX.md` now has **zero open P0/P1 review items**. Next top-to-bottom roadmap item: **M3.6** `[ ]`.
+- Verification: `python3 -m py_compile tests/test_m35_preflight.py` clean; `python3 -m unittest discover -s tests` → **1452 ran, OK (skipped=1, 0 failed)** (baseline 1452 ran; 0 regressions). `docs/REVIEW_INBOX.md` now has **zero open P0/P1 review items**.
+
+## Completed this round — M3.6 slice 1: Handbook accuracy + reserve Q/L per §4.6 (`FEATURE_ROADMAP.md` M3.6 `[ ]`→`[~]`)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.6 `[~]` (large milestone; one clean slice this round; more slices remain: default tab → Story, console collapsed as status bar, docs/UI_DESIGN_SYSTEM.md English + CSS load order, lab panels honestly disabled).
+
+**Root cause / goal:** M3.6 acceptance bullet #3 — "Shortcuts match §4.6; Handbook lists only implemented keys." §4.6 reserves Q (Zone Director) and L (Landscape) for v0.3 ("do not bind in v0.2"), yet `frontend/modules/map_viewport.js` bound them as map-tab shortcuts and the Handbook tab (`tab-howto`) listed them as active shortcuts, and still had the "handbook comes later" placeholder.
+
+**Changes:**
+- `frontend/modules/map_viewport.js` (−2 branches): removed the Q → `btnToggleDirector` and L → `btnToggleLandscape` key bindings from the map-tab keydown handler, so Q/L are no longer bound shortcuts in v0.2 (§4.6 reserved). The toolbar buttons themselves are untouched (they're not shortcuts).
+- `frontend/studio_pro_tabs.js`:
+  - Handbook `pHowto` block: replaced the "Shortcuts only for now -- the handbook comes later" placeholder with an accurate intro stating Q/L are reserved for v0.3 and not bound; removed the Q "Toggle Zone 3D Director" and L "Toggle Landscape panel" rows from the "Tools & View" card.
+  - Shortcuts modal: removed the Q and L entries.
+  - Updated the TAB 5 comment header to describe the implemented-handbook contract.
+- `tests/test_shortcuts_tab.py`: updated legacy `test_shortcuts_only_no_handbook_prose` (renamed `test_handbook_accurate_no_reserved_shortcuts`) to assert the accurate intro, the Q/L reserved note, and that Q/L active-shortcut rows are absent (roadmap rule 8: assert modular/accurate wiring, not the old placeholder).
+- New `tests/m36_handbook_node_test.js` (26 real logic checks under Node reading the real `studio_pro_tabs.js` source) + `tests/test_m36_handbook.py` runner.
+
+**Verification:**
+- `node --check frontend/modules/map_viewport.js frontend/studio_pro_tabs.js` clean; `node --check frontend/*.js frontend/modules/*.js` clean.
+- `node tests/m36_handbook_node_test.js` → `M36_HANDBOOK_NODE_TESTS_PASS 26`, exit 0.
+- `py_compile` clean on `tests/test_m36_handbook.py`, `tests/test_shortcuts_tab.py`.
+- `python3 -m unittest discover -s tests` → **1454 ran, OK (skipped=1, 0 failed)** (baseline 1452 ran; +2 new tests, 0 regressions).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, 0 emojis in frontend).
+- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, live WebGL canvas 1700×1208, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable incl. "5. Handbook & Shortcuts (?)"** (screenshots in `/tmp/studio-browser-check/*.png`).
 

@@ -1,11 +1,9 @@
 from pro_tabs_sources import read_pro_tabs_js
-"""Tab 5 (howto) is shortcuts only; the handbook comes later.
+"""Tab 5 (howto) Handbook & Shortcuts (M3.6).
 
-Nils, 2026-12-21: "handbook shortcuts nur shortcuts, handbuecher
-kommen spaeter". The tab label stays "Handbook & Shortcuts", but
-the panel must list only real keyboard/mouse shortcuts (verified
-against the handlers in index.html / studio_play_mode.js), no
-handbook prose.
+The tab lists only implemented §4.6 shortcuts. Reserved v0.3 keys Q (Zone
+Director) and L (Landscape) are not bound as shortcuts in v0.2 and are not
+presented as active shortcuts in the handbook.
 """
 import pathlib
 import unittest
@@ -29,9 +27,14 @@ class TestShortcutsTab(unittest.TestCase):
     def test_tab_label_kept(self):
         self.assertIn("Handbook & Shortcuts", read("studio_segment_nav.js"))
 
-    def test_shortcuts_only_no_handbook_prose(self):
+    def test_handbook_accurate_no_reserved_shortcuts(self):
         self.assertIn("Keyboard & Mouse Shortcuts", self.tab)
-        self.assertIn("the handbook comes later", self.tab)
+        self.assertIn("Implemented shortcuts in this build", self.tab)
+        self.assertNotIn("the handbook comes later", self.tab)
+        # Q (Zone Director) and L (Landscape) are reserved for v0.3.
+        self.assertIn("Q (Zone Director) and L (Landscape) are reserved for v0.3", self.tab)
+        self.assertNotIn('<span class="sc-keys">Q</span><span>Toggle Zone 3D Director', self.tab)
+        self.assertNotIn('<span class="sc-keys">L</span><span>Toggle Landscape panel', self.tab)
         self.assertNotIn("Complete Handbook", self.tab)
         self.assertNotIn("Credits & Attribution", self.tab)
         self.assertNotIn("Workflow Guide", self.tab)

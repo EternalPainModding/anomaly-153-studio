@@ -550,10 +550,6 @@ function initMap3D() {
       // Handled by studio_play_mode.js (Play-in-Editor)
     } else if (keyLower === 'm') {
       document.getElementById('btn3DRuler')?.click();
-    } else if (keyLower === 'q') {
-      document.getElementById('btnToggleDirector')?.click();
-    } else if (keyLower === 'l') {
-      document.getElementById('btnToggleLandscape')?.click();
     } else if (keyLower === 'h' || e.key === '?') {
       if (typeof window.toggleShortcutsModal === 'function') window.toggleShortcutsModal();
     } else if (e.key === 'Escape') {
