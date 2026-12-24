@@ -1136,3 +1136,19 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 
 **Files changed:** `frontend/modules/db0_packer_tab.js`, `frontend/index.html`, `tests/test_m35_mod2_zip_export.py`, `FEATURE_ROADMAP.md` (M3.5 `[~]`→`[x]`), `AUTOPILOT_PROGRESS.md` (this entry). Next top-to-bottom item: **M3.6** `[ ]`.
 
+## Completed this round — P0 review fix: MO2 `.zip` button `ReferenceError: res is not defined` (`docs/REVIEW_INBOX.md` line 155) — `[x]`.
+
+**Root cause:** `frontend/modules/db0_packer_tab.js` `buildMo2Zip()` declared `const res = await fetch('/api/quests/export_mod', ...)` inside the `try` block (line 132), so `res` was block-scoped to that block; line 144 `if (!res.ok || !data.ok || !data.download_url)` read `res` outside it. Every click on "Build MO2-ready .zip (Pre-flight gated)" after a passed pre-flight threw `ReferenceError: res is not defined` and never created the download anchor.
+
+**Changes:**
+- `frontend/modules/db0_packer_tab.js`: hoisted `let res;` before the `try` block (like `let data;`) and assigned `res = await fetch(...)` inside it, so `res` is in scope at the `!res.ok` check. Behaviour otherwise unchanged (pre-flight gate → export_mod → browser download).
+- New regression test `tests/m35_mo2_zip_build_node_test.js` (4 real checks under Node with fake window/fetch) + runner `tests/test_m35_mo2_zip_build.py`: executes `buildMo2Zip` for real, asserts pre-flight (`/api/preflight`) + export_mod (`/api/quests/export_mod`) fetch calls carry the correct payload, `res` in scope (download anchor clicked, `href` = `download_url`, no ReferenceError), failed `!res.ok` and network-exception paths handled without crash. Suite `MO2_ZIP_BUILD_NODE_TESTS_PASS 4`.
+
+**Verification:**
+- `node --check frontend/modules/db0_packer_tab.js` clean; `node --check frontend/*.js frontend/modules/*.js` clean.
+- `node tests/m35_mo2_zip_build_node_test.js` → `MO2_ZIP_BUILD_NODE_TESTS_PASS 4`, exit 0.
+- `python3 -m unittest discover -s tests` → **1449 ran, OK (skipped=1, 0 failed)** (baseline 1447 ran at M3.5 completion; +2 new tests, 0 regressions). The `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated.
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
+- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `docs/REVIEW_INBOX.md` P0 item line 155 marked `[x]` with evidence. Zero open P0/P1 review items remain.
+

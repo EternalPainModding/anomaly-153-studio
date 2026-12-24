@@ -128,8 +128,9 @@ async function buildMo2Zip() {
     level,
   };
   let data;
+  let res;
   try {
-    const res = await fetch('/api/quests/export_mod', {
+    res = await fetch('/api/quests/export_mod', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
