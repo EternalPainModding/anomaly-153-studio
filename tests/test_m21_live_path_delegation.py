@@ -50,13 +50,41 @@ class TestM21LivePathDelegation(unittest.TestCase):
     def test_export_db0_hits_export_service(self):
         """POST /api/export_db0 calls export_service.export_project_to_db0."""
         with patch.object(
+            export_service, "run_preflight_check",
+            return_value={"ok": True, "checks": [], "summary": {},
+                          "errors": [], "warnings": []}) as mock_preflight, \
+             patch.object(
             export_service, "export_project_to_db0"
         ) as mock_export:
             mock_export.return_value = {"ok": True}
             status, data = _call("POST", "/api/export_db0", {})
+            mock_preflight.assert_called_once()
             mock_export.assert_called_once()
             self.assertEqual(status, 200)
             self.assertTrue(data.get("ok"))
+
+    def test_export_db0_blocked_when_preflight_fails(self):
+        """POST /api/export_db0 returns the pre-flight report (400) and
+        never calls export_project_to_db0 when pre-flight fails."""
+        with patch.object(
+            export_service, "run_preflight_check",
+            return_value={"ok": False,
+                          "checks": [{"domain": "quests", "ok": False,
+                                      "error_count": 1,
+                                      "errors": [{"code": "SOFTLOCK_NO_ENTRY"}],
+                                      "warnings": []}],
+                          "summary": {"error_count": 1, "warn_count": 0,
+                                      "checks_run": 1, "checks_passed": 0},
+                          "errors": [{"code": "SOFTLOCK_NO_ENTRY"}],
+                          "warnings": []}) as mock_preflight, \
+             patch.object(
+            export_service, "export_project_to_db0"
+        ) as mock_export:
+            status, data = _call("POST", "/api/export_db0", {})
+            mock_preflight.assert_called_once()
+            mock_export.assert_not_called()
+            self.assertEqual(status, 400)
+            self.assertFalse(data.get("ok"))
 
     def test_spawn_load_check_hits_spawn_check_service(self):
         """POST /api/spawn_load_check calls spawn_check_service.run_spawn_and_load_check."""

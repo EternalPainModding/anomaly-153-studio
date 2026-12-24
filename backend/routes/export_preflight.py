@@ -30,6 +30,14 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path == "/api/export_db0":
+        # M3.5: run the unified pre-flight check first and only pack a
+        # clean archive.  A failing pre-flight returns its combined
+        # per-domain report (quests / spawns / bundle / assets) with an
+        # honest 400 so no unverified .db0 is ever produced.
+        pre = export_service.run_preflight_check(body)
+        if not pre.get("ok"):
+            handler.send_json(pre, 400)
+            return True
         res = v010_core_service.export_project_to_db0(body)
         handler.send_json(
             res, 200 if res.get("ok")

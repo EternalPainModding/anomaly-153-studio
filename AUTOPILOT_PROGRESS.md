@@ -1092,6 +1092,20 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `frontend/index.html` Tab 4: added "Run Unified Pre-Flight Check" button next to the spawn/load check button.
 - `tests/test_m35_preflight.py` (new, 7 tests): unit tests (`run_preflight_check` all-pass, quest-graph error blocks, spawn-check fail blocks, defaults to active project/level) + route-integration tests via `server.dispatch_inprocess_request` proving `/api/preflight` hits `export_service.run_preflight_check`, returns 200/400 correctly, and reports all four domains.
 
+## Completed this round — M3.5 slice 2: unified pre-flight gates the `.db0` export (`FEATURE_ROADMAP.md` M3.5 `[~]`, slice continues)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.5 (Tab 4 Pre-Flight / `.db0` / MO2 `.zip` Export) — large milestone; one clean vertical slice this round, Tab 4 workflow polish remains, so M3.5 stays `[~]`.
+
+**Root cause / goal:** M3.5 requires "guarantee clean, playable `.db0` archive." The unified pre-flight check (`POST /api/preflight`, slice 1) existed only as a dry-run; `/api/export_db0` packed an archive without enforcing it, so a `.db0` could be produced even when pre-flight reported blockers. Wired the pre-flight into the export path.
+
+**Changes:**
+- `backend/routes/export_preflight.py` (`/api/export_db0` handler): runs `export_service.run_preflight_check(body)` first; if it reports `ok:false`, returns the combined per-domain pre-flight report (quests / spawns / bundle / assets) as HTTP 400 and never calls `export_project_to_db0`; otherwise proceeds to pack the verified `.db0`. Zero dead sidecar copies; live-path delegation unchanged.
+- `tests/test_m21_live_path_delegation.py`: `test_export_db0_hits_export_service` now also mocks `run_preflight_check` (ok:true) so it still reaches `export_project_to_db0` and asserts both are called; added `test_export_db0_blocked_when_preflight_fails` proving the route returns 400 with the pre-flight report and does not call the exporter when pre-flight fails.
+
+**Verification:** `py_compile` clean on both files; `python3 -m unittest discover -s tests` → **1442 ran, OK (skipped=1, 0 failed)** (baseline 1441; +1 new test, 0 regressions — the `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated); `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` (0 German umlauts, EXIT 0). Backend/route-only change → no frontend/JS changed, no `node --check` / browser check needed.
+
+**Files changed:** `backend/routes/export_preflight.py`, `tests/test_m21_live_path_delegation.py`, `AUTOPILOT_PROGRESS.md` (this entry). M3.5 stays `[~]` (Tab 4 workflow polish remains).
+
 **Verification:**
 - `python3 -m py_compile` clean on `backend/export_service.py`, `backend/routes/export_preflight.py`, `tests/test_m35_preflight.py`.
 - `node --check` clean on `frontend/modules/db0_packer_tab.js` (`index.html` is HTML).
