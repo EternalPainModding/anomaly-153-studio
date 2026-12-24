@@ -141,6 +141,45 @@ class TestNormalizePlacementCategory(unittest.TestCase):
         self.assertNotIn("create_squad", code)
 
 
+class TestM36UiPolish(unittest.TestCase):
+    def test_css_load_order_design_system_before_redesign(self):
+        # M3.6: UI_DESIGN_SYSTEM.md requires the design system stylesheet to
+        # underpin the redesign layer. studio_redesign.css redefines the
+        # --ds-* design-system tokens in terms of its --rd-* palette (it must
+        # load AFTER studio_design_system.css for the redesign theming to
+        # take effect), so the design system must precede the redesign.
+        i_ds = INDEX_HTML.index('studio_design_system.css')
+        i_rd = INDEX_HTML.index('studio_redesign.css')
+        self.assertLess(i_ds, i_rd,
+                        "studio_design_system.css must load before studio_redesign.css")
+
+    def test_lab_buttons_honestly_disabled(self):
+        # M3.6: unbacked lab panels must present honest disabled/503 states,
+        # never fake functionality. Every lab stub button must be disabled
+        # (HTML attribute or JS property) with a 503/not-in-this-build title.
+        html_buttons = [
+            ("btnNavMeshTools", "backend 503"),
+            ("btnPlaceStaticProp", "backend 503"),
+            ("btnGenerateThmDds", "backend 503"),
+            ("btnCompilePpeXr", "backend 503"),
+        ]
+        for btn_id, title_fragment in html_buttons:
+            self.assertIn(f'id="{btn_id}"', SEG,
+                          f"lab button {btn_id} missing from studio_segment_nav.js")
+            start = SEG.index(f'id="{btn_id}"')
+            tag = SEG[start: SEG.index(">", start) + 1]
+            self.assertIn("disabled", tag, f"lab button {btn_id} must be disabled")
+            self.assertIn(title_fragment, SEG,
+                          f"lab button {btn_id} needs an honest 503 title")
+        # Imperatively-created lab buttons (id set via JS property).
+        self.assertIn("btn.id = 'btnPatch5Layers'", SEG)
+        self.assertIn("btn.disabled = true", SEG)
+        self.assertIn("level_5layer_patcher backend module is missing (HTTP 503)", SEG)
+        self.assertIn('b.id = "btnPatchOgfBinary"', SEG)
+        self.assertIn("b.disabled = true", SEG)
+        self.assertIn("no backend endpoint for binary OGF patching", SEG)
+
+
 class TestDefaultStartupTab(unittest.TestCase):
     def test_map_viewport_does_not_switch_to_map_when_tab_unset(self):
         mv = read_fe("modules/map_viewport.js")
