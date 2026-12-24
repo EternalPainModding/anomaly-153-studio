@@ -55,7 +55,7 @@ Nothing. All four Pack 1 items were already implemented correctly in the copied 
 
 ## Pack 3 — Run the full responsive matrix once and read the whole log
 
-- **Command:** `node tests/m51_responsive_matrix.mjs`, started in the background, full output written to `/tmp/opencode/pack3_responsive_matrix.log`.
+- **Command:** `node tests/m51_responsive_matrix.mjs`, started in the background, full output written to `/tmp/opencode/pack3_matrix.log`.
 - **Wait:** waited until the Node process exited naturally (~14 min total). A command timeout was **not** treated as a hang at 3440x1440 or above 1440p — headless Chromium rendered 4K and 32:9 fine.
 - **Read:** the whole log was read with `cat` (217 lines), not `tail`. Every resolution entry was checked.
 - **Result:** `"ok": true`, `"failures": 0` across all 7 resolutions:

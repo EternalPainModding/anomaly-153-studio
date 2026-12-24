@@ -263,11 +263,12 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - `tests/test_audit_frontend.TestLevelLoadRace` / `test_level_load_imports_resolve_to_real_exports` (Windows file-URL test at `tests/test_audit_frontend.py:95`): running from repo root raises `ModuleNotFoundError: No module named 'pro_tabs_sources'` — an invocation-path artifact (`tests/pro_tabs_sources.py` not on `sys.path`), **not a real test failure**. Run correctly with `tests/` on `sys.path` (`cd tests && python3 -m unittest test_audit_frontend.TestLevelLoadRace`): **7 tests, OK**. Already covered by the green `discover -s tests` run.
   - Result appended to `docs/OVERNIGHT_PREP.md` (Pack 2 section).
 
-- [ ] [P1] **Pack 3: Run the full responsive matrix once and read the whole log.**
-  - Start `node tests/m51_responsive_matrix.mjs` in the background and write the full output to a log file.
-  - Wait until the process exits. Do not treat a command timeout as a hang at 3440x1440 or above 1440p. Headless Chromium can render 4K and 32:9 even if the monitor is 1440p.
-  - If it fails, fix the cause in the copied test or the copied LTX exposure only. Do not change pre-flight or backend behavior to hide an honest `/api/preflight` 400.
-  - Append the result to `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 3: Run the full responsive matrix once and read the whole log.** — **DONE (this round, nemo-docs-side).**
+  - `node tests/m51_responsive_matrix.mjs` started in the background; full output written to `/tmp/opencode/pack3_matrix.log`; waited until the Node process exited naturally (~14 min total). A command timeout was **not** treated as a hang at 3440x1440 or above 1440p — headless Chromium rendered 4K and 32:9 fine.
+  - The whole log was read with `cat` (217 lines), not `tail`; every resolution entry checked.
+  - **Result:** `"ok": true`, `"failures": 0` across all 7 resolutions (720p → 32:9): `1280x720`, `1920x1080`, `2560x1440`, `3840x2160`, `2560x1080`, `3440x1440`, `5120x1440` all `ok: true`, `webglSupported: true`, `horizontalOverflow: false`, `errors: []`. LTX editor workflow green at every resolution (`alife.ltx` loaded, 1383 chars, `validation.ok === true`, `conflicts` array present).
+  - No failures → no fix needed; no pre-flight or backend behavior was changed to hide an honest `/api/preflight` 400.
+  - Result appended to `docs/OVERNIGHT_PREP.md` (Pack 3 section); log evidence at `/tmp/opencode/pack3_matrix.log`; screenshots in `/tmp/studio-browser-check/m51/` (not opened — vision deferred per the inbox rule).
 
 - [ ] [P1] **Pack 4: Prepare tomorrow's cleanroom review. Do not apply it to cleanroom.**
   - Write `docs/OVERNIGHT_PREP.md` as a short English report: what was already correct, what you changed on this side branch, test results, and what is still open for M5.1.
