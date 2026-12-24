@@ -188,3 +188,18 @@ This takes priority over M4.1. Do not continue M4.1 or any later milestone while
   2. On windows-latest only, `tests/test_m35_mod2_zip_export.py:82` fails: `self.assertTrue(str(zip_path).startswith(str(root / "exports")))`. `build_moddb_addon_zip` returns `safe_join(...)`, which is resolved, while the test compares against the unresolved temp `root`. On Windows those strings can differ (short 8.3 names or casing) even when the zip is inside the temp exports directory. Compare resolved paths, for example `zip_path.resolve().is_relative_to((root / "exports").resolve())`, and keep the check that the archive is under the patched temp root and not the real `exports/`.
   Verify with `python3 -m unittest discover -s tests`. Local green is not enough if these absolute imports remain.
 
+- [ ] [P1] **Level load is broken, and screenshot tests capture the empty viewport before anything is loaded.** Fix the level load first, then make the screenshot tests wait. Do not mark M5.1 done while the 3D world screenshots show only the empty grid.
+
+  1. `frontend/modules/map_viewport_level.js:154` calls `getCformMeshes()`, but that function is not imported in this file and is not on `window`. The live UI shows `Level load failed (l01_escape): getCformMeshes is not defined`, and the 3D World viewport stays an empty grid. Import `getCformMeshes` (and `setCformMeshes` if it is used) from `./map_viewport_state.js`, which re-exports it from `map_viewport_state_core.js`. Check the rest of `map_viewport_level.js` for any other symbol that is used but not imported. Add a regression test that fails if `map_viewport_level.js` references `getCformMeshes` without importing it. After the fix, `l01_escape` must actually render terrain and buildings, and the red level-load error must be gone.
+
+  2. Screenshot tests currently wait only a fixed time (`domcontentloaded` plus about 2–2.5 s) and then capture. Apply the load wait only where it is relevant: screenshots of views that load level geometry, textures, or 3D models, such as `2. 3D World & Eden Placement` and the asset/OGF viewer when a model is shown. Do not wait for the level load before screenshots of tabs that do not depend on it, such as Handbook, Story, LTX Config Editor, or Export.
+     For the relevant screenshots, `/home/nils/.local/share/studio-browser-check/check.mjs` and `tests/m51_responsive_matrix.mjs` must wait until that view is fully loaded:
+     - `window.__levelLoading` is false
+     - `window.__pendingLevelTextures` is 0 or unset
+     - the level geometry is present (`getCformMeshes` meshes exist, or the loaded-level state says `l01_escape` loaded)
+     - no `Level load failed` toast is visible
+     Use a real condition wait with a generous timeout, not only a fixed sleep. If a relevant view fails to load or never finishes, fail the check instead of saving an empty screenshot and reporting ok.
+     `tests/m51_responsive_matrix.mjs` also clicks every nav tab and then takes one screenshot, which ends on Handbook. For the responsive-matrix evidence, also capture `2. 3D World & Eden Placement` after returning to it and waiting until that level view is fully loaded. Other tab screenshots only need to wait when that tab itself loads 3D content.
+
+  Verify with `node --check` on the changed JS, `python3 -m unittest discover -s tests`, `/home/nils/.local/bin/studio-browser-check`, and `node tests/m51_responsive_matrix.mjs`. Inspect the saved PNGs: the 3D World shots must show the loaded level, not an empty grid.
+
