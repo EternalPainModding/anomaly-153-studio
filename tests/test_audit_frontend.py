@@ -7,6 +7,7 @@ pin the verified audit findings as structural invariants
 """
 import pathlib
 import re
+import subprocess
 import unittest
 from frontend_shell_sources import read_shell_js
 
@@ -17,6 +18,55 @@ FE = ROOT / "frontend"
 
 def read(name):
     return (FE / name).read_text(encoding="utf-8")
+
+
+def _exported_names(src):
+    """Return the set of names a JS module actually exports (ESM syntax)."""
+    names = set()
+    # export { a, b as c } from "..." / export { a, b }
+    for m in re.finditer(r"export\s*\{\s*([^}]*)\s*\}", src):
+        for part in m.group(1).split(","):
+            part = part.strip()
+            if not part:
+                continue
+            names.add(part.split(" as ")[-1].strip())
+    # export function foo / export const foo / export let foo / export class foo
+    for m in re.finditer(
+        r"export\s+(?:async\s+)?(?:function\s+(\w+)|const\s+(\w+)|let\s+(\w+)|class\s+(\w+))",
+        src,
+    ):
+        name = next(g for g in m.groups() if g)
+        names.add(name)
+    return names
+
+
+def _run_esm_import(module):
+    """Really import a frontend ESM module headless under Node.
+
+    Node resolves every `import { x } from "./y.js"` binding against the real
+    exports of the target module: a missing/mismatched symbol throws
+    "x is not exported" at import time. Returns the Node exit code.
+    """
+    script = (
+        "(async () => {\n"
+        "  globalThis.window = {};\n"
+        "  globalThis.THREE = {};\n"
+        "  globalThis.document = { getElementById: () => null, createElement: () => ({}) };\n"
+        "  globalThis.performance = { now: () => 0 };\n"
+        f"  await import('{ROOT / module}');\n"
+        "  process.exit(0);\n"
+        "})().catch((e) => { console.error('ESM resolution failed:', e && e.stack || e); process.exit(1); });"
+    )
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+    )
+    return proc.returncode, proc.stdout + proc.stderr
 
 
 INDEX_HTML = read("index.html")
@@ -42,15 +92,52 @@ class TestLevelLoadRace(unittest.TestCase):
         self.assertIn("spRes.ok", LVL)
         self.assertRegex(LVL, r"Array\.isArray\(spData\.spawns\)")
 
-    def test_level_load_imports_cform_meshes_and_tri_arrays(self):
-        # Regression for the broken level load: map_viewport_level.js must
-        # import getCformMeshes / getCformTriMats / getCformTriSectors from
-        # map_viewport_state.js instead of referencing undefined globals.
+    def test_level_load_imports_resolve_to_real_exports(self):
+        """map_viewport_level.js must import cform/tri symbols from
+        map_viewport_state.js and studioPlainTexturesActive from
+        map_viewport_view.js, and those target modules must actually export
+        them.  A real Node ESM import() resolves the imports against the real
+        exports: any missing/mismatched symbol throws "X is not exported" at
+        import time (no ReferenceError, no silent undefined global).
+        """
         LVL = read("modules/map_viewport_level.js")
-        self.assertIn("getCformMeshes, getCformTriMats, getCformTriSectors,", LVL)
-        self.assertIn('} from "./map_viewport_state.js";', LVL)
-        self.assertIn("studioPlainTexturesActive", LVL)
-        self.assertIn('} from "./map_viewport_view.js";', LVL)
+        STATE = read("modules/map_viewport_state.js")
+        VIEW = read("modules/map_viewport_view.js")
+
+        # 1. The symbols must live inside the matching import { ... } from
+        #    block, not as a loose substring somewhere in the file.
+        self.assertRegex(
+            LVL,
+            r'import\s*\{\s*[^}]*\bgetCformMeshes\b[^}]*\bgetCformTriMats\b[^}]*\bgetCformTriSectors\b[^}]*\}\s*from\s*"\./map_viewport_state\.js"\s*;',
+            "getCformMeshes / getCformTriMats / getCformTriSectors must be imported from ./map_viewport_state.js",
+        )
+        self.assertRegex(
+            LVL,
+            r'import\s*\{\s*[^}]*\bstudioPlainTexturesActive\b[^}]*\}\s*from\s*"\./map_viewport_view\.js"\s*;',
+            "studioPlainTexturesActive must be imported from ./map_viewport_view.js",
+        )
+
+        # 2. Target modules must actually export every imported symbol.
+        state_exports = _exported_names(STATE)
+        view_exports = _exported_names(VIEW)
+        for sym in ("getCformMeshes", "getCformTriMats", "getCformTriSectors"):
+            self.assertIn(
+                sym, state_exports, f"map_viewport_state.js does not export {sym}"
+            )
+        self.assertIn(
+            "studioPlainTexturesActive",
+            view_exports,
+            "map_viewport_view.js does not export studioPlainTexturesActive",
+        )
+
+        # 3. Real Node ESM resolution: importing map_viewport_level.js must
+        #    succeed headless; a missing export throws here before any
+        #    ReferenceError can surface at runtime.
+        rc, out = _run_esm_import("frontend/modules/map_viewport_level.js")
+        self.assertEqual(
+            rc, 0,
+            f"map_viewport_level.js failed to resolve its imports headless:\n{out}",
+        )
 
     def test_save_blocked_while_loading_or_level_mismatch(self):
         MOD = read("modules/map_viewport_state_core.js")

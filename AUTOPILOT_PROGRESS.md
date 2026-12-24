@@ -1428,3 +1428,17 @@ These match the cross-platform style already used by the passing node tests (`m3
 **Verification:** Confirmed via direct browser diagnostics that clicking the 3D World tab loads `l01_escape` geometry (`__cformMeshCount: 6`, `__levelLoading: false`) — the old check was a false positive on an empty grid. `node --check` clean on both `.mjs` and `map_viewport_store.js`; `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed**; `studio-browser-check` → `ok: true`, zero page/console/HTTP errors, live WebGL; `node tests/m51_responsive_matrix.mjs` → **`failures: 0`, all 7 resolutions `ok: true`** (720p→32:9), live non-zero WebGL canvas at every resolution, zero horizontal overflow. `docs/REVIEW_INBOX.md` first item marked `[x]`.
 
 **Files changed:** `frontend/modules/map_viewport_store.js`, `tests/m51_responsive_matrix.mjs`, `/home/nils/.local/share/studio-browser-check/check.mjs`, `tests/m23_level_load_wait_node_test.js`, `tests/test_m23_level_load_wait.py`, `docs/REVIEW_INBOX.md`, `AUTOPILOT_PROGRESS.md` (this entry).
+
+## Completed this round — P1 review fix: real import/export resolution test (first unchecked `docs/REVIEW_INBOX.md` item) — `[x]`.
+
+**Root cause:** `tests/test_audit_frontend.py` `test_level_load_imports_cform_meshes_and_tri_arrays` only checked loose `assertIn` substrings anywhere in `map_viewport_level.js`. It did not verify the symbols belong to the matching `import { ... } from` block, that `map_viewport_state.js`/`map_viewport_view.js` actually export them, or that `map_viewport_level.js` parses/resolves without `ReferenceError`.
+
+**Changes:**
+- `tests/test_audit_frontend.py`: replaced `test_level_load_imports_cform_meshes_and_tri_arrays` with `test_level_load_imports_resolve_to_real_exports` (+95/−8 lines). It (1) asserts `getCformMeshes`, `getCformTriMats`, `getCformTriSectors` live inside `import { ... } from "./map_viewport_state.js"` and `studioPlainTexturesActive` inside `import { ... } from "./map_viewport_view.js"` via regex on the real import blocks, (2) asserts the target modules actually export those symbols (parsed from real `export` declarations), and (3) runs a real Node ESM `import()` of `map_viewport_level.js` under a minimal fake `window`/`THREE`/`document`/`performance` — Node throws `X is not exported` at import time for any missing/mismatched symbol, proving resolution without `ReferenceError`.
+- Added module-level helpers `_exported_names(src)` and `_run_esm_import(module)`; added `import subprocess`.
+
+**Negative check (test is real, not fake):** temporarily removed `getCformMeshes` from `frontend/modules/map_viewport_state.js` exports → test failed (`getCformMeshes' not found in state exports`); restored → test passes. Source file unchanged afterwards.
+
+**Verification:** `node --check` clean on `frontend/modules/map_viewport_level.js`, `map_viewport_state.js`, `map_viewport_view.js`; `python3 -m py_compile tests/test_audit_frontend.py` clean; `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed** (0 regressions vs. baseline).
+
+**Files changed:** `tests/test_audit_frontend.py`, `docs/REVIEW_INBOX.md` (item marked `[x]`), `AUTOPILOT_PROGRESS.md` (this entry).
