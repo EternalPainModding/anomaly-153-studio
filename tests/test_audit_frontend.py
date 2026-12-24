@@ -42,6 +42,16 @@ class TestLevelLoadRace(unittest.TestCase):
         self.assertIn("spRes.ok", LVL)
         self.assertRegex(LVL, r"Array\.isArray\(spData\.spawns\)")
 
+    def test_level_load_imports_cform_meshes_and_tri_arrays(self):
+        # Regression for the broken level load: map_viewport_level.js must
+        # import getCformMeshes / getCformTriMats / getCformTriSectors from
+        # map_viewport_state.js instead of referencing undefined globals.
+        LVL = read("modules/map_viewport_level.js")
+        self.assertIn("getCformMeshes, getCformTriMats, getCformTriSectors,", LVL)
+        self.assertIn('} from "./map_viewport_state.js";', LVL)
+        self.assertIn("studioPlainTexturesActive", LVL)
+        self.assertIn('} from "./map_viewport_view.js";', LVL)
+
     def test_save_blocked_while_loading_or_level_mismatch(self):
         MOD = read("modules/map_viewport_state_core.js")
         self.assertIn("loadedLevelName", MOD)

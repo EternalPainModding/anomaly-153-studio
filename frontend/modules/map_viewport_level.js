@@ -23,6 +23,7 @@ import {
   getPatrolGroup, setPatrolGroup,
   getSpawnOgfLoadedCount, setSpawnOgfLoadedCount,
   getSpawnListCategory, setSpawnListCategory,
+  getCformMeshes, getCformTriMats, getCformTriSectors,
   getAutoSaveTimer, setAutoSaveTimer,
   updateSpawnSaveButtonState,
   rebuildSpawnMarkers, filterSpawns,
@@ -33,7 +34,7 @@ import {
   spawnSingle3DOgfInMap,
   normalizeSpawnObject, renderSpawnList,
 } from "./map_viewport_state.js";
-import { toggleMapLayers } from "./map_viewport_view.js";
+import { toggleMapLayers, studioPlainTexturesActive } from "./map_viewport_view.js";
 import { disposeStudioObject3D } from "./map_texture_cache.js";
 
 window.cancelLevelLoad = cancelLevelLoad;
@@ -615,7 +616,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
               shaderMat.uniforms.detailRepeat.value.set(
                 Math.max(4, (maxX - minX) / 14), Math.max(4, (maxZ - minZ) / 14));
               meshes[0].userData.texturedMaterial = shaderMat;
-              if (!window.studioPlainTexturesActive()) {
+              if (!studioPlainTexturesActive()) {
                 meshes[0].material = shaderMat;
               }
               window._currentTerrainShader = shaderMat;

@@ -46,6 +46,32 @@ function getFreePort() {
   });
 }
 
+// Wait until a view that loads level geometry (e.g. the "2. 3D World &
+// Eden Placement" tab) has finished loading: the load flag is off, pending
+// textures are done, no "Level load failed" toast is visible, and a live
+// WebGL canvas is rendering. Throws if the level never finishes or fails.
+async function waitForLevelLoaded(page, timeoutMs = 30000) {
+  await page.waitForFunction(() => {
+    if (window.__levelLoading === true) return false;
+    if (window.__pendingLevelTextures && Number(window.__pendingLevelTextures) > 0) return false;
+    const box = document.getElementById('studioNonBlockingToast');
+    if (box && box.textContent && box.textContent.includes('Level load failed')) return false;
+    return true;
+  }, { timeout: timeoutMs }).catch((err) => {
+    throw new Error(`Level view did not finish loading: ${err.message}`);
+  });
+  const ok = await page.evaluate(() => {
+    const r = window.mapRenderer;
+    const live = Boolean(r && r.domElement && r.domElement.width > 0 && r.domElement.height > 0);
+    const box = document.getElementById('studioNonBlockingToast');
+    const failed = Boolean(box && box.textContent && box.textContent.includes('Level load failed'));
+    return { live, failed };
+  });
+  if (!ok.live || ok.failed) {
+    throw new Error('Level view finished loading but no live WebGL geometry renders or a load failure is shown');
+  }
+}
+
 async function waitForServer(url, timeoutMs = 20000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -165,7 +191,13 @@ try {
         const label = ((await el.innerText().catch(() => '')) || `tab_${i}`).trim().slice(0, 30);
         try {
           await el.click({ timeout: 3000 });
-          await page.waitForTimeout(500);
+          if (label.includes('3D World')) {
+            // Wait for the level view to finish loading so the per-resolution
+            // screenshot shows the loaded level, never an empty grid.
+            await waitForLevelLoaded(page);
+          } else {
+            await page.waitForTimeout(500);
+          }
           clickedTabs.push(label);
         } catch {}
       }
@@ -217,6 +249,31 @@ try {
     if (httpErrors.length) resolutionErrors.push(`httpErrors: ${JSON.stringify(httpErrors)}`);
     if (!canvasCheck.liveWebGL) resolutionErrors.push('no live non-zero WebGL canvas');
     if (horizontalOverflow) resolutionErrors.push(`horizontal overflow scrollWidth=${canvasCheck.scrollWidth} clientWidth=${canvasCheck.clientWidth}`);
+
+    // Dedicated 3D World capture for responsive-matrix evidence: return to the
+    // 3D World tab, wait until the level view is fully loaded, then screenshot
+    // so the evidence shows the loaded level, never an empty grid.  Use a DOM
+    // click via evaluate (no Playwright "stable" requirement) because the nav
+    // tab strip is animated and locator.click() times out on "stable" under
+    // load — this is environmental, not a regression.
+    try {
+      const clicked = await page.evaluate(() => {
+        const b = Array.from(document.querySelectorAll('.nav-tabs button, .nav-btn, [data-tab], .nav-tab, .tab-btn, [role="tab"]'))
+          .find(el => /3D World/.test(el.innerText || ''));
+        if (b) { b.click(); return true; }
+        return false;
+      });
+      if (clicked) {
+        await waitForLevelLoaded(page);
+        await page.waitForTimeout(500);
+        const worldShot = path.join(OUT_DIR, `m51_3dworld_${label}_${width}x${height}.png`);
+        await page.screenshot({ path: worldShot, timeout: 90000 });
+      } else {
+        resolutionErrors.push('3D world capture failed: "2. 3D World & Eden Placement" tab not found');
+      }
+    } catch (err) {
+      resolutionErrors.push(`3D world capture failed: ${err.message}`);
+    }
 
     const ok = resolutionErrors.length === 0;
     if (!ok) failures += 1;

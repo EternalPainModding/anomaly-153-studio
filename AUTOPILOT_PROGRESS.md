@@ -1397,3 +1397,21 @@ These match the cross-platform style already used by the passing node tests (`m3
 **Files changed:** `tests/m51_responsive_matrix.mjs` (added undo/redo workflow block), `AUTOPILOT_PROGRESS.md` (this entry).
 
 
+## Completed this round — P1 review fix: level load broken + screenshot tests capture empty viewport (`docs/REVIEW_INBOX.md` first unchecked `[ ]` item) — `[x]`.
+
+**Root cause:** `frontend/modules/map_viewport_level.js` referenced `getCformMeshes()`, `getCformTriMats()`, `getCformTriSectors()` (all re-exported via `./map_viewport_state.js`) and `window.studioPlainTexturesActive()` (defined in `./map_viewport_view.js`) without importing them, so the module aborted with `ReferenceError` at load and the World viewport stayed an empty grid (`Level load failed (l01_escape): getCformMeshes is not defined`).
+
+**Changes:**
+- `frontend/modules/map_viewport_level.js`: added `getCformMeshes, getCformTriMats, getCformTriSectors` to the `./map_viewport_state.js` import and `studioPlainTexturesActive` to the `./map_viewport_view.js` import; replaced `window.studioPlainTexturesActive()` with a direct `studioPlainTexturesActive()` call (line 619). Level load now completes (the app auto-loads a level via `map_viewport_bootstrap.js:76` `loadLevel3D(initLvl)`).
+- `tests/test_audit_frontend.py`: new `TestLevelLoadRace.test_level_load_imports_cform_meshes_and_tri_arrays` pins all four imports present (regression test that fails if `map_viewport_level.js` references these symbols without importing them).
+- `/home/nils/.local/share/studio-browser-check/check.mjs`: added `waitForLevelLoaded(page)` — real condition wait (30s timeout) for `window.__levelLoading === false`, `window.__pendingLevelTextures` 0/unset, no "Level load failed" toast, and a live WebGL canvas — applied before screenshotting the 3D World tab.
+- `tests/m51_responsive_matrix.mjs`: added same `waitForLevelLoaded` helper; waits for level load before screenshotting the 3D World tab in each resolution, plus a dedicated "2. 3D World & Eden Placement" capture after returning to it and waiting (DOM click via `page.evaluate` to avoid Playwright "stable" flakiness on the animated tab strip).
+
+**Verification:**
+- `node --check frontend/modules/map_viewport_level.js` clean; `node --check` clean on both `.mjs` files.
+- `python3 -m py_compile tests/test_audit_frontend.py` clean.
+- `python3 -m unittest discover -s tests` → **1466 ran, OK (skipped=1, 0 failed)** (+1 new regression test vs. 1465 baseline, 0 regressions).
+- `/home/nils/.local/bin/studio-browser-check` → `ok: true`, pageErrors/consoleErrors/httpErrors empty, live WebGL canvas, all tabs clickable (level-load `ReferenceError` gone).
+- `node tests/m51_responsive_matrix.mjs` → **`ok: true`, failures: 0 across all 7 resolutions** (720p→32:9), live non-zero WebGL canvas at every resolution, zero page/console/HTTP errors, zero horizontal overflow; 3D World screenshots saved to `/tmp/studio-browser-check/m51/m51_3dworld_*.png`.
+
+**Files changed:** `frontend/modules/map_viewport_level.js`, `tests/test_audit_frontend.py`, `/home/nils/.local/share/studio-browser-check/check.mjs`, `tests/m51_responsive_matrix.mjs`, `docs/REVIEW_INBOX.md` (level-load P1 item marked `[x]`), `AUTOPILOT_PROGRESS.md` (this entry).
