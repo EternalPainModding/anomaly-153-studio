@@ -392,10 +392,21 @@
           <option value="both">Deploy to both Anomaly /mods/ and MO2</option>
         </select>
       </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:8px;">
+        <div class="field-group">
+          <label>MO2 Archive Version</label>
+          <input type="text" id="packMo2Version" value="1.0.0" />
+        </div>
+        <div class="field-group">
+          <label>Author (meta.ini / readme)</label>
+          <input type="text" id="packMo2Author" value="EternalPain / Anomaly Studio 1.5.3" />
+        </div>
+      </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap;">
         <button class="btn btn-primary" onclick="buildDbArchive()" style="padding:9px 16px; font-size:13px;" data-i18n="btn_build_db">Build & Verify .db0 Archive Now</button>
         <button class="btn" onclick="window.runStudioSpawnLoadCheck && window.runStudioSpawnLoadCheck()" style="padding:9px 16px; font-size:13px; border-color:#8ab8b8; color:#8ab8b8;">Run Pre-Flight Spawn & Load Check</button>
         <button class="btn btn-primary" onclick="window.runUnifiedPreFlight && window.runUnifiedPreFlight()" style="padding:9px 16px; font-size:13px; border-color:#a9b287; color:#a9b287;">Run Unified Pre-Flight Check</button>
+        <button class="btn btn-primary" onclick="window.buildMo2Zip && window.buildMo2Zip()" style="padding:9px 16px; font-size:13px; border-color:#8aa36b; color:#dff0d8;">Build MO2-ready .zip (Pre-flight gated)</button>
       </div>
       <pre id="packResultLog" style="margin-top:14px; background:#1d2123; padding:12px; border-radius:4px; border:1px solid var(--border); font-size:12px; white-space:pre-wrap; min-height:90px;">Ready. Click "Build & Verify .db0 Archive Now" or "Run Pre-Flight Spawn & Load Check".</pre>
     </div>

@@ -1115,3 +1115,24 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 
 **Files changed:** `backend/export_service.py`, `backend/routes/export_preflight.py`, `frontend/modules/db0_packer_tab.js`, `frontend/index.html`, `tests/test_m35_preflight.py`, `FEATURE_ROADMAP.md` (M3.5 `[~]`), `AUTOPILOT_PROGRESS.md` (this entry).
 
+## Completed this round — M3.5 slice 3: Tab 4 MO2 `.zip` end-to-end workflow + end-to-end integration tests (M3.5 `[~]`→`[x]`)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.5 `[~]` (first unchecked item top-to-bottom after M3.4 `[x]`).
+
+**Root cause / goal:** M3.5 requires a full Mod Organizer 2 `.zip` end-to-end flow plus end-to-end integration tests, and Tab 4 workflow polish. The backend `/api/quests/export_mod` (`build_moddb_addon_zip`) already builds a real MO2/ModDB-ready `.zip` with `gamedata/` hierarchy, but it was not wired into Tab 4's workflow and had no end-to-end tests proving the live route produces a real archive.
+
+**Changes:**
+- `frontend/modules/db0_packer_tab.js` (~+75 lines): new `buildMo2Zip()` — runs unified pre-flight (`POST /api/preflight`) first; if blocked, reports per-domain errors and stops; otherwise POSTs `/api/quests/export_mod` (`build_moddb_addon_zip`) with mod name/version/author/level, then triggers a browser download of the returned `download_url`. Honest toast/error handling at every step; nothing downloaded on failure.
+- `frontend/index.html` Tab 4 (~+18 lines): added MO2 Archive Version and Author inputs plus a "Build MO2-ready .zip (Pre-flight gated)" button wired to `window.buildMo2Zip`.
+- `tests/test_m35_mod2_zip_export.py` (new, 5 tests): end-to-end real `.zip` creation in a temp directory (patches `quest_logic_service.ROOT`/`INDEX_DIR` — never touches real `exports/`) proving `meta.ini` + `README_ModDB.txt` are present, `version=1.0.0`, `size_bytes > 0`; rejects oversized mod name and non-dict payload. Plus route-integration tests proving live `POST /api/quests/export_mod` delegates to `build_moddb_addon_zip` (200 with `download_url`) and maps a failed export to HTTP 400.
+
+**Verification:**
+- `python3 -m py_compile` clean on `tests/test_m35_mod2_zip_export.py`.
+- `node --check` clean on `frontend/modules/db0_packer_tab.js` and all `frontend/*.js frontend/modules/*.js`.
+- `python3 -m unittest discover -s tests` → **1447 ran, OK (skipped=1, 0 failed)** (baseline 1442 at M3.5 slice 2; +5 new tests, 0 regressions).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
+- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable incl. "4. .db0 Export & Spawn Check"** (screenshots in `/tmp/studio-browser-check/*.png`).
+- M3.5 marked `[x]` in `FEATURE_ROADMAP.md` (all three slices complete: unified pre-flight, pre-flight-gated `.db0` export, MO2 `.zip` end-to-end flow + tests).
+
+**Files changed:** `frontend/modules/db0_packer_tab.js`, `frontend/index.html`, `tests/test_m35_mod2_zip_export.py`, `FEATURE_ROADMAP.md` (M3.5 `[~]`→`[x]`), `AUTOPILOT_PROGRESS.md` (this entry). Next top-to-bottom item: **M3.6** `[ ]`.
+
