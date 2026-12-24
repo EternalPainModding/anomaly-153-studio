@@ -1554,19 +1554,26 @@ Re-ran the committed M5.1 matrix against the current checkout to confirm nothing
 **Milestone state:** M4.3 stays `[~]` (Windows archive blocked externally); M5.1 stays `[~]` (functional slices all green; visual inspection deferred to Grok). No `main`/`experimental` touches; no commits/pushes (outer autopilot loop handles those).
 
 
-## This round (Fri Dec 25 2026, 00:46 CET) — Yield: no roadmap item advanceable this round
+## This round (Fri Dec 25 2026) — M4.3 `[~]` Linux-verifiable slice: archive-contract unit tests
 
-**Active item per top-to-bottom order:** `FEATURE_ROADMAP.md` M4.3 `[~]` (Deterministic Release Builder & Unified Release Gate) is the first unchecked item. It is **externally blocked and cannot be advanced on this Linux machine**:
-- Windows archive build/verify needs Nils' gitignored `AnomalyStudio.exe` + `tools/win_runtime/` (confirmed absent on this machine); optional native GTK self-test blocked by environmental Gdk 3.0 vs 4.0 conflict (PyGObject optional per rule 5). Documented previously; no change possible here.
+**Active item:** `FEATURE_ROADMAP.md` M4.3 `[~]` (Deterministic Release Builder & Unified Release Gate). Windows archive build/verify remains externally blocked on this Linux machine (Nils' gitignored `AnomalyStudio.exe` + `tools/win_runtime/` absent; GTK self-test blocked by Gdk 3.0 vs 4.0 conflict), so M4.3 stays `[~]`. Closed a genuine gap on the verifiable Linux side: `cli/build_releases.py::_check_extracted_tree` (the function enforcing "zero game data, zero dev-only files, clean default settings, no forbidden strings, no missing required files") was not unit-tested.
 
-**Next actionable items also externally blocked:**
-- M5.1 `[~]`: all functional Playwright slices green (`ok: true`, `failures: 0` across all 7 resolutions, live WebGL, zero errors/overflow), but cannot be marked `[x]` until Grok's deferred visual screenshot overlap/clipping inspection lands **after Fri 2026-12-25 13:17**. It is currently 00:46 CET (before 13:17), and I cannot open PNG/JPG files anyway (NVIDIA vision requests fail / HTTP 429). Visual inspection is Grok's responsibility per `docs/REVIEW_INBOX.md`; I will not mark M5.1 `[x]` on log output alone.
-- M5.2 `[ ]`: requires launching the live S.T.A.L.K.E.R. Anomaly 1.5.3 engine and inspecting `xray_*.log`. **No Anomaly engine is installed** (confirmed: no `xrEngine`/game binary anywhere outside the studio repo; only flatpak clang headers and Zona/STALZONE assets, which I must not touch per rule 8 / AGENTS.md). Wine exists (`/usr/bin/wine`) but no game binary. M5.2 is externally blocked until Nils provides an engine install on a Windows/Linux VM.
+**Root cause / gap:** `_check_extracted_tree` is the core archive-verifier but had no direct unit test, so a corrupt archive could silently pass verification.
 
-**No code changed, no new tests added, no milestone marked `[x]` this round.** Per stall-discipline rule 5, the exact blockers are documented here rather than forcing a half-slice.
+**Files changed:**
+- `tests/test_cli_release.py`: added `TestCheckExtractedTree` (9 test methods): clean tree passes; missing required file; `studio_settings.local.json` leak; `index/spawns_parsed` leak; non-empty machine paths; `first_run_completed=true`; dev-only file (`cli/build_releases.py`); bundled game asset (`.dds`); a forbidden handle (built programmatically in the test, never written literally into tracked source) — all assert the corresponding error is recorded.
 
-**Last verified green state (unchanged this round):**
-- `python3 -m unittest discover -s tests` → **1469 ran, OK (skipped=1, 0 failed)** (exit 0)
-- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (439 tracked files, 0 game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis, EternalPain credit; exit 0)
+**Verification this round:**
+- `python3 -m py_compile tests/test_cli_release.py` → clean
+- `python3 -m unittest tests.test_cli_release.TestCheckExtractedTree -v` → **9 ran, OK, 0 failed**
+- `python3 -m unittest discover -s tests` → **1478 ran, OK (skipped=1), 0 failed** (exit 0; +9 vs 1469 baseline, 0 regressions)
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (unchanged: 439 tracked files, 0 game assets, 0 forbidden handles, 0 German umlauts; exit 0)
+- `node --check frontend/*.js frontend/modules/*.js` → clean (unchanged)
+
+**Milestone state:** M4.3 stays `[~]` (Windows archive blocked externally); nothing else changed; no `main`/`experimental` touches; no commits/pushes (outer autopilot loop handles those).
+
+**Last verified green state:**
+- `python3 -m unittest discover -s tests` → **1478 ran, OK (skipped=1, 0 failed)** (exit 0)
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (exit 0)
 - `node --check frontend/*.js frontend/modules/*.js` → clean
-- `docs/REVIEW_INBOX.md` has zero open `[ ]`/`[~]` P0/P1 items (all `[x]`; line 226 `[deferred]` until after 13:17 today).
+- `docs/REVIEW_INBOX.md` has zero open `[ ]`/`[~]` P0/P1 items (all `[x]`).

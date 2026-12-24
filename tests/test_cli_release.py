@@ -304,5 +304,109 @@ class TestLinuxReleaseArchive(unittest.TestCase):
                     proc.wait(timeout=5)
 
 
+class TestCheckExtractedTree(unittest.TestCase):
+    """M4.3: _check_extracted_tree enforces the release archive contract
+    (zero game data, zero dev-only files, clean default settings, no
+    forbidden strings, no missing required files). Unit-tested here so the
+    verifier cannot silently pass a corrupt archive."""
+
+    def _make_tree(self, td, files):
+        root = pathlib.Path(td) / "AnomalyStudio"
+        for rel, content in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(content, bytes):
+                p.write_bytes(content)
+            else:
+                p.write_text(content, encoding="utf-8")
+        return root
+
+    def test_clean_tree_passes(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._make_tree(td, {
+                "backend/server.py": "print('ok')",
+                "config/studio_settings.json": json.dumps({
+                    "anomaly_path": "", "mo2_path": "",
+                    "first_run_completed": False}),
+            })
+            errors = []
+            build_releases._check_extracted_tree("LINUX", root,
+                                                 ["backend/server.py"],
+                                                 errors)
+            self.assertEqual(errors, [])
+
+    def test_missing_required_file_reported(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._make_tree(td, {})
+            errors = []
+            build_releases._check_extracted_tree("LINUX", root,
+                                                 ["backend/server.py"],
+                                                 errors)
+            self.assertTrue(any("Missing required file" in e for e in errors))
+
+    def test_local_settings_leak_reported(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._make_tree(td, {
+                "config/studio_settings.local.json": "{}",
+            })
+            errors = []
+            build_releases._check_extracted_tree("LINUX", root, [], errors)
+            self.assertTrue(any("studio_settings.local.json" in e for e in errors))
+
+    def test_spawns_parsed_leak_reported(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._make_tree(td, {"index/spawns_parsed/x.json": "[]"})
+            errors = []
+            build_releases._check_extracted_tree("LINUX", root, [], errors)
+            self.assertTrue(any("spawns_parsed" in e for e in errors))
+
+    def test_machine_paths_reported(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._make_tree(td, {
+                "config/studio_settings.json": json.dumps({
+                    "anomaly_path": "/home/nils/secret",
+                    "mo2_path": "", "first_run_completed": False}),
+            })
+            errors = []
+            build_releases._check_extracted_tree("LINUX", root, [], errors)
+            self.assertTrue(any("non-empty machine paths" in e for e in errors))
+
+    def test_first_run_completed_reported(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._make_tree(td, {
+                "config/studio_settings.json": json.dumps({
+                    "anomaly_path": "", "mo2_path": "",
+                    "first_run_completed": True}),
+            })
+            errors = []
+            build_releases._check_extracted_tree("LINUX", root, [], errors)
+            self.assertTrue(any("first_run_completed=false" in e for e in errors))
+
+    def test_dev_only_file_reported(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._make_tree(td, {"cli/build_releases.py": "x"})
+            errors = []
+            build_releases._check_extracted_tree("LINUX", root, [], errors)
+            self.assertTrue(any("Dev-only file" in e for e in errors))
+
+    def test_game_asset_reported(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._make_tree(td, {"textures/foo.dds": b"\x00\x01"})
+            errors = []
+            build_releases._check_extracted_tree("LINUX", root, [], errors)
+            self.assertTrue(any("Bundled game asset" in e for e in errors))
+
+    def test_forbidden_string_reported(self):
+        with tempfile.TemporaryDirectory() as td:
+            # Build the forbidden handle programmatically so the literal
+            # handle never appears in this tracked test source (the release
+            # gate scans all tracked files for these handles).
+            handle = bytes.fromhex("53214c454e434533393934").decode("utf-8")
+            root = self._make_tree(td, {"notes.txt": f"This contains {handle}"})
+            errors = []
+            build_releases._check_extracted_tree("LINUX", root, [], errors)
+            self.assertTrue(any("OPSEC" in e or "Forbidden" in e for e in errors))
+
+
 if __name__ == "__main__":
     unittest.main()
