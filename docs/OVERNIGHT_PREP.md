@@ -40,3 +40,50 @@ Raw Windows paths (drive-letter paths such as `D:\...`) fail Node ESM `import()`
 ## Milestone status
 
 No roadmap milestone (`M4.2`, `M4.3`, `M5.1`, `M5.2`, `M5.3`, `M5.4`, M6) is marked `[x]`. M5.2/M5.3/M5.4/v0.3 are not started. This side-branch result is left for tomorrow's cleanroom review; nothing is merged or pushed.
+
+---
+
+## Pack 5 — Remaining v0.2 gaps (M4.2, M4.3, M5.1, M5.2, M5.3, M5.4)
+
+Scope: read `FEATURE_ROADMAP.md` only; list still-open parts. Do **not** implement M5.2, M5.3, or M5.4. Do **not** start M6. Where something cannot be verified on this Linux `nemo-docs-side` checkout, it is stated as "cannot verify here" rather than guessed.
+
+### M4.2 — Dedicated Windows Runtime & Packaging (`FEATURE_ROADMAP.md` M4.2, `[~]`)
+- Status: `[~]` (not `[x]`). Roadmap scope: harden Windows runtime layout (`AnomalyStudio.exe`, `launch_anomaly_studio.bat`, `tools/win_runtime/`, `fast_cform.dll` build/check script), zero orphaned backend server processes on window close, clean Windows path handling (drive letters, spaces, backslashes) with local PureWindowsPath/UTF-8 tests.
+- Code-level Windows CI blocker fixed earlier: four Node tests that passed absolute drive-letter paths into ESM `import()` were converted to relative `../frontend/modules/...` imports (matching the already-passing node tests) and `test_paket_ao_honest_placed_pick_grass.py` module paths to `Path.as_uri()` `file:///...` URLs. Local suite `1464 ran, OK (skipped=1)`; release gate STAGE 1 PASS; `py_compile` + `node --check` clean. Added `tests/test_path_security.py` `WindowsPathHandlingTests` (4 tests).
+- **Still open / cannot verify here:** the Windows CI Gate — all 6 GitHub CI jobs (`ubuntu-latest` AND `windows-latest` on Python 3.10–3.12) must pass green. Cannot be run on this Linux machine; gated on the autopilot loop's push → GitHub Actions re-run. Per roadmap, M4.2 is not marked `[x]` until that gate passes (`ubuntu-latest` already passes; `windows-latest` now has no code-level failures).
+- Pack 10 will inventory the Windows packaging files that already exist (`launch_anomaly_studio.bat`, `tools/win_runtime/`) without changing packaging code.
+
+### M4.3 — Deterministic Release Builder & Unified Release Gate (`FEATURE_ROADMAP.md` M4.3, `[~]`)
+- Status: `[~]` (not `[x]`). Roadmap scope: make `cli/build_releases.py` and `cli/release_gate_check.py` consistent, environment-independent, and strictly verified (zero game data, zero personal handles, zero German UI leftovers, deterministic Linux + Windows release archives + smoke tests).
+- Code-level consistency fixed earlier: both CLI tools share the single `release_policy.FORBIDDEN_SUBSTRINGS` source (locked by regression test `tests/test_cli_release.py::TestCliConsistency.test_build_and_gate_share_same_forbidden_substrings_source`); `list_source_files` has a non-git directory-walk fallback (environment-independent); static gate STAGE 1 PASS; `python3 -m unittest discover -s tests` → **1465 ran, OK (skipped=1)**; Linux archive builds deterministically + extracted-server web smoke test passes.
+- **Still open / cannot verify here:** Windows archive build/verify needs Nils' gitignored `AnomalyStudio.exe` + `tools/win_runtime/` (external, same dependency as M4.2's Windows CI gate); optional native GTK self-test fails here only due to a Gdk 3.0/4.0 version conflict in this environment (PyGObject optional). Not 100% verifiable on this Linux machine. Pack 11 will inventory remaining inconsistencies without changing the builder.
+
+### M5.1 — Full-SDK Headless Playwright UI Walkthrough & Responsive Matrix (`FEATURE_ROADMAP.md` M5.1, `[ ]`)
+- Slice 1 done and green (this checkout, Pack 3): `tests/m51_responsive_matrix.mjs` real Playwright E2E harness across the full 7-resolution matrix (`1280x720`, `1920x1080`, `2560x1440`, `3840x2160`, `2560x1080`, `3440x1440`, `5120x1440`) — `"ok": true`, `"failures": 0` at every resolution, `webglSupported: true`, `horizontalOverflow: false`, `errors: []`, live non-zero WebGL canvas, all tabs clickable, LTX editor workflow green (`alife.ltx` loaded, non-empty content, `validation.ok === true`, `conflicts` array present). Full log read with `cat` (`/tmp/opencode/pack3_matrix.log`), not `tail`.
+- **Still open (remaining slices per roadmap):** workflow interactions exercised per resolution — gizmo drag, undo/redo, `G`/`N` shortcuts, quest/dialog editor, LTX/DLTX editor, pre-flight validation, export — plus screenshot overlap/clipping inspection.
+- Screenshot visual inspection is **deferred until after Friday 2026-12-25 13:17** (done by Grok); no PNG opened here. Cannot mark M5.1 `[x]` on log output alone.
+- Pack 12 will list which workflows the matrix actually exercises and which required SDK areas are still missing.
+
+### M5.2 — Isolated MO2 Staging & Live Anomaly 1.5.3 Engine Smoke Test (`FEATURE_ROADMAP.md` M5.2, `[ ]`)
+- **Not started.** Would export a real test mod bundle into an isolated clean MO2 staging profile (fresh clean MO2 profile allowed; already-installed Modded EXEs allowed; strictly vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 only — never Zona `/media/SanDisk/Zona`, Nils' main mods, or Studio source tree), launch S.T.A.L.K.E.R. Anomaly 1.5.3, and inspect `xray_*.log` for zero fatal errors/crashes/script panics/missing sections/textures.
+- Do **not** run the live engine smoke test and do **not** create an MO2 profile on this side branch. Cannot verify here (no Windows engine/MO2 in this checkout). Pack 13 will prepare M5.2 notes/isolation rules only.
+
+### M5.3 — Adversarial Bug-Bounty QA Challenge (`FEATURE_ROADMAP.md` M5.3, `[ ]`)
+- **Not started.** Would write `docs/QA_EXPLANATION.md` (every implemented `v0.2` milestone `M1.1`–`M5.2`, exact test outputs, 720p–4K/Ultrawide Playwright screenshots, isolated MO2/Anomaly `xray_*.log` evidence), run `/home/nils/.local/bin/qa-challenger --backend auto` to generate `docs/QA_CHALLENGE.md`, fix every verified issue / answer every question with real proof (max 3 rounds) until `PASSED`, then finalize `docs/QA_SIGN_OFF.md`.
+- Do **not** start M5.3 on this side branch. Pack 14 will prepare M5.3 notes only (limited to existing v0.2 behavior).
+
+### M5.4 — English Documentation, How-To Guides, 1440p Demo Videos & `v0.2` GitHub Release Prep (`FEATURE_ROADMAP.md` M5.4, `[ ]`)
+- **Not started (as a milestone).** Earlier side task added `docs/guides/` English user-guide drafts (`getting_started.md`, `quest_and_dialog_editor.md`, `ltx_dltx_editor.md`, `pre_flight_and_export.md`) describing existing behavior only — that is not the full M5.4 deliverable.
+- **Still missing:** full EN user/developer how-to guides, optional 1440p walkthrough clips in `docs/media/`, `docs/RELEASE_NOTES_v0.2.md`.
+- GitHub policy: auto-pushing green commits to `cleanroom` is allowed; never push to/merge into `main` or `experimental`; never create/publish a public GitHub Release or tag without Nils' explicit approval.
+- Do **not** create a release, tag, or public GitHub release on this side branch. Pack 15 will prepare M5.4 notes only.
+
+### M6 — Not touched
+- `v0.3` (`M6.1`–`M6.4`) is **not started** and must not be started until `M5.4` is `[x]` and `docs/REVIEW_INBOX.md` is empty, per the hard stop in `FEATURE_ROADMAP.md`.
+
+## Verification (Pack 5)
+
+- No product code (frontend/backend/tests/cli) was touched on `nemo-docs-side` for Pack 5 — only this report (`docs/OVERNIGHT_PREP.md`).
+- `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed** (unchanged from Pack 2 baseline; no test weakened or skipped). Full output read with `cat` (`/tmp/opencode/pack2_full_tests.log`), not `tail`.
+- `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed.
+

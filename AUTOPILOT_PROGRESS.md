@@ -1477,6 +1477,26 @@ Removed every `.catch(() => {})` and `catch {}` so failures surface as resolutio
 
 **Files changed:** `docs/guides/getting_started.md`, `docs/guides/quest_and_dialog_editor.md`, `docs/guides/ltx_dltx_editor.md`, `docs/guides/pre_flight_and_export.md`, `docs/REVIEW_INBOX.md` (marked `[x]` with evidence), `AUTOPILOT_PROGRESS.md` (this entry).
 
+## Completed this round — Overnight Pack 5: prepare remaining v0.2 gaps without starting new features (`docs/REVIEW_INBOX.md` first unchecked item) — `[x]` (side checkout `nemo-docs-side` only).
+
+**Scope:** Read `FEATURE_ROADMAP.md` and listed the still-open parts of M4.2, M4.3, M5.1, M5.2, M5.3, and M5.4 in `docs/OVERNIGHT_PREP.md` (Pack 5 section appended). Did not implement M5.2, M5.3, or M5.4. Did not start M6. Unverifiable items (Windows CI gate, Windows archive build/verify, live MO2/Anomaly engine smoke test, screenshot inspection) reported as "cannot verify here" rather than guessed.
+
+**Still-open summary (from `docs/OVERNIGHT_PREP.md` Pack 5):**
+- **M4.2 `[~]`:** Windows CI Gate (all 6 ubuntu-latest + windows-latest jobs on Python 3.10–3.12 green) cannot run on Linux; code-level blocker already fixed (relative ESM imports + `Path.as_uri()` file:// URLs).
+- **M4.3 `[~]`:** Windows archive build/verify needs Nils' gitignored `AnomalyStudio.exe` + `tools/win_runtime/`; optional GTK self-test fails here on Gdk 3.0/4.0 conflict (PyGObject optional).
+- **M5.1 `[ ]`:** responsive matrix slice green (`tests/m51_responsive_matrix.mjs`, all 7 resolutions `ok: true`, failures 0); remaining workflow-interaction slices (gizmo drag, undo/redo, `G`/`N`, quest/dialog editor, LTX/DLTX editor, pre-flight, export) + screenshot overlap/clipping inspection not done; screenshot inspection deferred to Grok after 2026-12-25 13:17.
+- **M5.2 `[ ]`:** not started; would need isolated clean MO2 profile + real S.T.A.L.K.E.R. Anomaly 1.5.3 engine launch + `xray_*.log` inspection; never touch Zona or main mods; not run here.
+- **M5.3 `[ ]`:** not started; adversarial QA (`docs/QA_EXPLANATION.md`, `qa-challenger`, `docs/QA_SIGN_OFF.md`).
+- **M5.4 `[ ]`:** not started as a milestone (earlier `docs/guides/` drafts added but not full M5.4 deliverables: how-to guides, `docs/media/` 1440p clips, `docs/RELEASE_NOTES_v0.2.md`).
+- **M6:** not started, hard stop before v0.3 until M5.4 is `[x]` and inbox is empty.
+
+**Verification:**
+- No product code (frontend/backend/tests/cli) touched for Pack 5 — only `docs/OVERNIGHT_PREP.md` (+47 lines).
+- `python3 -m unittest discover -s tests` → **Ran 1468 tests, OK (skipped=1)** (unchanged baseline; no test weakened or skipped; full output read with `cat`).
+- `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed.
+
+**Files changed:** `docs/OVERNIGHT_PREP.md` (Pack 5 section appended), `docs/REVIEW_INBOX.md` (Pack 5 marked `[x]` with evidence), `AUTOPILOT_PROGRESS.md` (this entry).
+
 ## Completed this round — Overnight Pack 1: check the copied open changes before changing them (`docs/REVIEW_INBOX.md` first unchecked item) — `[x]` (side checkout `nemo-docs-side` only).
 
 **Scope:** Reviewed the four copied Pack 1 code checks; all were already correct in the copied tree, so no source was rewritten ("do not rewrite working parts just to rewrite them"). Findings written to `docs/OVERNIGHT_PREP.md`. No edits to `frontend/`, `backend/`, `tests/`, `cli/` beyond the pre-existing copied modifications already in the working tree; no milestone done; no release/tag; no push; no PNG/JPG opened.

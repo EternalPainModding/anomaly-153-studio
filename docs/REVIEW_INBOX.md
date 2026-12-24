@@ -276,10 +276,11 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` (0 German umlauts).
   - Left for tomorrow's cleanroom review. Not merged/pushed to `cleanroom`, `main`, or `experimental`; no roadmap milestone marked done.
 
-- [ ] [P1] **Pack 5: If the pack above is finished, prepare the remaining v0.2 gaps without starting new features.**
-  - Read `FEATURE_ROADMAP.md` and list the still-open parts of M4.2, M4.3, M5.1, M5.2, M5.3, and M5.4 in `docs/OVERNIGHT_PREP.md`.
-  - Do not implement M5.2, M5.3, or M5.4. Do not start M6.
-  - If you cannot verify something, say so in the report instead of guessing.
+- [x] [P1] **Pack 5: If the pack above is finished, prepare the remaining v0.2 gaps without starting new features.** — **DONE (this round, nemo-docs-side).**
+  - Read `FEATURE_ROADMAP.md` and listed the still-open parts of M4.2, M4.3, M5.1, M5.2, M5.3, and M5.4 in `docs/OVERNIGHT_PREP.md` (Pack 5 section appended).
+  - Did not implement M5.2, M5.3, or M5.4. Did not start M6.
+  - Unverifiable items (Windows CI gate, Windows archive build/verify, live MO2/Anomaly engine smoke test, screenshot inspection) are reported as "cannot verify here" instead of guessed.
+  - Evidence: `docs/OVERNIGHT_PREP.md` Pack 5 section; `python3 -m unittest discover -s tests` → **Ran 1468 tests, OK (skipped=1)** (unchanged baseline; no product code touched); `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed (+47 lines).
 
 - [ ] [P1] **Pack 6: Check the LTX editor workflow in the copied matrix.**
   - Confirm it loads `alife.ltx`, requires non-empty editor content, and checks that validation returns a boolean `ok` and a `conflicts` array.
