@@ -188,5 +188,27 @@ class TestGateTokenClient(unittest.TestCase):
             "http://127.0.0.1:9999", {"ANOMALY_STUDIO_QA_MUTATING": "1"}))
 
 
+class TestCliConsistency(unittest.TestCase):
+    """M4.3 / CODE_REVIEW M-9: cli/build_releases.py and cli/release_gate_check.py
+    must not drift on the shared forbidden-handle list (and other policy
+    constants). Both import FORBIDDEN_SUBSTRINGS from cli/release_policy.py so
+    the static gate and the archive verifier can never disagree about what is
+    forbidden in a release.
+    """
+
+    def test_build_and_gate_share_same_forbidden_substrings_source(self):
+        self.assertIs(
+            build_releases.FORBIDDEN_SUBSTRINGS,
+            release_gate.FORBIDDEN_SUBSTRINGS,
+            "build_releases.py and release_gate_check.py diverged on "
+            "FORBIDDEN_SUBSTRINGS (M-9 drift) - both must import the single "
+            "release_policy source",
+        )
+        self.assertTrue(
+            build_releases.FORBIDDEN_SUBSTRINGS,
+            "FORBIDDEN_SUBSTRINGS must not be empty",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

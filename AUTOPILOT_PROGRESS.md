@@ -1342,4 +1342,20 @@ These match the cross-platform style already used by the passing node tests (`m3
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**.
 - M4.2 stays **`[~]`**: the code-level Windows CI failures are fixed, but the roadmap's Windows CI Gate (all 6 `ubuntu-latest` + `windows-latest` jobs on Python 3.10–3.12 green) cannot be run on this Linux machine and is gated on the autopilot loop's push → GitHub Actions re-run. Per the roadmap, M4.2 is not marked `[x]` until that gate passes green.
 
+## Completed this round — M4.3 Deterministic Release Builder & Unified Release Gate — `[~]`
+
+**Active item:** M4.3 (`CODE_REVIEW.md` M-9). REVIEW_INBOX.md has zero open P0/P1 items (all `[x]`), so roadmap top-to-bottom resumed at M4.3 after M4.2 (blocked externally on the Windows CI gate — cannot run Windows GitHub Actions from this Linux machine).
+
+**Root cause / gap:** CODE_REVIEW.md M-9 found `cli/build_releases.py` and `cli/release_gate_check.py` drifted on `FORBIDDEN_SUBSTRINGS` (8 vs 7 entries) plus a brittle `git ls-files` dependency without fallback. Code already shares `cli/release_policy.FORBIDDEN_SUBSTRINGS` (same object, 8 entries) and `list_source_files` has a non-git directory-walk fallback, but M4.3 was still `[ ]` with no regression test locking the consistency.
+
+**Slice:** added regression test `tests/test_cli_release.py::TestCliConsistency.test_build_and_gate_share_same_forbidden_substrings_source` asserting `build_releases.FORBIDDEN_SUBSTRINGS is release_gate.FORBIDDEN_SUBSTRINGS` (single shared source; prevents M-9 drift regression).
+
+**Verification:**
+- `python3 -m py_compile tests/test_cli_release.py` → clean
+- `python3 -m unittest discover -s tests` → **1465 ran, OK (skipped=1, 0 failed)** (+1 new M-9 consistency test, 0 regressions)
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (436 tracked files, 0 game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis, EternalPain credit)
+- `python3 cli/build_releases.py --linux-only --out-dir /tmp/opencode/relout` → Linux archive builds deterministically + extracted-server **web smoke test passes** (server serves the UI)
+
+**Left `[~]`:** Windows archive build/verify needs Nils' gitignored `AnomalyStudio.exe` + `tools/win_runtime/` (external, same as M4.2's Windows CI gate); optional native GTK self-test fails only here due to a Gdk 3.0/4.0 version conflict in this environment (PyGObject optional per rule 5). Not 100% verifiable on this Linux machine, so M4.3 stays `[~]` until the Windows archive is verified on Nils' Windows machine.
+
 
