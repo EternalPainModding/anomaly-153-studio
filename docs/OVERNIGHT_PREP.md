@@ -316,3 +316,34 @@ Scope: compare the `FEATURE_ROADMAP.md` M5.1 required scope against what `tests/
 
 Evidence: `FEATURE_ROADMAP.md` M5.1 read (root line 68); `tests/m51_responsive_matrix.mjs` read in full; `python3 -m unittest discover -s tests` → 1468 ran, OK (skipped=1), 0 failed (unchanged baseline; no product/test code touched); `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed.
 
+---
+
+## Pack 13 — Prepare M5.2 notes only (this round)
+
+Scope: read `FEATURE_ROADMAP.md` M5.2 only; write the isolation rules for a later MO2 staging smoke test. Do **not** run the live engine smoke test and do **not** create an MO2 profile on this side branch. Do **not** mark M5.2 done; M5.2 is `[ ]` and not started. Only this report (`docs/OVERNIGHT_PREP.md`) is appended; no frontend/backend/test/cli/product code touched.
+
+### Source: FEATURE_ROADMAP.md M5.2 (root line 71, `[ ]`)
+
+> **M5.2 — Isolated MO2 Staging & Live Anomaly 1.5.3 Engine Smoke Test:** Export a real test mod bundle from Anomaly Studio into an isolated clean MO2 staging profile (creating a fresh clean MO2 profile for loading the test mod is allowed; already-installed **Modded EXEs are allowed**; strictly **vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 only** — NEVER touch Zona `/media/SanDisk/Zona`, Nils' main mods, or Studio source tree), launch S.T.A.L.K.E.R. Anomaly 1.5.3, and inspect the resulting `xray_*.log` to verify zero fatal errors, crashes, script panics, or missing sections/textures.
+
+### Isolation rules for the later MO2 staging smoke test
+
+1. **Fresh/clean MO2 staging profile.** The test mod must be loaded into an isolated, clean MO2 staging profile. A fresh clean MO2 profile may be created for loading the test mod — that profile creation belongs to the later smoke test, **not** to this round.
+2. **Strictly vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 only.** The engine under test is vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 (64-bit Monolith Engine). No Zona (`/media/SanDisk/Zona` or any Zona MO2 profile), no Nils' main mods, and no Studio source tree may be touched, read from, staged into, or launched.
+3. **Already-installed Modded EXEs allowed.** Per the roadmap, already-installed modded EXEs are permitted; this is an allowance, not a requirement to install anything.
+4. **Real test mod bundle.** Export a real test mod bundle out of Anomaly Studio into the isolated clean MO2 staging profile.
+5. **Launch + log inspection.** Launch S.T.A.L.K.E.R. Anomaly 1.5.3 and inspect the resulting `xray_*.log`; acceptance is zero fatal errors, crashes, script panics, or missing sections/textures.
+
+### What was NOT done this round (by rule)
+
+- The live engine smoke test was **not** run.
+- No MO2 profile was created.
+- M5.2 was **not** started, implemented, or marked `[x]`.
+- No frontend, backend, tests, cli, or other product code was changed.
+- Cannot verify here: this `nemo-docs-side` Linux checkout has no Windows engine/MO2 installation, so the isolation rules above are a spec for the later smoke test only, with no execution evidence.
+
+### Verification (Pack 13)
+
+- `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` (0 German umlauts, EXIT 0) — re-run confirms the doc-only append did not break the static gate.
+- `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed (Pack 13 section appended).
+

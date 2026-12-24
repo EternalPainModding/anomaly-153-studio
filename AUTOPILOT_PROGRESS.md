@@ -1593,3 +1593,20 @@ Read `cli/build_releases.py` (652 lines), `cli/release_gate_check.py` (422 lines
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**, EXIT 0 (whole log read with `cat`, not tail).
 - `docs/REVIEW_INBOX.md` Pack 12 changed from `- [ ]` to `- [x]` with evidence (single edit, exact text match).
 - No product/test/cli code changed — only `docs/REVIEW_INBOX.md` (checkmark) and this progress entry. No milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.
+
+## Completed this round — Pack 13: Prepare M5.2 notes only (`docs/REVIEW_INBOX.md` first unchecked item) — `[x]`.
+
+**Scope:** Pack 13 required reading `FEATURE_ROADMAP.md` M5.2 (root line 71, `[ ]`) and writing the isolation rules for a later MO2 staging smoke test, appended to `docs/OVERNIGHT_PREP.md`. The live engine smoke test was **not** run; no MO2 profile was created; M5.2 was **not** started, implemented, or marked `[x]` (stays `[ ]` on the roadmap); no product code touched.
+
+**Appended to `docs/OVERNIGHT_PREP.md` (new Pack 13 section):**
+- Source M5.2 roadmap text quoted in full (isolated clean MO2 staging profile; fresh clean MO2 profile allowed for loading the test mod; already-installed Modded EXEs allowed; strictly vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 only; NEVER touch Zona `/media/SanDisk/Zona`, Nils' main mods, or Studio source tree; launch Anomaly 1.5.3 and inspect `xray_*.log` for zero fatal errors/crashes/script panics/missing sections/textures).
+- Isolation rules for the later smoke test: (1) fresh/clean MO2 staging profile (profile creation belongs to the later test, not this round); (2) strictly vanilla/base Anomaly 1.5.3 only — no Zona, no Nils' main mods, no Studio source tree touched/read/staged/launched; (3) already-installed Modded EXEs allowed (allowance, not requirement); (4) export a real test mod bundle from Anomaly Studio into the isolated clean MO2 staging profile; (5) launch + inspect `xray_*.log`, acceptance = zero fatal errors/crashes/script panics/missing sections/textures.
+- Explicit "not done this round": live engine smoke test not run, no MO2 profile created, M5.2 not started/marked `[x]`, no frontend/backend/tests/cli changed.
+- Cannot verify here: this `nemo-docs-side` Linux checkout has no Windows engine/MO2, so the rules are a spec for the later smoke test only, with no execution evidence.
+
+**Verification:**
+- `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` Static Gate: 444 tracked files verified, 0 German umlauts, EXIT 0 (doc-only append did not break the static gate).
+- `python3 -m unittest discover -s tests` → **Ran 1468 tests in 14.342s, OK (skipped=1), 0 failed** (baseline unchanged; Pack 13 docs-only).
+- `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed (+31 lines).
+- `docs/REVIEW_INBOX.md` Pack 13 changed from `- [ ]` to `- [x]` with evidence (single edit, exact text match).
+- No roadmap milestone marked `[x]` (M5.2 stays `[ ]`); no release/tag; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.

@@ -325,11 +325,12 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - `docs/OVERNIGHT_PREP.md` Pack 12 section (lines 280-317) lists: (a) sources (FEATURE_ROADMAP.md M5.1 root line 68; tests/m51_responsive_matrix.mjs read in full), (b) workflows the matrix actually exercises across all 7 resolutions (`ok: true, failures: 0`) — app bootstrap, error hygiene, live WebGL canvas, zero horizontal overflow, nav tabs + screenshot, 3D World + waitForLevelLoaded + gizmo/G/N/F/W/E/R/S drag workflow, undo/redo (Ctrl+Z/Ctrl+Y/#btnUndo/#btnRedo), Tab 4 unified pre-flight, Tab 3 LTX/DLTX load+validate — and (c) required M5.1 SDK areas still missing — project load/switch, quest/dialog editor, LTX/DLTX save, pre-flight PASS/BLOCKER outcome assertions, `.db0`/MO2 `.zip` export, screenshot overlap/clipping visual inspection (deferred to Grok after 2026-12-25 13:17), plus the reliability gap that the tab-click loop wraps waitForLevelLoaded/runGizmoAndShortcutsWorkflow in a bare `catch {}` (matrix line ~494).
   - Verification: `python3 -m unittest discover -s tests` → **Ran 1468 tests, OK (skipped=1), 0 failed**; `node --check tests/m51_responsive_matrix.mjs` → clean; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**, EXIT 0. No product/test/cli code changed; only `docs/REVIEW_INBOX.md` (this checkmark) and `docs/AUTOPILOT_PROGRESS.md` (evidence) touched.
 
-- [ ] [P1] **Pack 13: Prepare M5.2 notes only.**
-  - Read the M5.2 roadmap text.
-  - Write the isolation rules for a later MO2 staging smoke test: fresh profile, do not touch Zona, do not touch main mods.
-  - Do not run the live engine smoke test and do not create an MO2 profile.
-  - Append the notes to `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 13: Prepare M5.2 notes only.** — **DONE (nemo-docs-side, this round).**
+  - Read the M5.2 roadmap text (`FEATURE_ROADMAP.md` root line 71, `[ ]`) and quoted it in full in `docs/OVERNIGHT_PREP.md` Pack 13 section.
+  - Wrote the isolation rules for a later MO2 staging smoke test: fresh/clean MO2 staging profile (profile creation belongs to the later test, not this round); strictly vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 only — no Zona `/media/SanDisk/Zona`, no Nils' main mods, no Studio source tree touched/read/staged/launched; already-installed Modded EXEs allowed (allowance, not requirement); export a real test mod bundle from Anomaly Studio into the isolated clean MO2 staging profile; launch Anomaly 1.5.3 and inspect `xray_*.log` (acceptance: zero fatal errors/crashes/script panics/missing sections/textures).
+  - Did **not** run the live engine smoke test and did **not** create an MO2 profile. M5.2 was **not** started, implemented, or marked `[x]` (stays `[ ]`).
+  - Appended the notes to `docs/OVERNIGHT_PREP.md` (new Pack 13 section).
+  - Verification: `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT 0; `python3 -m unittest discover -s tests` → **Ran 1468 tests, OK (skipped=1), 0 failed**; `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed (+31 lines); `AUTOPILOT_PROGRESS.md` Pack 13 evidence entry added. No roadmap milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.
 
 - [ ] [P1] **Pack 14: Prepare M5.3 notes only.**
   - Write what an adversarial QA pass would have to check later, limited to existing v0.2 behavior.
