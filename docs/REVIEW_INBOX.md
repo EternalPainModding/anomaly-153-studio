@@ -315,10 +315,10 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - What CI would still need: Windows CI Gate (all 6 GitHub Actions jobs, ubuntu-latest AND windows-latest on Python 3.10–3.12, must pass green — cannot run on this Linux machine; gated on autopilot push → Actions re-run); Windows archive build + verify (needs external `AnomalyStudio.exe` + `tools/win_runtime/`); rebuilt `fast_cform.dll` Windows smoke test (level load → GEO5/CFR4 payload stats). M4.2 milestone stays `[~]` — not marked done.
   - Inventory appended to `docs/OVERNIGHT_PREP.md` (Pack 10 section, lines 206-233) and verified accurate against the actual files. No packaging code was changed. No code changed at all.
 
-- [ ] [P1] **Pack 11: Inventory M4.3 release-builder gaps without changing the builder.**
-  - Read `cli/build_releases.py` and `cli/release_gate_check.py`.
-  - List inconsistencies only. Do not mark M4.3 done.
-  - Append the inventory to `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 11: Inventory M4.3 release-builder gaps without changing the builder.** — **DONE (nemo-docs-side).**
+  - Read `cli/build_releases.py` and `cli/release_gate_check.py` (and `cli/release_policy.py`).
+  - Listed inconsistencies only; did not change the builder; did **not** mark M4.3 done (stays `[~]`).
+  - Appended inventory to `docs/OVERNIGHT_PREP.md` (Pack 11 section, lines 237–276): 6 builder↔gate inconsistencies verified against the actual source — Stage 11 verifies archives the gate never builds and none exist (`exports/releases/` absent); version identity not single-sourced (`VERSION="v0.1.1-alpha"` vs gate's hardcoded `sdk_version=="0.1.1-alpha"`); static gate and archive OPSEC scan enforce different rules; Linux/Windows archives verified to different depths; `REQUIRED_WINDOWS` pins a single Pillow build artifact; no release archives exist on this checkout so end-to-end gate verification isn't possible here. Evidence: `cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT 0; `exports/releases/` confirmed absent.
 
 - [ ] [P1] **Pack 12: List remaining M5.1 gaps from the roadmap and the matrix file.**
   - Do not open screenshots.

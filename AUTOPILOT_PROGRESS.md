@@ -1566,3 +1566,13 @@ Read `cli/build_releases.py` (652 lines), `cli/release_gate_check.py` (422 lines
 6. No release archives exist on this checkout (`exports/releases/` absent); end-to-end gate verification not possible here; reported as "cannot verify here".
 
 **Verification:** `python3 cli/release_gate_check.py` → `[STAGE 1 PASS] Static Gate: 444 tracked files verified, EXIT_CODE=0` (whole log read with `cat`, `/tmp/opencode/pack11_gate.log`). No product code (frontend/backend/tests/cli) touched — only `docs/OVERNIGHT_PREP.md` appended and this progress entry. No milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.
+
+## Completed this round — Pack 11 completion: mark Pack 11 `[x]` in `docs/REVIEW_INBOX.md` (M4.3 stays `[~]`).
+
+**Scope:** Pack 11's full inventory was already read from `cli/build_releases.py` (652 lines), `cli/release_gate_check.py` (422 lines), and `cli/release_policy.py` (36 lines) and appended as the verified Pack 11 section in `docs/OVERNIGHT_PREP.md` (6 builder↔gate inconsistencies: Stage 11 verifies archives the gate never builds and none exist; version identity not single-sourced; static gate vs archive OPSEC rules differ; asymmetric Linux/Windows verification depth; `REQUIRED_WINDOWS` pins a single Pillow artifact; no release archives exist so end-to-end verification isn't possible here — reported "cannot verify here"). Marked Pack 11 `[x]` in `docs/REVIEW_INBOX.md` with evidence pointing to the `docs/OVERNIGHT_PREP.md` Pack 11 section. M4.3 milestone intentionally stays `[~]` — not marked done.
+
+**Verification:**
+- `docs/REVIEW_INBOX.md` Pack 11 changed from `- [ ]` to `- [x]` with evidence (single line edit, exact text match).
+- `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT 0 (unchanged; no release files touched).
+- `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed** (baseline unchanged; Pack 11 was docs-only; the "Exception: no vfs in tests" traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated).
+- No frontend/JS changes → no `node --check` / `studio-browser-check` needed. No milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`.
