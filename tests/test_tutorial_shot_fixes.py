@@ -20,23 +20,25 @@ class Case(unittest.TestCase):
     def setUpClass(cls):
         cls.html = read_shell_js()
         cls.js = read_v010_alpha_js()
+        cls.render = (ROOT / "frontend" / "modules" / "placement_render.js"
+                      ).read_text(encoding="utf-8")
         cls.ogf = (ROOT / "frontend" / "modules" / "map_viewport_ogf.js"
                    ).read_text(encoding="utf-8")
 
     def test_invisible_visual_flagged_and_placeholder_kept(self):
         self.assertIn("invisibleVisual", self.ogf)
         self.assertIn("glow_ghost", self.ogf)
-        self.assertIn("ogfObj.userData.invisibleVisual", self.js)
-        self.assertIn("keep the", self.js)
+        self.assertIn("ogfObj.userData.invisibleVisual", self.render)
+        self.assertIn("keep the", self.render)
 
     def test_alpha_test_only_for_aref(self):
         self.assertIn("/aref/i.test(ch.shader", self.ogf)
         self.assertNotIn("alphaTest: 0.1", self.html)
 
     def test_f_frames_from_bounds_and_fov(self):
-        self.assertIn("Box3", self.js)
-        self.assertIn("fit * 1.35", self.js)
-        self.assertNotIn("span * 0.9 + 10", self.js)
+        self.assertIn("Box3", self.render)
+        self.assertIn("fit * 1.35", self.render)
+        self.assertNotIn("span * 0.9 + 10", self.render)
 
     def test_zoom_limits_and_gizmo_size(self):
         self.assertIn("mapControls.minDistance = 0.4", self.html)
@@ -46,8 +48,8 @@ class Case(unittest.TestCase):
         self.assertIn("orbitDist / 200", self.html)  # dynamic near
 
     def test_selection_cage_clean_edges(self):
-        self.assertIn("EdgesGeometry", self.js)
-        self.assertIn("LineSegments", self.js)
+        self.assertIn("EdgesGeometry", self.render)
+        self.assertIn("LineSegments", self.render)
 
 
 if __name__ == "__main__":

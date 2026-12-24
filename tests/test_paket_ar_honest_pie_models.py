@@ -132,13 +132,13 @@ setTimeout(() => {{
         self.assertNotIn("catch (e) {}\n }\n\n queryNearestAiNode",
                          play)
         v010 = read_v010_alpha_js()
-        self.assertIn("Placement ghost model could not be loaded",
-                      v010)
-        self.assertIn("_ghostModelToastSeen", v010)
-        self.assertIn("Some placed-object models failed to load",
-                      v010)
-        self.assertIn("_placedModelToastLevel", v010)
-        self.assertIn("placedModelFailed(); return;", v010)
+        ghost = read("modules/placement_ghost.js")
+        render = read("modules/placement_render.js")
+        self.assertIn("Placement ghost model could not be loaded", ghost)
+        self.assertIn("_ghostModelToastSeen", ghost)
+        self.assertIn("Some placed-object models failed to load", render)
+        self.assertIn("_placedModelToastLevel", render)
+        self.assertIn("placedModelFailed(); return;", render)
         index = read_shell_js()
         self.assertIn(
             "window.studioStorageGet('anomaly_studio_gizmo_space'",

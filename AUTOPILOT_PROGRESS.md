@@ -1240,3 +1240,24 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - No frontend/JS changes → no `node --check` / `studio-browser-check` needed.
 - `FEATURE_ROADMAP.md` M4.1 marked `[ ]` → `[x]`. M1.1–M4.1 now complete; next top-to-bottom item is **M4.2** (Dedicated Windows Runtime).
 
+## Completed this round — M2.3 placement split `[~]` (`placement_3d_workspace.js` → thin shell, remaining slices: `studio_play_mode.js`, `studio_segment_nav.js`, `map_viewport.js` thin shell)
+
+**Active item:** `docs/REVIEW_INBOX.md` P1 "Finish the remaining M2.3 frontend splits" kept at `[~]` (line 180): `placement_3d_workspace.js` is now a thin shell (97 lines) delegating live to 10 focused modules under `frontend/modules/`; `studio_play_mode.js` (1685) and `studio_segment_nav.js` (1181) remain unsplit, and `map_viewport.js` (905) is not yet a thin shell.
+
+**Root cause / goal:** M2.3 slice v0.10-alpha (slice 27) — split the 2500-line `frontend/modules/placement_3d_workspace.js` placement monolith into focused plain ES modules, each self-assigning its `window.*` API on import, with the shell doing side-effect imports only plus base `window.*` state init and live `window.*` re-delegation. No dead inline copy remains; all consumers (`map_viewport`, `quest_graph`, `studio_pro_tabs`, `v010 alpha`, …) keep working unchanged.
+
+**Changes:**
+- New focused modules (exact original behavior): `placement_state.js` (140), `placement_bar.js` (461), `placement_ghost.js` (168), `placement_crud.js` (244), `placement_group.js` (757), `placement_render.js` (363), `placement_gizmo.js` (199), `placement_inspector.js` (82), `placement_quest.js` (91), `placement_level.js` (57) — 2562 lines combined.
+- Thin shell `frontend/modules/placement_3d_workspace.js` (97 lines): base `window.*` state init + side-effect `import "./module.js"` ×10 + live `window.* = window.*` re-delegation; no named imports, no inline copies.
+- Fixed `frontend/modules/placement_gizmo.js`: added missing `window.applyStudioObjectDataToGroup = applyStudioObjectDataToGroup;`.
+- Fixed `frontend/modules/placement_group.js`: all 18 exported group actions now have local named bindings (were anonymous `window.X = function ()` assignments, which broke ES module named exports).
+- Fixed `frontend/modules/placement_bar.js`: `insertBefore` reference node was a child of the wrong parent (copy-paste bug using `inspBar.children` instead of `inspBody.children`) — guarded `placePalette.nextSibling` insertion and corrected inspector bar insertion reference.
+- Retargeted all placement-related source-text tests (25 test files) to the new modules (`placement_bar.js`, `placement_group.js`, `placement_state.js`, `placement_render.js`, `placement_level.js`, `placement_crud.js`); added `read` helpers where tests read module source; fixed `self.read` paths with `frontend/` prefix; rewrote `test_paket_ao_honest_placed_pick_grass.py` to import modules via a `.mjs` temp file.
+
+**Verification:**
+- `node --check frontend/*.js frontend/modules/*.js` clean.
+- `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)** (baseline 1457 at M4.1; placement tests retargeted, 0 regressions — the `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
+- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `FEATURE_ROADMAP.md` M2.3 slice v0.10-alpha placement split complete; next top-to-bottom remaining M2.3 split is `studio_play_mode.js`.
+

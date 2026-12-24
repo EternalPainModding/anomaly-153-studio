@@ -251,9 +251,10 @@ class TestPlayMode(unittest.TestCase):
 
 class Test3dBugs(unittest.TestCase):
     def test_toolbar_presets_mapped(self):
+        PL = read("modules/placement_bar.js")
         for key in ('"bandit"', '"boar"', '"medkit"', '"box"',
                     '"smart_terrain"', '"anomaly"', '"clone"'):
-            self.assertIn(key, V010)
+            self.assertIn(key, PL)
 
     def test_marquee_real_selection(self):
         MOD = read("modules/box_select.js")
@@ -757,7 +758,7 @@ class TestPlacePalette(unittest.TestCase):
         self.assertIn("window.togglePlacePalette = togglePlacePalette", MVP)
 
     def test_ghost_spec_reads_palette_first(self):
-        PL = read("modules/placement_3d_workspace.js")
+        PL = read("modules/placement_bar.js")
         self.assertIn("M3.2 Place palette: palette pick wins over every other preset source.", PL)
         self.assertIn("const palette = window.studioPlacePaletteSpec;", PL)
         self.assertIn("if (palette && palette.mesh) {", PL)

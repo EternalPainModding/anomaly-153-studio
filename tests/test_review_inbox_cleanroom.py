@@ -15,7 +15,7 @@ def read(rel: str) -> str:
 
 class TestReviewInboxCleanroomFixes(unittest.TestCase):
     def test_placement_bar_split_left_and_inspector(self):
-        src = read("modules/placement_3d_workspace.js")
+        src = read("modules/placement_bar.js")
         self.assertIn('leftBar.id = "v010PlacementBar"', src)
         self.assertIn('inspBar.id = "v010PlacementInspectorBar"', src)
         self.assertIn("leftSidebar.insertBefore(leftBar", src)
@@ -24,7 +24,7 @@ class TestReviewInboxCleanroomFixes(unittest.TestCase):
     def test_render_placed_list_on_viewport_select(self):
         mp = read("modules/map_viewport_state.js")
         self.assertIn("export function renderPlacedList()", mp)
-        self.assertIn("window.renderPlacedList?.();", read("modules/placement_3d_workspace.js"))
+        self.assertIn("window.renderPlacedList?.();", read("modules/placement_bar.js"))
 
     def test_placed_list_multiselect_behavior(self):
         mp = read("modules/map_viewport.js")

@@ -40,8 +40,7 @@ class N01PlacedObjectsOnLevelLoadTests(unittest.TestCase):
         )
 
     def test_refresh_has_stale_level_guard(self):
-        fn = self.v010.split("window.refreshPlacedObjectsForLevel = function", 1)[1]
-        fn = fn.split("let _placedShared", 1)[0]
+        fn = read("modules/placement_level.js")
         self.assertIn("window.currentLevel !== level", fn)
         self.assertIn("renderPlaced3DObjectsOnMap()", fn)
 

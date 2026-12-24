@@ -21,7 +21,13 @@ import unittest
 
 from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+FE = ROOT / "frontend"
 sys.path.insert(0, str(ROOT / "backend"))
+
+
+def read(name):
+    return (FE / name).read_text(encoding="utf-8")
+
 
 import project_service  # noqa: E402
 import v010_core_service as v010  # noqa: E402
@@ -180,9 +186,9 @@ class TestFrontendWiring(unittest.TestCase):
         alpha = read_v010_alpha_js()
         pa = (ROOT / "frontend/modules/project_actions.js").read_text(
             encoding="utf-8")
-        self.assertIn("lblPlacedScaleWarning", alpha)
-        self.assertIn("Scale is editor-only", alpha)
-        self.assertIn("they spawn at scale 1 in-game", alpha)
+        self.assertIn("lblPlacedScaleWarning", read("modules/placement_bar.js"))
+        self.assertIn("Scale is editor-only", read("modules/placement_group.js"))
+        self.assertIn("they spawn at scale 1 in-game", read("modules/placement_group.js"))
         # M2.3 slice 18: "res.warnings" moved with
         # window.runLuaPlacerSimulation to frontend/modules/project_actions.js;
         # v010 keeps only the thin call-time delegate.

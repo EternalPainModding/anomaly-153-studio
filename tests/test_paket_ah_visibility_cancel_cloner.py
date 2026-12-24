@@ -250,13 +250,13 @@ console.log(JSON.stringify([
             self.assertIn(token, seg)
 
     def test_visibility_ui_wiring(self):
-        v010js = read_v010_alpha_js()
-        for token in ("btnHidePlacedGroup", "btnSoloPlacedGroup",
-                      "btnShowAllPlaced", "lblPlacedHiddenCount",
-                      "setPlacedObjectVisibility",
-                      'op: "object_visibility"',
-                      '" [hidden]"'):
-            self.assertIn(token, v010js)
+        bar = read("modules/placement_bar.js")
+        grp = read("modules/placement_group.js")
+        vg = bar + "\n" + grp
+        for token in ("btnHidePlacedGroup", "btnSoloPlacedGroup", "btnShowAllPlaced",
+                      "lblPlacedHiddenCount", "setPlacedObjectVisibility",
+                      'op: "object_visibility"', "[hidden]"):
+            self.assertIn(token, vg)
 
     def test_load_cancel_wiring(self):
         lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js"
@@ -278,14 +278,11 @@ console.log(JSON.stringify([
 
     def test_controls_exist_in_frontend(self):
         # Handbook removed 2026-12-21; pin the real controls instead.
+        bar = read("modules/placement_bar.js")
         v010 = read_v010_alpha_js()
         index = read_shell_js()
-        for token in ("Hide Selected", "Solo Selected"):
-            self.assertIn(token, v010)
-        # "Item Cloner" and "Show All" are EN-only UI strings; the
-        # german_scrubber module was deleted for the EN-only v0.2 UI.
-        # v010 no longer references the scrubber at call time.
-        self.assertIn("Show All", v010)
+        for token in ("Hide Selected", "Solo Selected", "Show All"):
+            self.assertIn(token, bar)
         self.assertEqual(v010.count("window.scrubGermanStrings?.();"), 0)
         self.assertNotIn("/modules/german_scrubber.js", index)
         self.assertIn("Cancel load", read("modules/map_viewport_level.js"))

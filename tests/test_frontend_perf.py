@@ -88,14 +88,16 @@ class TestPerfWiring(unittest.TestCase):
             self.assertIn("loadedSpawnOgfIndexSet()", body, fn)
 
     def test_shared_marker_and_placed_assets(self):
-        self.assertIn("spawnMarkerMaterial", self.index)
-        self.assertIn("placedSharedAssets", self.v010)
+        mv_state = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(encoding="utf-8")
+        self.assertIn("spawnMarkerMaterial", mv_state)
+        render = (ROOT / "frontend" / "modules" / "placement_render.js").read_text(encoding="utf-8")
+        self.assertIn("placedSharedAssets", render)
         # Per-object allocation in the placed render loop is gone.
-        render = self.v010.split("function renderPlaced3DObjectsOnMap() {")[1]
-        render = render.split("runFullMultiTabBrowserQA")[0]
-        self.assertNotIn("new THREE.RingGeometry", render)
-        self.assertNotIn("new THREE.ConeGeometry", render)
-        self.assertNotIn("new THREE.BoxGeometry", render)
+        body = render[render.index("function renderPlaced3DObjectsOnMap()"):]
+        body = body.split("\nwindow.renderPlaced3DObjectsOnMap = renderPlaced3DObjectsOnMap;")[0]
+        self.assertNotIn("new THREE.RingGeometry", body)
+        self.assertNotIn("new THREE.ConeGeometry", body)
+        self.assertNotIn("new THREE.BoxGeometry", body)
 
     def test_project_generation_wired(self):
         utils = (FE / "studio_utils.js").read_text(encoding="utf-8")
@@ -111,7 +113,9 @@ class TestPerfWiring(unittest.TestCase):
         lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(encoding="utf-8")
         total = st.count("disposeStudioObject3D(") + lvl.count("disposeStudioObject3D(")
         self.assertGreaterEqual(total, 8)
-        self.assertGreaterEqual(self.v010.count("disposeStudioObject3D"), 2)
+        mods = ("render", "ghost", "gizmo", "crud", "group", "state", "bar", "inspector", "level", "quest", "3d_workspace")
+        total = sum((ROOT / "frontend" / "modules" / f"placement_{m}.js").read_text(encoding="utf-8").count("disposeStudioObject3D") for m in mods)
+        self.assertGreaterEqual(total, 2)
 
 
 if __name__ == "__main__":

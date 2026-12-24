@@ -176,7 +176,11 @@ class TestGroupDuplicate(Case):
 
 class TestWiring(unittest.TestCase):
     def test_frontend_buttons_and_ops(self):
-        js = read_v010_alpha_js()
+        bar = (ROOT / "frontend" / "modules" / "placement_bar.js").read_text(
+            encoding="utf-8")
+        grp = (ROOT / "frontend" / "modules" / "placement_group.js").read_text(
+            encoding="utf-8")
+        js = bar + "\n" + grp
         for token in ("btnDuplicatePlacedGroup",
                       "btnDeletePlacedGroup",
                       "duplicateSelectedPlacedGroup",

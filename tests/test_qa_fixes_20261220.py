@@ -40,39 +40,42 @@ class TestB08DefaultPlacement(unittest.TestCase):
         self.assertNotIn('id="placePresetSelect"', INDEX_HTML)
         # The placement bar still owns selPlacePreset (packets N / QA-06),
         # which the toolbar removal must not disturb.
-        self.assertIn('id="selPlacePreset"', read_fe("modules/placement_3d_workspace.js"))
+        self.assertIn('id="selPlacePreset"', read_fe("modules/placement_bar.js"))
         # Clone wiring lives in the placement bar module (modular, not v010 inline).
-        self.assertIn('topKey === "clone"', read_fe("modules/placement_3d_workspace.js"))
+        self.assertIn('topKey === "clone"', read_fe("modules/placement_bar.js"))
 
     def test_clone_only_when_explicitly_chosen(self):
-        fn = V010[V010.index("function getActivePlacementSpec"):]
-        fn = fn[: fn.index("async function ensureGhostMeshLoaded")]
+        bar = read_fe("modules/placement_bar.js")
+        fn = bar[bar.index("function getActivePlacementSpec"):]
         self.assertIn('topKey === "clone"', fn)
         # Fallback ist das rechte Inspector-Preset (Quest Box Default).
         self.assertIn("selPlacePreset", fn)
         self.assertIn("quest_case_01", fn)
 
     def test_clone_unavailable_message_is_actionable(self):
-        self.assertIn("nothing selected to clone — select", V010)
-        self.assertIn("pick a preset", V010)
+        crud = read_fe("modules/placement_crud.js")
+        self.assertIn("nothing selected to clone — select", crud)
+        self.assertIn("pick a preset", crud)
 
 
 class TestB09B10ImmediateUiSync(unittest.TestCase):
     def test_place_is_optimistic_with_rollback(self):
-        fn = V010[V010.index("window.placeStudio3DObject = async"):]
-        fn = fn[: fn.index("window.moveSelectedStudio3DObject = async")]
+        crud = read_fe("modules/placement_crud.js")
+        fn = crud[crud.index("window.placeStudio3DObject = async"):]
+        fn = fn[: crud.index("window.moveSelectedStudio3DObject = async")]
         # Optimistischer Eintrag + Sync VOR dem Fetch, Rollback danach.
         self.assertLess(fn.index("pendingObj"), fn.index("postPlacementAction("))
         self.assertIn("syncPlacedObjectUI(pendingObj)", fn)
         self.assertIn("o.id !== pendingObj.id", fn)
 
     def test_move_and_rotate_sync_before_fetch_and_roll_back(self):
+        crud = read_fe("modules/placement_crud.js")
         for name, nxt in (
             ("window.moveSelectedStudio3DObject = async", "window.rotateSelectedStudio3DObject = async"),
             ("window.rotateSelectedStudio3DObject = async", "window.deleteSelectedStudio3DObject = async"),
         ):
-            fn = V010[V010.index(name):]
-            fn = fn[: fn.index(nxt)]
+            fn = crud[crud.index(name):]
+            fn = fn[: crud.index(nxt)]
             self.assertLess(
                 fn.index("syncPlacedObjectUI(obj)"),
                 fn.index("postPlacementAction("),
@@ -81,8 +84,9 @@ class TestB09B10ImmediateUiSync(unittest.TestCase):
             self.assertIn("Object.assign(obj, prev)", fn, name)
 
     def test_response_object_upserted_despite_level_filter(self):
-        self.assertIn("function mergePlacedObjects", V010)
-        self.assertGreaterEqual(V010.count("mergePlacedObjects(res.objects, res.object)"), 3)
+        self.assertIn("function mergePlacedObjects", read_fe("modules/placement_state.js"))
+        self.assertGreaterEqual(
+            read_fe("modules/placement_crud.js").count("mergePlacedObjects(res.objects, res.object)"), 3)
 
     def test_undo_redo_syncs_inspector_and_clears_stale_selection(self):
         fn = V010[V010.index("async function backendHistorySteps"):]

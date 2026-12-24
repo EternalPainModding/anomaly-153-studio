@@ -212,7 +212,8 @@ class TestArray(Case):
 
 class TestWiring(unittest.TestCase):
     def test_frontend_array_wiring_and_honest_labels(self):
-        js = read_v010_alpha_js()
+        js = (ROOT / "frontend" / "modules" / "placement_group.js").read_text(
+            encoding="utf-8")
         for token in ("btnArrayPlacedGroup",
                       "inpPlacedArrayCount",
                       "arraySelectedPlacedGroup",

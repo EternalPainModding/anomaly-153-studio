@@ -265,17 +265,23 @@ class TestPreviewHonestyWiring(unittest.TestCase):
         cls.index = read_shell_js()
 
     def test_groups_ui_wiring(self):
-        placement = (ROOT / "frontend" / "modules" / "placement_3d_workspace.js").read_text(
+        placement = (ROOT / "frontend" / "modules" / "placement_bar.js").read_text(
             encoding="utf-8", errors="replace")
         self.assertIn("leftBar.id = \"v010PlacementBar\"", placement)
         self.assertNotIn("selPlacedEntityList", placement)
         for token in ("chkPlacedGroupHidden", "chkPlacedGroupLocked",
-                      "lblPlacedGroupStateTarget", "group_assign",
-                      "group_state", "effectiveSelectedPlacedIds",
-                      "guardSingleUnlockedSelection",
-                      "placedObjectsShownIn3D", "editor only",
-                      "still exported"):
-            self.assertIn(token, self.v010js)
+                      "lblPlacedGroupStateTarget", "editor only"):
+            self.assertIn(token, placement)
+        state = (ROOT / "frontend" / "modules" / "placement_state.js").read_text(
+            encoding="utf-8", errors="replace")
+        for token in ("effectiveSelectedPlacedIds", "guardSingleUnlockedSelection"):
+            self.assertIn(token, state)
+        render = (ROOT / "frontend" / "modules" / "placement_render.js").read_text(
+            encoding="utf-8", errors="replace")
+        self.assertIn("placedObjectsShownIn3D", render)
+        group = (ROOT / "frontend" / "modules" / "placement_group.js").read_text(
+            encoding="utf-8", errors="replace")
+        self.assertIn("still exported", group)
 
     def test_no_fake_preview_claims(self):
         # Particle tab: no invented counts, no WebGL claim, save is

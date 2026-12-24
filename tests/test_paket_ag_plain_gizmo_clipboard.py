@@ -144,9 +144,9 @@ console.log(applyGizmoSpace(undefined), transformControl.space);
 class TestClipboardPersistenceLogic(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.v010 = read_v010_alpha_js()
+        cls.state = read("modules/placement_state.js")
         cls.core = extract(
-            cls.v010, "function validatedStoredClipboard",
+            cls.state, "function validatedStoredClipboard",
             "window.studioPlacedClipboard = null;")
 
     def test_valid_restore_and_story_id_dropped(self):
@@ -182,10 +182,12 @@ console.log(cases.map(c => String(validatedStoredClipboard(c))).join(","));
         self.assertEqual(out.strip(), ",".join(["null"] * 10))
 
     def test_wiring_persist_and_honest_failure_toast(self):
-        self.assertIn("anomaly_studio_placed_clipboard_v1", self.v010)
-        self.assertIn("survives a restart", self.v010)
-        self.assertIn("only lives for this session", self.v010)
-        self.assertIn('story_id: ""', self.v010)
+        state = read("modules/placement_state.js")
+        grp = read("modules/placement_group.js")
+        self.assertIn("anomaly_studio_placed_clipboard_v1", state)
+        self.assertIn('story_id: ""', state)
+        self.assertIn("survives a restart", grp)
+        self.assertIn("only lives for this session", grp)
         # Handbook prose removed 2026-12-21 (shortcuts only); the
         # persistence wiring above is the real pin.
 

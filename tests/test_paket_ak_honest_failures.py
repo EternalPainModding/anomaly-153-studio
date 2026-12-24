@@ -112,9 +112,9 @@ class TestConfirmDialogs(unittest.TestCase):
         self.assertIn('"Escape"', core)
 
     def test_both_destructive_sites_ask_in_app(self):
-        v010 = read_v010_alpha_js()
-        self.assertIn("await window.studioConfirm({", v010)
-        self.assertIn('confirmLabel: "Delete"', v010)
+        grp = read("modules/placement_group.js")
+        self.assertIn("await window.studioConfirm({", grp)
+        self.assertIn('confirmLabel: "Delete"', grp)
         index = read_shell_js()
         self.assertIn("await window.studioConfirm({", index)
         self.assertIn("confirmLabel: 'Delete override'", index)

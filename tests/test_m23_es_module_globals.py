@@ -39,13 +39,22 @@ class TestEsModuleGlobalBridges(unittest.TestCase):
         self.assertIn("defineRW", state)
 
     def test_placement_exports_runtime_bridges(self):
-        src = read_mod("placement_3d_workspace.js")
-        self.assertIn("window.inject3DPlacementBar = inject3DPlacementBar", src)
-        self.assertIn("async function postPlacementAction", src)
-        self.assertIn("window.postPlacementAction = postPlacementAction", src)
-        self.assertIn("window.syncInspectorToStudioObject = syncInspectorToStudioObject", src)
-        self.assertRegex(src, r"const MAX_OGF_UPLOAD_BYTES\s*=")
-        self.assertIn("window.MAX_OGF_UPLOAD_BYTES = MAX_OGF_UPLOAD_BYTES", src)
+        # Each focused module owns its implementation; the thin shell only
+        # delegates live via window.* = window.*.
+        bar = read_mod("placement_bar.js")
+        crud = read_mod("placement_crud.js")
+        inspector = read_mod("placement_inspector.js")
+        self.assertIn("window.inject3DPlacementBar = inject3DPlacementBar", bar)
+        self.assertIn("async function postPlacementAction", crud)
+        self.assertIn("window.postPlacementAction = postPlacementAction", crud)
+        self.assertIn("window.syncInspectorToStudioObject = syncInspectorToStudioObject", inspector)
+        self.assertRegex(bar, r"const MAX_OGF_UPLOAD_BYTES\s*=")
+        self.assertIn("window.MAX_OGF_UPLOAD_BYTES = MAX_OGF_UPLOAD_BYTES", bar)
+        shell = read_mod("placement_3d_workspace.js")
+        self.assertIn("window.inject3DPlacementBar = window.inject3DPlacementBar", shell)
+        self.assertIn("window.postPlacementAction = window.postPlacementAction", shell)
+        self.assertIn("window.syncInspectorToStudioObject = window.syncInspectorToStudioObject", shell)
+        self.assertIn("window.MAX_OGF_UPLOAD_BYTES = window.MAX_OGF_UPLOAD_BYTES", shell)
 
     def test_v010_calls_placement_bridges_via_window(self):
         v010 = read_fe("studio_v010_alpha.js")
@@ -63,14 +72,15 @@ class TestEsModuleGlobalBridges(unittest.TestCase):
 
     def test_quest_and_placement_read_spawns_via_window(self):
         quest = read_mod("quest_graph_workspace.js")
-        place = read_mod("placement_3d_workspace.js")
+        state = read_mod("map_viewport_state.js")
         # The quest graph workspace does not own spawn scene state
-        # (that lives in placement_3d_workspace.js / window), so it must
-        # not reference currentSpawns at all.
+        # (that lives in map_viewport_state.js, exposed on window via defineRW),
+        # so it must not assign or type-check currentSpawns at all.
         self.assertNotIn("window.currentSpawns", quest)
         self.assertNotRegex(quest, r"typeof currentSpawns")
-        self.assertIn("window.currentSpawns", place)
-        self.assertNotRegex(place, r"typeof currentSpawns")
+        # map_viewport_state.js owns currentSpawns and exposes it on window.
+        self.assertIn('defineRW("currentSpawns"', state)
+        self.assertNotRegex(state, r"typeof currentSpawns")
 
     def test_split_modules_no_bare_cross_file_spawns(self):
         """Spawn scene handles must not be module-private lets on consumers."""
@@ -89,11 +99,12 @@ class TestConcatTrapRegression(unittest.TestCase):
 
     def test_v010_alone_lacks_merged_placement_symbols(self):
         v010 = read_fe("studio_v010_alpha.js")
-        placement_only = read_mod("placement_3d_workspace.js")
+        crud = read_mod("placement_crud.js")
+        inspector = read_mod("placement_inspector.js")
         self.assertNotIn("async function postPlacementAction", v010)
-        self.assertIn("async function postPlacementAction", placement_only)
+        self.assertIn("async function postPlacementAction", crud)
         self.assertNotIn("function syncInspectorToStudioObject", v010)
-        self.assertIn("function syncInspectorToStudioObject", placement_only)
+        self.assertIn("function syncInspectorToStudioObject", inspector)
 
 
 if __name__ == "__main__":

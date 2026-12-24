@@ -475,7 +475,7 @@ class LowSeverityCleanupTests(unittest.TestCase):
             self.assertFalse((unpacked / "configs" / "demo.ltx").exists())
 
     def test_ogf_upload_has_size_guard_and_chunked_conversion(self):
-        placement = (ROOT / "frontend" / "modules" / "placement_3d_workspace.js").read_text(
+        placement = (ROOT / "frontend" / "modules" / "placement_bar.js").read_text(
             encoding="utf-8")
         self.assertIn("MAX_OGF_UPLOAD_BYTES", placement)
         text = placement

@@ -9,7 +9,7 @@ import pathlib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PLACEMENT = (ROOT / "frontend" / "modules" / "placement_3d_workspace.js").read_text(
+PLACEMENT = (ROOT / "frontend" / "modules" / "placement_bar.js").read_text(
     encoding="utf-8"
 )
 
@@ -26,7 +26,9 @@ class TestM32CollapsedMultiEdit(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertNotIn("open", m.group(0))
         self.assertIn("inpPlacedMoveDx", PLACEMENT)
-        self.assertIn("inpPlacedArrayCount", PLACEMENT)
+        self.assertIn("inpPlacedArrayCount",
+                      (ROOT / "frontend" / "modules" / "placement_group.js"
+                       ).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

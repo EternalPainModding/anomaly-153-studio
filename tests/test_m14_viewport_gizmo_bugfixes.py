@@ -43,6 +43,7 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
         cls.index = read_shell_js()
         cls.state = read("modules/map_viewport_state.js")
         cls.v010 = read_v010_alpha_js()
+        cls.gzmo = read("modules/placement_gizmo.js")
         cls.static_visual = read("modules/static_level_visual.js")
 
     # ---- §1: Selection Z-fighting / flickering on static level objects ----
@@ -86,9 +87,9 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
     def test_begin_gizmo_drag_captures_pre_drag_state_and_guards(self):
         # beginStudioObjectGizmoDrag() captures pre-drag state on drag
         # start and refuses locked / multi selection.
-        drag = section(self.v010, "window.beginStudioObjectGizmoDrag = function",
+        drag = section(self.gzmo, "async function beginStudioObjectGizmoDrag",
                        "window.syncStudioObjectGizmoLive")
-        self.assertIn("if (!guardSingleUnlockedSelection(\"Transform\")) {", drag)
+        self.assertIn("if (!window.guardSingleUnlockedSelection(\"Transform\")) {", drag)
         self.assertIn("window._studioGizmoDragPrev = {", drag)
         self.assertIn("x: obj.x, y: obj.y, z: obj.z, rot_y: obj.rot_y, "
                       "scale: obj.scale,", drag)
@@ -97,8 +98,7 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
         # commitStudioObjectGizmoTransform() rolls back to the drag-start
         # snapshot (not the post-live-sync pose) when the backend rejects
         # the transform, then clears the snapshot.
-        commit = section(self.v010,
-                         "window.commitStudioObjectGizmoTransform = async function",
+        commit = section(self.gzmo, "async function commitStudioObjectGizmoTransform",
                          "window._studioGizmoDragPrev = null;")
         self.assertIn("const prevTransform = window._studioGizmoDragPrev || {", commit)
         self.assertIn('op: "update"', commit)
@@ -156,7 +156,7 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
     def test_sync_gizmo_live_moves_selection_ring(self):
         # syncStudioObjectGizmoLive() updates the selection ring position
         # during live drag so the ring follows the object.
-        sync = section(self.v010, "window.syncStudioObjectGizmoLive = function",
+        sync = section(self.gzmo, "async function syncStudioObjectGizmoLive",
                        "window.commitStudioObjectGizmoTransform")
         self.assertIn("ring.position.set(obj.x, obj.y + 0.12, obj.z);", sync)
         self.assertIn("ring.visible = true;", sync)
@@ -164,11 +164,10 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
     def test_commit_refreshes_placed_object_list_and_ring(self):
         # A successful gizmo commit re-renders the placed-object list and
         # refreshes the ring via refreshPlacedObjectUiAfterTransform.
-        commit = section(self.v010,
-                         "window.commitStudioObjectGizmoTransform = async function",
-                         "// B-09/B-10: one synchronous UI sync")
+        commit = section(self.gzmo, "async function commitStudioObjectGizmoTransform",
+                         "window._studioGizmoDragPrev = null;")
         self.assertIn("refreshPlacedObjectUiAfterTransform(obj, { reattachGizmo: true });", commit)
-        refresh = section(self.v010, "function refreshPlacedObjectUiAfterTransform",
+        refresh = section(self.gzmo, "function refreshPlacedObjectUiAfterTransform",
                           "function attachTransformControlToPlacedObject")
         self.assertIn("syncInspectorToStudioObject(obj);", refresh)
         self.assertIn("refreshPlacedEntityListDropdown();", refresh)
@@ -185,8 +184,8 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
         # readStudioObjectTransformFromGroup() must compute uniform scale
         # from all three axes (not just scale.x) so non-uniform placed
         # object scales collapse to an honest average.
-        fn = section(self.v010, "function readStudioObjectTransformFromGroup",
-                     "function refreshPlacedEntityListDropdown")
+        fn = section(self.gzmo, "function readStudioObjectTransformFromGroup",
+                     "function refreshPlacedObjectUiAfterTransform")
         self.assertIn("const sx = threeGroup.scale.x || 1.0;", fn)
         self.assertIn("const sy = threeGroup.scale.y || 1.0;", fn)
         self.assertIn("const sz = threeGroup.scale.z || 1.0;", fn)

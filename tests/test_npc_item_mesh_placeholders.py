@@ -4,7 +4,9 @@ import pathlib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-JS = read_v010_alpha_js()
+JS = (ROOT / "frontend" / "modules" / "placement_render.js").read_text(
+    encoding="utf-8"
+)
 BASE = (ROOT / "backend" / "promzone_base_service.py").read_text(encoding="utf-8")
 
 

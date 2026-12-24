@@ -231,7 +231,13 @@ class TestPivotRotate(Case):
 
 class TestWiring(unittest.TestCase):
     def test_frontend_rotate_and_honest_labels(self):
-        js = read_v010_alpha_js()
+        bar = (ROOT / "frontend" / "modules" / "placement_bar.js").read_text(
+            encoding="utf-8")
+        grp = (ROOT / "frontend" / "modules" / "placement_group.js").read_text(
+            encoding="utf-8")
+        state = (ROOT / "frontend" / "modules" / "placement_state.js").read_text(
+            encoding="utf-8")
+        js = bar + "\n" + grp + "\n" + state
         for token in ("btnRotatePlacedGroup", "inpPlacedRotateDeg",
                       "rotateSelectedPlacedGroup", '"group_rotate"',
                       "selection centre", "placedDeltaValues",

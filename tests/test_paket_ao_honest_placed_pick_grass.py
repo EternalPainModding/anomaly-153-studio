@@ -22,8 +22,10 @@ Placed-object cores are extracted from the shipped frontend and
 executed for real under Node; the rest is wiring-pinned.
 """
 import json
+import os
 import pathlib
 import subprocess
+import tempfile
 import unittest
 from frontend_shell_sources import read_shell_js
 
@@ -43,22 +45,27 @@ def extract(text, start, end):
 
 
 def run_node(code):
-    proc = subprocess.run(
-        ["node", "-e", code], capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=30)
+    # ESM (top-level await + dynamic import) so the test can load the
+    # standalone placement modules that now live under frontend/modules/.
+    import tempfile
+    fd, path = tempfile.mkstemp(suffix=".mjs")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(code)
+        proc = subprocess.run(
+            ["node", path], capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=30)
+    finally:
+        os.unlink(path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     return proc.stdout
 
 
 class TestPlacedObjectHonesty(unittest.TestCase):
     def test_refresh_delete_gizmo_cores_under_node(self):
-        v010 = read_v010_alpha_js()
-        gizmo = extract(
-            v010, "  function findPlacedThreeGroup(objectId)",
-            "  // B-09/B-10: one synchronous")
-        delete_refresh = extract(
-            v010, "  window.deleteSelectedStudio3DObject",
-            "  let _placedShared")
+        gizmo_mod = str(ROOT / "frontend" / "modules" / "placement_gizmo.js")
+        crud_mod = str(ROOT / "frontend" / "modules" / "placement_crud.js")
+        level_mod = str(ROOT / "frontend" / "modules" / "placement_level.js")
         code = f"""
 let toasts = [];
 let fetchImpl = null;
@@ -77,18 +84,17 @@ global.window = {{
   selectionRingMesh: null,
   recordPlacedObjectHistory: () => {{}},
   refreshActiveProjectBadge: () => {{}},
+  pollConsoleLogs: async () => {{}},
+  guardSingleUnlockedSelection: () => true,
+  syncPlacedGroupState: () => {{}},
+  renderPlaced3DObjectsOnMap: () => {{}},
+  syncInspectorToStudioObject: () => {{}},
+  pollConsoleLogs: async () => {{}},
+  renderPlacedList: () => {{}},
+  refreshPlacedEntityListDropdown: () => {{}},
+  captureProjectSwitchEpoch: () => "epoch",
+  rejectIfStaleProjectResponse: () => null,
 }};
-const guardSingleUnlockedSelection = () => true;
-const syncPlacedGroupState = () => {{}};
-const renderPlaced3DObjectsOnMap = () => {{}};
-const syncInspectorToStudioObject = () => {{}};
-const pollConsoleLogs = async () => {{}};
-const effectiveSelectedPlacedIds = () => window.selectedStudioObjectIds || [];
-const filteredPlacedObjects = () => window.placedStudioObjects || [];
-const groupStateSuffix = () => "";
-const refreshPlacedGroupOptions = () => {{}};
-const escapeHtml = (s) => String(s);
-const isPlacedLockedUI = () => false;
 window.studioFetchJson = async (url, options) => {{
   const res = await fetchImpl(url, options);
   const data = await res.json();
@@ -108,8 +114,9 @@ async function postPlacementAction(body) {{
     return {{ ok: false, error: String((e && e.message) || e) }};
   }}
 }}
-{gizmo}
-{delete_refresh}
+await import("{gizmo_mod}");
+await import("{crud_mod}");
+await import("{level_mod}");
 (async () => {{
   const out = {{}};
   const mkVec = (x, y, z) => ({{

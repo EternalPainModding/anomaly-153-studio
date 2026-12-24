@@ -179,7 +179,8 @@ class TestWiringPins(unittest.TestCase):
 
     def test_ogf_import_honest_and_button_disabled(self):
         v010 = read_v010_alpha_js()
-        seg = extract(v010, 'btnUploadCustomOgf")?.addEventListener',
+        seg = extract(read("modules/placement_bar.js"),
+                      'btnUploadCustomOgf")?.addEventListener',
                       "btnUseOgfInQuest")
         self.assertIn("btn.disabled = true", seg)
         self.assertIn("btn.disabled = false", seg)

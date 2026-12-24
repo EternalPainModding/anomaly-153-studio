@@ -17,7 +17,14 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+FE = ROOT / "frontend"
 sys.path.insert(0, str(ROOT / "backend"))
+
+
+def read(name):
+    return (FE / name).read_text(encoding="utf-8")
+
+
 import quest_pin_schema as pins  # noqa: E402
 import v010_core_service as v010  # noqa: E402
 
@@ -236,13 +243,17 @@ class TestFrontendWiring(unittest.TestCase):
         self.assertIn("blocked_external", val)
 
     def test_3d_search_groups_binding_ui(self):
+        bar = read("modules/placement_bar.js")
+        quest = read("modules/placement_quest.js")
+        state = read("modules/placement_state.js")
+        bq = bar + "\n" + quest + "\n" + state
         for token in ("inpPlacedSearch", "selPlacedGroupFilter",
                       "chkPlacedHideFiltered", "inpPlacedGroup",
                       "btnSetPlacedGroup", "placedQuestBindBox",
                       "selBindQuestNode", "btnBindQuestToSelected",
                       "filterPlacedObjects", "refreshPlacedQuestBinding",
                       "bindSelectedObjectToQuest"):
-            self.assertIn(token, self.v010js)
+            self.assertIn(token, bq)
         for token in ("questNodesBoundTo", "questNodesForBinding",
                       "bindQuestNodeToObject", "openQuestNodeInQuestTab",
                       "applyQuestBinding"):

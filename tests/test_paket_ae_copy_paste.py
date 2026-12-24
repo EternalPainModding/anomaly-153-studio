@@ -198,7 +198,10 @@ class TestFrontendWiring(unittest.TestCase):
         return (ROOT / rel).read_text(encoding="utf-8")
 
     def test_copy_paste_select_all_wiring(self):
-        js = read_v010_alpha_js()
+        bar = self.read("frontend/modules/placement_bar.js")
+        grp = self.read("frontend/modules/placement_group.js")
+        state = self.read("frontend/modules/placement_state.js")
+        js = bar + "\n" + grp + "\n" + state
         for token in ("btnCopyPlacedGroup", "btnPastePlacedGroup",
                       "btnSelectAllPlaced",
                       "window.copySelectedPlacedGroup",

@@ -224,12 +224,19 @@ class TestCacheRegistryGaps(unittest.TestCase):
 
 class TestWiring(unittest.TestCase):
     def test_frontend_and_server_wiring(self):
-        alpha = read_v010_alpha_js()
+        bar = (ROOT / "frontend" / "modules" / "placement_bar.js").read_text(
+            encoding="utf-8")
+        grp = (ROOT / "frontend" / "modules" / "placement_group.js").read_text(
+            encoding="utf-8")
+        state = (ROOT / "frontend" / "modules" / "placement_state.js").read_text(
+            encoding="utf-8")
+        wiring = bar + "\n" + grp + "\n" + state
         for needle in ("btnMovePlacedGroup", "inpPlacedMoveDx",
                        "moveSelectedPlacedGroup", '"group_move"'):
-            self.assertIn(needle, alpha)
+            self.assertIn(needle, wiring)
         self.assertNotIn(
-            "move/rotate/delete need a single selection", alpha)
+            "move/rotate/delete need a single selection",
+            read_v010_alpha_js())
         server = (ROOT / "backend" / "server.py").read_text(
             encoding="utf-8")
         # Guard covers the two project-writing routes found in X.

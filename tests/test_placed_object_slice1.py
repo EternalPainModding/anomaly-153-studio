@@ -19,24 +19,27 @@ class TestPlacedObjectSlice1Wiring(unittest.TestCase):
         cls.v010 = read_v010_alpha_js()
 
     def test_read_transform_helper_and_force_sync(self):
-        self.assertIn("function readStudioObjectTransformFromGroup", self.v010)
-        self.assertIn("window.readStudioObjectTransformFromGroup", self.v010)
-        self.assertIn("opts && opts.force", self.v010)
-        self.assertIn("readStudioObjectTransformFromGroup(threeGroup, obj)", self.v010)
+        gizmo = read("modules/placement_gizmo.js")
+        self.assertIn("function readStudioObjectTransformFromGroup", gizmo)
+        self.assertIn("window.readStudioObjectTransformFromGroup", gizmo)
+        self.assertIn("opts && opts.force", gizmo)
+        self.assertIn("window.readStudioObjectTransformFromGroup(threeGroup, obj)", gizmo)
 
     def test_commit_avoids_full_rebuild_on_success(self):
-        commit = self.v010.split("window.commitStudioObjectGizmoTransform = async")[1].split(
-            "  // B-09/B-10: one synchronous")[0]
+        gizmo = read("modules/placement_gizmo.js")
+        start = gizmo.index("async function commitStudioObjectGizmoTransform")
+        end = gizmo.index("\nexport {", start)
+        commit = gizmo[start:end]
         self.assertIn("refreshPlacedObjectUiAfterTransform", commit)
         success = commit.split("res && res.ok && res.changed")[1].split("} else if")[0]
         self.assertNotIn("renderPlaced3DObjectsOnMap()", success)
 
     def test_place_then_move_unless_shift_rapid_place(self):
-        self.assertIn("stayInPlaceMode", self.v010)
+        self.assertIn("stayInPlaceMode", read("modules/placement_crud.js"))
         # stayInPlaceMode: e.shiftKey lives in the interaction module.
         self.assertIn('stayInPlaceMode: e.shiftKey',
                       read("modules/map_viewport_interaction.js"))
-        self.assertIn("attachTransformControlToPlacedObject", self.v010)
+        self.assertIn("attachTransformControlToPlacedObject", read("modules/placement_gizmo.js"))
 
     def test_placed_gizmo_commit_before_drag_flag_cleared(self):
         block = self.index[self.index.index("dragging-changed"):]

@@ -57,9 +57,10 @@ class TestConsoleUnified(unittest.TestCase):
 
 class TestPlacementFixes(unittest.TestCase):
     def test_filtered_defined_in_render(self):
-        fn = V010[V010.index("function renderPlaced3DObjectsOnMap"):]
+        fn = read_fe("modules/placement_render.js")
+        fn = fn[fn.index("function renderPlaced3DObjectsOnMap"):]
         fn = fn[: fn.index("window.renderPlaced3DObjectsOnMap", 10)]
-        self.assertIn("const filtered = filteredPlacedObjects()", fn)
+        self.assertIn("const filtered = window.filteredPlacedObjects()", fn)
 
     def test_shared_snap_point(self):
         self.assertIn("window.computePlacementSnapPoint", V010)
@@ -68,12 +69,17 @@ class TestPlacementFixes(unittest.TestCase):
 
     def test_ak74_preset_mapped(self):
         # §4.1 removed the preset <select> from the World toolbar; the
-        # ak74 preset mapping now lives in the modular v010 placement spec.
-        self.assertIn('"ak74": "wpn_ak74', V010)
+        # ak74 preset mapping now lives in the modular placement bar.
+        self.assertIn('"ak74": "wpn_ak74', read_fe("modules/placement_bar.js"))
 
     def test_placement_uses_post_placement_helper(self):
-        self.assertIn("async function postPlacementAction", V010)
-        self.assertGreaterEqual(V010.count("postPlacementAction("), 8)
+        crud = read_fe("modules/placement_crud.js")
+        self.assertIn("async function postPlacementAction", crud)
+        mods = ("bar", "crud", "ghost", "gizmo", "group", "inspector",
+                "level", "quest", "render", "state", "3d_workspace")
+        total = sum(read_fe(f"modules/placement_{m}.js").count("postPlacementAction(")
+                    for m in mods)
+        self.assertGreaterEqual(total, 8)
 
 
 class TestExperimentalLabsUi(unittest.TestCase):

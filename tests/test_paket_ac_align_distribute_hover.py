@@ -27,7 +27,13 @@ import unittest
 
 from v010_sources import read_v010_alpha_js
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+FE = ROOT / "frontend"
 sys.path.insert(0, str(ROOT / "backend"))
+
+
+def read(name):
+    return (FE / name).read_text(encoding="utf-8")
+
 
 import v010_core_service as v010  # noqa: E402
 
@@ -250,7 +256,10 @@ class TestDistribute(Case):
 
 class TestWiring(unittest.TestCase):
     def test_frontend_align_distribute_honest_labels(self):
-        js = read_v010_alpha_js()
+        bar = read("modules/placement_bar.js")
+        grp = read("modules/placement_group.js")
+        render = read("modules/placement_render.js")
+        js = bar + "\n" + grp + "\n" + render
         for token in ("btnAlignPlacedGroup",
                       "btnDistributePlacedGroup",
                       "selPlacedAlignAxis", "selPlacedAlignMode",
@@ -275,8 +284,7 @@ class TestWiring(unittest.TestCase):
         cam = (ROOT / "frontend" / "modules" / "map_viewport_camera.js"
                ).read_text(encoding="utf-8")
         self.assertIn("keepMulti: true", cam)
-        js = read_v010_alpha_js()
-        self.assertIn("framePlacedSelection", js)
+        self.assertIn("framePlacedSelection", read("modules/placement_render.js"))
 
 
 if __name__ == "__main__":

@@ -88,8 +88,8 @@ class TestHistoryWiring(unittest.TestCase):
 
     def test_gizmo_commit_is_one_backend_op(self):
         # move+rotate_scale was two backend undo steps per gizmo drag.
-        commit = self.v010.split("window.commitStudioObjectGizmoTransform = async")[1].split(
-            "placeStudio3DObject")[0]
+        gizmo = read("modules/placement_gizmo.js")
+        commit = gizmo[gizmo.index("async function commitStudioObjectGizmoTransform"):]
         self.assertEqual(commit.count("postPlacementAction("), 1)
         self.assertIn('op: "update"', commit)
 
