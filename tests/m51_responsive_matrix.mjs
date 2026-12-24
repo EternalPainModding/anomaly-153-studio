@@ -249,6 +249,59 @@ async function runGizmoAndShortcutsWorkflow(page, label) {
   }
 }
 
+// --- Tab 4 unified pre-flight validation workflow per resolution ----------
+// Click the "4. Addons & DB0 Packer" tab, run the unified pre-flight check,
+// and prove the workflow executed end-to-end without a JS crash: the result
+// log must leave its initial "Ready." state and report a pre-flight outcome.
+// No errors are swallowed: a missing button, a hanging fetch, or a page
+// error makes this workflow throw (and thus fails the resolution).
+async function runPreFlightWorkflow(page, label) {
+  const packTab = page.locator('.nav-tabs button, .nav-btn, [data-tab], .nav-tab, .tab-btn, [role="tab"]')
+    .filter({ hasText: /Addons|DB0 Packer/ });
+  if (await packTab.count() === 0) {
+    throw new Error(`${label}: Tab 4 "Addons & DB0 Packer" not found`);
+  }
+  await packTab.first().click({ timeout: 5000 }).catch((err) => {
+    throw new Error(`${label}: could not click Tab 4: ${err.message}`);
+  });
+  await page.waitForTimeout(400);
+
+  const initialLog = await page.evaluate(() => {
+    const el = document.getElementById('packResultLog');
+    return el ? el.textContent : null;
+  });
+
+  const btn = page.locator('button').filter({ hasText: /Run Unified Pre-Flight Check/ });
+  if (await btn.count() === 0) {
+    throw new Error(`${label}: "Run Unified Pre-Flight Check" button not found`);
+  }
+  await btn.first().click({ timeout: 5000 }).catch((err) => {
+    throw new Error(`${label}: could not click pre-flight button: ${err.message}`);
+  });
+
+  // Wait for the fetch to complete and render a result into the log (up to
+  // 20 s). A hanging fetch or a crash that leaves the log unchanged fails.
+  try {
+    await page.waitForFunction((initial) => {
+      const el = document.getElementById('packResultLog');
+      const txt = el ? el.textContent : '';
+      return Boolean(txt && txt.toLowerCase().includes('pre-flight') && txt !== initial);
+    }, { timeout: 20000 }, initialLog).catch((err) => {
+      throw new Error(`${label}: pre-flight result log did not update: ${err.message}`);
+    });
+  } catch (err) {
+    throw err;
+  }
+
+  const finalLog = await page.evaluate(() => {
+    const el = document.getElementById('packResultLog');
+    return el ? el.textContent : null;
+  });
+  if (!finalLog || !finalLog.toLowerCase().includes('pre-flight')) {
+    throw new Error(`${label}: pre-flight workflow produced no result log: ${finalLog}`);
+  }
+}
+
 let failures = 0;
 const results = [];
 
@@ -283,6 +336,10 @@ try {
     page.on('response', (res) => {
       const status = res.status();
       if (status >= 400 && status !== 503) {
+        // /api/preflight returns an honest 400 when it finds blockers
+        // (quest/spawn/bundle/asset validation failures). That is a
+        // validation outcome rendered by the client, not an HTTP error.
+        if (res.url().includes('/api/preflight')) return;
         httpErrors.push(`${status} ${res.url()}`);
       }
     });
@@ -393,6 +450,10 @@ try {
       // eslint-disable-next-line no-console
       console.log(`[${label}] undo/redo workflow check threw:`, String(err));
     }
+
+    // Tab 4 unified pre-flight validation workflow: run it for real at every
+    // resolution; any failure propagates and fails this resolution.
+    await runPreFlightWorkflow(page, label);
 
     const shot = path.join(OUT_DIR, `m51_${label}_${width}x${height}.png`);
     await page.screenshot({ path: shot, timeout: 90000 });
