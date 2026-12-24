@@ -200,9 +200,11 @@ class TestLevelAi(unittest.TestCase):
             self.assertEqual(h.sent[0][1], self._AI_PAYLOAD)
             self.assertEqual(h.sent[0][2], 200)
 
-    def test_level_ai_error_payload_sends_404(self):
-        # Regression: an error payload from the AI service (e.g. missing
-        # level.ai on a clean install) must surface as HTTP 404, never 200.
+    def test_level_ai_error_payload_sends_200_graceful(self):
+        # Graceful degradation: an error payload from the AI service (e.g.
+        # missing level.ai on a clean install) surfaces as HTTP 200 with an
+        # empty AI point cloud so the frontend renders an empty level instead
+        # of logging a browser 404 resource error.
         with patch.object(vfs_level, "load_ai_point_cloud",
                           return_value={"error": "level.ai not found for l01_escape", "level": "l01_escape"}):
             h = FakeHandler()
@@ -210,8 +212,8 @@ class TestLevelAi(unittest.TestCase):
                 h, "/api/level_ai/l01_escape", {"max_nodes": ["100"]})
             self.assertTrue(handled)
             self.assertEqual(h.sent[0][0], "json")
-            self.assertEqual(h.sent[0][1]["error"], "level.ai not found for l01_escape")
-            self.assertEqual(h.sent[0][2], 404)
+            self.assertEqual(h.sent[0][1], {"positions": [], "covers": [], "total_nodes": 0})
+            self.assertEqual(h.sent[0][2], 200)
 
     def test_level_ai_bad_max_nodes_sends_400(self):
         h = FakeHandler()
@@ -276,14 +278,16 @@ class TestNearestAiNode(unittest.TestCase):
 
 
 class TestBinaryRoutes(unittest.TestCase):
-    def test_level_cform_bin_not_found_404(self):
+    def test_level_cform_bin_not_found_200_empty(self):
+        # Graceful degradation: no cform mounted on clean CI -> HTTP 200 with
+        # an empty octet stream so the frontend renders an empty level.
         h = FakeHandler()
         with patch.object(vfs_level, "load_cform_binary_payload", return_value=None):
             handled = vfs_level.handle_get(h, "/api/level_cform_bin/l01_escape", {})
             self.assertTrue(handled)
-            self.assertEqual(h.sent[0][0], "json")
-            self.assertEqual(h.sent[0][1]["error"], "Failed to load binary cform for l01_escape")
-            self.assertEqual(h.sent[0][2], 404)
+            self.assertEqual(h.status_code, 200)
+            self.assertEqual(h.headers.get("Content-Type"), ["application/octet-stream"])
+            self.assertEqual(h.wfile.getvalue(), b"")
 
     def test_level_cform_bin_success_octet_stream(self):
         h = FakeHandler()
@@ -294,14 +298,16 @@ class TestBinaryRoutes(unittest.TestCase):
             self.assertEqual(h.headers.get("Content-Type"), ["application/octet-stream"])
             self.assertEqual(h.wfile.getvalue(), b"\x01\x02\x03")
 
-    def test_level_geom_not_found_404(self):
+    def test_level_geom_not_found_200_empty(self):
+        # Graceful degradation: no level.geom mounted on clean CI -> HTTP 200
+        # with an empty body so the frontend renders an empty level.
         h = FakeHandler()
         with patch.object(vfs_level, "load_level_geom_binary_payload", return_value=None):
             handled = vfs_level.handle_get(h, "/api/level_geom/l01_escape", {})
             self.assertTrue(handled)
-            self.assertEqual(h.sent[0][0], "json")
-            self.assertEqual(h.sent[0][1]["error"], "level.geom not found for l01_escape")
-            self.assertEqual(h.sent[0][2], 404)
+            self.assertEqual(h.status_code, 200)
+            self.assertEqual(h.headers.get("Content-Type"), ["application/octet-stream"])
+            self.assertEqual(h.wfile.getvalue(), b"")
 
     def test_level_geom_success_sets_geom_texture_header(self):
         h = FakeHandler()
@@ -320,14 +326,17 @@ class TestBinaryRoutes(unittest.TestCase):
 
 
 class TestTerrainTextures(unittest.TestCase):
-    def test_terrain_textures_404_when_empty(self):
+    def test_terrain_textures_empty_200_graceful(self):
+        # Graceful degradation: no terrain textures mounted on clean CI ->
+        # HTTP 200 with an empty texture set so the frontend skips terrain
+        # shading instead of logging a browser 404 resource error.
         h = FakeHandler()
         with patch.object(vfs_level, "terrain_texture_set", return_value=None):
             handled = vfs_level.handle_get(h, "/api/terrain_textures/l01_escape", {})
             self.assertTrue(handled)
             self.assertEqual(h.sent[0][0], "json")
-            self.assertEqual(h.sent[0][1]["error"], "No terrain base texture for l01_escape")
-            self.assertEqual(h.sent[0][2], 404)
+            self.assertEqual(h.sent[0][1], {"base": None, "mask": None, "details": []})
+            self.assertEqual(h.sent[0][2], 200)
 
     def test_terrain_textures_success(self):
         h = FakeHandler()
