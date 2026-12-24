@@ -476,6 +476,7 @@ if (typeof window !== "undefined") {
   window.searchLtxList = searchLtxList;
   window.loadLtxFile = loadLtxFile;
   window.saveCurrentLtx = saveCurrentLtx;
+  window.validateLtx = validateLtx;
   window.setLtxOverrideStatus = setLtxOverrideStatus;
   window.refreshLtxOverrides = refreshLtxOverrides;
   window.hideLtxDiff = hideLtxDiff;

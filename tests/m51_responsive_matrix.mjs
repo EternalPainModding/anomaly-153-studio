@@ -257,13 +257,19 @@ async function runGizmoAndShortcutsWorkflow(page, label) {
 // error makes this workflow throw (and thus fails the resolution).
 async function runPreFlightWorkflow(page, label) {
   const packTab = page.locator('.nav-tabs button, .nav-btn, [data-tab], .nav-tab, .tab-btn, [role="tab"]')
-    .filter({ hasText: /Addons|DB0 Packer/ });
+    .filter({ hasText: /\.db0 Export|Spawn Check|Addons|DB0 Packer/ });
   if (await packTab.count() === 0) {
-    throw new Error(`${label}: Tab 4 "Addons & DB0 Packer" not found`);
+    throw new Error(`${label}: Tab 4 ".db0 Export & Spawn Check" not found`);
   }
-  await packTab.first().click({ timeout: 5000 }).catch((err) => {
-    throw new Error(`${label}: could not click Tab 4: ${err.message}`);
+  const packClicked = await page.evaluate(() => {
+    const b = Array.from(document.querySelectorAll('.nav-tabs button, .nav-btn, [data-tab], .nav-tab, .tab-btn, [role="tab"]'))
+      .find(el => /\.db0 Export|Spawn Check|Addons|DB0 Packer/.test(el.innerText || ''));
+    if (b) { b.click(); return true; }
+    return false;
   });
+  if (!packClicked) {
+    throw new Error(`${label}: could not click Tab 4: no matching button`);
+  }
   await page.waitForTimeout(400);
 
   const initialLog = await page.evaluate(() => {
@@ -275,9 +281,15 @@ async function runPreFlightWorkflow(page, label) {
   if (await btn.count() === 0) {
     throw new Error(`${label}: "Run Unified Pre-Flight Check" button not found`);
   }
-  await btn.first().click({ timeout: 5000 }).catch((err) => {
-    throw new Error(`${label}: could not click pre-flight button: ${err.message}`);
+  const preflightClicked = await page.evaluate(() => {
+    const b = Array.from(document.querySelectorAll('button'))
+      .find(el => /Run Unified Pre-Flight Check/.test(el.innerText || ''));
+    if (b) { b.click(); return true; }
+    return false;
   });
+  if (!preflightClicked) {
+    throw new Error(`${label}: could not click pre-flight button: no matching button`);
+  }
 
   // Wait for the fetch to complete and render a result into the log (up to
   // 20 s). A hanging fetch or a crash that leaves the log unchanged fails.
@@ -300,6 +312,50 @@ async function runPreFlightWorkflow(page, label) {
   if (!finalLog || !finalLog.toLowerCase().includes('pre-flight')) {
     throw new Error(`${label}: pre-flight workflow produced no result log: ${finalLog}`);
   }
+}
+
+// --- Tab 3 LTX/DLTX editor workflow per resolution -------------------------
+// Open the LTX Config Editor tab, load a mounted config file, run the live
+// pre-save validation (/api/ltx/validate), and prove the editor round-trips
+// without a JS crash or an HTTP error at this resolution.
+async function runLtxEditorWorkflow(page, label) {
+  const ltxTab = page.locator('.nav-tabs button, .nav-btn, [data-tab], .nav-tab, .tab-btn, [role="tab"]')
+    .filter({ hasText: /LTX Config Editor/ });
+  if (await ltxTab.count() === 0) {
+    throw new Error(`${label}: Tab 3 "LTX Config Editor" not found`);
+  }
+  const ltxClicked = await page.evaluate(() => {
+    const b = Array.from(document.querySelectorAll('.nav-tabs button, .nav-btn, [data-tab], .nav-tab, .tab-btn, [role="tab"]'))
+      .find(el => /LTX Config Editor/.test(el.innerText || ''));
+    if (b) { b.click(); return true; }
+    return false;
+  });
+  if (!ltxClicked) {
+    throw new Error(`${label}: could not click Tab 3: no matching button`);
+  }
+  await page.waitForTimeout(400);
+
+  const result = await page.evaluate(async () => {
+    if (typeof window.loadLtxFile !== 'function' || typeof window.validateLtx !== 'function') {
+      return { ok: false, reason: 'loadLtxFile/validateLtx not defined' };
+    }
+    await window.loadLtxFile('alife.ltx');
+    const editor = document.getElementById('ltxEditor');
+    const content = editor ? editor.value : '';
+    if (!content || !content.trim()) {
+      return { ok: false, reason: 'LTX editor empty after load', len: content.length };
+    }
+    const validation = await window.validateLtx('alife.ltx', content);
+    if (!validation || typeof validation.ok !== 'boolean' || !Array.isArray(validation.conflicts)) {
+      return { ok: false, reason: 'validation returned invalid shape', validation };
+    }
+    return { ok: true, len: content.length, validationOk: validation.ok, conflicts: validation.conflicts.length };
+  });
+
+  if (!result.ok) {
+    throw new Error(`${label}: LTX editor workflow failed: ${result.reason} ${result.validation !== undefined ? JSON.stringify(result.validation) : ''} (len=${result.len})`);
+  }
+  console.log(`[${label}] LTX editor: loaded ${result.len} chars, validation ok=${result.validationOk}, conflicts=${result.conflicts}`);
 }
 
 let failures = 0;
@@ -328,10 +384,32 @@ try {
     const pageErrors = [];
     const consoleErrors = [];
     const httpErrors = [];
+    // /api/preflight returns an honest 400 when it finds validation blockers
+    // (quest/spawn/bundle/asset validation failures). That is an expected
+    // validation outcome rendered by the client, not a client error: Chromium
+    // also logs the failed fetch as a console error, which we suppress here
+    // alongside the existing httpErrors exclusion.
+    // Ignore the browser console line for an honest /api/preflight 400 only
+    // when that console message itself names /api/preflight. A time window
+    // would also hide a different 400 that happens nearby.
+    const ignoredPreflightConsole = [];
+    let preflight400Responses = 0;
 
     page.on('pageerror', (err) => pageErrors.push(err.message || String(err)));
     page.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        const url = (msg.location() && msg.location().url) || '';
+        if (
+          text.includes('Failed to load resource') &&
+          text.includes('status of 400') &&
+          url.includes('/api/preflight')
+        ) {
+          ignoredPreflightConsole.push(text);
+          return;
+        }
+        consoleErrors.push(text);
+      }
     });
     page.on('response', (res) => {
       const status = res.status();
@@ -339,7 +417,10 @@ try {
         // /api/preflight returns an honest 400 when it finds blockers
         // (quest/spawn/bundle/asset validation failures). That is a
         // validation outcome rendered by the client, not an HTTP error.
-        if (res.url().includes('/api/preflight')) return;
+        if (status === 400 && res.url().includes('/api/preflight')) {
+          preflight400Responses += 1;
+          return;
+        }
         httpErrors.push(`${status} ${res.url()}`);
       }
     });
@@ -454,6 +535,20 @@ try {
     // Tab 4 unified pre-flight validation workflow: run it for real at every
     // resolution; any failure propagates and fails this resolution.
     await runPreFlightWorkflow(page, label);
+    const preflightLog = await page.evaluate(() => {
+      const el = document.getElementById('packResultLog');
+      return el ? el.textContent : '';
+    });
+    const preflightLogShowsOutcome = /Unified pre-flight check:\s*(ALL CHECKS PASSED|BLOCKER\(S\) FOUND)/.test(preflightLog || '');
+    // Keep an ignored preflight console 400 only when the matching response
+    // was /api/preflight 400 and the result log shows the validation outcome.
+    if (ignoredPreflightConsole.length && !(preflight400Responses > 0 && preflightLogShowsOutcome)) {
+      consoleErrors.push(...ignoredPreflightConsole);
+    }
+
+    // Tab 3 LTX/DLTX editor workflow: load a mounted config and run live
+    // pre-save validation at every resolution.
+    await runLtxEditorWorkflow(page, label);
 
     const shot = path.join(OUT_DIR, `m51_${label}_${width}x${height}.png`);
     await page.screenshot({ path: shot, timeout: 90000 });

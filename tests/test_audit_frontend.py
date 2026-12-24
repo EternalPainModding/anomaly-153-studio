@@ -53,7 +53,7 @@ def _run_esm_import(module):
         "  globalThis.THREE = {};\n"
         "  globalThis.document = { getElementById: () => null, createElement: () => ({}) };\n"
         "  globalThis.performance = { now: () => 0 };\n"
-        f"  await import('{ROOT / module}');\n"
+        f"  await import('{(ROOT / module).as_uri()}');\n"
         "  process.exit(0);\n"
         "})().catch((e) => { console.error('ESM resolution failed:', e && e.stack || e); process.exit(1); });"
     )
