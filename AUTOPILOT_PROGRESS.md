@@ -1415,3 +1415,16 @@ These match the cross-platform style already used by the passing node tests (`m3
 - `node tests/m51_responsive_matrix.mjs` → **`ok: true`, failures: 0 across all 7 resolutions** (720p→32:9), live non-zero WebGL canvas at every resolution, zero page/console/HTTP errors, zero horizontal overflow; 3D World screenshots saved to `/tmp/studio-browser-check/m51/m51_3dworld_*.png`.
 
 **Files changed:** `frontend/modules/map_viewport_level.js`, `tests/test_audit_frontend.py`, `/home/nils/.local/share/studio-browser-check/check.mjs`, `tests/m51_responsive_matrix.mjs`, `docs/REVIEW_INBOX.md` (level-load P1 item marked `[x]`), `AUTOPILOT_PROGRESS.md` (this entry).
+
+## Completed this round — P1 review fix: strict `waitForLevelLoaded` (first unchecked `docs/REVIEW_INBOX.md` item) — `[x]`.
+
+**Root cause:** `waitForLevelLoaded` returned `true` immediately when `window.__levelLoading`/`__pendingLevelTextures` were `undefined`/`false` (no load ever started), and only checked canvas size — a false positive on an empty grid. It never verified loaded-level state or real level geometry.
+
+**Changes:**
+- `frontend/modules/map_viewport_store.js`: `installMapSpawnWindowAccessors` now installs read-only window accessors `window.__loadedLevelName` (getter over `getLoadedLevelName()`) and `window.__cformMeshCount` (getter over `getCformMeshes().filter(Boolean).length`).
+- `tests/m51_responsive_matrix.mjs` and `/home/nils/.local/share/studio-browser-check/check.mjs`: `waitForLevelLoaded` rewritten to wait until loading is not in progress AND (`loadedLevelName` non-empty OR cform mesh count > 0 — OR logic because `setLoadedLevelName` is load-token gated and can stay `null` even when geometry loads) AND pending textures are 0/unset AND no "Level load failed" toast, then fail if no live geometry / level name / meshes.
+- New regression test `tests/m23_level_load_wait_node_test.js` + `tests/test_m23_level_load_wait.py` (accessors installed read-only and reflect state).
+
+**Verification:** Confirmed via direct browser diagnostics that clicking the 3D World tab loads `l01_escape` geometry (`__cformMeshCount: 6`, `__levelLoading: false`) — the old check was a false positive on an empty grid. `node --check` clean on both `.mjs` and `map_viewport_store.js`; `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed**; `studio-browser-check` → `ok: true`, zero page/console/HTTP errors, live WebGL; `node tests/m51_responsive_matrix.mjs` → **`failures: 0`, all 7 resolutions `ok: true`** (720p→32:9), live non-zero WebGL canvas at every resolution, zero horizontal overflow. `docs/REVIEW_INBOX.md` first item marked `[x]`.
+
+**Files changed:** `frontend/modules/map_viewport_store.js`, `tests/m51_responsive_matrix.mjs`, `/home/nils/.local/share/studio-browser-check/check.mjs`, `tests/m23_level_load_wait_node_test.js`, `tests/test_m23_level_load_wait.py`, `docs/REVIEW_INBOX.md`, `AUTOPILOT_PROGRESS.md` (this entry).

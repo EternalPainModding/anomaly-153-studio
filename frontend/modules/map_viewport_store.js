@@ -10,7 +10,7 @@
 import {
   getCurrentLevel, getCurrentSpawns, getSelectedSpawnIndex,
   getSpawnGroup, getSpawnOgfGroup,
-  getLevelLoading, getLoadedLevelName, getEditorMode,
+  getLevelLoading, getLoadedLevelName, getEditorMode, getCformMeshes,
   setCurrentSpawns, setSelectedSpawnIndex, setSpawnGroup, setSpawnOgfGroup,
 } from "./map_viewport_state_core.js";
 
@@ -52,6 +52,21 @@ export function installMapSpawnWindowAccessors() {
   });
   defineRW("spawnGroup", () => getSpawnGroup(), (v) => setSpawnGroup(v ?? null));
   defineRW("spawnOgfGroup", () => getSpawnOgfGroup(), (v) => setSpawnOgfGroup(v ?? null));
+
+  // Read-only accessors used by waitForLevelLoaded (browser E2E) to prove a
+  // level actually loaded with real geometry, rather than an empty grid or a
+  // page that never began a level load. These are getters only: the level-load
+  // path owns the state via map_viewport_state_core.js.
+  Object.defineProperty(window, "__loadedLevelName", {
+    configurable: true,
+    enumerable: true,
+    get: () => getLoadedLevelName(),
+  });
+  Object.defineProperty(window, "__cformMeshCount", {
+    configurable: true,
+    enumerable: true,
+    get: () => getCformMeshes().filter((m) => Boolean(m)).length,
+  });
 }
 
 export function updateSpawnSaveButtonState() {

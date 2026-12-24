@@ -47,12 +47,19 @@ function getFreePort() {
 }
 
 // Wait until a view that loads level geometry (e.g. the "2. 3D World &
-// Eden Placement" tab) has finished loading: the load flag is off, pending
-// textures are done, no "Level load failed" toast is visible, and a live
-// WebGL canvas is rendering. Throws if the level never finishes or fails.
+// Eden Placement" tab) has actually finished loading a real level: loading
+// must not be in progress, and either a loaded level name is recorded or real
+// cform level-geometry meshes exist, pending textures are done, and no
+// "Level load failed" toast is visible. Passes only on a genuine load; an
+// empty grid or a page that never began a load fails this wait. Throws if the
+// level never finishes or fails.
 async function waitForLevelLoaded(page, timeoutMs = 30000) {
   await page.waitForFunction(() => {
-    if (window.__levelLoading === true) return false;
+    if (window.__levelLoading === true) return false; // load still in progress
+    const name = window.__loadedLevelName;
+    const meshCount = Number(window.__cformMeshCount || 0);
+    const loaded = (typeof name === 'string' && name.length > 0) || meshCount > 0;
+    if (!loaded) return false; // empty grid or no load ever started
     if (window.__pendingLevelTextures && Number(window.__pendingLevelTextures) > 0) return false;
     const box = document.getElementById('studioNonBlockingToast');
     if (box && box.textContent && box.textContent.includes('Level load failed')) return false;
@@ -63,12 +70,14 @@ async function waitForLevelLoaded(page, timeoutMs = 30000) {
   const ok = await page.evaluate(() => {
     const r = window.mapRenderer;
     const live = Boolean(r && r.domElement && r.domElement.width > 0 && r.domElement.height > 0);
+    const name = window.__loadedLevelName;
+    const meshCount = Number(window.__cformMeshCount || 0);
     const box = document.getElementById('studioNonBlockingToast');
     const failed = Boolean(box && box.textContent && box.textContent.includes('Level load failed'));
-    return { live, failed };
+    return { live, loadedLevelName: name, meshCount, failed };
   });
-  if (!ok.live || ok.failed) {
-    throw new Error('Level view finished loading but no live WebGL geometry renders or a load failure is shown');
+  if (!ok.live || ok.failed || (!ok.loadedLevelName && ok.meshCount <= 0)) {
+    throw new Error('Level view finished loading but no live WebGL geometry renders, no loaded level name or cform meshes, or a load failure is shown');
   }
 }
 
