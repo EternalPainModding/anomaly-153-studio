@@ -1,3 +1,14 @@
+import pathlib
+import sys
+
+# Make the sibling source-reader modules in this same tests/ directory
+# importable when the file is run standalone as
+# `python3 -m unittest tests.test_audit_frontend` (repo root on sys.path,
+# not tests/). `python3 -m unittest discover -s tests` already adds tests/,
+# so this is a no-op there but required for the standalone invocation Pack 8
+# requires.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
 from pro_tabs_sources import read_pro_tabs_js
 """String/structure regression tests for the frontend audit (Fix Team C).
 
@@ -5,7 +16,6 @@ Frontend modules are browser scripts without a test harness; these tests
 pin the verified audit findings as structural invariants
 (load tokens, ok checks, no fake success/fixture numbers).
 """
-import pathlib
 import re
 import subprocess
 import unittest

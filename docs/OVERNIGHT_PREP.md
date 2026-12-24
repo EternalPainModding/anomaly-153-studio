@@ -107,6 +107,22 @@ Scope: read `FEATURE_ROADMAP.md` only; list still-open parts. Do **not** impleme
 
 ---
 
+## Pack 8 — Frontend audit test file run by itself (this round)
+
+Scope: run `python3 -m unittest tests.test_audit_frontend` (standalone, not the full `discover -s tests` suite), read the whole output with `cat`, fix only real failures in copied files, do not skip tests, append result here.
+
+### Problem found (real blocker for "run by itself")
+`tests/test_audit_frontend.py` imports sibling source-reader modules from the same `tests/` directory:
+`from pro_tabs_sources import read_pro_tabs_js`, `from frontend_shell_sources import read_shell_js`, `from v010_sources import read_v010_alpha_js`. When invoked as `python3 -m unittest tests.test_audit_frontend` from the repo root, only the repo root is on `sys.path` (not `tests/`), so the import raised `ModuleNotFoundError: No module named 'pro_tabs_sources'` and the file could not run by itself at all (1 error, 0 tests ran). This is exactly the class of issue Pack 8 is meant to catch — the audit file must be runnable standalone.
+
+### Fix (real failure, no test weakened or skipped)
+Added a `sys.path.insert(0, <tests dir>)` at the top of `tests/test_audit_frontend.py` so the sibling imports resolve regardless of invocation directory. No test assertion changed, no test skipped or weakened. `python3 -m py_compile tests/test_audit_frontend.py` → clean.
+
+### Result
+`python3 -m unittest tests.test_audit_frontend` → **Ran 57 tests, OK, 0 failed.** Full output read with `cat` (`/tmp/opencode/pack8_audit_frontend.log`): 57 dots, `OK`. Covered by (and consistent with) the green `python3 -m unittest discover -s tests` → 1468 ran, OK (skipped=1), 0 failed baseline. Only `tests/test_audit_frontend.py` changed (sys.path insert); no frontend/backend/product code touched.
+
+---
+
 ## Pack 7 — `ltx_editor_tab.js` loaded once only (this round)
 
 Scope: confirm `frontend/index.html` on `nemo-docs-side` does **not** load `ltx_editor_tab.js` twice; compare with `frontend/modules/index_app.js`; remove only a duplicate script tag if one exists; record here.
