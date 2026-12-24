@@ -1523,3 +1523,31 @@ Removed every `.catch(() => {})` and `catch {}` so failures surface as resolutio
 - No release files changed: no failure, none caused by copied changes; nothing under `cli/` or any release file touched. Gate green on `nemo-docs-side`. Not pushed to `cleanroom`, `main`, or `experimental`.
 
 **Files changed:** `docs/OVERNIGHT_PREP.md` (Pack 9 fresh re-run confirmation appended), `docs/REVIEW_INBOX.md` (Pack 9 marked `[x]` with evidence), `AUTOPILOT_PROGRESS.md` (this entry).
+
+## Completed this round — Overnight Pack 10: inventory Windows packaging gaps for M4.2 (`docs/REVIEW_INBOX.md` first unchecked item) — `[x]` (side checkout `nemo-docs-side` only; M4.2 milestone stays `[~]`, not marked done).
+
+**Scope:** Read `cli/build_releases.py` REQUIRED_WINDOWS allowlist (lines 326-335), `launch_anomaly_studio.bat` (repo root), checked for `tools/win_runtime/` (absent), `tools/native_launcher_win64.c`, `backend/fast_cform.dll`, `tools/build_fast_cform.py`. Listed what is present, what is missing, and what CI would still need, without changing any packaging code (no code changed at all). Inventory appended to `docs/OVERNIGHT_PREP.md` (Pack 10 section) and verified accurate against the actual files.
+
+**Present (verified):**
+- `launch_anomaly_studio.bat` — repo root, 9 lines / 291 bytes; errors if `AnomalyStudio.exe` missing next to script, otherwise starts it; delegates everything to the exe.
+- `tools/native_launcher_win64.c` — 6278 bytes (~162 lines); `AnomalyStudio.exe` source (WinMain, GetModuleFileNameA/SetCurrentDirectoryA, ANOMALY_STUDIO_ROOT, PYTHONUTF8=1, port 8780 default, spawns `pythonw.exe backend/server.py` under CREATE_NO_WINDOW/SW_HIDE, Job Object KILL_ON_JOB_CLOSE, polls TCP 127.0.0.1:8780 up to 15 s, ShellExecuteA opens http://..., fallback `python backend/server.py`).
+- `backend/fast_cform.dll` — PE x86-64, 51 exports; `python3 tools/build_fast_cform.py --verify` → VERIFY FAILED, missing 6 packer exports (`pack_f32_s8`, `pack_f32_u8`, `pack_f32_s16`, `pack_indices_local_u16`, `pack_positions_u16_blocks`, `pack_indices_delta_varint`); rebuild required per `docs/RELEASE_CHECKLIST.md` blocker 2.
+- `tools/build_fast_cform.py` — builds/verifies `fast_cform.dll` (MSVC/MinGW) or `libfast_cform.so` (Linux); exits with a clear message without a toolchain.
+- `cli/build_releases.py` REQUIRED_WINDOWS allowlist — lines 326-335 (`AnomalyStudio.exe`, `launch_anomaly_studio.bat`, `AnomalyStudio.bat`, `python/python.exe`, `python/pythonw.exe`, `python/python311.dll`, `PIL/_imaging.cp311-win_amd64.pyd`, `backend/fast_cform.dll` + `_COMMON_REQUIRED`); Windows build requires `AnomalyStudio.exe` file + `tools/win_runtime/python/pythonw.exe`.
+
+**Missing:**
+- `tools/win_runtime/` directory — does not exist (`ls` → not found); Windows build hard-requires `tools/win_runtime/python/pythonw.exe`.
+- `AnomalyStudio.exe` — does not exist; external/gitignored; `build_releases.py` raises "Missing Windows launcher binary" without it.
+- Embedded Python + Pillow runtime (`python/pythonw.exe`, `python311.dll`, `PIL/_imaging.cp311-win_amd64.pyd`) — does not exist; archive must be ≥15 MB per `verify_windows_archive`.
+- Rebuilt `fast_cform.dll` with all 9 packer exports — not built.
+- `AnomalyStudio.bat` — only produced at build time as a copy of `launch_anomaly_studio.bat`; no separate source file.
+
+**What CI would still need (M4.2 Windows gate — not verifiable on this Linux machine):**
+- Windows CI Gate: all 6 GitHub Actions jobs (ubuntu-latest AND windows-latest on Python 3.10–3.12) must pass green; M4.2 stays `[~]` until the gate passes; gated on autopilot push → GitHub Actions re-run.
+- Windows archive build + verify: needs external `AnomalyStudio.exe` + `tools/win_runtime/` (`build_releases.py --windows-only` cannot complete here).
+- Rebuilt `fast_cform.dll` Windows smoke test: level load → GEO5/CFR4 payload stats.
+- `docs/RELEASE_CHECKLIST.md` release blocker 2 tracked there, not in this inventory.
+
+**Verification:** No product code (frontend/backend/tests/cli) touched — only docs edits. M4.2 milestone not marked `[x]` (stays `[~]`); no release/tag; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.
+
+**Files changed:** `docs/REVIEW_INBOX.md` (Pack 10 marked `[x]` with evidence), `docs/AUTOPILOT_PROGRESS.md` (this entry). `docs/OVERNIGHT_PREP.md` already contained the accurate Pack 10 inventory (lines 206-233), verified against the actual files; no duplicate appended.

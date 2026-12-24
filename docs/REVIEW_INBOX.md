@@ -309,10 +309,11 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - Result appended to `docs/OVERNIGHT_PREP.md` (Pack 9 section): `[STAGE 1 PASS]`; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts in frontend, 0 emojis in frontend, EternalPain credit verified.
   - No release files changed: no failure, none caused by copied changes; nothing under `cli/` or any release file touched. Gate green on `nemo-docs-side`. Not pushed to `cleanroom`, `main`, or `experimental`.
 
-- [ ] [P1] **Pack 10: Inventory Windows packaging gaps for M4.2 without changing packaging code.**
-  - Read the Windows runtime files that already exist, including `launch_anomaly_studio.bat` and `tools/win_runtime/` if present.
-  - List what is present, what is missing, and what CI would still need. Do not mark M4.2 done.
-  - Append the inventory to `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 10: Inventory Windows packaging gaps for M4.2 without changing packaging code.** — **VERIFIED DONE (this round, nemo-docs-side).**
+  - Read the Windows runtime files that already exist: `launch_anomaly_studio.bat` present (repo root, 9 lines / 291 bytes); `tools/native_launcher_win64.c` present (6278 bytes, ~162 lines, `AnomalyStudio.exe` source); `backend/fast_cform.dll` present (PE x86-64, 51 exports, `python3 tools/build_fast_cform.py --verify` → VERIFY FAILED, 6 missing packer exports: `pack_f32_s8`, `pack_f32_u8`, `pack_f32_s16`, `pack_indices_local_u16`, `pack_positions_u16_blocks`, `pack_indices_delta_varint`); `cli/build_releases.py` REQUIRED_WINDOWS allowlist present (lines 326-335).
+  - Missing: `tools/win_runtime/` directory (does not exist; Windows build hard-requires `tools/win_runtime/python/pythonw.exe`); `AnomalyStudio.exe` (external/gitignored; `build_releases.py` raises "Missing Windows launcher binary" without it); embedded Python + Pillow runtime (`python/pythonw.exe`, `python311.dll`, `PIL/_imaging.cp311-win_amd64.pyd`) does not exist; rebuilt `fast_cform.dll` with all 9 packer exports not yet built; `AnomalyStudio.bat` only produced at build time (no separate source file).
+  - What CI would still need: Windows CI Gate (all 6 GitHub Actions jobs, ubuntu-latest AND windows-latest on Python 3.10–3.12, must pass green — cannot run on this Linux machine; gated on autopilot push → Actions re-run); Windows archive build + verify (needs external `AnomalyStudio.exe` + `tools/win_runtime/`); rebuilt `fast_cform.dll` Windows smoke test (level load → GEO5/CFR4 payload stats). M4.2 milestone stays `[~]` — not marked done.
+  - Inventory appended to `docs/OVERNIGHT_PREP.md` (Pack 10 section, lines 206-233) and verified accurate against the actual files. No packaging code was changed. No code changed at all.
 
 - [ ] [P1] **Pack 11: Inventory M4.3 release-builder gaps without changing the builder.**
   - Read `cli/build_releases.py` and `cli/release_gate_check.py`.
