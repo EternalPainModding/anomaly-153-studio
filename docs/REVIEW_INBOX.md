@@ -172,3 +172,10 @@ These take priority over M3.6. Fix one item per round, add a real regression tes
   - `tests/test_m35_preflight.py` `test_preflight_defaults_to_active_project_and_level`: `bundle_into_gamedata` is now patched with `side_effect=fake_bundle` recording the `project` argument, and `run_spawn_and_load_check` patched with `side_effect=fake_spawn` recording its payload; asserts `bundle_calls == ["my_proj"]` (project from state) and `spawn_calls == [{"level": "l02_garbage"}]` (active_level from state) — no longer only `seen["edits"] == {}`.
   - Verification: `python3 -m py_compile tests/test_m35_preflight.py` clean; `python3 -m unittest discover -s tests` → **1452 ran, OK (skipped=1, 0 failed)** (baseline 1452 ran; 0 regressions — strengthened existing test, no new test count change). Zero open P0/P1 review items remain in `docs/REVIEW_INBOX.md`.
 
+
+## 2026-12-24 — Remaining M2.3 frontend splits (cleanroom e56c7f5)
+
+This takes priority over M4.1. Do not continue M4.1 or any later milestone while this item is `[ ]` or `[~]`.
+
+- [ ] [P1] **Finish the remaining M2.3 frontend splits.** `quest_graph_workspace.js` is a thin shell (155 lines). `map_viewport.js` was reduced from 3608 to 905 lines, but 905 is not a thin shell, and two extracted modules are still large (`map_viewport_state.js` 1082, `map_viewport_level.js` 788). Still unsplit: `frontend/modules/placement_3d_workspace.js` 2500, `frontend/studio_play_mode.js` 1685, `frontend/studio_segment_nav.js` 1181. Leave `frontend/studio_pro_tabs.js` alone. One whole file per round: finish splitting the current largest remaining file into focused plain ES modules under `frontend/modules/` until that original file is a thin shell that delegates live. No dead sidecar copies. Behavior must stay unchanged. Keep this item `[~]` until `placement_3d_workspace.js`, `studio_play_mode.js`, and `studio_segment_nav.js` are thin shells, and until `map_viewport.js` is actually a thin shell rather than 905 lines of remaining logic.
+
