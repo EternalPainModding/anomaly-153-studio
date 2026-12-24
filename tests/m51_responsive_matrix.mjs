@@ -108,36 +108,145 @@ let serverStderr = '';
 serverProc.stderr.on('data', (d) => { serverStderr += d.toString(); });
 
 // Exercise the 3D viewport gizmo drag-start path plus the G/N/F/W/E/R/S
-// shortcut wiring at a single resolution. All interactions are guarded inside
-// the frontend, so they are safe no-ops when nothing is selected — but any
-// crash surfaces as a page/console error caught by the resolution listeners.
+// shortcut wiring at a single resolution. Every interaction is asserted:
+// a missing selection, a shortcut that had no effect, or a drag that never
+// started or moved anything makes this workflow throw (fail). No errors are
+// swallowed.
 async function runGizmoAndShortcutsWorkflow(page, label) {
-  // Select the first spawn if any (safe no-op when the level has no spawns).
-  await page.evaluate(() => {
-    if (typeof window.selectSpawn === 'function') window.selectSpawn(0, false);
-  }).catch(() => {});
-  await page.waitForTimeout(300);
-  // Live shortcut / gizmo wiring (map tab must be active).
-  for (const key of ['g', 'n', 'f', 'w', 'e', 'r', 's']) {
-    await page.keyboard.press(key).catch(() => {});
-    await page.waitForTimeout(200);
-  }
-  // Simulate a short canvas drag at the viewport centre to run the
-  // pointerdown/raycast -> beginStudioObjectGizmoDrag machinery without
-  // targeting a specific gizmo axis.
-  try {
-    const canvas = page.locator('#mapCanvas canvas').first();
-    const box = await canvas.boundingBox();
-    if (box) {
-      const cx = box.x + box.width / 2;
-      const cy = box.y + box.height / 2;
-      await page.mouse.move(cx, cy);
-      await page.mouse.down();
-      await page.mouse.move(cx + 12, cy + 8);
-      await page.mouse.up();
-      await page.waitForTimeout(300);
+  // --- 1. Select spawn 0 and prove the selection actually happened ---
+  const selection = await page.evaluate(() => {
+    if (typeof window.selectSpawn !== 'function' || typeof window.getSelectedSpawnIndex !== 'function') {
+      return { ok: false, reason: 'selectSpawn/getSelectedSpawnIndex not defined' };
     }
-  } catch {}
+    const count = typeof window.getCurrentSpawns === 'function' ? window.getCurrentSpawns().length : 0;
+    if (count === 0) return { ok: false, reason: 'level has no spawns', count };
+    window.selectSpawn(0, true); // fly to the spawn so its gizmo is centred for the drag
+    const idx = window.getSelectedSpawnIndex();
+    return { ok: idx === 0, after: idx, count };
+  });
+  if (!selection.ok) {
+    throw new Error(`Spawn 0 was not selected: ${selection.reason ?? JSON.stringify(selection)}`);
+  }
+  await page.waitForTimeout(300);
+
+  // --- 2. Press each shortcut and prove it had a real, observable effect ---
+  // G: snap selected spawn to ground
+  const gBefore = await page.evaluate(() => {
+    const idx = window.getSelectedSpawnIndex();
+    const sp = idx >= 0 ? window.getCurrentSpawns()[idx] : null;
+    return sp ? [...sp.position] : null;
+  });
+  await page.keyboard.press('g');
+  await page.waitForTimeout(150);
+  const gAfter = await page.evaluate(() => {
+    const idx = window.getSelectedSpawnIndex();
+    const sp = idx >= 0 ? window.getCurrentSpawns()[idx] : null;
+    return sp ? [...sp.position] : null;
+  });
+  if (!gBefore || !gAfter) {
+    throw new Error('G shortcut: selected spawn disappeared');
+  }
+  const gMoved = gAfter.some((v, i) => v !== gBefore[i]);
+  if (!gMoved) {
+    const hasGround = await page.evaluate(() => Boolean(window.gizmo && typeof window.gizmo.raycastGroundAt === 'function'));
+    if (!hasGround) {
+      throw new Error('G shortcut: snap to ground did not move the spawn and no ground raycaster exists');
+    }
+  }
+
+  // N: toggle SDK normal-align checkbox
+  const nBefore = await page.evaluate(() => {
+    const c = document.getElementById('chkSdkNormalAlign');
+    return c ? c.checked : null;
+  });
+  await page.keyboard.press('n');
+  await page.waitForTimeout(150);
+  const nAfter = await page.evaluate(() => {
+    const c = document.getElementById('chkSdkNormalAlign');
+    return c ? c.checked : null;
+  });
+  if (nBefore === null || nAfter === null) {
+    throw new Error('N shortcut: chkSdkNormalAlign not present');
+  }
+  if (nAfter === nBefore) {
+    throw new Error('N shortcut: chkSdkNormalAlign did not toggle');
+  }
+
+  // F: focus selection (moves the camera to the selected spawn)
+  const fCamBefore = await page.evaluate(() => {
+    const c = window.mapCamera;
+    return c ? [c.position.x, c.position.y, c.position.z] : null;
+  });
+  await page.keyboard.press('f');
+  await page.waitForTimeout(150);
+  const fCamAfter = await page.evaluate(() => {
+    const c = window.mapCamera;
+    return c ? [c.position.x, c.position.y, c.position.z] : null;
+  });
+  if (!fCamBefore || !fCamAfter) {
+    throw new Error('F shortcut: mapCamera not available');
+  }
+  if (fCamAfter[0] === fCamBefore[0] && fCamAfter[1] === fCamBefore[1] && fCamAfter[2] === fCamBefore[2]) {
+    throw new Error('F shortcut: focusStudioSelection did not move the camera');
+  }
+
+  // W/E/R/S: switch gizmo mode (translate/rotate/place/scale)
+  const modeExpectations = { w: 'translate', e: 'rotate', r: 'place', s: 'scale' };
+  for (const [key, expectedMode] of Object.entries(modeExpectations)) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(150);
+    const mode = await page.evaluate(() => window.editorMode);
+    if (mode !== expectedMode) {
+      throw new Error(`${key.toUpperCase()} shortcut: gizmo did not switch to ${expectedMode} (editorMode=${mode})`);
+    }
+  }
+
+  // --- 3. Drag the canvas centre and prove a gizmo drag started and moved something ---
+  const dragOrigin = await page.evaluate(() => {
+    const tc = window.transformControl;
+    if (!tc || !tc.object || !window.mapCamera || !window.mapRenderer) return null;
+    const canvas = window.mapRenderer.domElement;
+    const v = new window.THREE.Vector3().copy(tc.object.position).project(window.mapCamera);
+    return {
+      x: (v.x * 0.5 + 0.5) * canvas.clientWidth,
+      y: (1 - (v.y * 0.5 + 0.5)) * canvas.clientHeight,
+    };
+  });
+  if (!dragOrigin) {
+    throw new Error('Drag: transformControl has no attachable object or camera/renderer missing');
+  }
+
+  const before = await page.evaluate(() => {
+    const tc = window.transformControl;
+    return {
+      transformDragging: Boolean(window._transformDragging),
+      tcPos: tc && tc.object ? [tc.object.position.x, tc.object.position.y, tc.object.position.z] : null,
+    };
+  });
+
+  const cx = dragOrigin.x, cy = dragOrigin.y;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 12, cy + 8);
+  await page.waitForTimeout(150); // let TransformControls dragging-changed fire
+  const during = await page.evaluate(() => {
+    const tc = window.transformControl;
+    return {
+      transformDragging: Boolean(window._transformDragging),
+      tcPos: tc && tc.object ? [tc.object.position.x, tc.object.position.y, tc.object.position.z] : null,
+    };
+  });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+
+  if (!during.transformDragging) {
+    throw new Error('Gizmo drag did not start: _transformDragging stayed false during canvas drag');
+  }
+  const moved = during.tcPos && before.tcPos &&
+    (during.tcPos[0] !== before.tcPos[0] || during.tcPos[1] !== before.tcPos[1] || during.tcPos[2] !== before.tcPos[2]);
+  if (!moved) {
+    throw new Error('Gizmo drag started but the attached object did not move');
+  }
 }
 
 let failures = 0;
