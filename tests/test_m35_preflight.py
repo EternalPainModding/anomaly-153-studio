@@ -118,6 +118,33 @@ class TestRunPreflightCheckUnit(unittest.TestCase):
         self.assertEqual(spawns["error_count"], 1)
         self.assertIn("LVL_MISSING", str(res["errors"]))
 
+    def test_preflight_spawn_pass_not_counted_as_warning(self):
+        """A spawn check with status PASS must not inflate warnings/warn_count."""
+        state = self._clean_state()
+        with patch.object(export_service, "CURRENT_STATE", state), \
+             patch.object(export_service, "_validate_quest_edits_for_export",
+                          return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch("export_bundle.bundle_into_gamedata",
+                   return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch.object(export_service, "get_global_vfs",
+                          return_value=type("VFS", (), {"total_archives": 1,
+                                                        "entries": {}})()), \
+             patch("export_bundle.reference_validation",
+                   return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch.object(export_service, "run_spawn_and_load_check",
+                          return_value={"ok": True, "checks": [
+                              {"status": "PASS", "code": "SPAWN_ENTITY_VALID",
+                               "msg_en": "Object 'test' verified.",
+                               "msg_ru": "Объект 'test' проверен."}]}):
+            res = export_service.run_preflight_check({"project": "default"})
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["summary"]["error_count"], 0)
+        self.assertEqual(res["summary"]["warn_count"], 0)
+        spawns = next(c for c in res["checks"] if c["domain"] == "spawns")
+        self.assertEqual(spawns["warn_count"], 0)
+        self.assertEqual(spawns["error_count"], 0)
+        self.assertEqual(len(spawns["warnings"]), 0)
+
     def test_preflight_defaults_to_active_project_and_level(self):
         state = {"project": "my_proj", "active_level": "l02_garbage",
                  "quest_edits": {}}

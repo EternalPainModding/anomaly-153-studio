@@ -160,16 +160,18 @@ def run_preflight_check(
         spawn_errors = []
         spawn_warnings = []
         for check in sr.get("checks", []) or []:
+            status = check.get("status")
             entry = {
-                "severity": "ERROR" if check.get("status") == "FAIL" else "WARN",
+                "severity": "ERROR" if status == "FAIL" else "WARN",
                 "code": check.get("code", "SPAWN_CHECK"),
                 "message_en": check.get("msg_en", ""),
                 "message_ru": check.get("msg_ru", check.get("msg_en", "")),
             }
-            if check.get("status") == "FAIL":
+            if status == "FAIL":
                 spawn_errors.append(entry)
-            else:
+            elif status == "WARN":
                 spawn_warnings.append(entry)
+            # PASS checks are healthy: never counted as a warning or error.
         _merge("spawns", {
             "ok": bool(sr.get("ok")) and not spawn_errors,
             "errors": spawn_errors,

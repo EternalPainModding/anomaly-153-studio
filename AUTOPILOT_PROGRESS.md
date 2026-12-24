@@ -413,6 +413,12 @@ After quest_validation_service slice (M2.1): **1135 ran, 1134 passed, 1 skipped,
 - Verified: `node --check frontend/modules/input_validation.js` clean; `node --check frontend/studio_pro_tabs.js` clean; `py_compile` clean on `tests/test_m23_input_validation.py`; `python3 -m unittest discover -s tests` → **1231 ran, OK (skipped=1, 0 failed)** (baseline 1231; 0 regressions). `studio-browser-check` → `ok: true`, 0 pageErrors/consoleErrors/httpErrors, WebGL supported, live canvas 1700×1207 px visible, screenshot `/tmp/studio-browser-check/01_initial.png`.
 - Slices remain: `frontend/studio_pro_tabs.js` (6347), `frontend/studio_v010_alpha.js` (4464), `frontend/index.html` (4898) still need further slicing before the M2.3 exit criteria (measurable shrink + genuine delegation + clean browser smoke) are met, so M2.3 stays `[~]`.
 
+## Completed this round — P1 review fix: Pre-flight counts every spawn `PASS` as a warning (`docs/REVIEW_INBOX.md` line 163) — `[x]`.
+
+- `backend/export_service.py` lines 162-172: `run_preflight_check` spawn-check merge loop now ignores status `PASS` (healthy checks never inflate `warnings`/`warn_count`), puts only `WARN` into `spawn_warnings` and `FAIL` into `spawn_errors`.
+- New regression test: `tests/test_m35_preflight.py` `test_preflight_spawn_pass_not_counted_as_warning` asserts a single `PASS` spawn check yields `warn_count == 0`, `error_count == 0`, empty `spawns["warnings"]`, and `res["ok"]` is true.
+- Verified: `python3 -m py_compile backend/export_service.py tests/test_m35_preflight.py` clean; `python3 -m unittest discover -s tests` → **1450 ran, OK (skipped=1, 0 failed)** (baseline 1449 ran; +1 new test, 0 regressions). `docs/REVIEW_INBOX.md` line 163 marked `[x]`.
+
 ## Completed this round — P1 review fix: wire orphaned duplicate modules into live runtime + `test_no_orphan_modules.py` guardrail (`docs/REVIEW_INBOX.md`)
 
 **`docs/REVIEW_INBOX.md` last unchecked item — `[x]`.**
