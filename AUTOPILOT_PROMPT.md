@@ -6,7 +6,7 @@ Build **Anomaly Studio** into a **feature-complete, cohesive, release-grade Modd
 ## STRICT SEQUENTIAL EXECUTION RULE (MANDATORY)
 `FEATURE_ROADMAP.md` is your **single authoritative backlog**.
 0. **Priority P0/P1 Review Inbox:** Before picking from `FEATURE_ROADMAP.md`, check `docs/REVIEW_INBOX.md`. If it contains any unchecked `[ ]` or `[~]` verified P0/P1 review fix, fix ONLY the single first unchecked inbox item (with a targeted regression test, then mark it `[x]` with evidence) before resuming `FEATURE_ROADMAP.md`.
-1. Read `FEATURE_ROADMAP.md` and `AUTOPILOT_PROGRESS.md` first every round.
+1. Read `docs/REVIEW_INBOX.md`, `FEATURE_ROADMAP.md` and `AUTOPILOT_PROGRESS.md` first every round. The review inbox comes first.
 2. Work **strictly top-to-bottom** (`M1.1` → `M1.2` → ... → `M6.4`).
 3. **NEVER** jump ahead to a later milestone, and **NEVER** work on multiple unrelated features at once.
 4. Pick **only the single first unchecked item** (`[ ]` or `[~]`) in `FEATURE_ROADMAP.md`.
@@ -26,7 +26,7 @@ Build **Anomaly Studio** into a **feature-complete, cohesive, release-grade Modd
 9. **Git discipline & GitHub policy:** Never run `git commit`, `git push`, or `git reset` yourself — the outer `nemotron-autopilot` loop verifies all tests, commits green rounds, and auto-pushes to `origin/cleanroom` (never touching `main` or `experimental`, and never creating/publishing GitHub Releases or tags without Nils' explicit approval).
 
 ## Execution Protocol for THIS Round
-1. Read `FEATURE_ROADMAP.md` and `AUTOPILOT_PROGRESS.md`, plus the relevant doc (`docs/CODE_REVIEW.md`, `docs/BUG_REPORT_EXPERIMENTAL.md`, `docs/dltx-override-rules.md`, `docs/UI_DESIGN_SYSTEM.md`, or `docs/RELEASE_CHECKLIST.md`) for the **current active roadmap item**.
+1. Read `docs/REVIEW_INBOX.md` first, then `FEATURE_ROADMAP.md` and `AUTOPILOT_PROGRESS.md`, plus the relevant doc (`docs/CODE_REVIEW.md`, `docs/BUG_REPORT_EXPERIMENTAL.md`, `docs/dltx-override-rules.md`, `docs/UI_DESIGN_SYSTEM.md`, or `docs/RELEASE_CHECKLIST.md`) for the **current active roadmap item**.
 2. Implement one complete, clean slice of **only that active roadmap item**, plus targeted unit and/or integration tests in `tests/`.
 3. Verify ruthlessly:
    - Run `python3 -m py_compile` on every modified/added `.py` file.
@@ -35,3 +35,7 @@ Build **Anomaly Studio** into a **feature-complete, cohesive, release-grade Modd
    - Run `python3 -m unittest discover -s tests` — **100% pass required**, fix every failure before finishing.
 4. Update `AUTOPILOT_PROGRESS.md` with concrete verification evidence (item ID, files changed, line counts, exact `unittest` / Playwright pass counts), and only then mark the active item `[~]` (if slices remain) or `[x]` (only when 100% complete and verified) in `FEATURE_ROADMAP.md`.
 5. End with a crisp 4-line summary stating the active item ID (`M#.#`), what shipped, and test count.
+
+## Long test runs and process safety
+- A Playwright matrix over all resolutions takes longer than the shell-command limit (often 5 or 10 minutes). Start such a run in the background and write its full output to a log file. Wait until the process has exited, then read the whole log file with `cat`. Do not pipe it through `tail`, and do not treat a command timeout as proof that the test hung.
+- Never run `pkill -f "backend/server.py"` or otherwise kill server processes you did not start for the current check. That aborts a running matrix and stops the studio server.
