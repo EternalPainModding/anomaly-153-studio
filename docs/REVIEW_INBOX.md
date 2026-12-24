@@ -341,3 +341,8 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - Do not edit `/media/Main/anomaly-studio-cleanroom`.
   - Do not push to `cleanroom`, `main`, or `experimental`.
   - Do not start M5.2, M5.3, M5.4 implementation, or M6.
+
+## 2026-12-24 — Automated studio-browser-check (`e4c598d`)
+
+- [ ] [P1] **Browser-check failure (`e4c598d`):** consoleErrors: Failed to load resource: the server responded with a status of 404 (Not Found); Failed to load resource: the server responded with a status of 404 (Not Found); Failed to load resource: the server responded with a status of 404 (Not Found). Run `/home/nils/.local/bin/studio-browser-check` and inspect `/tmp/studio-browser-check/*.png` to fix all console/page/5xx errors.
+
