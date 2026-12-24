@@ -48,6 +48,12 @@ class TestConsoleUnified(unittest.TestCase):
         self.assertIn("studioFetchJson", fn)
         self.assertNotIn('fetch("/api/console_logs"', fn)
 
+    def test_console_collapsed_by_default_status_bar(self):
+        # M3.6: console starts collapsed as a slim status bar (UI design
+        # system §Redesign) unless the user expands it; console_panel.js
+        # inject() reads the body class and studio_redesign.js apply() re-applies it.
+        self.assertIn('<body class="rd-console-collapsed">', INDEX_HTML)
+
 
 class TestPlacementFixes(unittest.TestCase):
     def test_filtered_defined_in_render(self):

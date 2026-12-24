@@ -1201,3 +1201,21 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, 0 emojis in frontend).
 - `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, live WebGL canvas 1700×1208, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable incl. "5. Handbook & Shortcuts (?)"** (screenshots in `/tmp/studio-browser-check/*.png`).
 
+## Completed this round — M3.6 slice 2: console collapsed as status bar (`FEATURE_ROADMAP.md` M3.6 `[~]`, slice continues)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.6 `[~]` (Tab 5 UI Polish / Handbook / Shortcuts / Diagnostics Console; one clean slice this round, more slices remain so kept `[~]`).
+
+**Root cause / goal:** `docs/UI_DESIGN_SYSTEM.md` §Redesign requires the console to start **collapsed as a slim status bar**. `frontend/modules/console_panel.js` `inject()` honors `doc.body.classList.contains("rd-console-collapsed")` (line 398) and `studio_redesign.js` `apply()` re-applies it, but `frontend/index.html` `<body>` had no class, so the console opened expanded instead of collapsed.
+
+**Changes:**
+- `frontend/index.html`: `<body>` → `<body class="rd-console-collapsed">` so `console_panel.js` sets the panel to 34px / `rd-console-collapsed` on load and `studio_redesign.js` keeps it collapsed.
+- `tests/test_console_placement_ui_p2.py`: new `test_console_collapsed_by_default_status_bar` asserting `<body class="rd-console-collapsed">` is present in index.html.
+
+**Verification:**
+- `node --check frontend/*.js frontend/modules/*.js` clean (index.html is HTML, not node-checkable).
+- `py_compile` clean on `tests/test_console_placement_ui_p2.py`.
+- `python3 -m unittest discover -s tests` → **1455 ran, OK (skipped=1, 0 failed)** (baseline 1454 ran; +1 new test, 0 regressions).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
+- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable, live WebGL canvas** (screenshots in `/tmp/studio-browser-check/*.png`).
+- M3.6 stays `[~]`: remaining slices (lab panels honestly disabled, UI_DESIGN_SYSTEM.md English/CSS load order verification) are tracked for later rounds; default tab → Story was already implemented (`studio_v010_alpha.js` `get("tab") || "quests"`, covered by `tests/test_console_placement_ui_p2.py` `test_v010_defaults_to_quests_without_query_tab`).
+
