@@ -1645,3 +1645,15 @@ Read `cli/build_releases.py` (652 lines), `cli/release_gate_check.py` (422 lines
 - `docs/REVIEW_INBOX.md` e4c598d browser-check P1 item changed from `- [ ]` to `- [x]` with evidence. Zero open P0/P1 review items remain in this checkout.
 
 **Files changed:** `backend/routes/vfs_level.py`, `frontend/modules/map_viewport_level.js`, `tests/test_m22_vfs_level_route.py`, `docs/REVIEW_INBOX.md` (e4c598d marked `[x]`), `AUTOPILOT_PROGRESS.md` (this entry). No roadmap milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; `/media/Main/anomaly-studio-cleanroom` untouched.
+
+## This round — verification-only; no slice markable complete on `nemo-docs-side`
+- State: checkout `nemo-docs-side` (branch, clean tree). `docs/REVIEW_INBOX.md` has **zero open P0/P1 items** (all `[x]`; grep confirmed no `- [ ]` / `- [~]`).
+- Strict top-to-bottom roadmap order makes `M4.2` (Dedicated Windows Runtime) the first unchecked item (`[~]`), then `M4.3` (`[~]`), then `M5.1` (`[~]`). All three remaining `M4.x`/`M5.1` verification gates are **Windows CI / Windows archive-build gating** that cannot be executed on this Linux machine (no `x86_64-w64-mingw32-gcc`/MSVC, no Windows runner, no `gh` Windows re-run available here). Per checkout constraints, M4.2–M5.3 are not continued here, and no milestone may be marked `[x]` or pushed.
+- `M5.2`+ (`v0.3`) is HARD-STOP-gated until `M5.4` is `[x]` and Nils explicitly unlocks `v0.3` (`allow_v03`); not started.
+- Verification this round (no code change): `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS] 444 tracked files verified (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis in frontend, EternalPain credit verified)**. `py_compile`/`node --check` clean on touched files.
+- Conclusion: nothing new implemented or markable this round; tree remains green. Resume M4.2 when a Windows CI run/re-run can be inspected and cleared.
+
+## Verification evidence (this round)
+- `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed**.
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS] 444 tracked files verified**.
+- No files added/edited beyond this progress entry; no roadmap milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; `/media/Main/anomaly-studio-cleanroom` untouched.
