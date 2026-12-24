@@ -332,10 +332,11 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - Appended the notes to `docs/OVERNIGHT_PREP.md` (new Pack 13 section).
   - Verification: `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT 0; `python3 -m unittest discover -s tests` → **Ran 1468 tests, OK (skipped=1), 0 failed**; `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed (+31 lines); `AUTOPILOT_PROGRESS.md` Pack 13 evidence entry added. No roadmap milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.
 
-- [ ] [P1] **Pack 14: Prepare M5.3 notes only.**
-  - Write what an adversarial QA pass would have to check later, limited to existing v0.2 behavior.
-  - Do not start M5.3.
-  - Append the notes to `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 14: Prepare M5.3 notes only.** — **DONE (nemo-docs-side, this round).**
+  - Wrote `docs/OVERNIGHT_PREP.md` Pack 14 section: what an adversarial QA pass (qa-challenger / M5.3 Bug-Bounty Challenge) would have to check later, **limited to existing v0.2 behavior** (M1.1–M5.2): `docs/QA_EXPLANATION.md` scope (every implemented v0.2 milestone with exact test outputs/counts, 720p–4K/Ultrawide Playwright screenshots, isolated MO2/Anomaly `xray_*.log` evidence), the `qa-challenger --backend auto` flow generating `docs/QA_CHALLENGE.md` (max 3 rounds until `PASSED`), then `docs/QA_SIGN_OFF.md`, plus GitHub release/tag policy (no release/tag without Nils' approval). Verified against actual files: `qa-challenger`, `QA_EXPLANATION.md`, `QA_CHALLENGE.md`, `QA_SIGN_OFF.md` not created/run; no MO2 profile; no live engine smoke test.
+  - Do not start M5.3: M5.3 stays `[ ]` on `FEATURE_ROADMAP.md`; not marked done; no implementation.
+  - Appended the notes to `docs/OVERNIGHT_PREP.md` (new Pack 14 section, +63 lines).
+  - Verification: `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT 0; `python3 -m unittest discover -s tests` → **Ran 1468 tests, OK (skipped=1), 0 failed**; `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed; no frontend/backend/tests/cli/product code touched; no PNG/JPG opened; no release/tag; no push to `cleanroom`, `main`, or `experimental`.
 
 - [ ] [P1] **Pack 15: Prepare M5.4 notes only.**
   - List which English docs already exist and which M5.4 deliverables are still missing.

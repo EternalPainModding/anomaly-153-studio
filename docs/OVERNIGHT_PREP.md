@@ -347,3 +347,66 @@ Scope: read `FEATURE_ROADMAP.md` M5.2 only; write the isolation rules for a late
 - `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` (0 German umlauts, EXIT 0) — re-run confirms the doc-only append did not break the static gate.
 - `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed (Pack 13 section appended).
 
+---
+
+## Pack 14 — Prepare M5.3 notes only (this round)
+
+Scope: read `FEATURE_ROADMAP.md` M5.3 only; write what an adversarial QA pass would have to check later, **limited to existing v0.2 behavior**. Do **not** start M5.3, do **not** implement anything, do **not** mark milestones done, do **not** create/release/tag anything, do **not** push to `cleanroom`, `main`, or `experimental`. Only this report (`docs/OVERNIGHT_PREP.md`) is appended; no frontend/backend/test/cli/product code touched.
+
+### Source: FEATURE_ROADMAP.md M5.3 (root line 72, `[ ]`)
+
+> **M5.3 — Adversarial Bug-Bounty QA Challenge (Builder ↔ Challenger, max 3 rounds):**
+> 1. Write `docs/QA_EXPLANATION.md` documenting every implemented `v0.2` milestone (`M1.1`–`M5.2`), exact test outputs, 720p–4K/Ultrawide Playwright screenshots, and isolated MO2/Anomaly `xray_*.log` evidence.
+> 2. Run `/home/nils/.local/bin/qa-challenger --backend auto` (Bug-Bounty scoring: `+100` real bug/fake test, `+50` missing evidence, `-200` false positive) to generate `docs/QA_CHALLENGE.md`.
+> 3. If `docs/QA_CHALLENGE.md` reports `REJECTED`, fix every verified issue, answer every question with real proof in `docs/QA_EXPLANATION.md`, and re-run `qa-challenger` (hard cap: max 3 rounds) until `PASSED`, then finalize `docs/QA_SIGN_OFF.md` for final Grok-Bot (Claude Opus 5.6 audit) + Nils (Linux + Windows VM) sign-off.
+
+### What an adversarial QA pass would have to check (limited to existing v0.2 behavior)
+
+This is a **notes-only spec for the later M5.3 QA run**. Nothing here is executed now; every check below asserts behavior that already exists in `v0.2` (M1.1–M5.2) and can only be verified against the merged `cleanroom` tree.
+
+**1. `docs/QA_EXPLANATION.md` contents (per M5.3 step 1):**
+- Every implemented `v0.2` milestone `M1.1`–`M5.2`, listed one per section, each with:
+  - What it implements (short English description, no German/RU strings).
+  - Exact test outputs: `python3 -m unittest discover -s tests` ran/passed/skipped/failed counts per slice, current suite total (baseline: 1468 ran, OK skipped=1, 0 failed on `nemo-docs-side`).
+  - `node --check` results for touched `.js` files.
+  - `studio-browser-check` results: `ok: true`, zero page/console/HTTP errors, live WebGL canvas, all tabs clickable, canvas size.
+  - `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`.
+- 720p–4K/Ultrawide Playwright screenshots (`1280x720`, `1920x1080`, `2560x1440`, `3840x2160`, `2560x1080`, `3440x1440`, `5120x1440`) — listed by file path (`/tmp/studio-browser-check/m51/`), with the note that visual inspection is deferred until after Friday 2026-12-25 13:17 and no PNG was opened on this side branch.
+- Isolated MO2/Anomaly `xray_*.log` evidence for M5.2 (not run here; reported as "cannot verify here" — no Windows engine/MO2 in this checkout).
+
+**2. Adversarial QA pass (qa-challenger) targets, limited to existing v0.2 behavior:**
+- **Security:** path-traversal rejection in LTX override load/delete/restore (`..`, `.`, empty, absolute/drive-letter, symlink components); export staging-tree gate-before-write; no writes on blocked export; staging dirs always removed; non-dict `quest_edits` never HTTP 500.
+- **VFS / db0:** CRC32 verification on `.db0` extract; tight `.db*` glob; typechecker `gamedata_dir` scan cap; `WRITE_TARGET_REJECTED` for arbitrary write targets.
+- **Quests/dialogs:** graph validation (duplicate/missing ids, self-loops, softlock detection incl. no-spurious-`SOFTLOCK_NO_ENTRY` for id-less nodes), `quest.validate` console command (PASS/WARN/GRAPH_NOT_FOUND, never `UNKNOWN_CONSOLE_CMD`/HTTP 500), custom/resettable graphs.
+- **Placement / 3D:** gizmo drag rollback + lock guard, no mid-drag re-attach, normal alignment preserved on Move save, selection ring + placed list synced after drag, scale axis / non-drag `change` events.
+- **Pre-flight / export:** unified pre-flight dry run (no writes, no pack), PASS not counted as warning, non-active project rules (`PROJECT_NOT_FOUND`/`CORRUPT_AUTOSAVE_STATE`), `.db0` build, MO2 `.zip` pre-flight-gated download (`meta.ini` + `README_ModDB.txt`).
+- **LTX/DLTX:** `![section]`/plain/`>key` override rules, conflict warnings, save blocked on conflict, Reference Index cache invalidation.
+- **UI / i18n:** English-only UI (zero German/RU umlauts in frontend), responsive 720p→32:9 without clipping/overflow, zero console/page/HTTP errors, all tabs clickable, live non-zero WebGL canvas.
+- **Runtimes / release:** Linux archive build determinism + extracted-server web smoke test; Windows gate not verifiable here (reported as "cannot verify here").
+
+**3. `qa-challenger` flow (M5.3 steps 2–3, NOT run this round):**
+- Run `/home/nils/.local/bin/qa-challenger --backend auto` → `docs/QA_CHALLENGE.md`.
+- Scoring: `+100` real bug/fake test, `+50` missing evidence, `-200` false positive.
+- If `REJECTED`: fix every verified issue, answer every question with real proof in `docs/QA_EXPLANATION.md`, re-run `qa-challenger`, hard cap max 3 rounds, until `PASSED`.
+- Then finalize `docs/QA_SIGN_OFF.md` for Grok-Bot (Claude Opus 5.6 audit) + Nils (Linux + Windows VM) sign-off.
+
+**4. GitHub policy (M5.3-adjacent, enforced now):**
+- Auto-pushing green commits to `cleanroom` is allowed; never push to/merge into `main` or `experimental`; never create/publish a public GitHub Release or tag without Nils' explicit approval. **No release, tag, or public GitHub release on this side branch.**
+
+### What was NOT done this round (by rule)
+
+- M5.3 was **not** started, implemented, or marked `[x]` (stays `[ ]` on `FEATURE_ROADMAP.md`).
+- `docs/QA_EXPLANATION.md`, `docs/QA_CHALLENGE.md`, `docs/QA_SIGN_OFF.md` were **not** created.
+- `/home/nils/.local/bin/qa-challenger` was **not** run.
+- The live MO2/Anomaly engine smoke test (M5.2) was **not** run; no MO2 profile created.
+- No frontend, backend, tests, cli, or other product code was changed.
+- No PNG/JPG was opened (vision deferred per inbox rule).
+- Cannot verify here: this `nemo-docs-side` Linux checkout has no Windows engine/MO2, so M5.2/M5.3 evidence (screenshots beyond the matrix log, `xray_*.log`, qa-challenger output) is a spec for the later cleanroom review only, with no execution evidence.
+
+### Verification (Pack 14)
+
+- `python3 cli/release_gate_check.py` → `[STAGE 1 PASS] Static Gate: 444 tracked files verified ... EXIT_CODE=0` (whole output read with `cat`, not tail).
+- `python3 -m unittest discover -s tests` → **Ran 1468 tests in 14.285s, OK (skipped=1), 0 failed** (unchanged baseline; no test weakened or skipped).
+- `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed (Pack 14 section appended).
+- M5.3 stays `[ ]` — not marked done.
+
