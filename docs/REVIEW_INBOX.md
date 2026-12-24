@@ -343,10 +343,18 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - Did **not** create a release, tag, or public GitHub release; did not mark `M5.4` done; did not start M5.2/M5.3/M5.4 implementation or M6; no product code changed; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.
   - Verification: `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT 0; `python3 -m unittest discover -s tests` → **Ran 1468 tests in 14.248s, OK (skipped=1), 0 failed**; `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed (+42 lines); `AUTOPILOT_PROGRESS.md` Pack 15 evidence entry added.
 
-- [ ] [P1] **Pack 16: Cross-check `docs/OVERNIGHT_PREP.md` against the actual command outputs.**
-  - Re-read the report and the logs it cites.
-  - Correct any claim that the logs do not support.
-  - Do not mark any milestone done.
+- [x] [P1] **Pack 16: Cross-check `docs/OVERNIGHT_PREP.md` against the actual command outputs.** — **VERIFIED (nemo-docs-side, this round).**
+  - Re-read the report and the logs it cites; re-ran every verifiable command and read each full log with `cat` (not `tail`).
+  - All claims supported, **zero corrections required**:
+    - `python3 -m unittest discover -s tests` → Ran 1468 tests in 14.141s, OK (skipped=1), 0 failed (full log `/tmp/opencode/unittest_full.log`).
+    - `python3 cli/release_gate_check.py` → [STAGE 1 PASS], EXIT_CODE=0 (full log `/tmp/opencode/gate.log`).
+    - `python3 -m unittest tests.test_audit_frontend` → Ran 57 tests in 0.056s, OK (full log `/tmp/opencode/audit.log`).
+    - `node tests/m51_responsive_matrix.mjs` → `"ok": true`, `"failures": 0` across all 7 resolutions (720p→32:9), webglSupported true, horizontalOverflow false, errors [], LTX editor 1383 chars / ok=true / conflicts=0 at every resolution (full log `/tmp/opencode/matrix.log`, 217 lines, read with `cat`).
+    - `grep -n ltx_editor_tab frontend/index.html` → no matches (exit 1).
+    - `ls tools/win_runtime` / `ls AnomalyStudio.exe` → both not found.
+    - `python3 tools/build_fast_cform.py --verify backend/fast_cform.dll` → VERIFY FAILED, missing 6 packer exports (`pack_f32_s8`, `pack_f32_u8`, `pack_f32_s16`, `pack_indices_local_u16`, `pack_positions_u16_blocks`, `pack_indices_delta_varint`).
+  - No claim contradicted by live command output; `docs/OVERNIGHT_PREP.md` remains accurate as written.
+  - No roadmap milestone marked `[x]`; nothing pushed to `cleanroom`, `main`, or `experimental`; this checkout remains `nemo-docs-side`; no product/frontend/backend/tests/cli code touched; no PNG/JPG opened.
 
 - [ ] [P1] **Pack 17: If every earlier pack item is done, keep preparing instead of starting new features.**
   - Re-read `docs/OVERNIGHT_PREP.md` and add missing evidence.
