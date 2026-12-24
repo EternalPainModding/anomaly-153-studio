@@ -4,6 +4,7 @@
  */
 (function () {
   'use strict';
+  const path = require('path');
 
   var passed = 0;
   var failed = 0;
@@ -27,7 +28,7 @@
   Attr.prototype.getZ = function (i) { return this._values[i * 3 + 2]; };
 
   (async function () {
-    var mod = await import('/media/Main/anomaly-studio-cleanroom/frontend/modules/static_level_visual.js');
+    var mod = await import(path.join(__dirname, '..', 'frontend/modules/static_level_visual.js'));
     var createStudioStaticLevelVisual = mod.createStudioStaticLevelVisual;
 
     // 1. Module loads headless and exposes the factory.

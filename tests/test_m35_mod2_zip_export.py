@@ -77,9 +77,11 @@ class TestMod2ZipExportEndToEnd(unittest.TestCase):
                     "include_loadscreen": True,
                 })
             self.assertTrue(res.get("ok"), msg=res.get("error"))
-            zip_path = pathlib.Path(res["zip_path"])
+            zip_path = pathlib.Path(res["zip_path"]).resolve()
             # Archive written under the patched (temp) root, never real exports/.
-            self.assertTrue(str(zip_path).startswith(str(root / "exports")))
+            # Compare resolved paths (Windows short-name/casing can differ).
+            self.assertTrue(zip_path.is_relative_to((root / "exports").resolve()))
+            self.assertFalse(zip_path.is_relative_to((REPO / "exports").resolve()))
             self.assertTrue(zip_path.is_file())
             self.assertGreater(res["size_bytes"], 0)
             self.assertEqual(res["zip_filename"], "My_Test_Mod_v1.0.0.zip")

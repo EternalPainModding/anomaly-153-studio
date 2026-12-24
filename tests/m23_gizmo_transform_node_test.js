@@ -6,6 +6,7 @@
  */
 (function () {
   'use strict';
+  const path = require('path');
 
   // Minimal fake THREE covering exactly the API the module uses.
   function V3(x, y, z) { this.x = x; this.y = y; this.z = z; }
@@ -41,7 +42,7 @@
   var createStudioGizmoTransform = null;
 
   (async function main() {
-    var mod = await import('/media/Main/anomaly-studio-cleanroom/frontend/modules/gizmo_transform.js');
+    var mod = await import(path.join(__dirname, '..', 'frontend/modules/gizmo_transform.js'));
     createStudioGizmoTransform = mod.createStudioGizmoTransform;
 
     // 1. Factory returns all expected methods; module loads headless under Node.

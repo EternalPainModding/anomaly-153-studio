@@ -73,8 +73,9 @@ class TestPerfWiring(unittest.TestCase):
         self.assertIn("createLruCache(128", mtc)   # OGF data
         self.assertNotIn("const loadedTexCache = {}", self.index)
         self.assertNotIn("const loadedOgfPromiseCache = {}", self.index)
-        # map_viewport.js delegates the cache consumers to the module.
-        self.assertIn("from \"./map_texture_cache.js\"", self.index)
+        # map_viewport.js delegates the cache consumers to the module
+        # (map_viewport_render.js is the live consumer of map_texture_cache.js).
+        self.assertIn("from \"./map_texture_cache.js\"", (ROOT / "frontend" / "modules" / "map_viewport_render.js").read_text(encoding="utf-8"))
 
     def test_no_quadratic_marker_highlight(self):
         # Highlight/rebuild loops must use the O(N) index set, not a

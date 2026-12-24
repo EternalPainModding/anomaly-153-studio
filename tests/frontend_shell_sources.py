@@ -16,6 +16,8 @@ SHELL_MODULE_PARTS = (
     "ogf_viewer_tab.js",
     "map_viewport_spawn_categories.js",
     "map_viewport.js",
+    "map_viewport_init.js",
+    "map_viewport_bootstrap.js",
     "ltx_editor_tab.js",
     "db0_packer_tab.js",
 )

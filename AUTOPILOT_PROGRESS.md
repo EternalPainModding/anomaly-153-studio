@@ -1295,3 +1295,25 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - Verification: `node --check frontend/*.js frontend/modules/*.js` clean; `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**; `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, 0 page/console/HTTP errors, WebGL supported, live canvas, all 6 tabs clickable**.
 - `docs/REVIEW_INBOX.md` line 180 stays `[~]`: `studio_play_mode.js` (32) and `studio_segment_nav.js` (28) are thin shells, but `map_viewport.js` (853 lines) is not yet a thin shell, so the item's own exit criteria are not met. It becomes `[x]` once `map_viewport.js` is split to a thin shell.
 
+## Completed this round — M2.3 finish: `map_viewport.js` split to a thin live-delegating shell
+
+**Active item:** `docs/REVIEW_INBOX.md` line 180 `[P1]` "Finish the remaining M2.3 frontend splits" — now `[x]`. `map_viewport.js` (853 lines) was the last remaining M2.3 monolith; `studio_play_mode.js` (32) and `studio_segment_nav.js` (28) were already thin shells. Split `map_viewport.js` into focused modules until the original is a thin shell delegating live.
+
+**Root cause / goal:** `map_viewport.js` still held the inline `initMap3D` (~450 lines: Three.js scene/camera/renderer/controls/transformControl/raycaster, input + fly + animate loop) and `initApp` (~180 lines: overview load, level restore, default model/LTX loading) plus the legacy `window.*` alias wiring. These were not a thin shell, blocking M2.3 completion.
+
+**Changes:**
+- NEW `frontend/modules/map_viewport_init.js` (515 lines): `initMap3D()` — moved verbatim from `map_viewport.js`; creates the gizmo (`createStudioGizmoTransform`) and static visual (`buildStaticVisual`), sets all `window.*` Three.js objects (`mapRenderer`, `mapCamera`, `mapControls`, `mapScene`, `transformControl`, `raycaster`) and legacy gizmo aliases (`applySdkAxisLock`, `setGizmoMode`, `raycastGroundAt`, `alignThreeObjectToNormal`, `alignSpawnRotationToNormal`, `fetchAiNodeSnap`), wires the input/fly/animate loop. Reads `applyGizmoSpace` from `map_viewport_view.js`; state getters from `map_viewport_state.js`.
+- NEW `frontend/modules/map_viewport_bootstrap.js` (207 lines): `initApp()` — moved verbatim from `map_viewport.js`; calls `initMap3D`, then overview fetch, level restore, default OGF/LTX loading, QA snaps. Uses `window` globals for the Three.js objects set by `initMap3D`.
+- REWRITTEN `frontend/modules/map_viewport.js` (853 → **95 lines**): thin shell importing `initMap3D`/`initApp` and re-wiring all legacy `window.*` aliases (`resetCamera`, `focusStudioSelection`, `clearStudioHover`, `onMapPointerMove/Up`, `toggleStudioMenu`, `switchTab`, `renderAddonsPanel`, `onAddonFilterChange`, `renderLevelList`, `filterLevels`, `placePalettePick`, `togglePlacePalette`, `toggleStudioRuler`, `refreshCameraBookmarksMenu`, `saveCameraBookmark`, `cancelLevelLoad`, `loadLevel3D`, `describeLevelPartialLoad`, `toggleMapLayers`, `applyGizmoSpace`, `applyGridSnap`, `snapSelectedSpawnToGround`, `applyPlacedOutlinerPointerSelect`, `applyPlainToMaterial`, `selectSpawn`, `fetchOgfCached`, `createThreeObjectFromOgfData`, `cameraBookmarksInstance`, `escapeHtmlText`, `studioPlacePaletteSpec`) plus `createStub()` export.
+- `tests/frontend_shell_sources.py`: added `map_viewport_init.js` and `map_viewport_bootstrap.js` to `SHELL_MODULE_PARTS` so `read_shell_js()` covers the extracted init code.
+- Legacy source-text tests retargeted to assert modular wiring (roadmap rule 8): `tests/test_audit_frontend.py` (`TestGizmoTransformExtracted`, `Test3dBugs` `test_wireframe_state_reapplied_after_atlas`), `tests/test_m23_es_module_globals.py` (`test_map_viewport_does_not_own_duplicate_ogf_state`), `tests/test_frontend_perf.py` (`test_caches_bounded`), `tests/test_paket_ab_ai_snap.py` (`test_real_ai_snap_wired`), `tests/test_paket_ao_honest_placed_pick_grass.py` (`test_spawn_model_and_texture_toast_once`), `tests/test_review_inbox_cleanroom.py` (`test_placed_list_multiselect_behavior`).
+
+**Verification:**
+- `node --check frontend/*.js frontend/modules/*.js` clean.
+- `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)** (was 1460 baseline; 0 regressions).
+- All non-fixture `tests/*_node_test.js` pass (`payload_decode_node_test.js` is fixture-only, excluded per baseline).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
+- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable, live WebGL canvas** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `docs/REVIEW_INBOX.md` line 180 marked `[x]`: `studio_play_mode.js` (32), `studio_segment_nav.js` (28), and `map_viewport.js` (95) are all thin shells. Line 182 (GitHub CI red) is now the next inbox item but intentionally not started this round (one scoped slice).
+
+

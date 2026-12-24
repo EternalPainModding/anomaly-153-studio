@@ -1,0 +1,515 @@
+/** frontend/modules/map_viewport_init.js  (M2.3: map_viewport.js thin shell)
+ *
+ * Three.js scene setup + input wiring for the World (map) tab.
+ * Extracted verbatim (behaviour-wise) from frontend/modules/map_viewport.js
+ * initMap3D (lines 168-617). The gizmo / static-visual instances and the
+ * legacy window.* aliases that depend on them are created here, so map_viewport.js
+ * can stay a thin live-delegation shell. All Three.js objects are exposed on
+ * window (mapRenderer, mapCamera, mapControls, mapScene, transformControl,
+ * raycaster, ...) exactly as before, so every other module keeps working.
+ */
+"use strict";
+
+import { createStudioGizmoTransform } from "./gizmo_transform.js";
+import { buildStaticVisual } from "./map_viewport_static.js";
+import { applyGizmoSpace } from "./map_viewport_view.js";
+import {
+  installMapSpawnWindowAccessors, publishMapSpawnBridge,
+  getCurrentLevel, applyGridSnap,
+  getSelectedSpawnIndex, getCurrentSpawns, getCformMeshes, selectSpawn,
+} from "./map_viewport_state.js";
+
+// ---------------------------------------------------------------------------
+// initMap3D — Three.js scene setup + input wiring (unchanged behaviour)
+// ---------------------------------------------------------------------------
+export function initMap3D() {
+  installMapSpawnWindowAccessors();
+  publishMapSpawnBridge();
+
+  // Gizmo / transform / normal-alignment helpers. Created here (not at
+  // map_viewport.js module scope) so the viewport shell stays thin.
+  const gizmo = createStudioGizmoTransform({
+    THREE,
+    getTransformControl: () => transformControl,
+    getEditorMode: () => window.editorMode,
+    setEditorMode: (m) => { window.editorMode = m; },
+    getSelectedSpawnIndex: () => getSelectedSpawnIndex(),
+    selectSpawn,
+    getSelectedStudioObjectId: () => window.selectedStudioObjectId,
+    getStudioPlacementGroup3D: () => window.studioPlacementGroup3D,
+    onGizmoModeChanged: (mode) => {
+      if (typeof window.onStudioGizmoModeChanged === 'function') {
+        window.onStudioGizmoModeChanged(mode);
+      }
+    },
+    getElementById: (id) => document.getElementById(id),
+    getCformMeshes,
+    fetchFn: fetch,
+    RAD2DEG: 180 / Math.PI,
+  });
+  window.gizmo = gizmo;
+
+  // Wire the gizmo helpers live on window (legacy names used by other scripts).
+  window.applySdkAxisLock = gizmo.applySdkAxisLock;
+  window.alignSpawnRotationToNormal = gizmo.alignSpawnRotationToNormal;
+  window.setGizmoMode = (mode) => {
+    if (typeof gizmo?.setGizmoMode === 'function') gizmo.setGizmoMode(mode);
+  };
+  window.raycastGroundAt = gizmo.raycastGroundAt;
+  window.alignThreeObjectToNormal = gizmo.alignThreeObjectToNormal;
+  window.fetchAiNodeSnap = gizmo.fetchAiNodeSnap;
+
+  // Static level visual selection (read-only static geometry inspector).
+  const staticVisual = buildStaticVisual();
+  window.studioStaticLevelVisual = staticVisual;
+
+  // Three.js Map Scene
+  let mapScene, mapCamera, mapRenderer, mapControls, transformControl, raycaster;
+
+  const container = document.getElementById('mapCanvas');
+  mapScene = new THREE.Scene(); window.mapScene = mapScene;
+  mapScene.background = new THREE.Color(0x202326);
+  mapScene.fog = new THREE.FogExp2(0x202326, 0.00055);
+
+  const initMw = Math.max(container.clientWidth || 0, 960);
+  const initMh = Math.max(container.clientHeight || 0, 640);
+  window.mapCamera = mapCamera = new THREE.PerspectiveCamera(60, initMw / initMh, 1.0, 5000);
+  mapCamera.position.set(0, 140, 220);
+
+  mapRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  mapRenderer.outputEncoding = THREE.sRGBEncoding;
+  mapRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+  mapRenderer.toneMappingExposure = 1.25;
+  mapRenderer.setSize(initMw, initMh, false);
+  mapRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  mapRenderer.domElement.style.cssText = 'width:100%;height:100%;display:block;';
+  container.appendChild(mapRenderer.domElement);
+
+  window.mapRenderer = mapRenderer;
+  window.currentLevel = getCurrentLevel();
+  window.editorMode = 'translate';
+  mapControls = new THREE.OrbitControls(mapCamera, mapRenderer.domElement);
+  window.mapControls = mapControls;
+  mapControls.enableDamping = true;
+  mapControls.dampingFactor = 0.08;
+  mapControls.minDistance = 0.4;
+  mapControls.maxDistance = 2500;
+  mapControls.zoomSpeed = 0.9;
+  mapControls.screenSpacePanning = true;
+  mapControls.mouseButtons.RIGHT = -1;
+
+  const hemiLight = new THREE.HemisphereLight(0xe9e7de, 0x3a4234, 1.0);
+  mapScene.add(hemiLight);
+  const dirLight = new THREE.DirectionalLight(0xfff4e0, 0.8);
+  dirLight.position.set(300, 600, 250);
+  mapScene.add(dirLight);
+  const dirLight2 = new THREE.DirectionalLight(0x8ab8b8, 0.3);
+  dirLight2.position.set(-300, 400, -250);
+  mapScene.add(dirLight2);
+
+  raycaster = new THREE.Raycaster();
+  raycaster.params.Points.threshold = 0.65;
+  raycaster.params.Line.threshold = 0.85;
+  const mouse = new THREE.Vector2();
+
+  window.transformControl = transformControl = new THREE.TransformControls(mapCamera, mapRenderer.domElement);
+  transformControl.setSize(1.15);
+  applyGizmoSpace(window.studioStorageGet('anomaly_studio_gizmo_space', 'world') || 'world');
+  window._transformDragging = false;
+  window._lastTransformDragEnd = 0;
+  transformControl.addEventListener('dragging-changed', (event) => {
+    const dragObj = transformControl.object;
+    const isStudioPlaced = Boolean(dragObj?.userData?.studioObjectId);
+    if (isStudioPlaced) {
+      if (event.value) {
+        window._transformDragging = true;
+        mapControls.enabled = false;
+        if (typeof window.beginStudioObjectGizmoDrag === 'function') {
+          if (!window.beginStudioObjectGizmoDrag(dragObj)) {
+            transformControl.detach();
+            mapControls.enabled = true;
+            window._transformDragging = false;
+          }
+        }
+      } else {
+        if (typeof window.commitStudioObjectGizmoTransform === 'function') {
+          window.commitStudioObjectGizmoTransform(dragObj);
+        }
+        window._transformDragging = false;
+        window._lastTransformDragEnd = performance.now();
+        mapControls.enabled = true;
+      }
+      return;
+    }
+    window._transformDragging = Boolean(event.value);
+    if (!event.value) window._lastTransformDragEnd = performance.now();
+    mapControls.enabled = !event.value;
+    if (event.value) {
+      window.pushUndoSnapshot?.(`Transform (${transformControl.getMode()})`);
+    } else {
+      window.triggerAutoSaveSpawns?.();
+    }
+    if (!event.value && window._pendingGizmoReattach && transformControl && window.editorMode !== 'place') {
+      const pending = window._pendingGizmoReattach;
+      window._pendingGizmoReattach = null;
+      transformControl.attach(pending);
+    }
+  });
+  transformControl.addEventListener('change', () => {
+    if (!window._transformDragging) return;
+    const isHorizDrag = transformControl.getMode() === 'translate' && ['X', 'Z', 'XZ'].includes(transformControl.axis || '');
+    const autoGround = Boolean(document.getElementById('chkCformSnap3D')?.checked || document.getElementById('chkSdkNormalAlign')?.checked || document.getElementById('chkSdkVertexSnap')?.checked);
+    if (isHorizDrag && autoGround && transformControl.object && typeof gizmo.raycastGroundAt === 'function') {
+      const o = transformControl.object;
+      const halfH = o.userData?.isMarkerSphere ? 1.2 : 0;
+      const hit = gizmo.raycastGroundAt(o.position.x, o.position.y - halfH, o.position.z);
+      if (hit) {
+        o.position.y = Number((hit.point.y + halfH).toFixed(3));
+        const skipNormalForPlaced = Boolean(o.userData?.studioObjectId);
+        if (document.getElementById('chkSdkNormalAlign')?.checked && hit.face && !skipNormalForPlaced) {
+          gizmo.alignThreeObjectToNormal(o, hit.face.normal, o.rotation.y);
+        }
+      }
+    }
+    if (transformControl.object && transformControl.object.userData?.studioObjectId) {
+      if (typeof window.syncStudioObjectGizmoLive === 'function') {
+        window.syncStudioObjectGizmoLive(transformControl.object);
+      }
+      return;
+    }
+    if (transformControl.object && getSelectedSpawnIndex() >= 0 && getCurrentSpawns()[getSelectedSpawnIndex()]) {
+      const obj = transformControl.object;
+      const sp = getCurrentSpawns()[getSelectedSpawnIndex()];
+      sp.position = [
+        Number(obj.position.x.toFixed(3)),
+        Number((obj.position.y - (obj.userData.isMarkerSphere ? 1.2 : 0)).toFixed(3)),
+        Number(obj.position.z.toFixed(3))
+      ];
+      sp.rotation = sp.angle = [
+        Number(obj.rotation.x.toFixed(3)),
+        Number(obj.rotation.y.toFixed(3)),
+        Number(obj.rotation.z.toFixed(3))
+      ];
+      document.getElementById('inspPosX').value = sp.position[0];
+      document.getElementById('inspPosY').value = sp.position[1];
+      document.getElementById('inspPosZ').value = sp.position[2];
+      document.getElementById('inspRotX').value = Number((sp.rotation[0] * (180 / Math.PI)).toFixed(1));
+      document.getElementById('inspRotY').value = Number((sp.rotation[1] * (180 / Math.PI)).toFixed(1));
+      document.getElementById('inspRotZ').value = Number((sp.rotation[2] * (180 / Math.PI)).toFixed(1));
+      window.syncSpawn3DAndMarkerPositions?.(getSelectedSpawnIndex());
+    }
+  });
+  mapScene.add(transformControl);
+  applyGridSnap(document.getElementById('gridSnapSelect')?.value || '0.5');
+
+  const hlGeom = new THREE.BufferGeometry();
+  hlGeom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+  const hlMat = new THREE.MeshBasicMaterial({ color: 0xc58a3a, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.75 });
+  const highlightTriMesh = new THREE.Mesh(hlGeom, hlMat);
+  highlightTriMesh.visible = false;
+  highlightTriMesh.renderOrder = 999;
+  mapScene.add(highlightTriMesh);
+  window.highlightTriMesh = highlightTriMesh;
+
+  const ringGeom = new THREE.RingGeometry(1.4, 1.85, 32);
+  ringGeom.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xa9b287, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 });
+  const selectionRingMesh = new THREE.Mesh(ringGeom, ringMat);
+  selectionRingMesh.visible = false;
+  selectionRingMesh.renderOrder = 998;
+  mapScene.add(selectionRingMesh);
+  window.selectionRingMesh = selectionRingMesh;
+
+  const hoverGeom = new THREE.RingGeometry(0.85, 1.1, 32);
+  hoverGeom.rotateX(-Math.PI / 2);
+  const hoverMat = new THREE.MeshBasicMaterial({ color: 0xd6a055, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 });
+  const hoverRingMesh = new THREE.Mesh(hoverGeom, hoverMat);
+  hoverRingMesh.visible = false;
+  hoverRingMesh.renderOrder = 997;
+  mapScene.add(hoverRingMesh);
+  window.hoverRingMesh = hoverRingMesh;
+  window.studioHover = null;
+
+  mapRenderer.domElement.addEventListener('pointerdown', (e) => {
+    window.pointerDownPos = { x: e.clientX, y: e.clientY };
+  });
+  mapRenderer.domElement.addEventListener('pointerup', onMapPointerUp);
+  mapRenderer.domElement.addEventListener('pointermove', onMapPointerMove);
+  mapRenderer.domElement.addEventListener('pointerleave', () => clearStudioHover());
+
+  const flyKeys = {};
+  let rmbFlyActive = false;
+  let rmbFlyLast = null;
+  window.studioRmbFlyActive = () => rmbFlyActive;
+  const FLY_CODES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'];
+  const endRmbFly = () => {
+    rmbFlyActive = false;
+    rmbFlyLast = null;
+    FLY_CODES.forEach(k => { flyKeys[k] = false; });
+  };
+  mapRenderer.domElement.addEventListener('pointerdown', (e) => {
+    if (e.button !== 2) return;
+    if (window.studioPlayMode && window.studioPlayMode.active) return;
+    rmbFlyActive = true;
+    rmbFlyLast = { x: e.clientX, y: e.clientY };
+    clearStudioHover();
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!rmbFlyActive || !rmbFlyLast) return;
+    const dx = e.clientX - rmbFlyLast.x;
+    const dy = e.clientY - rmbFlyLast.y;
+    rmbFlyLast = { x: e.clientX, y: e.clientY };
+    if (!dx && !dy) return;
+    const dir = new THREE.Vector3();
+    mapCamera.getWorldDirection(dir);
+    let yaw = Math.atan2(-dir.x, -dir.z);
+    let pitch = Math.asin(Math.max(-1, Math.min(1, dir.y)));
+    yaw -= dx * 0.0035;
+    pitch -= dy * 0.0035;
+    const maxPitch = 89 * Math.PI / 180;
+    pitch = Math.max(-maxPitch, Math.min(maxPitch, pitch));
+    const look = new THREE.Vector3(
+      -Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      -Math.cos(yaw) * Math.cos(pitch)
+    );
+    const pivotDist = Math.min(35.0, Math.max(12.0,
+      mapCamera.position.distanceTo(mapControls.target)));
+    mapControls.target.copy(mapCamera.position).addScaledVector(look, pivotDist);
+    mapCamera.lookAt(mapControls.target);
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (e.button === 2) endRmbFly();
+  });
+  mapRenderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('blur', () => {
+    Object.keys(flyKeys).forEach(k => delete flyKeys[k]);
+    endRmbFly();
+  });
+  window.addEventListener('keyup', (e) => {
+    flyKeys[e.code] = false;
+  });
+
+  window.addEventListener('keydown', (e) => {
+    const ae = document.activeElement;
+    const isEditableTarget = Boolean(ae && (['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName) || ae.isContentEditable));
+    if (isEditableTarget) return;
+    const mapTabActive = Boolean(document.getElementById('tab-map')?.classList.contains('active'));
+
+    if (e.ctrlKey || e.metaKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' || k === 'y') {
+        e.preventDefault();
+        const redo = k === 'y' || e.shiftKey;
+        if (redo && typeof window.triggerStudioRedo === 'function') {
+          window.triggerStudioRedo();
+        } else if (!redo && typeof window.triggerStudioUndo === 'function') {
+          window.triggerStudioUndo();
+        }
+        return;
+      }
+      if (!mapTabActive) return;
+      if (k === 'd') { e.preventDefault(); window.duplicateSelectedSpawn?.(); return; }
+      if (k === 'c') {
+        if (window.getSelection && String(window.getSelection())) return;
+        if (window.effectiveSelectedPlacedIds
+            && window.effectiveSelectedPlacedIds().length) {
+          e.preventDefault();
+          window.copySelectedPlacedGroup?.();
+        }
+        return;
+      }
+      if (k === 'v') {
+        if (window.studioPlacedClipboard
+            && window.studioPlacedClipboard.objects.length) {
+          e.preventDefault();
+          window.pastePlacedClipboard?.();
+        }
+        return;
+      }
+      if (k === 'a') {
+        e.preventDefault();
+        window.selectAllPlacedObjects?.();
+        return;
+      }
+      if (k === 's') { e.preventDefault(); window.saveCurrentSpawns?.(); return; }
+      return;
+    }
+
+    if (!mapTabActive) return;
+
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      window.deleteSelectedSpawn?.();
+      return;
+    }
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].includes(e.code)) {
+      e.preventDefault();
+      flyKeys[e.code] = true;
+      return;
+    }
+    if (e.key === 'Shift') flyKeys[e.code] = true;
+
+    if (rmbFlyActive && FLY_CODES.includes(e.code)) {
+      e.preventDefault();
+      flyKeys[e.code] = true;
+      return;
+    }
+
+    const keyLower = e.key.toLowerCase();
+    if (e.altKey && keyLower === 'w') {
+      e.preventDefault();
+      const chk = document.getElementById('chkWireframe');
+      if (chk) { chk.checked = !chk.checked; toggleMapLayers(); }
+      return;
+    }
+
+    if (window.editorMode === 'place' && (keyLower === 'q' || keyLower === 'e')) {
+      if (typeof window.rotateStudioGhost === 'function') {
+        window.rotateStudioGhost(keyLower === 'q' ? -15 : 15);
+      } else {
+        window.studioGhostRotY = (((window.studioGhostRotY || 0) + (keyLower === 'q' ? -15 : 15)) % 360 + 360) % 360;
+      }
+      return;
+    }
+
+    if (keyLower === 'w' || e.key === '1') gizmo.setGizmoMode('translate');
+    else if (keyLower === 'e' || e.key === '2') gizmo.setGizmoMode('rotate');
+    else if (keyLower === 's' || e.key === '4') gizmo.setGizmoMode('scale');
+    else if (keyLower === 'r' || e.key === '3') gizmo.setGizmoMode('place');
+    else if (keyLower === 'g') window.snapSelectedSpawnToGround?.();
+    else if (keyLower === 'n') {
+      const cn = document.getElementById('chkSdkNormalAlign');
+      if (cn) { cn.checked = !cn.checked; window.snapSelectedSpawnToGround?.(); }
+    }
+    else if (keyLower === 'f') {
+      window.focusStudioSelection?.();
+    } else if (keyLower === 'v') {
+      const m = document.getElementById('layerDropdownMenu');
+      if (m) m.style.display = m.style.display === 'grid' ? 'none' : 'grid';
+    } else if (keyLower === 'z') {
+      const chk = document.getElementById('chkAI');
+      if (chk) { chk.checked = !chk.checked; toggleMapLayers(); }
+    } else if (e.key === 'Home') {
+      resetCamera();
+    } else if (e.key === 'F5') {
+      // Handled by studio_play_mode.js (Play-in-Editor)
+    } else if (keyLower === 'm') {
+      document.getElementById('btn3DRuler')?.click();
+    } else if (keyLower === 'h' || e.key === '?') {
+      if (typeof window.toggleShortcutsModal === 'function') window.toggleShortcutsModal();
+    } else if (e.key === 'Escape') {
+      if (window.editorMode === 'place') gizmo.setGizmoMode('translate');
+      if (transformControl) transformControl.detach();
+      const lm = document.getElementById('layerDropdownMenu');
+      if (lm) lm.style.display = 'none';
+      const sm = document.getElementById('shortcutsModal');
+      if (sm) sm.style.display = 'none';
+    }
+  });
+
+  let _resizeRaf = 0, _lastMapW = 0, _lastMapH = 0, _lastOgfW = 0, _lastOgfH = 0;
+  window.addEventListener('resize', () => {
+    if (_resizeRaf) cancelAnimationFrame(_resizeRaf);
+    _resizeRaf = requestAnimationFrame(() => {
+      _resizeRaf = 0;
+      const mw = container.clientWidth, mh = container.clientHeight;
+      if (mapCamera && mapRenderer && mw > 0 && mh > 0
+          && (Math.abs(mw - _lastMapW) > 1 || Math.abs(mh - _lastMapH) > 1)) {
+        _lastMapW = mw; _lastMapH = mh;
+        mapCamera.aspect = mw / mh;
+        mapCamera.updateProjectionMatrix();
+        mapRenderer.setSize(mw, mh, false);
+      }
+      const oc = document.getElementById('ogfCanvas');
+      const ogfCamera = window.ogfCamera;
+      const ogfRenderer = window.ogfRenderer;
+      if (oc && ogfCamera && ogfRenderer) {
+        const ow = oc.clientWidth, oh = oc.clientHeight;
+        if (ow > 0 && oh > 0 && (Math.abs(ow - _lastOgfW) > 1 || Math.abs(oh - _lastOgfH) > 1)) {
+          _lastOgfW = ow; _lastOgfH = oh;
+          ogfCamera.aspect = ow / oh;
+          ogfCamera.updateProjectionMatrix();
+          ogfRenderer.setSize(ow, oh, false);
+        }
+      }
+    });
+  });
+
+  const flyForward = new THREE.Vector3();
+  const flyRight = new THREE.Vector3();
+  const flyMove = new THREE.Vector3();
+  const worldUp = new THREE.Vector3(0, 1, 0);
+
+  let lastEditorAnimTime = performance.now();
+  let _fpsFrames = 0, _fpsWindowStart = performance.now();
+  window.__editorFps = null;
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, Math.max(0.001, ((now || performance.now()) - lastEditorAnimTime) / 1000));
+    lastEditorAnimTime = now || performance.now();
+    const _fpsMapActive = Boolean(document.getElementById('tab-map')?.classList.contains('active'));
+    if (!_fpsMapActive) {
+      _fpsFrames = 0;
+      _fpsWindowStart = lastEditorAnimTime;
+      window.__editorFps = null;
+    } else {
+      _fpsFrames += 1;
+    }
+    const _fpsElapsed = lastEditorAnimTime - _fpsWindowStart;
+    if (_fpsMapActive && _fpsElapsed >= 500) {
+      const fps = _fpsFrames * 1000 / _fpsElapsed;
+      window.__editorFps = fps;
+      const el = document.getElementById('fpsOverlay');
+      if (el) el.textContent = fps < 1 ? `FPS: <1 (${(1000 / fps).toFixed(0)} ms)` : `FPS: ${fps.toFixed(0)} (${(1000 / fps).toFixed(1)} ms)`;
+      _fpsFrames = 0;
+      _fpsWindowStart = lastEditorAnimTime;
+    }
+    const isPieActive = Boolean(window.studioPlayMode && window.studioPlayMode.active);
+    if (!isPieActive &&
+        !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) &&
+        document.getElementById('tab-map')?.classList.contains('active')) {
+      const fwd = (flyKeys['ArrowUp'] ? 1 : 0) - (flyKeys['ArrowDown'] ? 1 : 0)
+        + (rmbFlyActive ? (flyKeys['KeyW'] ? 1 : 0) - (flyKeys['KeyS'] ? 1 : 0) : 0);
+      const str = (flyKeys['ArrowRight'] ? 1 : 0) - (flyKeys['ArrowLeft'] ? 1 : 0)
+        + (rmbFlyActive ? (flyKeys['KeyD'] ? 1 : 0) - (flyKeys['KeyA'] ? 1 : 0) : 0);
+      const vrt = (flyKeys['PageUp'] ? 1 : 0) - (flyKeys['PageDown'] ? 1 : 0)
+        + (rmbFlyActive ? (flyKeys['KeyE'] ? 1 : 0) - (flyKeys['KeyQ'] ? 1 : 0) : 0);
+      if (fwd !== 0 || str !== 0 || vrt !== 0) {
+        const fast = flyKeys['ShiftLeft'] || flyKeys['ShiftRight'];
+        const speed = (fast ? 95.0 : 32.0) * dt;
+        mapCamera.getWorldDirection(flyForward);
+        flyRight.crossVectors(flyForward, worldUp).normalize();
+        flyMove.set(0, 0, 0);
+        if (fwd !== 0) flyMove.addScaledVector(flyForward, fwd * speed);
+        if (str !== 0) flyMove.addScaledVector(flyRight, str * speed);
+        if (vrt !== 0) flyMove.addScaledVector(worldUp, vrt * speed);
+        mapCamera.position.add(flyMove);
+        const curOrbitDist = mapCamera.position.distanceTo(mapControls.target);
+        const pivotDist = Math.min(35.0, Math.max(12.0, curOrbitDist));
+        mapControls.target.copy(mapCamera.position).addScaledVector(flyForward, pivotDist);
+      }
+    }
+    if (!isPieActive && mapControls && mapControls.enabled) {
+      mapControls.update();
+    }
+    if (mapCamera && mapControls) {
+      const orbitDist = mapCamera.position.distanceTo(mapControls.target);
+      const wantNear = Math.min(1.0, Math.max(0.1, orbitDist / 200));
+      if (Math.abs(mapCamera.near - wantNear) / wantNear > 0.2) {
+        mapCamera.near = wantNear;
+        mapCamera.updateProjectionMatrix();
+      }
+    }
+    const isMapTabActive = Boolean(document.getElementById('tab-map')?.classList.contains('active'));
+    const isOgfTabActive = Boolean(document.getElementById('tab-ogf')?.classList.contains('active'));
+    if (isMapTabActive) {
+      mapRenderer.render(mapScene, mapCamera);
+    } else if (isOgfTabActive && window.ogfControls && window.ogfRenderer && window.ogfScene && window.ogfCamera) {
+      window.ogfControls.update();
+      window.ogfRenderer.render(window.ogfScene, window.ogfCamera);
+    }
+    publishMapSpawnBridge();
+  }
+  animate();
+}

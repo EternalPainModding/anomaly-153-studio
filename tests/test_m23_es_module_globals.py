@@ -27,11 +27,14 @@ class TestEsModuleGlobalBridges(unittest.TestCase):
 
     def test_map_viewport_does_not_own_duplicate_ogf_state(self):
         shell = read_mod("map_viewport.js")
+        init = read_mod("map_viewport_init.js")
+        boot = read_mod("map_viewport_bootstrap.js")
         store = read_mod("map_viewport_store.js")
         self.assertNotIn("let ogfScene", shell)
-        self.assertIn("window.initOgf3D?.()", shell)
-        self.assertIn("publishMapSpawnBridge", shell)
-        self.assertIn("installMapSpawnWindowAccessors", shell)
+        # initApp (bootstrap) boots the viewport; initMap3D creates the scene.
+        self.assertIn("window.initOgf3D?.()", boot)
+        self.assertIn("publishMapSpawnBridge", init)
+        self.assertIn("installMapSpawnWindowAccessors", init)
         # syncMapSpawnStoreFromLocals lives in the store bridge, not the shell.
         self.assertIn("syncMapSpawnStoreFromLocals", store)
         self.assertNotRegex(shell, r"window\.currentSpawns\s*=")

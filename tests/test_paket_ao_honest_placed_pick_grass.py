@@ -260,9 +260,10 @@ class TestWiringPins(unittest.TestCase):
         # (extracted from map_viewport.js's getThreeTexture).
         self.assertIn("_texPlaceholderToastShown", mtc)
         self.assertIn("grey checker placeholder", mtc)
-        # map_viewport.js delegates texture loading to the module.
+        # map_viewport.js delegates texture loading to the module
+        # (map_viewport_render.js is the live consumer of map_texture_cache.js).
         self.assertIn("from \"./map_texture_cache.js\"",
-                      read("modules/map_viewport.js"))
+                      (ROOT / "frontend" / "modules" / "map_viewport_render.js").read_text(encoding="utf-8"))
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).

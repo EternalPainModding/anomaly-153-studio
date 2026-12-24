@@ -6,6 +6,7 @@
  */
 (function () {
   'use strict';
+  const path = require('path');
 
   var passed = 0;
   var failed = 0;
@@ -32,7 +33,7 @@
   var window = globalThis;
 
   (async function main() {
-    mod = await import('/media/Main/anomaly-studio-cleanroom/frontend/modules/map_texture_cache.js');
+    mod = await import(path.join(__dirname, '..', 'frontend/modules/map_texture_cache.js'));
 
     // 1. Module loads headless under Node and exports the expected helpers.
     check('module loads headless under Node', mod !== null);

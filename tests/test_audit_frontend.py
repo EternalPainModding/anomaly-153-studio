@@ -283,9 +283,14 @@ class Test3dBugs(unittest.TestCase):
         fn = fn[: fn.index("\n}\n")]
         self.assertIn("getSpawnOgfGroup()", fn)
         self.assertIn("studioPlacementGroup3D", fn)
-        # Shell still invokes toggleMapLayers() from the keydown/QA handlers.
+        # Shell still invokes toggleMapLayers() from the keydown/QA handlers,
+        # now living in the extracted init modules.
+        MVP_INIT = read("modules/map_viewport_init.js")
+        MVP_BOOT = read("modules/map_viewport_bootstrap.js")
+        self.assertIn("toggleMapLayers();", MVP_INIT)
+        self.assertIn("toggleMapLayers();", MVP_BOOT)
+        # Shell delegates live to the module.
         MVP = read("modules/map_viewport.js")
-        self.assertGreaterEqual(MVP.count("toggleMapLayers();"), 3)
         self.assertIn("window.toggleMapLayers = toggleMapLayers", MVP)
 
     def test_texture_toggle_honest_label(self):
@@ -644,6 +649,7 @@ class TestGizmoTransformExtracted(unittest.TestCase):
     def test_gizmo_transform_lives_in_its_own_module(self):
         MOD = read("modules/gizmo_transform.js")
         MVP = read("modules/map_viewport.js")
+        MVP_INIT = read("modules/map_viewport_init.js")
         # Single implementation: factory + gizmo helpers live in the module.
         self.assertIn("export function createStudioGizmoTransform", MOD)
         self.assertIn("applySdkAxisLock", MOD)
@@ -669,19 +675,19 @@ class TestGizmoTransformExtracted(unittest.TestCase):
         # The legacy window names stay wired as thin delegates to the module.
         # setGizmoMode delegates to gizmo.setGizmoMode (guarded; it no longer
         # references the removed local `setGizmoMode` binding).
-        self.assertIn("window.applySdkAxisLock = gizmo.applySdkAxisLock", MVP)
-        self.assertIn("window.setGizmoMode = (mode) => {", MVP)
-        self.assertIn("gizmo?.setGizmoMode", MVP)
-        self.assertIn("gizmo.setGizmoMode(mode)", MVP)
+        self.assertIn("window.applySdkAxisLock = gizmo.applySdkAxisLock", MVP_INIT)
+        self.assertIn("window.setGizmoMode = (mode) => {", MVP_INIT)
+        self.assertIn("gizmo?.setGizmoMode", MVP_INIT)
+        self.assertIn("gizmo.setGizmoMode(mode)", MVP_INIT)
         self.assertNotIn("window.setGizmoMode = setGizmoMode;", MVP)
-        self.assertIn("window.raycastGroundAt = gizmo.raycastGroundAt", MVP)
-        self.assertIn("window.alignThreeObjectToNormal = gizmo.alignThreeObjectToNormal", MVP)
-        self.assertIn("window.fetchAiNodeSnap = gizmo.fetchAiNodeSnap", MVP)
+        self.assertIn("window.raycastGroundAt = gizmo.raycastGroundAt", MVP_INIT)
+        self.assertIn("window.alignThreeObjectToNormal = gizmo.alignThreeObjectToNormal", MVP_INIT)
+        self.assertIn("window.fetchAiNodeSnap = gizmo.fetchAiNodeSnap", MVP_INIT)
         # snapSelectedSpawnToGround (kept in the viewport) delegates to the
         # module's window.gizmo helpers; the viewport itself calls raycastGroundAt
         # and alignThreeObjectToNormal on the live gizmo instance during drag.
-        self.assertIn("gizmo.raycastGroundAt(", MVP)
-        self.assertIn("gizmo.alignThreeObjectToNormal(", MVP)
+        self.assertIn("gizmo.raycastGroundAt(", MVP_INIT)
+        self.assertIn("gizmo.alignThreeObjectToNormal(", MVP_INIT)
         # The state module consumes window.gizmo.raycastGroundAt for snap-to-ground.
         MOD_STATE = read("modules/map_viewport_inspector.js")
         self.assertIn("window.gizmo.raycastGroundAt(", MOD_STATE)
