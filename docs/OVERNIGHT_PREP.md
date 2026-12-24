@@ -105,3 +105,21 @@ Scope: read `FEATURE_ROADMAP.md` only; list still-open parts. Do **not** impleme
 - `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed** (unchanged from Pack 2 baseline; no test weakened or skipped). Full output read with `cat` (`/tmp/opencode/pack2_full_tests.log`), not `tail`.
 - `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed.
 
+---
+
+## Pack 7 — `ltx_editor_tab.js` loaded once only (this round)
+
+Scope: confirm `frontend/index.html` on `nemo-docs-side` does **not** load `ltx_editor_tab.js` twice; compare with `frontend/modules/index_app.js`; remove only a duplicate script tag if one exists; record here.
+
+### Code-level confirmation
+
+- **`frontend/index.html`:** `grep ltx_editor_tab frontend/index.html` → **zero matches**. No `<script src="...ltx_editor_tab.js">` and no inline import. `index.html` loads the aggregator only, at line 425: `<script type="module" src="/modules/index_app.js?v=m23_slice_30"></script>`.
+- **`frontend/modules/index_app.js`:** line 8 is `import "./ltx_editor_tab.js";` — exactly one import of `ltx_editor_tab.js`. The other index lines import `studio_bootstrap.js` (5), `ogf_viewer_tab.js` (6), `map_viewport.js` (7), `db0_packer_tab.js` (9).
+- **No duplicate to remove:** `index.html` does not load `ltx_editor_tab.js` at all, directly or by script tag, so there is no duplicate script tag to remove. Nothing in `frontend/index.html` was changed.
+- **Module is valid:** `node --check frontend/modules/ltx_editor_tab.js` → OK (no syntax errors).
+- **Single load path:** `ltx_editor_tab.js` is loaded exactly once, via `index.html` → `index_app.js` (line 8) → `./ltx_editor_tab.js`. `window.validateLtx` / `window.loadLtxFile` exposed inside `ltx_editor_tab.js` remain intact and unchanged.
+
+### Result
+
+**Pack 7 green — no duplicate `ltx_editor_tab.js` load.** `frontend/index.html` loads `ltx_editor_tab.js` zero times directly and exactly once transitively through `frontend/modules/index_app.js:8`. No script tag removed (none existed). `node --check` on `ltx_editor_tab.js` passes. Report recorded in `docs/OVERNIGHT_PREP.md`; no product/test/cli code touched.
+
