@@ -163,3 +163,39 @@ Scope: run `python3 -m unittest tests.test_audit_frontend` standalone (not the f
 
 **Pack 8 green.** Only this report (`docs/OVERNIGHT_PREP.md`) changed; no frontend/backend/product code touched.
 
+---
+
+## Pack 9 — Run the release gate check and record it (this round)
+
+Scope: run `python3 cli/release_gate_check.py`, read the whole output, append the result here. Do not change release files unless the failure is caused by the copied changes.
+
+### Command and full output
+
+Run from repo root:
+
+```
+python3 cli/release_gate_check.py > /tmp/opencode/pack9_gate.log 2>&1
+```
+
+Full output (read with `cat`, not tail):
+
+```
+[STAGE 1 PASS] Static Gate: 444 tracked files verified
+(0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts,
+0 emojis in frontend, EternalPain credit verified).
+```
+
+Exit code: `0`. Full log saved to `/tmp/opencode/pack9_gate.log`.
+
+### Result
+
+**[STAGE 1 PASS]** — the static release gate passes. `cli/release_gate_check.py` verified all 444 tracked files with:
+- 0 bundled game assets
+- 0 symlinks
+- 0 forbidden handles
+- 0 German umlauts in frontend
+- 0 emojis in frontend
+- EternalPain credit verified in `README.md`/`CHANGELOG.md`/`CREDITS.md`
+
+No release files were changed: there is no failure, and none is caused by copied changes, so per Pack 9 rules nothing under `cli/` or any release file was touched. The gate remains green on `nemo-docs-side`.
+
