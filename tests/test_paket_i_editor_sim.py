@@ -249,8 +249,12 @@ class TestFrontendWiring(unittest.TestCase):
             self.assertIn(token, self.pro)
 
     def test_spawn_search_multi_token(self):
-        self.assertIn("story_id", self.index)
-        self.assertIn("tokens.every", self.index)
+        # Spawn search token matching lives in map_viewport_state.js; the
+        # shell only delegates to it live.
+        state = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(
+            encoding="utf-8")
+        self.assertIn("story_id", state)
+        self.assertIn("tokens.every", state)
 
 
 @unittest.skipUnless(shutil.which("node"), "node not available")

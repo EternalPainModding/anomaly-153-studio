@@ -248,27 +248,29 @@ class FrontendDecoderRoundtripTests(unittest.TestCase):
 
 class FrontendWiringTests(unittest.TestCase):
     def test_index_packed_stats_and_decoder_constants(self):
-        index = read_shell_js()
-        self.assertIn("cformIndexPacked: cform.indexPacked", index)
+        level = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(
+            encoding="utf-8")
+        self.assertIn("cformIndexPacked: cform.indexPacked", level)
         decoder = (ROOT / "frontend" / "payload_decode.js").read_text(
             encoding="utf-8")
         self.assertIn("CFORM_MAGIC_V4", decoder)
         self.assertIn("decodeVarintIndices", decoder)
 
     def test_cold_start_prefetch_and_progress_wiring(self):
-        index = read_shell_js()
+        level = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(
+            encoding="utf-8")
         # Splat fetch starts before the main payload fetches, atlas
         # loads start before computeVertexNormals (both used to add
         # their cold build time serially at the end).
-        self.assertLess(index.index("_splatTexPromise = new Promise"),
-                        index.index("fetch(`/api/level_cform_bin/"))
-        self.assertLess(index.index("level_geom_atlas?level="),
-                        index.index("fullGeom.computeVertexNormals()"))
+        self.assertLess(level.index("_splatTexPromise = new Promise"),
+                        level.index("fetch(`/api/level_cform_bin/"))
+        self.assertLess(level.index("level_geom_atlas?level="),
+                        level.index("fullGeom.computeVertexNormals()"))
         # Honest progress: phase + pending texture count, no fake %.
-        self.assertIn("__pendingLevelTextures", index)
+        self.assertIn("__pendingLevelTextures", level)
         self.assertIn("loading textures (${_pendingTextures} pending",
-                      index)
-        self.assertNotIn("Loading 100% full-resolution", index)
+                      level)
+        self.assertNotIn("Loading 100% full-resolution", level)
 
 
 class ColdStartBackendTests(unittest.TestCase):

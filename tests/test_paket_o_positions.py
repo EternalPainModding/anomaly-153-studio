@@ -35,6 +35,12 @@ sys.path.insert(0, str(ROOT / "backend"))
 import cform_service  # noqa: E402
 import level_geometry  # noqa: E402
 
+FE = ROOT / "frontend"
+
+
+def read(name):
+    return (FE / name).read_text(encoding="utf-8")
+
 
 def _load_paket_f():
     spec = importlib.util.spec_from_file_location(
@@ -312,11 +318,11 @@ class AddonMountMarkerTests(unittest.TestCase):
 
 class FrontendWiringTests(unittest.TestCase):
     def test_pos_packed_stats_and_decoder_constants(self):
-        index = read_shell_js()
+        level = read("modules/map_viewport_level.js")
         # Paket P moved geom decode earlier (_geomEarly); the
         # reported stat is unchanged.
-        self.assertIn("geomPosPacked: _geomEarly.posPacked", index)
-        self.assertIn("cformPosPacked: cform.posPacked", index)
+        self.assertIn("geomPosPacked: _geomEarly.posPacked", level)
+        self.assertIn("cformPosPacked: cform.posPacked", level)
         decoder = (ROOT / "frontend" / "payload_decode.js").read_text(
             encoding="utf-8")
         self.assertIn("var POS_BLOCK_VERTS = 64;", decoder)

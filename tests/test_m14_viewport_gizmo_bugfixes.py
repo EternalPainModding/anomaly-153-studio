@@ -41,6 +41,7 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.index = read_shell_js()
+        cls.state = read("modules/map_viewport_state.js")
         cls.v010 = read_v010_alpha_js()
         cls.static_visual = read("modules/static_level_visual.js")
 
@@ -111,7 +112,7 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
         # the root userData (esp. `visual`) so
         # refreshSpawn3DOgfSceneAfterHistory() does not treat re-loaded
         # models as stale and dispose them.
-        spawn = section(self.index, "async function spawnSingle3DOgfInMap",
+        spawn = section(self.state, "async function spawnSingle3DOgfInMap",
                         "async function loadSpawn3DModelsBatch")
         self.assertIn(
             "obj.userData = { ...obj.userData, spawnIndex: index, visual: sp.visual };",
@@ -125,7 +126,7 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
     def test_ogf_load_defers_gizmo_reattach_while_dragging(self):
         # Late OGF load must not re-attach the gizmo mid-drag; it defers
         # via window._pendingGizmoReattach and applies it on drag end.
-        spawn = section(self.index, "async function spawnSingle3DOgfInMap",
+        spawn = section(self.state, "async function spawnSingle3DOgfInMap",
                         "async function loadSpawn3DModelsBatch")
         self.assertIn("if (window._transformDragging) {", spawn)
         self.assertIn("window._pendingGizmoReattach = obj;", spawn)
@@ -133,7 +134,7 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
                        "transformControl.addEventListener('dragging-changed',",
                        "transformControl.addEventListener('change',")
         self.assertIn("window._pendingGizmoReattach && transformControl && "
-                      "editorMode !== 'place'", drag)
+                      "window.editorMode !== 'place'", drag)
         self.assertIn("transformControl.attach(pending);", drag)
 
     # ---- §2.4: Preserve normal alignment (N) / rotation on Move save ----
@@ -144,7 +145,7 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
         # normal-align pitch/roll from Move mode is not dropped on save.
         change = section(self.index,
                          "transformControl.addEventListener('change',",
-                         "function onToggleSpawnModels")
+                         "mapScene.add(transformControl);")
         self.assertIn("sp.rotation = sp.angle = [", change)
         self.assertIn("Number(obj.rotation.x.toFixed(3))", change)
         self.assertIn("Number(obj.rotation.y.toFixed(3))", change)

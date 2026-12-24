@@ -13,7 +13,10 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INDEX = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-MAP = (ROOT / "frontend" / "modules" / "map_viewport.js").read_text(encoding="utf-8")
+STATE = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(
+    encoding="utf-8")
+LVL = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(
+    encoding="utf-8")
 
 
 class TestM32InspectorEmptyState(unittest.TestCase):
@@ -41,25 +44,28 @@ class TestM32InspectorEmptyState(unittest.TestCase):
         self.assertIn('id="btnDeleteSpawn"', INDEX)
 
     def test_clear_selector_hides_fields_shows_empty_state(self):
-        # clearInspector() must hide the edit fields and reveal the empty state.
-        self.assertIn("editFields.style.display = 'none'", MAP)
-        self.assertIn("emptyState.style.display = ''", MAP)
-        self.assertIn("btnDel.disabled = true", MAP)
+        # clearInspector() (map_viewport_state.js) hides the edit fields and
+        # reveals the empty state.
+        self.assertIn("editFields.style.display = 'none'", STATE)
+        self.assertIn("emptyState.style.display = ''", STATE)
+        self.assertIn("btnDel.disabled = true", STATE)
 
     def test_select_spawn_shows_fields_hides_empty_state(self):
-        # selectSpawn() must show the edit fields and hide the empty state.
-        self.assertIn("editFields.style.display = ''", MAP)
-        self.assertIn("emptyState.style.display = 'none'", MAP)
+        # selectSpawn() (map_viewport_state.js) shows the edit fields and
+        # hides the empty state.
+        self.assertIn("editFields.style.display = ''", STATE)
+        self.assertIn("emptyState.style.display = 'none'", STATE)
 
     def test_level_load_resets_selection_inspector_and_store(self):
         # Switching levels must reset selectedSpawnIndex, clear the Inspector,
         # and clear the shared studioStore selection so no stale spawn from the
         # previous level leaks onto the newly loaded level (P1 review fix).
-        self.assertIn("selectedSpawnIndex = -1;", MAP)
-        self.assertIn("clearInspector();", MAP)
-        self.assertIn("window.studioStore?.clearSelection();", MAP)
+        # map_viewport_level.js performs this at level-load finalization.
+        self.assertIn("setSelectedSpawnIndex(-1);", LVL)
+        self.assertIn("clearInspector();", LVL)
+        self.assertIn("window.studioStore?.clearSelection();", LVL)
         # The level-load finalization must NOT auto-select spawn 0.
-        self.assertNotIn("selectSpawn(0", MAP)
+        self.assertNotIn("selectSpawn(0", LVL)
 
 
 if __name__ == "__main__":

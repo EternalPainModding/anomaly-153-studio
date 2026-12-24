@@ -108,23 +108,27 @@ class FrontendInvariantTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.index = read_shell_js()
+        cls.lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js"
+                   ).read_text(encoding="utf-8")
+        cls.view = (ROOT / "frontend" / "modules" / "map_viewport_view.js"
+                    ).read_text(encoding="utf-8")
 
     def test_srgb_and_tonemapping(self):
         self.assertIn("mapRenderer.outputEncoding = THREE.sRGBEncoding",
                       self.index)
         self.assertIn("ACESFilmicToneMapping", self.index)
-        self.assertIn("atlasTex.encoding = THREE.sRGBEncoding", self.index)
+        self.assertIn("atlasTex.encoding = THREE.sRGBEncoding", self.lvl)
 
     def test_fps_under_one_is_honest(self):
         self.assertIn("FPS: <1", self.index)
 
     def test_terrain_shader_not_only_splat(self):
-        self.assertIn("/api/terrain_textures/", self.index)
-        self.assertIn("detailRepeat", self.index)
-        self.assertIn("mask / wSum", self.index)
+        self.assertIn("/api/terrain_textures/", self.lvl)
+        self.assertIn("detailRepeat", self.lvl)
+        self.assertIn("mask / wSum", self.lvl)
 
     def test_plain_category_colours_no_neon_vertex(self):
-        self.assertIn("plainCategoryColors", self.index)
+        self.assertIn("plainCategoryColors", self.view)
         self.assertNotIn("terrainMat.vertexColors = true", self.index)
 
     def test_all_trees_and_lod_included(self):
@@ -134,8 +138,8 @@ class FrontendInvariantTests(unittest.TestCase):
         self.assertIn("mtype not in (0, 2, 6, 7, 11)", src)
 
     def test_atlas_missing_header_shown(self):
-        self.assertIn("X-Studio-Atlas", self.index)
-        self.assertIn("amber checker tiles", self.index)
+        self.assertIn("X-Studio-Atlas", self.lvl)
+        self.assertIn("amber checker tiles", self.lvl)
 
 
 if __name__ == "__main__":

@@ -26,14 +26,17 @@ class TestEsModuleGlobalBridges(unittest.TestCase):
         self.assertIn("window.currentOgfPath = currentOgfPath", src)
 
     def test_map_viewport_does_not_own_duplicate_ogf_state(self):
-        src = read_mod("map_viewport.js")
-        self.assertNotIn("let ogfScene", src)
-        self.assertIn("window.initOgf3D?.()", src)
-        self.assertIn("publishMapSpawnBridge", src)
-        self.assertIn("installMapSpawnWindowAccessors", src)
-        self.assertIn("syncMapSpawnStoreFromLocals", src)
-        self.assertNotRegex(src, r"window\.currentSpawns\s*=")
-        self.assertIn('set: (v) =>', src)
+        shell = read_mod("map_viewport.js")
+        state = read_mod("map_viewport_state.js")
+        self.assertNotIn("let ogfScene", shell)
+        self.assertIn("window.initOgf3D?.()", shell)
+        self.assertIn("publishMapSpawnBridge", shell)
+        self.assertIn("installMapSpawnWindowAccessors", shell)
+        self.assertIn("syncMapSpawnStoreFromLocals", shell)
+        self.assertNotRegex(shell, r"window\.currentSpawns\s*=")
+        # State setters live in map_viewport_state.js, not inline in the shell.
+        self.assertIn('set: (v) =>', state)
+        self.assertIn("defineRW", state)
 
     def test_placement_exports_runtime_bridges(self):
         src = read_mod("placement_3d_workspace.js")

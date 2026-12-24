@@ -259,19 +259,22 @@ console.log(JSON.stringify([
             self.assertIn(token, v010js)
 
     def test_load_cancel_wiring(self):
-        index = read_shell_js()
+        lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js"
+               ).read_text(encoding="utf-8")
         for token in ("btnCancelLevelLoad", "cancelLevelLoad",
                       "new AbortController()",
                       "{ signal: loadSignal }",
                       "Level load cancelled",
                       "_throwIfCancelled"):
-            self.assertIn(token, index)
-        # All four level-data fetches carry the signal: CFORM and
-        # spawns directly, geom/AI via the Paket AP _optionalFetch
-        # helper (one signal site covering both).
-        self.assertEqual(index.count("{ signal: loadSignal }"), 3)
-        self.assertIn("_optionalFetch(`/api/level_geom/", index)
-        self.assertIn("_optionalFetch(`/api/level_ai/", index)
+            self.assertIn(token, lvl)
+        # All four level-data fetches carry the signal: CFORM and spawns
+        # directly, geom/AI via the Paket AP _optionalFetch helper (one
+        # signal site covering both).  That yields three literal
+        # "{ signal: loadSignal }" sites: the _optionalFetch definition
+        # plus the CFORM and spawn fetches.
+        self.assertEqual(lvl.count("{ signal: loadSignal }"), 3)
+        self.assertIn("_optionalFetch(`/api/level_geom/", lvl)
+        self.assertIn("_optionalFetch(`/api/level_ai/", lvl)
 
     def test_controls_exist_in_frontend(self):
         # Handbook removed 2026-12-21; pin the real controls instead.
@@ -285,7 +288,7 @@ console.log(JSON.stringify([
         self.assertIn("Show All", v010)
         self.assertEqual(v010.count("window.scrubGermanStrings?.();"), 0)
         self.assertNotIn("/modules/german_scrubber.js", index)
-        self.assertIn("Cancel load", index)
+        self.assertIn("Cancel load", read("modules/map_viewport_level.js"))
 
 
 if __name__ == "__main__":

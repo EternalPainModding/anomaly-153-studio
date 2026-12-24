@@ -20,15 +20,17 @@ class Case(unittest.TestCase):
     def setUpClass(cls):
         cls.html = read_shell_js()
         cls.js = read_v010_alpha_js()
+        cls.ogf = (ROOT / "frontend" / "modules" / "map_viewport_ogf.js"
+                   ).read_text(encoding="utf-8")
 
     def test_invisible_visual_flagged_and_placeholder_kept(self):
-        self.assertIn("invisibleVisual", self.html)
-        self.assertIn("glow_ghost", self.html)
+        self.assertIn("invisibleVisual", self.ogf)
+        self.assertIn("glow_ghost", self.ogf)
         self.assertIn("ogfObj.userData.invisibleVisual", self.js)
         self.assertIn("keep the", self.js)
 
     def test_alpha_test_only_for_aref(self):
-        self.assertIn("/aref/i.test(ch.shader", self.html)
+        self.assertIn("/aref/i.test(ch.shader", self.ogf)
         self.assertNotIn("alphaTest: 0.1", self.html)
 
     def test_f_frames_from_bounds_and_fov(self):

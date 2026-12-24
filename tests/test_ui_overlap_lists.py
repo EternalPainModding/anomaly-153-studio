@@ -11,6 +11,14 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 HTML = read_shell_js()
 CSS = (ROOT / "frontend" / "studio_redesign.css").read_text(encoding="utf-8")
 PRO = read_pro_tabs_js()
+STATE = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(
+    encoding="utf-8", errors="replace")
+CATEGORIES = (ROOT / "frontend" / "modules" / "map_viewport_spawn_categories.js"
+              ).read_text(encoding="utf-8", errors="replace")
+OGF_VIEWER = (ROOT / "frontend" / "modules" / "ogf_viewer_tab.js"
+              ).read_text(encoding="utf-8", errors="replace")
+UI = (ROOT / "frontend" / "modules" / "map_viewport_ui.js").read_text(
+    encoding="utf-8", errors="replace")
 
 
 class HeaderOverlapTest(unittest.TestCase):
@@ -35,15 +43,18 @@ class HeaderOverlapTest(unittest.TestCase):
 
 class ListNavigationTest(unittest.TestCase):
     def test_spawn_grouping_chips(self):
-        for token in ("spawnCategory", "spawn-chips", "spawn-group-head",
-                      "Anomaly Zones", "Smart Terrains", "Transitions",
+        for token in ("spawnCategory", "Anomaly Zones", "Smart Terrains",
+                      "Transitions"):
+            self.assertIn(token, CATEGORIES)
+        for token in ("spawn-chips", "spawn-group-head",
                       "SPAWN_GROUP_RENDER_CAP"):
-            self.assertIn(token, HTML)
+            self.assertIn(token, STATE)
 
     def test_level_and_path_grouping(self):
-        for token in ("renderGroupedPathList", "Base Anomaly",
-                      "levelListState", "pathListState"):
-            self.assertIn(token, HTML)
+        for token in ("renderGroupedPathList", "pathListState"):
+            self.assertIn(token, OGF_VIEWER)
+        for token in ("levelListState", "Base Anomaly"):
+            self.assertIn(token, UI)
 
     def test_quest_dialog_particle_caps(self):
         sb = (ROOT / "frontend" / "modules" / "quest_graph_sidebar.js").read_text(

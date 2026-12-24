@@ -243,16 +243,19 @@ class TestWiringPins(unittest.TestCase):
         self.assertIn("resp.json().catch(() => null)", seg)
 
     def test_spawn_model_and_texture_toast_once(self):
-        idx = read_shell_js()
         mtc = (ROOT / "frontend" / "modules" / "map_texture_cache.js").read_text(encoding="utf-8")
-        self.assertIn("_spawnModelFailToastLevel", idx)
-        self.assertIn("Some spawn 3D models could not be loaded", idx)
+        # Spawn-model failure toast now lives in map_viewport_state.js.
+        state = (ROOT / "frontend" / "modules" / "map_viewport_state.js"
+                 ).read_text(encoding="utf-8")
+        self.assertIn("_spawnModelFailToastLevel", state)
+        self.assertIn("Some spawn 3D models could not be loaded", state)
         # The one-session texture-failure toast lives in map_texture_cache.js
         # (extracted from map_viewport.js's getThreeTexture).
         self.assertIn("_texPlaceholderToastShown", mtc)
         self.assertIn("grey checker placeholder", mtc)
         # map_viewport.js delegates texture loading to the module.
-        self.assertIn("from \"./map_texture_cache.js\"", idx)
+        self.assertIn("from \"./map_texture_cache.js\"",
+                      read("modules/map_viewport.js"))
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).

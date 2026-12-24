@@ -270,8 +270,11 @@ class TestWiring(unittest.TestCase):
                       "clearStudioHover", "pointerleave",
                       "studioObjectId"):
             self.assertIn(token, html)
-        # F must not collapse a multi-selection to the primary.
-        self.assertIn("keepMulti: true", html)
+        # F frames the whole multi-selection: keepMulti: true lives in the
+        # camera module (map_viewport_camera.js), wired from the shell.
+        cam = (ROOT / "frontend" / "modules" / "map_viewport_camera.js"
+               ).read_text(encoding="utf-8")
+        self.assertIn("keepMulti: true", cam)
         js = read_v010_alpha_js()
         self.assertIn("framePlacedSelection", js)
 

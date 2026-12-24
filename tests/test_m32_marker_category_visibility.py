@@ -22,6 +22,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CATEGORIES = (
     ROOT / "frontend" / "modules" / "map_viewport_spawn_categories.js"
 ).read_text(encoding="utf-8")
+STATE = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(
+    encoding="utf-8"
+)
 MAP_VIEWPORT = (ROOT / "frontend" / "modules" / "map_viewport.js").read_text(
     encoding="utf-8"
 )
@@ -49,14 +52,17 @@ class TestM32MarkerCategoryVisibility(unittest.TestCase):
         self.assertIn("window.toggleMarkerCategory = function (key)", CATEGORIES)
         self.assertIn("window.getMarkerCategoryVisibility = getMarkerCategoryVisibility", CATEGORIES)
         self.assertIn("window.refreshMarkerCategoryChips = refreshMarkerCategoryChips", CATEGORIES)
-        self.assertIn("installMarkerCategoryGlobals", MAP_VIEWPORT)
+        # installMarkerCategoryGlobals() is defined in the categories module
+        # (wired live from map_viewport_state.js), not inline in the shell.
+        self.assertIn("export function installMarkerCategoryGlobals", CATEGORIES)
 
     def test_visibility_wired_into_marker_rendering(self):
         # Both marker creation sites AND the highlight pass must respect the
-        # entity-category visibility gate.
-        self.assertIn("&& isMarkerCategoryVisible(sp)", MAP_VIEWPORT)
+        # entity-category visibility gate (map_viewport_state.js).
+        self.assertIn("&& isMarkerCategoryVisible(sp)", STATE)
         self.assertEqual(
-            MAP_VIEWPORT.count("&& isMarkerCategoryVisible(sp)"), 2,
+            STATE.count("&& isMarkerCategoryVisible(sp)"),
+            2,
             "visibility gate must apply in rebuildSpawnMarkers and updateSpawnMarkerHighlight",
         )
 
@@ -76,7 +82,7 @@ class TestM32MarkerCategoryVisibility(unittest.TestCase):
         self.assertIn(
             "markerCategoryVisibility[key] = !markerCategoryVisibility[key]",
             CATEGORIES)
-        self.assertIn("rebuildSpawnMarkers();", MAP_VIEWPORT)
+        self.assertIn("rebuildSpawnMarkers();", STATE)
         # Menu toggle shows/hides the category panel.
         self.assertIn("window.toggleMarkerCategoryMenu = toggleMarkerCategoryMenu", CATEGORIES)
 

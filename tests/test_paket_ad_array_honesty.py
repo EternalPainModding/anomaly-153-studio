@@ -225,15 +225,19 @@ class TestWiring(unittest.TestCase):
         self.assertIn("Array Selected", js)
 
     def test_spawn_patrol_truncation_and_dynamic_near(self):
+        state = (ROOT / "frontend" / "modules" / "map_viewport_state.js"
+                 ).read_text(encoding="utf-8")
+        lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js"
+               ).read_text(encoding="utf-8")
         html = read_shell_js()
-        for token in ("SPAWN_GROUP_RENDER_CAP",
-                      "spawn-chips",
-                      "Show more",
-                      "Patrols shown 400/",
-                      "dynamic near plane",
-                      "orbitDist / 200",
-                      "No spawns match"):
-            self.assertIn(token, html)
+        # Spawn/patrol list truncation honesty now lives in the state module.
+        for token in ("SPAWN_GROUP_RENDER_CAP", "spawn-chips",
+                      "No spawns match", "Show more"):
+            self.assertIn(token, state)
+        self.assertIn("Patrols shown 400/", lvl)
+        # Dynamic near plane follows orbit distance (shell animate loop).
+        self.assertIn("orbitDist / 200", html)
+        self.assertIn("wantNear", html)
 
 
 if __name__ == "__main__":

@@ -24,11 +24,17 @@ class TestMapViewportSpawnCategoriesModule(unittest.TestCase):
     def test_map_viewport_imports_live_module(self):
         mv = (ROOT / "frontend" / "modules" / "map_viewport.js").read_text(
             encoding="utf-8")
-        self.assertIn(
-            'from "./map_viewport_spawn_categories.js"', mv)
-        self.assertIn("installMarkerCategoryGlobals", mv)
-        src = MODULE.read_text(encoding="utf-8")
-        self.assertIn("export function spawnCategory", src)
+        state = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(
+            encoding="utf-8")
+        cats = (ROOT / "frontend" / "modules" / "map_viewport_spawn_categories.js").read_text(
+            encoding="utf-8")
+        # Thin shell wires state live; state imports the categories module.
+        self.assertIn('from "./map_viewport_state.js"', mv)
+        self.assertIn('from "./map_viewport_spawn_categories.js"', state)
+        # installMarkerCategoryGlobals is defined in the categories module
+        # (wired live through map_viewport_state.js), not inline in the shell.
+        self.assertIn("export function installMarkerCategoryGlobals", cats)
+        self.assertIn("export function spawnCategory", cats)
 
 
 if __name__ == "__main__":

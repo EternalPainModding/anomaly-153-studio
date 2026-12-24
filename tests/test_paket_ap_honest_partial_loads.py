@@ -52,9 +52,9 @@ def run_node(code):
 
 class TestLevelPartialLoad(unittest.TestCase):
     def test_helper_under_node(self):
-        index = read_shell_js()
+        lvl = read("modules/map_viewport_level.js")
         helper = extract(
-            index, "function describeLevelPartialLoad",
+            lvl, "function describeLevelPartialLoad",
             "async function loadLevel3DInner")
         code = f"""
 global.window = {{}};
@@ -88,22 +88,22 @@ console.log(JSON.stringify(out));
                       out["sampled"]["notes"][0])
 
     def test_wiring(self):
-        index = read_shell_js()
+        lvl = read("modules/map_viewport_level.js")
         # No more reason-swallowing catches on the optional overlays.
         self.assertNotIn(
             "fetch(`/api/level_geom/${lvlEnc}`, { signal: loadSignal })"
-            ".catch(() => null)", index)
+            ".catch(() => null)", lvl)
         self.assertNotIn(
             "fetch(`/api/level_ai/${lvlEnc}?max_nodes=25000`, "
-            "{ signal: loadSignal }).catch(() => null)", index)
-        self.assertIn("_optionalFetch", index)
-        self.assertIn("geomRes.status === 404", index)
-        self.assertIn("aiRes.status === 404", index)
-        self.assertIn("invalid response (no positions)", index)
-        self.assertIn("empty/truncated response", index)
-        self.assertIn("_partialNote", index)
+            "{ signal: loadSignal }).catch(() => null)", lvl)
+        self.assertIn("_optionalFetch", lvl)
+        self.assertIn("geomRes.status === 404", lvl)
+        self.assertIn("aiRes.status === 404", lvl)
+        self.assertIn("invalid response (no positions)", lvl)
+        self.assertIn("empty/truncated response", lvl)
+        self.assertIn("_partialNote", lvl)
         # Corrupt geom payload lands in the meta line too.
-        self.assertIn("corrupt payload (${e.message})", index)
+        self.assertIn("corrupt payload (${e.message})", lvl)
 
 
 class TestParticlesOverridesWarning(unittest.TestCase):

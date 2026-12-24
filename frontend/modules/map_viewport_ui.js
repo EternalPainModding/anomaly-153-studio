@@ -1,0 +1,281 @@
+/** frontend/modules/map_viewport_ui.js  (M2.3: map_viewport.js split)
+ * World-tab UI panels: tab switching, level/addon lists, place palette,
+ * camera bookmarks and the 3D ruler toggle.
+ */
+"use strict";
+
+import {
+  getOverviewData, setOverviewData,
+  getAllLevels, setAllLevels,
+  getCurrentLevel, escapeHtml,
+} from "./map_viewport_state.js";
+import { loadLevel3D } from "./map_viewport_level.js";
+import { resetCamera } from "./map_viewport_camera.js";
+
+window.studioPlacePaletteSpec = null;
+
+export function placePalettePick(section, mesh, category) {
+  window.studioPlacePaletteSpec = { section: section || "", mesh: mesh || "", category: category || "item" };
+  const status = document.getElementById('placePaletteStatus');
+  if (status) status.textContent = `(section: ${escapeHtml(section || '-')}) · ${escapeHtml(category || 'item')}`;
+  if (typeof window.gizmo?.setGizmoMode === 'function') window.gizmo.setGizmoMode('place');
+  if (typeof window.showStudioToast === 'function') {
+    window.showStudioToast(`Place palette: ${escapeHtml(category || 'item')} ready — click terrain to place`, true);
+  }
+}
+window.placePalettePick = placePalettePick;
+
+export function togglePlacePalette() {
+  const panel = document.getElementById('placePalette');
+  if (!panel) return;
+  const hidden = panel.style.display === 'none';
+  panel.style.display = hidden ? '' : 'none';
+}
+window.togglePlacePalette = togglePlacePalette;
+
+export function switchTab(tab) {
+  document.querySelectorAll('.workspace').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
+  const targetEl = document.getElementById('tab-' + tab);
+  if (targetEl) targetEl.classList.add('active');
+  if (tab === 'ogf') {
+    const oc = document.getElementById('ogfCanvas');
+    const ogfRenderer = window.ogfRenderer;
+    const ogfCamera = window.ogfCamera;
+    const ogfScene = window.ogfScene;
+    if (oc && ogfRenderer && ogfCamera) {
+      const ow = oc.clientWidth || 960, oh = oc.clientHeight || 640;
+      ogfCamera.aspect = ow / oh;
+      ogfCamera.updateProjectionMatrix();
+      ogfRenderer.setSize(ow, oh, false);
+      ogfRenderer.domElement.style.cssText = 'width:100%;height:100%;display:block;';
+      if (window.ogfControls) window.ogfControls.update();
+      if (ogfScene) ogfRenderer.render(ogfScene, ogfCamera);
+    }
+    const ogfListEl = document.getElementById('ogfList');
+    if (ogfListEl && !ogfListEl.querySelector('.list-item') && typeof window.searchOgfList === 'function') {
+      window.searchOgfList();
+    }
+    if (!window.ogfGroup && typeof window.loadOgfModel === 'function') {
+      window.loadOgfModel(
+        window.currentOgfPath || 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf', null, { silent: true });
+    }
+  } else if (tab === 'ltx') {
+    if (typeof window.refreshLtxOverrides === 'function') window.refreshLtxOverrides();
+  } else if (tab === 'map') {
+    if (!window.__level3DLoadedOnce && getOverviewData() && typeof loadLevel3D === 'function') {
+      window.__level3DLoadedOnce = true;
+      loadLevel3D(window.getCurrentLevel?.() || 'l01_escape');
+    }
+    const mc = document.getElementById('mapCanvas');
+    if (mc && window.mapRenderer && window.mapCamera) {
+      const mw = mc.clientWidth || 960, mh = mc.clientHeight || 640;
+      window.mapCamera.aspect = mw / mh;
+      window.mapCamera.updateProjectionMatrix();
+      window.mapRenderer.setSize(mw, mh, false);
+      window.mapRenderer.domElement.style.cssText = 'width:100%;height:100%;display:block;';
+      if (window.mapControls) window.mapControls.update();
+      if (window.mapScene) window.mapRenderer.render(window.mapScene, window.mapCamera);
+    }
+  }
+  window.requestAnimationFrame(() => {
+    window.dispatchEvent(new Event('resize'));
+  });
+}
+window.switchTab = switchTab;
+
+export function renderAddonsPanel(addons) {
+  const container = document.getElementById('addonsListContainer');
+  if (!container) return;
+  container.innerHTML = '';
+  addons.forEach(a => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:10px;background:#292d30;border:1px solid var(--border);border-radius:4px;';
+    row.innerHTML = `
+      <div>
+        <strong style="color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">${escapeHtml(a.name)}</strong>
+        <div style="font-size:11px;color:var(--text-muted);">Path: <code>${escapeHtml(a.path)}</code> ${a.source_path ? ' | Source: <code>' + escapeHtml(a.source_path) + '</code>' : ''}</div>
+      </div>
+      <span style="font-size:11px;padding:3px 8px;border-radius:4px;background:${a.ready ? 'rgba(169,178,135,0.18)' : 'rgba(197,138,58,0.18)'};color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">
+        ${a.ready ? 'READY (' + a.levels_count + ' Levels)' : 'SEPARATED / MODULAR'}
+      </span>
+    `;
+    container.appendChild(row);
+  });
+}
+
+export function onAddonFilterChange() {
+  const val = document.getElementById('addonSelector').value;
+  const byAddon = getOverviewData()?.levels_by_addon || {};
+  setAllLevels(byAddon.anomaly153 || getOverviewData().levels || []);
+  filterLevels();
+  if (getAllLevels().length > 0) {
+    const first = getAllLevels()[0];
+    const key = first.addon && first.addon !== 'anomaly153' ? `${first.addon}:${first.level}` : first.level;
+    loadLevel3D(key);
+  }
+  const hud = document.getElementById('mapHud');
+  if (hud) hud.textContent = `Active Profile: ${val} (${getAllLevels().length} Levels — strictly isolated in addons/)`;
+}
+
+const levelListState = { expanded: new Set(['base']) };
+export function renderLevelList(levels) {
+  const container = document.getElementById('levelList');
+  if (!container || !Array.isArray(levels)) return;
+  container.innerHTML = '';
+  const searching = Boolean(document.getElementById('levelSearch')?.value.trim());
+  const groups = new Map();
+  levels.forEach(l => {
+    const key = l.available === false ? 'unavailable'
+      : (l.addon && l.addon !== 'anomaly153') ? `addon:${l.addon}` : 'base';
+    const label = key === 'base' ? 'Base Anomaly'
+      : key === 'unavailable' ? 'Not in mounted data' : `Addon: ${l.addon}`;
+    if (!groups.has(key)) groups.set(key, { key, label, items: [] });
+    groups.get(key).items.push(l);
+  });
+  [...groups.values()].forEach(group => {
+    const expanded = searching || levelListState.expanded.has(group.key)
+      || group.items.some(l => l.level === getCurrentLevel());
+    const head = document.createElement('button');
+    head.type = 'button'; head.className = 'spawn-group-head';
+    head.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    head.innerHTML = `<span class="spawn-group-caret">${expanded ? '▾' : '▸'}</span>`
+      + `<span class="spawn-group-label">${escapeHtml(group.label)}</span>`
+      + `<span class="spawn-group-count">${group.items.length}</span>`;
+    head.onclick = () => {
+      if (levelListState.expanded.has(group.key)) levelListState.expanded.delete(group.key);
+      else levelListState.expanded.add(group.key);
+      renderLevelList(levels);
+    };
+    container.appendChild(head);
+    if (!expanded) return;
+    group.items.forEach(l => {
+      const div = document.createElement('div');
+      div.className = 'list-item spawn-item' + (l.level === getCurrentLevel() ? ' selected' : '');
+      const spCount = getOverviewData()?.spawns_summary?.levels?.[l.level]?.spawns ?? l.spawns_count ?? 0;
+      const tris = l.cform ? (l.cform.facecount / 1000).toFixed(0) + 'k tris' : '';
+      const aiCnt = l.ai?.vertex_count ? (l.ai.vertex_count / 1000).toFixed(0) + 'k AI' : '0k AI';
+      const unavailable = l.available === false;
+      if (unavailable) div.style.opacity = '0.55';
+      div.title = l.level;
+      div.innerHTML = `<div class="spawn-main">
+          <div class="spawn-name-row"><strong class="spawn-name">${escapeHtml(l.level)}</strong></div>
+          <div class="sub spawn-meta">${unavailable ? 'not in mounted data' : `${tris} · ${aiCnt}`}</div>
+        </div><span class="spawn-index">${unavailable ? '—' : spCount}</span>`;
+      const lvlKey = (l.addon && l.addon !== 'anomaly153') ? `${l.addon}:${l.level}` : l.level;
+      div.onclick = () => loadLevel3D(lvlKey);
+      container.appendChild(div);
+    });
+  });
+}
+
+export function filterLevels() {
+  if (!Array.isArray(getAllLevels()) || getAllLevels().length === 0) return;
+  const searchEl = document.getElementById('levelSearch');
+  const q = (searchEl ? searchEl.value : '').toLowerCase();
+  renderLevelList(getAllLevels().filter(l => (l.level || '').toLowerCase().includes(q)));
+}
+
+// --- Camera bookmarks popover (Camera group) ---
+function cameraBookmarksInstance() {
+  return window.studioCameraBookmarks || window.createStudioCameraBookmarks?.();
+}
+
+export function escapeHtmlText(value) {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function refreshCameraBookmarksMenu() {
+  const cb = cameraBookmarksInstance();
+  const status = document.getElementById('cameraBookmarksStatus');
+  const list = document.getElementById('cameraBookmarksList');
+  if (!cb) {
+    if (status) status.textContent = 'Camera bookmarks are managed in the 3D Pro toolbar (right pane).';
+    if (list) list.innerHTML = '';
+    return;
+  }
+  const marks = cb.getBookmarks() || [];
+  if (status) status.textContent = `${marks.length} bookmark${marks.length !== 1 ? 's' : ''} (stored in this browser).`;
+  if (!list) return;
+  list.innerHTML = '';
+  if (marks.length === 0) {
+    list.innerHTML = '<div style="font-size:11px;color:var(--text-muted);">No bookmarks yet — save a view below.</div>';
+    return;
+  }
+  marks.forEach((b, i) => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:6px;align-items:center;';
+    row.innerHTML = `<span style="flex:1;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtmlText(b.name)}</span>`;
+    const applyBtn = document.createElement('button');
+    applyBtn.className = 'btn';
+    applyBtn.style.cssText = 'padding:2px 7px;font-size:11px;';
+    applyBtn.textContent = 'Apply';
+    applyBtn.onclick = () => { cb.applyByIndex(i); window.refreshCameraBookmarksMenu(); };
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn';
+    delBtn.style.cssText = 'padding:2px 7px;font-size:11px;border-color:#b96a55;color:#d29a86;';
+    delBtn.textContent = 'Del';
+    delBtn.onclick = () => { cb.deleteByIndex(i); window.refreshCameraBookmarksMenu(); };
+    row.appendChild(applyBtn);
+    row.appendChild(delBtn);
+    list.appendChild(row);
+  });
+}
+
+export function saveCameraBookmark() {
+  const cb = cameraBookmarksInstance();
+  if (!cb) return;
+  const input = document.getElementById('cameraBookmarkName');
+  const name = input ? input.value : '';
+  if (cb.save(name)) {
+    if (input) input.value = '';
+    window.refreshCameraBookmarksMenu();
+  }
+}
+
+// --- 3D Ruler (More group) ---
+export function toggleStudioRuler() {
+  let tool = window.studioRulerTool;
+  if (!tool) {
+    tool = window.createStudioRulerTool?.({
+      getCamera: () => window.mapCamera,
+      getScene: () => window.mapScene,
+      distTextId: 'rulerDistText',
+      btnId: 'btn3DRuler',
+      onPointOne: () => {},
+      onDistanceMeters: () => {},
+      onClear: () => {},
+    });
+    if (tool) window.studioRulerTool = tool;
+  }
+  if (tool) {
+    tool.toggle();
+    const canvas = document.getElementById('mapCanvas');
+    if (canvas && !canvas.__studioRulerClickWired) {
+      canvas.__studioRulerClickWired = true;
+      canvas.addEventListener('click', (ev) => tool.handleCanvasClick(ev));
+    }
+  }
+}
+
+// Open the bookmarks menu already filled in (lazy, so the bookmark module is ready).
+window.addEventListener('DOMContentLoaded', () => {
+  const btn = document.getElementById('btnCameraBookmarks');
+  if (btn) {
+    const orig = btn.onclick;
+    btn.onclick = (e) => {
+      if (typeof orig === 'function') orig.call(btn, e);
+      window.refreshCameraBookmarksMenu();
+    };
+  }
+});
+
+window.refreshCameraBookmarksMenu = refreshCameraBookmarksMenu;
+window.saveCameraBookmark = saveCameraBookmark;
+window.toggleStudioRuler = toggleStudioRuler;

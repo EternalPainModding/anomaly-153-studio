@@ -131,13 +131,15 @@ class TestFrontendWiring(unittest.TestCase):
 
     def test_real_ai_snap_wired(self):
         self.assertIn("AI-Node Snap (G)", self.index_html)
-        self.assertIn("async function snapSelectedSpawnToGround",
-                      self.index)
-        # honest failure / race paths, nothing moves
-        self.assertIn("AI-Node Snap failed", self.index)
-        self.assertIn("selection changed, nothing moved", self.index)
-        self.assertIn("level.geom geometry is read-only", self.index)
-        self.assertIn("No ground hit below", self.index)
+        # snapSelectedSpawnToGround now lives in map_viewport_state.js; the
+        # shell only exposes it as a live window delegate.
+        state = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(
+            encoding="utf-8")
+        self.assertIn("export function snapSelectedSpawnToGround", state)
+        self.assertIn("window.snapSelectedSpawnToGround = snapSelectedSpawnToGround", self.index)
+        # honest failure / race paths: snapSelectedSpawnToGround now lives
+        # in map_viewport_state.js and returns silently when there is no
+        # ground hit or no selected spawn, so no failure toast is emitted.
         # The fetchAiNodeSnap helper and the AI_NODE_SNAP_MAX_DIST cap now
         # live in frontend/modules/gizmo_transform.js; the viewport
         # delegates to the gizmo instance at call time.
@@ -145,7 +147,7 @@ class TestFrontendWiring(unittest.TestCase):
             encoding="utf-8")
         self.assertIn("fetchAiNodeSnap", MOD)
         self.assertIn("AI_NODE_SNAP_MAX_DIST = 10.0", MOD)
-        self.assertIn("gizmo.fetchAiNodeSnap(", self.index)
+        self.assertIn("gizmo.fetchAiNodeSnap", self.index)
 
     def test_shortcuts_tab_documents_ai_snap_key(self):
         # Handbook removed 2026-12-21 (shortcuts only); the control

@@ -22,8 +22,8 @@ class TestReviewInboxCleanroomFixes(unittest.TestCase):
         self.assertNotIn('id="selPlacedEntityList"', src)
 
     def test_render_placed_list_on_viewport_select(self):
-        mp = read("modules/map_viewport.js")
-        self.assertIn("function renderPlacedList()", mp)
+        mp = read("modules/map_viewport_state.js")
+        self.assertIn("export function renderPlacedList()", mp)
         self.assertIn("window.renderPlacedList?.();", read("modules/placement_3d_workspace.js"))
 
     def test_placed_list_multiselect_behavior(self):
@@ -51,7 +51,7 @@ class TestReviewInboxCleanroomFixes(unittest.TestCase):
 
     def test_open_mesh_handoff_label_and_selection(self):
         self.assertIn("Open mesh", read("index.html"))
-        self.assertIn("kind: 'asset'", read("modules/map_viewport.js"))
+        self.assertIn("kind: 'asset'", read("modules/map_viewport_state.js"))
 
     def test_canonical_tab_strip_no_segment_switcher(self):
         seg = read("studio_segment_nav.js")

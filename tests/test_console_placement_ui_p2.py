@@ -57,7 +57,8 @@ class TestPlacementFixes(unittest.TestCase):
 
     def test_shared_snap_point(self):
         self.assertIn("window.computePlacementSnapPoint", V010)
-        self.assertIn("computePlacementSnapPoint", INDEX)
+        # The World-tab interaction module consumes the shared snap helper.
+        self.assertIn("window.computePlacementSnapPoint", read_fe("modules/map_viewport_interaction.js"))
 
     def test_ak74_preset_mapped(self):
         # §4.1 removed the preset <select> from the World toolbar; the

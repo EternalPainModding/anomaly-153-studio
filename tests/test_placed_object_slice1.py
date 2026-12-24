@@ -33,7 +33,9 @@ class TestPlacedObjectSlice1Wiring(unittest.TestCase):
 
     def test_place_then_move_unless_shift_rapid_place(self):
         self.assertIn("stayInPlaceMode", self.v010)
-        self.assertIn('stayInPlaceMode: e.shiftKey', self.index)
+        # stayInPlaceMode: e.shiftKey lives in the interaction module.
+        self.assertIn('stayInPlaceMode: e.shiftKey',
+                      read("modules/map_viewport_interaction.js"))
         self.assertIn("attachTransformControlToPlacedObject", self.v010)
 
     def test_placed_gizmo_commit_before_drag_flag_cleared(self):

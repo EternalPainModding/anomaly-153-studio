@@ -79,9 +79,11 @@ class TestPerfWiring(unittest.TestCase):
     def test_no_quadratic_marker_highlight(self):
         # Highlight/rebuild loops must use the O(N) index set, not a
         # per-marker .some() scan over loaded OGF children (O(N*M)).
-        for fn in ("function updateSpawnMarkerHighlight() {",
-                   "function rebuildSpawnMarkers() {"):
-            body = self.index.split(fn)[1].split("\n}\n")[0]
+        # These helpers now live in map_viewport_state.js (live delegation).
+        st = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(encoding="utf-8")
+        for fn in ("export function updateSpawnMarkerHighlight() {",
+                   "export function rebuildSpawnMarkers() {"):
+            body = st.split(fn)[1].split("\n}\n")[0]
             self.assertNotIn(".some(", body, fn)
             self.assertIn("loadedSpawnOgfIndexSet()", body, fn)
 
@@ -105,7 +107,10 @@ class TestPerfWiring(unittest.TestCase):
         self.assertIn("window.activeStudioProjectId || 'default'", self.index)
 
     def test_dispose_paths_present(self):
-        self.assertGreaterEqual(self.index.count("disposeStudioObject3D("), 8)
+        st = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(encoding="utf-8")
+        lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(encoding="utf-8")
+        total = st.count("disposeStudioObject3D(") + lvl.count("disposeStudioObject3D(")
+        self.assertGreaterEqual(total, 8)
         self.assertGreaterEqual(self.v010.count("disposeStudioObject3D"), 2)
 
 

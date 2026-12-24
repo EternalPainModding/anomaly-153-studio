@@ -29,12 +29,13 @@ class N01PlacedObjectsOnLevelLoadTests(unittest.TestCase):
         cls.v010 = read_v010_alpha_js()
 
     def test_level_load_refreshes_placed_objects(self):
-        # Inside loadLevel3DInner, after the level is marked loaded.
-        inner = self.index.split("async function loadLevel3DInner", 1)[1]
-        inner = inner.split("async function fetchOgfCached", 1)[0]
+        # Inside loadLevel3DInner (map_viewport_level.js), after the level
+        # is marked loaded.
+        lvl = read("modules/map_viewport_level.js")
+        inner = lvl.split("async function loadLevel3DInner", 1)[1]
         self.assertIn("window.refreshPlacedObjectsForLevel?.(levelName)", inner)
         self.assertLess(
-            inner.index("loadedLevelName = levelName"),
+            inner.index("setLoadedLevelName(levelName)"),
             inner.index("refreshPlacedObjectsForLevel"),
         )
 
@@ -125,12 +126,12 @@ class MultiPageAtlasTests(unittest.TestCase):
         self.assertIn(";pages=", src)
 
     def test_frontend_atlas_shader_one_material_per_page(self):
-        index = read_shell_js()
-        self.assertIn("page=${page}", index)
-        self.assertIn("attribute vec2 aTile;", index)
-        self.assertIn("textureGrad(map, atlasUv, gradX, gradY)", index)
-        self.assertIn("customProgramCacheKey", index)
+        level = read("modules/map_viewport_level.js")
+        self.assertIn("page=${page}", level)
+        self.assertIn("attribute vec2 aTile;", level)
+        self.assertIn("textureGrad(map, atlasUv, gradX, gradY)", level)
+        self.assertIn("customProgramCacheKey", level)
         # The old per-texture canvas slicing (256 textures/materials)
         # is gone.
-        self.assertNotIn("tileCanvas", index)
-        self.assertNotIn("CanvasTexture(tileCanvas)", index)
+        self.assertNotIn("tileCanvas", level)
+        self.assertNotIn("CanvasTexture(tileCanvas)", level)

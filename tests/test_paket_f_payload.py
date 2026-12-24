@@ -31,6 +31,12 @@ sys.path.insert(0, str(ROOT / "backend"))
 import cform_service  # noqa: E402
 import level_geometry  # noqa: E402
 
+FE = ROOT / "frontend"
+
+
+def read(name):
+    return (FE / name).read_text(encoding="utf-8")
+
 
 def f32(values):
     return (ctypes.c_float * len(values))(*values)
@@ -236,22 +242,22 @@ class FrontendDecoderRoundtripTests(unittest.TestCase):
 class FrontendWiringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.index = read_shell_js()
+        cls.level = read("modules/map_viewport_level.js")
 
     def test_decoder_loaded_and_used_for_both_payloads(self):
         html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
         self.assertIn('<script src="payload_decode.js"></script>', html)
-        self.assertIn("window.StudioPayload.decodeCform(cformBuf)", self.index)
-        self.assertIn("window.StudioPayload.decodeGeom(geomBuf)", self.index)
+        self.assertIn("window.StudioPayload.decodeCform(cformBuf)", self.level)
+        self.assertIn("window.StudioPayload.decodeGeom(geomBuf)", self.level)
         # The old hand-rolled offset parsing is gone.
-        self.assertNotIn("0x324F4547", self.index)
-        self.assertNotIn("indicesByteOffset", self.index)
+        self.assertNotIn("0x324F4547", self.level)
+        self.assertNotIn("indicesByteOffset", self.level)
 
     def test_packed_attributes_and_uv_rescale(self):
-        self.assertIn("geom.normalsNormalised", self.index)
-        self.assertIn("cform.colorsNormalised", self.index)
-        self.assertIn("vUv = uv * 0.001953125", self.index)
-        self.assertIn("level-geom-atlas-v2-packed", self.index)
+        self.assertIn("geom.normalsNormalised", self.level)
+        self.assertIn("cform.colorsNormalised", self.level)
+        self.assertIn("vUv = uv * 0.001953125", self.level)
+        self.assertIn("level-geom-atlas-v2-packed", self.level)
 
     def test_quantisation_error_budget(self):
         # Documented worst cases: UV 1/1024, normal 1/254, colour 1/510.

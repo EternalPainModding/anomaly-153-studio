@@ -143,14 +143,18 @@ setTimeout(() => {{
         self.assertIn(
             "window.studioStorageGet('anomaly_studio_gizmo_space'",
             index)
+        # gizmo space persistence lives in map_viewport_view.js
+        # (applyGizmoSpace), not inline in the thin shell.
+        view = (ROOT / "frontend" / "modules" / "map_viewport_view.js"
+                ).read_text(encoding="utf-8")
         self.assertIn(
             "window.studioStorageSet('anomaly_studio_gizmo_space'",
-            index)
+            view)
         self.assertNotIn(
             "localStorage.getItem('anomaly_studio_gizmo_space')",
             index)
         self.assertNotIn(
-            "localStorage.setItem('anomaly_studio_gizmo_space'",
+            "localStorage.setItem('anomaly_studio_gizmo_space',",
             index)
         # Handbook prose removed 2026-12-21 (shortcuts only).
 

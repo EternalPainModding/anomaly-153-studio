@@ -29,12 +29,13 @@ def read_fe(name):
 INDEX = read_shell_js()
 INDEX_HTML = read_fe("index.html")
 V010 = read_v010_alpha_js()
+UI = read_fe("modules/map_viewport_ui.js")
 
 
 class TestQa05OgfEmptyState(unittest.TestCase):
     def test_tab_open_loads_default_model_silently(self):
-        fn = INDEX[INDEX.index("function switchTab(tab)"):]
-        fn = fn[: fn.index("async function initApp()")]
+        fn = UI[UI.index("export function switchTab(tab)"):]
+        fn = fn[: fn.index("window.switchTab = switchTab;")]
         self.assertIn("{ silent: true }", fn)
         # Explizites Laden (Listen-Klick) bleibt laut: loadOgfModel
         # toastet weiterhin, wenn nicht silent.
@@ -51,8 +52,8 @@ class TestQa05OgfEmptyState(unittest.TestCase):
         # Der Leerzustand ist ein Kind von #ogfList; der Tab-Wechsel
         # darf die Suche deshalb nicht als "schon geladen" werten,
         # sonst bliebe die Liste nach Settings-Wechsel leer.
-        fn = INDEX[INDEX.index("function switchTab(tab)"):]
-        fn = fn[: fn.index("async function initApp()")]
+        fn = UI[UI.index("export function switchTab(tab)"):]
+        fn = fn[: fn.index("window.switchTab = switchTab;")]
         self.assertIn("querySelector('.list-item')", fn)
         self.assertNotIn("ogfListEl.children.length === 0", fn)
 

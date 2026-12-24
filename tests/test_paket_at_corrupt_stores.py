@@ -106,7 +106,10 @@ class TestLegacyClaimReadPath(unittest.TestCase):
         # fixing the meta invalidates a cached exclusion.
         self.assertIn("claim_meta", src)
         # Parsed-path warning must reach the meta line too.
-        self.assertIn("spData.warning", read_shell_js())
+        self.assertIn(
+            "spData.warning",
+            (ROOT / "frontend" / "modules" / "map_viewport_level.js"
+             ).read_text(encoding="utf-8"))
 
 
 class TestCustomTemplatesStore(unittest.TestCase):

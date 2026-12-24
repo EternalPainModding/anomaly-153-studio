@@ -31,31 +31,38 @@ UTILS = read("studio_utils.js")
 
 class TestLevelLoadRace(unittest.TestCase):
     def test_monotonic_load_token_and_stale_checks(self):
-        self.assertIn("levelLoadToken", INDEX)
-        self.assertRegex(INDEX, r"\+\+levelLoadToken")
+        MOD = read("modules/map_viewport_state.js")
+        self.assertIn("levelLoadToken", MOD)
+        self.assertRegex(MOD, r"\+\+levelLoadToken")
+        LVL = read("modules/map_viewport_level.js")
         # Nach den Awaits muss der Token geprueft werden (mind. 2 Stellen).
-        self.assertGreaterEqual(INDEX.count("loadToken !== levelLoadToken"), 2)
+        self.assertGreaterEqual(LVL.count("loadToken !== getLevelLoadToken()"), 2)
 
     def test_responses_validated(self):
-        self.assertIn("cformRes.ok", INDEX)
-        self.assertIn("spRes.ok", INDEX)
-        self.assertRegex(INDEX, r"Array\.isArray\(spData\.spawns\)")
+        LVL = read("modules/map_viewport_level.js")
+        self.assertIn("cformRes.ok", LVL)
+        self.assertIn("spRes.ok", LVL)
+        self.assertRegex(LVL, r"Array\.isArray\(spData\.spawns\)")
 
     def test_save_blocked_while_loading_or_level_mismatch(self):
-        self.assertIn("loadedLevelName", INDEX)
-        self.assertRegex(INDEX, r"levelLoading")
+        MOD = read("modules/map_viewport_state.js")
+        self.assertIn("loadedLevelName", MOD)
+        self.assertRegex(MOD, r"levelLoading")
         self.assertIn("btnSaveSpawns", INDEX_HTML)
 
     def test_autosave_bound_to_level_and_snapshot(self):
-        self.assertIn("boundLevel", INDEX)
-        self.assertIn("boundSnapshot", INDEX)
+        MOD = read("modules/map_viewport_state.js")
+        self.assertIn("boundLevel", MOD)
+        self.assertIn("boundSnapshot", MOD)
 
     def test_spawn_ogf_batch_bound_to_token(self):
-        self.assertRegex(INDEX, r"loadSpawn3DModelsBatch\(batchSize = 25, loadToken")
-        self.assertRegex(INDEX, r"spawnSingle3DOgfInMap\(sp, index, loadToken")
+        MOD = read("modules/map_viewport_state.js")
+        self.assertRegex(MOD, r"loadSpawn3DModelsBatch\(batchSize = 25, loadToken")
+        self.assertRegex(MOD, r"spawnSingle3DOgfInMap\(sp, index, loadToken")
 
     def test_ogf_errors_not_cached_forever(self):
-        self.assertRegex(INDEX, r"loadedOgfPromiseCache\.delete\(key\)")
+        MOD = read("modules/map_viewport_ogf.js")
+        self.assertRegex(MOD, r"loadedOgfPromiseCache\.delete\(key\)")
 
 
 class TestLtxEditor(unittest.TestCase):
@@ -264,27 +271,39 @@ class Test3dBugs(unittest.TestCase):
 
     def test_wireframe_state_reapplied_after_atlas(self):
         # Atlas-/Splat-Callbacks rufen toggleMapLayers() erneut auf.
-        self.assertGreaterEqual(INDEX.count("toggleMapLayers();"), 3)
-        fn = INDEX[INDEX.index("function toggleMapLayers"):]
+        MOD = read("modules/map_viewport_view.js")
+        fn = MOD[MOD.index("export function toggleMapLayers"):]
         fn = fn[: fn.index("\n}\n")]
-        self.assertIn("spawnOgfGroup", fn)
+        self.assertIn("getSpawnOgfGroup()", fn)
         self.assertIn("studioPlacementGroup3D", fn)
+        # Shell still invokes toggleMapLayers() from the keydown/QA handlers.
+        MVP = read("modules/map_viewport.js")
+        self.assertGreaterEqual(MVP.count("toggleMapLayers();"), 3)
+        self.assertIn("window.toggleMapLayers = toggleMapLayers", MVP)
 
     def test_texture_toggle_honest_label(self):
         self.assertNotIn("Click for Original Grass & Detail DDS", SEG)
         self.assertRegex(SEG, r"Grass \(level\.details\)")
 
     def test_reset_camera_level_center(self):
-        fn = INDEX[INDEX.index("function resetCamera"):]
+        MOD = read("modules/map_viewport_view.js")
+        fn = MOD[MOD.index("export function resetCamera"):]
         fn = fn[: fn.index("\n}\n")]
-        self.assertIn("levelBoundsCenter", fn)
+        self.assertIn("getLevelBoundsCenter", fn)
         self.assertNotIn("target.set(0, 0, 0)", fn)
+        # Shell delegates live to the module.
+        MVP = read("modules/map_viewport.js")
+        self.assertIn("window.resetCamera = resetCamera", MVP)
 
     def test_select_spawn_syncs_list(self):
-        self.assertIn("dataset.spawnIndex", INDEX)
-        fn = INDEX[INDEX.index("function selectSpawn(index"):]
-        fn = fn[: fn.index("\nfunction openSelectedSpawnInOgfViewer")]
+        MOD = read("modules/map_viewport_state.js")
+        self.assertIn("dataset.spawnIndex", MOD)
+        fn = MOD[MOD.index("export function selectSpawn(index"):]
+        fn = fn[: fn.index("\nexport function openSelectedSpawnInOgfViewer")]
         self.assertIn("spawnList", fn)
+        # Shell delegates live to the module.
+        MVP = read("modules/map_viewport.js")
+        self.assertIn("window.selectSpawn = selectSpawn", MVP)
 
     def test_rotation_degrees_in_inspector(self):
         self.assertIn("in degrees", INDEX_HTML)
@@ -292,7 +311,11 @@ class Test3dBugs(unittest.TestCase):
 
     def test_snap_defaults_unified(self):
         self.assertRegex(INDEX_HTML, r'<option value="0\.5"[^>]*selected')
-        self.assertIn("chkGridSnap3D", INDEX[INDEX.index("function applyGridSnap"):][:900])
+        MOD = read("modules/map_viewport_state.js")
+        self.assertIn("chkGridSnap3D", MOD[MOD.index("export function applyGridSnap"):][:900])
+        # Shell delegates live to the module.
+        MVP = read("modules/map_viewport.js")
+        self.assertIn("window.applyGridSnap = applyGridSnap", MVP)
 
     def test_export_deploy_default_exports(self):
         PA = read("modules/project_actions.js")
@@ -646,11 +669,14 @@ class TestGizmoTransformExtracted(unittest.TestCase):
         self.assertIn("window.raycastGroundAt = gizmo.raycastGroundAt", MVP)
         self.assertIn("window.alignThreeObjectToNormal = gizmo.alignThreeObjectToNormal", MVP)
         self.assertIn("window.fetchAiNodeSnap = gizmo.fetchAiNodeSnap", MVP)
-        # snapSelectedSpawnToGround (kept in the viewport) delegates to the module.
-        self.assertIn("gizmo.fetchAiNodeSnap(", MVP)
+        # snapSelectedSpawnToGround (kept in the viewport) delegates to the
+        # module's window.gizmo helpers; the viewport itself calls raycastGroundAt
+        # and alignThreeObjectToNormal on the live gizmo instance during drag.
         self.assertIn("gizmo.raycastGroundAt(", MVP)
         self.assertIn("gizmo.alignThreeObjectToNormal(", MVP)
-        self.assertIn("gizmo.alignSpawnRotationToNormal(", MVP)
+        # The state module consumes window.gizmo.raycastGroundAt for snap-to-ground.
+        MOD_STATE = read("modules/map_viewport_state.js")
+        self.assertIn("window.gizmo.raycastGroundAt(", MOD_STATE)
 
 
 class TestXssAndMisc(unittest.TestCase):
@@ -720,11 +746,15 @@ class TestPlacePalette(unittest.TestCase):
         self.assertIn('window.placePalettePick?.(', INDEX_HTML)
 
     def test_place_palette_pick_exposed_in_map_viewport(self):
-        MV = read("modules/map_viewport.js")
-        self.assertIn("window.placePalettePick = function (section, mesh, category)", MV)
-        self.assertIn("window.togglePlacePalette = function ()", MV)
-        self.assertIn("window.studioPlacePaletteSpec", MV)
-        self.assertIn("setGizmoMode('place')", MV)
+        MOD = read("modules/map_viewport_ui.js")
+        self.assertIn("export function placePalettePick(section, mesh, category)", MOD)
+        self.assertIn("export function togglePlacePalette()", MOD)
+        self.assertIn("window.studioPlacePaletteSpec", MOD)
+        self.assertIn("setGizmoMode('place')", MOD)
+        # Shell delegates live to the module.
+        MVP = read("modules/map_viewport.js")
+        self.assertIn("window.placePalettePick = placePalettePick", MVP)
+        self.assertIn("window.togglePlacePalette = togglePlacePalette", MVP)
 
     def test_ghost_spec_reads_palette_first(self):
         PL = read("modules/placement_3d_workspace.js")

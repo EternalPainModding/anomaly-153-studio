@@ -84,7 +84,8 @@ class AtlasCapHonestyTests(unittest.TestCase):
         self.assertIn("X-Studio-Geom-Textures", src)
 
     def test_frontend_warns_on_dropped_textures(self):
-        src = read_shell_js()
+        src = (ROOT / "frontend" / "modules" / "map_viewport_level.js"
+               ).read_text(encoding="utf-8")
         self.assertIn("X-Studio-Geom-Textures", src)
         self.assertIn("Atlas cap:", src)
 

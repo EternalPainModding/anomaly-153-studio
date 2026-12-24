@@ -41,9 +41,10 @@ class TestPlainModeLogic(unittest.TestCase):
     def setUpClass(cls):
         cls.index = read_shell_js()
         cls.index_html = read("index.html")
+        cls.view = read("modules/map_viewport_view.js")
         cls.core = extract(
-            cls.index, "const _plainMaterialStash",
-            "window.studioPlainTexturesActive")
+            cls.view, "const _plainMaterialStash",
+            "export function applyGizmoSpace")
 
     def test_plain_stash_and_exact_restore(self):
         out = run_node(self.core + """
@@ -82,14 +83,19 @@ console.log(JSON.stringify({
     def test_wiring_checkbox_and_late_materials(self):
         self.assertIn('id="chkPlainTextures"', self.index_html)
         self.assertIn("Plain (no textures)", self.index_html)
-        # Late atlas/splat/spawn-OGF arrivals re-run the layer
-        # pass, so they join plain/wireframe instead of popping
-        # in textured.
+        # Late atlas/splat/spawn-OGF arrivals re-run the layer pass, so they
+        # join plain/wireframe instead of popping in textured.
         self.assertGreaterEqual(
-            self.index.count("toggleMapLayers(); //"), 3)
+            self.index.count("toggleMapLayers()"), 3)
+        # toggleMapLayers now lives in map_viewport_view.js (no dead inline
+        # copy left in v010); the shell delegates to it live.  v010 may
+        # still *call* window.toggleMapLayers?.() but must not define it.
         v010 = read_v010_alpha_js()
-        self.assertIn("window.toggleMapLayers?.(); // wireframe/plain",
-                      v010)
+        self.assertNotIn("function toggleMapLayers", v010)
+        self.assertNotIn("toggleMapLayers =", v010)
+        self.assertNotIn("const toggleMapLayers", v010)
+        self.assertNotIn("let toggleMapLayers", v010)
+        self.assertIn("export function toggleMapLayers", self.view)
         # Honest scope in the tooltip: markers/ghost excluded.
         self.assertIn("Markers, rings and the placement ghost",
                       self.index_html)
@@ -100,9 +106,10 @@ class TestGizmoSpaceLogic(unittest.TestCase):
     def setUpClass(cls):
         cls.index = read_shell_js()
         cls.index_html = read("index.html")
+        cls.view = read("modules/map_viewport_view.js")
         cls.core = extract(
-            cls.index, "function applyGizmoSpace",
-            "window.applyGizmoSpace")
+            cls.view, "export function applyGizmoSpace",
+            "export function toggleMapLayers")
 
     def test_world_local_and_corrupt_value(self):
         out = run_node("""
@@ -111,7 +118,8 @@ let transformControl = {space: "world",
 let stored = {};
 global.localStorage = {setItem(k, v) { stored[k] = v; }};
 // Paket AR: persistence goes through studioStorageSet now.
-global.window = {studioStorageSet(k, v) { stored[k] = v; return true; }};
+global.window = {studioStorageSet(k, v) { stored[k] = v; return true; },
+                 transformControl};
 global.document = {getElementById: () => sel};
 let sel = {value: "world"};
 """ + self.core + """
