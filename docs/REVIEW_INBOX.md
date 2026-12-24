@@ -270,10 +270,11 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - No failures → no fix needed; no pre-flight or backend behavior was changed to hide an honest `/api/preflight` 400.
   - Result appended to `docs/OVERNIGHT_PREP.md` (Pack 3 section); log evidence at `/tmp/opencode/pack3_matrix.log`; screenshots in `/tmp/studio-browser-check/m51/` (not opened — vision deferred per the inbox rule).
 
-- [ ] [P1] **Pack 4: Prepare tomorrow's cleanroom review. Do not apply it to cleanroom.**
-  - Write `docs/OVERNIGHT_PREP.md` as a short English report: what was already correct, what you changed on this side branch, test results, and what is still open for M5.1.
-  - Include the Windows CI point: raw Windows paths fail Node ESM import, `as_uri()` is the intended fix.
-  - Leave the side-branch result for review tomorrow. Do not merge or push it to `cleanroom`.
+- [x] [P1] **Pack 4: Prepare tomorrow's cleanroom review. Do not apply it to cleanroom.** — **DONE (this round, nemo-docs-side).**
+  - Wrote `docs/OVERNIGHT_PREP.md` as a short English report: what was already correct (Packs 1–3: single `ltx_editor_tab.js` load via `index_app.js`, `window.validateLtx` retained, honest `/api/preflight` 400 suppression rule, `as_uri()` ESM import), what changed on this side branch (nothing — no product code touched), test results (`python3 -m unittest discover -s tests` → 1468 ran, OK skipped=1 0 failed; `node tests/m51_responsive_matrix.mjs` → `failures: 0` across all 7 resolutions, LTX editor workflow green with `alife.ltx` loaded, `validation.ok === true`, `conflicts` array present), and what is still open for M5.1 (remaining workflow-interaction slices + screenshot inspection deferred to Grok after 2026-12-25 13:17).
+  - Windows CI point included: raw Windows drive-letter paths fail Node ESM import (`ERR_UNSUPPORTED_ESM_URL_SCHEME`); `Path.as_uri()` producing a `file:///` URL is the intended fix, applied in `tests/test_audit_frontend.py` `_run_esm_import`.
+  - `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` (0 German umlauts).
+  - Left for tomorrow's cleanroom review. Not merged/pushed to `cleanroom`, `main`, or `experimental`; no roadmap milestone marked done.
 
 - [ ] [P1] **Pack 5: If the pack above is finished, prepare the remaining v0.2 gaps without starting new features.**
   - Read `FEATURE_ROADMAP.md` and list the still-open parts of M4.2, M4.3, M5.1, M5.2, M5.3, and M5.4 in `docs/OVERNIGHT_PREP.md`.
