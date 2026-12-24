@@ -98,6 +98,39 @@ const serverProc = spawn('python3', ['backend/server.py', '--port', String(port)
 let serverStderr = '';
 serverProc.stderr.on('data', (d) => { serverStderr += d.toString(); });
 
+// Exercise the 3D viewport gizmo drag-start path plus the G/N/F/W/E/R/S
+// shortcut wiring at a single resolution. All interactions are guarded inside
+// the frontend, so they are safe no-ops when nothing is selected — but any
+// crash surfaces as a page/console error caught by the resolution listeners.
+async function runGizmoAndShortcutsWorkflow(page, label) {
+  // Select the first spawn if any (safe no-op when the level has no spawns).
+  await page.evaluate(() => {
+    if (typeof window.selectSpawn === 'function') window.selectSpawn(0, false);
+  }).catch(() => {});
+  await page.waitForTimeout(300);
+  // Live shortcut / gizmo wiring (map tab must be active).
+  for (const key of ['g', 'n', 'f', 'w', 'e', 'r', 's']) {
+    await page.keyboard.press(key).catch(() => {});
+    await page.waitForTimeout(200);
+  }
+  // Simulate a short canvas drag at the viewport centre to run the
+  // pointerdown/raycast -> beginStudioObjectGizmoDrag machinery without
+  // targeting a specific gizmo axis.
+  try {
+    const canvas = page.locator('#mapCanvas canvas').first();
+    const box = await canvas.boundingBox();
+    if (box) {
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + 12, cy + 8);
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+    }
+  } catch {}
+}
+
 let failures = 0;
 const results = [];
 
@@ -195,6 +228,9 @@ try {
             // Wait for the level view to finish loading so the per-resolution
             // screenshot shows the loaded level, never an empty grid.
             await waitForLevelLoaded(page);
+            // Exercise the 3D viewport gizmo drag-start path + G/N/F shortcut
+            // wiring at this resolution (map tab must be active).
+            await runGizmoAndShortcutsWorkflow(page, label);
           } else {
             await page.waitForTimeout(500);
           }
