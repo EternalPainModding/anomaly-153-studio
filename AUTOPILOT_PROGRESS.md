@@ -1259,5 +1259,27 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)** (baseline 1457 at M4.1; placement tests retargeted, 0 regressions — the `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated).
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
 - `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
-- `FEATURE_ROADMAP.md` M2.3 slice v0.10-alpha placement split complete; next top-to-bottom remaining M2.3 split is `studio_play_mode.js`.
+
+## Completed this round — M2.3 slice: `studio_play_mode.js` split into 13 focused `pie_*.js` modules + thin live-delegating shell
+
+**M2.3 — Strangler-Split Frontend Monoliths — `[~]` (studio_play_mode.js slice complete; remaining slices: `studio_segment_nav.js`, `map_viewport.js` thin shell).**
+
+- `frontend/studio_play_mode.js` (1685 → 32 lines): thin ES-module shell importing from `./modules/pie_*.js` and wiring legacy `window.*` names as live delegates (booted via `initPieExtension()`); changed to `type="module"`.
+- New focused modules (exact original behavior): `pie_state.js` (66), `pie_i18n.js` (43), `pie_cform.js` (261), `pie_audio.js` (99), `pie_flashlight.js` (47), `pie_ui.js` (450), `pie_spawn.js` (175), `pie_ai.js` (57), `pie_interaction.js` (260), `pie_physics.js` (117), `pie_engine.js` (116), `pie_input.js` (128), `pie_loop.js` (67) — 1918 lines combined. Every imported symbol exists in its target module; no dead sidecar copies; behavior unchanged.
+- `frontend/index.html`: loads all `pie_*.js` module `<script>` tags before `studio_play_mode.js`; live-path wiring.
+- Legacy source-text tests retargeted to assert modular wiring in the owning `pie_*.js` modules (roadmap rule 8): `tests/test_paket_ar_honest_pie_models.py`, `tests/test_paket_as_corrupt_indexes.py`, `tests/test_paket_aq_storage_honest_logs.py`, `tests/test_paket_an_honest_stale_state.py`, `tests/test_audit_frontend.py`, `tests/test_paket_ak_honest_failures.py`.
+- Verification: `node --check frontend/*.js frontend/modules/*.js` clean; `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**; `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable**.
+- Next top-to-bottom remaining M2.3 split is `studio_segment_nav.js` (1181 lines).
+
+## Completed this round — M2.3 slice: `studio_segment_nav.js` split into 8 focused `studio_segment_nav_*.js` modules + thin live-delegating shell
+
+**M2.3 — Strangler-Split Frontend Monoliths — `[~]` (studio_segment_nav.js slice complete; remaining slices: `map_viewport.js` thin shell).**
+
+- `frontend/studio_segment_nav.js` (1181 → 28 lines): thin ES-module shell that side-effect imports the 8 focused modules (each self-assigns its legacy `window.*` names) and boots `initStudioSegmentNav()`; changed to `type="module"`. No dead inline copy remains.
+- New focused modules (exact original behavior): `studio_segment_nav_toast.js` (69), `studio_segment_nav_cloner.js` (265), `studio_segment_nav_typecheck.js` (72), `studio_segment_nav_landscape.js` (134), `studio_segment_nav_pack.js` (47), `studio_segment_nav_sdk07.js` (87), `studio_segment_nav_grass.js` (238), `studio_segment_nav_core.js` (363) — 1275 lines combined. Every imported symbol exists in its target module; no dead sidecar copies; behavior unchanged.
+- `frontend/index.html`: loads all 8 `studio_segment_nav_*.js` module `<script>` tags before `studio_segment_nav.js`; live-path wiring.
+- Legacy source-text tests retargeted to assert modular wiring in the owning modules (roadmap rule 8): `test_paket_ao_honest_placed_pick_grass.py` (grass), `test_paket_ah_visibility_cancel_cloner.py` (cloner validation + panel wiring), `test_paket_as_corrupt_indexes.py` (fallback toast), `test_shortcuts_tab.py` (tab label), `test_paket_ap_honest_partial_loads.py` (typecheck error cap), `test_console_placement_ui_p2.py` (tab strip + lab buttons), `test_qa_fixes_20261220.py` (grass labels), `test_audit_frontend.py` (sdk07 buttons, typecheck summary, cloner section ids, grass labels), `test_bugfixes_server.py` (cloner templates), `test_review_inbox_cleanroom.py` (canonical tab strip).
+- Fixed: `triggerQuestItemCloner` declared `async` (it uses `await`; the original was `async function`).
+- Verification: `node --check frontend/*.js frontend/modules/*.js` clean (incl. strict ES-module parse of every new module); `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**; `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable**.
+- Remaining M2.3 slice: `map_viewport.js` thin shell (studio_pro_tabs.js left alone per roadmap).
 

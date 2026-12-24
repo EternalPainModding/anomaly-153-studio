@@ -244,7 +244,7 @@ class TestWiringPins(unittest.TestCase):
         self.assertEqual(pro.count("window.appendStudioLog"), 2)
 
     def test_grass_revert_toasts_reason(self):
-        seg = read("studio_segment_nav.js")
+        seg = read("modules/studio_segment_nav_grass.js")
         self.assertIn("toggle is OFF again", seg)
         self.assertIn("the 3D map is not initialized yet", seg)
         self.assertIn("resp.json().catch(() => null)", seg)

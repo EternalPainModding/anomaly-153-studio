@@ -246,7 +246,7 @@ class FrontendStaticTests(unittest.TestCase):
         self.assertIn("Save failed:", src)
 
     def test_item_cloner_offers_only_valid_templates(self):
-        src = self._read("studio_segment_nav.js")
+        src = self._read("modules/studio_segment_nav_cloner.js")
         self.assertNotIn("'detector_elite'", src)
         self.assertIn("/api/quests/item_templates", src)
         for tid in ("safe_container", "box_black", "box_toolkit_3",

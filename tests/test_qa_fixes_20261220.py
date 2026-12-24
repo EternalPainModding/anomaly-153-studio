@@ -29,7 +29,7 @@ INDEX_HTML = read_fe("index.html")
 V010 = read_v010_alpha_js()
 CONSOLE = read_fe("modules/console_panel.js")
 PRO = read_pro_tabs_js()
-SEG = read_fe("studio_segment_nav.js")
+SEG = read_fe("modules/studio_segment_nav_grass.js")
 CSS = read_fe("studio_responsive.css")
 
 

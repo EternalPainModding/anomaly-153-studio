@@ -24,8 +24,6 @@ INDEX = read_shell_js()
 PRO = read_pro_tabs_js()
 V010 = read_v010_alpha_js()
 CONSOLE = read("modules/console_panel.js")
-SEG = read("studio_segment_nav.js")
-PLAY = read("studio_play_mode.js")
 UTILS = read("studio_utils.js")
 
 
@@ -149,12 +147,14 @@ class TestUnavailable503Ui(unittest.TestCase):
             self.assertNotIn(fake, PRO)
 
     def test_handlerless_buttons_disabled(self):
-        self.assertRegex(SEG, r"btnPatchOgfBinary[\s\S]{0,400}disabled")
-        self.assertRegex(SEG, r"btnGenerateThmDds[\s\S]{0,200}disabled|disabled[\s\S]{0,200}btnGenerateThmDds")
+        sdk = read("modules/studio_segment_nav_sdk07.js")
+        self.assertRegex(sdk, r"btnPatchOgfBinary[\s\S]{0,400}disabled")
+        self.assertRegex(sdk, r"btnGenerateThmDds[\s\S]{0,200}disabled|disabled[\s\S]{0,200}btnGenerateThmDds")
 
     def test_no_fake_segment_numbers(self):
+        seg = read("modules/studio_segment_nav_core.js")
         for fake in ("|| 764", ": 21)", '"1404 Sections"', "1,404"):
-            self.assertNotIn(fake, SEG)
+            self.assertNotIn(fake, seg)
 
     def test_console_exec_error_shown(self):
         # console_logs/exec lives in the extracted console panel module now and
@@ -219,14 +219,16 @@ class TestQuestPresetsAndPick(unittest.TestCase):
 
 class TestPayloadMismatches(unittest.TestCase):
     def test_typecheck_summary_object(self):
-        self.assertIn("data.summary", SEG)
-        self.assertRegex(SEG, r"summary\.passed_checks|summary\?\.passed_checks")
-        self.assertIn("failed", SEG[SEG.index("triggerXrayPreFlightTypecheck"):][:2500])
+        seg = read("modules/studio_segment_nav_typecheck.js")
+        self.assertIn("data.summary", seg)
+        self.assertRegex(seg, r"summary\.passed_checks|summary\?\.passed_checks")
+        self.assertIn("failed", seg[seg.index("triggerXrayPreFlightTypecheck"):][:2500])
 
     def test_cloner_section_id_no_invented_dltx(self):
-        self.assertIn("section_id:", SEG)
-        self.assertNotIn("new_section:", SEG)
-        self.assertNotIn("mod_system_quest_items.ltx", SEG)
+        seg = read("modules/studio_segment_nav_cloner.js")
+        self.assertIn("section_id:", seg)
+        self.assertNotIn("new_section:", seg)
+        self.assertNotIn("mod_system_quest_items.ltx", seg)
 
     def test_console_log_msg_fields(self):
         self.assertNotIn("message_en:", PRO)
@@ -241,12 +243,14 @@ class TestPayloadMismatches(unittest.TestCase):
 
 class TestPlayMode(unittest.TestCase):
     def test_separate_position_arrays(self):
-        self.assertIn("pos0", PLAY)
-        self.assertIn("pos1", PLAY)
-        self.assertRegex(PLAY, r"isBld \? grid\.pos1 : grid\.pos0")
+        cff = read("modules/pie_cform.js")
+        self.assertIn("pos0", cff)
+        self.assertIn("pos1", cff)
+        self.assertRegex(cff, r"isBld \? grid\.pos1 : grid\.pos0")
 
     def test_launch_error_shown(self):
-        self.assertIn("launch_error", PLAY)
+        eng = read("modules/pie_engine.js")
+        self.assertIn("launch_error", eng)
 
 
 class Test3dBugs(unittest.TestCase):
@@ -283,8 +287,9 @@ class Test3dBugs(unittest.TestCase):
         self.assertIn("window.toggleMapLayers = toggleMapLayers", MVP)
 
     def test_texture_toggle_honest_label(self):
-        self.assertNotIn("Click for Original Grass & Detail DDS", SEG)
-        self.assertRegex(SEG, r"Grass \(level\.details\)")
+        seg = read("modules/studio_segment_nav_grass.js")
+        self.assertNotIn("Click for Original Grass & Detail DDS", seg)
+        self.assertRegex(seg, r"Grass \(level\.details\)")
 
     def test_reset_camera_level_center(self):
         MOD = read("modules/map_viewport_view.js")

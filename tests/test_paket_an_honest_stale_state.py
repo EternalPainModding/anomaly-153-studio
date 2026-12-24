@@ -51,12 +51,11 @@ def run_node(code):
 
 class TestPlayAiNodeHonesty(unittest.TestCase):
     def test_stale_node_cleared_and_race_guarded(self):
-        play = read("studio_play_mode.js")
-        core = extract(play, " function queryNearestAiNode",
-                       " function isAnomalySpawn")
+        ai = read("modules/pie_ai.js")
+        core = ai[ai.index("function queryNearestAiNode"):]
         code = f"""
 let toasts = [];
-global.window = {{}};
+global.window = {{ studioPlayMode: null }};
 let fetchImpl = null;
 global.fetch = (...a) => fetchImpl(...a);
 global.currentLevel = "l01_escape";
@@ -66,6 +65,7 @@ const pieState = {{
   footPos: {{x: 1, y: 2, z: 3}},
   currentAiNodeId: "42", currentAiNodeDist: 1.5,
 }};
+global.window.studioPlayMode = pieState;
 {core}
 (async () => {{
   const out = {{}};

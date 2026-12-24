@@ -78,7 +78,7 @@ const u = require({json.dumps(str(FE / "studio_utils.js"))});
 
     def test_all_copy_sites_use_the_honest_helper(self):
         sources = {
-            "studio_play_mode.js": read("studio_play_mode.js"),
+            "pie_ui.js": read("modules/pie_ui.js"),
             "studio_v010_alpha.js": read_v010_alpha_js(),
             "quest_graph_events.js": read("modules/quest_graph_events.js"),
         }

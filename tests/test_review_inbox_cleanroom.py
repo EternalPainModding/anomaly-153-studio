@@ -54,7 +54,7 @@ class TestReviewInboxCleanroomFixes(unittest.TestCase):
         self.assertIn("kind: 'asset'", read("modules/map_viewport_state.js"))
 
     def test_canonical_tab_strip_no_segment_switcher(self):
-        seg = read("studio_segment_nav.js")
+        seg = read("modules/studio_segment_nav_core.js")
         self.assertIn("label: 'Story'", seg)
         self.assertIn("label: 'Config'", seg)
         self.assertIn("legacySeg.remove()", seg)

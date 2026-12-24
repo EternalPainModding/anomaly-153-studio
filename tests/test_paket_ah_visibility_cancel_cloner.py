@@ -217,9 +217,9 @@ console.log(JSON.stringify({
         self.assertIn('"hiddenD":false', out)
 
     def test_cloner_validation_and_inv_name(self):
-        seg = read("studio_segment_nav.js")
-        core = extract(seg, "  function clonerSanitizeSectionId",
-                       "  function ensureQuestItemClonerPanel")
+        seg = read("modules/studio_segment_nav_cloner.js")
+        core = extract(seg, "function clonerSanitizeSectionId",
+                       "function ensureQuestItemClonerPanel")
         out = run_node(core + """
 console.log(JSON.stringify([
   clonerValidateInput("box_black", "quest_case_custom", "My Case"),
@@ -241,7 +241,7 @@ console.log(JSON.stringify([
         self.assertIn("name_en: v.name", seg)
 
     def test_no_prompt_cloner_and_panel_wiring(self):
-        seg = read("studio_segment_nav.js")
+        seg = read("modules/studio_segment_nav_cloner.js")
         self.assertNotIn("window.prompt(", seg)
         for token in ("questItemClonerPanel", "selClonerTemplate",
                       "inpClonerSection", "inpClonerName",

@@ -83,9 +83,13 @@ console.log(JSON.stringify(out));
         self.assertIn("window.studioQuestInspector?.init()", v010)
         self.assertNotIn("qInspectorSplitter", v010)
         pie = read("studio_play_mode.js")
+        ui = read("modules/pie_ui.js")
+        # Thin shell: no direct localStorage in the monolith shell;
+        # storage calls live in the PIE UI module.
         self.assertNotIn("localStorage.", pie)
-        self.assertIn("studioStorageGet('studio_pie_launch_mode'", pie)
-        self.assertIn("studioStorageSet('studio_pie_mo2_path'", pie)
+        self.assertIn('studioStorageGet("studio_pie_launch_mode"', ui)
+        self.assertIn('studioStorageSet("studio_pie_launch_mode"', ui)
+        self.assertIn('studioStorageSet("studio_pie_mo2_path"', ui)
 
 
 class TestBackendHonesty(unittest.TestCase):

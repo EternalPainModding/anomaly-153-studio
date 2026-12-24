@@ -16,7 +16,7 @@ V010 = read_v010_alpha_js()
 CONSOLE = read_fe("modules/console_panel.js")
 REDESIGN = read_fe("studio_redesign.js")
 REDESIGN_CSS = read_fe("studio_redesign.css")
-SEG = read_fe("studio_segment_nav.js")
+SEG = read_fe("modules/studio_segment_nav_core.js")
 INDEX = read_shell_js()
 INDEX_HTML = read_fe("index.html")
 
@@ -169,21 +169,24 @@ class TestM36UiPolish(unittest.TestCase):
             ("btnGenerateThmDds", "backend 503"),
             ("btnCompilePpeXr", "backend 503"),
         ]
+        sdk = read_fe("modules/studio_segment_nav_sdk07.js")
         for btn_id, title_fragment in html_buttons:
-            self.assertIn(f'id="{btn_id}"', SEG,
-                          f"lab button {btn_id} missing from studio_segment_nav.js")
-            start = SEG.index(f'id="{btn_id}"')
-            tag = SEG[start: SEG.index(">", start) + 1]
+            self.assertIn(f'id="{btn_id}"', sdk,
+                          f"lab button {btn_id} missing from studio_segment_nav_sdk07.js")
+            start = sdk.index(f'id="{btn_id}"')
+            tag = sdk[start: sdk.index(">", start) + 1]
             self.assertIn("disabled", tag, f"lab button {btn_id} must be disabled")
-            self.assertIn(title_fragment, SEG,
+            self.assertIn(title_fragment, sdk,
                           f"lab button {btn_id} needs an honest 503 title")
         # Imperatively-created lab buttons (id set via JS property).
-        self.assertIn("btn.id = 'btnPatch5Layers'", SEG)
-        self.assertIn("btn.disabled = true", SEG)
-        self.assertIn("level_5layer_patcher backend module is missing (HTTP 503)", SEG)
-        self.assertIn('b.id = "btnPatchOgfBinary"', SEG)
-        self.assertIn("b.disabled = true", SEG)
-        self.assertIn("no backend endpoint for binary OGF patching", SEG)
+        land = read_fe("modules/studio_segment_nav_landscape.js")
+        self.assertIn("btn.id = 'btnPatch5Layers'", land)
+        self.assertIn("btn.disabled = true", land)
+        self.assertIn("level_5layer_patcher backend module is missing (HTTP 503)", land)
+        sdk = read_fe("modules/studio_segment_nav_sdk07.js")
+        self.assertIn('b.id = "btnPatchOgfBinary"', sdk)
+        self.assertIn("b.disabled = true", sdk)
+        self.assertIn("no backend endpoint for binary OGF patching", sdk)
 
 
 class TestDefaultStartupTab(unittest.TestCase):

@@ -228,7 +228,7 @@ class TestSilentCaps(unittest.TestCase):
         self.assertIn("${boundSpawnNote}", pro)
 
     def test_typecheck_error_cap_named(self):
-        seg = read("studio_segment_nav.js")
+        seg = read("modules/studio_segment_nav_typecheck.js")
         self.assertIn("more error(s)", seg)
         self.assertIn("allErrorLines.length > 5", seg)
 

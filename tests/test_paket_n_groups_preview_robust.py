@@ -259,7 +259,7 @@ class TestPreviewHonestyWiring(unittest.TestCase):
     def setUpClass(cls):
         from pro_tabs_sources import read_pro_tabs_js
         cls.pro = read_pro_tabs_js()
-        cls.nav = (ROOT / "frontend" / "studio_segment_nav.js").read_text(
+        cls.nav = (ROOT / "frontend" / "modules" / "studio_segment_nav_sdk07.js").read_text(
             encoding="utf-8", errors="replace")
         cls.v010js = read_v010_alpha_js()
         cls.index = read_shell_js()

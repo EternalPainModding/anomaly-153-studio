@@ -215,10 +215,10 @@ class TestSummaryMarkerProjectHonesty(unittest.TestCase):
 
 class TestFrontendHonesty(unittest.TestCase):
     def test_audio_helper_under_node(self):
-        play = read("studio_play_mode.js")
-        start = play.index("function noteAudioUnavailable()")
-        end = play.index("window.noteStudioAudioUnavailable")
-        helper = play[start:end]
+        audio = read("modules/pie_audio.js")
+        start = audio.index("function noteAudioUnavailable()")
+        end = audio.index("export function ensureAudioContext", start)
+        helper = audio[start:end]
         code = f"""
 global.window = {{ toasts: [],
   showStudioToast: (m, e) => window.toasts.push([m, e]) }};
@@ -238,14 +238,14 @@ console.log(JSON.stringify(window.toasts));
         self.assertTrue(toasts[0][1])
 
     def test_wiring_pins(self):
-        play = read("studio_play_mode.js")
-        self.assertIn("resumed.catch(noteAudioUnavailable)", play)
-        self.assertNotIn("audioCtx.resume().catch(() => {})", play)
+        audio = read("modules/pie_audio.js")
+        self.assertIn("resumed.catch(noteAudioUnavailable)", audio)
+        self.assertNotIn("audioCtx.resume().catch(() => {})", audio)
         tabs = read_pro_tabs_js()
         self.assertNotIn("try { origSwitch(tabId); } catch (_e) {}",
                          tabs)
         self.assertIn("_tabSwitchFallbackToastShown", tabs)
-        nav = read("studio_segment_nav.js")
+        nav = read("modules/studio_segment_nav_core.js")
         self.assertIn("_tabSwitchFallbackToastShown", nav)
         v010 = read_v010_alpha_js()
         PM = read("modules/project_manager.js")

@@ -95,9 +95,9 @@ class TestMo2SyncHonesty(unittest.TestCase):
 
 class TestFrontendHonesty(unittest.TestCase):
     def test_pointer_lock_helper_under_node(self):
-        src = read("studio_play_mode.js")
-        start = src.index(" function requestStudioPointerLock")
-        end = src.index(" window.requestStudioPointerLock", start)
+        src = read("modules/pie_audio.js")
+        start = src.index("function requestStudioPointerLock")
+        end = src.index("export function noteAudioUnavailable", start)
         helper = src[start:end]
         code = f"""
 global.window = {{ toasts: [],
@@ -126,11 +126,11 @@ setTimeout(() => {{
         self.assertTrue(out["toasts"][0][1])
 
     def test_wiring_pins(self):
-        play = read("studio_play_mode.js")
-        self.assertIn("data.mo2_sync_error", play)
-        self.assertIn("teleport hook NOT synchronized", play)
-        self.assertNotIn("catch (e) {}\n }\n\n queryNearestAiNode",
-                         play)
+        engine = read("modules/pie_engine.js")
+        ai = read("modules/pie_ai.js")
+        self.assertIn("data.mo2_sync_error", engine)
+        self.assertIn("teleport hook NOT synchronized", engine)
+        self.assertNotIn("catch (e) {}\n }\n\n queryNearestAiNode", ai)
         v010 = read_v010_alpha_js()
         ghost = read("modules/placement_ghost.js")
         render = read("modules/placement_render.js")
