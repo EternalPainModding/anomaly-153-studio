@@ -1660,7 +1660,7 @@ Read `cli/build_releases.py` (652 lines), `cli/release_gate_check.py` (422 lines
 - **Files changed:** `docs/guides/keyboard_shortcuts.md` (new), `AUTOPILOT_PROGRESS.md` (this entry). No roadmap milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; `/media/Main/anomaly-studio-cleanroom` untouched.
 
 ## Verification evidence (this round)
-- `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed**.
-- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS] 444 tracked files verified**.
+- `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed**. (Re-confirmed this round; full output read, not tail.)
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS] Static Gate: 445 tracked files verified (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis in frontend, EternalPain credit verified), EXIT_CODE=0.** (Re-confirmed this round.)
 - `node --check frontend/*.js frontend/modules/*.js` → clean.
-- No product-code slice implemented this round (side task on `nemo-docs-side`: no `frontend`/`backend`/`tests`/`cli` edits; M4.2 blocked on the Windows CI gate which cannot run on Linux; M5.1 screenshot inspection deferred to Grok after 2026-12-25 13:17). Tree remains green; nothing markable on this side branch. No roadmap milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; `/media/Main/anomaly-studio-cleanroom` untouched.
+- No product-code slice implemented this round (side task on `nemo-docs-side`: no `frontend`/`backend`/`tests`/`cli` edits; M4.2 blocked on the Windows CI gate which cannot run on Linux; M5.1 screenshot inspection deferred to Grok after 2026-12-25 13:17; M5.2/M5.3/M5.4/v0.3 off-limits per checkout constraints). Tree remains green; nothing markable on this side branch. No roadmap milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; `/media/Main/anomaly-studio-cleanroom` untouched.
