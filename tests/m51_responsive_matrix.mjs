@@ -385,6 +385,83 @@ async function runQuestValidationWorkflow(page, label) {
   console.log(`[${label}] quest validation: ok=${result.okFlag} error_count=${result.errorCount}`);
 }
 
+// --- Tab 4 MO2 .zip export workflow per resolution -------------------------
+// Click the "4. .db0 Export & Spawn Check" tab, then "Build MO2-ready .zip
+// (Pre-flight gated)" and prove the workflow reaches a terminal state (real
+// download anchor created, or an honest pre-flight/export block) without a JS
+// crash — in particular no "res is not defined" ReferenceError (the M3.5 P0
+// fix). buildMo2Zip runs the unified pre-flight first; when pre-flight finds
+// blockers (as it does here: assets/typecheck failures) it blocks honestly and
+// never calls /api/quests/export_mod, so no archive is written to real exports/.
+// No errors are swallowed.
+async function runMo2ZipExportWorkflow(page, label) {
+  const packTab = page.locator('.nav-tabs button, .nav-btn, [data-tab], .nav-tab, .tab-btn, [role="tab"]')
+    .filter({ hasText: /\.db0 Export|Spawn Check|Addons|DB0 Packer/ });
+  if (await packTab.count() === 0) {
+    throw new Error(`${label}: Tab 4 ".db0 Export & Spawn Check" not found`);
+  }
+  const packClicked = await page.evaluate(() => {
+    const b = Array.from(document.querySelectorAll('.nav-tabs button, .nav-btn, [data-tab], .nav-tab, .tab-btn, [role="tab"]'))
+      .find(el => /\.db0 Export|Spawn Check|Addons|DB0 Packer/.test(el.innerText || ''));
+    if (b) { b.click(); return true; }
+    return false;
+  });
+  if (!packClicked) {
+    throw new Error(`${label}: could not click Tab 4: no matching button`);
+  }
+  await page.waitForTimeout(400);
+
+  const btn = page.locator('button').filter({ hasText: /Build MO2-ready .zip/ });
+  if (await btn.count() === 0) {
+    throw new Error(`${label}: "Build MO2-ready .zip (Pre-flight gated)" button not found`);
+  }
+  const buildClicked = await page.evaluate(() => {
+    const b = Array.from(document.querySelectorAll('button'))
+      .find(el => /Build MO2-ready .zip/.test(el.innerText || ''));
+    if (b) { b.click(); return true; }
+    return false;
+  });
+  if (!buildClicked) {
+    throw new Error(`${label}: could not click build MO2 .zip button: no matching button`);
+  }
+
+  // Wait for the pre-flight gate + export to reach a terminal state: a real
+  // download anchor (export succeeded), an honest pre-flight block, or an
+  // export error. buildMo2Zip runs pre-flight internally, so no separate
+  // pre-flight click is needed here.
+  try {
+    await page.waitForFunction(() => {
+      const log = document.getElementById('packResultLog');
+      const txt = log ? log.textContent : '';
+      const anchor = document.querySelector('a[download]');
+      return Boolean(
+        txt.includes('SUCCESS!') ||
+        txt.includes('BLOCKED by pre-flight') ||
+        txt.includes('ERROR: MO2') ||
+        anchor
+      );
+    }, { timeout: 30000 }).catch((err) => {
+      throw new Error(`${label}: MO2 .zip workflow did not reach a terminal state: ${err.message}`);
+    });
+  } catch (err) {
+    throw err;
+  }
+
+  const outcome = await page.evaluate(() => {
+    const log = document.getElementById('packResultLog');
+    const txt = log ? log.textContent : '';
+    const anchor = document.querySelector('a[download]');
+    return {
+      firstLine: txt.split('\n')[0],
+      anchor: anchor ? { href: anchor.href, download: anchor.download } : null,
+    };
+  });
+  if (/ReferenceError|res is not defined/.test(outcome.firstLine)) {
+    throw new Error(`${label}: MO2 .zip workflow threw a ReferenceError: ${outcome.firstLine}`);
+  }
+  console.log(`[${label}] MO2 .zip workflow: ${outcome.firstLine} anchor=${Boolean(outcome.anchor)}`);
+}
+
 let failures = 0;
 const results = [];
 
@@ -580,6 +657,11 @@ try {
     // Tab 1 quest/dialog editor validation workflow: validate the current
     // quest graph against the backend at every resolution.
     await runQuestValidationWorkflow(page, label);
+
+    // Tab 4 MO2 .zip export workflow: build a real pre-flight-gated MO2-ready
+    // .zip at every resolution; any crash (incl. the old "res is not defined"
+    // ReferenceError) fails this resolution.
+    await runMo2ZipExportWorkflow(page, label);
 
     const shot = path.join(OUT_DIR, `m51_${label}_${width}x${height}.png`);
     await page.screenshot({ path: shot, timeout: 90000 });

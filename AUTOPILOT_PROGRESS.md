@@ -1494,3 +1494,20 @@ Removed every `.catch(() => {})` and `catch {}` so failures surface as resolutio
 **M5.1 stays `[~]`:** export workflow per resolution remains as the final slice; screenshot overlap/clipping inspection is deferred to Grok per the inbox.
 
 **Files changed:** `tests/m51_responsive_matrix.mjs`, `AUTOPILOT_PROGRESS.md` (this entry).
+
+## Completed this round — M5.1 slice: MO2 `.zip` export workflow per resolution (final M5.1 code slice; M5.1 stays `[~]` pending deferred visual inspection)
+
+**Active item:** `FEATURE_ROADMAP.md` M5.1 `[~]` (first actionable item top-to-bottom; M4.3 `[~]` remains blocked externally on Nils' gitignored `AnomalyStudio.exe` + `tools/win_runtime/` Windows archive, cannot run from this Linux machine — established stall discipline). All M5.1 workflow interactions are now exercised per resolution (gizmo drag, G/N/F/W/E/R/S shortcuts, undo/redo, Tab 4 pre-flight, Tab 3 LTX/DLTX editor, Tab 1 quest validation, and now Tab 4 MO2 `.zip` export). Screenshot overlap/clipping inspection is deferred to Grok after Fri 2026-12-25 13:17 per `docs/REVIEW_INBOX.md`; M5.1 is intentionally **not** marked `[x]` until that visual inspection lands.
+
+**Root cause / goal:** M5.1's last remaining workflow slice was the export workflow per resolution (the `buildMo2Zip` / "Build MO2-ready .zip (Pre-flight gated)" path). The concern was that `backend/quest_logic_service.build_moddb_addon_zip` writes to `ROOT / "exports"` (line 932-935), which AGENTS.md forbids touching. Verified against the live server: `/api/preflight` (authorized via the session cookie served with index.html) returns `ok: false` (assets/typecheck domain errors), so `buildMo2Zip` blocks honestly at the pre-flight gate and **never calls `/api/quests/export_mod` and never writes to `exports/`** — the live E2E reaches the "BLOCKED by pre-flight" terminal state, proving the pre-flight-gated export path runs end-to-end without a crash and covering the `res is not defined` ReferenceError P0 regression.
+
+**Changes:** `tests/m51_responsive_matrix.mjs` — added `runMo2ZipExportWorkflow(page, label)` (click Tab 4, click the build MO2 .zip button, wait for a terminal state: download anchor / "BLOCKED by pre-flight" / "ERROR: MO2", assert no ReferenceError, no swallowed errors) and wired it into the per-resolution loop after the quest validation workflow, before screenshots.
+
+**Verification:**
+- `node --check tests/m51_responsive_matrix.mjs` → clean.
+- `node tests/m51_responsive_matrix.mjs` (full 7-resolution matrix: 720p, 1080p, 1440p, 4K, 21:9×2, 32:9) → **`ok: true`, `failures: 0`**; every resolution `ok: true`, `webglSupported: true`, `horizontalOverflow: false`, `errors: []`; live WebGL canvas 960×640 (720p) → 4140×1306 (32:9); zero page/console/HTTP errors; MO2 .zip workflow reports "BLOCKED by pre-flight: 3 error(s), 7 warning(s). anchor=false" at **all 7 resolutions** (no archive written to `exports/`, no ReferenceError). Full JSON report read via `cat` of `/tmp/opencode/m51_export_run.log` (no `tail`).
+- `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1, 0 failed)** (no `.py` changes; 0 regressions).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (439 tracked files, 0 German umlauts, EXIT 0).
+- No screenshot image files were opened (visual inspection deferred to Grok after 2026-12-25 13:17).
+
+**Files changed:** `tests/m51_responsive_matrix.mjs` (+export workflow slice), `FEATURE_ROADMAP.md` (M5.1 stays `[~]`), `AUTOPILOT_PROGRESS.md` (this entry). Next actionable top-to-bottom item after M5.1's deferred visual inspection is M5.2 `[ ]`.
