@@ -79,8 +79,8 @@ class TestPerfWiring(unittest.TestCase):
     def test_no_quadratic_marker_highlight(self):
         # Highlight/rebuild loops must use the O(N) index set, not a
         # per-marker .some() scan over loaded OGF children (O(N*M)).
-        # These helpers now live in map_viewport_state.js (live delegation).
-        st = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(encoding="utf-8")
+        # These helpers now live in map_viewport_render.js (live delegation).
+        st = (ROOT / "frontend" / "modules" / "map_viewport_render.js").read_text(encoding="utf-8")
         for fn in ("export function updateSpawnMarkerHighlight() {",
                    "export function rebuildSpawnMarkers() {"):
             body = st.split(fn)[1].split("\n}\n")[0]
@@ -109,9 +109,10 @@ class TestPerfWiring(unittest.TestCase):
         self.assertIn("window.activeStudioProjectId || 'default'", self.index)
 
     def test_dispose_paths_present(self):
-        st = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(encoding="utf-8")
+        rnd = (ROOT / "frontend" / "modules" / "map_viewport_render.js").read_text(encoding="utf-8")
         lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(encoding="utf-8")
-        total = st.count("disposeStudioObject3D(") + lvl.count("disposeStudioObject3D(")
+        insp = (ROOT / "frontend" / "modules" / "map_viewport_inspector.js").read_text(encoding="utf-8")
+        total = rnd.count("disposeStudioObject3D(") + lvl.count("disposeStudioObject3D(") + insp.count("disposeStudioObject3D(")
         self.assertGreaterEqual(total, 8)
         mods = ("render", "ghost", "gizmo", "crud", "group", "state", "bar", "inspector", "level", "quest", "3d_workspace")
         total = sum((ROOT / "frontend" / "modules" / f"placement_{m}.js").read_text(encoding="utf-8").count("disposeStudioObject3D") for m in mods)

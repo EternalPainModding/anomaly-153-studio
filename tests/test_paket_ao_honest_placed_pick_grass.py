@@ -251,8 +251,8 @@ class TestWiringPins(unittest.TestCase):
 
     def test_spawn_model_and_texture_toast_once(self):
         mtc = (ROOT / "frontend" / "modules" / "map_texture_cache.js").read_text(encoding="utf-8")
-        # Spawn-model failure toast now lives in map_viewport_state.js.
-        state = (ROOT / "frontend" / "modules" / "map_viewport_state.js"
+        # Spawn-model failure toast now lives in map_viewport_render.js.
+        state = (ROOT / "frontend" / "modules" / "map_viewport_render.js"
                  ).read_text(encoding="utf-8")
         self.assertIn("_spawnModelFailToastLevel", state)
         self.assertIn("Some spawn 3D models could not be loaded", state)

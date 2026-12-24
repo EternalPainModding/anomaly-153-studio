@@ -58,10 +58,12 @@ class TestM32MarkerCategoryVisibility(unittest.TestCase):
 
     def test_visibility_wired_into_marker_rendering(self):
         # Both marker creation sites AND the highlight pass must respect the
-        # entity-category visibility gate (map_viewport_state.js).
-        self.assertIn("&& isMarkerCategoryVisible(sp)", STATE)
+        # entity-category visibility gate (map_viewport_render.js).
+        render = (ROOT / "frontend" / "modules" / "map_viewport_render.js").read_text(
+            encoding="utf-8")
+        self.assertIn("&& isMarkerCategoryVisible(sp)", render)
         self.assertEqual(
-            STATE.count("&& isMarkerCategoryVisible(sp)"),
+            render.count("&& isMarkerCategoryVisible(sp)"),
             2,
             "visibility gate must apply in rebuildSpawnMarkers and updateSpawnMarkerHighlight",
         )
@@ -82,7 +84,9 @@ class TestM32MarkerCategoryVisibility(unittest.TestCase):
         self.assertIn(
             "markerCategoryVisibility[key] = !markerCategoryVisibility[key]",
             CATEGORIES)
-        self.assertIn("rebuildSpawnMarkers();", STATE)
+        insp = (ROOT / "frontend" / "modules" / "map_viewport_inspector.js"
+                ).read_text(encoding="utf-8")
+        self.assertIn("rebuildSpawnMarkers();", insp)
         # Menu toggle shows/hides the category panel.
         self.assertIn("window.toggleMarkerCategoryMenu = toggleMarkerCategoryMenu", CATEGORIES)
 

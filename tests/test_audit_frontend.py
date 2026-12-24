@@ -29,7 +29,7 @@ UTILS = read("studio_utils.js")
 
 class TestLevelLoadRace(unittest.TestCase):
     def test_monotonic_load_token_and_stale_checks(self):
-        MOD = read("modules/map_viewport_state.js")
+        MOD = read("modules/map_viewport_state_core.js")
         self.assertIn("levelLoadToken", MOD)
         self.assertRegex(MOD, r"\+\+levelLoadToken")
         LVL = read("modules/map_viewport_level.js")
@@ -43,18 +43,18 @@ class TestLevelLoadRace(unittest.TestCase):
         self.assertRegex(LVL, r"Array\.isArray\(spData\.spawns\)")
 
     def test_save_blocked_while_loading_or_level_mismatch(self):
-        MOD = read("modules/map_viewport_state.js")
+        MOD = read("modules/map_viewport_state_core.js")
         self.assertIn("loadedLevelName", MOD)
         self.assertRegex(MOD, r"levelLoading")
         self.assertIn("btnSaveSpawns", INDEX_HTML)
 
     def test_autosave_bound_to_level_and_snapshot(self):
-        MOD = read("modules/map_viewport_state.js")
+        MOD = read("modules/map_viewport_inspector.js")
         self.assertIn("boundLevel", MOD)
         self.assertIn("boundSnapshot", MOD)
 
     def test_spawn_ogf_batch_bound_to_token(self):
-        MOD = read("modules/map_viewport_state.js")
+        MOD = read("modules/map_viewport_render.js")
         self.assertRegex(MOD, r"loadSpawn3DModelsBatch\(batchSize = 25, loadToken")
         self.assertRegex(MOD, r"spawnSingle3DOgfInMap\(sp, index, loadToken")
 
@@ -267,8 +267,10 @@ class Test3dBugs(unittest.TestCase):
         # window.applyMarqueeSpawnSelection handler defined in index.html.
         self.assertIn("applyMarqueeSpawnSelection", MOD)
         self.assertIn("window.applyMarqueeSpawnSelection(hits)", MOD)
-        # The global handler stays in index.html.
-        self.assertIn("window.applyMarqueeSpawnSelection = function (indices)", INDEX)
+        # The global marquee handler lives in map_viewport_render.js (live
+        # delegation from the shell), not inline in index.html.
+        REND = read("modules/map_viewport_render.js")
+        self.assertIn("window.applyMarqueeSpawnSelection = function (indices)", REND)
         # studio_pro_tabs.js no longer carries the inline box-select logic;
         # it only delegates at call time via the module factory.
         self.assertNotIn("function setupShiftDragBoxSelection", PRO)
@@ -302,7 +304,7 @@ class Test3dBugs(unittest.TestCase):
         self.assertIn("window.resetCamera = resetCamera", MVP)
 
     def test_select_spawn_syncs_list(self):
-        MOD = read("modules/map_viewport_state.js")
+        MOD = read("modules/map_viewport_render.js")
         self.assertIn("dataset.spawnIndex", MOD)
         fn = MOD[MOD.index("export function selectSpawn(index"):]
         fn = fn[: fn.index("\nexport function openSelectedSpawnInOgfViewer")]
@@ -317,7 +319,7 @@ class Test3dBugs(unittest.TestCase):
 
     def test_snap_defaults_unified(self):
         self.assertRegex(INDEX_HTML, r'<option value="0\.5"[^>]*selected')
-        MOD = read("modules/map_viewport_state.js")
+        MOD = read("modules/map_viewport_render.js")
         self.assertIn("chkGridSnap3D", MOD[MOD.index("export function applyGridSnap"):][:900])
         # Shell delegates live to the module.
         MVP = read("modules/map_viewport.js")
@@ -681,7 +683,7 @@ class TestGizmoTransformExtracted(unittest.TestCase):
         self.assertIn("gizmo.raycastGroundAt(", MVP)
         self.assertIn("gizmo.alignThreeObjectToNormal(", MVP)
         # The state module consumes window.gizmo.raycastGroundAt for snap-to-ground.
-        MOD_STATE = read("modules/map_viewport_state.js")
+        MOD_STATE = read("modules/map_viewport_inspector.js")
         self.assertIn("window.gizmo.raycastGroundAt(", MOD_STATE)
 
 

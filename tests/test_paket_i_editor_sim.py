@@ -260,9 +260,9 @@ class TestFrontendWiring(unittest.TestCase):
             self.assertIn(token, self.pro)
 
     def test_spawn_search_multi_token(self):
-        # Spawn search token matching lives in map_viewport_state.js; the
+        # Spawn search token matching lives in map_viewport_render.js; the
         # shell only delegates to it live.
-        state = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(
+        state = (ROOT / "frontend" / "modules" / "map_viewport_render.js").read_text(
             encoding="utf-8")
         self.assertIn("story_id", state)
         self.assertIn("tokens.every", state)

@@ -48,7 +48,9 @@ class ListNavigationTest(unittest.TestCase):
             self.assertIn(token, CATEGORIES)
         for token in ("spawn-chips", "spawn-group-head",
                       "SPAWN_GROUP_RENDER_CAP"):
-            self.assertIn(token, STATE)
+            render = (ROOT / "frontend" / "modules" / "map_viewport_render.js"
+                      ).read_text(encoding="utf-8", errors="replace")
+            self.assertIn(token, render)
 
     def test_level_and_path_grouping(self):
         for token in ("renderGroupedPathList", "pathListState"):

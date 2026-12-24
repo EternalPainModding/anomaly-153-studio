@@ -27,16 +27,18 @@ class TestEsModuleGlobalBridges(unittest.TestCase):
 
     def test_map_viewport_does_not_own_duplicate_ogf_state(self):
         shell = read_mod("map_viewport.js")
-        state = read_mod("map_viewport_state.js")
+        store = read_mod("map_viewport_store.js")
         self.assertNotIn("let ogfScene", shell)
         self.assertIn("window.initOgf3D?.()", shell)
         self.assertIn("publishMapSpawnBridge", shell)
         self.assertIn("installMapSpawnWindowAccessors", shell)
-        self.assertIn("syncMapSpawnStoreFromLocals", shell)
+        # syncMapSpawnStoreFromLocals lives in the store bridge, not the shell.
+        self.assertIn("syncMapSpawnStoreFromLocals", store)
         self.assertNotRegex(shell, r"window\.currentSpawns\s*=")
-        # State setters live in map_viewport_state.js, not inline in the shell.
-        self.assertIn('set: (v) =>', state)
-        self.assertIn("defineRW", state)
+        # State setters / defineRW live in the store bridge (live delegation),
+        # not inline in the shell.
+        self.assertIn('set: (v) =>', store)
+        self.assertIn("defineRW", store)
 
     def test_placement_exports_runtime_bridges(self):
         # Each focused module owns its implementation; the thin shell only
@@ -72,13 +74,14 @@ class TestEsModuleGlobalBridges(unittest.TestCase):
 
     def test_quest_and_placement_read_spawns_via_window(self):
         quest = read_mod("quest_graph_workspace.js")
-        state = read_mod("map_viewport_state.js")
+        state = read_mod("map_viewport_store.js")
         # The quest graph workspace does not own spawn scene state
-        # (that lives in map_viewport_state.js, exposed on window via defineRW),
-        # so it must not assign or type-check currentSpawns at all.
+        # (that lives in map_viewport_state_core.js, exposed on window via
+        # defineRW in map_viewport_store.js), so it must not assign or
+        # type-check currentSpawns at all.
         self.assertNotIn("window.currentSpawns", quest)
         self.assertNotRegex(quest, r"typeof currentSpawns")
-        # map_viewport_state.js owns currentSpawns and exposes it on window.
+        # map_viewport_store.js owns currentSpawns and exposes it on window.
         self.assertIn('defineRW("currentSpawns"', state)
         self.assertNotRegex(state, r"typeof currentSpawns")
 

@@ -131,9 +131,9 @@ class TestFrontendWiring(unittest.TestCase):
 
     def test_real_ai_snap_wired(self):
         self.assertIn("AI-Node Snap (G)", self.index_html)
-        # snapSelectedSpawnToGround now lives in map_viewport_state.js; the
-        # shell only exposes it as a live window delegate.
-        state = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(
+        # snapSelectedSpawnToGround now lives in map_viewport_inspector.js;
+        # the shell only exposes it as a live window delegate.
+        state = (ROOT / "frontend" / "modules" / "map_viewport_inspector.js").read_text(
             encoding="utf-8")
         self.assertIn("export function snapSelectedSpawnToGround", state)
         self.assertIn("window.snapSelectedSpawnToGround = snapSelectedSpawnToGround", self.index)

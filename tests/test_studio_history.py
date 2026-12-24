@@ -48,7 +48,7 @@ class TestHistoryWiring(unittest.TestCase):
         cls.index = read_shell_js()
         cls.pro = read_pro_tabs_js()
         cls.v010 = read_v010_alpha_js()
-        cls.state = read("modules/map_viewport_state.js")
+        cls.state = read("modules/map_viewport_inspector.js")
         cls.lvl = read("modules/map_viewport_level.js")
 
     def test_history_loaded_before_inline_script(self):
@@ -72,7 +72,7 @@ class TestHistoryWiring(unittest.TestCase):
         self.assertIn('kind: \'spawn\'', self.state)
         # Static-visual guard now lives in the extracted static_level_visual
         # module; map_viewport delegates to staticVisual.getSelectedStaticVisual.
-        self.assertIn("staticVisual.getSelectedStaticVisual()?.proxyGroup", self.state)
+        self.assertIn("staticVisual.getSelectedStaticVisual?.().proxyGroup", self.state)
         self.assertIn('kind: "graph"', read("modules/quest_graph_persistence.js"))
         self.assertIn('kind: "placed"', self.v010)
         self.assertGreaterEqual(

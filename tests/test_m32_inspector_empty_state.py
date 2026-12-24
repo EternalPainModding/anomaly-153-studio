@@ -44,17 +44,21 @@ class TestM32InspectorEmptyState(unittest.TestCase):
         self.assertIn('id="btnDeleteSpawn"', INDEX)
 
     def test_clear_selector_hides_fields_shows_empty_state(self):
-        # clearInspector() (map_viewport_state.js) hides the edit fields and
+        # clearInspector() (map_viewport_inspector.js) hides the edit fields and
         # reveals the empty state.
-        self.assertIn("editFields.style.display = 'none'", STATE)
-        self.assertIn("emptyState.style.display = ''", STATE)
-        self.assertIn("btnDel.disabled = true", STATE)
+        insp = (ROOT / "frontend" / "modules" / "map_viewport_inspector.js").read_text(
+            encoding="utf-8")
+        self.assertIn("editFields.style.display = 'none'", insp)
+        self.assertIn("emptyState.style.display = ''", insp)
+        self.assertIn("btnDel.disabled = true", insp)
 
     def test_select_spawn_shows_fields_hides_empty_state(self):
-        # selectSpawn() (map_viewport_state.js) shows the edit fields and
+        # selectSpawn() (map_viewport_render.js) shows the edit fields and
         # hides the empty state.
-        self.assertIn("editFields.style.display = ''", STATE)
-        self.assertIn("emptyState.style.display = 'none'", STATE)
+        render = (ROOT / "frontend" / "modules" / "map_viewport_render.js").read_text(
+            encoding="utf-8")
+        self.assertIn("editFields.style.display = ''", render)
+        self.assertIn("emptyState.style.display = 'none'", render)
 
     def test_level_load_resets_selection_inspector_and_store(self):
         # Switching levels must reset selectedSpawnIndex, clear the Inspector,

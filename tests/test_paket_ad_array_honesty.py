@@ -226,12 +226,12 @@ class TestWiring(unittest.TestCase):
         self.assertIn("Array Selected", js)
 
     def test_spawn_patrol_truncation_and_dynamic_near(self):
-        state = (ROOT / "frontend" / "modules" / "map_viewport_state.js"
+        state = (ROOT / "frontend" / "modules" / "map_viewport_render.js"
                  ).read_text(encoding="utf-8")
         lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js"
                ).read_text(encoding="utf-8")
         html = read_shell_js()
-        # Spawn/patrol list truncation honesty now lives in the state module.
+        # Spawn/patrol list truncation honesty now lives in the render module.
         for token in ("SPAWN_GROUP_RENDER_CAP", "spawn-chips",
                       "No spawns match", "Show more"):
             self.assertIn(token, state)

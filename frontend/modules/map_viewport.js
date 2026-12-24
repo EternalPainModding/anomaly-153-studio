@@ -147,21 +147,6 @@ window.studioStaticLevelVisual = staticVisual;
 // ---------------------------------------------------------------------------
 // Shell-only helpers (not extracted into a focused module).
 // ---------------------------------------------------------------------------
-function syncMapSpawnStoreFromLocals() {
-  if (typeof window === "undefined") return;
-  window.studioStore?.syncMapSpawn?.({
-    level: getCurrentLevel(),
-    spawns: getCurrentSpawns(),
-    selectedIndex: getSelectedSpawnIndex(),
-    spawnGroup: getSpawnGroup(),
-    spawnOgfGroup: getSpawnOgfGroup(),
-  });
-}
-
-function publishMapSpawnBridgeLocal() {
-  if (typeof window === "undefined") return;
-  syncMapSpawnStoreFromLocals();
-}
 
 function cameraBookmarksInstance() {
   return window.studioCameraBookmarks || window.createStudioCameraBookmarks?.();
@@ -176,43 +161,6 @@ function escapeHtmlText(value) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
-
-window.getMarqueeSpawnPositions = function () {
-  return getCurrentSpawns().map((sp, index) => ({
-    index, x: sp.position[0], y: sp.position[1], z: sp.position[2]
-  }));
-};
-
-window.applyMarqueeSpawnSelection = function (indices) {
-  const valid = (indices || []).filter(i => i >= 0 && i < getCurrentSpawns().length);
-  if (valid.length > 0) {
-    selectSpawn(valid[0], false, true);
-  } else {
-    document.querySelectorAll('#spawnList .list-item').forEach(el => el.classList.remove('selected'));
-    updateSpawnMarkerHighlight();
-    window.studioStore?.clearSelection();
-    clearInspector();
-  }
-  window.showStudioToast?.(
-    valid.length > 0 ? `${valid.length} spawn(s) selected (marquee)` : 'Marquee: no spawns in selection',
-    valid.length === 0
-  );
-  return valid.length;
-};
-
-window.getSelectedSpawnPlacementSpec = function () {
-  if (window.selectedStudioObjectId && Array.isArray(window.placedStudioObjects)) {
-    const o = window.placedStudioObjects.find(x => x.id === window.selectedStudioObjectId);
-    if (o) return { section: o.section, mesh: o.mesh, category: o.category || 'item' };
-  }
-  const sp = getCurrentSpawns()[getSelectedSpawnIndex()];
-  if (!sp) return null;
-  return {
-    section: sp.section_name || sp.section,
-    mesh: sp.visual || '',
-    category: 'spawn_clone'
-  };
-};
 
 // ---------------------------------------------------------------------------
 // initMap3D — Three.js scene setup + input wiring (unchanged behaviour)

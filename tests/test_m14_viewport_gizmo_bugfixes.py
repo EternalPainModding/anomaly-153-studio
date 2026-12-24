@@ -112,7 +112,8 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
         # the root userData (esp. `visual`) so
         # refreshSpawn3DOgfSceneAfterHistory() does not treat re-loaded
         # models as stale and dispose them.
-        spawn = section(self.state, "async function spawnSingle3DOgfInMap",
+        spawn = section(read("modules/map_viewport_render.js"),
+                        "async function spawnSingle3DOgfInMap",
                         "async function loadSpawn3DModelsBatch")
         self.assertIn(
             "obj.userData = { ...obj.userData, spawnIndex: index, visual: sp.visual };",
@@ -126,7 +127,8 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
     def test_ogf_load_defers_gizmo_reattach_while_dragging(self):
         # Late OGF load must not re-attach the gizmo mid-drag; it defers
         # via window._pendingGizmoReattach and applies it on drag end.
-        spawn = section(self.state, "async function spawnSingle3DOgfInMap",
+        spawn = section(read("modules/map_viewport_render.js"),
+                        "async function spawnSingle3DOgfInMap",
                         "async function loadSpawn3DModelsBatch")
         self.assertIn("if (window._transformDragging) {", spawn)
         self.assertIn("window._pendingGizmoReattach = obj;", spawn)
