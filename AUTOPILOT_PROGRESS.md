@@ -1534,3 +1534,21 @@ Re-ran the committed M5.1 matrix against the current checkout to confirm nothing
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (439 tracked files, 0 game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis, EternalPain credit; exit 0).
 - `docs/REVIEW_INBOX.md` has zero open `[ ]`/`[~]` P0/P1 items (all `[x]`).
 **Milestone state:** M4.3 stays `[~]` (Windows archive blocked externally); nothing else changed; no `main`/`experimental` touches; no commits/pushes (outer autopilot loop handles those).
+
+## This round (Fri Dec 25 2026) — M5.1 `[~]` verified on current tree; M4.3 `[~]` externally blocked
+
+**Active item:** `FEATURE_ROADMAP.md` M5.1 `[~]` (Full-SDK Headless Playwright UI Walkthrough & Responsive Matrix). M4.3 `[~]` is first top-to-bottom but is externally blocked — Windows archive build/verify needs Nils' gitignored `AnomalyStudio.exe` + `tools/win_runtime/` (absent on this Linux machine) and its native GTK self-test is blocked by the environmental Gdk 3.0 vs 4.0 conflict (PyGObject optional), so it cannot be advanced or marked `[x]` here. Per stall discipline (rule 5), moved to the next actionable item M5.1.
+
+**Root cause / goal:** M5.1 requires real headless Chromium/Playwright E2E across the full 7-resolution matrix with zero console/page/HTTP errors, live non-zero WebGL canvas, all tabs clickable, zero horizontal overflow, and all workflow interactions exercised per resolution. The harness `tests/m51_responsive_matrix.mjs` is already fully implemented in-tree; this round re-verified it against the current checkout (no code change, no new tests) to produce fresh evidence.
+
+**Changes:** none to source (verification-only round). Rerun `node tests/m51_responsive_matrix.mjs`.
+
+**Verification:**
+- `node tests/m51_responsive_matrix.mjs` → **`ok: true`, `failures: 0`** across all 7 resolutions (1280x720 720p, 1920x1080 1080p, 2560x1440 1440p, 3840x2160 4K, 2560x1080 21:9, 3440x1440 21:9, 5120x1440 32:9); every resolution `ok: true`, `webglSupported: true`, `horizontalOverflow: false`, `errors: []`; live non-zero WebGL canvas (`window.mapRenderer`) at every resolution (960×640 → 4140×1306 drawing buffer); zero page/console/HTTP errors at every resolution; all workflow interactions exercised per resolution without crash/`ReferenceError`: gizmo drag + G/N/F/W/E/R/S shortcuts, undo/redo (Ctrl+Z/Y), Tab 4 pre-flight, Tab 3 LTX/DLTX editor, Tab 1 quest/dialog validation (`ok=true error_count=0`), Tab 4 MO2 `.zip` export (honestly "BLOCKED by pre-flight" — never writes to `exports/`, covering the `res is not defined` P0 regression). Full JSON report read via `cat` of `/tmp/opencode/m51_run.log` (no `tail`).
+- `node --check frontend/*.js frontend/modules/*.js` → clean.
+- `python3 -m unittest discover -s tests` → **1469 ran, OK (skipped=1, 0 failed)** (exit 0).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (439 tracked files, 0 game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis, EternalPain credit; exit 0).
+
+**No screenshot image files were opened** — visual screenshot overlap/clipping inspection is explicitly deferred to Grok after Fri 2026-12-25 13:17 (per `docs/REVIEW_INBOX.md`; NVIDIA vision requests fail, so I cannot perform it). Therefore M5.1 cannot be marked `[x]` and stays `[~]` until Grok's visual inspection lands.
+
+**Milestone state:** M4.3 stays `[~]` (Windows archive blocked externally); M5.1 stays `[~]` (functional slices all green; visual inspection deferred to Grok). No `main`/`experimental` touches; no commits/pushes (outer autopilot loop handles those).
