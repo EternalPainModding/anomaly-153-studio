@@ -275,3 +275,44 @@ Scope: read `cli/build_releases.py` and `cli/release_gate_check.py`; list **inco
 - `python3 cli/release_gate_check.py` → `[STAGE 1 PASS] Static Gate: 444 tracked files verified ... EXIT_CODE=0` (whole output read with `cat`, not tail).
 - No builder/gate/source code changed; only this report (`docs/OVERNIGHT_PREP.md`) appended. M4.3 stays `[~]` — not marked done.
 
+---
+
+## Pack 12 — Remaining M5.1 gaps (this round)
+
+Scope: compare the `FEATURE_ROADMAP.md` M5.1 required scope against what `tests/m51_responsive_matrix.mjs` actually exercises per resolution. Read both files in full; do not open screenshots. Append the list here only; do not implement anything, do not mark M5.1 `[x]`, do not start M5.2/M5.3.
+
+### Sources
+
+- `FEATURE_ROADMAP.md` M5.1 (repo root, line 68, `[ ]`): required to run real headless Chromium/Playwright E2E exercising **every major SDK tab and workflow** — project load/switch, 3D viewport & gizmo drag/undo/redo/G/N shortcuts, quest/dialog editor, LTX/DLTX editor, pre-flight validation, export — across the full responsive matrix (`1280x720`, `1920x1080`, `2560x1440`, `3840x2160`, `2560x1080`, `3440x1440`, `5120x1440`), capturing and **inspecting** screenshots for zero overlap/clipping, zero horizontal overflow, live non-zero WebGL canvas, and zero console/page/HTTP errors.
+- `tests/m51_responsive_matrix.mjs` (read in full): the real Playwright E2E harness that launches `backend/server.py` on a free port and opens Chromium (WebGL) once per resolution.
+
+### Workflows the matrix actually exercises (all 7 resolutions, `"ok": true, "failures": 0` per Pack 3 evidence)
+
+1. **App bootstrap:** launch `backend/server.py`, open Chromium headless with WebGL, wait `domcontentloaded`, dismiss the first-launch settings modal.
+2. **Error hygiene:** zero `pageerror`, zero console `error` (honest `/api/preflight` 400 suppressed only when the console message names `/api/preflight` AND the response is 400 AND the result log shows a pre-flight outcome), zero HTTP errors `>=400` except 503 stubs and suppressed pre-flight 400s.
+3. **Live WebGL:** `window.mapRenderer` defined with non-zero `domElement` width/height.
+4. **Zero horizontal overflow:** `scrollWidth === clientWidth`.
+5. **Nav tabs + screenshot:** click every visible nav tab; capture one screenshot per resolution (final tab is Handbook).
+6. **3D World tab:** `waitForLevelLoaded` (loading not in progress, loaded level name non-empty or cform mesh count > 0, pending textures 0/unset, no "Level load failed" toast), then `runGizmoAndShortcutsWorkflow`:
+   - select spawn 0 (`selectSpawn(0, true)` + `getSelectedSpawnIndex() === 0`);
+   - `G`: snap-to-ground moves the selected spawn (or ground raycaster present);
+   - `N`: toggle `chkSdkNormalAlign`;
+   - `F`: focus moves `mapCamera`;
+   - `W/E/R/S`: switch `editorMode` to translate/rotate/place/scale;
+   - canvas drag at the gizmo's projected screen position: `_transformDragging` becomes `true` and the attached object moves.
+7. **Undo/Redo:** `Control+Z`, `Control+Y`, `#btnUndo`, `#btnRedo` clickable without a page error (empty history tolerated, honest toasts).
+8. **Tab 4 pre-flight:** click the ".db0 Export & Spawn Check" tab, click "Run Unified Pre-Flight Check", wait for `packResultLog` to change from its initial state and include "pre-flight".
+9. **Tab 3 LTX/DLTX editor:** click "LTX Config Editor", `window.loadLtxFile('alife.ltx')`, require non-empty editor content, `window.validateLtx('alife.ltx', content)` returns `{ok: boolean, conflicts: array}`.
+
+### Required M5.1 SDK areas / workflows still missing (from FEATURE_ROADMAP.md M5.1)
+
+- **Project load/switch:** not exercised at all — no project switching in the matrix.
+- **Quest/dialog editor:** no quest/dialog tab interaction, no graph editing, no save.
+- **LTX/DLTX editor save:** only load + live pre-save validation are exercised; no save/override/write path.
+- **Pre-flight validation outcome:** only asserts the log changed to include "pre-flight"; does not assert PASS/BLOCKER or which checks (quest/spawn/bundle/asset) ran.
+- **Export:** no `.db0` export or MO2 `.zip` download exercised at all.
+- **Screenshot overlap/clipping visual inspection:** deferred until after Friday 2026-12-25 13:17 (Grok); no PNG opened here, so M5.1 cannot be marked `[x]` on log output alone.
+- **Reliability gap in what the matrix proves:** inside the tab-click loop, `waitForLevelLoaded` and `runGizmoAndShortcutsWorkflow` (level load, gizmo drag, G/N/F/W/E/R/S shortcuts) are wrapped in a bare `catch {}` (line ~494), so a failure there is swallowed and would not fail that resolution. The workflow code itself no longer swallows errors, but the loop around it can mask them.
+
+Evidence: `FEATURE_ROADMAP.md` M5.1 read (root line 68); `tests/m51_responsive_matrix.mjs` read in full; `python3 -m unittest discover -s tests` → 1468 ran, OK (skipped=1), 0 failed (unchanged baseline; no product/test code touched); `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed.
+
