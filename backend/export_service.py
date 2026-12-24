@@ -6,10 +6,195 @@ Existing imports and v010 shims keep working; patchable names live on this modul
 """
 from __future__ import annotations
 
+import copy
+import shutil
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
 from autosave_service import CURRENT_STATE, EXPORTS_DIR, PROJECTS_DIR, _STATE_LOCK
 from console_log import append_log  # noqa: F401
-from path_security import validate_write_target  # noqa: F401
+from db0_vfs import get_global_vfs  # noqa: F401
+from path_security import sanitize_component, safe_join, validate_write_target  # noqa: F401
 from spawn_check_service import run_spawn_and_load_check  # noqa: F401
 
 from export_quest_gate import _validate_quest_edits_for_export
 from export_db0 import export_project_to_db0
+
+
+def run_preflight_check(
+    payload: Optional[Dict[str, Any]] = None,
+    state: Optional[Dict[str, Any]] = None,
+    projects_dir: Optional[Path] = None,
+    exports_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Unified pre-flight check across Quests, Dialogs, Spawns,
+    LTX/DLTX overrides, and Assets.
+
+    Runs the full export validation gate against a temp staging tree
+    WITHOUT writing to the project tree and WITHOUT packing an archive.
+    Use it to surface blockers (quest-graph errors, corrupt spawn
+    overrides, unresolved references, failed spawn/load check) before the
+    user commits to an export.
+
+    Returns:
+        {
+            "ok": bool,
+            "checks": [
+                {"domain": "quests"|"spawns"|"bundle"|"assets",
+                 "ok": bool, "error_count": int, "warn_count": int,
+                 "errors": [...], "warnings": [...]},
+                ...
+            ],
+            "summary": {"error_count": int, "warn_count": int,
+                        "checks_run": int, "checks_passed": int},
+            "errors": [...],
+            "warnings": [...],
+        }
+    """
+    payload = dict(payload or {})
+    if state is None:
+        state = CURRENT_STATE
+    if projects_dir is None:
+        projects_dir = PROJECTS_DIR
+    if exports_dir is None:
+        exports_dir = EXPORTS_DIR
+
+    project = sanitize_component(
+        payload.get("project") or str(state.get("project") or "default"))
+    level = str(payload.get("level") or state.get("active_level")
+                or "l01_escape")
+
+    checks: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, Any]] = []
+
+    def _merge(domain: str, report: Dict[str, Any]) -> None:
+        checks.append({
+            "domain": domain,
+            "ok": bool(report.get("ok")),
+            "error_count": len(report.get("errors", [])),
+            "warn_count": len(report.get("warnings", [])),
+            "errors": list(report.get("errors", [])),
+            "warnings": list(report.get("warnings", [])),
+        })
+        errors.extend(report.get("errors", []))
+        warnings.extend(report.get("warnings", []))
+
+    # --- 1. Quests: quest-graph validation gate ----------------------
+    with _STATE_LOCK:
+        quest_edits_snapshot = copy.deepcopy(state.get("quest_edits", {}))
+    if not isinstance(quest_edits_snapshot, dict):
+        quest_edits_snapshot = {}
+    quest_report = _validate_quest_edits_for_export(quest_edits_snapshot)
+    _merge("quests", quest_report)
+
+    # --- 2, 3 & 4. Staging tree + bundle + reference checks -----------
+    staging_ok = False
+    try:
+        with tempfile.TemporaryDirectory(
+                prefix="anomaly_preflight_stage_") as stage_tmp:
+            staging_gd = Path(stage_tmp) / "gamedata"
+            staging_gd.mkdir(parents=True, exist_ok=True)
+            gd_dir = safe_join(projects_dir, project, "gamedata")
+            if gd_dir.is_dir():
+                shutil.copytree(gd_dir, staging_gd, symlinks=True,
+                                dirs_exist_ok=True)
+
+            # 3. Bundle: spawn overrides + quest items + LTX/DLTX overrides
+            try:
+                import export_bundle  # deferred: avoids circular import
+                br = export_bundle.bundle_into_gamedata(
+                    projects_dir.parent, project, staging_gd)
+                _merge("bundle", {
+                    "ok": not br.get("errors"),
+                    "errors": list(br.get("errors", [])),
+                    "warnings": list(br.get("warnings", [])),
+                })
+            except Exception as exc:  # pragma: no cover - defensive
+                _merge("bundle", {
+                    "ok": False,
+                    "errors": [{"severity": "ERROR",
+                                "code": "PREFLIGHT_BUNDLE_FAILED",
+                                "message_en": f"Bundle check failed: {exc}",
+                                "message_ru": f"Проверка комплекта не удалась: {exc}"}],
+                    "warnings": [],
+                })
+
+            # 4. Assets (incl. Dialogs): reference/typechecker validation
+            try:
+                import export_bundle  # deferred
+                vfs = get_global_vfs()
+                ar = export_bundle.reference_validation(
+                    staging_gd, level=level, vfs=vfs)
+                _merge("assets", {
+                    "ok": not ar.get("errors"),
+                    "errors": list(ar.get("errors", [])),
+                    "warnings": list(ar.get("warnings", [])),
+                })
+            except Exception as exc:  # pragma: no cover - defensive
+                _merge("assets", {
+                    "ok": False,
+                    "errors": [{"severity": "ERROR",
+                                "code": "PREFLIGHT_ASSETS_FAILED",
+                                "message_en": f"Asset/reference check failed: {exc}",
+                                "message_ru": f"Проверка ресурсов не удалась: {exc}"}],
+                    "warnings": [],
+                })
+            staging_ok = True
+    except Exception as exc:  # pragma: no cover - defensive
+        staging_err = {
+            "severity": "ERROR",
+            "code": "PREFLIGHT_STAGING_FAILED",
+            "message_en": f"Could not build pre-flight staging tree: {exc}",
+            "message_ru": f"Не удалось создать дерево проверки: {exc}",
+        }
+        _merge("bundle", {"ok": False, "errors": [staging_err],
+                          "warnings": []})
+        _merge("assets", {"ok": False, "errors": [staging_err],
+                          "warnings": []})
+
+    # --- 5. Spawns: spawn/load check against the indexed Anomaly install
+    try:
+        sr = run_spawn_and_load_check({"level": level})
+        spawn_errors = []
+        spawn_warnings = []
+        for check in sr.get("checks", []) or []:
+            entry = {
+                "severity": "ERROR" if check.get("status") == "FAIL" else "WARN",
+                "code": check.get("code", "SPAWN_CHECK"),
+                "message_en": check.get("msg_en", ""),
+                "message_ru": check.get("msg_ru", check.get("msg_en", "")),
+            }
+            if check.get("status") == "FAIL":
+                spawn_errors.append(entry)
+            else:
+                spawn_warnings.append(entry)
+        _merge("spawns", {
+            "ok": bool(sr.get("ok")) and not spawn_errors,
+            "errors": spawn_errors,
+            "warnings": spawn_warnings,
+        })
+    except Exception as exc:  # pragma: no cover - defensive
+        _merge("spawns", {
+            "ok": False,
+            "errors": [{"severity": "ERROR",
+                        "code": "PREFLIGHT_SPAWNS_FAILED",
+                        "message_en": f"Spawn/load check failed: {exc}",
+                        "message_ru": f"Проверка спавна не удалась: {exc}"}],
+            "warnings": [],
+        })
+
+    ok = not errors
+    return {
+        "ok": ok,
+        "checks": checks,
+        "summary": {
+            "error_count": len(errors),
+            "warn_count": len(warnings),
+            "checks_run": len(checks),
+            "checks_passed": sum(1 for c in checks if c["ok"]),
+        },
+        "errors": errors,
+        "warnings": warnings,
+    }

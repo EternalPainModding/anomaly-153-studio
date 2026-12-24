@@ -1,8 +1,9 @@
 """Export/preflight route group (M2.2).
 
-Owns: POST /api/spawn_load_check, POST /api/export_db0, POST /api/pack_db.
-Logic delegated to v010_core_service; pack_db spawns the anomaly_db_tool
-subprocess and maps timeouts to HTTP 504.
+Owns: POST /api/spawn_load_check, POST /api/export_db0, POST /api/pack_db,
+      POST /api/preflight (M3.5 unified pre-flight check).
+Logic delegated to export_service / v010_core_service; pack_db spawns the
+anomaly_db_tool subprocess and maps timeouts to HTTP 504.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from studio_context import ROOT, STUDIO_DIR, UNPACKED_DIR, _contained
 from atomic_io import atomic_write_bytes
 import v010_core_service
 import quest_logic_service
+import export_service
 
 
 def handle_get(handler, path, qs) -> bool:
@@ -32,6 +34,12 @@ def handle_post(handler, path, body) -> bool:
         handler.send_json(
             res, 200 if res.get("ok")
             else int(res.get("http_status") or 400))
+        return True
+
+    if path == "/api/preflight":
+        # M3.5 unified pre-flight: dry-run validation gate, no writes, no pack.
+        res = export_service.run_preflight_check(body)
+        handler.send_json(res, 200 if res.get("ok") else 400)
         return True
 
     if path == "/api/pack_db":

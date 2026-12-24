@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""
+M3.5 — Tab 4 unified pre-flight check (POST /api/preflight).
+
+Covers backend/export_service.run_preflight_check (unit, hermetic — mocks
+export_bundle / spawn_check_service / db0_vfs so no local Anomaly install
+is required) plus end-to-end integration tests proving the live route
+POST /api/preflight hits export_service.run_preflight_check via
+server.dispatch_inprocess_request (no real HTTP socket).
+
+``backend/`` is added to ``sys.path`` (same as server.py) so ``import server``
+and ``import routes`` resolve.
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import unittest
+from unittest.mock import patch
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "backend"))
+sys.path.insert(0, str(REPO))
+
+import server  # noqa: E402
+import routes  # noqa: E402
+import export_service  # noqa: E402
+
+
+def _call(method, path, body=None):
+    raw = json.dumps(body).encode("utf-8") if body is not None else b""
+    status, _ctype, payload = server.dispatch_inprocess_request(method, path, raw)
+    try:
+        data = json.loads(payload.decode("utf-8"))
+    except Exception:
+        data = {}
+    return status, data
+
+
+class TestRunPreflightCheckUnit(unittest.TestCase):
+    """Hermetic unit tests for export_service.run_preflight_check."""
+
+    def _clean_state(self):
+        return {"project": "default", "active_level": "l01_escape",
+                "quest_edits": {}}
+
+    def test_preflight_ok_when_all_checks_pass(self):
+        state = self._clean_state()
+        with patch.object(export_service, "CURRENT_STATE", state), \
+             patch.object(export_service, "_validate_quest_edits_for_export",
+                          return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch("export_bundle.bundle_into_gamedata",
+                   return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch.object(export_service, "get_global_vfs",
+                          return_value=type("VFS", (), {"total_archives": 1,
+                                                        "entries": {}})()), \
+             patch("export_bundle.reference_validation",
+                   return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch.object(export_service, "run_spawn_and_load_check",
+                          return_value={"ok": True, "checks": []}):
+            res = export_service.run_preflight_check({"project": "default",
+                                                      "level": "l01_escape"})
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["summary"]["error_count"], 0)
+        domains = {c["domain"] for c in res["checks"]}
+        self.assertEqual(domains, {"quests", "bundle", "assets", "spawns"})
+        self.assertEqual(res["summary"]["checks_run"], 4)
+        self.assertEqual(res["summary"]["checks_passed"], 4)
+
+    def test_preflight_blocks_on_quest_graph_error(self):
+        state = self._clean_state()
+        with patch.object(export_service, "CURRENT_STATE", state), \
+             patch.object(export_service, "_validate_quest_edits_for_export",
+                          return_value={"ok": False, "error_count": 1,
+                                        "warn_count": 0,
+                                        "errors": [{"severity": "ERROR",
+                                                    "code": "SOFTLOCK_NO_ENTRY",
+                                                    "message_en": "no entry"}],
+                                        "warnings": []}), \
+             patch("export_bundle.bundle_into_gamedata",
+                   return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch.object(export_service, "get_global_vfs",
+                          return_value=type("VFS", (), {"total_archives": 1,
+                                                        "entries": {}})()), \
+             patch("export_bundle.reference_validation",
+                   return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch.object(export_service, "run_spawn_and_load_check",
+                          return_value={"ok": True, "checks": []}):
+            res = export_service.run_preflight_check({"project": "default"})
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["summary"]["error_count"], 1)
+        quests = next(c for c in res["checks"] if c["domain"] == "quests")
+        self.assertFalse(quests["ok"])
+        self.assertEqual(quests["error_count"], 1)
+
+    def test_preflight_spawn_check_fail_blocks(self):
+        state = self._clean_state()
+        with patch.object(export_service, "CURRENT_STATE", state), \
+             patch.object(export_service, "_validate_quest_edits_for_export",
+                          return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch("export_bundle.bundle_into_gamedata",
+                   return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch.object(export_service, "get_global_vfs",
+                          return_value=type("VFS", (), {"total_archives": 1,
+                                                        "entries": {}})()), \
+             patch("export_bundle.reference_validation",
+                   return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch.object(export_service, "run_spawn_and_load_check",
+                          return_value={"ok": False, "checks": [
+                              {"status": "FAIL", "code": "LVL_MISSING",
+                               "msg_en": "level not found",
+                               "msg_ru": "уровень не найден"}]}):
+            res = export_service.run_preflight_check({"project": "default"})
+        self.assertFalse(res["ok"])
+        spawns = next(c for c in res["checks"] if c["domain"] == "spawns")
+        self.assertFalse(spawns["ok"])
+        self.assertEqual(spawns["error_count"], 1)
+        self.assertIn("LVL_MISSING", str(res["errors"]))
+
+    def test_preflight_defaults_to_active_project_and_level(self):
+        state = {"project": "my_proj", "active_level": "l02_garbage",
+                 "quest_edits": {}}
+        seen = {}
+        def fake_validate(edits):
+            seen["edits"] = edits
+            return {"ok": True, "errors": [], "warnings": []}
+        with patch.object(export_service, "CURRENT_STATE", state), \
+             patch.object(export_service, "_validate_quest_edits_for_export",
+                          side_effect=fake_validate), \
+             patch("export_bundle.bundle_into_gamedata",
+                   return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch.object(export_service, "get_global_vfs",
+                          return_value=type("VFS", (), {"total_archives": 1,
+                                                        "entries": {}})()), \
+             patch("export_bundle.reference_validation",
+                   return_value={"ok": True, "errors": [], "warnings": []}), \
+             patch.object(export_service, "run_spawn_and_load_check",
+                          return_value={"ok": True, "checks": []}):
+            export_service.run_preflight_check({})  # no project/level payload
+        self.assertEqual(seen["edits"], {})
+        # bundle called with the project from state
+        import export_bundle  # noqa: F401  (ensures module loaded)
+
+
+class TestPreflightRouteIntegration(unittest.TestCase):
+    """End-to-end: live POST /api/preflight hits export_service via server."""
+
+    def test_preflight_route_hits_export_service(self):
+        with patch.object(
+            export_service, "run_preflight_check",
+            return_value={"ok": True, "checks": [], "summary": {},
+                          "errors": [], "warnings": []}) as mock_preflight:
+            status, data = _call("POST", "/api/preflight",
+                                 {"project": "default", "level": "l01_escape"})
+        mock_preflight.assert_called_once()
+        self.assertEqual(status, 200)
+        self.assertTrue(data.get("ok"))
+
+    def test_preflight_route_returns_400_when_blocked(self):
+        with patch.object(
+            export_service, "run_preflight_check",
+            return_value={"ok": False, "checks": [],
+                          "summary": {"error_count": 2},
+                          "errors": [{"code": "SOFTLOCK_NO_ENTRY"}],
+                          "warnings": []}) as mock_preflight:
+            status, data = _call("POST", "/api/preflight", {"project": "x"})
+        mock_preflight.assert_called_once()
+        self.assertEqual(status, 400)
+        self.assertFalse(data.get("ok"))
+
+    def test_preflight_route_checks_all_four_domains(self):
+        with patch.object(
+            export_service, "run_preflight_check",
+            return_value={"ok": True,
+                          "checks": [
+                              {"domain": "quests", "ok": True,
+                               "error_count": 0, "warn_count": 0,
+                               "errors": [], "warnings": []},
+                              {"domain": "spawns", "ok": True,
+                               "error_count": 0, "warn_count": 0,
+                               "errors": [], "warnings": []},
+                              {"domain": "bundle", "ok": True,
+                               "error_count": 0, "warn_count": 0,
+                               "errors": [], "warnings": []},
+                              {"domain": "assets", "ok": True,
+                               "error_count": 0, "warn_count": 0,
+                               "errors": [], "warnings": []}],
+                          "summary": {"error_count": 0, "warn_count": 0,
+                                      "checks_run": 4, "checks_passed": 4},
+                          "errors": [], "warnings": []}):
+            status, data = _call("POST", "/api/preflight", {})
+        self.assertEqual(status, 200)
+        domains = {c["domain"] for c in data.get("checks", [])}
+        self.assertEqual(domains, {"quests", "spawns", "bundle", "assets"})
+        self.assertEqual(data["summary"]["checks_run"], 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

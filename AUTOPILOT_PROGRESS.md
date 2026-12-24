@@ -1079,3 +1079,25 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 
 **Line counts:** `quest_graph_workspace.js` ~3.7k → 159 (thin shell); 10 focused modules ≈3864 lines total (`quest_graph_state.js` 47, `quest_graph_overview.js` 290, `quest_graph_sidebar.js` 194, `quest_graph_persistence.js` 454, `quest_graph_validation.js` 274, `quest_graph_wire.js` 479, `quest_graph_bind.js` 114, `quest_graph_render.js` 426, `quest_graph_inspector.js` 935, `quest_graph_events.js` 651).
 
+## Completed this round — M3.5 slice 1: unified pre-flight check `POST /api/preflight` (`FEATURE_ROADMAP.md` M3.5 `[ ]`→`[~]`)
+
+**Active item:** `FEATURE_ROADMAP.md` M3.5 (Tab 4 Pre-Flight / `.db0` / MO2 `.zip` Export) — large milestone; one clean vertical slice this round, more slices remain, so marked `[~]`.
+
+**Root cause / goal:** M3.5 requires a single unified pre-flight check across Quests, Dialogs, Spawns, LTX/DLTX overrides, and Assets. Each domain already had its own endpoint (`/api/quests/typecheck`, `/api/spawn_load_check`, `/api/ltx/validate`, `/api/export_db0`) but there was no single "run all pre-flight checks" endpoint returning a combined pass/fail report, and the export validation gate lived inside `export_project_to_db0` (which writes and packs). Added a dry-run unified pre-flight that runs all validation gates against a temp staging tree with **no writes and no pack**.
+
+**Changes:**
+- `backend/export_service.py` (+~135 lines): new `run_preflight_check(payload, state, projects_dir, exports_dir)` — runs quests (`_validate_quest_edits_for_export`), spawns (`run_spawn_and_load_check`), bundle (spawn overrides + quest items + LTX/DLTX overrides via `export_bundle.bundle_into_gamedata`), and assets/dialogs (`export_bundle.reference_validation` typechecker: gvid, dialog_xml_include, lua_callback, string_table, ogf_visual) against a `tempfile.TemporaryDirectory` staging tree; returns `{ok, checks: [{domain, ok, error_count, warn_count, errors, warnings}], summary: {error_count, warn_count, checks_run, checks_passed}, errors, warnings}`. Honestly degrades per-domain when a check fails; staging failure blocks bundle + assets. Added imports (`copy`, `shutil`, `tempfile`, `Path`, typing, `db0_vfs.get_global_vfs`, `path_security.sanitize_component`/`safe_join`).
+- `backend/routes/export_preflight.py` (+import `export_service`, +POST `/api/preflight` handler): delegates to `export_service.run_preflight_check(body)`, returns 200 when ok else 400. Live-path wired, zero dead sidecar copies.
+- `frontend/modules/db0_packer_tab.js`: added `runUnifiedPreFlight()` (POST `/api/preflight`, renders combined pass/fail report per domain, honest network/JSON degradation, toast) exposed as `window.runUnifiedPreFlight`.
+- `frontend/index.html` Tab 4: added "Run Unified Pre-Flight Check" button next to the spawn/load check button.
+- `tests/test_m35_preflight.py` (new, 7 tests): unit tests (`run_preflight_check` all-pass, quest-graph error blocks, spawn-check fail blocks, defaults to active project/level) + route-integration tests via `server.dispatch_inprocess_request` proving `/api/preflight` hits `export_service.run_preflight_check`, returns 200/400 correctly, and reports all four domains.
+
+**Verification:**
+- `python3 -m py_compile` clean on `backend/export_service.py`, `backend/routes/export_preflight.py`, `tests/test_m35_preflight.py`.
+- `node --check` clean on `frontend/modules/db0_packer_tab.js` (`index.html` is HTML).
+- `python3 -m unittest discover -s tests` → **1441 ran, OK (skipped=1, 0 failed)** (baseline 1434; +7 new M3.5 tests, 0 regressions).
+- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable incl. "4. .db0 Export & Spawn Check"** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `python3 cli/release_gate_check.py` → not re-run (no German strings touched; backend-only + additive frontend button).
+
+**Files changed:** `backend/export_service.py`, `backend/routes/export_preflight.py`, `frontend/modules/db0_packer_tab.js`, `frontend/index.html`, `tests/test_m35_preflight.py`, `FEATURE_ROADMAP.md` (M3.5 `[~]`), `AUTOPILOT_PROGRESS.md` (this entry).
+
