@@ -1576,3 +1576,20 @@ Read `cli/build_releases.py` (652 lines), `cli/release_gate_check.py` (422 lines
 - `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT 0 (unchanged; no release files touched).
 - `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed** (baseline unchanged; Pack 11 was docs-only; the "Exception: no vfs in tests" traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated).
 - No frontend/JS changes → no `node --check` / `studio-browser-check` needed. No milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`.
+
+## Completed this round — Pack 12: List remaining M5.1 gaps from the roadmap and the matrix file (`docs/REVIEW_INBOX.md` first unchecked item) — `[x]`.
+
+**Scope:** Pack 12 required comparing `FEATURE_ROADMAP.md` M5.1 required scope (root line 68, `[ ]`) against what `tests/m51_responsive_matrix.mjs` actually exercises per resolution, then appending the list to `docs/OVERNIGHT_PREP.md`. No screenshots opened (vision deferred per inbox rule); nothing implemented; M5.1 not marked `[x]`; M5.2/M5.3 not started.
+
+**Appended to `docs/OVERNIGHT_PREP.md` (Pack 12 section, lines 280-317):**
+- Sources: `FEATURE_ROADMAP.md` M5.1 (root line 68) and `tests/m51_responsive_matrix.mjs` read in full.
+- Workflows the matrix actually exercises across all 7 resolutions (`ok: true`, `failures: 0`): app bootstrap (server launch + Chromium WebGL + dismiss settings modal), error hygiene (zero page/console errors, honest /api/preflight 400 suppressed only when it names /api/preflight and the response is 400), live WebGL canvas (`window.mapRenderer` non-zero), zero horizontal overflow (`scrollWidth === clientWidth`), nav tabs clicked + one screenshot per resolution, 3D World tab (`waitForLevelLoaded`: loading done, loaded level name non-empty or cform mesh count > 0, pending textures 0/unset, no "Level load failed" toast) + `runGizmoAndShortcutsWorkflow` (select spawn 0, G snap/ground raycaster, N toggle normal-align, F focus camera, W/E/R/S editorMode translate/rotate/place/scale, canvas gizmo drag with `_transformDragging` true + object moved), undo/redo (Ctrl+Z/Ctrl+Y/#btnUndo/#btnRedo clickable without page error), Tab 4 unified pre-flight ("Run Unified Pre-Flight Check" → `packResultLog` includes "pre-flight"), Tab 3 LTX/DLTX editor (`window.loadLtxFile('alife.ltx')` non-empty content + `window.validateLtx` returns `{ok, conflicts}`).
+- Required M5.1 SDK areas/workflows still missing: project load/switch (not exercised at all), quest/dialog editor (no tab interaction/graph edit/save), LTX/DLTX editor save (only load + pre-save validation; no save/override/write), pre-flight outcome assertions (only asserts log includes "pre-flight"; no PASS/BLOCKER or per-check claims), `.db0` export and MO2 `.zip` download (not exercised at all), screenshot overlap/clipping visual inspection (deferred to Grok after 2026-12-25 13:17 — cannot mark M5.1 `[x]` on log output alone), plus a reliability gap: the tab-click loop wraps `waitForLevelLoaded`/`runGizmoAndShortcutsWorkflow` in a bare `catch {}` (matrix line ~494) that can mask failures.
+
+**Verification:**
+- `docs/OVERNIGHT_PREP.md` Pack 12 section appended (lines 280-317) — accurate against actual `FEATURE_ROADMAP.md` M5.1 and `tests/m51_responsive_matrix.mjs`.
+- `python3 -m unittest discover -s tests` → **Ran 1468 tests, OK (skipped=1), 0 failed** (baseline unchanged; Pack 12 docs-only).
+- `node --check tests/m51_responsive_matrix.mjs` → clean.
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**, EXIT 0 (whole log read with `cat`, not tail).
+- `docs/REVIEW_INBOX.md` Pack 12 changed from `- [ ]` to `- [x]` with evidence (single edit, exact text match).
+- No product/test/cli code changed — only `docs/REVIEW_INBOX.md` (checkmark) and this progress entry. No milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.

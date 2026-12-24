@@ -320,10 +320,10 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - Listed inconsistencies only; did not change the builder; did **not** mark M4.3 done (stays `[~]`).
   - Appended inventory to `docs/OVERNIGHT_PREP.md` (Pack 11 section, lines 237–276): 6 builder↔gate inconsistencies verified against the actual source — Stage 11 verifies archives the gate never builds and none exist (`exports/releases/` absent); version identity not single-sourced (`VERSION="v0.1.1-alpha"` vs gate's hardcoded `sdk_version=="0.1.1-alpha"`); static gate and archive OPSEC scan enforce different rules; Linux/Windows archives verified to different depths; `REQUIRED_WINDOWS` pins a single Pillow build artifact; no release archives exist on this checkout so end-to-end gate verification isn't possible here. Evidence: `cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT 0; `exports/releases/` confirmed absent.
 
-- [ ] [P1] **Pack 12: List remaining M5.1 gaps from the roadmap and the matrix file.**
-  - Do not open screenshots.
-  - Say which workflows the matrix actually exercises and which required SDK areas are still missing.
-  - Append the list to `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 12: List remaining M5.1 gaps from the roadmap and the matrix file.** — **VERIFIED DONE (this round, nemo-docs-side).**
+  - Do not open screenshots: none opened; vision deferred per inbox rule.
+  - `docs/OVERNIGHT_PREP.md` Pack 12 section (lines 280-317) lists: (a) sources (FEATURE_ROADMAP.md M5.1 root line 68; tests/m51_responsive_matrix.mjs read in full), (b) workflows the matrix actually exercises across all 7 resolutions (`ok: true, failures: 0`) — app bootstrap, error hygiene, live WebGL canvas, zero horizontal overflow, nav tabs + screenshot, 3D World + waitForLevelLoaded + gizmo/G/N/F/W/E/R/S drag workflow, undo/redo (Ctrl+Z/Ctrl+Y/#btnUndo/#btnRedo), Tab 4 unified pre-flight, Tab 3 LTX/DLTX load+validate — and (c) required M5.1 SDK areas still missing — project load/switch, quest/dialog editor, LTX/DLTX save, pre-flight PASS/BLOCKER outcome assertions, `.db0`/MO2 `.zip` export, screenshot overlap/clipping visual inspection (deferred to Grok after 2026-12-25 13:17), plus the reliability gap that the tab-click loop wraps waitForLevelLoaded/runGizmoAndShortcutsWorkflow in a bare `catch {}` (matrix line ~494).
+  - Verification: `python3 -m unittest discover -s tests` → **Ran 1468 tests, OK (skipped=1), 0 failed**; `node --check tests/m51_responsive_matrix.mjs` → clean; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**, EXIT 0. No product/test/cli code changed; only `docs/REVIEW_INBOX.md` (this checkmark) and `docs/AUTOPILOT_PROGRESS.md` (evidence) touched.
 
 - [ ] [P1] **Pack 13: Prepare M5.2 notes only.**
   - Read the M5.2 roadmap text.
