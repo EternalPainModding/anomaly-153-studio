@@ -232,3 +232,46 @@ Scope: inventory what Windows runtime/packaging files already exist, what is mis
 
 Evidence: `launch_anomaly_studio.bat` read (9 lines); `tools/native_launcher_win64.c` read (162 lines); `tools/build_fast_cform.py --verify backend/fast_cform.dll` → VERIFY FAILED, 6 missing packer exports; `ls tools/win_runtime` → not found; `ls AnomalyStudio.exe` → not found; `cli/build_releases.py` `REQUIRED_WINDOWS` allowlist read (lines 326-335). No packaging code was changed.
 
+---
+
+## Pack 11 — Inventory M4.3 release-builder gaps (this round)
+
+Scope: read `cli/build_releases.py` and `cli/release_gate_check.py`; list **inconsistencies only** between the two release tools. **Do not change the builder.** Do **not** mark M4.3 done; it stays `[~]` on `FEATURE_ROADMAP.md`.
+
+### Files read (full)
+
+- `cli/build_releases.py` (652 lines): `VERSION = "v0.1.1-alpha"`; archive names `Anomaly_Studio_v0.1.1-alpha_{Linux,Windows}_{x86_64}.tar.gz/.zip`; `REQUIRED_LINUX`/`REQUIRED_WINDOWS` allowlists; `build_archives()`, `verify_linux_archive()`, `verify_windows_archive()`, `verify_release_archives()`; `_check_extracted_tree()`; `_linux_web_smoke()`.
+- `cli/release_gate_check.py` (422 lines): `run_static_gate()` (repo scan over `list_source_files()`); `run_full_best_practices_qa()` whose Stage 11 calls `build_releases.verify_release_archives()` with **no arguments**; Stage 2 hardcodes `sdk_version == "0.1.1-alpha"` and `schema_version == "1.0.0"`.
+- `cli/release_policy.py` (36 lines): shared single source `FORBIDDEN_SUBSTRINGS` (8 personal handles, hex-encoded), `GAME_ASSET_EXTS`.
+
+### Inconsistencies found (builder ↔ gate)
+
+1. **Gate Stage 11 verifies archives the gate never builds, and none exist.**
+   `run_full_best_practices_qa()` Stage 11 calls `build_releases.verify_release_archives()` (no args), which verifies `exports/releases/Anomaly_Studio_v0.1.1-alpha_Linux_x86_64.tar.gz` and `_Windows_x86_64.zip`. `exports/releases/` does not exist on this checkout (verified: `ls` → not found), so both verifiers return 1 ("Missing ... archive") and Stage 11 fails. Nothing in `release_gate_check.py` invokes `build_archives`/`build_linux_archive`/`build_windows_archive` first. On Linux the Windows archive additionally cannot be built at all — `_build_targets` requires the external/gitignored `AnomalyStudio.exe` and `tools/win_runtime/python/pythonw.exe` (both missing, Pack 10). → Stage 11 can never fully pass on this Linux checkout; gate and builder are not wired as build→verify.
+
+2. **Version identity is not single-sourced; "v"-prefix drift risk.**
+   Builder: `VERSION = "v0.1.1-alpha"` → archive file names contain `v0.1.1-alpha`. Gate Stage 2 hardcodes `sdk_version == "0.1.1-alpha"` (no "v") and `schema_version == "1.0.0"`; neither value is imported from `build_releases`/`release_policy`. Bumping `VERSION` in the builder without also editing the gate's hardcoded Stage 2 values (or vice versa) silently drifts release identity between archive names and the SDK manifest the gate asserts.
+
+3. **Static gate and archive OPSEC scan enforce different rules.**
+   `run_static_gate` scans every tracked file (except `cli/release_gate_check.py`, `cli/build_releases.py`, `cli/release_policy.py`) for `FORBIDDEN_SUBSTRINGS`, `FORBIDDEN_WORDS` (a banned game-mod reference set: one stalker-mod name, one OP-2.x-style reference, one OLR 3.x-style reference), German umlauts, and emojis. `_check_extracted_tree` (archive verification) scans only `FORBIDDEN_SUBSTRINGS`, skips binary extensions, and excludes dev-only files (`tests/`, `.github/`, `docs/AUDIT.md`, `docs/CODE_REVIEW.md`, `docs/RELEASE_CHECKLIST.md`, the CLI files, bench tools) plus the other platform's launcher/libs via `_is_dev_only`/`PLATFORM_EXCLUDES`. → a forbidden string or German umlaut in `tests/` or `.github/` fails the static gate but would be silently packaged; conversely `_check_extracted_tree` still applies GAME_ASSET/oversized checks to `cli/build_releases.py`/`release_gate_check.py` while `run_static_gate` skips them entirely. "Clean release" is defined twice, differently.
+
+4. **Linux and Windows archives are verified to different depths.**
+   `verify_linux_archive` runs an extracted-server web smoke test (`_linux_web_smoke`, binds a port, serves `/`, requires "ANOMALY" in the body) plus an optional GTK self-test when `DISPLAY`/`WAYLAND_DISPLAY` is set. `verify_windows_archive` only checks file presence and `≥ 15 MB` size — it never launches the Windows launcher or `backend/server.py`, and cannot (no Windows runtime on Linux). → no parity of assurance between the two platforms.
+
+5. **`REQUIRED_WINDOWS` pins a single Pillow build artifact.**
+   `REQUIRED_WINDOWS` requires exactly `python/Lib/site-packages/PIL/_imaging.cp311-win_amd64.pyd`; if the embedded Python/Pillow revision changes, this required-file check breaks even for a valid archive. Builder-side fragility, part of the M4.3 release-builder surface (not a gate inconsistency per se).
+
+6. **No release archives exist on this checkout, so end-to-end gate verification is not possible here.**
+   `exports/releases/` is absent (verified). `python3 cli/release_gate_check.py` static gate still passes ([STAGE 1 PASS], re-run this round), but `--full-qa` Stage 11 and `--verify-releases` would fail on missing archives. The Windows archive cannot be built here (external `AnomalyStudio.exe` + `tools/win_runtime/` missing — Pack 10). Reported as "cannot verify here" rather than guessed.
+
+### Not treated as inconsistencies (out of scope, noted for clarity)
+
+- The dev-only exclusion list itself (`DEV_ONLY_FILES`/`DEV_ONLY_PREFIXES`/`PLATFORM_EXCLUDES`) is intentional Paket U design, not an inconsistency.
+- `cli/build_releases.py`, `cli/release_gate_check.py`, `cli/release_policy.py` are intentionally excluded from archives (dev-only) and skipped by the static gate — deliberate; the asymmetry in item 3 is the real finding.
+
+### Evidence
+
+- `cli/build_releases.py`, `cli/release_gate_check.py`, `cli/release_policy.py` read in full; `exports/releases/` confirmed absent.
+- `python3 cli/release_gate_check.py` → `[STAGE 1 PASS] Static Gate: 444 tracked files verified ... EXIT_CODE=0` (whole output read with `cat`, not tail).
+- No builder/gate/source code changed; only this report (`docs/OVERNIGHT_PREP.md`) appended. M4.3 stays `[~]` — not marked done.
+

@@ -1551,3 +1551,18 @@ Removed every `.catch(() => {})` and `catch {}` so failures surface as resolutio
 **Verification:** No product code (frontend/backend/tests/cli) touched — only docs edits. M4.2 milestone not marked `[x]` (stays `[~]`); no release/tag; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.
 
 **Files changed:** `docs/REVIEW_INBOX.md` (Pack 10 marked `[x]` with evidence), `docs/AUTOPILOT_PROGRESS.md` (this entry). `docs/OVERNIGHT_PREP.md` already contained the accurate Pack 10 inventory (lines 206-233), verified against the actual files; no duplicate appended.
+
+---
+
+**Completed this round — Pack 11: Inventory M4.3 release-builder gaps (`docs/REVIEW_INBOX.md` first unchecked inbox item).** Docs-only inventory; no builder/gate/source code changed; M4.3 milestone stays `[~]` — not marked done.
+
+Read `cli/build_releases.py` (652 lines), `cli/release_gate_check.py` (422 lines), `cli/release_policy.py` (36 lines). Listed **inconsistencies only**, appended to `docs/OVERNIGHT_PREP.md` (new "Pack 11" section):
+
+1. Gate Stage 11 (`run_full_best_practices_qa`) calls `build_releases.verify_release_archives()` with no args, verifying `exports/releases/*.tar.gz`/`*.zip` that the gate never builds and that do not exist on this checkout → Stage 11 fails on missing archives; Windows archive cannot be built on Linux (needs external `AnomalyStudio.exe` + `tools/win_runtime/`).
+2. Version identity not single-sourced: builder `VERSION = "v0.1.1-alpha"` (archive names) vs gate Stage 2 hardcoded `sdk_version == "0.1.1-alpha"` / `schema_version == "1.0.0"`; neither imported from `build_releases`/`release_policy` → drift risk.
+3. Static gate vs archive OPSEC scan enforce different rules: `run_static_gate` scans all tracked files for `FORBIDDEN_SUBSTRINGS`/`FORBIDDEN_WORDS`/umlauts/emojis; `_check_extracted_tree` scans only `FORBIDDEN_SUBSTRINGS` and excludes dev-only files + other-platform launcher/libs via `_is_dev_only`/`PLATFORM_EXCLUDES`.
+4. Asymmetric verification depth: `verify_linux_archive` runs an extracted-server web smoke test (+ optional GTK self-test); `verify_windows_archive` only checks file presence + ≥15 MB, no server smoke.
+5. `REQUIRED_WINDOWS` pins a single Pillow artifact (`python/Lib/site-packages/PIL/_imaging.cp311-win_amd64.pyd`) — builder-side fragility.
+6. No release archives exist on this checkout (`exports/releases/` absent); end-to-end gate verification not possible here; reported as "cannot verify here".
+
+**Verification:** `python3 cli/release_gate_check.py` → `[STAGE 1 PASS] Static Gate: 444 tracked files verified, EXIT_CODE=0` (whole log read with `cat`, `/tmp/opencode/pack11_gate.log`). No product code (frontend/backend/tests/cli) touched — only `docs/OVERNIGHT_PREP.md` appended and this progress entry. No milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.
