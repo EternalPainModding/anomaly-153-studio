@@ -1552,3 +1552,21 @@ Re-ran the committed M5.1 matrix against the current checkout to confirm nothing
 **No screenshot image files were opened** — visual screenshot overlap/clipping inspection is explicitly deferred to Grok after Fri 2026-12-25 13:17 (per `docs/REVIEW_INBOX.md`; NVIDIA vision requests fail, so I cannot perform it). Therefore M5.1 cannot be marked `[x]` and stays `[~]` until Grok's visual inspection lands.
 
 **Milestone state:** M4.3 stays `[~]` (Windows archive blocked externally); M5.1 stays `[~]` (functional slices all green; visual inspection deferred to Grok). No `main`/`experimental` touches; no commits/pushes (outer autopilot loop handles those).
+
+
+## This round (Fri Dec 25 2026, 00:46 CET) — Yield: no roadmap item advanceable this round
+
+**Active item per top-to-bottom order:** `FEATURE_ROADMAP.md` M4.3 `[~]` (Deterministic Release Builder & Unified Release Gate) is the first unchecked item. It is **externally blocked and cannot be advanced on this Linux machine**:
+- Windows archive build/verify needs Nils' gitignored `AnomalyStudio.exe` + `tools/win_runtime/` (confirmed absent on this machine); optional native GTK self-test blocked by environmental Gdk 3.0 vs 4.0 conflict (PyGObject optional per rule 5). Documented previously; no change possible here.
+
+**Next actionable items also externally blocked:**
+- M5.1 `[~]`: all functional Playwright slices green (`ok: true`, `failures: 0` across all 7 resolutions, live WebGL, zero errors/overflow), but cannot be marked `[x]` until Grok's deferred visual screenshot overlap/clipping inspection lands **after Fri 2026-12-25 13:17**. It is currently 00:46 CET (before 13:17), and I cannot open PNG/JPG files anyway (NVIDIA vision requests fail / HTTP 429). Visual inspection is Grok's responsibility per `docs/REVIEW_INBOX.md`; I will not mark M5.1 `[x]` on log output alone.
+- M5.2 `[ ]`: requires launching the live S.T.A.L.K.E.R. Anomaly 1.5.3 engine and inspecting `xray_*.log`. **No Anomaly engine is installed** (confirmed: no `xrEngine`/game binary anywhere outside the studio repo; only flatpak clang headers and Zona/STALZONE assets, which I must not touch per rule 8 / AGENTS.md). Wine exists (`/usr/bin/wine`) but no game binary. M5.2 is externally blocked until Nils provides an engine install on a Windows/Linux VM.
+
+**No code changed, no new tests added, no milestone marked `[x]` this round.** Per stall-discipline rule 5, the exact blockers are documented here rather than forcing a half-slice.
+
+**Last verified green state (unchanged this round):**
+- `python3 -m unittest discover -s tests` → **1469 ran, OK (skipped=1, 0 failed)** (exit 0)
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (439 tracked files, 0 game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis, EternalPain credit; exit 0)
+- `node --check frontend/*.js frontend/modules/*.js` → clean
+- `docs/REVIEW_INBOX.md` has zero open `[ ]`/`[~]` P0/P1 items (all `[x]`; line 226 `[deferred]` until after 13:17 today).
