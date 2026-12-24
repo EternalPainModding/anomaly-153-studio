@@ -452,3 +452,28 @@ This is a **notes-only spec for the later M5.3 QA run**. Nothing here is execute
 - `python3 cli/release_gate_check.py` → `[STAGE 1 PASS] Static Gate: 444 tracked files verified ... EXIT_CODE=0` (whole output read with `cat`, not `tail`) — confirms the doc-only append did not introduce German umlauts, forbidden handles, bundled game assets, or emojis.
 - `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed (Pack 15 section appended).
 
+---
+
+## Pack 16 — Cross-check `docs/OVERNIGHT_PREP.md` against actual command outputs (this round)
+
+**Scope:** Re-run every verifiable command/log cited in this report and correct any claim the logs do not support. Documentation-only — no frontend/backend/tests/cli/product code touched, no roadmap milestone marked done, nothing pushed.
+
+### Commands re-run and results (all match the report; zero corrections required)
+
+- `python3 -m unittest discover -s tests` → **Ran 1468 tests in 14.265s, OK (skipped=1), 0 failed** (Pack 2 claim: 1468 ran, OK skipped=1, 0 failed) — supported. Full log: `/tmp/opencode/unittest_full.log`.
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS] Static Gate: 444 tracked files verified (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis in frontend, EternalPain credit verified), EXIT_CODE=0** (Pack 9 claim) — supported. Full log: `/tmp/opencode/gate.log`.
+- `python3 -m unittest tests.test_audit_frontend` → **Ran 57 tests in 0.056s, OK** (Pack 8 claim) — supported. Full log: `/tmp/opencode/audit.log`.
+- `node tests/m51_responsive_matrix.mjs` → **`"ok": true, "failures": 0`** across all 7 resolutions (720p→32:9); `webglSupported: true`, `horizontalOverflow: false`, `errors: []`; LTX editor `loaded 1383 chars, validation ok=true, conflicts=0` at every resolution (Pack 3 claim) — supported. Full log: `/tmp/opencode/matrix.log`.
+- `grep -n ltx_editor_tab frontend/index.html` → **no matches** (exit 1); `frontend/modules/index_app.js:8` imports `./ltx_editor_tab.js` exactly once (Pack 1 / Pack 7 claim) — supported.
+- `ls tools/win_runtime` / `ls AnomalyStudio.exe` → both **not found**; `python3 tools/build_fast_cform.py --verify backend/fast_cform.dll` → **VERIFY FAILED, missing 6 packer exports** (`pack_f32_s8`, `pack_f32_u8`, `pack_f32_s16`, `pack_indices_local_u16`, `pack_positions_u16_blocks`, `pack_indices_delta_varint`) (Pack 10 claim) — supported.
+
+### Result
+
+No claim in `docs/OVERNIGHT_PREP.md` was contradicted by live command output. **Zero corrections required.** Report remains accurate as written.
+
+### Verification (Pack 16)
+
+- `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` (0 German umlauts, EXIT 0) — confirms this doc-only append introduced no German umlauts, forbidden handles, bundled game assets, or emojis.
+- `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed (Pack 16 section appended).
+- No roadmap milestone marked `[x]`; nothing pushed to `cleanroom`, `main`, or `experimental`; this checkout remains `nemo-docs-side`.
+
