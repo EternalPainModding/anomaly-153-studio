@@ -1610,3 +1610,20 @@ Read `cli/build_releases.py` (652 lines), `cli/release_gate_check.py` (422 lines
 - `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed (+31 lines).
 - `docs/REVIEW_INBOX.md` Pack 13 changed from `- [ ]` to `- [x]` with evidence (single edit, exact text match).
 - No roadmap milestone marked `[x]` (M5.2 stays `[ ]`); no release/tag; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.
+
+## Completed this round — Pack 15: Prepare M5.4 notes only (`docs/REVIEW_INBOX.md` first unchecked item) — `[x]`.
+
+**Scope:** Pack 15 required reading `FEATURE_ROADMAP.md` M5.4 (root line 76, `[ ]`) and listing which English docs already exist vs. which M5.4 deliverables are still missing, then appending the notes to `docs/OVERNIGHT_PREP.md`. **Notes only:** no release, tag, or public GitHub release; `M5.4` not marked `[x]`; M5.2/M5.3/M5.4 implementation and M6 not started; no product code touched; no push to `cleanroom`, `main`, or `experimental`.
+
+**Appended to `docs/OVERNIGHT_PREP.md` (new Pack 15 section):**
+- English docs that already exist: `docs/guides/` has 4 EN user-guide drafts (`getting_started.md`, `quest_and_dialog_editor.md`, `ltx_dltx_editor.md`, `pre_flight_and_export.md`), all verified English-only (zero German umlauts/Cyrillic) and carrying the "describes existing behavior only" disclaimer; plus reference docs (`EDITOR_UX_GUIDELINES.md`, `UI_DESIGN_SYSTEM.md`, `dltx-override-rules.md`, `RELEASE_CHECKLIST.md`, `CODE_REVIEW.md`, `BUG_REPORT_EXPERIMENTAL.md`, `AUDIT.md`, `TUTORIAL.md`, `PLAYTEST.md`, `README-DRAFT-release.md`, `promzone-base.md`, `promzone-merc-base.md`).
+- M5.4 deliverables still missing: `docs/media/` directory does not exist (no 1440p walkthrough clips); `docs/RELEASE_NOTES_v0.2.md` does not exist; `docs/guides/` coverage is partial (only 4 of the v0.2 tab/workflow areas — no 3D World/Eden placement, OGF/DDS asset viewer, Handbook/shortcuts/diagnostics, or release/how-to-publish how-to).
+- GitHub policy enforced now, not executed: no release/tag/public GitHub Release on this side branch; never push to/merge into `main` or `experimental`.
+- Explicit "not done this round": no release created/tagged/published; `M5.4` not marked `[x]`; no frontend/backend/tests/cli changed; no PNG/JPG opened.
+
+**Verification:**
+- `python3 cli/release_gate_check.py` → `[STAGE 1 PASS] Static Gate: 444 tracked files verified, 0 German umlauts, 0 emojis, EXIT 0` (whole log read with `cat`, not tail).
+- `python3 -m unittest discover -s tests` → **Ran 1468 tests in 14.248s, OK (skipped=1), 0 failed** (baseline unchanged; Pack 15 docs-only).
+- `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed (+42 lines).
+- `docs/REVIEW_INBOX.md` Pack 15 changed from `- [ ]` to `- [x]` with evidence (single edit, exact text match).
+- No roadmap milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.

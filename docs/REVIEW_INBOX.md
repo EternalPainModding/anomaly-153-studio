@@ -338,10 +338,10 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - Appended the notes to `docs/OVERNIGHT_PREP.md` (new Pack 14 section, +63 lines).
   - Verification: `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT 0; `python3 -m unittest discover -s tests` → **Ran 1468 tests, OK (skipped=1), 0 failed**; `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed; no frontend/backend/tests/cli/product code touched; no PNG/JPG opened; no release/tag; no push to `cleanroom`, `main`, or `experimental`.
 
-- [ ] [P1] **Pack 15: Prepare M5.4 notes only.**
-  - List which English docs already exist and which M5.4 deliverables are still missing.
-  - Do not create a release, tag, or public GitHub release.
-  - Append the notes to `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 15: Prepare M5.4 notes only.** — **DONE (nemo-docs-side, this round).**
+  - Listed which English docs already exist and which M5.4 deliverables are still missing, appended to `docs/OVERNIGHT_PREP.md` (new Pack 15 section): `docs/guides/` has 4 EN user-guide drafts (`getting_started.md`, `quest_and_dialog_editor.md`, `ltx_dltx_editor.md`, `pre_flight_and_export.md`), all English-only, plus reference docs; missing: `docs/media/` (no 1440p walkthrough clips), `docs/RELEASE_NOTES_v0.2.md`, and full step-by-step how-to coverage of the v0.2 tabs/workflows.
+  - Did **not** create a release, tag, or public GitHub release; did not mark `M5.4` done; did not start M5.2/M5.3/M5.4 implementation or M6; no product code changed; no push to `cleanroom`, `main`, or `experimental`; no PNG/JPG opened.
+  - Verification: `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT 0; `python3 -m unittest discover -s tests` → **Ran 1468 tests in 14.248s, OK (skipped=1), 0 failed**; `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed (+42 lines); `AUTOPILOT_PROGRESS.md` Pack 15 evidence entry added.
 
 - [ ] [P1] **Pack 16: Cross-check `docs/OVERNIGHT_PREP.md` against the actual command outputs.**
   - Re-read the report and the logs it cites.

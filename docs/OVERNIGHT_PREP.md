@@ -410,3 +410,45 @@ This is a **notes-only spec for the later M5.3 QA run**. Nothing here is execute
 - `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed (Pack 14 section appended).
 - M5.3 stays `[ ]` — not marked done.
 
+---
+
+## Pack 15 — Prepare M5.4 notes only (this round)
+
+**Source:** `FEATURE_ROADMAP.md` M5.4 (root line 76, `[ ]`) — "English Documentation, How-To Guides, 1440p Demo Videos & `v0.2` GitHub Release Prep": Write **English (EN) only** user/developer documentation and step-by-step How-To guides in `docs/guides/`, optional 1440p walkthrough clips in `docs/media/`, and `docs/RELEASE_NOTES_v0.2.md`.
+
+**Rules honored this round:** notes only — **do not create a release, tag, or public GitHub release**; append the notes to `docs/OVERNIGHT_PREP.md`; do not mark `M5.4` done; do not start M5.2/M5.3/M5.4 implementation or M6; no frontend/backend/tests/cli/product code touched; no push to `cleanroom`, `main`, or `experimental`; this checkout is `nemo-docs-side`, not `cleanroom`.
+
+### English docs that already exist
+
+**`docs/guides/` (4 EN user-guide drafts, existing-behavior only):**
+1. `docs/guides/getting_started.md` — launch, UI shell, 4 tabs, addon profile, shortcuts, safety notes.
+2. `docs/guides/quest_and_dialog_editor.md` — quest/dialog API endpoints, graph canvas, Quest-Item-Cloner, export.
+3. `docs/guides/ltx_dltx_editor.md` — LTX Config Editor, validation panel, DLTX `![section]`/plain/`>key` override rules, Reference Index/export wiring.
+4. `docs/guides/pre_flight_and_export.md` — unified pre-flight (quests/spawns/bundle/assets, dry-run staging tree, PASS not counted as warning, non-active project rules), `.db0` build, MO2 `.zip` pre-flight-gated download, spawn & load check.
+   - All 4 guides verified English-only (zero German umlauts `äöüßÄÖÜ`, zero Cyrillic `А-Яа-я`) and carry the "describes existing behavior only" disclaimer; none describe planned/promised features.
+
+**Other English docs present in `docs/` (reference, not part of `docs/guides/`):**
+- `EDITOR_UX_GUIDELINES.md`, `UI_DESIGN_SYSTEM.md`, `dltx-override-rules.md`, `RELEASE_CHECKLIST.md`, `CODE_REVIEW.md`, `BUG_REPORT_EXPERIMENTAL.md`, `AUDIT.md`, `TUTORIAL.md`, `PLAYTEST.md`, `README-DRAFT-release.md`, `promzone-base.md`, `promzone-merc-base.md`, `OVERNIGHT_PREP.md`, `REVIEW_INBOX.md`.
+
+### M5.4 deliverables still missing (per FEATURE_ROADMAP.md M5.4)
+
+- **`docs/media/` directory does not exist** (`ls docs/media/` → not found) → no optional 1440p walkthrough clips produced yet.
+- **`docs/RELEASE_NOTES_v0.2.md` does not exist** (`ls docs/RELEASE_NOTES_v0.2.md` → not found) → the v0.2 release notes file is not written yet.
+- **`docs/guides/` coverage is partial, not complete:** only 4 of the v0.2 tab/workflow areas are covered (getting started, quest/dialog editor, LTX/DLTX editor, pre-flight & export). A full step-by-step user/developer How-To set covering every implemented v0.2 milestone (M1.1–M5.2) is not yet present — e.g., no dedicated 3D World / Eden placement how-to, no OGF/DDS asset viewer how-to, no Handbook/shortcuts/diagnostics how-to, no release/how-to-publish guide.
+
+### GitHub policy note (enforced now, not executed)
+
+- Auto-pushing green commits to `cleanroom` is allowed; **never** push to/merge into `main` or `experimental`; **never** create/publish a public GitHub Release or tag without Nils' explicit approval. **No release, tag, or public GitHub Release on this side branch.**
+
+### What was NOT done this round (by rule)
+
+- No release created/tagged/published; no GitHub Release.
+- `M5.4` not marked `[x]` on `FEATURE_ROADMAP.md`; M5.2/M5.3/M5.4/v0.3 not started.
+- No frontend, backend, tests, cli, or other product code changed.
+- No PNG/JPG opened (vision deferred per inbox rule).
+
+### Verification (Pack 15)
+
+- `python3 cli/release_gate_check.py` → `[STAGE 1 PASS] Static Gate: 444 tracked files verified ... EXIT_CODE=0` (whole output read with `cat`, not `tail`) — confirms the doc-only append did not introduce German umlauts, forbidden handles, bundled game assets, or emojis.
+- `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed (Pack 15 section appended).
+
