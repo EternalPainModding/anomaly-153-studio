@@ -208,3 +208,14 @@ This takes priority over M4.1. Do not continue M4.1 or any later milestone while
 
   Verify with `node --check` on the changed JS, `python3 -m unittest discover -s tests`, `/home/nils/.local/bin/studio-browser-check`, and `node tests/m51_responsive_matrix.mjs`. Inspect the saved PNGs: the 3D World shots must show the loaded level, not an empty grid.
 
+
+## 2026-12-24 — Verify logs in full and inspect screenshots with vision (queued by Chef for Nils)
+
+- [ ] [P1] **Do not judge test runs from a log tail, and do not mark screenshot work done without looking at the screenshots.**
+  1. When checking a test or browser run, read the whole log file (`cat` the file, or read it fully). Do not pipe it through `tail`, and do not poll only the last lines. A trailing `"failures": 0` is not proof that every resolution and every earlier step passed. Check each resolution entry in the full report.
+  2. Open the actual screenshot PNG files with the Read tool and inspect them with vision. This includes `/tmp/studio-browser-check/m51/m51_3dworld_*.png` and the matching `m51_*.png` for every resolution: 1280x720, 1920x1080, 2560x1440, 3840x2160, 2560x1080, 3440x1440, 5120x1440. Also inspect the `studio-browser-check` tab screenshots when frontend or viewport code changed.
+  3. The level-load / screenshot-wait item was marked `[x]` in round 24 without opening any PNG. Re-check it visually. Each 3D World screenshot must show the loaded `l01_escape` level (terrain, trees, buildings), not an empty grid, and no red `Level load failed` toast. If any relevant screenshot is empty or failed to load, set that item back to `[ ]` and fix it before continuing the roadmap.
+  4. If opening a PNG fails (for example a content-safety or vision error), say so in the evidence and do not claim the screenshots were inspected. Do not mark M5.1 done on log output alone.
+  5. Record in the inbox evidence which PNG files were opened and what was visible on them.
+  6. It is completely okay if you cannot do something, including reading a screenshot with vision. Say so plainly in the inbox evidence and in AUTOPILOT_PROGRESS.md: what you could not do, and the exact error. Do not hide it, skip it silently, or write that a check passed when you could not actually perform it. We need to know.
+
