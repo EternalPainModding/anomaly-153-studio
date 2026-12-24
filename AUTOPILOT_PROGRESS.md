@@ -1653,6 +1653,12 @@ Read `cli/build_releases.py` (652 lines), `cli/release_gate_check.py` (422 lines
 - Verification this round (no code change): `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS] 444 tracked files verified (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis in frontend, EternalPain credit verified)**. `py_compile`/`node --check` clean on touched files.
 - Conclusion: nothing new implemented or markable this round; tree remains green. Resume M4.2 when a Windows CI run/re-run can be inspected and cleared.
 
+## Completed this round — docs-only slice: `docs/guides/keyboard_shortcuts.md` (English how-to)
+
+- New file `docs/guides/keyboard_shortcuts.md` (~90 lines): English-only keyboard-shortcut quick reference covering global shortcuts (`Ctrl+Z`/`Ctrl+Y`/`Esc`/`Ctrl+S`) and Tab 1–Tab 5 shortcuts (`G`/`N`/`F`/`W`/`E`/`R`/`S` in the 3D World viewport, graph undo/redo, viewer clear, export cancel). Describes existing behavior only — no planned/promised features, no German/Russian strings, no product-code claims.
+- Verification: `python3 cli/release_gate_check.py` → **[STAGE 1 PASS] 444 tracked files verified** (0 German umlauts — the new guide adds none; `grep` confirms 0 Cyrillic/German UI strings). `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed** (unchanged; docs-only, no product/test code touched). `node --check` not applicable (no JS changed).
+- **Files changed:** `docs/guides/keyboard_shortcuts.md` (new), `AUTOPILOT_PROGRESS.md` (this entry). No roadmap milestone marked `[x]`; no release/tag; no push to `cleanroom`, `main`, or `experimental`; `/media/Main/anomaly-studio-cleanroom` untouched.
+
 ## Verification evidence (this round)
 - `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed**.
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS] 444 tracked files verified**.
