@@ -1507,3 +1507,19 @@ Removed every `.catch(() => {})` and `catch {}` so failures surface as resolutio
 - Pack 1 item 3 (honest `/api/preflight` 400 console suppression only when message names `/api/preflight`, response is 400, and pre-flight result log shows the outcome; every other 400/console error still fails): `tests/m51_responsive_matrix.mjs` console handler ignores only `Failed to load resource` + `status of 400` + URL `/api/preflight`; response handler counts only status-400 `/api/preflight`; ignored lines restored to `consoleErrors` unless `preflight400Responses > 0 && preflightLogShowsOutcome`. `node --check tests/m51_responsive_matrix.mjs` OK.
 - Pack 1 item 4 (`_run_esm_import` imports `(ROOT / module).as_uri()`): present in `tests/test_audit_frontend.py`. `python3 -m py_compile tests/test_audit_frontend.py` OK.
 - **Files changed:** `docs/OVERNIGHT_PREP.md` (new), `docs/REVIEW_INBOX.md` (Pack 1 marked `[x]` with evidence), `AUTOPILOT_PROGRESS.md` (this entry).
+
+## Completed this round — Overnight Pack 9: run the release gate check and record it (`docs/REVIEW_INBOX.md` first unchecked item) — `[x]` (side checkout `nemo-docs-side` only).
+
+**Scope:** `python3 cli/release_gate_check.py`, read the whole output, append result to `docs/OVERNIGHT_PREP.md`. Do not change release files unless the failure is caused by copied changes.
+
+**Verification:**
+- `python3 cli/release_gate_check.py` → `EXIT_CODE=0`, whole output read with `cat` (`/tmp/opencode/pack9_gate.log`), not tail:
+  ```
+  [STAGE 1 PASS] Static Gate: 444 tracked files verified
+  (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts,
+  0 emojis in frontend, EternalPain credit verified).
+  ```
+- Result appended to `docs/OVERNIGHT_PREP.md` (Pack 9 section): `[STAGE 1 PASS]`; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts in frontend, 0 emojis in frontend, EternalPain credit verified.
+- No release files changed: no failure, none caused by copied changes; nothing under `cli/` or any release file touched. Gate green on `nemo-docs-side`. Not pushed to `cleanroom`, `main`, or `experimental`.
+
+**Files changed:** `docs/OVERNIGHT_PREP.md` (Pack 9 fresh re-run confirmation appended), `docs/REVIEW_INBOX.md` (Pack 9 marked `[x]` with evidence), `AUTOPILOT_PROGRESS.md` (this entry).

@@ -299,10 +299,15 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - `python3 -m unittest tests.test_audit_frontend` → **Ran 57 tests in 0.056s, OK, 0 failed.** Whole output read with `cat` (`/tmp/opencode/pack8_audit_frontend.log`): 57 dots, `OK`, exit 0. No real failure found; nothing skipped, weakened, or fixed — the standalone run works via the `sys.path.insert` already in `tests/test_audit_frontend.py` (lines 4-10).
   - Result appended to `docs/OVERNIGHT_PREP.md` (Pack 8 section). Consistent with `python3 -m unittest discover -s tests` → 1468 ran, OK (skipped=1), 0 failed.
 
-- [ ] [P1] **Pack 9: Run the release gate check and record it.**
-  - Run `python3 cli/release_gate_check.py` and read the whole output.
-  - Do not change release files unless the failure is caused by the copied changes.
-  - Append the result to `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 9: Run the release gate check and record it.** — **DONE (this round, nemo-docs-side).**
+  - Ran `python3 cli/release_gate_check.py` → `EXIT_CODE=0`, whole output read with `cat` (`/tmp/opencode/pack9_gate.log`), not tail:
+    ```
+    [STAGE 1 PASS] Static Gate: 444 tracked files verified
+    (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts,
+    0 emojis in frontend, EternalPain credit verified).
+    ```
+  - Result appended to `docs/OVERNIGHT_PREP.md` (Pack 9 section): `[STAGE 1 PASS]`; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts in frontend, 0 emojis in frontend, EternalPain credit verified.
+  - No release files changed: no failure, none caused by copied changes; nothing under `cli/` or any release file touched. Gate green on `nemo-docs-side`. Not pushed to `cleanroom`, `main`, or `experimental`.
 
 - [ ] [P1] **Pack 10: Inventory Windows packaging gaps for M4.2 without changing packaging code.**
   - Read the Windows runtime files that already exist, including `launch_anomaly_studio.bat` and `tools/win_runtime/` if present.

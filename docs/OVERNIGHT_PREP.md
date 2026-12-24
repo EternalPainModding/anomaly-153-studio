@@ -199,3 +199,5 @@ Exit code: `0`. Full log saved to `/tmp/opencode/pack9_gate.log`.
 
 No release files were changed: there is no failure, and none is caused by copied changes, so per Pack 9 rules nothing under `cli/` or any release file was touched. The gate remains green on `nemo-docs-side`.
 
+**Fresh re-run confirmation (this round):** re-ran `python3 cli/release_gate_check.py` on this checkout → `EXIT_CODE=0`, identical full output above, whole log read with `cat` (`/tmp/opencode/pack9_gate.log`). No product/release file modified.
+
