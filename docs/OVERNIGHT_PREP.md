@@ -201,3 +201,34 @@ No release files were changed: there is no failure, and none is caused by copied
 
 **Fresh re-run confirmation (this round):** re-ran `python3 cli/release_gate_check.py` on this checkout → `EXIT_CODE=0`, identical full output above, whole log read with `cat` (`/tmp/opencode/pack9_gate.log`). No product/release file modified.
 
+---
+
+## Pack 10 — Inventory Windows packaging gaps for M4.2 (this round)
+
+Scope: inventory what Windows runtime/packaging files already exist, what is missing, and what CI would still need, **without changing any packaging code**. M4.2 is **not** marked done here; it stays `[~]` on `FEATURE_ROADMAP.md` until the Windows CI Gate passes.
+
+### Present (verified on this checkout)
+
+- **`launch_anomaly_studio.bat`** (repo root, 9 lines): checks `AnomalyStudio.exe` exists next to the script; on missing → `echo ERROR` + `pause` + `exit /b 1`; otherwise `start "" "%~dp0AnomalyStudio.exe"`. No embedded-Python or port handling — delegates everything to `AnomalyStudio.exe`.
+- **`tools/native_launcher_win64.c`** (162 lines): C source of `AnomalyStudio.exe`. `WinMain` resolves its install dir via `GetModuleFileNameA`, `SetCurrentDirectoryA`, sets `ANOMALY_STUDIO_ROOT` and `PYTHONUTF8=1`, defaults `ANOMALY_STUDIO_PORT` to `8780`, spawns `"%s\python\pythonw.exe" "%s\backend\server.py"` under `CREATE_NO_WINDOW`/`SW_HIDE`, ties the server to a Job Object with `KILL_ON_JOB_CLOSE` (no orphaned server holding the port on close), polls TCP `127.0.0.1:8780` for up to 15 s, `ShellExecuteA`-opens `http://127.0.0.1:8780`, then waits on the server process. Falls back to `python "%s\backend\server.py"` if embedded `pythonw.exe` launch fails.
+- **`backend/fast_cform.dll`** (checked-in PE, machine x86-64 `0x8664`): `python3 tools/build_fast_cform.py --verify backend/fast_cform.dll` → `format=pe machine=34404 exports=51 missing=['pack_f32_s8','pack_f32_u8','pack_f32_s16','pack_indices_local_u16','pack_positions_u16_blocks','pack_indices_delta_varint']`, **VERIFY FAILED**. This is the legacy DLL that predates Paket F/O/P/Q packers; it exports only the three original entry points (`build_cform_multilayer`, `extract_level_geom_draws`, `find_nearest_ai_node`). Rebuild required per `docs/RELEASE_CHECKLIST.md` release blocker 2, then smoke-tested on Windows (level load → GEO5/CFR4 payload stats).
+- **`tools/build_fast_cform.py`** (375 lines): builds/verifies `fast_cform.dll` (Windows via MSVC `cl` or MinGW `x86_64-w64-mingw32-gcc`) or `libfast_cform.so` (Linux). Verifies the 9 expected exports + PE machine. Honest limit: cannot conjure a toolchain — exits with a clear message and builds nothing without MSVC/MinGW/gcc.
+- **`cli/build_releases.py` `REQUIRED_WINDOWS` allowlist** (lines 326-335): `AnomalyStudio.exe`, `launch_anomaly_studio.bat`, `AnomalyStudio.bat`, `python/python.exe`, `python/pythonw.exe`, `python/python311.dll`, `python/Lib/site-packages/PIL/_imaging.cp311-win_amd64.pyd`, `backend/fast_cform.dll` + `_COMMON_REQUIRED`. Windows build (`_build_targets`, lines 352-358) requires `AnomalyStudio.exe` as a file and `tools/win_runtime/python` dir containing `pythonw.exe`, then copies the embedded Python tree into the stage. `verify_windows_archive` requires ≥15 MB and checks the extracted tree against `REQUIRED_WINDOWS`.
+
+### Missing
+
+- **`tools/win_runtime/` directory: does not exist** (`ls` → not found). The Windows build hard-requires `tools/win_runtime/python/pythonw.exe`. External/gitignored per the M4.2/M4.3 roadmap notes (Nils' `AnomalyStudio.exe` + `tools/win_runtime/`).
+- **`AnomalyStudio.exe`: does not exist.** The compiled Windows launcher binary is external/gitignored; `build_releases.py` raises `Missing Windows launcher binary` without it.
+- **Embedded Python + Pillow runtime** (`python/pythonw.exe`, `python/python311.dll`, `PIL/_imaging.cp311-win_amd64.pyd`): **does not exist**. Would be copied from `tools/win_runtime/python` into the Windows archive; archive must be ≥15 MB per `verify_windows_archive`.
+- **Rebuilt `fast_cform.dll` with all 9 packer exports:** the checked-in DLL fails verification (6 missing packer exports above). Must be rebuilt with `tools/build_fast_cform.py --target windows` and Windows smoke-tested before shipping.
+- **`AnomalyStudio.bat`:** only produced at build time as a copy of `launch_anomaly_studio.bat`; no separate source file in the repo (not a gap, but part of the required Windows allowlist).
+
+### What CI would still need (M4.2 Windows gate — not verifiable here)
+
+- **Windows CI Gate:** all 6 GitHub Actions jobs (`ubuntu-latest` AND `windows-latest` on Python 3.10–3.12) must pass green. M4.2 stays `[~]` until that gate passes. Cannot be run on this Linux machine; gated on the autopilot loop's push → GitHub Actions re-run.
+- **Windows archive build + verify:** needs `AnomalyStudio.exe` + `tools/win_runtime/` (external), so `build_releases.py --windows-only` cannot complete here.
+- **Rebuilt `fast_cform.dll` Windows smoke test:** level load → GEO5/CFR4 in the console payload stats.
+- `docs/RELEASE_CHECKLIST.md` release blocker 2 (rebuild `fast_cform.dll`) is tracked there, not in this inventory.
+
+Evidence: `launch_anomaly_studio.bat` read (9 lines); `tools/native_launcher_win64.c` read (162 lines); `tools/build_fast_cform.py --verify backend/fast_cform.dll` → VERIFY FAILED, 6 missing packer exports; `ls tools/win_runtime` → not found; `ls AnomalyStudio.exe` → not found; `cli/build_releases.py` `REQUIRED_WINDOWS` allowlist read (lines 326-335). No packaging code was changed.
+
