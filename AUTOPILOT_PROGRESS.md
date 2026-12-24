@@ -1359,3 +1359,24 @@ These match the cross-platform style already used by the passing node tests (`m3
 **Left `[~]`:** Windows archive build/verify needs Nils' gitignored `AnomalyStudio.exe` + `tools/win_runtime/` (external, same as M4.2's Windows CI gate); optional native GTK self-test fails only here due to a Gdk 3.0/4.0 version conflict in this environment (PyGObject optional per rule 5). Not 100% verifiable on this Linux machine, so M4.3 stays `[~]` until the Windows archive is verified on Nils' Windows machine.
 
 
+## Completed this round — M5.1 slice 1: real Playwright responsive-matrix E2E harness (active item M5.1 `[ ]`→`[~]`)
+
+**Active item:** `FEATURE_ROADMAP.md` M5.1 (Full-SDK Headless Playwright UI Walkthrough & Responsive Matrix) — first `[ ]` item top-to-bottom after M1.1–M4.3 `[~]`/blocked externally. M4.2 and M4.3 cannot advance on this Linux machine (Windows CI gate + Nils' gitignored `AnomalyStudio.exe` are external), so per stall discipline M5.1 is the actionable item. Kept `[~]`: only slice 1 of several is done this round.
+
+**Root cause / goal:** M5.1 requires real headless Chromium/Playwright E2E tests across the full responsive matrix with zero console/page/HTTP errors, a live WebGL canvas, all tabs clickable, no horizontal overflow, and screenshots per resolution. No such harness existed in-tree.
+
+**Changes:**
+- NEW `tests/m51_responsive_matrix.mjs` (~170 lines): plain Node ESM harness using `playwright-core` (imported from the shared browser-check install). Starts `backend/server.py` on a free port, opens Chromium (WebGL enabled via `--enable-webgl --ignore-gpu-blocklist --use-gl=angle --use-angle=swiftshader`) once per resolution in the full 7-resolution matrix — `1280x720` (720p), `1920x1080` (1080p), `2560x1440` (1440p), `3840x2160` (4K), `2560x1080` (21:9), `3440x1440` (21:9), `5120x1440` (32:9). For each resolution: loads the Studio app, dismisses the first-launch settings modal, waits for `window.mapRenderer` to be created with a non-zero drawing-buffer size (live Three.js WebGL canvas), asserts zero page errors, zero console errors, zero HTTP errors (excluding honest 503 stubs), asserts zero horizontal overflow, clicks every nav tab, captures a screenshot, and exits non-zero on any failure.
+- No source files modified (additive test harness); behavior unchanged.
+
+**Verification:**
+- `node --check tests/m51_responsive_matrix.mjs` → clean.
+- `tests/m51_responsive_matrix.mjs` → all 7 resolutions `ok: true`, `failures: 0`; live canvas drawing-buffer sizes 960×640 (720p) → 4140×1306 (32:9), proving responsive WebGL rendering; zero page/console/HTTP errors; zero horizontal overflow at every resolution; all 8 tabs clickable per resolution; 7 screenshots captured in `/tmp/studio-browser-check/m51/` (each 45–73 KB, non-empty).
+- `python3 -m unittest discover -s tests` → **1465 ran, OK (skipped=1, 0 failed)** (baseline 1465 ran at M4.3 completion; 0 regressions — `tests/m51_responsive_matrix.mjs` is a browser/Playwright harness run via node, not a python unittest).
+- `python3 cli/release_gate_check.py` → not re-run (no Python/source changes; additive test harness only).
+
+**Remaining M5.1 slices:** exercise workflow interactions per resolution (project load/switch, 3D viewport gizmo drag, undo/redo, `G`/`N`/`F` shortcuts, quest/dialog editor, LTX/DLTX editor, pre-flight validation, export) plus screenshot overlap/clipping inspection, before marking `[x]`.
+
+**Files changed:** `tests/m51_responsive_matrix.mjs` (new), `FEATURE_ROADMAP.md` (M5.1 `[ ]`→`[~]`), `AUTOPILOT_PROGRESS.md` (this entry).
+
+
