@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -144,6 +145,76 @@ class TestRunPreflightCheckUnit(unittest.TestCase):
         self.assertEqual(spawns["warn_count"], 0)
         self.assertEqual(spawns["error_count"], 0)
         self.assertEqual(len(spawns["warnings"]), 0)
+
+    def test_preflight_non_active_project_unknown_is_honest_error(self):
+        """Requesting a project without a project.anomaly manifest is an
+        honest error (ok=False, PROJECT_NOT_FOUND), never an empty ok:true
+        pre-flight of the active project's state."""
+        with tempfile.TemporaryDirectory() as td:
+            projects_dir = pathlib.Path(td)
+            state = {"project": "active_proj", "active_level": "l01_escape",
+                     "quest_edits": {}}
+            res = export_service.run_preflight_check(
+                {"project": "ghost_proj"}, state=state,
+                projects_dir=projects_dir)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["code"], "PROJECT_NOT_FOUND")
+        self.assertIn("ghost_proj", res["error"])
+        self.assertIn("active_proj", res["error"])
+
+    def test_preflight_uses_non_active_project_autosave_state(self):
+        """A non-active project that exists (manifest present) is pre-flighted
+        from its own autosave/state_latest.json — its quest_edits and
+        active_level — never the active project's in-memory edits (no data
+        leak). Matches export_db0.py's export gate."""
+        with tempfile.TemporaryDirectory() as td:
+            projects_dir = pathlib.Path(td)
+            proj_dir = projects_dir / "other_proj"
+            (proj_dir / "autosave").mkdir(parents=True)
+            (proj_dir / "project.anomaly").write_text("{}", encoding="utf-8")
+            state_file = proj_dir / "autosave" / "state_latest.json"
+            state_file.write_text(
+                json.dumps({"project": "other_proj",
+                            "active_level": "l02_garbage",
+                            "quest_edits": {"q1": {"title_text": "Q1"}}}),
+                encoding="utf-8")
+
+            active_state = {"project": "active_proj",
+                            "active_level": "l01_escape",
+                            "quest_edits": {"ACTIVE": {"title_text": "X"}}}
+
+            seen = {}
+
+            def fake_validate(edits):
+                seen["edits"] = edits
+                return {"ok": True, "errors": [], "warnings": []}
+
+            bundle_calls = []
+
+            def fake_bundle(root, project, staging_gd):
+                bundle_calls.append(project)
+                return {"ok": True, "errors": [], "warnings": []}
+
+            with patch.object(export_service, "_validate_quest_edits_for_export",
+                              side_effect=fake_validate), \
+                 patch("export_bundle.bundle_into_gamedata",
+                       side_effect=fake_bundle), \
+                 patch.object(export_service, "get_global_vfs",
+                              return_value=type("VFS", (), {"total_archives": 1,
+                                                            "entries": {}})()), \
+                 patch("export_bundle.reference_validation",
+                       return_value={"ok": True, "errors": [], "warnings": []}), \
+                 patch.object(export_service, "run_spawn_and_load_check",
+                              return_value={"ok": True, "checks": []}):
+                res = export_service.run_preflight_check(
+                    {"project": "other_proj"}, state=active_state,
+                    projects_dir=projects_dir)
+        self.assertTrue(res["ok"])
+        # quest gate validated the non-active project's autosave edits,
+        # not the active project's in-memory edits
+        self.assertEqual(seen["edits"], {"q1": {"title_text": "Q1"}})
+        # bundle was asked to stage the non-active project
+        self.assertEqual(bundle_calls, ["other_proj"])
 
     def test_preflight_defaults_to_active_project_and_level(self):
         state = {"project": "my_proj", "active_level": "l02_garbage",

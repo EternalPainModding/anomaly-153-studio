@@ -7,6 +7,7 @@ Existing imports and v010 shims keep working; patchable names live on this modul
 from __future__ import annotations
 
 import copy
+import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -60,10 +61,51 @@ def run_preflight_check(
     if exports_dir is None:
         exports_dir = EXPORTS_DIR
 
+    with _STATE_LOCK:
+        state_project = str(state.get("project") or "default")
     project = sanitize_component(
         payload.get("project") or str(state.get("project") or "default"))
     level = str(payload.get("level") or state.get("active_level")
                 or "l01_escape")
+
+    # Non-active project requested: validate it exists (project.anomaly
+    # manifest) and use *its* autosave state, never the active project's
+    # in-memory quest edits (data leak). Matches the export gate in
+    # export_db0.py (export_project_to_db0, lines ~88-133).
+    quest_edits_snapshot: Optional[Dict[str, Any]] = None
+    if project != state_project:
+        manifest_file = safe_join(projects_dir, project, "project.anomaly")
+        if not manifest_file.is_file():
+            return {
+                "ok": False,
+                "code": "PROJECT_NOT_FOUND",
+                "error": f"Project '{project}' does not exist (no "
+                         f"projects/{project}/project.anomaly manifest "
+                         f"and it is not the active project "
+                         f"'{state_project}'); refusing to pre-flight an "
+                         "empty archive. Create or switch to the project "
+                         "first.",
+                "project": project,
+                "active_project": state_project,
+            }
+        state_file = safe_join(projects_dir, project, "autosave",
+                               "state_latest.json")
+        quest_edits_snapshot = {}
+        if state_file.is_file():
+            try:
+                loaded_state = json.loads(
+                    state_file.read_text(encoding="utf-8"))
+                if not isinstance(loaded_state, dict):
+                    raise ValueError("autosave state is not an object")
+                quest_edits_snapshot = loaded_state.get("quest_edits") or {}
+                level = str(loaded_state.get("active_level") or level)
+            except Exception as exc:
+                return {
+                    "ok": False, "code": "CORRUPT_AUTOSAVE_STATE",
+                    "error": f"Autosave state of project '{project}' is "
+                             f"corrupt ({type(exc).__name__}: {exc}); "
+                             "pre-flight aborted",
+                }
 
     checks: List[Dict[str, Any]] = []
     errors: List[Dict[str, Any]] = []
@@ -82,8 +124,10 @@ def run_preflight_check(
         warnings.extend(report.get("warnings", []))
 
     # --- 1. Quests: quest-graph validation gate ----------------------
-    with _STATE_LOCK:
-        quest_edits_snapshot = copy.deepcopy(state.get("quest_edits", {}))
+    if quest_edits_snapshot is None:
+        with _STATE_LOCK:
+            quest_edits_snapshot = copy.deepcopy(
+                state.get("quest_edits", {}))
     if not isinstance(quest_edits_snapshot, dict):
         quest_edits_snapshot = {}
     quest_report = _validate_quest_edits_for_export(quest_edits_snapshot)

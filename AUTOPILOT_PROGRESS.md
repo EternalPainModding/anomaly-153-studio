@@ -1158,3 +1158,18 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
 - `docs/REVIEW_INBOX.md` P0 item line 155 marked `[x]` with evidence. Zero open P0/P1 review items remain.
 
+## Completed this round — P1 review fix: Pre-flight ignores a requested non-active project (`docs/REVIEW_INBOX.md` lines 167-168, item 1 of 2) — `[x]`.
+
+**Root cause:** `backend/export_service.run_preflight_check()` (lines 63-66, 85-89) read `project` from the payload but always validated the *active* project's in-memory `quest_edits` (line ~101) and never checked that a requested non-active project has a `project.anomaly` manifest or loads *its* autosave state. So pre-flight silently pre-flighted the active project even when a different project was requested — diverging from the export gate in `export_db0.py` (`export_project_to_db0`, lines 88-133), which rejects unknown projects and loads the non-active project's autosave.
+
+**Changes:**
+- `backend/export_service.py` (202 → 246 lines): added `import json`. In `run_preflight_check`, capture `state_project` under `_STATE_LOCK`; when `project != state_project`, require `projects_dir/<project>/project.anomaly` to exist (else return honest `{"ok": False, "code": "PROJECT_NOT_FOUND", ...}`, surfaced as HTTP 400 by `backend/routes/export_preflight.py`), otherwise load that project's `autosave/state_latest.json` for `quest_edits` and `active_level` instead of the active state. Corrupt autosave → `{"ok": False, "code": "CORRUPT_AUTOSAVE_STATE"}`.
+- `tests/test_m35_preflight.py` (296 → 298 lines): +2 hermetic unit tests — `test_preflight_non_active_project_unknown_is_honest_error` (unknown project → ok=False, PROJECT_NOT_FOUND, names both projects) and `test_preflight_uses_non_active_project_autosave_state` (existing non-active project → quest gate validates its autosave edits, not the active project's; `bundle_into_gamedata` called with that project; no local game files needed).
+
+**Verification:**
+- `python3 -m py_compile backend/export_service.py tests/test_m35_preflight.py` clean.
+- `python3 -m unittest discover -s tests` → **1452 ran, OK (skipped=1, 0 failed)** (baseline 1450 ran at previous completion; +2 new tests, 0 regressions).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
+- No frontend/JS changes → no `node --check` / browser check needed.
+- `docs/REVIEW_INBOX.md` item 1 (line 167) marked `[x]` with evidence. One P1 item remains (line 168: hollow `test_preflight_defaults_to_active_project_and_level` test).
+
