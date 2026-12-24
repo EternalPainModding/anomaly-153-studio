@@ -53,8 +53,20 @@ Nothing. All four Pack 1 items were already implemented correctly in the copied 
 - Running correctly with `tests/` on `sys.path` (`cd tests && python3 -m unittest test_audit_frontend.TestLevelLoadRace`): **7 tests, OK** (includes `test_level_load_imports_resolve_to_real_exports`, which asserts the `import ... from "./map_viewport_state.js"` / `"./map_viewport_view.js"` blocks resolve to real exports via a real Node ESM `import()` under a fake window).
 - The full `discover -s tests` run already covers this (start dir `tests` puts `tests/` on `sys.path`) — result above is green.
 
+## Pack 3 — Run the full responsive matrix once and read the whole log
+
+- **Command:** `node tests/m51_responsive_matrix.mjs`, started in the background, full output written to `/tmp/opencode/pack3_responsive_matrix.log`.
+- **Wait:** waited until the Node process exited naturally (~14 min total). A command timeout was **not** treated as a hang at 3440x1440 or above 1440p — headless Chromium rendered 4K and 32:9 fine.
+- **Read:** the whole log was read with `cat` (217 lines), not `tail`. Every resolution entry was checked.
+- **Result:** `"ok": true`, `"failures": 0` across all 7 resolutions:
+  - `1280x720 (720p)` ok, `1920x1080 (1080p)` ok, `2560x1440 (1440p)` ok, `3840x2160 (4K)` ok, `2560x1080 (21:9)` ok, `3440x1440 (21:9)` ok, `5120x1440 (32:9)` ok.
+  - `webglSupported: true` on every resolution; `horizontalOverflow: false` on every resolution; `errors: []` on every resolution (zero page/console/HTTP errors).
+  - LTX editor workflow at every resolution: loaded `alife.ltx` (1383 chars), non-empty editor content, `validation.ok === true`, `conflicts` array present (length 0).
+- **Fixes needed:** none. The matrix passed as copied. Per Pack 3, no pre-flight or backend behavior was changed to hide an honest `/api/preflight` 400; no fix was required because there were no failures.
+- **Evidence:** `/tmp/opencode/pack3_responsive_matrix.log` (full JSON report); screenshots in `/tmp/studio-browser-check/m51/m51_*_<res>.png` (not opened — vision deferred per the inbox rule).
+
 ## Still open for M5.1 (per Pack 12/Pack 14 of the overnight pack, to be recorded in later rounds)
 
-- M5.1 responsive matrix has not yet been run as a full background job with its log read in full (that is Pack 3).
+- M5.1 responsive matrix: **done** (Pack 3, green, logged above).
 - Windows CI gate (M4.2) and release-builder consistency (M4.3) remain unverifiable on this Linux machine and are left as `[~]`, not `[x]`.
 - No milestone is marked done; M5.2/M5.3/M5.4/v0.3 are not started.
