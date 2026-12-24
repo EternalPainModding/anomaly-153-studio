@@ -41,6 +41,18 @@ All four code checks were inspected against the copied working tree. Each is alr
 
 Nothing. All four Pack 1 items were already implemented correctly in the copied open changes; this round only verified them and recorded the findings. Per the overnight pack rule ("Do not rewrite working parts just to rewrite them"), no source was touched.
 
+## Pack 2 — Run the unit tests and fix only real failures in the copied files
+
+### `python3 -m unittest discover -s tests` (full suite)
+- Result: **1468 ran, OK (skipped=1), 0 failed.** (Full output written to `/tmp/opencode/pack2_full_tests.log`; read in full — not tail.)
+- No real failures found in any copied file. No test weakened or skipped.
+
+### `tests.test_audit_frontend.TestLevelLoadRace` / `test_level_load_imports_resolve_to_real_exports`
+- This is the Windows file-URL test referenced by Pack 2 (`tests/test_audit_frontend.py:95`).
+- Running `python3 -m unittest tests.test_audit_frontend.TestLevelLoadRace` from the repo root raises `ModuleNotFoundError: No module named 'pro_tabs_sources'` because `tests/pro_tabs_sources.py` is not on `sys.path` from that working directory — an **invocation-path artifact, not a real test failure**.
+- Running correctly with `tests/` on `sys.path` (`cd tests && python3 -m unittest test_audit_frontend.TestLevelLoadRace`): **7 tests, OK** (includes `test_level_load_imports_resolve_to_real_exports`, which asserts the `import ... from "./map_viewport_state.js"` / `"./map_viewport_view.js"` blocks resolve to real exports via a real Node ESM `import()` under a fake window).
+- The full `discover -s tests` run already covers this (start dir `tests` puts `tests/` on `sys.path`) — result above is green.
+
 ## Still open for M5.1 (per Pack 12/Pack 14 of the overnight pack, to be recorded in later rounds)
 
 - M5.1 responsive matrix has not yet been run as a full background job with its log read in full (that is Pack 3).

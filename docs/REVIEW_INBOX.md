@@ -258,11 +258,10 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - Write the findings to `docs/OVERNIGHT_PREP.md`. Do not rewrite working parts just to rewrite them.
     - Done: `docs/OVERNIGHT_PREP.md` written (what was already correct, what changed = nothing, syntax results, still-open M5.1 items).
 
-- [ ] [P1] **Pack 2: Run the unit tests and fix only real failures in the copied files.**
-  - Run `python3 -m unittest discover -s tests` and read the whole output.
-  - Run `python3 -m unittest tests.test_audit_frontend.TestLevelLoadRace` or the test `test_level_load_imports_resolve_to_real_exports` if that is the Windows file-URL test.
-  - Do not weaken or skip tests.
-  - Append the result to `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 2: Run the unit tests and fix only real failures in the copied files.** — **DONE (this round, nemo-docs-side).**
+  - `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed.** Full output read in full (`/tmp/opencode/pack2_full_tests.log`), not tail. No real failures in any copied file; no test weakened or skipped.
+  - `tests/test_audit_frontend.TestLevelLoadRace` / `test_level_load_imports_resolve_to_real_exports` (Windows file-URL test at `tests/test_audit_frontend.py:95`): running from repo root raises `ModuleNotFoundError: No module named 'pro_tabs_sources'` — an invocation-path artifact (`tests/pro_tabs_sources.py` not on `sys.path`), **not a real test failure**. Run correctly with `tests/` on `sys.path` (`cd tests && python3 -m unittest test_audit_frontend.TestLevelLoadRace`): **7 tests, OK**. Already covered by the green `discover -s tests` run.
+  - Result appended to `docs/OVERNIGHT_PREP.md` (Pack 2 section).
 
 - [ ] [P1] **Pack 3: Run the full responsive matrix once and read the whole log.**
   - Start `node tests/m51_responsive_matrix.mjs` in the background and write the full output to a log file.
