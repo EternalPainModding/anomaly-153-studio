@@ -1522,3 +1522,15 @@ Re-ran the committed M5.1 matrix against the current checkout to confirm nothing
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (439 tracked files, 0 game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis, EternalPain credit; exit 0)
 - Confirmed `AnomalyStudio.exe` and `tools/win_runtime/` absent on this Linux machine (Windows archive of M4.3 cannot be built/verified here).
 - `docs/REVIEW_INBOX.md` has zero open `[ ]`/`[~]` P0/P1 items (all `[x]`; line 226 is `[deferred]` until Fri 2026-12-25 13:17).
+
+## This round (Fri Dec 25 2026) — M4.3 `[~]` Linux-verifiable slice
+**Active item:** `FEATURE_ROADMAP.md` M4.3 `[~]` — Deterministic Release Builder & Unified Release Gate.
+**Root cause / scope:** M4.3 is the first top-to-bottom unchecked item. Its Windows archive build/verify needs Nils' gitignored `AnomalyStudio.exe` + `tools/win_runtime/` (absent on this Linux machine) and its native GTK self-test is blocked by the environmental Gdk 3.0 vs 4.0 conflict, so M4.3 cannot be advanced to `[x]` here and stays `[~]`. Its Linux archive build + required-files + clean-settings + web-smoke path *is* verifiable here but had **no regression test** (`tests/test_cli_release.py` only exercised a fake repo). Closed that gap.
+**Files changed:** `tests/test_cli_release.py` (+1 test class `TestLinuxReleaseArchive`, ~75 lines; `import os/socket/time/urllib.request` added).
+**Verification:**
+- `python3 -m unittest discover -s tests` → **1469 ran, OK (skipped=1, 0 failed)** (+1 new test vs. 1468 baseline; 0 regressions).
+- New test `tests.test_cli_release.TestLinuxReleaseArchive.test_linux_archive_build_required_files_clean_settings_and_web_smoke` → OK (builds Linux archive via `build_linux_archive` to a temp dir — never `exports/` — asserts all `REQUIRED_LINUX` files present, clean default settings (`anomaly_path`/`mo2_path` empty, `first_run_completed=False`), no `studio_settings.local.json` / `index/spawns_parsed` / dev-only file leak, and a real extracted-server web smoke test serving the UI).
+- `python3 -m py_compile tests/test_cli_release.py cli/release_gate_check.py cli/build_releases.py cli/release_policy.py` → clean.
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (439 tracked files, 0 game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis, EternalPain credit; exit 0).
+- `docs/REVIEW_INBOX.md` has zero open `[ ]`/`[~]` P0/P1 items (all `[x]`).
+**Milestone state:** M4.3 stays `[~]` (Windows archive blocked externally); nothing else changed; no `main`/`experimental` touches; no commits/pushes (outer autopilot loop handles those).

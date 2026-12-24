@@ -8,13 +8,17 @@ instances.
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
+import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
+import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -208,6 +212,96 @@ class TestCliConsistency(unittest.TestCase):
             build_releases.FORBIDDEN_SUBSTRINGS,
             "FORBIDDEN_SUBSTRINGS must not be empty",
         )
+
+
+class TestLinuxReleaseArchive(unittest.TestCase):
+    """M4.3 (Linux-verifiable slice): the Linux release archive builds
+    deterministically, stages only git-tracked files with clean default
+    settings, never leaks untracked/user/game data or dev-only files, and its
+    extracted server serves the Studio UI (web smoke test).
+
+    The Windows archive build/verify and the native GTK self-test remain
+    environment-dependent (external AnomalyStudio.exe + tools/win_runtime/;
+    Gdk 3.0 vs 4.0 conflict on this Linux box) and keep FEATURE_ROADMAP.md
+    M4.3 at `[~]`.
+    """
+
+    def test_linux_archive_build_required_files_clean_settings_and_web_smoke(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = pathlib.Path(td)
+            tar = build_releases.build_linux_archive(releases_dir=out)
+            self.assertTrue(tar.is_file(), f"Linux archive was not written: {tar}")
+            self.assertEqual(tar.name, build_releases.LINUX_TAR_NAME)
+
+            extract = out / "extracted"
+            extract.mkdir()
+            build_releases._safe_extract_tar(tar, extract)
+            root = extract / "AnomalyStudio"
+
+            # Paket U / required files: every Linux-required file must be present.
+            for rel in build_releases.REQUIRED_LINUX:
+                self.assertTrue(
+                    (root / rel).is_file(),
+                    f"[LINUX ARCHIVE] Missing required file: {rel}",
+                )
+
+            # Clean default settings: no machine paths, no local settings leak.
+            self.assertFalse(
+                (root / "config" / "studio_settings.local.json").exists(),
+                "[LINUX ARCHIVE] Must NOT bundle studio_settings.local.json!",
+            )
+            self.assertFalse(
+                (root / "index" / "spawns_parsed").exists(),
+                "[LINUX ARCHIVE] Must NOT bundle untracked index/spawns_parsed/",
+            )
+            cfg = json.loads(
+                (root / "config" / "studio_settings.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(cfg.get("anomaly_path"), "")
+            self.assertEqual(cfg.get("mo2_path"), "")
+            self.assertFalse(cfg.get("first_run_completed"))
+
+            # Dev-only tracked files must not ship in the end-user archive.
+            for rel in build_releases.DEV_ONLY_FILES:
+                self.assertFalse(
+                    (root / rel).exists(),
+                    f"[LINUX ARCHIVE] Dev-only file shipped: {rel}",
+                )
+
+            # Web smoke test: the extracted server serves the Studio UI.
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+            env = os.environ.copy()
+            env["ANOMALY_STUDIO_PORT"] = str(port)
+            proc = subprocess.Popen(
+                [sys.executable, str(root / "backend" / "server.py"), "--port", str(port)],
+                cwd=str(root), env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            )
+            try:
+                deadline = time.time() + 20
+                body = None
+                while time.time() < deadline:
+                    if proc.poll() is not None:
+                        break
+                    try:
+                        with urllib.request.urlopen(
+                            f"http://127.0.0.1:{port}/", timeout=3
+                        ) as resp:
+                            body = resp.read().decode("utf-8", errors="ignore")
+                        break
+                    except Exception:
+                        time.sleep(0.3)
+                self.assertIsNotNone(body, "extracted server did not serve the UI")
+                self.assertIn("ANOMALY", body.upper())
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
 
 
 if __name__ == "__main__":
