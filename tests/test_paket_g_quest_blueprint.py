@@ -150,15 +150,19 @@ class TestFrontendWiring(unittest.TestCase):
         cls.js = read_pro_tabs_js()
 
     def test_live_validation_ui_present(self):
+        validation = (ROOT / "frontend" / "modules" / "quest_graph_validation.js"
+                      ).read_text(encoding="utf-8")
         for needle in ("qValidationBadge", "qValidationPanel",
                        "scheduleLiveGraphValidation",
                        "renderGraphValidation", "placed_objects",
                        "spawn_refs"):
-            self.assertIn(needle, self.js)
+            self.assertIn(needle, validation)
 
     def test_bound_object_picker_present(self):
+        inspector = (ROOT / "frontend" / "modules" / "quest_graph_inspector.js"
+                     ).read_text(encoding="utf-8")
         for needle in ("qiBoundObject", "bound_object_id", "bound_ref"):
-            self.assertIn(needle, self.js)
+            self.assertIn(needle, inspector)
 
 
 if __name__ == "__main__":

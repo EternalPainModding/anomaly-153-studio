@@ -242,7 +242,7 @@ class TestWiringPins(unittest.TestCase):
         self.assertRegex(v010, r"window\.openCrossPlatformDirPicker[\s\S]{0,120}window\.studioDirPicker")
 
     def test_quest_and_particle_loads(self):
-        pro = read_pro_tabs_js()
+        pro = read("modules/quest_graph_overview.js")
         module = read("modules/particles_panel.js")
         self.assertIn("overview.ok === false", pro)
         self.assertIn("Quest presets could not be loaded", pro)

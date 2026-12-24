@@ -209,10 +209,11 @@ async function postPlacementAction(body) {{
 
 class TestWiringPins(unittest.TestCase):
     def test_quest_pick_network_failure(self):
-        pro = read_pro_tabs_js()
-        core = extract(pro, "window.completeQuest3DPickAtPoint",
+        ev = (ROOT / "frontend" / "modules" / "quest_graph_events.js"
+              ).read_text(encoding="utf-8")
+        core = extract(ev, "window.completeQuest3DPickAtPoint",
                        "window.quest3DPickState = null;\n"
-                       "      if (typeof window.hideStudio3DGhostPreview")
+                       "    if (typeof window.hideStudio3DGhostPreview")
         self.assertIn("nothing was placed; click terrain to retry",
                       core)
         self.assertIn("Quest 3D pick failed:", core)
@@ -224,9 +225,16 @@ class TestWiringPins(unittest.TestCase):
 
     def test_wire_logs_use_honest_append(self):
         pro = read_pro_tabs_js()
-        self.assertNotIn('fetch("/api/console_logs/append"', pro)
-        # 2 wire logs + 2 QA-harness results
-        self.assertEqual(pro.count("window.appendStudioLog"), 6)
+        wire = (ROOT / "frontend" / "modules" / "quest_graph_wire.js"
+                ).read_text(encoding="utf-8")
+        # No raw console_logs append fetch anywhere.
+        for text in (pro, wire):
+            self.assertNotIn('fetch("/api/console_logs/append"', text)
+        # Wire connects/disconnects log through appendStudioLog (honest append):
+        # 2 `if (window.appendStudioLog)` guards + 2 call sites.
+        self.assertEqual(wire.count("window.appendStudioLog"), 4)
+        # Monolith retains its own appendStudioLog call sites.
+        self.assertEqual(pro.count("window.appendStudioLog"), 2)
 
     def test_grass_revert_toasts_reason(self):
         seg = read("studio_segment_nav.js")

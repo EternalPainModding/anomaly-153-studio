@@ -320,11 +320,18 @@ class TestFrontendWiring(unittest.TestCase):
         cls.js = read_pro_tabs_js()
 
     def test_typed_pin_ui_present(self):
-        for needle in ("QUEST_PIN_TYPES", "bp-pin-chip",
-                       "data-pin-type", "pinsCompatible",
-                       "Incompatible pins", "pin_type",
-                       "reference_registry"):
-            self.assertIn(needle, self.js)
+        wire = (ROOT / "frontend" / "modules" / "quest_graph_wire.js"
+                ).read_text(encoding="utf-8")
+        render = (ROOT / "frontend" / "modules" / "quest_graph_render.js"
+                  ).read_text(encoding="utf-8")
+        validation = (ROOT / "frontend" / "modules" / "quest_graph_validation.js"
+                      ).read_text(encoding="utf-8")
+        for needle in ("QUEST_PIN_TYPES", "pinsCompatible",
+                       "Incompatible pins", "pin_type"):
+            self.assertIn(needle, wire)
+        for needle in ("bp-pin-chip", "data-pin-type"):
+            self.assertIn(needle, render)
+        self.assertIn("reference_registry", validation)
 
 
 if __name__ == "__main__":

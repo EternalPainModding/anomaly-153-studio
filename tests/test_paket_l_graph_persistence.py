@@ -392,13 +392,17 @@ class ExportProjectGateTests(IsolatedGraphTestCase):
 class FrontendWiringTests(unittest.TestCase):
     def test_frontend_persistence_wiring(self):
         pro = read_pro_tabs_js()
+        pers = (ROOT / "frontend" / "modules" / "quest_graph_persistence.js"
+                ).read_text(encoding="utf-8")
+        # Graph persistence bodies now live in the persistence module.
         for needle in ("/api/quests/graph", "restorePersistedGraph",
                        "scheduleGraphPersistence",
                        "flushQuestGraphPersistence",
                        "resetQuestGraphForProjectSwitch",
-                       "sendBeacon", "renameGraphNode",
-                       "setPersistDisabled(true)"):
-            self.assertIn(needle, pro)
+                       "sendBeacon", "renameGraphNode"):
+            self.assertIn(needle, pers)
+        # QA-mode flag stays in the monolith.
+        self.assertIn("setPersistDisabled(true)", pro)
         alpha = read_v010_alpha_js()
         self.assertIn("flushQuestGraphPersistence", alpha)
         self.assertIn("resetQuestGraphForProjectSwitch", alpha)

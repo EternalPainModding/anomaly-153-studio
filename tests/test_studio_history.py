@@ -71,9 +71,12 @@ class TestHistoryWiring(unittest.TestCase):
         # Static-visual guard now lives in the extracted static_level_visual
         # module; map_viewport delegates to staticVisual.getSelectedStaticVisual.
         self.assertIn("staticVisual.getSelectedStaticVisual()?.proxyGroup", self.index)
-        self.assertIn('kind: "graph"', self.pro)
+        self.assertIn('kind: "graph"', read("modules/quest_graph_persistence.js"))
         self.assertIn('kind: "placed"', self.v010)
-        self.assertGreaterEqual(self.pro.count("recordPlacedObjectHistory"), 2)
+        self.assertGreaterEqual(
+            read("modules/quest_graph_events.js").count("recordPlacedObjectHistory")
+            + read("modules/quest_graph_inspector.js").count("recordPlacedObjectHistory"),
+            2)
 
     def test_no_tab_based_undo_dispatch_or_fallback_chain(self):
         # Ctrl+Z must not branch on the active tab any more, and the old
@@ -90,7 +93,10 @@ class TestHistoryWiring(unittest.TestCase):
 
     def test_level_and_graph_reload_clear_only_their_kinds(self):
         self.assertIn("clearKinds(['spawn', 'placed', 'visual'])", self.index)
-        self.assertGreaterEqual(self.pro.count('clearKinds(["graph"])'), 3)
+        self.assertGreaterEqual(
+            read("modules/quest_graph_overview.js").count('clearKinds(["graph"])')
+            + read("modules/quest_graph_persistence.js").count('clearKinds(["graph"])'),
+            3)
 
 
 if __name__ == "__main__":

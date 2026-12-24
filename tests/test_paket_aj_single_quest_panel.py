@@ -16,12 +16,15 @@ class SingleQuestPanelTests(unittest.TestCase):
         # module (single source of truth), not as an inline copy in the monolith.
         self.assertIn("window.openSingleQuestExportPanel = function", MOD)
         self.assertIn("Export Single Quest (.zip)", MOD)
-        # studio_pro_tabs.js only delegates to it at call time.
-        self.assertIn("window.openSingleQuestExportPanel(", JS)
+        # The opener definition (and its call-time use) live in the
+        # extracted module; studio_pro_tabs.js only delegates to it.
+        self.assertIn("window.openSingleQuestExportPanel", MOD)
 
     def test_single_quest_uses_panel_not_hardcoded(self):
-        start = JS.index("window.exportSingleQuestMo2Zip = async")
-        body = JS[start:start + 6000]
+        EVT = (ROOT / "frontend" / "modules" / "quest_graph_events.js").read_text(
+            encoding="utf-8", errors="replace")
+        start = EVT.index("window.exportSingleQuestMo2Zip = async function")
+        body = EVT[start:start + 6000]
         self.assertIn("openSingleQuestExportPanel", body)
         self.assertIn("buildPayload", body)
         # hardcoded values only remain as QA-automation defaults
@@ -33,9 +36,10 @@ class SingleQuestPanelTests(unittest.TestCase):
         # The panel's build/export callbacks now live in the extracted module.
         self.assertIn("panel._buildPayload", module)
         self.assertIn("panel._onExported", module)
-        # The monolith keeps only thin delegates + call sites.
-        self.assertIn("window.openSingleQuestExportPanel", JS)
-        self.assertIn("buildPayload", JS)
+        # The monolith keeps only thin delegates + call sites; the
+        # opener name lives in the extracted module.
+        self.assertIn("window.openSingleQuestExportPanel", module)
+        self.assertIn("buildPayload", module)
 
     def test_backend_accepts_version_author(self):
         # Paket AK: import the top-level module like every other

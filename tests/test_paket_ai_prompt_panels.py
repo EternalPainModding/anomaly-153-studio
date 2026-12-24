@@ -170,12 +170,9 @@ console.log(JSON.stringify({
 
 
 class TestWiring(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.text = read_pro_tabs_js()
-
     def test_mod_panel_wiring(self):
         module = read("modules/mod_archive_panel.js")
+        evt = read("modules/quest_graph_events.js")
         # The panel DOM, validation-wired preview, export fetch,
         # button disable/enable and status handling now live in the
         # extracted module (frontend/modules/mod_archive_panel.js).
@@ -192,12 +189,14 @@ class TestWiring(unittest.TestCase):
                 "Mod archive export failed",
                 "Nothing was downloaded."):
             self.assertTrue(needle in module, needle)
-        # The monolith only keeps thin call-time delegates + call sites.
-        self.assertIn("openModArchivePanel();", self.text)
-        self.assertIn("window.studioModArchivePanel", self.text)
-        self.assertIn("window.openSingleQuestExportPanel", self.text)
-        # Raw fetch + .json().catch() fallback stays in the monolith fetch path.
-        self.assertIn("res.json().catch(() => ({}))", self.text)
+        # The call-time delegates / call sites live in the events module
+        # (the monolith only delegates to them); the opener + singleton
+        # live in mod_archive_panel.js.
+        self.assertIn("openModArchivePanel();", evt)
+        self.assertIn("window.studioModArchivePanel", module)
+        self.assertIn("window.openSingleQuestExportPanel", module)
+        # Raw fetch + .json().catch() fallback lives in the events module.
+        self.assertIn("res.json().catch(() => ({}))", evt)
 
     def test_single_quest_export_fails_honestly(self):
         # Paket AI find: ok:false returned silently, network/JSON

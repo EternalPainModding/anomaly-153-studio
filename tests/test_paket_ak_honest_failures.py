@@ -79,8 +79,8 @@ const u = require({json.dumps(str(FE / "studio_utils.js"))});
     def test_all_copy_sites_use_the_honest_helper(self):
         sources = {
             "studio_play_mode.js": read("studio_play_mode.js"),
-            "studio_pro_tabs.js": read_pro_tabs_js(),
             "studio_v010_alpha.js": read_v010_alpha_js(),
+            "quest_graph_events.js": read("modules/quest_graph_events.js"),
         }
         for name, text in sources.items():
             self.assertIn("studioCopyText", text, name)
@@ -122,22 +122,29 @@ class TestConfirmDialogs(unittest.TestCase):
 
 class TestAutosaveChainSurvivesNetworkFailure(unittest.TestCase):
     def test_failed_save_does_not_poison_later_saves(self):
-        pro = read_pro_tabs_js()
-        core = extract(pro, "function persistGraphNow()",
-                       "// Last edit inside the debounce window")
+        pers = (ROOT / "frontend" / "modules" / "quest_graph_persistence.js"
+                ).read_text(encoding="utf-8")
+        core = extract(pers, "export function persistGraphNow()",
+                       "// Last edit inside the debounce window still leaves on tab close.")
+        # Module export is not valid under `node -e` (CommonJS).
+        core = core.replace("export function persistGraphNow()",
+                            "function persistGraphNow()")
         out = run_node("""
-let _graphPersistChain = Promise.resolve();
-let _graphPersistReady = true;
-let _graphPersistDisabled = false;
-let _graphPersistSignature = "";
-let _graphPersistErrorSignature = "";
-let payloadVersion = 1;
-const toasts = [];
+const state = {
+  _graphPersistChain: Promise.resolve(),
+  _graphPersistReady: true,
+  _graphPersistDisabled: false,
+  _graphPersistSignature: "",
+  _graphPersistErrorSignature: "",
+};
+global.state = state;
 global.window = global;
 global.showStudioToast = (msg, isErr) => toasts.push([msg, isErr]);
 function graphPersistPayload() {
   return {kind: "quest", graph_id: "custom", v: payloadVersion};
 }
+let payloadVersion = 1;
+const toasts = [];
 let fetchMode = "throw";
 global.fetch = async () => {
   if (fetchMode === "throw") throw new Error("Failed to fetch");
@@ -148,11 +155,11 @@ global.fetch = async () => {
 (async () => {
   const first = await persistGraphNow();
   const dirtyAfterFail =
-    _graphPersistSignature !== JSON.stringify(graphPersistPayload());
+    state._graphPersistSignature !== JSON.stringify(graphPersistPayload());
   fetchMode = "ok";
   const second = await persistGraphNow();  // same graph retries
   const cleanAfterRetry =
-    _graphPersistSignature === JSON.stringify(graphPersistPayload());
+    state._graphPersistSignature === JSON.stringify(graphPersistPayload());
   payloadVersion = 2;
   const third = await persistGraphNow();  // later edits still save
   console.log(JSON.stringify({
@@ -176,16 +183,27 @@ global.fetch = async () => {
 
 class TestValidationFailureIsHonest(unittest.TestCase):
     def test_failed_validation_clears_ok_and_allows_retry(self):
-        pro = read_pro_tabs_js()
-        core = extract(pro, "window.validateCurrentStudioGraph = async",
-                       "// Kept for the QA suite")
+        val = (ROOT / "frontend" / "modules" / "quest_graph_validation.js"
+               ).read_text(encoding="utf-8")
+        core = extract(val, "export async function validateCurrentStudioGraph()",
+                       "export { selectBlueprintNode } from \"./quest_graph_bind.js\";")
+        # Module export is not valid under `node -e` (CommonJS): hoist it
+        # onto window like the legacy monolith body did.
+        core = core.replace("export async function validateCurrentStudioGraph()",
+                            "async function validateCurrentStudioGraph()")
+        core += "\nwindow.validateCurrentStudioGraph = validateCurrentStudioGraph;"
         out = run_node("""
-let _validationSignature = "";
-let _simAssumeExternal = false;
-let currentGraph = {id: "g", nodes: [], edges: []};
+const state = {
+  _validationSignature: "",
+  _simAssumeExternal: false,
+  currentGraph: {id: "g", nodes: [], edges: []},
+};
 const badge = {textContent: "Validation: OK", style: {}};
 const panel = {textContent: "", style: {}};
+global.state = state;
 global.window = global;
+window.placedStudioObjects = [];
+window.currentSpawns = [];
 global.document = {getElementById: (id) =>
   id === "qValidationBadge" ? badge : panel};
 function graphValidationSignature() { return "sig1"; }
@@ -209,7 +227,7 @@ global.fetch = async () => {
   const failed = await window.validateCurrentStudioGraph();
   const badgeAfterFail = badge.textContent;
   const panelAfterFail = panel.textContent;
-  const sigAfterFail = _validationSignature;
+  const sigAfterFail = state._validationSignature;
   fetchMode = "http500";
   const httpFailed = await window.validateCurrentStudioGraph();
   fetchMode = "ok";
@@ -234,14 +252,17 @@ global.fetch = async () => {
         self.assertEqual(r["renderedErrorCount"], 0)
 
     def test_restore_failure_toasts_instead_of_console_only(self):
-        pro = read_pro_tabs_js()
-        self.assertIn("could not be loaded", pro)
-        self.assertIn("the saved graph was not touched", pro)
+        pers = (ROOT / "frontend" / "modules" / "quest_graph_persistence.js"
+                ).read_text(encoding="utf-8")
+        self.assertIn("could not be loaded", pers)
+        self.assertIn("the saved graph was not touched", pers)
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).
         pro = read_pro_tabs_js()
-        self.assertIn("Validation: unavailable", pro)
+        val = (ROOT / "frontend" / "modules" / "quest_graph_validation.js"
+               ).read_text(encoding="utf-8")
+        self.assertIn("Validation: unavailable", val)
         self.assertIn("Keyboard & Mouse Shortcuts", pro)
         self.assertNotIn("Complete Handbook", pro)
 

@@ -197,12 +197,14 @@ class TestSdk07TabExtracted(unittest.TestCase):
 
 class TestQuestPresetsAndPick(unittest.TestCase):
     def test_promise_cached_and_awaited(self):
-        self.assertIn("_questPresetsPromise", PRO)
-        self.assertNotIn("_questPresetsFetched = true;\n    fetch(", PRO)
-        self.assertRegex(PRO, r"cachedQuestPresets = null;\s*_questPresetsPromise = null;")
+        ov = read("modules/quest_graph_overview.js")
+        self.assertIn("_questPresetsPromise", ov)
+        self.assertNotIn("_questPresetsFetched = true;\n    fetch(", ov)
+        self.assertRegex(ov, r"cachedQuestPresets = null;\s*_questPresetsPromise = null;")
 
     def test_pick_success_only_on_ok(self):
-        fn = PRO[PRO.index("completeQuest3DPickAtPoint"):]
+        ev = read("modules/quest_graph_events.js")
+        fn = ev[ev.index("completeQuest3DPickAtPoint"):]
         fn = fn[: fn.index("toggleQuestLogicGuideModal")]
         self.assertRegex(fn, r"r\.ok && d && d\.ok|d\.ok && d\.object")
         self.assertRegex(fn, r"Pick failed|fehlgeschlagen|error", )

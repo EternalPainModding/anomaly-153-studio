@@ -43,7 +43,7 @@ class TestReviewInboxCleanroomFixes(unittest.TestCase):
         self.assertIn("placed list: shift+click range", proc.stdout)
 
     def test_quest_pick_auto_binds_placed_object(self):
-        qg = read("modules/quest_graph_workspace.js")
+        qg = read("modules/quest_graph_events.js")
         idx = qg.index("window.selectedStudioObjectIds = [d.object.id];")
         self.assertGreater(idx, 0)
         block = qg[idx: idx + 500]

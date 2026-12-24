@@ -421,13 +421,24 @@ class TestFrontendWiring(unittest.TestCase):
                     / "studio_quest_wire.js").read_text(encoding="utf-8")
 
     def test_creation_buttons_and_inspector(self):
+        inspector = (ROOT / "frontend" / "modules" / "quest_graph_inspector.js"
+                     ).read_text(encoding="utf-8")
+        events = (ROOT / "frontend" / "modules" / "quest_graph_events.js"
+                  ).read_text(encoding="utf-8")
+        render = (ROOT / "frontend" / "modules" / "quest_graph_render.js"
+                  ).read_text(encoding="utf-8")
+        # Creation buttons live in the events module; inspector + kind
+        # rendering in the inspector module; node-kind chip class in
+        # the render module. The monolith only keeps the button HTML.
         for token in ("btnAddConditionNode", "btnAddActionNode",
-                      "addBlueprintNode", "renderKindNodeInspector",
-                      "qiKindExpr", "btnSaveKindNode",
-                      "syncKindCompiles", "kindAllowsPin",
-                      "node_kind", "condition_expr", "action_expr",
-                      "compiled_into", "bp-node-kind-"):
-            self.assertIn(token, self.pro)
+                      "addBlueprintNode"):
+            self.assertIn(token, events)
+        for token in ("renderKindNodeInspector", "qiKindExpr",
+                      "btnSaveKindNode", "syncKindCompiles",
+                      "kindAllowsPin", "node_kind", "condition_expr",
+                      "action_expr", "compiled_into"):
+            self.assertIn(token, inspector)
+        self.assertIn("bp-node-kind-", render)
         for token in ("desiredKindCompiles", "syncKindCompiles",
                       "normalizeConditionExpr",
                       "normalizeActionExpr", "KIND_PINS"):

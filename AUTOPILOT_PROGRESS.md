@@ -1051,5 +1051,31 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `python3 -m unittest discover -s tests` → **1434 ran, OK (skipped=1, 0 failed)** (baseline 1432 ran; +2 new runner tests, 0 regressions).
 - `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` (0 German umlauts, EXIT 0).
 - `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
-- `docs/REVIEW_INBOX.md:10` kept at `[~]` (map_viewport.js now 3608 lines; `quest_graph_workspace.js` 3678, `placement_3d_workspace.js` 2500, `studio_play_mode.js` 1685, `studio_segment_nav.js` 1181 still need splitting below ~500 lines; `studio_pro_tabs.js` 1787 left alone per roadmap).
+
+## Completed this round — M2.3 finish slice 3: split `quest_graph_workspace.js` into focused modules (thin shell) + retarget legacy source-text tests
+
+**Active item:** `docs/REVIEW_INBOX.md:10` — M2.3 quest_graph_workspace.js slice split + smoke green, marked `[x]`.
+
+**Root cause / goal:** `quest_graph_workspace.js` (~3.7k lines) was a frontend monolith holding all quest/dialog blueprint behaviour inline. Split it into focused plain ES modules under `frontend/modules/` with a thin shell that delegates live and keeps every `window.*` alias referenced by the rest of Studio. Shared mutable state lives in `quest_graph_state.js` to avoid circular ES-module imports; render/wire circular imports resolve at runtime.
+
+**Changes:**
+- NEW `frontend/modules/quest_graph_state.js` (47 lines): shared mutable `state` object (single owner, no circular imports).
+- NEW `frontend/modules/quest_graph_overview.js` (290 lines): `loadQuestsAndTipsOverview`, `loadFreshCampaignGraph`, `loadCampaignGraph`, `loadCustomGraph`, `loadFreshDialogGraph`, `questEmptyStateHtml`, `NO_BASE_HINT`, `ensureQuestPresetsLoaded`, `EMPTY_QUEST_PRESETS`, `invalidateQuestPresets`.
+- NEW `frontend/modules/quest_graph_sidebar.js` (194 lines): `renderQuestSidebarList`, `_listNavState`, `_showMoreHtml`, `_groupHeads`, `questShown`, `dialogShown`.
+- NEW `frontend/modules/quest_graph_persistence.js` (454 lines): `graphPersistPayload`, `beginGraphLoad`, `persistGraphNow`, `installBeforeUnloadSave`, `flushQuestGraphPersistence`, `resetQuestGraphForProjectSwitch`, `restorePersistedGraph`, `graphResetLabel`, `confirmGraphReset`, snapshot/undo.
+- NEW `frontend/modules/quest_graph_validation.js` (274 lines): `scheduleLiveGraphValidation`, `renderGraphValidation`, `validateCurrentStudioGraph`.
+- NEW `frontend/modules/quest_graph_wire.js` (479 lines): `compileWire`, `retractWires`, `connectBlueprintNodes`, `removeBlueprintEdges`.
+- NEW `frontend/modules/quest_graph_bind.js` (114 lines): `applyQuestBinding`, `bindQuestNodeToObject`; re-exports `selectBlueprintNode`.
+- NEW `frontend/modules/quest_graph_render.js` (426 lines): `renderBlueprintGraph`, `computeBezierPathBetweenCoords`, `drawSvgEdges`.
+- NEW `frontend/modules/quest_graph_inspector.js` (935 lines): `renderKindNodeInspector`, `renderLoadscreenTipsList`, `inspectLoadscreenTip`.
+- NEW `frontend/modules/quest_graph_events.js` (651 lines): `wireQuestTabEvents`, `exportSingleQuestMo2Zip`, `startQuest3DPickMode`, `completeQuest3DPickAtPoint`, `toggleQuestLogicGuideModal`.
+- `frontend/modules/quest_graph_workspace.js` (~3.7k → 159 lines): thin shell re-exporting/delegating to the sibling modules, keeping all `window.*` aliases, installing beforeunload save.
+- `frontend/index.html`: loads the 10 quest_graph module `<script>` tags before `quest_graph_workspace.js`.
+- Legacy source-text tests (~20 suites) retargeted to assert real module wiring in the owning `quest_graph_*.js` modules instead of the `read_pro_tabs_js()` concat.
+
+**Fixes:** `quest_graph_bind.js` re-exports `selectBlueprintNode`; `quest_graph_sidebar.js` imports `loadFreshDialogGraph` from `quest_graph_overview.js` (not persistence); `quest_graph_events.js` / `quest_graph_overview.js` import `renderLoadscreenTipsList` from `quest_graph_inspector.js`; `quest_graph_workspace.js` no longer references module-scope variables that are only `window.*` globals set by `events.js`.
+
+**Verification:** `node --check` clean on all touched JS; `python3 -m unittest discover -s tests` → **1434 ran, OK (skipped=1, 0 failed)**; `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable**; `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`.
+
+**Line counts:** `quest_graph_workspace.js` ~3.7k → 159 (thin shell); 10 focused modules ≈3864 lines total (`quest_graph_state.js` 47, `quest_graph_overview.js` 290, `quest_graph_sidebar.js` 194, `quest_graph_persistence.js` 454, `quest_graph_validation.js` 274, `quest_graph_wire.js` 479, `quest_graph_bind.js` 114, `quest_graph_render.js` 426, `quest_graph_inspector.js` 935, `quest_graph_events.js` 651).
 

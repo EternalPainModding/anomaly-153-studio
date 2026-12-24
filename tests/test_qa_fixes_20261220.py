@@ -145,19 +145,23 @@ class TestB11UndoLogDuplicates(unittest.TestCase):
 
 class TestB03DialogCampaignEmptyState(unittest.TestCase):
     def test_no_hardcoded_counts_in_badge(self):
-        self.assertNotIn("611 Quests | 1,016 Dialogs", PRO)
-        self.assertIn("total_tasks", PRO)
-        self.assertIn("total_dialogs", PRO)
+        ov = read_fe("modules/quest_graph_overview.js")
+        self.assertNotIn("611 Quests | 1,016 Dialogs", ov)
+        self.assertIn("total_tasks", ov)
+        self.assertIn("total_dialogs", ov)
 
     def test_empty_states_and_disabled_campaign_select(self):
-        self.assertIn("No campaigns — base-game configs not mounted", PRO)
-        self.assertIn("No dialogs found.", PRO)
-        self.assertIn("No campaign loaded.", PRO)
-        self.assertIn("sel.disabled = true", PRO)
+        ov = read_fe("modules/quest_graph_overview.js")
+        sb = read_fe("modules/quest_graph_sidebar.js")
+        self.assertIn("No campaigns — base-game configs not mounted", ov)
+        self.assertIn("No dialogs found.", sb)
+        self.assertIn("No campaign loaded.", sb)
+        self.assertIn("sel.disabled = true", ov)
 
     def test_dialog_preview_field_used(self):
         # Backend liefert "preview", nicht "sample_en".
-        self.assertIn("d.preview || d.sample_en", PRO)
+        sb = read_fe("modules/quest_graph_sidebar.js")
+        self.assertIn("d.preview || d.sample_en", sb)
 
     def test_overview_reports_base_availability(self):
         # M3.1: /api/quests/overview (base_data_available / dialogs_returned)

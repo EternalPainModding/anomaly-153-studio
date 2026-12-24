@@ -233,7 +233,7 @@ class TestWiringPins(unittest.TestCase):
         # v010 keeps only the thin call-time delegate.
         self.assertIn("p.manifest_warning", PM)
         self.assertIn("custom_templates_warning",
-                      read_pro_tabs_js())
+                      read("modules/quest_graph_overview.js"))
 
     def test_no_fake_ok_service_fallbacks(self):
         server_src = (ROOT / "backend" / "server.py").read_text(encoding="utf-8")

@@ -211,21 +211,29 @@ class FrontendWiringTests(unittest.TestCase):
             encoding="utf-8")
 
     def test_reset_ui_wired(self):
+        pers = (ROOT / "frontend" / "modules" / "quest_graph_persistence.js"
+                ).read_text(encoding="utf-8")
+        # HTML buttons + modal stay in the monolith (thin shell keeps the
+        # window aliases for confirmGraphReset/openGraphResetConfirm).
         for needle in ('id="btnResetGraph"', 'id="qGraphResetModal"',
                        'id="btnGraphResetConfirm"',
                        'id="btnGraphResetCancel"',
-                       "/api/quests/graph/reset", "confirm: true",
-                       "openGraphResetConfirm", "confirmGraphReset",
-                       "state_latest.json.bak"):
+                       "openGraphResetConfirm", "confirmGraphReset"):
             self.assertIn(needle, self.js)
+        # Reset endpoint, confirm flag and .bak backup now live in the
+        # persistence module.
+        for needle in ("/api/quests/graph/reset", "confirm: true",
+                       "state_latest.json.bak"):
+            self.assertIn(needle, pers)
         self.assertIn('"/api/quests/graph/reset"', self.server)
         # Guarded like other mutations (project-generation check).
         self.assertIn('"/api/quests/graph", "/api/quests/graph/reset"',
                       self.server)
 
     def test_custom_graph_selectable(self):
-        self.assertIn(
-            '<option value="custom">Custom graph', self.js)
+        ov = (ROOT / "frontend" / "modules" / "quest_graph_overview.js"
+              ).read_text(encoding="utf-8")
+        self.assertIn('<option value="custom">Custom graph', ov)
         self.assertIn("loadCustomGraph", self.js)
         self.assertIn('e.target.value === "custom"', self.js)
 
@@ -233,8 +241,10 @@ class FrontendWiringTests(unittest.TestCase):
         # The old canvas must never re-save itself after the reset:
         # confirmGraphReset disarms before POSTing and loads fresh
         # (not via the restore path) afterwards.
-        body = self.js.split("async function confirmGraphReset()")[1]
-        body = body.split("window.confirmGraphReset")[0]
+        pers = (ROOT / "frontend" / "modules" / "quest_graph_persistence.js"
+                ).read_text(encoding="utf-8")
+        body = pers.split("async function confirmGraphReset()")[1]
+        body = body.split("export function renameGraphNode")[0]
         self.assertLess(body.index("_graphPersistReady = false"),
                         body.index("/api/quests/graph/reset"))
         self.assertIn("loadFreshCampaignGraph", body)

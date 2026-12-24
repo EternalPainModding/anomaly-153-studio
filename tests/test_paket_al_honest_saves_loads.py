@@ -50,16 +50,26 @@ def run_node(code):
 
 class TestGraphLoadHonesty(unittest.TestCase):
     def _run_loads(self, fetch_impl):
-        pro = read_pro_tabs_js()
-        campaign = extract(pro, "async function loadFreshCampaignGraph",
-                           "async function loadCampaignGraph")
-        dialog = extract(pro, "async function loadFreshDialogGraph",
-                         "// B-03: honest empty states")
+        ov = (ROOT / "frontend" / "modules" / "quest_graph_overview.js"
+              ).read_text(encoding="utf-8")
+        campaign = extract(ov, "export async function loadFreshCampaignGraph",
+                           "export async function loadCampaignGraph")
+        dialog = extract(ov, "export async function loadFreshDialogGraph",
+                         "function questEmptyStateHtml")
+        # Module `export` is not valid under `node -e` (CommonJS).
+        campaign = campaign.replace("export async function", "async function")
+        dialog = dialog.replace("export async function", "async function")
         code = f"""
 const u = require({json.dumps(str(FE / "studio_utils.js"))});
-let currentGraph = {{nodes: [{{id: "keep"}}], edges: []}};
-let currentLayoutMode = "tree";
-let selectedQuestNode = null;
+const state = {{
+  currentGraph: {{nodes: [{{id: "keep"}}], edges: []}},
+  currentLayoutMode: "tree",
+  selectedQuestNode: null,
+  _graphIdentity: {{kind: "quest", graph_id: "custom"}},
+  _graphPersistReady: true,
+  _graphPersistDisabled: false,
+}};
+global.state = state;
 let historyClears = 0, arms = 0, renders = 0;
 global.window = {{
   studioFetchJson: u.studioFetchJson,
@@ -69,7 +79,7 @@ global.fetch = {fetch_impl};
 function computeHierarchicalGraphLayout() {{}}
 function renderQuestSidebarList() {{ renders++; }}
 function renderBlueprintGraph() {{ renders++; }}
-async function selectBlueprintNode(n) {{ selectedQuestNode = n; }}
+async function selectBlueprintNode(n) {{ state.selectedQuestNode = n; }}
 function armGraphPersistenceBaseline() {{ arms++; }}
 {campaign}
 {dialog}
@@ -80,8 +90,8 @@ function armGraphPersistenceBaseline() {{ arms++; }}
     try {{ await fn("nope"); results[name] = "resolved"; }}
     catch (e) {{ results[name] = "threw:" + e.message; }}
   }}
-  console.log(JSON.stringify({{results, currentGraph,
-    currentLayoutMode, historyClears, arms, renders}}));
+  console.log(JSON.stringify({{results, currentGraph: state.currentGraph,
+    currentLayoutMode: state.currentLayoutMode, historyClears, arms, renders}}));
 }})();
 """
         out = run_node(code)
@@ -119,27 +129,30 @@ function armGraphPersistenceBaseline() {{ arms++; }}
         self.assertEqual(r["currentGraph"]["nodes"][0]["id"], "keep")
 
     def test_failed_load_restores_previous_identity(self):
-        pro = read_pro_tabs_js()
-        self.assertIn("const prevIdentity = { ..._graphIdentity };", pro)
-        self.assertIn("_graphIdentity = prevIdentity;", pro)
-        self.assertIn("previous graph kept", pro)
-        self.assertIn("Dialog '${el.dataset.did}' could not be loaded",
-                      pro)
+        ov = (ROOT / "frontend" / "modules" / "quest_graph_overview.js"
+              ).read_text(encoding="utf-8")
+        sb = (ROOT / "frontend" / "modules" / "quest_graph_sidebar.js"
+              ).read_text(encoding="utf-8")
+        self.assertIn("const prevIdentity = { ...state._graphIdentity };", ov)
+        self.assertIn("state._graphIdentity = prevIdentity;", ov)
+        self.assertIn("previous graph kept", ov)
+        self.assertIn("Dialog '${el.dataset.did}' could not be loaded", sb)
 
 
 class TestHonestSaveSites(unittest.TestCase):
     def test_quest_saves_report_failure(self):
-        pro = read_pro_tabs_js()
+        insp = (ROOT / "frontend" / "modules" / "quest_graph_inspector.js"
+                ).read_text(encoding="utf-8")
         for marker in ("Template NOT saved:",
                        "Quest item NOT spawned:",
                        "Quest node NOT saved to LTX/XML:",
                        "Tip NOT saved:",
                        "backend returned no object"):
-            self.assertIn(marker, pro, marker)
+            self.assertIn(marker, insp, marker)
         for url in ("/api/quests/save_template",
                     "/api/quests/save_node",
                     "/api/save_loadscreen_tip"):
-            self.assertIn(f'window.studioFetchJson("{url}"', pro, url)
+            self.assertIn(f'window.studioFetchJson("{url}"', insp, url)
 
     def test_particle_and_eden_save_report_failure(self):
         pro = read_pro_tabs_js()

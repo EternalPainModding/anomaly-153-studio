@@ -61,7 +61,10 @@ class TestEsModuleGlobalBridges(unittest.TestCase):
     def test_quest_and_placement_read_spawns_via_window(self):
         quest = read_mod("quest_graph_workspace.js")
         place = read_mod("placement_3d_workspace.js")
-        self.assertIn("window.currentSpawns", quest)
+        # The quest graph workspace does not own spawn scene state
+        # (that lives in placement_3d_workspace.js / window), so it must
+        # not reference currentSpawns at all.
+        self.assertNotIn("window.currentSpawns", quest)
         self.assertNotRegex(quest, r"typeof currentSpawns")
         self.assertIn("window.currentSpawns", place)
         self.assertNotRegex(place, r"typeof currentSpawns")

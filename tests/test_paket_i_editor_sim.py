@@ -220,16 +220,20 @@ class TestFrontendWiring(unittest.TestCase):
                         html.index("studio_pro_tabs.js"))
 
     def test_disconnect_retracts_via_module(self):
-        self.assertIn("compileWire", self.pro)
-        self.assertIn("retractWires", self.pro)
-        self.assertIn("edge.compiled", self.pro)
-        self.assertIn("removeBlueprintEdges", self.pro)
+        wire = (ROOT / "frontend" / "modules" / "quest_graph_wire.js").read_text(
+            encoding="utf-8")
+        self.assertIn("compileWire", wire)
+        self.assertIn("retractWires", wire)
+        self.assertIn("edge.compiled", wire)
+        self.assertIn("removeBlueprintEdges", wire)
 
     def test_simulation_playthrough_ui(self):
-        self.assertIn("Simulation playthrough", self.pro)
-        self.assertIn("qSimAssumeExternal", self.pro)
-        self.assertIn("simulation_assume_external", self.pro)
-        self.assertIn("blocked_external", self.pro)
+        val = (ROOT / "frontend" / "modules" / "quest_graph_validation.js").read_text(
+            encoding="utf-8")
+        self.assertIn("Simulation playthrough", val)
+        self.assertIn("qSimAssumeExternal", val)
+        self.assertIn("simulation_assume_external", val)
+        self.assertIn("blocked_external", val)
 
     def test_3d_search_groups_binding_ui(self):
         for token in ("inpPlacedSearch", "selPlacedGroupFilter",

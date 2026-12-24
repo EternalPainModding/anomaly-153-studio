@@ -46,9 +46,11 @@ class ListNavigationTest(unittest.TestCase):
             self.assertIn(token, HTML)
 
     def test_quest_dialog_particle_caps(self):
+        sb = (ROOT / "frontend" / "modules" / "quest_graph_sidebar.js").read_text(
+            encoding="utf-8", errors="replace")
         for token in ("_listNavState", "_showMoreHtml", "_groupHeads",
                       "questShown", "dialogShown"):
-            self.assertIn(token, PRO)
+            self.assertIn(token, sb)
         # particleShown now lives in frontend/modules/particles_panel.js (M2.3 slice 22).
         particles = (ROOT / "frontend" / "modules" / "particles_panel.js").read_text(
             encoding="utf-8", errors="replace")

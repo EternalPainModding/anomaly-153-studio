@@ -367,13 +367,14 @@ class TestPromzoneAgainstIndex(unittest.TestCase):
 
 class TestFrontendWiring(unittest.TestCase):
     def test_config_index_ui_present(self):
-        js = read_pro_tabs_js()
+        validation = (ROOT / "frontend" / "modules" / "quest_graph_validation.js"
+                      ).read_text(encoding="utf-8")
         for needle in ("config_index", "Config index:",
                        "functor gates not evaluated",
                        "waiting for give_task",
                        "external_infos_with_producer",
                        "proven_complete"):
-            self.assertIn(needle, js)
+            self.assertIn(needle, validation)
 
 
 if __name__ == "__main__":
