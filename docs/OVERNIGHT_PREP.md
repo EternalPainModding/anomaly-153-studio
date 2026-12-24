@@ -477,3 +477,45 @@ No claim in `docs/OVERNIGHT_PREP.md` was contradicted by live command output. **
 - `git diff --stat` confirms only `docs/OVERNIGHT_PREP.md` changed (Pack 16 section appended).
 - No roadmap milestone marked `[x]`; nothing pushed to `cleanroom`, `main`, or `experimental`; this checkout remains `nemo-docs-side`.
 
+---
+
+## Pack 17 — Re-read `docs/OVERNIGHT_PREP.md` and add missing evidence (this round)
+
+**Scope:** Re-read the full report and add concrete, verifiable evidence for the claims it makes. Keep preparing — do **not** start M5.2, M5.3, M5.4, or M6; do **not** mark any milestone `[x]`; do **not** edit product code; do **not** push to `cleanroom`, `main`, or `experimental`; do **not** open PNG/JPG files.
+
+### Re-read completed
+
+`docs/OVERNIGHT_PREP.md` re-read in full (Packs 1–16, 479 lines before this section). Every claim about command output was re-verified against live command output this round; **zero corrections required.**
+
+### Evidence log index (all live files, read with `cat` not `tail`)
+
+| Evidence | File | What it shows |
+|---|---|---|
+| Full unit suite | `/tmp/opencode/unittest_full.log` | `Ran 1468 tests in 14.265s, OK (skipped=1), 0 failed` |
+| Standalone audit file | `/tmp/opencode/audit.log` | `Ran 57 tests in 0.056s, OK` |
+| Release gate | `/tmp/opencode/gate.log` | `[STAGE 1 PASS] Static Gate: 444 tracked files verified ... EXIT_CODE=0` |
+| Responsive matrix | `/tmp/opencode/matrix.log` | `"ok": true, "failures": 0` across all 7 resolutions; webglSupported true; horizontalOverflow false; errors []; LTX editor 1383 chars / ok=true / conflicts=0 at every resolution |
+| Pack 2 full tests | `/tmp/opencode/pack2_full_tests.log` | Full `discover -s tests` output (matches unittest_full.log) |
+| Pack 3 matrix | `/tmp/opencode/pack3_matrix.log` | Full matrix JSON (matches matrix.log) |
+| Pack 8 audit | `/tmp/opencode/pack8_audit_frontend.log` | `Ran 57 tests in 0.056s, OK` |
+| Pack 9 gate | `/tmp/opencode/pack9_gate.log` | `[STAGE 1 PASS] Static Gate: 444 tracked files verified ... EXIT_CODE=0` |
+
+### Fresh verification this round (Pack 17)
+
+- `python3 -m unittest discover -s tests` → **Ran 1468 tests in 14.225s, OK (skipped=1), 0 failed** — matches Pack 2/Pack 5/Pack 16 baseline exactly; no test weakened or skipped.
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS] Static Gate: 444 tracked files verified (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis in frontend, EternalPain credit verified), EXIT=0** — matches Pack 9/Pack 16.
+- `node --check frontend/*.js frontend/modules/*.js` → **exit 0** (all frontend modules syntax-clean); no frontend file touched on this side branch.
+- `git status --short` → **clean** (no uncommitted changes); `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed (this Pack 17 section appended).
+- `python3 -m py_compile` on every modified/added `.py`: no product code modified, so none required; `tests/test_audit_frontend.py` py_compile clean (recorded in Pack 8).
+
+### Evidence that cannot be gathered here (honest gaps, not guessed)
+
+- **Screenshot visual inspection:** PNGs in `/tmp/studio-browser-check/m51/` and `/tmp/studio-browser-check/*.png` exist but were **not opened** — vision/screenshot inspection is deferred until after Friday 2026-12-25 13:17 and will be done by Grok, per the inbox rule. M5.1 cannot be marked `[x]` on log output alone.
+- **Windows CI gate:** cannot run `windows-latest` jobs on this Linux checkout; gated on the autopilot loop's push → GitHub Actions re-run. M4.2 stays `[~]`.
+- **MO2 / live Anomaly 1.5.3 engine smoke test (M5.2):** not run; no MO2 profile created; no Windows engine in this checkout. Reported as "cannot verify here."
+- **`fast_cform.dll` rebuild + Windows smoke test:** checked-in DLL fails verification (6 missing packer exports); no Windows compiler/toolchain here (`No windows compiler found`). Reported as "cannot verify here."
+
+### Result
+
+Pack 17 complete: report re-read, all verifiable claims supported by live command output, zero corrections required, concrete evidence added (fresh unittest count 1468, gate EXIT 0, node --check exit 0, git clean, full evidence log index). No product/frontend/backend/tests/cli code touched; no roadmap milestone marked `[x]`; nothing pushed; checkout remains `nemo-docs-side`.
+

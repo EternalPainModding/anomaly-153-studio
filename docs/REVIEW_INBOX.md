@@ -356,11 +356,10 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - No claim contradicted by live command output; `docs/OVERNIGHT_PREP.md` remains accurate as written.
   - No roadmap milestone marked `[x]`; nothing pushed to `cleanroom`, `main`, or `experimental`; this checkout remains `nemo-docs-side`; no product/frontend/backend/tests/cli code touched; no PNG/JPG opened.
 
-- [ ] [P1] **Pack 17: If every earlier pack item is done, keep preparing instead of starting new features.**
-  - Re-read `docs/OVERNIGHT_PREP.md` and add missing evidence.
-  - Do not edit `/media/Main/anomaly-studio-cleanroom`.
-  - Do not push to `cleanroom`, `main`, or `experimental`.
-  - Do not start M5.2, M5.3, M5.4 implementation, or M6.
+- [x] [P1] **Pack 17: If every earlier pack item is done, keep preparing instead of starting new features.** — **DONE (nemo-docs-side, this round).**
+  - Re-read `docs/OVERNIGHT_PREP.md` in full (Packs 1–16) and added missing evidence: new Pack 17 section with an evidence log index (all live `/tmp/opencode/*.log` files and what each shows), fresh verification (`python3 -m unittest discover -s tests` → Ran 1468 tests, OK skipped=1, 0 failed; `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT=0; `node --check frontend/*.js frontend/modules/*.js` → exit 0; `git status` clean, only `docs/OVERNIGHT_PREP.md` changed), and honest gaps that cannot be gathered here (screenshot visual inspection deferred to Grok after 2026-12-25 13:17; Windows CI gate; MO2/live engine smoke test; `fast_cform.dll` rebuild — all reported as "cannot verify here," not guessed).
+  - Did not edit `/media/Main/anomaly-studio-cleanroom`. Did not push to `cleanroom`, `main`, or `experimental`. Did not start M5.2, M5.3, M5.4, or M6. No product/frontend/backend/tests/cli code touched. No roadmap milestone marked `[x]`.
+  - Evidence: `docs/OVERNIGHT_PREP.md` Pack 17 section (appended); `git diff --stat` shows only `docs/OVERNIGHT_PREP.md` changed; `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`, EXIT 0.
 
 ## 2026-12-24 — Automated studio-browser-check (`e4c598d`)
 
