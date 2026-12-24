@@ -63,9 +63,9 @@ def run_node(code):
 
 class TestPlacedObjectHonesty(unittest.TestCase):
     def test_refresh_delete_gizmo_cores_under_node(self):
-        gizmo_mod = str(ROOT / "frontend" / "modules" / "placement_gizmo.js")
-        crud_mod = str(ROOT / "frontend" / "modules" / "placement_crud.js")
-        level_mod = str(ROOT / "frontend" / "modules" / "placement_level.js")
+        gizmo_mod = (ROOT / "frontend" / "modules" / "placement_gizmo.js").as_uri()
+        crud_mod = (ROOT / "frontend" / "modules" / "placement_crud.js").as_uri()
+        level_mod = (ROOT / "frontend" / "modules" / "placement_level.js").as_uri()
         code = f"""
 let toasts = [];
 let fetchImpl = null;

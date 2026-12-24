@@ -1324,4 +1324,22 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - Verified: `py_compile` clean on `tests/test_path_security.py`; `python3 -m unittest discover -s tests` → **1464 ran, OK (skipped=1, 0 failed)** (baseline 1460; +4 new tests, 0 regressions); `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (436 tracked files, 0 German umlauts).
 - No frontend/JS changes → no `node --check` / browser check needed. `docs/REVIEW_INBOX.md` has zero open P0/P1 items.
 
+## Completed this round — M4.2 code-level Windows CI blocker fixed (active item M4.2 stays `[~]`)
+
+**Root cause / goal:** The last GitHub CI run (51564322059) showed **ubuntu-latest all 3 jobs pass**, but **windows-latest all 3 jobs fail at "Unit tests"** with `failures=4`. Every failure was `Node.js ERR_UNSUPPORTED_ESM_URL_SCHEME: Only URLs with a scheme in: file, data, and node are supported. On Windows, absolute paths must be valid file:// URLs. Received protocol 'd:'` — four tests passed absolute drive-letter paths (`D:\a\anomaly-153-studio\...`) into Node ESM `import()`, which Linux accepts but Windows rejects. These were the sole cause of the red windows-latest jobs blocking the M4.2 "all 6 CI jobs green" gate.
+
+**Changes:**
+- `tests/m23_gizmo_transform_node_test.js`: `import(path.join(__dirname, '..', 'frontend/modules/gizmo_transform.js'))` → `import('../frontend/modules/gizmo_transform.js')` (removed now-unused `path` require).
+- `tests/m23_map_texture_cache_node_test.js`: `import(path.join(__dirname, '..', 'frontend/modules/map_texture_cache.js'))` → `import('../frontend/modules/map_texture_cache.js')`.
+- `tests/static_level_visual_node_test.js`: `import(path.join(__dirname, '..', 'frontend/modules/static_level_visual.js'))` → `import('../frontend/modules/static_level_visual.js')`.
+- `tests/test_paket_ao_honest_placed_pick_grass.py`: `gizmo_mod`/`crud_mod`/`level_mod` now use `Path.as_uri()` (`file:///...`) instead of `str()` (absolute drive-letter path), so the generated JS `import("file:///...")` works on Windows and Linux.
+
+These match the cross-platform style already used by the passing node tests (`m33_dds_preview_node_test.js`, `m35_mo2_zip_build_node_test.js` use `../frontend/modules/...` relative imports).
+
+**Verification:**
+- `python3 -m py_compile tests/test_paket_ao_honest_placed_pick_grass.py` clean; `node --check` clean on all 3 edited `.js` node tests.
+- `python3 -m unittest discover -s tests` → **1464 ran, OK (skipped=1, 0 failed)** — all 4 previously Windows-only failing tests now pass (the `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**.
+- M4.2 stays **`[~]`**: the code-level Windows CI failures are fixed, but the roadmap's Windows CI Gate (all 6 `ubuntu-latest` + `windows-latest` jobs on Python 3.10–3.12 green) cannot be run on this Linux machine and is gated on the autopilot loop's push → GitHub Actions re-run. Per the roadmap, M4.2 is not marked `[x]` until that gate passes green.
+
 

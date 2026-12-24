@@ -33,7 +33,7 @@
   var window = globalThis;
 
   (async function main() {
-    mod = await import(path.join(__dirname, '..', 'frontend/modules/map_texture_cache.js'));
+    mod = await import('../frontend/modules/map_texture_cache.js');
 
     // 1. Module loads headless under Node and exports the expected helpers.
     check('module loads headless under Node', mod !== null);
