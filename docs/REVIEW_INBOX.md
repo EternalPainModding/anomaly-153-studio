@@ -282,10 +282,10 @@ Work through this pack in order, one item per round. This checkout is `nemo-docs
   - Unverifiable items (Windows CI gate, Windows archive build/verify, live MO2/Anomaly engine smoke test, screenshot inspection) are reported as "cannot verify here" instead of guessed.
   - Evidence: `docs/OVERNIGHT_PREP.md` Pack 5 section; `python3 -m unittest discover -s tests` → **Ran 1468 tests, OK (skipped=1)** (unchanged baseline; no product code touched); `git diff --stat` → only `docs/OVERNIGHT_PREP.md` changed (+47 lines).
 
-- [ ] [P1] **Pack 6: Check the LTX editor workflow in the copied matrix.**
-  - Confirm it loads `alife.ltx`, requires non-empty editor content, and checks that validation returns a boolean `ok` and a `conflicts` array.
-  - Do not swallow those failures.
-  - Record the evidence in `docs/OVERNIGHT_PREP.md`.
+- [x] [P1] **Pack 6: Check the LTX editor workflow in the copied matrix.** — **VERIFIED DONE (this round, nemo-docs-side).**
+  - Confirmed in `tests/m51_responsive_matrix.mjs` `runLtxEditorWorkflow` (lines 317-359): loads `alife.ltx` (line 342 via `window.loadLtxFile`, exposed at `frontend/modules/ltx_editor_tab.js:477`, imported once via `frontend/modules/index_app.js:8`); requires non-empty editor content (lines 344-346, returns `ok: false` when empty/whitespace); checks validation returns boolean `ok` and `conflicts` array (line 349); failures not swallowed (lines 355-357 throw, invoked directly at line 551, not try/catch-swallowed).
+  - Run evidence: `node tests/m51_responsive_matrix.mjs` → `"ok": true`, `"failures": 0` across all 7 resolutions; LTX editor workflow green at every resolution (`alife.ltx` loaded, 1383 chars, non-empty content, `validation.ok === true`, `conflicts` array present length 0). Full log read with `cat` (`/tmp/opencode/pack3_matrix.log`), not `tail`.
+  - Evidence recorded in `docs/OVERNIGHT_PREP.md` (Pack 6 section). No product/test code changed.
 
 - [ ] [P1] **Pack 7: Check that `frontend/index.html` on this side branch does not load `ltx_editor_tab.js` twice.**
   - Compare with `frontend/modules/index_app.js`.

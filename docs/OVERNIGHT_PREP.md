@@ -43,6 +43,24 @@ No roadmap milestone (`M4.2`, `M4.3`, `M5.1`, `M5.2`, `M5.3`, `M5.4`, M6) is mar
 
 ---
 
+## Pack 6 — LTX editor workflow in the copied matrix (this round)
+
+Scope: confirm the `runLtxEditorWorkflow` in `tests/m51_responsive_matrix.mjs` loads `alife.ltx`, requires non-empty editor content, checks validation returns a boolean `ok` and a `conflicts` array, and does not swallow failures. Record evidence only; no product/test code changed.
+
+### Code-level confirmation (`tests/m51_responsive_matrix.mjs:317-359`)
+
+- **Loads `alife.ltx`:** line 342 — `await window.loadLtxFile('alife.ltx');`. Both globals exist and are wired: `frontend/modules/ltx_editor_tab.js` defines `loadLtxFile` (line 44) and `validateLtx` (line 157) and exposes them as `window.loadLtxFile` (line 477) and `window.validateLtx` (line 479). `frontend/modules/index_app.js:8` imports `./ltx_editor_tab.js` exactly once (no duplicate script tag).
+- **Requires non-empty editor content:** lines 343-346 — reads `document.getElementById('ltxEditor').value` and returns `{ ok: false, reason: 'LTX editor empty after load' }` when `!content || !content.trim()`.
+- **Validation shape check:** line 349 — `if (!validation || typeof validation.ok !== 'boolean' || !Array.isArray(validation.conflicts))` returns `{ ok: false, reason: 'validation returned invalid shape' }`.
+- **Failures not swallowed:** lines 355-357 — `if (!result.ok) throw new Error(...)`, so a failed load, empty editor, or bad validation shape throws and fails the resolution. `runLtxEditorWorkflow` is invoked directly at line 551 (not inside a try/catch), so any failure propagates and fails that resolution.
+
+### Run evidence (unchanged from Pack 3, same copied tree; code untouched since)
+
+- `node tests/m51_responsive_matrix.mjs` → `"ok": true`, `"failures": 0` across all 7 resolutions (`1280x720`, `1920x1080`, `2560x1440`, `3840x2160`, `2560x1080`, `3440x1440`, `5120x1440`).
+- LTX editor workflow green at every resolution: `alife.ltx` loaded (1383 chars), non-empty editor content, `validation.ok === true`, `conflicts` array present (length 0).
+- Full matrix log read with `cat` (`/tmp/opencode/pack3_matrix.log`), not `tail`.
+- Screenshots in `/tmp/studio-browser-check/m51/` not opened — vision deferred per the inbox rule.
+
 ## Pack 5 — Remaining v0.2 gaps (M4.2, M4.3, M5.1, M5.2, M5.3, M5.4)
 
 Scope: read `FEATURE_ROADMAP.md` only; list still-open parts. Do **not** implement M5.2, M5.3, or M5.4. Do **not** start M6. Where something cannot be verified on this Linux `nemo-docs-side` checkout, it is stated as "cannot verify here" rather than guessed.
