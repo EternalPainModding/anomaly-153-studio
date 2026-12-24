@@ -1173,3 +1173,8 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - No frontend/JS changes → no `node --check` / browser check needed.
 - `docs/REVIEW_INBOX.md` item 1 (line 167) marked `[x]` with evidence. One P1 item remains (line 168: hollow `test_preflight_defaults_to_active_project_and_level` test).
 
+## Completed this round — P1 review fix: hollow `test_preflight_defaults_to_active_project_and_level` test (`docs/REVIEW_INBOX.md` line 171) — `[x]`.
+
+- `tests/test_m35_preflight.py` `test_preflight_defaults_to_active_project_and_level` strengthened (no new test count): `bundle_into_gamedata` patched with `side_effect=fake_bundle` recording its `project` argument → asserts `bundle_calls == ["my_proj"]` (project from state); `run_spawn_and_load_check` patched with `side_effect=fake_spawn` recording its payload → asserts `spawn_calls == [{"level": "l02_garbage"}]` (active_level from state). No longer only asserts `seen["edits"] == {}`.
+- Verification: `python3 -m py_compile tests/test_m35_preflight.py` clean; `python3 -m unittest discover -s tests` → **1452 ran, OK (skipped=1, 0 failed)** (baseline 1452 ran; 0 regressions). `docs/REVIEW_INBOX.md` now has **zero open P0/P1 review items**. Next top-to-bottom roadmap item: **M3.6** `[ ]`.
+

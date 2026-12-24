@@ -217,28 +217,46 @@ class TestRunPreflightCheckUnit(unittest.TestCase):
         self.assertEqual(bundle_calls, ["other_proj"])
 
     def test_preflight_defaults_to_active_project_and_level(self):
+        """With no project/level in the payload, pre-flight defaults to the
+        active project ("my_proj") and its active_level ("l02_garbage"):
+        bundle_into_gamedata is asked to stage that project and
+        run_spawn_and_load_check is given that level."""
         state = {"project": "my_proj", "active_level": "l02_garbage",
                  "quest_edits": {}}
         seen = {}
         def fake_validate(edits):
             seen["edits"] = edits
             return {"ok": True, "errors": [], "warnings": []}
+
+        bundle_calls = []
+        def fake_bundle(root, project, staging_gd):
+            bundle_calls.append(project)
+            return {"ok": True, "errors": [], "warnings": []}
+
+        spawn_calls = []
+        def fake_spawn(payload):
+            spawn_calls.append(payload)
+            return {"ok": True, "checks": []}
+
         with patch.object(export_service, "CURRENT_STATE", state), \
              patch.object(export_service, "_validate_quest_edits_for_export",
                           side_effect=fake_validate), \
              patch("export_bundle.bundle_into_gamedata",
-                   return_value={"ok": True, "errors": [], "warnings": []}), \
+                   side_effect=fake_bundle), \
              patch.object(export_service, "get_global_vfs",
                           return_value=type("VFS", (), {"total_archives": 1,
                                                         "entries": {}})()), \
              patch("export_bundle.reference_validation",
                    return_value={"ok": True, "errors": [], "warnings": []}), \
              patch.object(export_service, "run_spawn_and_load_check",
-                          return_value={"ok": True, "checks": []}):
+                          side_effect=fake_spawn):
             export_service.run_preflight_check({})  # no project/level payload
+
         self.assertEqual(seen["edits"], {})
-        # bundle called with the project from state
-        import export_bundle  # noqa: F401  (ensures module loaded)
+        # bundle_into_gamedata staged the project from state, not active default
+        self.assertEqual(bundle_calls, ["my_proj"])
+        # run_spawn_and_load_check was given the active_level from state
+        self.assertEqual(spawn_calls, [{"level": "l02_garbage"}])
 
 
 class TestPreflightRouteIntegration(unittest.TestCase):
