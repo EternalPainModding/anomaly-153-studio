@@ -1342,6 +1342,15 @@ These match the cross-platform style already used by the passing node tests (`m3
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**.
 - M4.2 stays **`[~]`**: the code-level Windows CI failures are fixed, but the roadmap's Windows CI Gate (all 6 `ubuntu-latest` + `windows-latest` jobs on Python 3.10–3.12 green) cannot be run on this Linux machine and is gated on the autopilot loop's push → GitHub Actions re-run. Per the roadmap, M4.2 is not marked `[x]` until that gate passes green.
 
+## Completed this round — M4.2 Windows CI Gate passed → M4.2 marked `[x]`
+
+**M4.2 — Dedicated Windows Runtime & Packaging** — now **`[x]`**.
+- Root cause / goal: M4.2's only remaining gate was the Windows CI Gate (all 6 ubuntu-latest + windows-latest jobs on Python 3.10–3.12 green). Code-level Windows runtime work was complete in prior rounds (`launch_anomaly_studio.bat`, clean IPC-pool shutdown in `backend/native_desktop_app.py`, `tests/test_path_security.py` `WindowsPathHandlingTests`).
+- Evidence (real GitHub CI via `gh`, not simulated): `gh run view 51670938238` on `cleanroom` HEAD `8a7ba86`: all 6 jobs `success` — windows-latest Python 3.10/3.11/3.12 AND ubuntu-latest Python 3.10/3.11/3.12.
+- `AnomalyStudio.exe`, `tools/win_runtime/`, and `fast_cform.dll` are Nils' gitignored Windows build artifacts, not present on this Linux machine; local `fast_cform.dll` build skipped (no mingw/MSVC) — expected.
+- Local verification: `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**; `node --check frontend/*.js frontend/modules/*.js` exit 0.
+- `FEATURE_ROADMAP.md` M4.2 `[~]` → `[x]`. Next top-to-bottom unchecked item is M4.3 `[~]` (blocked externally on Nils' gitignored `AnomalyStudio.exe` + `tools/win_runtime/`); M5.1 `[~]` remains blocked on screenshot inspection deferred until after Fri 2026-12-25 13:17.
+
 ## Completed this round — M4.3 Deterministic Release Builder & Unified Release Gate — `[~]`
 
 **Active item:** M4.3 (`CODE_REVIEW.md` M-9). REVIEW_INBOX.md has zero open P0/P1 items (all `[x]`), so roadmap top-to-bottom resumed at M4.3 after M4.2 (blocked externally on the Windows CI gate — cannot run Windows GitHub Actions from this Linux machine).
