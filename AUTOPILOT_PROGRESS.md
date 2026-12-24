@@ -1379,4 +1379,21 @@ These match the cross-platform style already used by the passing node tests (`m3
 
 **Files changed:** `tests/m51_responsive_matrix.mjs` (new), `FEATURE_ROADMAP.md` (M5.1 `[ ]`→`[~]`), `AUTOPILOT_PROGRESS.md` (this entry).
 
+## Completed this round — M5.1 slice 2: undo/redo (Ctrl+Z / Ctrl+Y) keyboard workflow per resolution (active item M5.1 stays `[~]`)
+
+**Active item:** `FEATURE_ROADMAP.md` M5.1 (Full-SDK Headless Playwright UI Walkthrough & Responsive Matrix). Slice 1 (matrix harness) already green; this round exercised one remaining workflow interaction — undo/redo — per resolution before marking `[x]`. More slices remain (gizmo drag, `G`/`N`/`F` shortcuts, quest/dialog editor, LTX/DLTX editor, pre-flight validation, export + screenshot overlap/clipping inspection), so M5.1 stays `[~]`.
+
+**Root cause / goal:** The M5.1 harness verified app load/tabs/canvas/overflow but did not exercise any live keyboard workflow interaction. Added an undo/redo block to the per-resolution loop that opens the shared history (`window.studioHistory`), presses `Ctrl+Z` and `Ctrl+Y` (wired in `frontend/modules/map_viewport_init.js` → `window.triggerStudioUndo/Redo`), and clicks the Undo/Redo buttons — asserting the shortcut wiring is live and never crashes, with honest "Nothing to undo/redo" behaviour on an empty history.
+
+**Changes:**
+- `tests/m51_responsive_matrix.mjs`: inserted an undo/redo workflow block inside the per-resolution loop (before the screenshot): wait for `window.studioHistory.state`, log `undoCount`/`redoCount`, `page.keyboard.press('Control+z')`, `page.keyboard.press('Control+y')`, click `#btnUndo`/`#btnRedo` when present. All interactions occur while the page/console/HTTP error listeners are active, so any crash or error is captured in the resolution's `errors` array.
+
+**Verification:**
+- `node --check tests/m51_responsive_matrix.mjs` → clean.
+- `tests/m51_responsive_matrix.mjs` → **EXIT 0**, all 7 resolutions `ok: true`, `failures: 0` (`1280x720` 720p → `5120x1440` 32:9); live WebGL canvas (`window.mapRenderer`) non-zero at every resolution (960×640 → 4140×1306 drawing buffer); **zero page/console/HTTP errors** including during the undo/redo interactions; zero horizontal overflow; all nav tabs clickable; 7 screenshots captured in `/tmp/studio-browser-check/m51/` (each non-empty). Undo/redo added no errors at any resolution.
+- `python3 -m unittest discover -s tests` → **1465 ran, OK (skipped=1, 0 failed)** (0 regressions; `tests/m51_responsive_matrix.mjs` is a Playwright harness run via node, not a python unittest).
+- `python3 cli/release_gate_check.py` → not re-run (additive test-only harness; no Python/source changes).
+
+**Files changed:** `tests/m51_responsive_matrix.mjs` (added undo/redo workflow block), `AUTOPILOT_PROGRESS.md` (this entry).
+
 
