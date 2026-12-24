@@ -1316,4 +1316,12 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable, live WebGL canvas** (screenshots in `/tmp/studio-browser-check/*.png`).
 - `docs/REVIEW_INBOX.md` line 180 marked `[x]`: `studio_play_mode.js` (32), `studio_segment_nav.js` (28), and `map_viewport.js` (95) are all thin shells. Line 182 (GitHub CI red) is now the next inbox item but intentionally not started this round (one scoped slice).
 
+## Completed this round — M4.2 slice: local Windows path-handling tests (active item M4.2 `[~]`)
+
+**M4.2 — Dedicated Windows Runtime & Packaging** (first unchecked roadmap item; Windows CI Gate cannot be run on Linux, so left `[~]`).
+- Root cause: M4.2 requires "clean Windows path handling (drive letters, backslashes) with local PureWindowsPath/UTF-8 tests," but `backend/path_security.py`'s Windows-adjacent logic had no local regression coverage.
+- `tests/test_path_security.py`: added `WindowsPathHandlingTests` (4 tests): `safe_join` rejects Windows drive-letter absolute parts (`C:\...`, `D:/...`), treats backslashes as directory separators, rejects `..\..\` escapes, and preserves UTF-8 component names. All run on Linux (no `os.name="nt"` mock, since that would instantiate unsupported `WindowsPath` under PosixPath); the pure `is_system_path`/`validate_write_target` Windows branches require a real Windows runner and are deferred to the Windows CI gate.
+- Verified: `py_compile` clean on `tests/test_path_security.py`; `python3 -m unittest discover -s tests` → **1464 ran, OK (skipped=1, 0 failed)** (baseline 1460; +4 new tests, 0 regressions); `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (436 tracked files, 0 German umlauts).
+- No frontend/JS changes → no `node --check` / browser check needed. `docs/REVIEW_INBOX.md` has zero open P0/P1 items.
+
 

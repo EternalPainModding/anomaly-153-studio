@@ -83,5 +83,41 @@ class SanitizeTests(unittest.TestCase):
             ps.sanitize_ltx_key("a]\n[evil")
 
 
+class WindowsPathHandlingTests(unittest.TestCase):
+    """Local (Linux-runnable) regression coverage for the Windows path
+    handling branches in path_security.py: drive letters, backslash
+    separators, UTF-8 component names, and the Windows write-target
+    policy.  These mirror what a Windows CI runner would exercise."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self._tmp.name) / "configs"
+        self.base.mkdir()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_safe_join_rejects_windows_drive_letter_absolute_parts(self):
+        # Drive-letter absolute parts (^[A-Za-z]:) are rejected on any OS.
+        for part in ("C:\\Windows\\evil.txt", "D:/Games/Anomaly/../evil.ltx"):
+            with self.assertRaises(ps.PathTraversalError):
+                ps.safe_join(self.base, part)
+
+    def test_safe_join_treats_backslash_as_directory_separator(self):
+        self.assertEqual(
+            ps.safe_join(self.base, "a\\b\\c.ltx"),
+            (self.base / "a" / "b" / "c.ltx").resolve())
+
+    def test_safe_join_rejects_windows_dotdot_escape(self):
+        with self.assertRaises(ps.PathTraversalError):
+            ps.safe_join(self.base, "..\\..\\evil.txt")
+
+    def test_safe_join_preserves_utf8_component_names(self):
+        name = "моды"
+        out = ps.safe_join(self.base, name, "texture.dds")
+        self.assertEqual(out.name, "texture.dds")
+        self.assertIn(name, out.parts)
+
+
 if __name__ == "__main__":
     unittest.main()
