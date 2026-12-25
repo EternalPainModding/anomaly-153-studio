@@ -4,7 +4,7 @@ This repository is **S.T.A.L.K.E.R. Anomaly 1.5.3 Studio** (vanilla toolchain on
 
 ## Truth sources (read before you edit)
 
-1. Branch **`cleanroom`** — implementation baseline (not `main` / `experimental` for feature work).
+1. Branch **`experimental`** — implementation baseline (not `main` for feature work).
 2. **`FEATURE_ROADMAP.md`** — milestone scope and acceptance.
 3. **`docs/REVIEW_INBOX.md`** — review findings and verified fixes.
 
@@ -47,5 +47,5 @@ If a browser is available: load the app, confirm `typeof window.studioStore === 
 
 ## Pull requests
 
-- Open PRs against **`cleanroom`** unless explicitly told otherwise.
+- Open PRs against **`experimental`** unless explicitly told otherwise.
 - Keep diffs minimal and match existing style in the file you touch.
