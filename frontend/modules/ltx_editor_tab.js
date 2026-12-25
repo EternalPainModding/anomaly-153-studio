@@ -4,22 +4,37 @@
  */
 "use strict";
 
+import { createVfsLazyTree } from "./vfs_lazy_tree.js";
+
 // === TAB 3: LTX CONFIG EDITOR ===
+let ltxLazyTree = null;
 let currentLtxRel = '';
 let ltxLoadedRel = '';
 let ltxLoadToken = 0;
+function ensureLtxLazyTree() {
+  const container = document.getElementById('ltxList');
+  if (!container) return null;
+  if (!ltxLazyTree) {
+    ltxLazyTree = createVfsLazyTree({
+      apiBrowse: "/api/ltx_browse",
+      container,
+      onPickFile: (rel) => loadLtxFile(rel),
+      emptyHint: 'Mount a full Anomaly installation in Settings for base-game configs.',
+    });
+  }
+  return ltxLazyTree;
+}
+
 async function searchLtxList() {
-  const q = document.getElementById('ltxSearch').value;
+  const q = document.getElementById('ltxSearch')?.value || '';
   const header = document.getElementById('ltxFilesHeader');
   const container = document.getElementById('ltxList');
+  if (!container) return [];
   let data;
   try {
     const res = await fetch(`/api/ltx_list?q=${encodeURIComponent(q)}&limit=250`);
     data = await res.json().catch(() => null);
-    // Paket AM: same honesty as the OGF list -- a backend error
-    // is not "no LTX files match".
-    if (!res.ok || !data || data.ok === false
-        || !Array.isArray(data.matches)) {
+    if (!res.ok || !data || data.ok === false || !Array.isArray(data.matches)) {
       throw new Error((data && data.error) || `HTTP ${res.status}`);
     }
   } catch (err) {
@@ -31,13 +46,40 @@ async function searchLtxList() {
   }
   const matches = data.matches;
   if (header) {
-    header.textContent = data.truncated
-      ? `LTX Configs (${matches.length} of ${data.total} shown, refine search)`
-      : `LTX Configs (${matches.length})`;
+    if (!q.trim()) {
+      try {
+        const br = await fetch('/api/ltx_browse?prefix=');
+        const bd = await br.json().catch(() => null);
+        if (br.ok && bd && bd.ok) {
+          header.textContent = `LTX Configs (${bd.catalog_total.toLocaleString('en-US')} in mount)`;
+        } else {
+          header.textContent = data.truncated
+            ? `LTX Configs (${matches.length} of ${data.total} shown, refine search)`
+            : `LTX Configs (${matches.length})`;
+        }
+      } catch (_e) {
+        header.textContent = data.truncated
+          ? `LTX Configs (${matches.length} of ${data.total} shown, refine search)`
+          : `LTX Configs (${matches.length})`;
+      }
+    } else {
+      header.textContent = data.truncated
+        ? `LTX Configs (${matches.length} of ${data.total} shown, refine search)`
+        : `LTX Configs (${matches.length})`;
+    }
   }
-  container.innerHTML = matches.length ? ''
-    : '<div class="list-item" style="color:#a3a49b;">No LTX files in the mounted data match. Mount a full Anomaly installation in Settings for base-game configs.</div>';
-  renderGroupedPathList(container, matches, Boolean(q.trim()), loadLtxFile, 'ltx');
+  const tree = ensureLtxLazyTree();
+  if (tree) {
+    try {
+      await tree.load(q.trim());
+    } catch (_e) { /* vfs_lazy_tree shows tree error */ }
+  }
+  const hasTreeRows = typeof container.querySelector === 'function'
+    && container.querySelector('.spawn-item, .spawn-group-head, .list-item');
+  if (matches.length === 0 && !hasTreeRows) {
+    container.innerHTML = '<div class="list-item" style="color:#a3a49b;">'
+      + 'No LTX files in the mounted data match. Mount a full Anomaly installation in Settings for base-game configs.</div>';
+  }
   return matches;
 }
 
@@ -77,7 +119,7 @@ async function loadLtxFile(rel, opts = null) {
     if (statusEl) {
       statusEl.style.color = '#d29a86';
       statusEl.textContent = (opts && opts.silent)
-        ? `No LTX loaded yet: ${rel} is not in the mounted data (base-game file? set the Anomaly path in Settings). Pick a file from the list.`
+        ? 'No LTX file open — pick a config from the folder tree on the left.'
         : `LTX load failed (${rel}): ${err.message || err} — previous file stays open.`;
     }
     if (!opts || !opts.silent) {

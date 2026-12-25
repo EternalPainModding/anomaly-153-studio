@@ -45,7 +45,7 @@ def extract(text, start, end):
 def run_node(code):
     proc = subprocess.run(
         ["node", "-e", code], capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=30)
+        timeout=30, cwd=str(ROOT))
     assert proc.returncode == 0, proc.stdout + proc.stderr
     return proc.stdout
 
@@ -57,13 +57,18 @@ class TestIndexListAndExportHonesty(unittest.TestCase):
                          "async function searchOgfList")
         ogf = extract(index, "async function searchOgfList",
                       "function reloadCurrentOgf")
-        ltx = extract(index, "async function searchLtxList",
+        ltx = extract(index, "function ensureLtxLazyTree",
                       "async function loadLtxFile")
         preflight_ui = extract(index, "function formatPreflightReportLines",
                                "async function buildDbArchive")
         db0 = extract(index, "async function buildDbArchive",
                       "export function createStub")
         code = f"""
+let ogfLazyTree = null;
+let ltxLazyTree = null;
+function createVfsLazyTree() {{
+  return {{ load: async () => {{}}, resetToRoot: async () => {{}}, getPrefix: () => "" }};
+}}
 const els = {{}};
 function mkEl(id) {{
   return els[id] || (els[id] = {{

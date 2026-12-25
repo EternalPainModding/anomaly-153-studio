@@ -139,6 +139,39 @@ export const I18N_V010 = {
   }
 };
 
+/** Canonical numbered top-nav keys on the v0.2 core strip (tabs 1–6). */
+export const CORE_NAV_TAB_I18N_KEYS = [
+  "tab_quests",
+  "tab_map",
+  "tab_ogf",
+  "tab_ltx",
+  "tab_pack",
+  "tab_howto",
+];
+
+const TAB_NUMBER_RE = /^(\d+)\.\s/;
+
+/** Extract leading tab numbers from I18N_V010.en labels (for tests). */
+export function coreNavTabNumbers(dict = I18N_V010) {
+  const en = (dict && dict.en) || {};
+  return CORE_NAV_TAB_I18N_KEYS.map((key) => {
+    const label = String(en[key] || "");
+    const m = TAB_NUMBER_RE.exec(label);
+    return m ? parseInt(m[1], 10) : -1;
+  });
+}
+
+/** True when core nav tabs are sequentially numbered 1..6. */
+export function coreNavTabNumbersInvariant(dict = I18N_V010) {
+  const nums = coreNavTabNumbers(dict);
+  return nums.every((n, i) => n === i + 1);
+}
+
+/** Merged EN dictionary for DOM updates (v010 nav labels win on conflicts). */
+export function mergedEnUiDictionary() {
+  return { ...I18N.en, ...I18N_V010.en };
+}
+
 function normalizeLang(_lang) {
   return DEFAULT_LANG;
 }
@@ -190,4 +223,7 @@ if (typeof window !== "undefined" && !window.createStudioI18n) {
   window.studioI18n = studioI18n;
   window.I18N = I18N;
   window.I18N_V010 = I18N_V010;
+  window.coreNavTabNumbers = coreNavTabNumbers;
+  window.coreNavTabNumbersInvariant = coreNavTabNumbersInvariant;
+  window.mergedEnUiDictionary = mergedEnUiDictionary;
 }

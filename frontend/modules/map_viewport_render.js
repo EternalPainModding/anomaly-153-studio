@@ -203,6 +203,10 @@ export function escapeHtml(value) {
 }
 
 export function updateUniversalPickCard(typeLabel, coordsText, title, subtitle, deepObj) {
+  const pickCard = document.getElementById('universalPickCard');
+  if (pickCard) pickCard.style.display = '';
+  const emptyState = document.getElementById('inspectorEmptyState');
+  if (emptyState) emptyState.style.display = 'none';
   document.getElementById('pickTypeBadge').textContent = typeLabel;
   document.getElementById('pickCoordBadge').textContent = coordsText;
   document.getElementById('pickTitle').textContent = title;
@@ -346,8 +350,10 @@ export function selectSpawn(index, flyTo = true, keepMultiSelection = false) {
   }
   const editFields = document.getElementById('inspectorEditFields');
   const emptyState = document.getElementById('inspectorEmptyState');
+  const pickCard = document.getElementById('universalPickCard');
   if (editFields) editFields.style.display = '';
   if (emptyState) emptyState.style.display = 'none';
+  if (pickCard) pickCard.style.display = '';
   if (typeof window.refreshPlacedQuestBinding === 'function') {
     window.refreshPlacedQuestBinding();
   }

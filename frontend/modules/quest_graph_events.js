@@ -11,7 +11,11 @@
 import { state } from "./quest_graph_state.js";
 import { loadCustomGraph, loadCampaignGraph } from "./quest_graph_overview.js";
 import { renderBlueprintGraph } from "./quest_graph_render.js";
-import { selectBlueprintNode, inspectLoadscreenTip } from "./quest_graph_inspector.js";
+import {
+  selectBlueprintNode,
+  inspectLoadscreenTip,
+  resetQuestInspectorForSubTab,
+} from "./quest_graph_inspector.js";
 import { renderQuestSidebarList } from "./quest_graph_sidebar.js";
 import { renderLoadscreenTipsList } from "./quest_graph_inspector.js";
 import {
@@ -46,6 +50,9 @@ function wireQuestTabEvents() {
     if (bpView) bpView.style.display = mode === "tips" ? "none" : "block";
     if (lsPanel) lsPanel.style.display = mode === "tips" ? "block" : "none";
     if (campBox) campBox.style.display = mode === "story" ? "block" : "none";
+    const qList = document.getElementById("qItemList");
+    if (qList && mode === "tips") qList.innerHTML = "";
+    resetQuestInspectorForSubTab(mode);
     const btnNewDialog = document.getElementById("btnNewDialog");
     const showDialogBtn = mode === "dialogs";
     if (btnNewDialog) btnNewDialog.style.display = showDialogBtn ? "inline-block" : "none";

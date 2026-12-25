@@ -196,6 +196,8 @@ export function clearInspector() {
   const emptyState = el('inspectorEmptyState');
   if (editFields) editFields.style.display = 'none';
   if (emptyState) emptyState.style.display = '';
+  const pickCard = el('universalPickCard');
+  if (pickCard) pickCard.style.display = 'none';
   if (window.selectionRingMesh) window.selectionRingMesh.visible = false;
   if (window.transformControl) window.transformControl.detach();
 }

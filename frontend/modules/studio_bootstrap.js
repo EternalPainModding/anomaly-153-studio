@@ -27,18 +27,27 @@ const LEGACY_I18N_SKIP_DOM_KEYS = new Set([
   'addons_desc',
 ]);
 
+const NAV_TAB_I18N_KEYS = new Set([
+  'tab_quests', 'tab_map', 'tab_ogf', 'tab_ltx', 'tab_pack', 'tab_howto',
+  'tab_particles', 'tab_sdk07',
+]);
+
 function setLanguage(lang) {
   lang = 'en';
   currentLang = lang;
   window.currentLang = lang;
   if (window.studioI18n) window.studioI18n.setLanguage(lang); // dictionary + state: frontend/modules/i18n.js
   window.studioStorageSet('anomaly_studio_lang', lang); // Paket AQ: session-only + toast if storage blocked
-  const dict = window.studioI18n ? window.studioI18n.dictFor() : {};
+  const dict = (typeof window.mergedEnUiDictionary === 'function')
+    ? window.mergedEnUiDictionary()
+    : (window.studioI18n ? window.studioI18n.dictFor() : {});
   const btn = document.getElementById('langEN');
   if (btn) btn.classList.add('active');
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const k = el.getAttribute('data-i18n');
     if (LEGACY_I18N_SKIP_DOM_KEYS.has(k)) return;
+    // Top nav labels always use I18N_V010 numbering (never legacy I18N tab_map "1. …").
+    if (el.classList.contains('nav-btn') && NAV_TAB_I18N_KEYS.has(k)) return;
     if (dict[k] != null) el.textContent = String(dict[k]);
   });
   document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
@@ -46,6 +55,7 @@ function setLanguage(lang) {
     if (LEGACY_I18N_SKIP_DOM_KEYS.has(k)) return;
     if (dict[k] != null) el.placeholder = String(dict[k]);
   });
+  window.studioSegmentNav?.applyV010NavTabLabels?.();
 }
 
 export function createStub() { return {}; }

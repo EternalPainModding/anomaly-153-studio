@@ -19,7 +19,7 @@ import {
 import {
   switchTab, renderAddonsPanel, onAddonFilterChange, renderLevelList,
   filterLevels, placePalettePick, togglePlacePalette, toggleStudioRuler,
-  refreshCameraBookmarksMenu, saveCameraBookmark,
+  refreshCameraBookmarksMenu, saveCameraBookmark, ensureMapCameraBookmarks,
 } from "./map_viewport_ui.js";
 import { cancelLevelLoad, loadLevel3D, describeLevelPartialLoad } from "./map_viewport_level.js";
 import { toggleMapLayers, applyGizmoSpace, applyPlainToMaterial } from "./map_viewport_view.js";
@@ -50,6 +50,7 @@ window.togglePlacePalette = togglePlacePalette;
 window.toggleStudioRuler = toggleStudioRuler;
 window.refreshCameraBookmarksMenu = refreshCameraBookmarksMenu;
 window.saveCameraBookmark = saveCameraBookmark;
+window.ensureMapCameraBookmarks = ensureMapCameraBookmarks;
 window.cancelLevelLoad = cancelLevelLoad;
 window.loadLevel3D = loadLevel3D;
 window.describeLevelPartialLoad = describeLevelPartialLoad;

@@ -28,6 +28,11 @@
   function groupToolbar() {
     var bar = document.querySelector('#tab-map .viewport-toolbar');
     if (!bar || bar.dataset.rdGrouped) return;
+    // Wave 3: index.html already ships semantic tgroups (view/tools/snap/camera/more).
+    if (bar.querySelector('.tgroup[data-group]')) {
+      bar.dataset.rdGrouped = '1';
+      return;
+    }
     var byId = function (id) { return document.getElementById(id); };
     var layersWrap = bar.children[0];
     var rulerWrap = null;

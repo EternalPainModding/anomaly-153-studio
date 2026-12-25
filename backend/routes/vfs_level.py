@@ -36,6 +36,7 @@ from texture_pipeline import (
     terrain_texture_set,
 )
 import spawn_data_service
+import vfs_browse_service
 
 
 def _ogf_files():
@@ -102,6 +103,21 @@ def handle_get(handler, path, qs) -> bool:
     if path == "/api/ogf_list":
         return _file_listing(handler, _ogf_files(), qs)
 
+    if path == "/api/ogf_browse":
+        prefix = qs.get("prefix", [""])[0]
+        q = qs.get("q", [""])[0]
+        search_limit = handler.parse_int(qs, "search_limit", 500, max_value=50000)
+        if search_limit is None:
+            return True
+        file_limit = handler.parse_int(qs, "file_limit", 300, max_value=5000)
+        if file_limit is None:
+            return True
+        handler.send_json(vfs_browse_service.browse_vfs_tree(
+            _ogf_files(), prefix=prefix, q=q,
+            search_limit=search_limit or 500, file_limit=file_limit or 300,
+        ))
+        return True
+
     if path.startswith("/api/ogf/"):
         rel = unquote(path[len("/api/ogf/"):])
         lvl = qs.get("level", [None])[0]
@@ -110,6 +126,21 @@ def handle_get(handler, path, qs) -> bool:
 
     if path == "/api/ltx_list":
         return _file_listing(handler, _ltx_files(), qs)
+
+    if path == "/api/ltx_browse":
+        prefix = qs.get("prefix", [""])[0]
+        q = qs.get("q", [""])[0]
+        search_limit = handler.parse_int(qs, "search_limit", 500, max_value=50000)
+        if search_limit is None:
+            return True
+        file_limit = handler.parse_int(qs, "file_limit", 300, max_value=5000)
+        if file_limit is None:
+            return True
+        handler.send_json(vfs_browse_service.browse_vfs_tree(
+            _ltx_files(), prefix=prefix, q=q,
+            search_limit=search_limit or 500, file_limit=file_limit or 300,
+        ))
+        return True
 
     if path.startswith("/api/level_ai/"):
         lvl = unquote(path.split("/api/level_ai/")[1])

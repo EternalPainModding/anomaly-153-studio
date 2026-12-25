@@ -27,6 +27,13 @@ function check(name, fn) {
 
 // --- Handbook content (tab-howto / pHowto block) ---------------------------
 
+check("handbook includes Studio Handbook & Logic Guide section", () => {
+  assert.ok(PRO.includes("Studio Handbook &amp; Logic Guide"),
+    "expected handbook logic guide section");
+  assert.ok(PRO.includes("btnHowtoOpenLogicGuide"),
+    "expected handbook button to open quest logic guide");
+});
+
 check("handbook intro states implemented shortcuts (no placeholder)", () => {
   assert.ok(PRO.includes("Implemented shortcuts in this build"),
     "expected 'Implemented shortcuts in this build' intro");

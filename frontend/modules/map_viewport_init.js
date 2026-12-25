@@ -510,4 +510,7 @@ export function initMap3D() {
     publishMapSpawnBridge();
   }
   animate();
+  if (typeof window.ensureMapCameraBookmarks === 'function') {
+    window.ensureMapCameraBookmarks();
+  }
 }
