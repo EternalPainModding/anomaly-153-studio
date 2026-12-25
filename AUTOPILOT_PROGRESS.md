@@ -1585,6 +1585,13 @@ Re-ran the committed M5.1 matrix against the current checkout to confirm nothing
 
 **Milestone state:** M4.3 stays `[~]` (externally blocked on Windows artifacts); M5.1 stays `[~]` (functional slices green; visual inspection deferred to Grok). Nothing else changed; no `main`/`experimental` touches; no commits/pushes (outer autopilot loop handles those).
 
+**This round (Fri Dec 25 2026) — re-verification of blocked state:** No code changed, no new tests added, nothing fabricated. Re-confirmed green state:
+- `python3 -m unittest discover -s tests` → **1478 ran, OK (skipped=1, 0 failed)** (exit 0)
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (439 tracked files, 0 game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis, EternalPain credit; exit 0)
+- `node --check frontend/*.js frontend/modules/*.js` → clean (exit 0)
+- `python3 cli/build_releases.py --linux-only --no-smoke --out-dir /tmp/opencode/m43_linux` → **[LINUX ARCHIVE PASS]** (4.24 MB, launcher +x, clean default settings, no game assets, 0 OPSEC leaks)
+- Windows archive build confirmed externally blocked: `AnomalyStudio.exe` and `tools/win_runtime/` absent on this Linux machine → `RuntimeError: Missing Windows launcher binary` (Nils' gitignored artifacts, cannot build/verify here)
+
 **Last verified green state:**
 - `python3 -m unittest discover -s tests` → **1478 ran, OK (skipped=1, 0 failed)** (exit 0)
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (exit 0)
