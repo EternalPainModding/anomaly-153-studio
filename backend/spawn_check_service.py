@@ -246,6 +246,17 @@ def run_spawn_and_load_check(
         )
     else:
         for obj in lvl_objs:
+            obj_name = obj.get("name")
+            if not obj_name:
+                rec(
+                    "FAIL",
+                    "SPAWN_OBJECT_INVALID",
+                    f"Placed object on '{level}' is missing required field "
+                    f"'name' (object id={obj.get('id')!r}, keys={sorted(obj.keys())}).",
+                    f"У размещённого объекта на '{level}' нет обязательного поля "
+                    f"'name' (id={obj.get('id')!r}, ключи={sorted(obj.keys())}).",
+                )
+                continue
             mesh_rel = obj.get("mesh", "").replace("\\", "/").strip("/")
             if not mesh_rel.startswith("meshes/"):
                 mesh_vfs = f"meshes/{mesh_rel}"
@@ -259,22 +270,22 @@ def run_spawn_and_load_check(
                 rec(
                     "PASS",
                     "SPAWN_ENTITY_VALID",
-                    f"Object '{obj['name']}' [{obj['section']}] verified: mesh '{mesh_vfs}' exists in .db0, pos=({obj['x']}, {obj['y']}, {obj['z']}), LVID={lvid}, GVID={obj.get('gvid', 0)}.",
-                    f"Объект '{obj['name']}' [{obj['section']}] проверен: меш '{mesh_vfs}' найден в .db0, поз=({obj['x']}, {obj['y']}, {obj['z']}), LVID={lvid}, GVID={obj.get('gvid', 0)}.",
+                    f"Object '{obj_name}' [{obj.get('section', '')}] verified: mesh '{mesh_vfs}' exists in .db0, pos=({obj.get('x')}, {obj.get('y')}, {obj.get('z')}), LVID={lvid}, GVID={obj.get('gvid', 0)}.",
+                    f"Объект '{obj_name}' [{obj.get('section', '')}] проверен: меш '{mesh_vfs}' найден в .db0, поз=({obj.get('x')}, {obj.get('y')}, {obj.get('z')}), LVID={lvid}, GVID={obj.get('gvid', 0)}.",
                 )
             elif not mesh_ok:
                 rec(
                     "FAIL",
                     "SPAWN_MESH_MISSING",
-                    f"Object '{obj['name']}' references missing OGF mesh '{mesh_vfs}' (not in .db0 VFS).",
-                    f"Объект '{obj['name']}' ссылается на отсутствующий OGF меш '{mesh_vfs}' (нет в .db0 VFS).",
+                    f"Object '{obj_name}' references missing OGF mesh '{mesh_vfs}' (not in .db0 VFS).",
+                    f"Объект '{obj_name}' ссылается на отсутствующий OGF меш '{mesh_vfs}' (нет в .db0 VFS).",
                 )
             else:
                 rec(
                     "WARN",
                     "SPAWN_LVID_UNSET",
-                    f"Object '{obj['name']}' has invalid LVID={lvid}.",
-                    f"У объекта '{obj['name']}' некорректный LVID={lvid}.",
+                    f"Object '{obj_name}' has invalid LVID={lvid}.",
+                    f"У объекта '{obj_name}' некорректный LVID={lvid}.",
                 )
 
     elapsed_ms = round((time.time() - t0) * 1000.0, 1)
