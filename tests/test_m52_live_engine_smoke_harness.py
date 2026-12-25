@@ -84,6 +84,8 @@ class TestSandboxCreation(unittest.TestCase):
         (self.anomaly / "appdata" / "logs" / "old.log").write_text("old\n")
         (self.anomaly / "gamedata" / "scripts").mkdir(parents=True)
         (self.anomaly / "gamedata" / "scripts" / "x.script").write_text("--\n")
+        (self.anomaly / "fsgame.ltx").write_text("$game_data$ = gamedata\n")
+        (self.anomaly / "default-44100.mhr").write_bytes(b"mhr")
         self.sandbox = self.base / "sandbox"
         self.studio = self.base / "studio"
         self.studio.mkdir()
@@ -114,6 +116,8 @@ class TestSandboxCreation(unittest.TestCase):
         self.assertTrue((self.sandbox / "bin" / "AnomalyDX11.exe").is_file())
         self.assertTrue((self.sandbox / "gamedata" / "scripts" / "x.script").is_file())
         self.assertTrue((self.sandbox / "appdata" / "logs" / "old.log").is_file())
+        self.assertTrue((self.sandbox / "fsgame.ltx").is_file())
+        self.assertTrue((self.sandbox / "default-44100.mhr").is_file())
         # Writable copy: mutating sandbox appdata must not touch source.
         dst_log = self.sandbox / "appdata" / "logs" / "old.log"
         dst_log.write_text("mutated\n", encoding="utf-8")
@@ -232,10 +236,73 @@ class TestHarnessResultFailClosed(unittest.TestCase):
 
 
 class TestLaunchHelpers(unittest.TestCase):
-    def test_gamescope_wrapper_when_available(self):
+    def test_gamescope_opt_in_only(self):
         with mock.patch.object(smoke.shutil, "which", return_value="/usr/bin/gamescope"):
-            cmd = smoke.wrap_with_gamescope(["wine", "a.exe"])
+            self.assertEqual(
+                smoke.wrap_with_gamescope(["wine", "a.exe"]), ["wine", "a.exe"])
+            cmd = smoke.wrap_with_gamescope(
+                ["wine", "a.exe"], use_gamescope=True)
         self.assertEqual(cmd[:3], ["gamescope", "--", "wine"])
+
+    def test_gamescope_not_wrapped_by_default_in_launch_command(self):
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(smoke.shutil, "which", return_value="/usr/bin/gamescope"):
+            exe = Path(td) / "AnomalyDX11.exe"
+            exe.write_bytes(b"MZ")
+            cmd, _cwd = smoke.build_engine_launch_command(exe, Path(td))
+            self.assertNotEqual(cmd[0], "gamescope")
+
+    def test_wine_bin_builds_direct_command(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "AnomalyDX11.exe"
+            exe.write_bytes(b"MZ")
+            wine = Path(td) / "custom-wine"
+            wine.write_text("#!/bin/sh\n", encoding="utf-8")
+            wine.chmod(0o755)
+            cmd, _cwd = smoke.build_engine_launch_command(
+                exe, Path(td), wine_bin=str(wine))
+            self.assertEqual(cmd[0], str(wine.resolve()))
+
+    def test_launch_env_merges_wineprefix_and_overrides(self):
+        env = smoke.build_smoke_launch_env(
+            {"HOME": "/tmp/h"},
+            wineprefix="/tmp/pfx",
+            winedlloverrides="d3d11=n",
+            ld_library_path="/opt/lib",
+        )
+        self.assertEqual(env["WINEPREFIX"], str(Path("/tmp/pfx").resolve()))
+        self.assertEqual(env["WINEDLLOVERRIDES"], "d3d11=n")
+        self.assertEqual(env["LD_LIBRARY_PATH"], "/opt/lib")
+        self.assertEqual(env["HOME"], "/tmp/h")
+
+    def test_portproton_flatpak_rejects_tmp_sandbox(self):
+        with mock.patch.object(smoke, "runner_uses_portproton_flatpak", return_value=True):
+            with self.assertRaises(smoke.SmokeHarnessError):
+                smoke.assert_sandbox_accessible_for_runner(
+                    Path("/tmp/anomaly-smoke-sandbox"), "auto")
+
+    def test_preserve_xray_logs_prints_crash_excerpt(self):
+        with tempfile.TemporaryDirectory() as td:
+            log_dir = Path(td) / "logs"
+            log_dir.mkdir()
+            log = log_dir / "xray_user.log"
+            log.write_text(
+                "boot\nExpression: string_text\nDescription: no text\n",
+                encoding="utf-8",
+            )
+            import io
+            from contextlib import redirect_stderr
+            buf = io.StringIO()
+            with redirect_stderr(buf):
+                smoke.preserve_fresh_xray_logs(
+                    log_dir, not_before=log.stat().st_mtime - 1)
+            err = buf.getvalue()
+            self.assertIn("Expression:", err)
+
+    def test_ephemeral_quest_has_nonempty_descr(self):
+        state = smoke._smoke_project_autosave_state(smoke.EPHEMERAL_SMOKE_PROJECT)
+        q = state["quest_edits"]["studio_live_smoke_quest"]
+        self.assertTrue(str(q.get("descr_en", "")).strip())
 
     def test_terminate_process_group_idempotent(self):
         class _Proc:
