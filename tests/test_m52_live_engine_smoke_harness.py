@@ -180,7 +180,11 @@ class TestMo2ZipAndHarness(unittest.TestCase):
     def test_inject_harness_script(self):
         path = smoke.inject_smoke_harness(self.sandbox)
         self.assertEqual(path.name, smoke.HARNESS_SCRIPT_NAME)
-        self.assertIn("studio_smoke_result.json", path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("studio_smoke_result.json", text)
+        self.assertIn('"$logs$"', text)
+        self.assertIn("appdata/logs/studio_smoke_result.json", text)
+        self.assertEqual(smoke.HARNESS_RESULT_REL, "appdata/logs/studio_smoke_result.json")
 
 
 class TestLogParser(unittest.TestCase):
