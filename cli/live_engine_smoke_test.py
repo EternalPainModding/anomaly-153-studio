@@ -61,9 +61,15 @@ LAUNCH_TIMEOUT_SEC = 90
 READ_ONLY_SOURCE_PARTS = ("db", "bin")
 
 XRAY_FATAL_RE = re.compile(r"FATAL\s+ERROR", re.IGNORECASE)
-XRAY_EXPRESSION_RE = re.compile(r"^\s*Expression:\s*", re.IGNORECASE | re.MULTILINE)
-XRAY_DESCRIPTION_RE = re.compile(r"^\s*Description:\s*", re.IGNORECASE | re.MULTILINE)
-XRAY_ARGUMENTS_RE = re.compile(r"^\s*Arguments:\s*", re.IGNORECASE | re.MULTILINE)
+_XRAY_ERR_TAG = r"(?:\[error\]\s*)?"
+XRAY_EXPRESSION_RE = re.compile(
+    rf"^\s*{_XRAY_ERR_TAG}Expression\s*:", re.IGNORECASE | re.MULTILINE)
+XRAY_FUNCTION_RE = re.compile(
+    rf"^\s*{_XRAY_ERR_TAG}Function\s*:", re.IGNORECASE | re.MULTILINE)
+XRAY_DESCRIPTION_RE = re.compile(
+    rf"^\s*{_XRAY_ERR_TAG}Description\s*:", re.IGNORECASE | re.MULTILINE)
+XRAY_ARGUMENTS_RE = re.compile(
+    rf"^\s*{_XRAY_ERR_TAG}Arguments\s*:", re.IGNORECASE | re.MULTILINE)
 XRAY_LUA_ERROR_RE = re.compile(r"\bLUA\s+ERROR\b", re.IGNORECASE)
 XRAY_SCRIPT_ERROR_RE = re.compile(
     r"SCRIPT\s+ERROR|!\s*\[LUA\]|stack\s+traceback", re.IGNORECASE)
@@ -726,12 +732,15 @@ def build_engine_launch_command(
     sandbox: Path,
     *,
     level: str = "l01_escape",
+    spawn: str = "all",
     preferred_runner: str = "auto",
     use_gamescope: bool = False,
     wine_bin: str | None = None,
 ) -> tuple[list[str], str]:
+    """Build X-Ray start args. ``level`` is project metadata elsewhere; server uses ``spawn`` (``all.spawn`` in 1.5.3)."""
+    _ = level
     start_args = [
-        "-dbg", "-start", f"server({level}/single/alife/new)",
+        "-dbg", "-start", f"server({spawn}/single/alife/new)",
         "client(localhost)",
     ]
     if wine_bin:
@@ -868,6 +877,7 @@ def iter_xray_diagnostic_lines(text: str) -> list[str]:
         if (
             XRAY_FATAL_RE.search(line)
             or XRAY_EXPRESSION_RE.search(line)
+            or XRAY_FUNCTION_RE.search(line)
             or XRAY_DESCRIPTION_RE.search(line)
             or XRAY_ARGUMENTS_RE.search(line)
         ):
