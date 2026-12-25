@@ -156,17 +156,50 @@ export function renderLevelList(levels) {
       const tris = l.cform ? (l.cform.facecount / 1000).toFixed(0) + 'k tris' : '';
       const aiCnt = l.ai?.vertex_count ? (l.ai.vertex_count / 1000).toFixed(0) + 'k AI' : '0k AI';
       const unavailable = l.available === false;
-      if (unavailable) div.style.opacity = '0.55';
+      const vfsMounted = getOverviewData()?.vfs_mounted !== false;
+      const catalogOnly = unavailable || !vfsMounted;
+      const statsLine = tris || aiCnt !== '0k AI' ? `${tris}${tris && aiCnt ? ' · ' : ''}${aiCnt}` : '';
+      const metaText = catalogOnly
+        ? (statsLine ? `catalog ref · ${statsLine}` : 'not in mounted data')
+        : (statsLine || 'mounted data stats pending');
+      if (unavailable || !vfsMounted) div.style.opacity = '0.55';
       div.title = l.level;
       div.innerHTML = `<div class="spawn-main">
           <div class="spawn-name-row"><strong class="spawn-name">${escapeHtml(l.level)}</strong></div>
-          <div class="sub spawn-meta">${unavailable ? 'not in mounted data' : `${tris} · ${aiCnt}`}</div>
+          <div class="sub spawn-meta">${escapeHtml(metaText)}</div>
         </div><span class="spawn-index">${unavailable ? '—' : spCount}</span>`;
       const lvlKey = (l.addon && l.addon !== 'anomaly153') ? `${l.addon}:${l.level}` : l.level;
       div.onclick = () => loadLevel3D(lvlKey);
       container.appendChild(div);
     });
   });
+}
+
+export function renderMapViewportEmptyState(title, detail) {
+  const container = document.getElementById('mapCanvas');
+  if (!container) return;
+  let overlay = document.getElementById('mapViewportEmptyState');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'mapViewportEmptyState';
+    overlay.style.cssText =
+      'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;'
+      + 'padding:28px 36px;pointer-events:none;z-index:6;text-align:center;';
+    if (!container.style.position) container.style.position = 'relative';
+    container.appendChild(overlay);
+  }
+  overlay.innerHTML = `<div class="stat-card" style="max-width:520px;margin:0 auto;padding:18px 20px;`
+    + `border:1px solid var(--rd-border-soft, #3b4044);border-radius:10px;background:rgba(32,35,38,0.92);">`
+    + `<div style="font-weight:700;margin-bottom:8px;color:var(--rd-accent,#c58a3a);">`
+    + `${escapeHtml(title)}</div>`
+    + `<div style="color:var(--rd-text-2,#bdbcb2);font-size:12px;line-height:1.55;">`
+    + `${escapeHtml(detail)}</div></div>`;
+  overlay.style.display = 'flex';
+}
+
+export function clearMapViewportEmptyState() {
+  const overlay = document.getElementById('mapViewportEmptyState');
+  if (overlay) overlay.style.display = 'none';
 }
 
 export function filterLevels() {
@@ -276,6 +309,8 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 
+window.renderMapViewportEmptyState = renderMapViewportEmptyState;
+window.clearMapViewportEmptyState = clearMapViewportEmptyState;
 window.refreshCameraBookmarksMenu = refreshCameraBookmarksMenu;
 window.saveCameraBookmark = saveCameraBookmark;
 window.toggleStudioRuler = toggleStudioRuler;

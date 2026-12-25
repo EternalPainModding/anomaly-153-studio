@@ -171,7 +171,8 @@ details>summary:hover{color:var(--rd-text)!important}
 
 /* ---------- Console / status ---------- */
 #studioConsolePanel{background:var(--rd-app)!important;border-top:1px solid var(--rd-border-soft)!important;
-  box-shadow:none!important;max-height:min(36dvh,380px)!important}
+  box-shadow:none!important;max-height:min(40dvh,420px)!important;
+  display:flex!important;flex-direction:column!important;min-height:176px!important}
 #studioConsoleDragBar{background:transparent!important;border-bottom:1px solid var(--rd-border-soft)!important;
   padding:5px 12px!important;min-height:32px}
 #studioConsoleTitleText{color:var(--rd-text-3)!important;font-size:11px!important;font-weight:700;
@@ -179,7 +180,7 @@ details>summary:hover{color:var(--rd-text)!important}
 #studioConsoleCountBadge{background:var(--rd-raised)!important;color:var(--rd-text-2)!important;
   border-radius:20px;padding:1px 8px}
 #studioConsoleBody{color:var(--rd-text-2)!important;font-size:11.5px!important;line-height:1.6!important;
-  padding:8px 14px!important}
+  padding:8px 14px!important;flex:1 1 auto!important;min-height:88px!important;overflow-y:auto!important}
 .console-filter-btn{background:transparent!important;border-color:transparent!important;
   color:var(--rd-text-3)!important;min-height:26px}
 .console-filter-btn:hover{background:var(--rd-panel-2)!important;color:var(--rd-text)!important}
@@ -188,6 +189,7 @@ details>summary:hover{color:var(--rd-text)!important}
 .rd-console-toggle{background:transparent;border:0;color:var(--rd-text-3);cursor:pointer;
   font-size:14px;padding:2px 7px;border-radius:5px}
 .rd-console-toggle:hover{background:var(--rd-panel-2);color:var(--rd-text)}
+body:not(.rd-console-collapsed) #studioConsolePanel{height:auto!important}
 body.rd-console-collapsed #studioConsoleBody,
 body.rd-console-collapsed #studioConsolePanel>div:last-child{display:none!important}
 
@@ -387,6 +389,12 @@ header{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;
 #btnV010ExportDb0,#btnV010Settings{white-space:nowrap;flex:0 0 auto}
 .lang-switch{flex:0 0 auto}
 @media (max-width:1500px){.brand span:first-of-type{max-width:150px}}
+@media (min-width:1280px) and (max-width:1600px){
+  .nav-btn{padding:6px 6px!important;font-size:10.5px!important;letter-spacing:-.01em}
+  .nav-tabs{gap:1px!important;scrollbar-width:thin}
+  .brand span:first-of-type{max-width:min(180px,18vw)}
+  #addonSelector{display:none!important}
+}
 @media (max-width:1400px){
   header{grid-template-columns:minmax(0,1fr) auto;
     grid-template-areas:"brand actions" "nav nav";row-gap:2px;

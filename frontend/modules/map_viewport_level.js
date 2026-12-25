@@ -143,6 +143,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
     }
   };
   window.__level3DLoadedOnce = true;
+  window.clearMapViewportEmptyState?.();
   setCurrentLevel(levelName);
   if (typeof window.syncEdenCampaignForLevel === 'function') window.syncEdenCampaignForLevel(levelName);
   setSpawnOgfLoadedCount(0);

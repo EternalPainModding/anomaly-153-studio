@@ -47,6 +47,14 @@ CONFIG_DIR = STUDIO_ROOT / "config"
 SETTINGS_TEMPLATE_FILE = CONFIG_DIR / "studio_settings.json"
 SETTINGS_FILE = CONFIG_DIR / "studio_settings.local.json"
 CACHE_DIR = STUDIO_ROOT / ".studio_cache"
+
+
+def local_settings_path() -> Path:
+    """Active local settings file (E2E may override via ANOMALY_STUDIO_E2E_SETTINGS)."""
+    override = os.environ.get("ANOMALY_STUDIO_E2E_SETTINGS", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return SETTINGS_FILE
 PROJECTS_DIR = STUDIO_ROOT / "projects"
 EXPORTS_DIR = STUDIO_ROOT / "exports"
 ADDONS_INPUT_DIR = STUDIO_ROOT / "addons_input"
@@ -130,7 +138,8 @@ def _load_settings_uncached() -> Dict[str, Any]:
     warnings: List[str] = []
     # Local (user-saved) file first; if it is corrupt, fall back to the
     # shipped template instead of silently using bare defaults (B18).
-    candidates = [f for f in (SETTINGS_FILE, SETTINGS_TEMPLATE_FILE) if f.is_file()]
+    local_file = local_settings_path()
+    candidates = [f for f in (local_file, SETTINGS_TEMPLATE_FILE) if f.is_file()]
     loaded_any = False
     for src_file in candidates:
         try:
@@ -145,10 +154,10 @@ def _load_settings_uncached() -> Dict[str, Any]:
             warnings.append(
                 f"Settings file {src_file.name} is corrupt/unreadable "
                 f"({type(exc).__name__}: {exc}); fell back to "
-                + ("the template settings" if src_file == SETTINGS_FILE and len(candidates) > 1 else "default settings")
+                + ("the template settings" if src_file == local_file and len(candidates) > 1 else "default settings")
             )
             continue
-        is_local = src_file == SETTINGS_FILE
+        is_local = src_file == local_file
         for k, v in loaded.items():
             if k in ("anomaly_path", "mo2_path") and not v and is_local:
                 # Explicitly cleared by the user in their saved
@@ -183,7 +192,7 @@ def _load_settings_uncached() -> Dict[str, Any]:
 
 def _settings_cache_key():
     key = []
-    for path in (SETTINGS_FILE, SETTINGS_TEMPLATE_FILE):
+    for path in (local_settings_path(), SETTINGS_TEMPLATE_FILE):
         try:
             stat = path.stat()
             key.append((str(path), stat.st_mtime_ns, stat.st_size))
@@ -390,7 +399,7 @@ def _save_settings_locked(updates: Dict[str, Any] | None = None, **kwargs: Any) 
     if current.get("language") not in ("en", "ru"):
         current["language"] = "en"
     atomic_write_text(
-        SETTINGS_FILE, json.dumps(current, indent=2, ensure_ascii=False),
+        local_settings_path(), json.dumps(current, indent=2, ensure_ascii=False),
         encoding="utf-8", backup=True,
     )
     _invalidate_settings_cache()

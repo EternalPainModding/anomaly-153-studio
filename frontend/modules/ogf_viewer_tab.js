@@ -5,6 +5,7 @@
 "use strict";
 
 let ogfScene, ogfCamera, ogfRenderer, ogfControls, ogfGroup = null;
+let ogfGridHelper = null;
 let currentOgfPath = 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf';
 
 function escapeHtml(value) {
@@ -62,8 +63,9 @@ function initOgf3D() {
   dl2.position.set(-5, -3, -4);
   ogfScene.add(dl2);
 
-  const grid = new THREE.GridHelper(6, 12, 0x777873, 0x3b4044);
-  ogfScene.add(grid);
+  ogfGridHelper = new THREE.GridHelper(6, 12, 0x777873, 0x3b4044);
+  ogfGridHelper.visible = false;
+  ogfScene.add(ogfGridHelper);
 }
 
 
@@ -229,6 +231,7 @@ async function loadOgfModel(rel, levelHint = null, opts = null) {
     publishOgfViewportGlobals();
   }
   if (!data || !data.positions || data.positions.length === 0) {
+    if (ogfGridHelper) ogfGridHelper.visible = false;
     // B-05: honest empty state instead of a silently blank viewer.
     const insp = document.getElementById('ogfInspector');
     if (insp) {
@@ -252,6 +255,7 @@ async function loadOgfModel(rel, levelHint = null, opts = null) {
   const useWire = document.getElementById('chkOgfWire').checked;
   ogfGroup = window.createThreeObjectFromOgfData(
     data, levelHint || window.currentLevel || "l01_escape", useTex, useWire);
+  if (ogfGridHelper) ogfGridHelper.visible = true;
 
   // Center model in OGF viewer
   const box = new THREE.Box3().setFromObject(ogfGroup);

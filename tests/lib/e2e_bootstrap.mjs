@@ -4,6 +4,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -61,22 +62,33 @@ export async function waitForServer(url, timeoutMs = 20000) {
  * @returns {{ proc: import('node:child_process').ChildProcess, baseUrl: string, port: number }}
  */
 export async function startStudioServer(repoDir = DEFAULT_REPO_DIR) {
+  const port = await getFreePort();
+  const e2eSettings = path.join(
+    os.tmpdir(),
+    `anomaly-studio-e2e-settings-${port}.json`,
+  );
+  const e2eEnv = {
+    ...process.env,
+    ANOMALY_STUDIO_E2E: '1',
+    ANOMALY_STUDIO_E2E_SETTINGS: e2eSettings,
+  };
   const setup = spawnSync('python3', ['tests/lib/e2e_fixture_setup.py'], {
     cwd: repoDir,
     encoding: 'utf-8',
+    env: e2eEnv,
   });
   if (setup.status !== 0) {
     throw new Error(
       `e2e_fixture_setup failed: ${(setup.stderr || setup.stdout || '').trim()}`,
     );
   }
-  const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const proc = spawn('python3', ['backend/server.py', '--port', String(port)], {
     cwd: repoDir,
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: e2eEnv,
   });
-  return { proc, baseUrl, port };
+  return { proc, baseUrl, port, e2eSettingsPath: e2eSettings };
 }
 
 export function stopServerProc(proc) {

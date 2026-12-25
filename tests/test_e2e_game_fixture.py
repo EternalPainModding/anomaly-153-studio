@@ -27,15 +27,26 @@ class TestE2eGameFixture(unittest.TestCase):
             self.assertGreater(len(lvl_bytes), 32)
 
     def test_fixture_setup_script_writes_settings(self):
+        import os
         import subprocess
+        import tempfile
 
-        proc = subprocess.run(
-            [sys.executable, "tests/lib/e2e_fixture_setup.py"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        with tempfile.TemporaryDirectory() as td:
+            settings = Path(td) / "studio_settings.local.json"
+            env = {
+                **os.environ,
+                "ANOMALY_STUDIO_E2E": "1",
+                "ANOMALY_STUDIO_E2E_SETTINGS": str(settings),
+            }
+            proc = subprocess.run(
+                [sys.executable, "tests/lib/e2e_fixture_setup.py"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            self.assertTrue(settings.is_file())
         cform = ROOT / "tests" / "fixtures" / "e2e_anomaly" / "gamedata" / "levels" / "l01_escape" / "level.cform"
         self.assertTrue(cform.is_file())
 

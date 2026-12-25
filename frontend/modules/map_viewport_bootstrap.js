@@ -14,9 +14,11 @@
 
 import { initMap3D } from "./map_viewport_init.js";
 import {
-  setOverviewData, setAllLevels, getAllLevels, escapeHtml, getCformMeshes,
+  setOverviewData, setAllLevels, getAllLevels, getOverviewData, escapeHtml, getCformMeshes,
 } from "./map_viewport_state.js";
-import { renderLevelList, renderAddonsPanel } from "./map_viewport_ui.js";
+import {
+  renderLevelList, renderAddonsPanel, renderMapViewportEmptyState, clearMapViewportEmptyState,
+} from "./map_viewport_ui.js";
 import { toggleMapLayers } from "./map_viewport_view.js";
 import { loadLevel3D } from "./map_viewport_level.js";
 
@@ -94,11 +96,24 @@ export async function initApp() {
     await loadLevel3D(initLvl);
   } else {
     const meta = document.getElementById('infoLevelMeta');
-    if (meta) meta.textContent = overviewError
-      ? `Level overview failed to load (${overviewError}). Nothing is shown; reload to retry -- do not change paths for this.`
-      : 'No levels found in the mounted data. Set the Anomaly / addon path in Settings, then pick a level on the left.';
+    const vfsMounted = getOverviewData()?.vfs_mounted !== false;
+    if (meta) {
+      meta.textContent = overviewError
+        ? `Level overview failed to load (${overviewError}). Nothing is shown; reload to retry -- do not change paths for this.`
+        : (vfsMounted
+          ? 'No levels found in the mounted data. Set the Anomaly / addon path in Settings, then pick a level on the left.'
+          : 'Anomaly .db0 VFS is not mounted. Open Settings, set the game path, and reload.');
+    }
     const badge = document.getElementById('currentLevelBadge');
     if (badge) badge.textContent = 'no level';
+    if (!overviewError) {
+      renderMapViewportEmptyState(
+        vfsMounted ? 'No level selected' : 'Game data not mounted',
+        vfsMounted
+          ? 'Pick a level from the list on the left once your Anomaly path is configured. Level geometry loads from packed .db0 archives.'
+          : 'Packed .db0 archives were not found for this session. Set the S.T.A.L.K.E.R. Anomaly 1.5.3 installation path in Settings, save, then reload Studio. Catalog triangle counts in the level list are reference-only until data is mounted.',
+      );
+    }
   }
   if (window.mapRenderer && window.mapScene && window.mapCamera) {
     window.mapRenderer.render(window.mapScene, window.mapCamera);
