@@ -7,6 +7,8 @@ _re_index
 anomaly_studio
 index/spawns_parsed
 exports/
+tmp/screenshot-harness/
+tmp/screenshot-harness-smoke-pytest/
 projects/*/autosave/
 projects/*/gamedata/
 projects/*/snapshots/
