@@ -230,7 +230,7 @@ check("toggleAutosave flips state, persists, shows EN toast", () => {
   assert.strictEqual(storage["anomaly_studio_autosave_enabled"], "true");
 });
 
-check("toggleAutosave RU language shows RU toast", () => {
+check("toggleAutosave with lang en and identity t shows EN toast", () => {
   resetWindow();
   const ui = createStudioAutosaveUI({
     storage: fakeStorage,

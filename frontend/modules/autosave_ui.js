@@ -20,8 +20,7 @@
  *   });
  *   ui.syncBadgeUI("14:32:01"); ui.toggleAutosave(); ui.startPeriodic();
  *
- * UI strings are English by default; RU is the experimental opt-in language
- * (read from the shared I18N_V010 dictionary via the injected `t`).
+ * UI strings are English-only in v0.2 (via the injected `t` hook, default identity).
  */
 
 "use strict";

@@ -83,6 +83,7 @@ jobs:
       - name: Node unit tests (tests/*_node_test.js)
         shell: bash
         run: |
+          set -euo pipefail
           shopt -s nullglob
           for f in tests/*_node_test.js; do
             base="$(basename "$f")"
@@ -90,6 +91,8 @@ jobs:
               echo "Skipping payload_decode_node_test.js (requires Python fixture dir argument)"
               continue
             fi
+            echo "Running $f"
+            node "$f"
           done
 
       # Ruff scope is deliberately narrow for now (see [tool.ruff] in

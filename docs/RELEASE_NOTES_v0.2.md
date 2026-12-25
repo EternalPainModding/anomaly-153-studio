@@ -17,7 +17,7 @@ This is **not** a finished SDK. Expect rough edges and unfinished features. Alwa
 
 ### How Anomaly Studio is built
 
-Human product direction and S.T.A.L.K.E.R. Anomaly domain decisions are combined with a structured AI-assisted engineering workflow: strict separation between implementation agents and independent read-only Lead Engineer audits, **1,569** automated unit/integration tests across Linux and Windows CI, and local live verification against vanilla S.T.A.L.K.E.R. Anomaly 1.5.3.
+Human product direction and S.T.A.L.K.E.R. Anomaly domain decisions are combined with a structured AI-assisted engineering workflow: strict separation between implementation agents and independent read-only Lead Engineer audits, **1,610** automated unit/integration tests across Linux and Windows CI, and local live verification against vanilla S.T.A.L.K.E.R. Anomaly 1.5.3.
 
 ### Platform & testing status
 
@@ -75,7 +75,7 @@ The default header shows these **six** tabs. Optional **Experimental Labs** tabs
 
 ## Verification
 
-- `python3 -m unittest discover -s tests` → **1569 ran, OK (skipped=22)**.
+- `python3 -m unittest discover -s tests` → **1610 ran, OK (skipped=22)**.
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**.
 - `node --check frontend/*.js frontend/modules/*.js` → exit 0.
 

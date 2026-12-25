@@ -18,12 +18,14 @@ TOKEN = "test-token-phase0"
 
 def req(method, path, body=None, headers=None):
     conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
-    conn.request(method, path, body=body, headers=headers or {})
-    resp = conn.getresponse()
-    data = resp.read()
-    hdrs = {k.lower(): v for k, v in resp.getheaders()}
-    conn.close()
-    return resp.status, hdrs, data
+    try:
+        conn.request(method, path, body=body, headers=headers or {})
+        resp = conn.getresponse()
+        data = resp.read()
+        hdrs = {k.lower(): v for k, v in resp.getheaders()}
+        return resp.status, hdrs, data
+    finally:
+        conn.close()
 
 
 class ApiSecurityTests(unittest.TestCase):
@@ -42,12 +44,24 @@ class ApiSecurityTests(unittest.TestCase):
                     return
             except OSError:
                 time.sleep(0.1)
+        cls._stop_server()
         raise RuntimeError("server did not start")
 
     @classmethod
+    def _stop_server(cls):
+        proc = getattr(cls, "proc", None)
+        if proc is None or proc.poll() is not None:
+            return
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+    @classmethod
     def tearDownClass(cls):
-        cls.proc.terminate()
-        cls.proc.wait(timeout=10)
+        cls._stop_server()
 
     def test_index_sets_httponly_cookie(self):
         status, hdrs, _ = req("GET", "/")
@@ -100,13 +114,18 @@ class ApiSecurityTests(unittest.TestCase):
                                     "X-Studio-Token": TOKEN})
         self.assertEqual(status, 400)
         conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
-        conn.putrequest("POST", "/api/quests/validate_graph")
-        conn.putheader("Content-Type", "application/json")
-        conn.putheader("X-Studio-Token", TOKEN)
-        conn.putheader("Content-Length", str(65 * 1024 * 1024))
-        conn.endheaders()
-        self.assertEqual(conn.getresponse().status, 413)
-        conn.close()
+        try:
+            conn.putrequest("POST", "/api/quests/validate_graph")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("X-Studio-Token", TOKEN)
+            conn.putheader("Content-Length", str(65 * 1024 * 1024))
+            conn.endheaders()
+            resp = conn.getresponse()
+            status = resp.status
+            resp.read()
+            self.assertEqual(status, 413)
+        finally:
+            conn.close()
 
     def test_qa_and_missing_features(self):
         auth = {"X-Studio-Token": TOKEN}

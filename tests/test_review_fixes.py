@@ -429,6 +429,7 @@ class LowSeverityCleanupTests(unittest.TestCase):
         return status, data
 
     def test_pack_db_timeout_returns_504_instead_of_500(self):
+        import export_service
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             src = root / "unpacked" / "configs"
@@ -436,8 +437,12 @@ class LowSeverityCleanupTests(unittest.TestCase):
             with mock.patch.multiple(
                     __import__("server"), ROOT=root,
                     UNPACKED_DIR=root / "unpacked"), \
+                    mock.patch.object(
+                        export_service, "run_preflight_check",
+                        return_value={"ok": True, "checks": [], "summary": {},
+                                      "errors": [], "warnings": []}), \
                     mock.patch(
-                        "server.subprocess.run",
+                        "routes.export_preflight.subprocess.run",
                         side_effect=subprocess.TimeoutExpired("pack", 120)):
                 status, data = self._call(
                     "POST", "/api/pack_db",
