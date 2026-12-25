@@ -1597,3 +1597,14 @@ Re-ran the committed M5.1 matrix against the current checkout to confirm nothing
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (exit 0)
 - `node --check frontend/*.js frontend/modules/*.js` → clean
 - `docs/REVIEW_INBOX.md` has zero open `[ ]`/`[~]` P0/P1 items (all `[x]`).
+
+## This round (Fri Dec 25 2026) — state re-confirmed; nothing new to advance
+
+Re-verified the blocked state above (unchanged):
+- `python3 -m unittest discover -s tests` → **OK (skipped=1), 0 failed** (exit 0)
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (exit 0)
+- `node --check frontend/*.js frontend/modules/*.js` → clean (exit 0)
+- `AnomalyStudio.exe` + `tools/win_runtime/` still absent → M4.3 Windows archive build externally blocked.
+- `docs/REVIEW_INBOX.md` zero open `[ ]`/`[~]` P0/P1 items.
+
+No code changed, no new tests added, nothing fabricated. M4.3 stays `[~]` (externally blocked on Nils' Windows artifacts); M5.1 stays `[~]` (functional Playwright slices green across the 7-resolution matrix, visual screenshot overlap/clipping inspection deferred to Grok after Fri 2026-12-25 13:17 — I must not open PNGs). Per strict top-to-bottom order, no later milestone can start while M4.3 is `[~]`.
