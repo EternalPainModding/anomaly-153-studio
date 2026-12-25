@@ -41,7 +41,7 @@ button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid 
 .list-item.selected{background:var(--accent-soft);border-left:3px solid var(--accent)}
 .list-item .sub{color:#a3a49b}
 .viewport-container{background:#1d2123}
-.viewport-toolbar,.toolbar{position:static!important;max-height:none;overflow:visible;background:#2c3134!important;border:0;border-bottom:1px solid #3a3f42;border-radius:0;padding:6px 8px;gap:5px;flex-shrink:0;scrollbar-width:thin}
+/* Toolbar layout/overflow: studio_design_system.css (load order — do not duplicate) */
 .viewport-toolbar label,.toolbar label{background:#32373b;border:1px solid #42474a;border-radius:6px;padding:3px 7px}
 input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 .stat-card{background:#2c3134;border-color:#42474a;border-radius:8px}
@@ -65,21 +65,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 ::-webkit-scrollbar-track{background:#232729}
 ::-webkit-scrollbar-thumb{background:#333;border-radius:6px;border:2px solid #232729}
 ::-webkit-scrollbar-thumb:hover{background:#6f5227}
-@media (max-width:1280px){
-  .brand span.badge{display:none}
-  .sidebar{width:225px!important}.sidebar-right{width:255px!important}
-  .viewport-toolbar,.toolbar{max-height:92px}
-}
 @media (max-width:1024px){
-  header{padding:5px 8px!important}
-  .brand{font-size:12px}
-  .nav-tabs{order:3;width:100%;overflow-x:auto;flex-wrap:nowrap}
-  .nav-btn{white-space:nowrap}
-  .header-right{margin-left:auto}
-  #addonSelector{max-width:150px}
-  .sidebar{width:195px!important;min-width:175px}
-  .sidebar-right{width:220px!important;min-width:195px}
-  .viewport-toolbar,.toolbar{max-height:82px}
   #studioConsoleBody{font-size:11px!important}
 }
 @media (max-width:760px){

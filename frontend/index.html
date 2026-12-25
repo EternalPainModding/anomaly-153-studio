@@ -51,7 +51,7 @@
     <div class="search-box">
       <input type="text" id="levelSearch" data-i18n-placeholder="search_level" placeholder="Search level (e.g. pripyat, zaton)..." oninput="filterLevels()" />
     </div>
-    <div id="levelList" class="list-scroll" style="max-height: 36%;"></div>
+    <div id="levelList" class="list-scroll"></div>
 
     <div class="panel-header">
       <span data-i18n="spawns_header">Level Spawns</span>
@@ -66,13 +66,13 @@
       <span>Placed Objects</span>
       <span id="placedCountBadge">0</span>
     </div>
-    <div id="placedList" class="list-scroll" style="max-height: 22%;"></div>
+    <div id="placedList" class="list-scroll"></div>
 
     <div class="panel-header" style="cursor:pointer;" onclick="window.toggleMarkerCategoryMenu?.()">
       <span>Marker Categories</span>
       <span id="markerCategoryStatus" style="color:var(--text-muted);font-size:10px;"></span>
     </div>
-    <div id="markerCategory" class="list-scroll" style="display:none;max-height:26%;">
+    <div id="markerCategory" class="list-scroll" style="display:none;">
       <div style="font-size:10px;color:var(--text-muted);padding:4px 8px;">Show 3D markers/meshes per entity category</div>
       <label style="display:block;font-size:11px;padding:2px 8px;"><input type="checkbox" checked onchange="window.toggleMarkerCategory?.('transitions')" id="chkMarker-transitions" /> Transitions</label>
       <label style="display:block;font-size:11px;padding:2px 8px;"><input type="checkbox" checked onchange="window.toggleMarkerCategory?.('smart')" id="chkMarker-smart" /> Smart Terrains</label>
@@ -104,7 +104,7 @@
   </div>
 
   <div class="viewport-container">
-    <div class="viewport-toolbar" style="position:absolute;top:10px;left:10px;right:10px;z-index:10;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px;overflow-x:auto;">
+    <div class="viewport-toolbar">
       <!-- GROUP: View — geometry & entity layer visibility -->
       <div class="tgroup" data-group="view" style="position:relative;display:inline-flex;align-items:center;gap:4px;">
         <button class="btn" id="btnToggleLayerMenu" onclick="window.toggleStudioMenu?.('layerDropdownMenu')" title="Toggle visible 3D layers (Shortcut: V)">Layers & Visibility</button>

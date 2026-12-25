@@ -42,16 +42,8 @@ header {
   display: flex !important;
 }
 
-.sidebar, .sidebar-right {
-  flex-shrink: 0;
-  min-width: 240px;
-  max-width: 28vw;
-  overflow-y: auto;
-}
-
-@media (max-width: 1400px) {
-  .sidebar { width: 260px !important; }
-  .sidebar-right { width: 290px !important; }
+/* Sidebar widths / scroll: studio_design_system.css (+ #tab-map outliner) */
+@media (max-width: 1440px) {
   .nav-btn { padding: 4px 8px !important; font-size: 11px !important; }
 }
 
@@ -62,11 +54,8 @@ header {
    sidebars, toolbar in flow (scrollable, never overlaying the map),
    HUD hidden. Only truly narrow windows stack vertically. */
 @media (max-width: 1280px) {
-  .sidebar { width: 230px !important; }
-  .sidebar-right { width: 260px !important; }
   .viewport-toolbar {
     position: static !important;
-    max-height: 96px;
     overflow-y: auto;
     flex-shrink: 0;
   }
@@ -74,8 +63,6 @@ header {
 }
 
 @media (max-width: 1024px) {
-  .sidebar { width: 200px !important; min-width: 180px; }
-  .sidebar-right { width: 225px !important; min-width: 200px; }
   .viewport-container {
     flex: 1 1 auto;
     min-width: 0;
@@ -85,7 +72,6 @@ header {
     flex: 1 1 auto;
     min-height: 240px;
   }
-  .viewport-toolbar { max-height: 84px; }
   header { padding: 4px 8px !important; }
   .brand span.badge { display: none; }
 }
@@ -228,7 +214,6 @@ textarea, .search-box textarea, textarea.code-editor {
 }
 .sidebar, .sidebar-right {
   resize: horizontal;
-  overflow: auto;
 }
 /* === STRICT DARK MODE & HIGH-CONTRAST READABILITY (LINUX + WINDOWS) === */
 :root, html, body {
