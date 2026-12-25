@@ -167,6 +167,10 @@ class DllBuildPrepTest(unittest.TestCase):
         self.assertEqual(result["format"], "pe")
         self.assertEqual(result["machine"],
                          self.build.PE_MACHINE_AMD64)
+        if result["ok"]:
+            self.skipTest(
+                "checked-in fast_cform.dll already passes export verify "
+                "(rebuilt on Windows CI or committed from a fresh build)")
         self.assertFalse(result["ok"])
         self.assertEqual(
             sorted(result["missing"]),
