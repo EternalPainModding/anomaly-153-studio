@@ -939,8 +939,8 @@ end
 
 local function on_game_load()
     if level.name() ~= LEVEL_NAME then return end
-    printf("[Anomaly Studio] Registered Smart Terrain %s on %s (LVID=%d, GVID=%d, chains=%d)",
-        SMART_NAME, LEVEL_NAME, CENTER_LVID, CENTER_GVID, #{len(resolved_chains)})
+    printf("[Anomaly Studio] Registered Smart Terrain %s on %s (LVID=%s, GVID=%s, chains=%s)",
+        SMART_NAME, LEVEL_NAME, tostring(CENTER_LVID), tostring(CENTER_GVID), tostring(#{len(resolved_chains)}))
 end
 
 function on_game_start()

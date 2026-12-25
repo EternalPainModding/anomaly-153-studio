@@ -193,6 +193,7 @@
           <div style="display:flex;gap:4px;margin-bottom:8px;">
             <button class="btn primary" id="qSubTabStory" style="flex:1;padding:6px;font-size:11px;">Quests & Story</button>
             <button class="btn" id="qSubTabDialogs" style="flex:1;padding:6px;font-size:11px;">Dialogs</button>
+            <button class="btn" id="btnNewDialog" style="padding:4px 9px;font-size:11px;border-color:#51583b;color:#a9b287;display:none;" title="Add a new custom dialog phrase on the dialog canvas">+ New Dialog</button>
             <button class="btn" id="qSubTabTips" style="flex:1;padding:6px;font-size:11px;">Loadscreen Tips</button>
           </div>
           <div id="qCampaignBox">

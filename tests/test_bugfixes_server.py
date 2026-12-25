@@ -242,7 +242,7 @@ class FrontendStaticTests(unittest.TestCase):
 
     def test_dialog_save_checks_response_and_shows_error(self):
         src = self._read("modules/quest_graph_inspector.js")
-        self.assertIn('fetch("/api/quests/save"', src)
+        self.assertIn('fetch("/api/quests/dialog/save"', src)
         self.assertIn("Save failed:", src)
 
     def test_item_cloner_offers_only_valid_templates(self):

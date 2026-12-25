@@ -211,6 +211,10 @@ def handle_post(handler, path, body) -> bool:
         handler.send_service_json(_quest_logic_service().save_quest_and_text(body))
         return True
 
+    if path == "/api/quests/dialog/save":
+        handler.send_service_json(_quest_logic_service().save_project_dialog(body))
+        return True
+
     if path == "/api/quests/save":
         # Dialog-phrase inspector (studio_pro_tabs.js) posts the whole
         # dialog node; map it onto the existing save path instead of

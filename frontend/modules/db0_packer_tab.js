@@ -132,7 +132,7 @@ export async function runUnifiedPreFlight() {
  * M3.5: Build a Mod Organizer 2 / ModDB ready .zip export for the current
  * project. Gated by the unified pre-flight check so no unverified archive
  * is ever produced. POSTs /api/quests/export_mod (build_moddb_addon_zip)
- * which writes a real gamedata/ hierarchy zip under exports/ and returns a
+ * which writes a real gamedata/ hierarchy zip (Settings → mods output path, or exports/) and returns a
  * download URL, then triggers a browser download of that file.
  */
 async function buildMo2Zip() {

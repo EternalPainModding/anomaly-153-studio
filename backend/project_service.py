@@ -510,7 +510,7 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
         "        end",
         "    end",
         "    if spawned_now > 0 and printf then",
-        f"        printf(\"[Anomaly Studio] Project '%s': spawned %d entity/entities via %s\", '{pid}', spawned_now, STORAGE_KEY)",
+        f"        printf(\"[Anomaly Studio] Project '%s': spawned %s entity/entities via %s\", '{pid}', tostring(spawned_now), STORAGE_KEY)",
         "    end",
         "    return spawned_now",
         "end",
@@ -898,8 +898,15 @@ def simulate_lua_spawn_script(project_id: Optional[str] = None) -> Dict[str, Any
     end
 
     function printf(fmt, ...)
-        local ok, msg = pcall(string.format, fmt, ...)
-        table.insert(_SIM_LOGS, ok and msg or tostring(fmt))
+        local out = tostring(fmt or "")
+        local i = 1
+        for _, v in ipairs({...}) do
+            local pos = string.find(out, "%%s", i, true)
+            if not pos then break end
+            out = string.sub(out, 1, pos - 1) .. tostring(v) .. string.sub(out, pos + 2)
+            i = pos + #tostring(v) + 1
+        end
+        table.insert(_SIM_LOGS, out)
     end
     """
 

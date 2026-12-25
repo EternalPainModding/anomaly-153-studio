@@ -148,6 +148,34 @@ def run_preflight_check(
                 shutil.copytree(gd_dir, staging_gd, symlinks=True,
                                 dirs_exist_ok=True)
 
+            preflight_state = spawn_check_state if spawn_check_state is not None else state
+            mod_name = str(payload.get("mod_name") or "Anomaly_Studio_Custom_Mod")
+            try:
+                import export_collector  # deferred
+                ep = export_collector.collect_project_export_payload(
+                    project=project,
+                    state=preflight_state,
+                    projects_dir=projects_dir,
+                    mod_name=mod_name,
+                    level=level,
+                    quest_edits_legacy=quest_edits_snapshot,
+                    root_dir=projects_dir.parent,
+                )
+                for w in ep.get("warnings") or []:
+                    warnings.append(w)
+                for e in ep.get("errors") or []:
+                    errors.append(e)
+                export_collector.apply_export_payload_to_gamedata(staging_gd, ep)
+            except Exception as exc:  # pragma: no cover - defensive
+                _merge("bundle", {
+                    "ok": False,
+                    "errors": [{"severity": "ERROR",
+                                "code": "PREFLIGHT_COLLECTOR_FAILED",
+                                "message_en": f"Export collector failed: {exc}",
+                                "message_ru": f"Export collector failed: {exc}"}],
+                    "warnings": [],
+                })
+
             # 3. Bundle: spawn overrides + quest items + LTX/DLTX overrides
             try:
                 import export_bundle  # deferred: avoids circular import
