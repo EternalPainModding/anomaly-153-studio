@@ -276,6 +276,28 @@ def _normalize_anomaly_root_uncached(raw_path: str) -> str:
     return str(p)
 
 
+def resolve_mods_output_path(
+    raw: object,
+    studio_root: Path | str,
+    *,
+    default: Path | str | None = None,
+) -> Path:
+    """Resolve configured mods output dir relative to *studio_root*, not cwd."""
+    base = Path(studio_root).resolve()
+    fallback = (
+        Path(default).resolve() if default is not None else (base / "exports")
+    )
+    text = str(raw or "").strip()
+    if not text:
+        return fallback
+    p = Path(text).expanduser()
+    if not p.is_absolute():
+        p = (base / p).resolve()
+    else:
+        p = p.resolve()
+    return p
+
+
 def validate_paths(
     anomaly_path: str,
     mo2_path: str,

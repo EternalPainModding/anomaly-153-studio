@@ -513,10 +513,12 @@ def export_project_to_db0(
             }
 
         exports_dir.mkdir(parents=True, exist_ok=True)
+        studio_root = projects_dir.parent
         try:
             custom_out_dir = exa.validate_write_target(
-                st.get("mods_output_path") or exports_dir,
-                allowed_roots=[exports_dir, projects_dir.parent],
+                settings_service.resolve_mods_output_path(
+                    st.get("mods_output_path"), studio_root, default=exports_dir),
+                allowed_roots=[exports_dir, studio_root],
                 purpose="mods_output_path")
         except WriteTargetError as exc:
             validation["warnings"].append({

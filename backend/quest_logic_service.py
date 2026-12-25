@@ -1053,7 +1053,8 @@ def build_moddb_addon_zip(payload: dict) -> dict:
     zip_filename = f"{safe_name}_v{version}.zip"
     try:
         custom_out = validate_write_target(
-            st_cfg.get("mods_output_path") or exports_dir,
+            _settings.resolve_mods_output_path(
+                st_cfg.get("mods_output_path"), ROOT, default=exports_dir),
             allowed_roots=[exports_dir, ROOT],
             purpose="mods_output_path")
     except WriteTargetError:
