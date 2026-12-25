@@ -982,7 +982,11 @@ def reference_validation(gd_dir: Path, level: str = "l01_escape",
     for check in result.get("checks", []):
         for message in check.get("errors", []):
             if check.get("id") == "ogf_visual_check":
-                m = re.search(r"OGF-Mesh '([^']+)'", str(message))
+                m = re.search(
+                    r"OGF[- ]mesh '([^']+)'",
+                    str(message),
+                    re.IGNORECASE,
+                )
                 # Curated quest-item templates use verified vanilla
                 # visuals: the game archives provide the mesh even
                 # when no installation is indexed here.

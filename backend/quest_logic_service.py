@@ -14,18 +14,26 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_root import get_studio_root  # noqa: E402
-from atomic_io import atomic_output_path, atomic_write_bytes, atomic_write_text  # noqa: E402
+from atomic_io import (  # noqa: E402
+    atomic_copy_file,
+    atomic_output_path,
+    atomic_write_bytes,
+    atomic_write_text,
+)
 import project_scope  # noqa: E402
 import quest_pin_schema  # noqa: E402
 from parser_caps import glob_capped, read_text_capped  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
+    WriteTargetError,
     escape_xml_attr,
     escape_xml_text,
+    is_within,
     safe_join,
     sanitize_component,
     sanitize_ltx_value,
     validate_identifier,
+    validate_write_target,
 )
 
 logger = logging.getLogger(__name__)
@@ -431,6 +439,42 @@ def get_dialog_graph(dialog_id: str):
         "inf_trade_buy_transition": "inf_trader_buy_transitions",
     }
     dialog_id = alias_map.get(dialog_id, dialog_id)
+    active_project = project_scope.active_project_id()
+    try:
+        import autosave_service as _as
+        with _as._STATE_LOCK:
+            st = dict(_as.CURRENT_STATE)
+    except Exception:
+        st = {}
+    dialog_edits = st.get("dialog_edits")
+    if isinstance(dialog_edits, dict):
+        dentry = dialog_edits.get(dialog_id)
+        if isinstance(dentry, dict) and project_scope.belongs_to(dentry, active_project):
+            nodes = dentry.get("nodes")
+            if isinstance(nodes, list) and nodes:
+                return {
+                    "ok": True,
+                    "dialog_id": dialog_id,
+                    "source": "project",
+                    "nodes": nodes,
+                    "edges": dentry.get("edges") or [],
+                    "compiled_ltx": dentry.get("compiled_ltx") or "",
+                    "is_dialog": True,
+                }
+    graphs = st.get("graphs")
+    gkey = f"dialog:{dialog_id}"
+    if isinstance(graphs, dict) and isinstance(graphs.get(gkey), dict):
+        entry = graphs[gkey]
+        if project_scope.belongs_to(entry, active_project):
+            return {
+                "ok": True,
+                "dialog_id": dialog_id,
+                "source": "project_graph",
+                "nodes": entry.get("nodes") or [],
+                "edges": entry.get("edges") or [],
+                "compiled_ltx": "",
+                "is_dialog": True,
+            }
     en_st = load_string_tables("eng")
     ru_st = load_string_tables("rus")
     gp_dir = CONFIGS / "gameplay"
@@ -532,6 +576,73 @@ def get_dialog_graph(dialog_id: str):
         "compiled_ltx_returned_chars": 0,
         "compiled_ltx_truncated": False,
         "truncated": False,
+    }
+
+
+def save_project_dialog(payload: dict) -> dict:
+    """Persist a project-authored dialog (``dialog_edits`` store)."""
+    dialog_id = str(payload.get("dialog_id") or payload.get("id") or "").strip()
+    if not dialog_id:
+        return {"ok": False, "error": "dialog_id is required"}
+    nodes = payload.get("nodes")
+    if not isinstance(nodes, list):
+        return {"ok": False, "error": "nodes must be a list"}
+    edges = payload.get("edges") if isinstance(payload.get("edges"), list) else []
+    active_project = project_scope.active_project_id()
+    try:
+        import autosave_service as _as
+        with _as._STATE_LOCK:
+            edits = _as.CURRENT_STATE.setdefault("dialog_edits", {})
+            if not isinstance(edits, dict):
+                edits = {}
+                _as.CURRENT_STATE["dialog_edits"] = edits
+            edits[dialog_id] = {
+                "dialog_id": dialog_id,
+                "nodes": nodes,
+                "edges": edges,
+                project_scope.PROJECT_TAG: active_project,
+            }
+        _as._persist_autosave("Save project dialog", "Save project dialog")
+    except Exception as exc:
+        return {"ok": False, "error": f"Could not save dialog: {exc}"}
+
+    dialog_bundle = None
+    try:
+        import dialog_dxml_linker_service as _linker
+        phrases = []
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            pid = str(node.get("phrase_id") or node.get("id", "")).replace("phr_", "")
+            phrases.append({
+                "id": pid or "0",
+                "text_en": node.get("descr_text") or node.get("title_text") or "",
+                "text_ru": node.get("descr_ru") or node.get("title_ru") or "",
+                "next": node.get("next") or [],
+            })
+        dialog_bundle = _linker.build_safe_dialog_bundle({
+            "mod_slug": re.sub(r"[^a-z0-9_]+", "_", dialog_id.lower())[:48] or "custom",
+            "write_files": False,
+            "dialogs": [{"id": dialog_id, "phrases": phrases}],
+        })
+        proj_gd = safe_join(ROOT / "projects", active_project, "gamedata")
+        for rel_path, content in (dialog_bundle.get("files") or {}).items():
+            rel = rel_path.replace("\\", "/")
+            if rel.startswith("gamedata/"):
+                rel = rel[len("gamedata/"):]
+            target = safe_join(proj_gd, rel)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            enc = "utf-8" if rel.endswith(".script") else "cp1251"
+            atomic_write_bytes(target, content.encode(enc, errors="replace"))
+    except Exception as exc:
+        logger.warning("Dialog bundle write for %s failed: %s", dialog_id, exc, exc_info=True)
+
+    return {
+        "ok": True,
+        "dialog_id": dialog_id,
+        "project": active_project,
+        "phrase_count": len(nodes),
+        "dialog_bundle_ok": bool(dialog_bundle and dialog_bundle.get("ok")),
     }
 
 
@@ -743,23 +854,30 @@ def _save_quest_and_text_locked(payload: dict):
 
     atomic_write_text(custom_file, json.dumps(overrides, indent=2, ensure_ascii=False), backup=True)
 
-    # Also write valid Anomaly string table XML files in
-    # configs/text/{eng,rus}/st_anomaly_studio_custom.xml
+    # Project-scoped string tables only (never mutate VFS mount cache).
     xml_paths = {}
-    for lang in ("eng", "rus"):
-        st_out = CONFIGS / "text" / lang / "st_anomaly_studio_custom.xml"
-        xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>', '<string_table>']
-        for sid, svals in overrides["strings"].items():
-            if not isinstance(svals, dict):
-                continue
-            if overrides["string_projects"].get(sid, active_project) != active_project:
-                continue  # other project's strings stay out of this XML
-            xml_lines.append(f'  <string id="{escape_xml_attr(sid)}">')
-            xml_lines.append(f'    <text>{escape_xml_text(svals.get(lang, "") or "")}</text>')
-            xml_lines.append('  </string>')
-        xml_lines.append('</string_table>')
-        atomic_write_bytes(st_out, "\n".join(xml_lines).encode("cp1251", "replace"))
-        xml_paths[lang] = str(st_out)
+    try:
+        import project_service as _ps
+        proj_gd = safe_join(_ps.PROJECTS_DIR, active_project, "gamedata")
+        for lang in ("eng", "rus"):
+            st_out = safe_join(proj_gd, "configs", "text", lang,
+                               "st_anomaly_studio_custom.xml")
+            st_out.parent.mkdir(parents=True, exist_ok=True)
+            xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>', '<string_table>']
+            for sid, svals in overrides["strings"].items():
+                if not isinstance(svals, dict):
+                    continue
+                if overrides["string_projects"].get(sid, active_project) != active_project:
+                    continue
+                xml_lines.append(f'  <string id="{escape_xml_attr(sid)}">')
+                xml_lines.append(f'    <text>{escape_xml_text(svals.get(lang, "") or "")}</text>')
+                xml_lines.append('  </string>')
+            xml_lines.append('</string_table>')
+            atomic_write_bytes(st_out, "\n".join(xml_lines).encode("cp1251", "replace"))
+            xml_paths[lang] = str(st_out)
+    except Exception:
+        logger.warning("Could not write project string tables for %s",
+                       active_project, exc_info=True)
 
     # Caches are updated only AFTER the disk writes succeeded (audit
     # fix: STRING_CACHE used to be mutated before the write, so a
@@ -929,10 +1047,27 @@ def build_moddb_addon_zip(payload: dict) -> dict:
     author = (payload.get("author") or "EternalPain / EternalPain  / Anomaly Studio 1.5.3").strip()
     description = (payload.get("description") or "Created with S.T.A.L.K.E.R. Anomaly 1.5.3 Studio").strip()
 
+    import settings_service as _settings
+    st_cfg = _settings.load_settings()
     exports_dir = ROOT / "exports"
     version = sanitize_component(version, fallback="1.0.0")
     zip_filename = f"{safe_name}_v{version}.zip"
-    zip_path = safe_join(exports_dir, zip_filename)
+    resolved_out = _settings.resolve_mods_output_path(
+        st_cfg.get("mods_output_path"), ROOT, default=exports_dir)
+    # Cached settings may still reference the real studio exports dir while
+    # tests patch ROOT; remap so MO2 zips stay under the active studio tree.
+    if (not is_within(resolved_out, ROOT)
+            and resolved_out.resolve() == _settings.EXPORTS_DIR.resolve()):
+        resolved_out = exports_dir
+    try:
+        custom_out = validate_write_target(
+            resolved_out,
+            allowed_roots=[exports_dir, ROOT],
+            purpose="mods_output_path")
+    except WriteTargetError:
+        custom_out = exports_dir
+    custom_out.mkdir(parents=True, exist_ok=True)
+    zip_path = safe_join(custom_out, zip_filename)
 
     warnings = []
     # ---- Collect & validate everything before opening the zip ----
@@ -1072,6 +1207,37 @@ def build_moddb_addon_zip(payload: dict) -> dict:
     active_project = project_scope.active_project_id()
     files_to_include = []  # (source_path, arcname)
     generated_to_include = []  # (arcname, bytes)
+
+    # Unified export collector (.db0 / pre-flight parity)
+    if not single_qid:
+        try:
+            import autosave_service as _as
+            import export_collector as _ec
+            with _as._STATE_LOCK:
+                st_export = dict(_as.CURRENT_STATE)
+            export_level = str(payload.get("level") or st_export.get("active_level") or "l01_escape")
+            ep = _ec.collect_project_export_payload(
+                project=active_project,
+                state=st_export,
+                projects_dir=ROOT / "projects",
+                mod_name=safe_name,
+                level=export_level,
+                root_dir=ROOT,
+            )
+            warnings.extend(
+                w.get("message_en", str(w)) for w in (ep.get("warnings") or []) if isinstance(w, dict))
+            gfiles = ep.get("gamedata_files") or {}
+            if isinstance(gfiles, dict):
+                arc_index = {arc: data for arc, data in generated_to_include}
+                tasks_rel = ep.get("tasks_ltx_rel")
+                for rel, data in gfiles.items():
+                    if rel == tasks_rel and not custom_ltx_blocks:
+                        continue
+                    arc = f"gamedata/{rel}".replace("\\", "/")
+                    arc_index[arc] = data
+                generated_to_include = list(arc_index.items())
+        except Exception as exc:
+            warnings.append(f"Unified export collector failed ({type(exc).__name__}: {exc})")
     # Scoped string tables generated from the overrides store (the
     # mount XML is a global cache and may hold other projects' ids).
     overrides_file = INDEX_DIR / "quests_custom_overrides.json"
@@ -1291,32 +1457,13 @@ Manual Installation:
 1. Extract the `gamedata` folder from `{zip_filename}` directly into your
    S.T.A.L.K.E.R. Anomaly 1.5.3 root folder.
 
-[DE] BESCHREIBUNG & INSTALLATION (ModDB / Mod Organizer 2 / Manuell)
----------------------------------------------------------------------------
-Installation über Mod Organizer 2 (MO2) — Empfohlen:
-1. In MO2 auf "Mod aus Archiv installieren" klicken und `{zip_filename}` wählen.
-2. Haken bei `{mod_name}` setzen und Anomaly 1.5.3 starten!
-
-Manuelle Installation:
-1. Den Ordner `gamedata` aus dem Archiv direkt in das Anomaly-1.5.3-Hauptverzeichnis entpacken.
-
-[RU] ОПИСАНИЕ И УСТАНОВКА (ModDB / Mod Organizer 2 / Вручную)
----------------------------------------------------------------------------
-Установка через Mod Organizer 2 (MO2):
-1. Установите архив `{zip_filename}` через MO2 и активируйте мод в списке.
-2. Либо распакуйте папку `gamedata` в корневую директорию S.T.A.L.K.E.R. Anomaly 1.5.3.
-
-
 ===========================================================================
 CREDITS & ACKNOWLEDGMENTS
 ---------------------------------------------------------------------------
 - Mod Author / Creator: {author}
-- Built with: S.T.A.L.K.E.R. Anomaly 1.5.3 Studio — Zone 3D Director & Visueller Node-Graph (Open-Source Project by EternalPain / EternalPain )
+- Built with: S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (Open-Source, MIT)
 - Original S.T.A.L.K.E.R. Universe & X-Ray Engine: GSC Game World
-- S.T.A.L.K.E.R. Anomaly 1.5.3 & X-Ray Monolith Engine: Anomaly Development Team
-- AI Transparency Disclosure (DE/EN/RU): Built & generated with AI assistance
-  (REA / Grok Bot, Clerk-01..10 & local Qwen2.5-Coder via Ollama), directed by
-  EternalPain / EternalPain . (Hinweis: KI-generiertes / KI-unterstütztes Toolkit & Mod-Paket).
+- S.T.A.L.K.E.R. Anomaly 1.5.3: Anomaly Development Team
 ===========================================================================
 
 Included Files ({len(included_files) + 1}):
@@ -1328,10 +1475,17 @@ Included Files ({len(included_files) + 1}):
         return {"ok": False, "error": f"Zip export failed: {exc}",
                 "warnings": warnings}
 
+    if custom_out.resolve() != exports_dir.resolve():
+        try:
+            atomic_copy_file(zip_path, safe_join(exports_dir, zip_filename), backup=True)
+        except OSError:
+            logger.warning("Could not mirror MO2 zip to exports/", exc_info=True)
+
     result = {
         "ok": True,
         "zip_filename": zip_filename,
         "zip_path": str(zip_path),
+        "output_zip": str(zip_path),
         "download_url": f"/api/quests/download_mod/{zip_filename}",
         "size_bytes": zip_path.stat().st_size,
         "included_files": included_files,
@@ -1461,16 +1615,25 @@ def compile_zone_director_to_anomaly_files(lvl_data: dict) -> dict:
                     "Invalid zone trigger_cond %r, using on_actor_inside", cond
                 )
                 cond = "on_actor_inside"
-            logic_lines.append(f"{cond} = nil {{{info_out}}}{action_str}\n")
+            cond_body = f"{{=actor_alive}} {info_out}"
+            if action_str.strip():
+                cond_body = f"{cond_body}{action_str}"
+            logic_lines.append(f"{cond} = {cond_body}\n")
 
         elif etype == "waypoint":
-            next_wps = [t for t in linked_targets if t.get("type") == "waypoint"]
-            next_wp_id = _zone_safe_id(next_wps[0]["id"], "nil") if next_wps else "nil"
+            walk_sec = f"zone_{lvl}_{eid}_walk"
             logic_lines.append(f"; --- 3D Waypoint: {name} ({sanitize_ltx_value(e.get('wp_behavior', 'MOVE'))}) at ({pos[0]:.2f}, {pos[1]:.2f}, {pos[2]:.2f}) LVID={lvid} GVID={gvid} ---")
+            logic_lines.append(f"[{walk_sec}]")
+            px, py, pz = (float(pos[0]), float(pos[1]), float(pos[2]))
+            logic_lines.append(f"pt0 = {px:.3f},{py:.3f},{pz:.3f}")
+            next_wps = [t for t in linked_targets if t.get("type") == "waypoint"]
+            for wi, wp in enumerate(next_wps[:8], start=1):
+                wpos = wp.get("pos", [px, py, pz])
+                logic_lines.append(
+                    f"pt{wi} = {float(wpos[0]):.3f},{float(wpos[1]):.3f},{float(wpos[2]):.3f}")
             logic_lines.append(f"[walker@zone_{eid}]")
-            logic_lines.append(f"path_walk = zone_{lvl}_{eid}_walk")
-            logic_lines.append(f"def_state_moving1 = {sanitize_ltx_value(e.get('move_state', 'patrol'))}")
-            logic_lines.append(f"NextWaypoint = {next_wp_id}\n")
+            logic_lines.append(f"path_walk = {walk_sec}")
+            logic_lines.append(f"def_state_moving = {sanitize_ltx_value(e.get('move_state', 'patrol'))}\n")
 
     return {
         "tm_ltx": "\n".join(tm_lines),

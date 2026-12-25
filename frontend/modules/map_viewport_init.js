@@ -76,7 +76,7 @@ export function initMap3D() {
   window.mapCamera = mapCamera = new THREE.PerspectiveCamera(60, initMw / initMh, 1.0, 5000);
   mapCamera.position.set(0, 140, 220);
 
-  mapRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  mapRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   mapRenderer.outputEncoding = THREE.sRGBEncoding;
   mapRenderer.toneMapping = THREE.ACESFilmicToneMapping;
   mapRenderer.toneMappingExposure = 1.25;

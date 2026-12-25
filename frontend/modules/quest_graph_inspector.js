@@ -263,10 +263,15 @@ export async function selectBlueprintNode(n) {
       renderBlueprintGraph();
       const msgEl = document.getElementById("qiSaveMsg");
       try {
-        const res = await fetch("/api/quests/save", {
+        const dialogId = state.currentGraph?.dialog_id || state.currentGraph?.campaign || "dlg_custom";
+        const res = await fetch("/api/quests/dialog/save", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(n),
+          body: JSON.stringify({
+            dialog_id: dialogId,
+            nodes: state.currentGraph?.nodes || [],
+            edges: state.currentGraph?.edges || [],
+          }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.ok === false) {

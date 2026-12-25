@@ -120,9 +120,9 @@ export const CAT_NAMES = [
   'Terrain & Roads (CFORM)',
   'Buildings, Walls, Roofs & Props (CFORM)',
   'Water Surface (CFORM)',
-  'Baum-Geometrie (CFORM)',
-  'Busch-Kollisionskapsel (CFORM)',
-  'Unsichtbare Level-Grenze / Fake-Wall (CFORM)'
+  'Tree geometry (CFORM)',
+  'Bush collision capsule (CFORM)',
+  'Invisible level boundary / fake wall (CFORM)'
 ];
 
 // ---------------------------------------------------------------------------

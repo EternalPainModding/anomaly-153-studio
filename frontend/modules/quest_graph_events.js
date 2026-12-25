@@ -46,6 +46,13 @@ function wireQuestTabEvents() {
     if (bpView) bpView.style.display = mode === "tips" ? "none" : "block";
     if (lsPanel) lsPanel.style.display = mode === "tips" ? "block" : "none";
     if (campBox) campBox.style.display = mode === "story" ? "block" : "none";
+    const btnNewDialog = document.getElementById("btnNewDialog");
+    const showDialogBtn = mode === "dialogs";
+    if (btnNewDialog) btnNewDialog.style.display = showDialogBtn ? "inline-block" : "none";
+    ["btnAddQuestNode", "btnAddConditionNode", "btnAddActionNode"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = mode === "story" ? "inline-block" : "none";
+    });
     renderQuestSidebarList();
     if (mode === "tips") renderLoadscreenTipsList();
     if (mode === "story") {
@@ -108,7 +115,7 @@ function wireQuestTabEvents() {
   // (same collision-free placement, same undo snapshot).
   async function addBlueprintNode(kind = "quest") {
     if (!["quest", "condition", "action"].includes(kind)) return null;
-    if (state.activeSubTab !== "story") {
+    if (kind !== "dialog" && state.activeSubTab !== "story") {
       state.activeSubTab = "story";
       document.getElementById("qSubTabStory")?.click();
     }
@@ -196,10 +203,39 @@ function wireQuestTabEvents() {
     (window.showStudioToast || console.log)(`Created new ${kindLabel} Node "${newId}" at (${candX}, ${candY})`, false);
     return newNode;
   }
+  async function addDialogBlueprintNode() {
+    if (state.activeSubTab !== "dialogs") {
+      state.activeSubTab = "dialogs";
+      document.getElementById("qSubTabDialogs")?.click();
+    }
+    pushGraphUndoState("Add Dialog Phrase");
+    state.currentGraph.nodes = state.currentGraph.nodes || [];
+    state.currentGraph.is_dialog = true;
+    let suffix = state.currentGraph.nodes.length + 1;
+    const newId = `phr_custom_${suffix}`;
+    const newNode = {
+      id: newId,
+      node_kind: "dialog",
+      phrase_id: String(suffix),
+      title_en: `Dialog line ${suffix}`,
+      descr_text: `Custom dialog line ${suffix}`,
+      custom: true,
+      x: 48,
+      y: 48 + suffix * 120,
+    };
+    state.currentGraph.nodes.push(newNode);
+    renderBlueprintGraph();
+    renderQuestSidebarList();
+    await selectBlueprintNode(newNode);
+    (window.showStudioToast || console.log)(`Created new dialog phrase "${newId}"`, false);
+    return newNode;
+  }
   window.addBlueprintNode = addBlueprintNode;
+  window.addDialogBlueprintNode = addDialogBlueprintNode;
   window.getCurrentQuestGraph = () => state.currentGraph;
 
   document.getElementById("btnAddQuestNode")?.addEventListener("click", () => addBlueprintNode("quest"));
+  document.getElementById("btnNewDialog")?.addEventListener("click", () => addDialogBlueprintNode());
   document.getElementById("btnAddConditionNode")?.addEventListener("click", () => addBlueprintNode("condition"));
   document.getElementById("btnAddActionNode")?.addEventListener("click", () => addBlueprintNode("action"));
 

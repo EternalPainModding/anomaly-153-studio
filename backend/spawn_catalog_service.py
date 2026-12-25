@@ -50,6 +50,7 @@ CONFIGS_DIR = UNPACKED_DIR / "configs"
 MESHES_DIR = UNPACKED_DIR / "meshes"
 STUDIO_INDEX_DIR = ROOT / "index"
 CATALOG_JSON_PATH = STUDIO_INDEX_DIR / "verified_spawn_catalog.json"
+RUNTIME_CATALOG_JSON_PATH = ROOT / ".studio_cache" / "verified_spawn_catalog.json"
 
 _CATALOG_CACHE: Optional[Dict[str, Any]] = None
 # Serializes catalog load/build so concurrent requests share one scan.
@@ -259,18 +260,19 @@ def normalize_mesh_rel_path(raw_visual: str) -> str:
 
 
 def verify_mesh_exists(raw_visual: str, meshes_dir: Path = MESHES_DIR) -> Tuple[str, bool]:
-    """Returns `(normalized_posix_ogf_path, exists_on_disk)`."""
-    norm = normalize_mesh_rel_path(raw_visual)
-    if not norm:
-        return "", False
+    """Returns `(normalized_posix_ogf_path, exists_on_disk or in VFS)`."""
+    import mesh_vfs_resolve
     try:
-        full_path = safe_join(meshes_dir, norm)
-    except PathTraversalError:
-        # visual = ..\..\outside.ogf must not become an existence
-        # oracle (or worse) outside meshes/.
-        logger.warning("Blocked mesh path escaping meshes dir: %r", raw_visual)
-        return norm, False
-    return norm, full_path.is_file()
+        import db0_vfs
+        vfs = db0_vfs.get_global_vfs()
+    except Exception:
+        vfs = None
+    return mesh_vfs_resolve.mesh_exists_anywhere(
+        raw_visual,
+        unpacked_meshes_dir=meshes_dir,
+        project_gamedata_dir=None,
+        vfs=vfs,
+    )
 
 
 def _load_string_tables(configs_dir: Path = CONFIGS_DIR) -> Tuple[Dict[str, str], Dict[str, str]]:
@@ -1053,16 +1055,15 @@ def _catalog_source_signature() -> str:
                     total_size += st.st_size
                     newest = max(newest, st.st_mtime_ns)
     h.update(f"configs:{count}:{total_size}:{newest}".encode())
-    if MESHES_DIR.is_dir():
-        try:
-            subdirs = sorted(
-                (d.name, d.stat().st_mtime_ns)
-                for d in MESHES_DIR.iterdir() if d.is_dir())
-        except OSError:
-            subdirs = []
-        h.update(f"meshes:{subdirs}".encode())
-    else:
-        h.update(b"meshes:missing")
+    # Meshes may live only inside mounted .db0 archives; do not
+    # invalidate the catalog when empty mount mesh subdirs mtime-change.
+    try:
+        import db0_vfs
+        vfs = db0_vfs.get_global_vfs()
+        h.update(f"vfs_archives:{getattr(vfs, 'total_archives', 0)}".encode())
+        h.update(f"vfs_entries:{len(getattr(vfs, 'entries', {}) or {})}".encode())
+    except Exception:
+        h.update(b"vfs:unavailable")
     return h.hexdigest()
 
 
@@ -1156,10 +1157,7 @@ def build_verified_spawn_catalog(save_to_disk: bool = True) -> Dict[str, Any]:
     all_entries = stalker_sections + mutant_sections + quest_and_loot_items
     # all() of an empty list is True -- an empty catalog must never be
     # reported as "100% verified" (audit fix).
-    all_verified = bool(all_entries) and all(
-        bool(e.get("mesh_exists")) and (MESHES_DIR / e["visual"]).is_file()
-        for e in all_entries
-    )
+    all_verified = bool(all_entries) and all(bool(e.get("mesh_exists")) for e in all_entries)
     is_empty = not all_entries
 
     catalog: Dict[str, Any] = {
@@ -1197,11 +1195,40 @@ def build_verified_spawn_catalog(save_to_disk: bool = True) -> Dict[str, Any]:
         return catalog
 
     if save_to_disk:
-        atomic_write_text(
-            CATALOG_JSON_PATH,
-            json.dumps(catalog, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        target_path = RUNTIME_CATALOG_JSON_PATH
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        prev_total = 0
+        if CATALOG_JSON_PATH.is_file():
+            try:
+                prev = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
+                prev_total = _catalog_total(prev)
+            except Exception:
+                prev_total = 0
+        new_total = _catalog_total(catalog)
+        try:
+            import db0_vfs
+            vfs_mounted = db0_vfs.get_global_vfs().total_archives > 0
+        except Exception:
+            vfs_mounted = False
+        if (
+            vfs_mounted
+            and prev_total >= 50
+            and new_total < max(10, prev_total // 4)
+        ):
+            catalog["warnings"] = list(catalog.get("warnings") or []) + [
+                "Refused to overwrite a large verified catalog with a "
+                f"tiny partial rebuild ({new_total} vs {prev_total}); "
+                "serving previous catalog."]
+            logger.warning(
+                "Spawn catalog partial rebuild refused (%s entries vs %s); "
+                "not writing disk cache",
+                new_total, prev_total)
+        else:
+            atomic_write_text(
+                target_path,
+                json.dumps(catalog, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
 
     with _CATALOG_LOCK:
         _CATALOG_CACHE = catalog
@@ -1219,26 +1246,28 @@ def _load_or_build_catalog(force_rebuild: bool = False) -> Dict[str, Any]:
                     and _CATALOG_CACHE.get("source_signature") == signature):
                 return _CATALOG_CACHE
             _CATALOG_CACHE = None  # stale signature or empty: rebuild
-        if not force_rebuild and CATALOG_JSON_PATH.is_file():
-            try:
-                data = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
-                if (
-                    isinstance(data, dict)
-                    and isinstance(data.get("stalker_sections"), list)
-                    and isinstance(data.get("mutant_sections"), list)
-                    and isinstance(data.get("quest_and_loot_items"), list)
-                    and _catalog_total(data) > 0
-                    and data.get("source_signature") == signature
-                ):
-                    _CATALOG_CACHE = data
-                    return data
-                # Empty or signature-less/mismatched disk cache: ignore
-                # it and rebuild instead of serving it forever.
-            except Exception:
-                logger.warning(
-                    "Spawn catalog cache %s unreadable, rebuilding",
-                    CATALOG_JSON_PATH, exc_info=True,
-                )
+        disk_candidates = [RUNTIME_CATALOG_JSON_PATH, CATALOG_JSON_PATH]
+        if not force_rebuild:
+            for catalog_path in disk_candidates:
+                if not catalog_path.is_file():
+                    continue
+                try:
+                    data = json.loads(catalog_path.read_text(encoding="utf-8"))
+                    if (
+                        isinstance(data, dict)
+                        and isinstance(data.get("stalker_sections"), list)
+                        and isinstance(data.get("mutant_sections"), list)
+                        and isinstance(data.get("quest_and_loot_items"), list)
+                        and _catalog_total(data) > 0
+                        and data.get("source_signature") == signature
+                    ):
+                        _CATALOG_CACHE = data
+                        return data
+                except Exception:
+                    logger.warning(
+                        "Spawn catalog cache %s unreadable, rebuilding",
+                        catalog_path, exc_info=True,
+                    )
         return build_verified_spawn_catalog(save_to_disk=True)
 
 

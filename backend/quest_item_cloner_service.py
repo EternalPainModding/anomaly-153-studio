@@ -369,9 +369,19 @@ def get_vanilla_quest_item_templates() -> dict:
     by_id = {}
     for tpl in VANILLA_QUEST_ITEM_TEMPLATES:
         entry = dict(tpl)
+        import mesh_vfs_resolve
+        try:
+            import db0_vfs
+            vfs = db0_vfs.get_global_vfs()
+        except Exception:
+            vfs = None
+        _, entry["mesh_exists"] = mesh_vfs_resolve.mesh_exists_anywhere(
+            entry["mesh_rel_posix"],
+            unpacked_meshes_dir=UNPACKED_MESHES_DIR,
+            vfs=vfs,
+        )
         src_path = UNPACKED_MESHES_DIR / entry["mesh_rel_posix"]
         entry["mesh_source_path"] = str(src_path)
-        entry["mesh_exists"] = src_path.is_file()
         entry["mesh_size_bytes"] = src_path.stat().st_size if src_path.is_file() else 0
         entry["grid_size"] = f"{entry['inv_grid_width']}x{entry['inv_grid_height']}"
         templates.append(entry)

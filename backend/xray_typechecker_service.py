@@ -808,9 +808,21 @@ def ogf_visual_check(gamedata_dir: Union[str, Path], level_name: str = "l01_esca
                 # visual = ..\..\outside.ogf must neither read from
                 # outside the unpacked meshes nor write outside
                 # gamedata/meshes/ during the auto-copy.
+                import mesh_vfs_resolve  # noqa: E402
+                try:
+                    import db0_vfs  # noqa: E402
+                    vfs = db0_vfs.get_global_vfs()
+                except Exception:
+                    vfs = None
                 unp_path = _contained(UNPACKED_MESHES_DIR, vis_norm)
                 mod_path = _contained(mod_meshes_dir, vis_norm)
 
+                _, exists_any = mesh_vfs_resolve.mesh_exists_anywhere(
+                    vis_norm,
+                    unpacked_meshes_dir=UNPACKED_MESHES_DIR,
+                    project_gamedata_dir=gd_dir,
+                    vfs=vfs,
+                )
                 exists_unpacked = unp_path is not None and unp_path.is_file()
                 exists_mod = mod_path is not None and mod_path.is_file()
                 copied_now = False
@@ -831,12 +843,13 @@ def ogf_visual_check(gamedata_dir: Union[str, Path], level_name: str = "l01_esca
                             f"gamedata/meshes/: {exc}"
                         )
 
-                ok = exists_unpacked or exists_mod
+                ok = exists_any or exists_unpacked or exists_mod
                 checked_visuals.append({
                     "source": f"{rel_ltx}:{lineno}",
                     "visual": vis_norm,
                     "exists_in_unpacked": exists_unpacked,
                     "exists_in_gamedata": exists_mod,
+                    "exists_in_vfs": exists_any and not (exists_unpacked or exists_mod),
                     "auto_copied": copied_now,
                     "ok": ok,
                 })
@@ -844,7 +857,7 @@ def ogf_visual_check(gamedata_dir: Union[str, Path], level_name: str = "l01_esca
                 if not ok:
                     errors.append(
                         f"[ogf_visual_check] {rel_ltx}:{lineno}: OGF mesh '{vis_norm}' exists in neither "
-                        f"'{UNPACKED_MESHES_DIR}' nor 'gamedata/meshes/' -> engine crash on spawn!"
+                        f"'{UNPACKED_MESHES_DIR}', 'gamedata/meshes/', nor mounted VFS -> engine crash on spawn!"
                     )
 
     return {

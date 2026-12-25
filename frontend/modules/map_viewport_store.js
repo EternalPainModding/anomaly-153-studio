@@ -25,8 +25,17 @@ function syncMapSpawnStoreFromLocals() {
   });
 }
 
+let _lastBridgeKey = "";
+
 export function publishMapSpawnBridge() {
   if (typeof window === "undefined") return;
+  const key = [
+    getCurrentLevel(),
+    getSelectedSpawnIndex(),
+    getCurrentSpawns()?.length ?? 0,
+  ].join("|");
+  if (key === _lastBridgeKey) return;
+  _lastBridgeKey = key;
   syncMapSpawnStoreFromLocals();
 }
 

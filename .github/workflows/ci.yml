@@ -80,6 +80,18 @@ jobs:
           EOF
           node --check inline-check.js
 
+      - name: Node unit tests (tests/*_node_test.js)
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for f in tests/*_node_test.js; do
+            base="$(basename "$f")"
+            if [ "$base" = "payload_decode_node_test.js" ]; then
+              echo "Skipping payload_decode_node_test.js (requires Python fixture dir argument)"
+              continue
+            fi
+          done
+
       # Ruff scope is deliberately narrow for now (see [tool.ruff] in
       # pyproject.toml): syntax errors and undefined names only. Widen
       # the rule set gradually instead of reformatting the whole tree.

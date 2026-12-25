@@ -11,11 +11,23 @@ import subprocess
 import sys
 
 from path_security import sanitize_component, safe_join
-from studio_context import ROOT, STUDIO_DIR, UNPACKED_DIR, _contained
+from studio_context import STUDIO_DIR, _contained
 from atomic_io import atomic_write_bytes
 import v010_core_service
 import quest_logic_service
 import export_service
+
+
+def _root():
+    """Lazy server.ROOT so tests patching server.ROOT apply to pack_db."""
+    import server as _server  # noqa: PLC0415
+    return _server.ROOT
+
+
+def _unpacked_dir():
+    """Lazy server.UNPACKED_DIR so tests patching server.UNPACKED_DIR apply."""
+    import server as _server  # noqa: PLC0415
+    return _server.UNPACKED_DIR
 
 
 def handle_get(handler, path, qs) -> bool:
@@ -56,15 +68,17 @@ def handle_post(handler, path, body) -> bool:
             body.get("output_name", "zzz_anomaly_studio_patch.db0"))
         if not out_name.lower().endswith(".db0"):
             out_name += ".db0"
-        src_dir = (_contained(UNPACKED_DIR, src_folder)
-                   or _contained(ROOT / "projects", src_folder))
+        unpacked = _unpacked_dir()
+        root = _root()
+        src_dir = (_contained(unpacked, src_folder)
+                   or _contained(root / "projects", src_folder))
         if src_dir is None or not src_dir.is_dir():
             handler.send_json(
                 {"ok": False,
                  "error": "source_folder must be inside the studio "
                           "VFS/projects tree"}, 400)
             return True
-        out_path = safe_join(ROOT / "mods", out_name)
+        out_path = safe_join(root / "mods", out_name)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         cmd = [
             sys.executable,

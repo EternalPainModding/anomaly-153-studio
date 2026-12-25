@@ -102,9 +102,12 @@ class QuestSaveNodeTests(IsolatedStudioTestCase):
         self.assertEqual(overrides["strings"]["st_my_title"],
                          {"eng": "Hello", "rus": "Privet"})
 
-        eng_xml = (quest.CONFIGS / "text/eng/st_anomaly_studio_custom.xml").read_text(
+        import project_scope
+        import project_service as ps
+        proj_gd = ps.PROJECTS_DIR / project_scope.active_project_id() / "gamedata"
+        eng_xml = (proj_gd / "configs/text/eng/st_anomaly_studio_custom.xml").read_text(
             encoding="cp1251")
-        rus_xml = (quest.CONFIGS / "text/rus/st_anomaly_studio_custom.xml").read_text(
+        rus_xml = (proj_gd / "configs/text/rus/st_anomaly_studio_custom.xml").read_text(
             encoding="cp1251")
         self.assertIn("Hello", eng_xml)
         self.assertIn("Privet", rus_xml)
