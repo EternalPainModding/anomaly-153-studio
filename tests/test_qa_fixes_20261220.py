@@ -194,14 +194,16 @@ class TestB12SmallLayout(unittest.TestCase):
 
 class TestB01B02B05B06B07HonestMessages(unittest.TestCase):
     def test_b01_start_level_from_available_levels(self):
-        self.assertIn("availableKeys.includes('l01_escape')", INDEX)
-        self.assertIn("l.available !== false", INDEX)
+        boot = read_fe("modules/map_viewport_bootstrap.js")
+        ui = read_fe("modules/map_viewport_ui.js")
+        self.assertIn("getLoadableLevelKeys()", boot)
+        self.assertIn("l01_escape", boot)
+        self.assertIn("l.available !== false", ui)
         # The "not in mounted data" level-list badge now lives in the
         # ui module (map_viewport_ui.js), wired from the shell.
-        self.assertIn("not in mounted data",
-                      read_fe("modules/map_viewport_ui.js"))
-        self.assertIn("No levels found in the mounted data", INDEX)
-        self.assertNotIn("spInit.get('level') || 'l01_escape'", INDEX)
+        self.assertIn("not in mounted data", ui)
+        self.assertIn("No levels found in the mounted data", ui)
+        self.assertNotIn("spInit.get('level') || 'l01_escape'", boot)
 
     def test_b02_ltx_missing_vs_invalid(self):
         ltx_routes = read_be("routes/ltx_override_routes.py")

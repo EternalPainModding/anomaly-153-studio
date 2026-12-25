@@ -74,10 +74,12 @@ export function createStudioConsolePanel(opts = {}) {
         else if (l.category === "spawn_check") color = "#a9b287";
         else if (l.level === "INFO") color = "#8ab8b8";
         const msg = l.msg_en || l.msg || "";
+        const levelTag = (l.category === "spawn_check")
+          ? ""
+          : `<span style="color:${color};font-weight:700;">[${escapeHtml(l.level)}]</span> `;
         return `<div style="padding:2px 0;border-bottom:1px solid rgba(30,41,59,0.45);">
           <span style="color:#777873;">[${escapeHtml(l.ts)}]</span>
-          <span style="color:${color};font-weight:700;">[${escapeHtml(l.level)}]</span>
-          <span style="color:#e9e7de;">${escapeHtml(msg)}</span>
+          ${levelTag}<span style="color:#e9e7de;">${escapeHtml(msg)}</span>
         </div>`;
       })
       .join("");

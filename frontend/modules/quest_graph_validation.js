@@ -56,14 +56,21 @@ export function renderGraphValidation(result) {
   const warns = result.warn_count || 0;
   const infos = result.info_count || 0;
   const simBlocked = ((result.simulation || {}).blocked || []).length;
-  badge.textContent = (errs
-    ? `Validation: ${errs} error(s), ${warns} warning(s)`
-    : warns
-      ? `Validation: OK, ${warns} warning(s)`
-      : "Validation: OK") +
-    (simBlocked ? ` · Sim: ${simBlocked} blocked` : "");
-  badge.style.color = errs ? "#d29a86" : warns ? "#d6a055" : "#a9b287";
-  badge.style.borderColor = errs ? "#5b332a" : warns ? "#c58a3a" : "#51583b";
+  const nodeCount = ((state.currentGraph && state.currentGraph.nodes) || []).length;
+  if (!errs && !warns && nodeCount === 0) {
+    badge.textContent = "No nodes";
+    badge.style.color = "#a3a49b";
+    badge.style.borderColor = "#3b4044";
+  } else {
+    badge.textContent = (errs
+      ? `Validation: ${errs} error(s), ${warns} warning(s)`
+      : warns
+        ? `Validation: OK, ${warns} warning(s)`
+        : "Validation: OK") +
+      (simBlocked ? ` · Sim: ${simBlocked} blocked` : "");
+    badge.style.color = errs ? "#d29a86" : warns ? "#d6a055" : "#a9b287";
+    badge.style.borderColor = errs ? "#5b332a" : warns ? "#c58a3a" : "#51583b";
+  }
   const issues = (result.issues || []).filter((i) => i.severity !== "INFO");
   const sim = result.simulation || {};
   // Paket I: step-by-step info-portion playthrough (backend

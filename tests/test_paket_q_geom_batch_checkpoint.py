@@ -44,6 +44,9 @@ from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from lib.studio_cache_isolation import isolated_db0_cache_dir  # noqa: E402
 
 import cform_service  # noqa: E402
 import db0_vfs  # noqa: E402
@@ -370,10 +373,11 @@ class BatchMountIntegrationTests(unittest.TestCase):
             inst, files = self._core_install(tmp)
             mount = tmp / "cache" / "vfs_mount"
             vfs = db0_vfs.AnomalyDb0VFS(str(inst))
-            vfs.build_index()
-            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
-                                   return_value=mount):
-                db0_vfs.ensure_core_configs_mounted(vfs)
+            with isolated_db0_cache_dir(tmp / "studio_cache"):
+                vfs.build_index()
+                with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                                       return_value=mount):
+                    db0_vfs.ensure_core_configs_mounted(vfs)
             for rel, data in files.items():
                 self.assertEqual((mount / rel).read_bytes(), data)
             marker = json.loads(
@@ -387,7 +391,6 @@ class BatchMountIntegrationTests(unittest.TestCase):
             inst, _files = self._core_install(tmp)
             mount = tmp / "cache" / "vfs_mount"
             vfs = db0_vfs.AnomalyDb0VFS(str(inst))
-            vfs.build_index()
             real_extract = db0_vfs.extract_db0_entry
 
             def flaky(entry):
@@ -395,12 +398,14 @@ class BatchMountIntegrationTests(unittest.TestCase):
                     raise OSError("archive read failed (simulated)")
                 return real_extract(entry)
 
-            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
-                                   return_value=mount), \
-                    mock.patch.object(db0_vfs, "extract_db0_entry",
-                                      flaky):
-                with self.assertRaises(OSError):
-                    db0_vfs.ensure_core_configs_mounted(vfs)
+            with isolated_db0_cache_dir(tmp / "studio_cache"):
+                vfs.build_index()
+                with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                                       return_value=mount), \
+                        mock.patch.object(db0_vfs, "extract_db0_entry",
+                                          flaky):
+                    with self.assertRaises(OSError):
+                        db0_vfs.ensure_core_configs_mounted(vfs)
             # No fake success: marker absent, other files present.
             self.assertFalse((mount / db0_vfs._MOUNT_MARKER_NAME).exists())
             self.assertTrue((mount / "configs" / "system.ltx").is_file())

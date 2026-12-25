@@ -49,10 +49,6 @@ def write_e2e_studio_settings(local_path: Path, fixture_root: Path = FIXTURE) ->
     if not sample_ltx.is_file():
         sample_ltx.write_text("; E2E fixture\n[dog]\nname = e2e_dog\n", encoding="cp1251")
 
-    mount_cfg = ROOT / ".studio_cache" / "vfs_mount" / "configs"
-    mount_cfg.mkdir(parents=True, exist_ok=True)
-    (mount_cfg / "alife.ltx").write_bytes(sample_ltx.read_bytes())
-
 
 def main() -> int:
     ensure_e2e_anomaly_gamedata(FIXTURE)

@@ -167,8 +167,9 @@ class TestDirPickerTruncation(unittest.TestCase):
 class TestWiringPins(unittest.TestCase):
     def test_overview_failure_not_empty_installation(self):
         index = read_shell_js()
+        ui = read("modules/map_viewport_ui.js")
         self.assertIn("Level overview could not be loaded", index)
-        self.assertIn("do not change paths for this", index)
+        self.assertIn("do not change paths for this", ui)
         self.assertIn("!Array.isArray(data.levels)", index)
 
     def test_spawn_check_and_lua_sim_no_fake_pass(self):

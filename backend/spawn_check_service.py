@@ -120,7 +120,35 @@ def run_spawn_and_load_check(
     hermetic_e2e, e2e_root = _hermetic_e2e_loose_level(vfs.anomaly_path, level)
 
     # Check 1: Packed .db0 VFS availability
-    if vfs.total_archives > 0 and len(vfs.entries) > 1000:
+    anomaly_install = (vfs.anomaly_path or "").strip()
+    if not anomaly_install:
+        rec(
+            "FAIL",
+            "ANOMALY_PATH_UNCONFIGURED",
+            "S.T.A.L.K.E.R. Anomaly 1.5.3 installation path is not configured. "
+            "Open Settings, set the game installation folder, save, then reload Studio.",
+            "Путь установки S.T.A.L.K.E.R. Anomaly 1.5.3 не задан. "
+            "Откройте настройки, укажите каталог игры, сохраните и перезагрузите Studio.",
+        )
+        elapsed_ms = round((time.time() - t0) * 1000.0, 1)
+        append_log(
+            "ERROR",
+            f"=== Spawn & Load Check Complete in {elapsed_ms} ms: 0 PASS, 0 WARN, 1 FAIL ===",
+            f"=== Проверка спавна и загрузки завершена за {elapsed_ms} мс: 0 УСПЕШНО, 0 ПРЕДУПР., 1 ОШИБОК ===",
+            category="spawn_check",
+        )
+        return {
+            "ok": False,
+            "level": level,
+            "campaign": campaign_file,
+            "dialog": dialog_id,
+            "pass_count": 0,
+            "warn_count": 0,
+            "fail_count": 1,
+            "elapsed_ms": elapsed_ms,
+            "checks": checks,
+        }
+    elif vfs.total_archives > 0 and len(vfs.entries) > 1000:
         rec(
             "PASS",
             "DB0_VFS_INDEX",
@@ -138,8 +166,8 @@ def run_spawn_and_load_check(
         rec(
             "FAIL",
             "DB0_VFS_INDEX",
-            f"No packed .db0 archives found at {vfs.anomaly_path}/db.",
-            f"Упакованные архивы .db0 не найдены в {vfs.anomaly_path}/db.",
+            f"No packed .db0 archives found at {anomaly_install}/db.",
+            f"Упакованные архивы .db0 не найдены в {anomaly_install}/db.",
         )
 
     # Check 2: Level CFORM + AI NavMesh in .db0

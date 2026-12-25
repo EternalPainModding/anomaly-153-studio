@@ -16,7 +16,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT_DIR / "backend"))
+sys.path.insert(0, str(ROOT_DIR / "tests"))
+
+from lib.studio_cache_isolation import isolated_db0_cache_dir  # noqa: E402
 
 import path_security
 import studio_root
@@ -172,7 +176,8 @@ class MountVersioningTests(unittest.TestCase):
             mount = tmp / "cache" / "vfs_mount"
             inst_a = self._make_install(tmp / "a", "[old]\n")
             inst_b = self._make_install(tmp / "b", "[new]\n")
-            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+            with isolated_db0_cache_dir(tmp / "studio_cache"), \
+                 mock.patch.object(db0_vfs, "get_vfs_mount_dir",
                                    return_value=mount):
                 vfs_a = db0_vfs.AnomalyDb0VFS(str(inst_a))
                 vfs_a.build_index()
@@ -200,7 +205,8 @@ class MountVersioningTests(unittest.TestCase):
             mount = tmp / "cache" / "vfs_mount"
             inst_a = self._make_install(tmp / "a", "[old]\n")
             inst_b = self._make_install(tmp / "b", "[new]\n")
-            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+            with isolated_db0_cache_dir(tmp / "studio_cache"), \
+                 mock.patch.object(db0_vfs, "get_vfs_mount_dir",
                                    return_value=mount):
                 vfs_a = db0_vfs.AnomalyDb0VFS(str(inst_a)); vfs_a.build_index()
                 db0_vfs.ensure_core_configs_mounted(vfs_a)
