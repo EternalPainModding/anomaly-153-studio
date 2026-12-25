@@ -66,6 +66,6 @@ The standalone **Run Pre-Flight Spawn & Load Check** button runs just the spawn/
 
 ## 5. What is NOT in this build
 
-- Studio does not launch or modify the S.T.A.L.K.E.R. game engine itself unless you explicitly use **Play in Engine** with a configured Anomaly/MO2 path.
+- Studio does not launch or modify the S.T.A.L.K.E.R. game engine itself. There is no Play Here / Play in Engine button in the Studio UI (removed in PR #14); engine launching is not a Studio tab feature.
 - Only vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 is supported. Do not point the studio at Zona or non-vanilla packs.
 - There is no cloud or multi-user export; exports are local to your machine.
