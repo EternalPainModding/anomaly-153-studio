@@ -14,7 +14,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_root import get_studio_root  # noqa: E402
-from atomic_io import atomic_output_path, atomic_write_bytes, atomic_write_text  # noqa: E402
+from atomic_io import (  # noqa: E402
+    atomic_copy_file,
+    atomic_output_path,
+    atomic_write_bytes,
+    atomic_write_text,
+)
 import project_scope  # noqa: E402
 import quest_pin_schema  # noqa: E402
 from parser_caps import glob_capped, read_text_capped  # noqa: E402
