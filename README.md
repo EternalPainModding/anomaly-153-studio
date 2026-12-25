@@ -23,8 +23,8 @@ Normally, modding Anomaly requires unpacking tens of gigabytes of `.db0` archive
 
 Get the latest build from the [GitHub Releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases) and download the archive for your system:
 
-- **Windows (`x86_64`):** Download `Anomaly_Studio_v0.2.0-alpha_Windows_x86_64.zip`, extract it anywhere, and launch **`AnomalyStudio.exe`**.
-- **Linux (`x86_64`):** Download `Anomaly_Studio_v0.2.0-alpha_Linux_x86_64.tar.gz`, extract it, and launch **`./AnomalyStudio`**.
+- **Windows (`x86_64`):** The latest published GitHub release is `v0.1.1-alpha`; `v0.2.0` is upcoming / in pre-release QA and has no published release archive yet. Download `v0.1.1-alpha` from the [GitHub Releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases), extract it anywhere, and launch **`AnomalyStudio.exe`**.
+- **Linux (`x86_64`):** The latest published GitHub release is `v0.1.1-alpha`; `v0.2.0` is upcoming / in pre-release QA and has no published release archive yet. Download `v0.1.1-alpha` from the [GitHub Releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases), extract it, and launch **`./AnomalyStudio`**.
 
 *(Version strings and archives are only created at release time; the `experimental` branch carries the pre-release state.)*
 
@@ -53,7 +53,7 @@ The editor shell (`frontend/index.html`, served by `backend/server.py` on `http:
 - **Tab 1 — Story, Dialog & Quest Builder:** Create or edit quests and NPC dialogs in a visual node graph, edit conditions in the right-hand Inspector, or pick 3D target coordinates directly from the map.
 - **Tab 2 — World (3D Map & Spawn Editor):** Pick any Anomaly level (e.g. `l01_escape`), click any 3D object or spawn to inspect it, or place new objects with **Snap to Ground (`G`)** and **Surface Normal (`N`)**.
 - **Tab 3 — 3D Asset & `.OGF` Viewer:** Browse and preview `.ogf` models and `.dds` textures directly from the `.db0` archives.
-- **Tab 4 — `.db0` Export & Spawn Check:** Run the pre-flight/spawn checks in the Console, then export your mod as a `.db0` file or MO2 `.zip` package. Tab 5 is the in-app Handbook & Shortcuts. Panels without a working backend (particle/shader/landscape static-prop/navmesh builders) are disabled or marked preview-only and say so instead of faking results.
+- **Tab 5 — `.db0` Export & Spawn Check:** Run the pre-flight/spawn checks in the Console, then export your mod as a `.db0` file or MO2 `.zip` package. Tab 6 is the in-app Handbook & Shortcuts. Panels without a working backend (particle/shader/landscape static-prop/navmesh builders) are disabled or marked preview-only and say so instead of faking results.
 
 <details>
 <summary><b>Running from Source (Optional — Python 3.10+)</b></summary>

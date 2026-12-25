@@ -72,7 +72,7 @@ The editor shell (`frontend/index.html`, served by `backend/server.py` on `http:
 
 ### Linux
 
-1. Download the Linux archive from the [releases page] and extract it.
+1. Download the Linux archive from the [releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases) and extract it.
 2. Launch `./AnomalyStudio`, or run from source (below).
 3. Set your Anomaly folder as described above.
 
