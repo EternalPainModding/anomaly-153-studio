@@ -78,26 +78,7 @@
   function setupTopControlsAndTabOrder() {
     // Reorder Core Tabs so Story/Dialog/Quest Builder is #1 and 3D Map is #2
     const tabsBar = document.querySelector(".nav-tabs");
-    const btnQuests = document.getElementById("tabBtnQuests") || document.querySelector('.nav-btn[data-tab="quests"]');
-    const btnMap = document.querySelector('.nav-btn[onclick*="map"], .nav-btn[data-tab="map"]');
-    const btnOgf = document.querySelector('.nav-btn[onclick*="ogf"], .nav-btn[data-tab="ogf"]');
-    const btnPack = document.querySelector('.nav-btn[onclick*="pack"], .nav-btn[data-tab="pack"]');
-    const btnHowto = document.getElementById("tabBtnHowto") || document.querySelector('.nav-btn[data-tab="howto"]');
-
-    if (tabsBar && btnQuests && btnMap) {
-      btnQuests.textContent = tr("tab_quests");
-      btnMap.textContent = tr("tab_map");
-      if (btnOgf) {
-        btnOgf.textContent = tr("tab_ogf");
-        btnOgf.dataset.segment = "core";
-        btnOgf.style.display = "inline-flex";
-      }
-      if (btnPack) btnPack.textContent = tr("tab_pack");
-      if (btnHowto) btnHowto.textContent = tr("tab_howto");
-      tabsBar.insertBefore(btnQuests, btnMap);
-      if (btnOgf && btnPack) tabsBar.insertBefore(btnOgf, btnPack);
-    }
-
+    window.studioSegmentNav?.applyV010NavTabLabels?.();
     window.studioSegmentNav?.syncCanonicalTabStrip?.(false);
 
     // Inject v0.1.1-alpha action cluster into header-right

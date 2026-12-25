@@ -30,12 +30,7 @@
     <span data-i18n="app_title">S.T.A.L.K.E.R. ANOMALY 1.5.3 STUDIO</span>
     <span class="badge" data-i18n="app_badge">Open-Source Map Editor & RE Toolkit</span>
   </div>
-  <div class="nav-tabs">
-    <button class="nav-btn active" onclick="switchTab('map')" data-i18n="tab_map">1. 3D Map & Spawn Editor</button>
-    <button class="nav-btn" onclick="switchTab('ogf')" data-i18n="tab_ogf">2. 3D OGF Model Viewer</button>
-    <button class="nav-btn" onclick="switchTab('ltx')" data-i18n="tab_ltx">3. LTX Config Editor</button>
-    <button class="nav-btn" onclick="switchTab('pack')" data-i18n="tab_pack">4. Addons & DB0 Packer</button>
-  </div>
+  <div class="nav-tabs" aria-label="Studio tabs"><!-- buttons injected by studio_pro_tabs + studio_segment_nav --></div>
   <div class="header-right">
     <select id="addonSelector" style="width:235px;" onchange="onAddonFilterChange()" title="Target Game Profile">
       <option value="anomaly153">S.T.A.L.K.E.R. Anomaly 1.5.3 (34 Levels)</option>

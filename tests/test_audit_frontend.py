@@ -155,6 +155,20 @@ class TestLevelLoadRace(unittest.TestCase):
         self.assertRegex(MOD, r"loadSpawn3DModelsBatch\(batchSize = 25, loadToken")
         self.assertRegex(MOD, r"spawnSingle3DOgfInMap\(sp, index, loadToken")
 
+    def test_map_viewport_render_imports_level_and_spawn_mutators(self):
+        """M5.1: prevent ReferenceError regressions during level load (M2.3 split)."""
+        MOD = read("modules/map_viewport_render.js")
+        for sym in (
+            "setSpawnGroup",
+            "getLevelLoadToken",
+            "setSpawnOgfLoadedCount",
+        ):
+            self.assertRegex(
+                MOD,
+                rf"import\s*{{[^}}]*\b{sym}\b",
+                msg=f"{sym} must be imported from map_viewport_state_core.js",
+            )
+
     def test_ogf_errors_not_cached_forever(self):
         MOD = read("modules/map_viewport_ogf.js")
         self.assertRegex(MOD, r"loadedOgfPromiseCache\.delete\(key\)")

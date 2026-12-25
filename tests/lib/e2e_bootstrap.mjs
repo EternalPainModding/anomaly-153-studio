@@ -2,7 +2,7 @@
  * Shared Studio E2E bootstrap helpers (free port, backend server, Playwright paths).
  * Used by tests/screenshot_harness.mjs; does not modify tests/m51_responsive_matrix.mjs.
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,6 +61,15 @@ export async function waitForServer(url, timeoutMs = 20000) {
  * @returns {{ proc: import('node:child_process').ChildProcess, baseUrl: string, port: number }}
  */
 export async function startStudioServer(repoDir = DEFAULT_REPO_DIR) {
+  const setup = spawnSync('python3', ['tests/lib/e2e_fixture_setup.py'], {
+    cwd: repoDir,
+    encoding: 'utf-8',
+  });
+  if (setup.status !== 0) {
+    throw new Error(
+      `e2e_fixture_setup failed: ${(setup.stderr || setup.stdout || '').trim()}`,
+    );
+  }
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const proc = spawn('python3', ['backend/server.py', '--port', String(port)], {

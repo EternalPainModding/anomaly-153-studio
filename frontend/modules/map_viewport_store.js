@@ -67,6 +67,9 @@ export function installMapSpawnWindowAccessors() {
     enumerable: true,
     get: () => getCformMeshes().filter((m) => Boolean(m)).length,
   });
+
+  window.getSelectedSpawnIndex = () => getSelectedSpawnIndex();
+  window.getCurrentSpawns = () => getCurrentSpawns();
 }
 
 export function updateSpawnSaveButtonState() {

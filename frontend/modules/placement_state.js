@@ -125,6 +125,16 @@ function guardSingleUnlockedSelection(action) {
   return true;
 }
 
+window.effectiveSelectedPlacedIds = effectiveSelectedPlacedIds;
+window.placedFilterState = placedFilterState;
+window.filteredPlacedObjects = filteredPlacedObjects;
+window.placedGroupEntryUI = placedGroupEntryUI;
+window.isPlacedLockedUI = isPlacedLockedUI;
+window.groupStateSuffix = groupStateSuffix;
+window.mergePlacedObjects = mergePlacedObjects;
+window.placedDeltaValues = placedDeltaValues;
+window.guardSingleUnlockedSelection = guardSingleUnlockedSelection;
+
 export {
   PLACED_CLIPBOARD_STORAGE_KEY,
   validatedStoredClipboard,

@@ -59,4 +59,4 @@ The Python suite runs the Node unit tests and, when Playwright/Chromium is avail
 - **m51** — full workflow E2E (gizmo, shortcuts, pre-flight, export) across all resolutions; gates CI behaviour today.
 - **Screenshot harness** — focused on deterministic screenshots, layout integrity telemetry, manifests, and baseline diffs for visual review (M5.1 human/Grok sign-off). Does not replace m51.
 
-M5.1 remains `[~]` until visual inspection of captured screenshots is complete.
+M5.1 is marked `[x]` in `FEATURE_ROADMAP.md` after the full matrix + screenshot harness smoke + visual review (see `AUTOPILOT_PROGRESS.md`).

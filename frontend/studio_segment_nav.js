@@ -20,9 +20,13 @@ import "./modules/studio_segment_nav_sdk07.js";
 import "./modules/studio_segment_nav_grass.js";
 import { initStudioSegmentNav } from "./modules/studio_segment_nav_core.js";
 
-// Boot the segment-nav extension once the module graph is loaded.
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initStudioSegmentNav);
-} else {
-  initStudioSegmentNav();
+// Boot after classic scripts (studio_pro_tabs.js) inject workspaces on DOMContentLoaded.
+function bootSegmentNavAfterProTabs() {
+  const run = () => initStudioSegmentNav();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", run);
+  } else {
+    setTimeout(run, 0);
+  }
 }
+bootSegmentNavAfterProTabs();

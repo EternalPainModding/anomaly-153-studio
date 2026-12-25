@@ -53,7 +53,8 @@ check("I18N_V010 exposes en branch only (EN-only UI)", () => {
 });
 
 check("every v010 data-i18n key exists in en", () => {
-  for (const k of ["tab_quests", "tab_map", "tab_ogf", "tab_pack", "tab_howto",
+  for (const k of ["tab_quests", "tab_map", "tab_ogf", "tab_ltx", "tab_pack", "tab_howto",
+                   "tab_particles", "tab_sdk07",
                    "btn_project", "btn_settings", "btn_undo", "btn_redo",
                    "btn_spawn_check", "btn_export_db0", "console_title",
                    "console_all", "console_info", "console_warn", "console_error",

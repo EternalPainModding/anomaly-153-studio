@@ -25,7 +25,8 @@ class TestShortcutsTab(unittest.TestCase):
         cls.tab = cls.pro[start:end]
 
     def test_tab_label_kept(self):
-        self.assertIn("Handbook & Shortcuts", read("modules/studio_segment_nav_core.js"))
+        self.assertIn("i18nKey: 'tab_howto'", read("modules/studio_segment_nav_core.js"))
+        self.assertIn("Handbook & Shortcuts", read("modules/i18n.js"))
 
     def test_handbook_accurate_no_reserved_shortcuts(self):
         self.assertIn("Keyboard & Mouse Shortcuts", self.tab)
