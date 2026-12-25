@@ -107,7 +107,7 @@ The **latest downloadable release** above is still **`v0.1.1-alpha`**. The `expe
 
 ## Transparency (how we build & test)
 
-Anomaly Studio is **human-directed** (vanilla Anomaly 1.5.3 scope, UX, and domain rules) with a structured **AI-assisted engineering** workflow: implementation agents, independent read-only Lead Engineer audits, **1,569** automated tests on Linux and Windows CI, and local verification against vanilla Anomaly 1.5.3.
+Anomaly Studio is **human-directed** (vanilla Anomaly 1.5.3 scope, UX, and domain rules) with a structured **AI-assisted engineering** workflow: implementation agents, independent read-only Lead Engineer audits, **1,610** automated tests on Linux and Windows CI, and local verification against vanilla Anomaly 1.5.3.
 
 - **Tested on:** **Nobara Linux 44** (Fedora-based, KDE Plasma 6) with vanilla Anomaly 1.5.3 via **Proton 10-28**.
 - **Windows build:** **Experimental** — built and unit-tested in GitHub Actions; not yet verified on a physical Windows desktop by the maintainer team.

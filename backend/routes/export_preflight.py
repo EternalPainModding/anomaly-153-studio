@@ -76,6 +76,12 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path == "/api/pack_db":
+        # M3.5: same unified pre-flight gate as export_db0 / export_mod so
+        # invalid trees cannot be silently packed into a .db0 archive.
+        pre = export_service.run_preflight_check(body)
+        if not pre.get("ok"):
+            handler.send_json(pre, 400)
+            return True
         src_folder = str(body.get("source_folder", "configs"))
         out_name = sanitize_component(
             body.get("output_name", "zzz_anomaly_studio_patch.db0"))

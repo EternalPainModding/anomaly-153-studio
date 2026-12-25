@@ -31,7 +31,7 @@
 
   if (global) global.escapeHtml = escapeHtml;
 
-  /** Backend-Fehlermeldung aus einer JSON-Response ziehen (nie "undefined"). */
+  /** Extract a backend error message from a JSON response (never "undefined"). */
   function studioBackendError(data, status) {
     if (data && typeof data === "object") {
       const msg = data.error || data.message_en || data.message || data.detail;
@@ -42,9 +42,8 @@
   if (global) global.studioBackendError = studioBackendError;
 
   /**
-   * fetch + JSON + ok-Pruefung in einem Schritt. Wirft mit der
-   * Backend-Meldung, wenn HTTP-Status oder data.ok einen Fehler melden,
-   * damit Aufrufer keinen Fake-Erfolg anzeigen koennen.
+   * fetch + JSON + ok check in one step. Throws using the backend message when
+   * the HTTP status or data.ok indicates failure so callers cannot show a fake success.
    */
   async function studioFetchJson(url, options) {
     // Phase 1.6 project-generation guard: tag mutating JSON requests

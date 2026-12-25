@@ -10,6 +10,7 @@ rebinds ``autosave_service`` module-level state and delegates here, so
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from atomic_io import atomic_write_text
@@ -114,6 +115,16 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path in ("/api/play_in_engine", "/api/studio/play-in-engine"):
+        # v0.2: Play-in-Engine was removed from the Studio UI; CLI only unless
+        # explicitly opted in for dev/contract testing.
+        if os.environ.get("ANOMALY_STUDIO_ENABLE_PLAY_IN_ENGINE_API", "").strip() != "1":
+            handler.send_json({
+                "error": "FEATURE_UNAVAILABLE",
+                "message": (
+                    "Play-in-Engine is CLI-only in v0.2 (use play_in_engine.py)."
+                ),
+            }, 404)
+            return True
         handler.send_service_json(play_in_engine.handle_play_in_engine(body))
         return True
 
