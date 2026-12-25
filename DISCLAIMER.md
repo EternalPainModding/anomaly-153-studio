@@ -27,7 +27,7 @@
 
 - Implementation agents write and refactor code under explicit constraints (English-only Studio surface, no scope creep, honest failure modes).
 - Independent read-only **Lead Engineer** audits review diffs and behaviour claims before sign-off.
-- **Automated verification:** 1,568+ unit and integration tests run on Linux and Windows CI (Python 3.10–3.12), plus release-gate checks, Node logic tests, and headless UI matrices where applicable.
+- **Automated verification:** 1,569 unit and integration tests run on Linux and Windows CI (Python 3.10–3.12), plus release-gate checks, Node logic tests, and headless UI matrices where applicable.
 - **Live verification** against **vanilla S.T.A.L.K.E.R. Anomaly 1.5.3** on a maintainer installation (including isolated MO2 staging and a standalone engine smoke harness) complements CI; it does not replace your own backups and playtesting.
 
 We do not claim the Studio is finished or bug-free. Automated tests and audits reduce risk; they do not guarantee in-game behaviour on every mod list or every PC.
