@@ -2,8 +2,9 @@
 """
 Isolated live Anomaly 1.5.3 engine smoke harness (M5.2).
 
-Stages a throwaway install under /tmp/anomaly-smoke-sandbox (hardlinked
-db/bin from a read-only vanilla source), merges an exported Studio MO2
+Stages a throwaway install under /tmp/anomaly-smoke-sandbox (hardlinks
+db/bin from a read-only vanilla source when on the same filesystem, else
+symlinks), merges an exported Studio MO2
 mod plus a Lua quit harness, launches via PortProton -> umu-run -> wine
 (with gamescope when installed), and fail-closes on harness JSON + xray log.
 
@@ -13,7 +14,10 @@ Anomaly tree.
 from __future__ import annotations
 
 import argparse
+import copy
+import errno
 import json
+from contextlib import contextmanager
 import os
 import re
 import shutil
@@ -40,7 +44,10 @@ DEFAULT_ANOMALY_DIR = Path("/media/SanDisk/Anomaly-1.5.3-Full.2")
 FORBIDDEN_ZONA_ROOT = Path("/media/SanDisk/Zona")
 DEFAULT_SANDBOX = Path("/tmp/anomaly-smoke-sandbox")
 DEFAULT_SMOKE_PROJECT = "studio_full_spectrum_smoke"
-FALLBACK_SMOKE_PROJECT = "default"
+EPHEMERAL_SMOKE_PROJECT = "studio_live_smoke"
+
+# Engine may write these under appdata/; never symlink them back to vanilla.
+_WRITABLE_APPDATA_NAMES = frozenset({"fsgame.ltx", "user.ltx"})
 
 HARNESS_SCRIPT_NAME = "zz_studio_smoke_harness.script"
 HARNESS_RESULT_REL = "logs/studio_smoke_result.json"
@@ -246,16 +253,39 @@ def assert_snapshot_unchanged(
             f"{changed[:8]}")
 
 
-def _hardlink_file(src: Path, dst: Path) -> None:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if dst.exists():
-        dst.unlink()
-    os.link(src, dst)
-
-
 def _copy_file(src: Path, dst: Path) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists() or dst.is_symlink():
+        dst.unlink()
     shutil.copy2(src, dst)
+
+
+def _stage_readonly_file(src: Path, dst: Path) -> str:
+    """Hardlink when possible; fall back to symlink or copy on EXDEV."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists() or dst.is_symlink():
+        dst.unlink()
+    try:
+        os.link(src, dst)
+        return "link"
+    except OSError as exc:
+        if exc.errno not in (
+                errno.EXDEV, errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP):
+            raise
+    try:
+        os.symlink(src, dst)
+        return "symlink"
+    except OSError:
+        shutil.copy2(src, dst)
+        return "copy"
+
+
+def _must_copy_file(src: Path, dst: Path, rel_posix: str) -> bool:
+    """Writable engine configs are always copied, never hardlinked/symlinked."""
+    if rel_posix.replace("\\", "/") in _WRITABLE_APPDATA_NAMES:
+        return True
+    name = Path(rel_posix).name
+    return name in _WRITABLE_APPDATA_NAMES
 
 
 def _duplicate_tree(
@@ -280,10 +310,11 @@ def _duplicate_tree(
             if s.is_symlink():
                 raise SmokeHarnessError(
                     f"Refusing symlink in staged tree: {s}")
-            if link_mode:
-                _hardlink_file(s, d)
-            else:
+            rel_posix = (rel / name).as_posix()
+            if not link_mode or _must_copy_file(s, d, rel_posix):
                 _copy_file(s, d)
+            else:
+                _stage_readonly_file(s, d)
 
 
 def build_smoke_sandbox(
@@ -335,18 +366,122 @@ def resolve_smoke_project(studio_root: Path) -> str:
     preferred = studio_root / "projects" / DEFAULT_SMOKE_PROJECT / "project.anomaly"
     if preferred.is_file():
         return DEFAULT_SMOKE_PROJECT
-    fallback = studio_root / "projects" / FALLBACK_SMOKE_PROJECT / "project.anomaly"
-    if fallback.is_file():
-        return FALLBACK_SMOKE_PROJECT
-    raise SmokeHarnessError(
-        f"No smoke project manifest at projects/{DEFAULT_SMOKE_PROJECT} "
-        f"or projects/{FALLBACK_SMOKE_PROJECT}")
+    return EPHEMERAL_SMOKE_PROJECT
+
+
+def _smoke_project_autosave_state(project_id: str) -> dict[str, Any]:
+    """Deterministic Studio project state for live smoke pre-flight + export."""
+    return {
+        "project": project_id,
+        "active_level": "l01_escape",
+        "active_campaign": "tm_escape.ltx",
+        "active_dialog": "inf_trader_buy_transitions",
+        # Empty placement list keeps live/hermetic spawn/load check green;
+        # LTX + quest edits still exercise bundle/export pipelines.
+        "placed_objects": [],
+        "quest_edits": {
+            "studio_live_smoke_quest": {
+                "title_en": "Studio live smoke quest marker",
+                "title_ru": "Маркер live smoke квеста",
+            },
+        },
+        "dialog_edits": {},
+        "placed_group_state": {},
+        "graphs": {},
+    }
+
+
+def materialize_ephemeral_smoke_project(projects_dir: Path) -> Path:
+    """Write a self-contained smoke project tree under *projects_dir*."""
+    projects_dir = _resolve(projects_dir)
+    proj = projects_dir / EPHEMERAL_SMOKE_PROJECT
+    if proj.exists():
+        shutil.rmtree(proj)
+    (proj / "autosave").mkdir(parents=True)
+    (proj / "ltx_overrides" / "configs").mkdir(parents=True)
+    (proj / "gamedata" / "configs").mkdir(parents=True)
+    manifest = {
+        "schema_version": "1.0.0",
+        "format": "project.anomaly",
+        "project_id": EPHEMERAL_SMOKE_PROJECT,
+        "title": "Studio live engine smoke (ephemeral)",
+        "version": "0.0.1",
+        "author": "Anomaly Studio",
+        "target_engine": "S.T.A.L.K.E.R. Anomaly 1.5.3",
+        "archive_name": "zzz_studio_live_smoke.db0",
+        "description": "Ephemeral project generated by cli/live_engine_smoke_test.py",
+        "entry_level": "l01_escape",
+        "entry_campaign": "tm_escape.ltx",
+        "entry_dialog": "inf_trader_buy_transitions",
+    }
+    (proj / "project.anomaly").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    state = _smoke_project_autosave_state(EPHEMERAL_SMOKE_PROJECT)
+    (proj / "autosave" / "state_latest.json").write_text(
+        json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    (proj / "ltx_overrides" / "configs" / "studio_live_smoke.ltx").write_text(
+        "; Studio live smoke LTX override\n"
+        "[studio_live_smoke_marker]\n"
+        "$spawn = studio_live_smoke_spawn_marker\n",
+        encoding="utf-8",
+    )
+    (proj / "gamedata" / "configs" / "studio_live_smoke_asset.ltx").write_text(
+        "; Referenced by live smoke bundle/asset pipeline\n"
+        "[studio_live_smoke_asset]\n"
+        "class = script_binding\n",
+        encoding="utf-8",
+    )
+    return proj
+
+
+def _load_smoke_project_state(project_dir: Path, project_id: str) -> dict[str, Any]:
+    state_file = project_dir / "autosave" / "state_latest.json"
+    if state_file.is_file():
+        try:
+            loaded = json.loads(state_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                loaded.setdefault("project", project_id)
+                return loaded
+        except json.JSONDecodeError:
+            pass
+    state = _smoke_project_autosave_state(project_id)
+    state["project"] = project_id
+    return state
+
+
+@contextmanager
+def _smoke_vfs_context(anomaly_install: Path):
+    """Index *anomaly_install* in the global VFS (CLI path wins over settings)."""
+    import db0_vfs  # noqa: E402
+
+    prev_vfs = db0_vfs._GLOBAL_VFS
+    real_get = db0_vfs.get_global_vfs
+    root = _resolve(anomaly_install)
+    pinned_vfs = db0_vfs.reload_global_vfs(
+        str(root), mo2_path="", force_rescan=True)
+
+    def _pinned_get_global_vfs(
+        anomaly_path: str | None = None,
+        mo2_path: str | None = None,
+    ):
+        if anomaly_path or mo2_path is not None:
+            return real_get(anomaly_path, mo2_path)
+        return pinned_vfs
+
+    db0_vfs.get_global_vfs = _pinned_get_global_vfs  # type: ignore[assignment]
+    try:
+        yield root
+    finally:
+        db0_vfs.get_global_vfs = real_get
+        db0_vfs._GLOBAL_VFS = prev_vfs
 
 
 def export_smoke_mo2_zip(
     studio_root: Path,
     project: str,
     zip_path: Path,
+    *,
+    anomaly_install: Path,
 ) -> Path:
     """Export the Studio smoke project into an MO2-ready .zip under *zip_path*.
 
@@ -363,39 +498,55 @@ def export_smoke_mo2_zip(
     stage_root = zip_path.parent / "studio_export_stage"
     stage_projects = stage_root / "projects"
     stage_exports = stage_root / "exports"
-    src_project = studio_root / "projects" / project
-    if not (src_project / "project.anomaly").is_file():
-        raise SmokeHarnessError(
-            f"Smoke project missing manifest: {src_project / 'project.anomaly'}")
     if stage_root.exists():
         shutil.rmtree(stage_root)
+    stage_projects.mkdir(parents=True)
+    stage_exports.mkdir(parents=True)
     dst_project = stage_projects / project
-    shutil.copytree(src_project, dst_project, symlinks=True)
-    stage_exports.mkdir(parents=True, exist_ok=True)
+    if project == EPHEMERAL_SMOKE_PROJECT:
+        materialize_ephemeral_smoke_project(stage_projects)
+    else:
+        src_project = studio_root / "projects" / project
+        if not (src_project / "project.anomaly").is_file():
+            raise SmokeHarnessError(
+                f"Smoke project missing manifest: "
+                f"{src_project / 'project.anomaly'}")
+        shutil.copytree(src_project, dst_project, symlinks=True)
 
-    pre = export_service.run_preflight_check(
-        {"project": project},
-        projects_dir=stage_projects,
-        exports_dir=stage_exports,
-    )
-    if not pre.get("ok"):
-        raise SmokeHarnessError(
-            f"Pre-flight failed for smoke project {project!r}: {pre}")
+    smoke_state = _load_smoke_project_state(dst_project, project)
     import export_db0  # noqa: E402
     import autosave_service as asvc  # noqa: E402
 
+    prev_state = copy.deepcopy(dict(asvc.CURRENT_STATE))
     prev_projects = asvc.PROJECTS_DIR
     prev_exports = asvc.EXPORTS_DIR
     try:
-        asvc.PROJECTS_DIR = stage_projects
-        asvc.EXPORTS_DIR = stage_exports
-        pack = export_db0.export_project_to_db0(
-            {"project": project, "mod_name": "Studio_Live_Smoke",
-             "deploy_target": "exports", "force": True},
-            projects_dir=stage_projects,
-            exports_dir=stage_exports,
-        )
+        with _smoke_vfs_context(anomaly_install):
+            asvc.CURRENT_STATE.clear()
+            asvc.CURRENT_STATE.update(smoke_state)
+            asvc.PROJECTS_DIR = stage_projects
+            asvc.EXPORTS_DIR = stage_exports
+            active_level = str(
+                smoke_state.get("active_level") or "l01_escape")
+            pre = export_service.run_preflight_check(
+                {"project": project, "level": active_level},
+                state=smoke_state,
+                projects_dir=stage_projects,
+                exports_dir=stage_exports,
+            )
+            if not pre.get("ok"):
+                raise SmokeHarnessError(
+                    f"Pre-flight failed for smoke project {project!r}: {pre}")
+            pack = export_db0.export_project_to_db0(
+                {"project": project, "mod_name": "Studio_Live_Smoke",
+                 "deploy_target": "exports", "force": True},
+                state=smoke_state,
+                projects_dir=stage_projects,
+                exports_dir=stage_exports,
+            )
     finally:
+        asvc.CURRENT_STATE.clear()
+        asvc.CURRENT_STATE.update(prev_state)
         asvc.PROJECTS_DIR = prev_projects
         asvc.EXPORTS_DIR = prev_exports
     if not pack.get("ok"):
@@ -650,7 +801,8 @@ def run_smoke_harness(
         td = Path(tempfile.mkdtemp(prefix="anomaly-smoke-zip-"))
         temp_dirs.append(td)
         zip_path = td / f"{project}_smoke.zip"
-        export_smoke_mo2_zip(studio_root, project, zip_path)
+        export_smoke_mo2_zip(
+            studio_root, project, zip_path, anomaly_install=sandbox)
         verify_mo2_zip_layout(zip_path)
         unpack_mo2_gamedata(zip_path, sandbox / "gamedata")
         inject_smoke_harness(sandbox)
@@ -701,9 +853,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="Isolated Anomaly 1.5.3 live engine smoke harness")
     p.add_argument(
-        "--anomaly-dir",
+        "--anomaly-dir", "--anomaly-path",
+        dest="anomaly_dir",
         default=str(DEFAULT_ANOMALY_DIR),
-        help="Read-only vanilla Anomaly 1.5.3 root (default: SanDisk install)",
+        help="Read-only vanilla Anomaly 1.5.3 root (default: SanDisk install). "
+        "Overrides config/studio_settings.local.json for pre-flight/VFS.",
     )
     p.add_argument(
         "--sandbox",
@@ -713,7 +867,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--project",
         default="",
-        help=f"Studio project id (default: {DEFAULT_SMOKE_PROJECT} or {FALLBACK_SMOKE_PROJECT})",
+        help=f"Studio project id (default: {DEFAULT_SMOKE_PROJECT} or "
+        f"ephemeral {EPHEMERAL_SMOKE_PROJECT})",
     )
     p.add_argument(
         "--studio-root",

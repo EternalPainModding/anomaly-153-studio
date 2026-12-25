@@ -1,6 +1,8 @@
 """M5.2 live engine smoke harness — guardrails without a local Anomaly install."""
 from __future__ import annotations
 
+import copy
+import errno
 import json
 import os
 import subprocess
@@ -260,7 +262,7 @@ class TestRunSmokeHarnessIntegrated(unittest.TestCase):
             base = Path(td)
             anomaly = base / "anomaly"
             anomaly.mkdir(parents=True, exist_ok=True)
-            (anomaly / "db").mkdir()
+            (anomaly / "db").mkdir(parents=True)
             (anomaly / "db" / "a.db0").write_bytes(b"\x00")
             (anomaly / "bin").mkdir()
             (anomaly / "bin" / "AnomalyDX11.exe").write_bytes(b"MZ")
@@ -272,7 +274,7 @@ class TestRunSmokeHarnessIntegrated(unittest.TestCase):
                 "{}", encoding="utf-8")
             sandbox = base / "sb"
 
-            def fake_export(_root, _project, zip_path):
+            def fake_export(_root, _project, zip_path, **_kwargs):
                 with zipfile.ZipFile(zip_path, "w") as zf:
                     zf.writestr("meta.ini", "gameName=stalkeranomaly\n")
                     zf.writestr("gamedata/configs/x.ltx", "[x]\n")
@@ -327,6 +329,217 @@ class TestRunSmokeHarnessIntegrated(unittest.TestCase):
                 )
             self.assertTrue(res["ok"])
             self.assertFalse(sandbox.exists(), "sandbox must be cleaned up")
+
+
+class TestCrossDeviceStaging(unittest.TestCase):
+    def test_stage_readonly_file_falls_back_on_exdev(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            src = base / "src" / "a.bin"
+            dst = base / "dst" / "a.bin"
+            src.parent.mkdir(parents=True)
+            src.write_bytes(b"abc")
+
+            real_link = os.link
+
+            def flaky_link(s: str, d: str) -> None:
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+            with mock.patch("live_engine_smoke_test.os.link", flaky_link):
+                mode = smoke._stage_readonly_file(src, dst)
+            self.assertIn(mode, ("symlink", "copy"))
+            self.assertTrue(dst.is_symlink() or dst.is_file())
+            self.assertEqual(dst.read_bytes(), b"abc")
+
+    def test_duplicate_tree_uses_fallback_when_hardlink_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            src = base / "src"
+            dst = base / "dst"
+            (src / "sub").mkdir(parents=True)
+            (src / "sub" / "x.dat").write_bytes(b"x")
+            with mock.patch(
+                    "live_engine_smoke_test._stage_readonly_file",
+                    side_effect=lambda s, d: (
+                        d.parent.mkdir(parents=True, exist_ok=True)
+                        or d.write_bytes(s.read_bytes())
+                        or "copy"
+                    ),
+            ):
+                smoke._duplicate_tree(src, dst, link_mode=True)
+            self.assertTrue((dst / "sub" / "x.dat").is_file())
+
+
+class TestEphemeralSmokeProject(unittest.TestCase):
+    def test_materialize_and_preflight_zero_errors(self):
+        sys.path.insert(0, str(REPO / "tests"))
+        from lib.e2e_game_fixture_bytes import ensure_e2e_anomaly_gamedata  # noqa: E402
+
+        import export_service  # noqa: E402
+        import autosave_service as asvc  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            anomaly = base / "anomaly"
+            (anomaly / "db").mkdir(parents=True)
+            (anomaly / "db" / "configs.db0").write_bytes(b"\x00\x00")
+            (anomaly / "bin").mkdir()
+            (anomaly / "gamedata").mkdir()
+            ensure_e2e_anomaly_gamedata(anomaly)
+            projects_dir = base / "projects"
+            exports_dir = base / "exports"
+            exports_dir.mkdir()
+            smoke.materialize_ephemeral_smoke_project(projects_dir)
+            proj_dir = projects_dir / smoke.EPHEMERAL_SMOKE_PROJECT
+            smoke_state = smoke._load_smoke_project_state(
+                proj_dir, smoke.EPHEMERAL_SMOKE_PROJECT)
+
+            prev_state = copy.deepcopy(dict(asvc.CURRENT_STATE))
+            prev_projects = asvc.PROJECTS_DIR
+            prev_exports = asvc.EXPORTS_DIR
+            hermetic_settings = {
+                "anomaly_path": str(anomaly.resolve()),
+                "mo2_path": "",
+                "e2e_hermetic": True,
+            }
+            try:
+                with mock.patch(
+                        "settings_service.load_settings",
+                        return_value=hermetic_settings), \
+                     smoke._smoke_vfs_context(anomaly):
+                    asvc.CURRENT_STATE.clear()
+                    asvc.CURRENT_STATE.update(smoke_state)
+                    asvc.PROJECTS_DIR = projects_dir
+                    asvc.EXPORTS_DIR = exports_dir
+                    pre = export_service.run_preflight_check(
+                        {
+                            "project": smoke.EPHEMERAL_SMOKE_PROJECT,
+                            "level": "l01_escape",
+                        },
+                        state=smoke_state,
+                        projects_dir=projects_dir,
+                        exports_dir=exports_dir,
+                    )
+            finally:
+                asvc.CURRENT_STATE.clear()
+                asvc.CURRENT_STATE.update(prev_state)
+                asvc.PROJECTS_DIR = prev_projects
+                asvc.EXPORTS_DIR = prev_exports
+
+            self.assertTrue(pre.get("ok"), pre)
+            self.assertEqual(pre["summary"]["error_count"], 0)
+
+
+class TestAnomalyPathOverridesSettings(unittest.TestCase):
+    def test_smoke_vfs_uses_cli_install_not_local_settings(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            cli_install = base / "real_anomaly"
+            (cli_install / "db").mkdir(parents=True)
+            (cli_install / "db" / "a.db0").write_bytes(b"\x00")
+            settings_install = base / "settings_fixture"
+            settings_install.mkdir()
+
+            import db0_vfs  # noqa: E402
+
+            prev_vfs = db0_vfs._GLOBAL_VFS
+            try:
+                with mock.patch(
+                        "settings_service.load_settings",
+                        return_value={
+                            "anomaly_path": str(settings_install.resolve()),
+                            "mo2_path": "",
+                        }), \
+                     smoke._smoke_vfs_context(cli_install):
+                    vfs = db0_vfs.get_global_vfs()
+                    self.assertEqual(
+                        Path(vfs.anomaly_path).resolve(),
+                        cli_install.resolve(),
+                    )
+            finally:
+                db0_vfs._GLOBAL_VFS = prev_vfs
+
+    def test_export_smoke_mo2_zip_passes_anomaly_install(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            studio = base / "studio"
+            studio.mkdir()
+            anomaly = base / "anomaly"
+            (anomaly / "db").mkdir(parents=True)
+            (anomaly / "db" / "x.db0").write_bytes(b"\x00")
+            (anomaly / "bin").mkdir()
+            (anomaly / "gamedata").mkdir()
+            zip_path = base / "out.zip"
+
+            import db0_vfs  # noqa: E402
+
+            calls: list[str] = []
+            real_reload = db0_vfs.reload_global_vfs
+
+            def tracking_reload(anomaly_path=None, mo2_path="", force_rescan=False):
+                if anomaly_path:
+                    calls.append(str(Path(anomaly_path).resolve()))
+                return real_reload(
+                    anomaly_path, mo2_path=mo2_path, force_rescan=force_rescan)
+
+            with mock.patch.object(
+                    db0_vfs, "reload_global_vfs", side_effect=tracking_reload), \
+                 mock.patch(
+                     "settings_service.load_settings",
+                     return_value={
+                         "anomaly_path": str(base / "wrong"),
+                         "mo2_path": "",
+                     }), \
+                 mock.patch(
+                     "export_service.run_preflight_check",
+                     return_value={"ok": True, "summary": {"error_count": 0}}), \
+                 mock.patch(
+                     "export_db0.export_project_to_db0",
+                     return_value={"ok": True}), \
+                 mock.patch(
+                     "promzone_base_service.write_mo2_zip",
+                     return_value={"ok": True}):
+                smoke.export_smoke_mo2_zip(
+                    studio,
+                    smoke.EPHEMERAL_SMOKE_PROJECT,
+                    zip_path,
+                    anomaly_install=anomaly,
+                )
+            self.assertEqual(calls[0], str(anomaly.resolve()))
+
+
+class TestSpawnCheckMissingName(unittest.TestCase):
+    def test_missing_name_is_reported_not_keyerror(self):
+        sys.path.insert(0, str(REPO / "backend"))
+        import spawn_check_service as scs  # noqa: E402
+
+        class _FakeVfs:
+            total_archives = 1
+            anomaly_path = "/fake"
+            entries = {
+                "levels/l01_escape/level.cform": type("E", (), {"size_real": 1})(),
+                "levels/l01_escape/level.ai": type("E", (), {"size_real": 1})(),
+            }
+
+            def exists(self, key: str) -> bool:
+                return key in self.entries
+
+        with mock.patch.object(
+                scs, "append_log",
+                side_effect=lambda *a, **k: {"id": 1}), \
+             mock.patch.object(
+                 scs.db0_vfs, "get_global_vfs",
+                 return_value=_FakeVfs()):
+            res = scs.run_spawn_and_load_check(
+                {"level": "l01_escape"},
+                state={
+                    "active_level": "l01_escape",
+                    "placed_objects": [{"id": "o1", "level": "l01_escape"}],
+                },
+            )
+        self.assertFalse(res["ok"])
+        codes = [c["code"] for c in res["checks"]]
+        self.assertIn("SPAWN_OBJECT_INVALID", codes)
 
 
 if __name__ == "__main__":

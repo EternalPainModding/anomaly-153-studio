@@ -54,6 +54,7 @@ def run_preflight_check(
         }
     """
     payload = dict(payload or {})
+    state_was_explicit = state is not None
     if state is None:
         state = CURRENT_STATE
     if projects_dir is None:
@@ -73,6 +74,7 @@ def run_preflight_check(
     # in-memory quest edits (data leak). Matches the export gate in
     # export_db0.py (export_project_to_db0, lines ~88-133).
     quest_edits_snapshot: Optional[Dict[str, Any]] = None
+    spawn_check_state: Optional[Dict[str, Any]] = None
     if project != state_project:
         manifest_file = safe_join(projects_dir, project, "project.anomaly")
         if not manifest_file.is_file():
@@ -99,6 +101,7 @@ def run_preflight_check(
                     raise ValueError("autosave state is not an object")
                 quest_edits_snapshot = loaded_state.get("quest_edits") or {}
                 level = str(loaded_state.get("active_level") or level)
+                spawn_check_state = loaded_state
             except Exception as exc:
                 return {
                     "ok": False, "code": "CORRUPT_AUTOSAVE_STATE",
@@ -200,7 +203,15 @@ def run_preflight_check(
 
     # --- 5. Spawns: spawn/load check against the indexed Anomaly install
     try:
-        sr = run_spawn_and_load_check({"level": level})
+        if spawn_check_state is None and state_was_explicit:
+            spawn_check_state = state
+        if spawn_check_state is None:
+            sr = run_spawn_and_load_check({"level": level})
+        else:
+            sr = run_spawn_and_load_check(
+                {"level": level},
+                state=spawn_check_state,
+            )
         spawn_errors = []
         spawn_warnings = []
         for check in sr.get("checks", []) or []:
