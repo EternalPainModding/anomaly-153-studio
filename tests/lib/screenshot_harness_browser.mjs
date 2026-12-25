@@ -27,9 +27,20 @@ import {
 } from './screenshot_harness_core.mjs';
 
 /** Same level-load contract as tests/m51_responsive_matrix.mjs (duplicated to avoid editing m51). */
+async function pollPageUntil(page, predicate, { timeoutMs = 30000, intervalMs = 200, arg } = {}) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const ok = arg === undefined ? await page.evaluate(predicate) : await page.evaluate(predicate, arg);
+    if (ok) return ok;
+    await page.waitForTimeout(intervalMs);
+  }
+  throw new Error(`pollPageUntil timed out after ${timeoutMs}ms`);
+}
+
 export async function waitForLevelLoaded(page, timeoutMs = 30000) {
-  await page
-    .waitForFunction(
+  try {
+    await pollPageUntil(
+      page,
       () => {
         if (window.__levelLoading === true) return false;
         const name = window.__loadedLevelName;
@@ -41,11 +52,11 @@ export async function waitForLevelLoaded(page, timeoutMs = 30000) {
         if (box && box.textContent && box.textContent.includes('Level load failed')) return false;
         return true;
       },
-      { timeout: timeoutMs },
-    )
-    .catch((err) => {
-      throw new Error(`Level view did not finish loading: ${err.message}`);
-    });
+      { timeoutMs },
+    );
+  } catch (err) {
+    throw new Error(`Level view did not finish loading: ${err.message}`);
+  }
   const ok = await page.evaluate(() => {
     const r = window.mapRenderer;
     const live = Boolean(r && r.domElement && r.domElement.width > 0 && r.domElement.height > 0);

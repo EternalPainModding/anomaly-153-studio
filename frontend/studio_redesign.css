@@ -140,7 +140,7 @@ details>summary:hover{color:var(--rd-text)!important}
   padding:7px 12px;gap:6px;max-height:none;overflow-x:auto;overflow-y:hidden;
   flex-wrap:nowrap;scrollbar-width:none}
 .viewport-toolbar::-webkit-scrollbar,.toolbar::-webkit-scrollbar{display:none}
-.rd-tool-group{display:flex;align-items:center;gap:5px;flex:0 0 auto;
+.rd-tool-group{display:flex;align-items:center;gap:5px;flex:0 1 auto;flex-wrap:wrap;min-width:0;
   padding-right:12px;margin-right:6px;border-right:1px solid var(--rd-border-soft)}
 .rd-tool-group:last-child{border-right:0;padding-right:0;margin-right:0}
 .rd-tool-label{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
@@ -244,7 +244,7 @@ header{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;alig
 .segment-switch-btn{font-size:10.5px!important;padding:3px 7px!important}
 #v010AutosaveBadge{display:none!important}
 #addonSelector{width:128px!important}
-.viewport-toolbar,.toolbar{flex-wrap:nowrap!important}
+.viewport-toolbar,.toolbar{flex-wrap:wrap!important}
 .workspace button.btn{background:var(--rd-raised)!important;border-color:transparent!important;
   color:var(--rd-text-2)!important}
 .workspace button.btn:hover{background:var(--rd-hover)!important;color:var(--rd-text)!important}
@@ -377,8 +377,9 @@ input[type=checkbox],input[type=radio]{accent-color:var(--rd-olive-text)!importa
 header{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;
   grid-template-areas:"brand nav actions";align-items:center;column-gap:14px}
 .brand{grid-area:brand;min-width:0}
-.brand span:first-of-type{display:block!important;max-width:230px;overflow:hidden;
+.brand span:first-of-type{display:block!important;max-width:min(280px,28vw);overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
+.brand .badge{max-width:min(220px,22vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nav-tabs{grid-area:nav;min-width:0;overflow-x:auto;overflow-y:hidden}
 .header-right{grid-area:actions;min-width:0;flex-wrap:nowrap}
 #v010TopBarCluster{flex-wrap:nowrap;min-width:0}

@@ -55,8 +55,8 @@ class TestReviewInboxCleanroomFixes(unittest.TestCase):
 
     def test_canonical_tab_strip_no_segment_switcher(self):
         seg = read("modules/studio_segment_nav_core.js")
-        self.assertIn("label: 'Story'", seg)
-        self.assertIn("label: 'Config'", seg)
+        self.assertIn("i18nKey: 'tab_quests'", seg)
+        self.assertIn("i18nKey: 'tab_ltx'", seg)
         self.assertIn("legacySeg.remove()", seg)
         self.assertIn("syncCanonicalTabStrip", seg)
 

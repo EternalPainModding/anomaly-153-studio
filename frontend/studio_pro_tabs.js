@@ -94,7 +94,13 @@
 
   function injectHeaderTabs() {
     const tabsBar = document.querySelector(".nav-tabs");
-    if (!tabsBar || document.getElementById("tabBtnQuests")) return;
+    if (
+      !tabsBar ||
+      document.getElementById("tabBtnQuests") ||
+      tabsBar.querySelector('.nav-btn[data-tab="quests"]')
+    ) {
+      return;
+    }
 
     const newTabs = [
       { id: "quests", btnId: "tabBtnQuests", label: "5. Quests & Dialogs" },
@@ -163,7 +169,18 @@
   }
 
   function injectWorkspacePanels() {
-    if (document.getElementById("tab-quests")) return;
+    const questWs = document.getElementById("tab-quests");
+    if (
+      questWs &&
+      (questWs.querySelector(".toolbar") ||
+        questWs.querySelector("[data-role='quest-toolbar']") ||
+        questWs.querySelector("#btnAddQuestNode"))
+    ) {
+      return;
+    }
+    if (questWs && questWs.childElementCount > 0) {
+      questWs.remove();
+    }
     const bodyEl = document.body;
     // =====================================================================
     // TAB 5: QUEST, STORYLINE, DIALOG, STRING-TABLE & LOADSCREEN TIPS EDITOR

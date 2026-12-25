@@ -13,11 +13,15 @@ function syncPlacedGroupState(res) {
   }
 }
 
+window.syncPlacedGroupState = syncPlacedGroupState;
+
 function placedGroupStateTarget() {
   const value = document.getElementById("selPlacedGroupFilter")?.value;
   if (!value) return null;
   return value === "__ungrouped__" ? "" : value;
 }
+
+window.placedGroupStateTarget = placedGroupStateTarget;
 
 function refreshPlacedGroupStateControls() {
   const target = placedGroupStateTarget();
@@ -45,6 +49,8 @@ function refreshPlacedGroupStateControls() {
   chkHidden.checked = !entry.visible;
   chkLocked.checked = entry.locked;
 }
+
+window.refreshPlacedGroupStateControls = refreshPlacedGroupStateControls;
 
 async function setPlacedGroupState(patch) {
   const target = placedGroupStateTarget();
@@ -746,6 +752,8 @@ function refreshPlacedGroupOptions() {
       : "";
   }
 }
+
+window.refreshPlacedGroupOptions = refreshPlacedGroupOptions;
 
 export {
   syncPlacedGroupState,

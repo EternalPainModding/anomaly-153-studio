@@ -28,15 +28,27 @@ import { triggerPatch5Layers } from "./studio_segment_nav_landscape.js";
 
 // Canonical v0.2 tab strip (docs/EDITOR_UX_GUIDELINES.md §2.2). One ordered
 // row — no Core/Lab segment switcher splitting the header.
+const TAB_BTN_IDS = {
+  quests: 'tabBtnQuests',
+  map: 'tabBtnMap',
+  ogf: 'tabBtnOgf',
+  ltx: 'tabBtnLtx',
+  pack: 'tabBtnPack',
+  howto: 'tabBtnHowto',
+  particles: 'tabBtnParticles',
+  sdk07: 'tabBtnSdk07',
+};
+
+// Canonical strip: labels come from I18N_V010 via data-i18n (numbered EN tabs).
 const TAB_DEFINITIONS = [
-  { tab: 'quests', segment: 'core', label: 'Story', i18nKey: 'tab_quests' },
-  { tab: 'map', segment: 'core', label: 'World', i18nKey: 'tab_map' },
-  { tab: 'ogf', segment: 'core', label: 'Assets', i18nKey: 'tab_ogf' },
-  { tab: 'ltx', segment: 'core', label: 'Config', i18nKey: 'tab_ltx' },
-  { tab: 'pack', segment: 'core', label: 'Export', i18nKey: 'tab_pack' },
-  { tab: 'howto', segment: 'core', label: 'Handbook', i18nKey: 'tab_howto' },
-  { tab: 'particles', segment: 'lab', label: 'Particles', i18nKey: 'tab_particles' },
-  { tab: 'sdk07', segment: 'lab', label: 'SDK 0.7', i18nKey: 'tab_sdk07' },
+  { tab: 'quests', segment: 'core', i18nKey: 'tab_quests' },
+  { tab: 'map', segment: 'core', i18nKey: 'tab_map' },
+  { tab: 'ogf', segment: 'core', i18nKey: 'tab_ogf' },
+  { tab: 'ltx', segment: 'core', i18nKey: 'tab_ltx' },
+  { tab: 'pack', segment: 'core', i18nKey: 'tab_pack' },
+  { tab: 'howto', segment: 'core', i18nKey: 'tab_howto' },
+  { tab: 'particles', segment: 'lab', i18nKey: 'tab_particles' },
+  { tab: 'sdk07', segment: 'lab', i18nKey: 'tab_sdk07' },
 ];
 
 const CORE_TABS = new Set(['quests', 'map', 'ogf', 'ltx', 'pack', 'howto']);
@@ -168,6 +180,16 @@ function ensureWorkspaceExists(tabId) {
   return ws;
 }
 
+export function applyV010NavTabLabels() {
+  const dict = (typeof window !== 'undefined' && window.I18N_V010 && window.I18N_V010.en)
+    ? window.I18N_V010.en
+    : {};
+  document.querySelectorAll('.nav-tabs .nav-btn').forEach((btn) => {
+    const key = btn.getAttribute('data-i18n');
+    if (key && dict[key] != null) btn.textContent = String(dict[key]);
+  });
+}
+
 function setupNavTabsAndSegments() {
   const navTabs = document.querySelector('.nav-tabs');
   if (!navTabs) return;
@@ -185,25 +207,22 @@ function setupNavTabsAndSegments() {
   });
 
   // Ensure all 8 .nav-btn elements exist in the DOM and have updated labels/attributes
-  TAB_DEFINITIONS.forEach(def => {
-    ensureWorkspaceExists(def.tab);
+  TAB_DEFINITIONS.forEach((def) => {
     let btn = btnByTab.get(def.tab);
     if (!btn) {
       btn = document.createElement('button');
       btn.className = 'nav-btn';
       btn.setAttribute('onclick', `switchTab('${def.tab}')`);
-      navTabs.appendChild(btn);
       btnByTab.set(def.tab, btn);
     }
     btn.dataset.tab = def.tab;
     btn.dataset.segment = def.segment;
-    if (def.i18nKey) {
-      btn.setAttribute('data-i18n', def.i18nKey);
-    }
-    btn.textContent = def.label;
-    // Re-append in canonical order after the segment switcher
+    const btnId = TAB_BTN_IDS[def.tab];
+    if (btnId) btn.id = btnId;
+    if (def.i18nKey) btn.setAttribute('data-i18n', def.i18nKey);
     navTabs.appendChild(btn);
   });
+  applyV010NavTabLabels();
 
   // Patch window.switchTab so all 8 tabs activate their button accurately
   const originalSwitchTab = typeof window.switchTab === 'function' ? window.switchTab : null;
@@ -352,6 +371,7 @@ export function initStudioSegmentNav() {
 // Expose helper API globally
 const api = {
   init: initStudioSegmentNav,
+  applyV010NavTabLabels,
   setSegment: setStudioSegment,
   syncCanonicalTabStrip,
   getSegment: () => currentSegment,

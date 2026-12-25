@@ -1632,3 +1632,20 @@ No code changed, no new tests added, nothing fabricated. M4.3 stays `[~]` (exter
 - Docs: `docs/guides/screenshot_test_harness.md`; `.gitignore` for `tmp/screenshot-harness/`.
 
 **Verification:** `node --check` on new `.mjs`; `node tests/screenshot_harness_node_test.mjs`; `python3 -m unittest discover -s tests`; `python3 cli/release_gate_check.py`.
+
+## This round (Fri Dec 25 2026) — M5.1 completed `[x]` (UI fixes + hermetic E2E + visual sign-off)
+
+**Shipped (frontend):** Canonical v0.1.0 segment nav (`studio_segment_nav_core.js` + deferred `studio_segment_nav.js` bootstrap) — empty `.nav-tabs` in `index.html`, one numbered English tab set via `i18n.js`/`applyV010NavTabLabels()`; `studio_pro_tabs.js` guards against duplicate quest injection; responsive `studio_redesign.css` (toolbar flex-wrap, header brand truncation). **M2.3 ReferenceError fixes:** `map_viewport_render.js` imports `setSpawnGroup`, `getLevelLoadToken`, `setSpawnOgfLoadedCount`; `placement_group.js` / `placement_state.js` / `map_viewport_store.js` restore required `window.*` bridges.
+
+**Shipped (E2E):** Hermetic `tests/fixtures/e2e_anomaly/` + `tests/lib/e2e_fixture_setup.py` wired through `tests/lib/e2e_bootstrap.mjs`; `tests/m51_responsive_matrix.mjs` uses repo-local Playwright, CSP-safe polling, nav duplicate + non-empty workspace assertions, optional 404 filter for missing geom/AI/terrain in fixture mode.
+
+**Bugs fixed (verified):** Blank Handbook/initial workspace void; duplicate/misnumbered nav tabs; clipped 3D toolbar `CAMERA | PLAY` and inspector footer; `getCformMeshes`/`setSpawnGroup`/`getLevelLoadToken`/`setSpawnOgfLoadedCount` undefined during level load.
+
+**Verification evidence:**
+- `node tests/m51_responsive_matrix.mjs` → **`ok: true`, `failures: 0`** — all 7 resolutions green; workflows: gizmo pointer-drag, W/E/R/G/N/F, undo/redo, Tab 1 quest `/api/quests/validate_graph`, Tab 4 LTX `alife.ltx`, Tab 5 pre-flight + MO2 `.zip` blocked honestly; WebGL canvas non-zero each resolution; screenshots under `/tmp/studio-browser-check/m51/` (incl. `m51_3dworld_*` per resolution).
+- `node tests/screenshot_harness.mjs --smoke` → `{"summary":{"pass":6,"warn":0,"fail":0}}`.
+- Visual inspection: `m51_3dworld_720p_1280x720.png` — six clean numbered tabs, wrapped 3D toolbar with CAMERA/PLAY visible, inspector panels populated (`l01_escape` loaded, spawn selected), no horizontal nav overflow; `m51_720p_1280x720.png` / `m51_1440p_2560x1440.png` — Export tab body fully visible, English-only UI.
+- `python3 -m unittest discover -s tests` → **1488 ran, OK (skipped=19)** (+1 audit import regression).
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (454 tracked files).
+
+**Milestone:** `FEATURE_ROADMAP.md` M5.1 → `[x]`.

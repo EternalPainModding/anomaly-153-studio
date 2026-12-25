@@ -11,10 +11,11 @@
 
 import {
   getCurrentSpawns, getSelectedSpawnIndex, setSelectedSpawnIndex,
-  getCurrentLevel, getSpawnGroup, getSpawnOgfGroup, getSpawnOgfLoadedCount,
+  getCurrentLevel, getSpawnGroup, setSpawnGroup, getSpawnOgfGroup,
+  getSpawnOgfLoadedCount, setSpawnOgfLoadedCount,
   getMultiSelectedSpawnIndices, setMultiSelectedSpawnIndices,
   getSpawnListState, getSpawnListCategory, getSpawnListExpanded,
-  getSpawnListShown, getEditorMode, setEditorMode,
+  getSpawnListShown, getEditorMode, setEditorMode, getLevelLoadToken,
 } from "./map_viewport_state_core.js";
 import { spawnCategory, isMarkerCategoryVisible } from "./map_viewport_spawn_categories.js";
 import { disposeStudioObject3D } from "./map_texture_cache.js";
