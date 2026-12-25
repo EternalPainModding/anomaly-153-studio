@@ -105,6 +105,18 @@ The **latest downloadable release** above is still **`v0.1.1-alpha`**. The `expe
 
 ---
 
+## Transparency (how we build & test)
+
+Anomaly Studio is **human-directed** (vanilla Anomaly 1.5.3 scope, UX, and domain rules) with a structured **AI-assisted engineering** workflow: implementation agents, independent read-only Lead Engineer audits, **1,568+** automated tests on Linux and Windows CI, and local verification against vanilla Anomaly 1.5.3.
+
+- **Tested on:** **Nobara Linux 44** (Fedora-based, KDE Plasma 6) with vanilla Anomaly 1.5.3 via **Proton 10-28**.
+- **Windows build:** **Experimental** — built and unit-tested in GitHub Actions; not yet verified on a physical Windows desktop by the maintainer team.
+- **Feedback:** Honest bug reports, UX notes, and Windows playtest results are welcome via [GitHub Issues](https://github.com/EternalPainModding/anomaly-153-studio/issues).
+
+See also [`DISCLAIMER.md`](DISCLAIMER.md).
+
+---
+
 ## Development & Security
 
 - **Tests:** `python3 -m unittest discover -s tests` (standard library only, no game files needed; `tests/` ships in the source repository only, not in the slim release archive). CI runs the suite plus syntax checks on Linux and Windows for Python 3.10/3.11/3.12.

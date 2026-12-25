@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "anomaly-153-studio"
-version = "0.1.1a0"
+version = "0.2.0a0"
 description = "S.T.A.L.K.E.R. Anomaly 1.5.3 Studio — standalone 3D map, spawn, quest & dialog SDK (early alpha)"
 readme = "README.md"
 requires-python = ">=3.10"

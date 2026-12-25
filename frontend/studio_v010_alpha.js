@@ -79,7 +79,7 @@
     window.studioSegmentNav?.applyV010NavTabLabels?.();
     window.studioSegmentNav?.syncCanonicalTabStrip?.(false);
 
-    // Inject v0.1.1-alpha action cluster into header-right
+    // Inject v0.2.0-alpha action cluster into header-right
     const hdrRight = document.querySelector(".header-right");
     if (hdrRight && !document.getElementById("v010TopBarCluster")) {
       const cluster = document.createElement("div");

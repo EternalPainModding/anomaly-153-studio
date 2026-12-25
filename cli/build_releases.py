@@ -42,7 +42,7 @@ from release_policy import (  # noqa: E402
 
 ROOT = get_studio_root()
 RELEASES_DIR = ROOT / "exports" / "releases"
-VERSION = "v0.1.1-alpha"
+VERSION = "v0.2.0-alpha"
 
 LINUX_TAR_NAME = f"Anomaly_Studio_{VERSION}_Linux_x86_64.tar.gz"
 WINDOWS_ZIP_NAME = f"Anomaly_Studio_{VERSION}_Windows_x86_64.zip"
