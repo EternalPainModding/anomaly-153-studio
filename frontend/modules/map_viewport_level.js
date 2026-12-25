@@ -36,6 +36,10 @@ import {
 } from "./map_viewport_state.js";
 import { toggleMapLayers, studioPlainTexturesActive } from "./map_viewport_view.js";
 import { disposeStudioObject3D } from "./map_texture_cache.js";
+import {
+  computePropsTriangleCount,
+  formatTriangleThousands,
+} from "./level_viewport_stats.js";
 
 window.cancelLevelLoad = cancelLevelLoad;
 window.loadLevel3D = loadLevel3D;
@@ -432,21 +436,27 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
     }
     if (_geomEarly && _geomEarly.hasTile && Array.isArray(_geomEarly.groupsMeta)) {
       const pageRanges = [];
+      let maxAtlasPage = 0;
       for (const g of _geomEarly.groupsMeta) {
         const page = (typeof g.page === 'number') ? g.page
           : Math.floor(((typeof g.tile_idx === 'number') ? g.tile_idx : 0) / 256);
+        if (page > maxAtlasPage) maxAtlasPage = page;
         if (!pageRanges[page]) pageRanges[page] = { start: g.start, count: 0 };
         pageRanges[page].count += g.count;
       }
       if (pageRanges.length > 0) {
-        const matArray = pageRanges.map(() => new THREE.MeshLambertMaterial({
-          color: 0xbdbcb2, side: THREE.DoubleSide
-        }));
+        const matArray = Array.from(
+          { length: maxAtlasPage + 1 },
+          () => new THREE.MeshLambertMaterial({
+            color: 0xbdbcb2, side: THREE.DoubleSide
+          }),
+        );
         _atlasEarly = { pageRanges, matArray };
         window._currentLevelGeomAtlasPages = [];
-        window._currentLevelGeomAtlasPageCount = pageRanges.length;
-        pageRanges.forEach((range, page) => {
-          if (!range) return;
+        window._currentLevelGeomAtlasPageCount = maxAtlasPage + 1;
+        for (let page = 0; page <= maxAtlasPage; page++) {
+          const range = pageRanges[page];
+          if (!range) continue;
           _pendingTextures++;
           window.__pendingLevelTextures = _pendingTextures;
           fetch(`/api/texture/level_geom_atlas?level=${encodeURIComponent(levelName)}&page=${page}&v=16`)
@@ -524,7 +534,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
               _textureDone();
               _texFailed(`Level geom atlas page ${page}`);
             });
-        });
+        }
       }
     }
 
@@ -750,8 +760,13 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
   if (_partial.toast && loadToken === getLevelLoadToken()) {
     window.showStudioToast?.(_partial.toast, true);
   }
+  const propsTris = computePropsTriangleCount({
+    meshes,
+    groupsMeta: _geomEarly && _geomEarly.groupsMeta,
+    catCounts,
+  });
   _finalMetaText =
-    `${(totalTriangles/1000).toFixed(1)}k Tris (Terrain ${(catCounts[0]/1000).toFixed(1)}k, Props ${((meshes[1]?.geometry?.index ? meshes[1].geometry.index.count / 3 : catCounts[1])/1000).toFixed(1)}k, Bushes ${(catCounts[4]/1000).toFixed(1)}k hidden) · ${(aiData.total_nodes || 0).toLocaleString('en-US')} AI · ${getCurrentSpawns().length} Spawns${transitionCount ? ` · ${transitionCount} Transitions` : ''}${patrolNote}${spawnSourceNote}${_partialNote}`;
+    `${formatTriangleThousands(totalTriangles)} Tris (Terrain ${formatTriangleThousands(catCounts[0])}, Props ${formatTriangleThousands(propsTris)}, Bushes ${formatTriangleThousands(catCounts[4])} hidden) · ${(aiData.total_nodes || 0).toLocaleString('en-US')} AI · ${getCurrentSpawns().length} Spawns${transitionCount ? ` · ${transitionCount} Transitions` : ''}${patrolNote}${spawnSourceNote}${_partialNote}`;
   if (window.__levelLoadTimer) {
     clearInterval(window.__levelLoadTimer);
     window.__levelLoadTimer = null;

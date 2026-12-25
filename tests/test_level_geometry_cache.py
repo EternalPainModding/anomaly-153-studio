@@ -7,6 +7,7 @@ model/config that is not in the mounted data -> no start 404).
 import pathlib
 import sys
 import unittest
+from unittest import mock
 from frontend_shell_sources import read_shell_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -20,8 +21,15 @@ import db0_vfs  # noqa: E402
 class GeomCacheBudgetTests(unittest.TestCase):
     def setUp(self):
         geom.invalidate_level_geometry_caches()
+        self._key_patcher = mock.patch.object(
+            geom,
+            "_level_geom_cache_key",
+            side_effect=lambda name: (name, "test-mount") if name != "missing" else None,
+        )
+        self._key_patcher.start()
 
     def tearDown(self):
+        self._key_patcher.stop()
         geom.invalidate_level_geometry_caches()
 
     def test_put_get_roundtrip(self):

@@ -74,7 +74,7 @@ MAX_GEOM_CACHE_BYTES = 512 * 1024 * 1024
 # MEM_LEVEL_GEOM_TEX_STATS / X-Studio-Geom-Textures as before.
 ATLAS_PAGE_TILES = 256  # 16x16 tiles of 256px in a 4096x4096 page
 ATLAS_TILE_PX = 256
-ATLAS_MAX_PAGES = 8
+ATLAS_MAX_PAGES = 12
 ATLAS_TILE_CAP = ATLAS_PAGE_TILES * ATLAS_MAX_PAGES
 # Paket P cold start: atlas tiles (VFS materialise + DDS decode +
 # resize) were built strictly sequentially -- a materialised page
@@ -88,10 +88,53 @@ ATLAS_TILE_WORKERS = min(4, os.cpu_count() or 1)
 _ATLAS_TILE_SEMAPHORE = threading.BoundedSemaphore(ATLAS_TILE_WORKERS)
 
 
+def _shader_base_texture(shader_line: str) -> str | None:
+    """Diffuse texture path from a level FSL shader string.
+
+    Entries look like ``renderer\\shader,levels\\jupiter\\wall`` or
+    ``effects/water,levels/foo/tex``.  The old ``/``-only split dropped
+    Windows-style shader tables on large levels, leaving level.geom
+    without buckets → untextured clay in the viewport."""
+    if not shader_line:
+        return None
+    norm = shader_line.replace("\\", "/")
+    if "/" not in norm:
+        return None
+    base_tex = norm.split("/", 1)[1].split(",")[0].strip().strip("/")
+    return base_tex or None
+
+
+def _level_geom_cache_key(level_name: str) -> tuple | None:
+    """Mount + level/geom file identity for geometry payload cache keys."""
+    lvl_dir = resolve_level_dir(level_name)
+    lvl_path = lvl_dir / "level"
+    geom_path = lvl_dir / "level.geom"
+    if not lvl_path.is_file() or not geom_path.is_file():
+        return None
+    try:
+        lst = lvl_path.stat()
+        gst = geom_path.stat()
+    except OSError:
+        return None
+    return (
+        level_name,
+        _atlas_mount_token(),
+        str(lvl_path),
+        lst.st_mtime_ns,
+        lst.st_size,
+        str(geom_path),
+        gst.st_mtime_ns,
+        gst.st_size,
+    )
+
+
 def geom_cache_get(level_name: str) -> bytes | None:
-    payload = MEM_LEVEL_GEOM_CACHE.get(level_name)
+    key = _level_geom_cache_key(level_name)
+    if key is None:
+        return None
+    payload = MEM_LEVEL_GEOM_CACHE.get(key)
     if payload is not None:
-        MEM_LEVEL_GEOM_CACHE.move_to_end(level_name)
+        MEM_LEVEL_GEOM_CACHE.move_to_end(key)
     return payload
 
 
@@ -101,11 +144,14 @@ def geom_cache_put(level_name: str, payload: bytes,
 
     A single payload larger than the budget is not cached (it is
     still returned to the caller); returns True when cached."""
-    if len(payload) > budget:
-        MEM_LEVEL_GEOM_CACHE.pop(level_name, None)
+    key = _level_geom_cache_key(level_name)
+    if key is None:
         return False
-    MEM_LEVEL_GEOM_CACHE[level_name] = payload
-    MEM_LEVEL_GEOM_CACHE.move_to_end(level_name)
+    if len(payload) > budget:
+        MEM_LEVEL_GEOM_CACHE.pop(key, None)
+        return False
+    MEM_LEVEL_GEOM_CACHE[key] = payload
+    MEM_LEVEL_GEOM_CACHE.move_to_end(key)
     total = sum(len(p) for p in MEM_LEVEL_GEOM_CACHE.values())
     while total > budget and len(MEM_LEVEL_GEOM_CACHE) > 1:
         _, evicted = MEM_LEVEL_GEOM_CACHE.popitem(last=False)
@@ -123,8 +169,8 @@ logger = logging.getLogger(__name__)
 MAX_LEVEL_FILE_BYTES = 256 * 1024 * 1024
 MAX_GEOM_FILE_BYTES = 1024 * 1024 * 1024
 MAX_GEOM_BUFFERS = 10_000
-MAX_GEOM_TOTAL_VERTICES = 8_000_000
-MAX_GEOM_TOTAL_INDICES = 24_000_000
+MAX_GEOM_TOTAL_VERTICES = 12_000_000
+MAX_GEOM_TOTAL_INDICES = 36_000_000
 MAX_GEOM_DRAWS = 200_000
 MAX_ATLAS_DDS_BYTES = 64 * 1024 * 1024
 MAX_ATLAS_DDS_DIM = 8192
@@ -505,9 +551,9 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
             if gcont[0] >= len(vb_slices) or vb_slices[gcont[0]] is None or (gcont[1] + gcont[2]) * 32 > len(vb_slices[gcont[0]]) or gcont[3] >= len(ib_slices) or (gcont[4] + gcont[5]) > len(ib_slices[gcont[3]]):
                 continue
             sh_str = shaders[sh_id] if sh_id < len(shaders) else ""
-            if "/" not in sh_str:
+            base_tex = _shader_base_texture(sh_str)
+            if not base_tex:
                 continue
-            base_tex = sh_str.split("/", 1)[1].split(",")[0].replace("\\", "/").strip()
             low = base_tex.lower()
             if any(k in low for k in ("terrain", "fake", "glow", "fx_", "sky", "water", "forrestwall", "antennatrees")):
                 continue
