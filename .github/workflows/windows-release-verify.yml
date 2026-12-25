@@ -1,0 +1,113 @@
+name: Windows Release Build & Verify (M4.3)
+
+on:
+  pull_request:
+    branches: [experimental]
+  push:
+    branches: [experimental]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: win-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SOURCE_DATE_EPOCH: "1704067200"
+
+jobs:
+  windows-release:
+    name: windows-latest / release builder
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Initialize MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Rebuild fast_cform.dll (native Windows)
+        shell: pwsh
+        run: |
+          python tools/build_fast_cform.py --target windows
+          python tools/build_fast_cform.py --verify backend/fast_cform.dll
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build AnomalyStudio.exe (native Windows)
+        shell: pwsh
+        run: |
+          python tools/build_windows_launcher.py
+          if (-not (Test-Path AnomalyStudio.exe)) { throw "AnomalyStudio.exe missing" }
+
+      - name: Prepare embedded Python + Pillow runtime
+        shell: pwsh
+        run: |
+          python tools/prepare_win_runtime.py
+          python tools/prepare_win_runtime.py --verify-only tools/win_runtime/python
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Static release gate
+        run: python cli/release_gate_check.py
+
+      - name: Build Windows release archive (deterministic pass 1)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path exports/releases-a | Out-Null
+          $env:SOURCE_DATE_EPOCH = "1704067200"
+          python cli/build_releases.py --windows-only --out-dir exports/releases-a
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Windows release archive (deterministic pass 2)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path exports/releases-b | Out-Null
+          $env:SOURCE_DATE_EPOCH = "1704067200"
+          python cli/build_releases.py --windows-only --out-dir exports/releases-b
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Assert deterministic archive bytes
+        shell: pwsh
+        run: |
+          $a = Get-FileHash exports/releases-a/Anomaly_Studio_v0.1.1-alpha_Windows_x86_64.zip -Algorithm SHA256
+          $b = Get-FileHash exports/releases-b/Anomaly_Studio_v0.1.1-alpha_Windows_x86_64.zip -Algorithm SHA256
+          if ($a.Hash -ne $b.Hash) {
+            Write-Error "Windows release archive is not deterministic: $($a.Hash) vs $($b.Hash)"
+            exit 1
+          }
+          Write-Host "Deterministic SHA256: $($a.Hash)"
+
+      - name: Extract archive smoke test (clean temp dir)
+        shell: pwsh
+        run: |
+          $extract = New-Item -ItemType Directory -Force -Path "$env:TEMP/anomaly_win_smoke"
+          Expand-Archive -Path exports/releases-a/Anomaly_Studio_v0.1.1-alpha_Windows_x86_64.zip -DestinationPath $extract -Force
+          if (-not (Test-Path "$extract/AnomalyStudio/AnomalyStudio.exe")) { throw "extract missing exe" }
+          if (-not (Test-Path "$extract/AnomalyStudio/backend/fast_cform.dll")) { throw "extract missing dll" }
+          python cli/build_releases.py --verify-only --windows-only --out-dir exports/releases-a
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Linux-matrix parity (unit tests + gate on this runner)
+        shell: bash
+        run: |
+          set -e
+          python -m pip install --disable-pip-version-check "Pillow>=10"
+          python -m unittest discover -s tests -v
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: anomaly-studio-windows-release-${{ github.run_id }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            exports/releases-a/Anomaly_Studio_v0.1.1-alpha_Windows_x86_64.zip
+            backend/fast_cform.dll
+            AnomalyStudio.exe

@@ -176,6 +176,8 @@ DEV_ONLY_FILES = {
     "cli/release_policy.py",
     "tools/bench_payload_compression.py",
     "tools/build_fast_cform.py",
+    "tools/build_windows_launcher.py",
+    "tools/prepare_win_runtime.py",
 }
 # The other platform's launcher/native libs do not ship either.
 PLATFORM_EXCLUDES = {
@@ -555,7 +557,83 @@ def verify_linux_archive(linux_tar_path: Path | None = None,
     return 0
 
 
-def verify_windows_archive(win_zip_path: Path | None = None) -> int:
+def _windows_web_smoke(win_root: Path, errors: list) -> None:
+    """Start the extracted Windows server and fetch the UI."""
+    import socket
+    import time as _time
+    import urllib.request
+    py = win_root / "python" / "python.exe"
+    if not py.is_file():
+        errors.append("[WINDOWS ARCHIVE SMOKE] missing python/python.exe")
+        return
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = os.environ.copy()
+    env["ANOMALY_STUDIO_PORT"] = str(port)
+    proc = subprocess.Popen(
+        [str(py), str(win_root / "backend" / "server.py"), "--port", str(port)],
+        cwd=str(win_root), env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        encoding="utf-8", errors="replace")
+    try:
+        deadline = _time.time() + 25
+        body = None
+        while _time.time() < deadline:
+            if proc.poll() is not None:
+                break
+            try:
+                with urllib.request.urlopen(
+                        f"http://127.0.0.1:{port}/", timeout=3) as resp:
+                    body = resp.read().decode("utf-8", errors="ignore")
+                break
+            except Exception:
+                _time.sleep(0.3)
+        if body is None or "ANOMALY" not in body.upper():
+            out = ""
+            if proc.poll() is not None and proc.stdout:
+                out = proc.stdout.read()[-2000:]
+            errors.append(
+                "[WINDOWS ARCHIVE SMOKE] extracted server did not serve "
+                f"the UI on 127.0.0.1:{port}. {out}")
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+def _windows_binary_smoke(win_root: Path, errors: list) -> None:
+    """Verify shipped PE binaries exist and the DLL export table is current."""
+    exe = win_root / "AnomalyStudio.exe"
+    dll = win_root / "backend" / "fast_cform.dll"
+    if not exe.is_file() or exe.stat().st_size < 10_000:
+        errors.append("[WINDOWS ARCHIVE SMOKE] AnomalyStudio.exe missing or too small")
+    if not dll.is_file():
+        errors.append("[WINDOWS ARCHIVE SMOKE] backend/fast_cform.dll missing")
+        return
+    spec_path = ROOT / "tools" / "build_fast_cform.py"
+    if not spec_path.is_file():
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("build_fast_cform", spec_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    try:
+        report = mod.verify_library(dll)
+    except (OSError, ValueError) as exc:
+        errors.append(f"[WINDOWS ARCHIVE SMOKE] fast_cform.dll unreadable: {exc}")
+        return
+    if not report.get("ok"):
+        errors.append(
+            "[WINDOWS ARCHIVE SMOKE] fast_cform.dll export verify failed: "
+            f"missing={report.get('missing')}")
+
+
+def verify_windows_archive(win_zip_path: Path | None = None,
+                           smoke: bool = True) -> int:
     win_zip_path = win_zip_path or (RELEASES_DIR / WINDOWS_ZIP_NAME)
     errors: list[str] = []
     if not win_zip_path.is_file():
@@ -571,8 +649,12 @@ def verify_windows_archive(win_zip_path: Path | None = None) -> int:
         win_extract = Path(tmp) / "win_ext"
         win_extract.mkdir()
         _safe_extract_zip(win_zip_path, win_extract)
-        _check_extracted_tree("WINDOWS", win_extract / "AnomalyStudio",
-                              REQUIRED_WINDOWS, errors)
+        win_root = win_extract / "AnomalyStudio"
+        _check_extracted_tree("WINDOWS", win_root, REQUIRED_WINDOWS, errors)
+        if not errors and smoke:
+            _windows_binary_smoke(win_root, errors)
+            if not errors:
+                _windows_web_smoke(win_root, errors)
     if errors:
         print("RELEASE PACKAGE VERIFICATION FAILED:")
         for e in errors:
@@ -581,7 +663,8 @@ def verify_windows_archive(win_zip_path: Path | None = None) -> int:
     print(f"[WINDOWS ARCHIVE PASS] {win_zip_path.name} "
           f"({win_sz / (1024 * 1024):.2f} MB) verified: embedded "
           "Python+Pillow, clean default settings, no game assets, "
-          "0 OPSEC leaks.")
+          "0 OPSEC leaks"
+          + (", extracted server smoke test passed." if smoke else "."))
     return 0
 
 
@@ -589,7 +672,7 @@ def verify_release_archives(linux_tar_path: Path | None = None,
                             win_zip_path: Path | None = None,
                             smoke: bool = True) -> int:
     rc_lin = verify_linux_archive(linux_tar_path, smoke=smoke)
-    rc_win = verify_windows_archive(win_zip_path)
+    rc_win = verify_windows_archive(win_zip_path, smoke=smoke)
     if rc_lin == 0 and rc_win == 0:
         print("[RELEASE ARCHIVES PASS] Linux & Windows archives verified.")
     return 1 if (rc_lin or rc_win) else 0
@@ -621,7 +704,8 @@ def main(argv=None) -> int:
         if args.linux_only:
             return verify_linux_archive(out_dir / LINUX_TAR_NAME, smoke=smoke)
         if args.windows_only:
-            return verify_windows_archive(out_dir / WINDOWS_ZIP_NAME)
+            return verify_windows_archive(out_dir / WINDOWS_ZIP_NAME,
+                                          smoke=smoke)
         return verify_release_archives(out_dir / LINUX_TAR_NAME,
                                        out_dir / WINDOWS_ZIP_NAME,
                                        smoke=smoke)
@@ -631,7 +715,7 @@ def main(argv=None) -> int:
         built = [path]
     elif args.windows_only:
         path = build_windows_archive(releases_dir=out_dir)
-        rc = verify_windows_archive(path)
+        rc = verify_windows_archive(path, smoke=smoke)
         built = [path]
     else:
         lin_p, win_p = build_archives(releases_dir=out_dir)

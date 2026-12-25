@@ -1615,6 +1615,12 @@ No code changed, no new tests added, nothing fabricated. M4.3 stays `[~]` (exter
 
 **Milestone state:** M4.3 stays `[~]` — still needs Nils' Windows-hosted `AnomalyStudio.exe`, `tools/win_runtime/`, and `backend/fast_cform.dll` rebuild (`tools/build_fast_cform.py --verify backend/fast_cform.dll` fails until rebuilt on Windows; Linux `libfast_cform.so` is CI-verified). M5.1 stays `[~]` — code/test fix for swallowed tab errors; Grok screenshot overlap/clipping pass still pending.
 
+## This round (Fri Dec 25 2026) — M4.3 Windows CI release builder (`[x]`)
+
+**Shipped:** `.github/workflows/windows-release-verify.yml` (`windows-latest`: native `fast_cform.dll` rebuild + verify, `AnomalyStudio.exe` compile, `tools/prepare_win_runtime.py` embedded Python 3.11.9 + Pillow, deterministic double-build SHA256 check, `cli/build_releases.py --windows-only` + archive smoke, static gate + unit tests, 14-day artifact upload). Helpers: `tools/prepare_win_runtime.py`, `tools/build_windows_launcher.py`; `cli/build_releases.py` Windows extracted-server + DLL export smoke. Tests: `TestPrepareWinRuntime`, `TestBuildWindowsLauncher`, `TestWindowsFastCformVerify`. `FEATURE_ROADMAP.md` M4.3 → `[x]` (merge gated on green Windows workflow on PR).
+
+**Linux verify:** `python3 -m unittest discover -s tests`; `python3 cli/release_gate_check.py`.
+
 ## This round (Fri Dec 25 2026) — M5.1 reusable Screenshot Test Harness (M5.1 stays `[~]`)
 
 **Active item:** `FEATURE_ROADMAP.md` M5.1 `[~]`. Visual human/Grok inspection of captured screenshots remains the final sign-off; harness does not mark M5.1 `[x]`.
