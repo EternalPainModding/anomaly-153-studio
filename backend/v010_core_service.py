@@ -61,6 +61,10 @@ from console_log import (  # noqa: E402
     CONSOLE_LOGS,
     _LOG_LOCK,
     _LOG_SEQ,
+    append_log,
+    clear_logs,
+    get_logs,
+    make_error_response,
 )
 from autosave_service import (  # noqa: E402
     CURRENT_STATE,
@@ -247,75 +251,9 @@ def _v010_debug_exec_shim():
 #   service, VFS) are never called under _STATE_LOCK.
 
 # ---------------------------------------------------------------------------
-# 1. CONSOLE / LOG PANEL RING BUFFER (EN + RU)
-#
-# Backward-compatibility shim: the implementation lives in
-# backend/console_log.py, but these functions are defined in this module's
-# scope so they close over v010_core_service's own module-level
-# CONSOLE_LOGS/_LOG_SEQ/_LOG_LOCK.  That keeps the names patchable via
-# mock.patch.object(v010, "NAME") (used by tests/test_qa_fixes_20261220.py).
+# 1. CONSOLE / LOG PANEL — canonical implementation in console_log.py;
+# re-exported here for backward-compatible imports via v010_core_service.
 # ---------------------------------------------------------------------------
-
-
-def append_log(level: str, msg_en: str, msg_ru: Optional[str] = None, category: str = "system", details: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Append an entry to the console log ring buffer (max 500 entries)."""
-    global _LOG_SEQ
-    with _LOG_LOCK:
-        _LOG_SEQ += 1
-        ts = datetime.now().strftime("%H:%M:%S.%f")[:-3]
-        entry = {
-            "id": _LOG_SEQ,
-            "ts": ts,
-            "level": level.upper(),  # INFO, WARN, ERROR, SPAWN_CHECK
-            "category": category,
-            "msg_en": msg_en,
-            "msg_ru": msg_ru or msg_en,
-            "details": details or {},
-        }
-        CONSOLE_LOGS.append(entry)
-        if len(CONSOLE_LOGS) > 500:
-            del CONSOLE_LOGS[: len(CONSOLE_LOGS) - 500]
-        return entry
-
-
-def get_logs(since_id: int = 0, level_filter: str = "ALL") -> Dict[str, Any]:
-    """Return log entries with id > since_id, optionally filtered by level."""
-    lvl = (level_filter or "ALL").upper()
-    with _LOG_LOCK:
-        items = [
-            e for e in CONSOLE_LOGS
-            if e["id"] > since_id and (lvl == "ALL" or e["level"] == lvl or (lvl == "SPAWN_CHECK" and e["category"] == "spawn_check"))
-        ]
-        return {
-            "ok": True,
-            "logs": items,
-            "latest_id": _LOG_SEQ,
-            "total_buffered": len(CONSOLE_LOGS),
-        }
-
-
-def clear_logs() -> Dict[str, Any]:
-    """Clear the console log ring buffer and record an INFO entry."""
-    with _LOG_LOCK:
-        CONSOLE_LOGS.clear()
-        append_log("INFO", "Console log cleared.", "Журнал консоли очищен.", category="system")
-        return {"ok": True, "logs": list(CONSOLE_LOGS), "latest_id": _LOG_SEQ}
-
-
-def make_error_response(code: str, msg_en: str, msg_ru: str, hint_en: str = "", hint_ru: str = "", exc: Optional[Exception] = None) -> Dict[str, Any]:
-    """Build a structured error dict and append an ERROR entry to the log."""
-    detail = f" ({type(exc).__name__}: {exc})" if exc else ""
-    append_log("ERROR", f"[{code}] {msg_en}{detail}", f"[{code}] {msg_ru}{detail}", category="error")
-    return {
-        "ok": False,
-        "code": code,
-        "error": f"{msg_en}{detail}",
-        "message_en": f"{msg_en}{detail}",
-        "message_ru": f"{msg_ru}{detail}",
-        "hint_en": hint_en,
-        "hint_ru": hint_ru or hint_en,
-    }
-
 
 # ---------------------------------------------------------------------------
 # 2. UNDO / REDO STACK + PERSISTENT AUTOSAVE (Quests, Dialogs, 3D Placement)
@@ -432,8 +370,8 @@ load_autosave_state(
 )
 append_log(
     "INFO",
-    "Anomaly Studio v0.1.1-alpha backend initialized (EN/RU, direct .db0 VFS, Author: EternalPain).",
-    "Бэкенд Anomaly Studio v0.1.1-alpha инициализирован (EN/RU, прямая VFS .db0, Автор: EternalPain).",
+    "Anomaly Studio v0.2.0-alpha backend initialized (direct .db0 VFS, Author: EternalPain).",
+    "Бэкенд Anomaly Studio v0.2.0-alpha инициализирован (прямая VFS .db0, Автор: EternalPain).",
     category="system",
 )
 

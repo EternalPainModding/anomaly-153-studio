@@ -12,6 +12,7 @@ from studio_context import (
     LTX_FILES,
     OGF_FILES,
     SPAWNS_SUMMARY,
+    _mounted_db0_vfs_has_game_data,
     get_addons_status,
     merged_levels_summary,
 )
@@ -40,12 +41,15 @@ def handle_get(handler, path, qs) -> bool:
             json.loads(gm_file.read_text(encoding="utf-8"))
             if gm_file.is_file() else {})
         merged_levels = merged_levels_summary()
+        vfs_mounted = _mounted_db0_vfs_has_game_data()
         handler.send_json({
+            "ok": True,
+            "vfs_mounted": vfs_mounted,
             "levels": merged_levels,
             "levels_by_addon": {"anomaly153": merged_levels},
             "spawns_summary": SPAWNS_SUMMARY,
-            "ogf_count": len(OGF_FILES),
-            "ltx_count": len(LTX_FILES),
+            "ogf_count": len(OGF_FILES) if vfs_mounted else 0,
+            "ltx_count": len(LTX_FILES) if vfs_mounted else 0,
             "addons": get_addons_status(),
             "materials": gamemtl,
         })

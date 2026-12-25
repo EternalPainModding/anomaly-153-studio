@@ -74,10 +74,13 @@ def get_logs(since_id: int = 0, level_filter: str = "ALL") -> Dict[str, Any]:
                 or (lvl == "SPAWN_CHECK" and e["category"] == "spawn_check")
             )
         ]
+        latest_id = _LOG_SEQ
+        if CONSOLE_LOGS:
+            latest_id = max(latest_id, max(e["id"] for e in CONSOLE_LOGS))
         return {
             "ok": True,
             "logs": items,
-            "latest_id": _LOG_SEQ,
+            "latest_id": latest_id,
             "total_buffered": len(CONSOLE_LOGS),
         }
 

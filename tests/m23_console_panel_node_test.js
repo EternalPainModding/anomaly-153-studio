@@ -139,7 +139,7 @@ check("inject builds the panel once without throwing", () => {
   const { win, doc } = mkWindow();
   const p = createStudioConsolePanel({ window: win });
   assert.doesNotThrow(() => p.inject());
-  assert.strictEqual(doc.body.style.paddingBottom, "132px");
+  assert.strictEqual(doc.body.style.paddingBottom, "176px");
   assert.strictEqual(p.isCollapsed(), false);
   // Second inject is idempotent (panel already present in fake terms -> no-op guard).
   assert.doesNotThrow(() => p.inject());
@@ -158,7 +158,7 @@ check("refreshConsoleExecAvailability enables exec when the manifest reports it"
 check("setCollapsed / isCollapsed toggle panel height and body class", () => {
   const { win, doc, el } = mkWindow();
   const panel = el("studioConsolePanel");
-  panel.dataset.rdExpandedH = "132";
+  panel.dataset.rdExpandedH = "176";
   const btnCollapse = el("btnConsoleCollapse");
   const p = createStudioConsolePanel({ window: win });
 
@@ -171,9 +171,9 @@ check("setCollapsed / isCollapsed toggle panel height and body class", () => {
 
   p.setCollapsed(false);
   assert.strictEqual(p.isCollapsed(), false);
-  assert.strictEqual(panel.style.height, "132px");
+  assert.strictEqual(panel.style.height, "176px");
   assert.strictEqual(doc.body.classList.contains("rd-console-collapsed"), false);
-  assert.strictEqual(doc.body.style.paddingBottom, "132px");
+  assert.strictEqual(doc.body.style.paddingBottom, "176px");
   assert.strictEqual(btnCollapse.textContent, "▼");
 });
 
@@ -249,6 +249,62 @@ check("poll fetches console_logs, appends fresh entries and advances lastLogId",
   await p.poll();
   const second = calls.filter((c) => c.url.startsWith("/api/console_logs?since_id=")).length;
   assert.strictEqual(second, first + 1); // exactly one more poll request
+});
+
+check("two polls with stuck latest_id do not duplicate log lines", async () => {
+  const { win, doc, el } = mkWindow();
+  const body = el("studioConsoleBody");
+  let pollN = 0;
+  win.studioFetchJson = async (url) => {
+    if (url.startsWith("/api/console_logs?since_id=")) {
+      pollN += 1;
+      return {
+        ok: true,
+        logs: [{ id: 1, level: "INFO", msg_en: "once only", ts: "12:00:00", category: "ui" }],
+        latest_id: pollN === 1 ? 1 : 1,
+      };
+    }
+    return { ok: true };
+  };
+  const p = createStudioConsolePanel({ window: win });
+  await p.poll();
+  assert.ok(body.innerHTML.includes("once only"));
+  const lines1 = (body.innerHTML.match(/once only/g) || []).length;
+  await p.poll();
+  const lines2 = (body.innerHTML.match(/once only/g) || []).length;
+  assert.strictEqual(lines1, 1);
+  assert.strictEqual(lines2, 1);
+});
+
+check("monotonic polls append only new log ids", async () => {
+  const { win, doc, el } = mkWindow();
+  const body = el("studioConsoleBody");
+  let since = 0;
+  win.studioFetchJson = async (url) => {
+    if (url.startsWith("/api/console_logs?since_id=")) {
+      const m = url.match(/since_id=(\d+)/);
+      since = m ? Number(m[1]) : 0;
+      if (since === 0) {
+        return {
+          ok: true,
+          logs: [{ id: 1, level: "INFO", msg_en: "first", ts: "12:00:00", category: "ui" }],
+          latest_id: 1,
+        };
+      }
+      return {
+        ok: true,
+        logs: [{ id: 2, level: "WARN", msg_en: "second", ts: "12:00:01", category: "ui" }],
+        latest_id: 2,
+      };
+    }
+    return { ok: true };
+  };
+  const p = createStudioConsolePanel({ window: win });
+  await p.poll();
+  await p.poll();
+  assert.ok(body.innerHTML.includes("first"));
+  assert.ok(body.innerHTML.includes("second"));
+  assert.strictEqual((body.innerHTML.match(/first/g) || []).length, 1);
 });
 
 check("renderConsoleLogs renders cached logs into the body", async () => {

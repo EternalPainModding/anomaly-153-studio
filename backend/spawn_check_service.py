@@ -35,6 +35,7 @@ owns the logic; v010 keeps shims so existing tests keep working.
 from __future__ import annotations
 
 import copy
+import os
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -54,8 +55,9 @@ def _hermetic_e2e_loose_level(anomaly_path: str, level: str) -> tuple[bool, Path
     except Exception:
         st = {}
     flag = bool(st.get("e2e_hermetic"))
+    e2e_env = os.environ.get("ANOMALY_STUDIO_E2E", "").strip() == "1"
     root = Path(anomaly_path).expanduser().resolve()
-    if not flag and "e2e_anomaly" not in root.as_posix():
+    if not flag and not e2e_env:
         return False, root
     gd = root / "gamedata"
     cform = gd / "levels" / level / "level.cform"

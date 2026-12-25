@@ -110,8 +110,8 @@ class TestConsoleLogOnV010Namespace(unittest.TestCase):
     """All console_log names must remain on v010 and behave patchably."""
 
     def setUp(self):
-        v010.CONSOLE_LOGS.clear()
-        v010._LOG_SEQ = 0
+        cl.CONSOLE_LOGS.clear()
+        cl._LOG_SEQ = 0
 
     def test_names_present_on_v010(self):
         for name in ("CONSOLE_LOGS", "_LOG_SEQ", "_LOG_LOCK", "append_log",
@@ -121,25 +121,24 @@ class TestConsoleLogOnV010Namespace(unittest.TestCase):
     def test_v010_append_log_writes_to_v010_console_logs(self):
         entry = v010.append_log("INFO", "via v010", "через v010")
         self.assertEqual(entry["id"], 1)
-        self.assertEqual(v010.CONSOLE_LOGS[0]["msg_en"], "via v010")
-        self.assertEqual(v010.CONSOLE_LOGS[0]["msg_ru"], "через v010")
+        self.assertEqual(cl.CONSOLE_LOGS[0]["msg_en"], "via v010")
+        self.assertEqual(cl.CONSOLE_LOGS[0]["msg_ru"], "через v010")
 
     def test_v010_make_error_response_writes_error_log(self):
         res = v010.make_error_response("C", "e", "э")
         self.assertFalse(res["ok"])
         self.assertEqual(res["code"], "C")
-        self.assertEqual(len(v010.CONSOLE_LOGS), 1)
-        self.assertEqual(v010.CONSOLE_LOGS[0]["level"], "ERROR")
+        self.assertEqual(len(cl.CONSOLE_LOGS), 1)
+        self.assertEqual(cl.CONSOLE_LOGS[0]["level"], "ERROR")
 
     def test_patchable_via_mock_patch_object(self):
-        # Mirrors tests/test_qa_fixes_20261220.py usage: rebind v010's
-        # CONSOLE_LOGS/_LOG_SEQ and confirm append_log uses the patched state.
-        with mock.patch.object(v010, "CONSOLE_LOGS", []), \
-                mock.patch.object(v010, "_LOG_SEQ", 0):
+        # Patch console_log module state (canonical buffer).
+        with mock.patch.object(cl, "CONSOLE_LOGS", []), \
+                mock.patch.object(cl, "_LOG_SEQ", 0):
             v010.append_log("INFO", "patched", "запатчено")
-            self.assertEqual(len(v010.CONSOLE_LOGS), 1)
-            self.assertEqual(v010.CONSOLE_LOGS[0]["msg_en"], "patched")
-            self.assertEqual(v010.CONSOLE_LOGS[0]["id"], 1)
+            self.assertEqual(len(cl.CONSOLE_LOGS), 1)
+            self.assertEqual(cl.CONSOLE_LOGS[0]["msg_en"], "patched")
+            self.assertEqual(cl.CONSOLE_LOGS[0]["id"], 1)
 
 
 if __name__ == "__main__":

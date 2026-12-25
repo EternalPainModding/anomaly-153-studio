@@ -89,7 +89,7 @@ export function createStudioConsolePanel(opts = {}) {
     consoleCollapsed = Boolean(collapsed);
     const panel = doc && doc.getElementById("studioConsolePanel");
     if (!panel) return;
-    const expandedH = parseInt(panel.dataset.rdExpandedH || "132", 10) || 132;
+    const expandedH = parseInt(panel.dataset.rdExpandedH || "176", 10) || 176;
     const h = consoleCollapsed ? 34 : expandedH;
     panel.style.height = h + "px";
     if (doc) {
@@ -185,8 +185,10 @@ export function createStudioConsolePanel(opts = {}) {
               consoleLogsCache.splice(0, consoleLogsCache.length - MAX_CONSOLE_CACHE);
             }
             renderConsoleLogs();
+            const maxFreshId = Math.max(...fresh.map((l) => l.id));
+            if (maxFreshId > lastLogId) lastLogId = maxFreshId;
           }
-          if (data && data.latest_id && data.latest_id > lastLogId) {
+          if (data && Number.isFinite(data.latest_id) && data.latest_id > lastLogId) {
             lastLogId = data.latest_id;
           }
         } while (_pollQueued);
@@ -229,7 +231,7 @@ export function createStudioConsolePanel(opts = {}) {
     const panel = doc.createElement("div");
     panel.id = "studioConsolePanel";
     panel.style.cssText =
-      "position:fixed;left:0;right:0;bottom:0;height:132px;background:#202326;border-top:2px solid #303438;z-index:9500;display:flex;flex-direction:column;font-family:monospace;box-shadow:0 -6px 20px rgba(0,0,0,0.65);";
+      "position:fixed;left:0;right:0;bottom:0;height:176px;min-height:176px;background:#202326;border-top:2px solid #303438;z-index:9500;display:flex;flex-direction:column;font-family:monospace;box-shadow:0 -6px 20px rgba(0,0,0,0.65);";
     panel.innerHTML = `
       <div id="studioConsoleDragBar" style="height:28px;background:#202326;border-bottom:1px solid #303438;display:flex;align-items:center;justify-content:space-between;padding:0 12px;cursor:ns-resize;user-select:none;">
         <div style="display:flex;align-items:center;gap:8px;">
@@ -259,7 +261,7 @@ export function createStudioConsolePanel(opts = {}) {
       </div>
     `;
     doc.body.appendChild(panel);
-    doc.body.style.paddingBottom = "132px";
+    doc.body.style.paddingBottom = "176px";
 
     // Filter buttons
     panel.querySelectorAll(".console-filter-btn").forEach((btn) => {
@@ -365,7 +367,7 @@ export function createStudioConsolePanel(opts = {}) {
 
     // Vertical drag resize on header bar
     const dragBar = doc.getElementById("studioConsoleDragBar");
-    let dragging = false, startY = 0, startH = 132;
+    let dragging = false, startY = 0, startH = 176;
     if (dragBar) dragBar.addEventListener("mousedown", (e) => {
       if (e.target && e.target.tagName === "BUTTON") return;
       dragging = true;
@@ -391,7 +393,7 @@ export function createStudioConsolePanel(opts = {}) {
       doc.addEventListener("mouseup", onUp);
     });
 
-    panel.dataset.rdExpandedH = "132";
+    panel.dataset.rdExpandedH = "176";
     syncConsoleExecUi();
     refreshConsoleExecAvailability();
     poll();
