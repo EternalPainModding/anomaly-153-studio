@@ -283,5 +283,96 @@ class TestM12PlayInEngine(unittest.TestCase):
         self._studio_tree_untouched()
 
 
+
+
+class TestPlayInEngineCrossPlatformRunner(unittest.TestCase):
+    """Cross-platform runner resolution for Windows .exe binaries."""
+
+    def test_windows_uses_native_runner(self):
+        from unittest import mock
+        exe = Path("C:/Anomaly/bin/AnomalyDX11AVX.exe")
+        with mock.patch.object(play_in_engine.sys, "platform", "win32"):
+            runner, cmd, ok = play_in_engine._resolve_windows_exe_runner(exe, ["-dbg"])
+        self.assertEqual(runner, "native")
+        self.assertEqual(cmd, [str(exe), "-dbg"])
+        self.assertTrue(ok)
+
+    def test_linux_prefers_portproton_flatpak_then_umu_then_wine(self):
+        from unittest import mock
+        exe = Path("/tmp/AnomalyDX11.exe")
+        with tempfile.TemporaryDirectory() as fake_home:
+            pp_dir = Path(fake_home) / ".var" / "app" / "ru.linux_gaming.PortProton"
+            pp_dir.mkdir(parents=True)
+            with (
+                mock.patch.object(play_in_engine.sys, "platform", "linux"),
+                mock.patch.object(play_in_engine.Path, "home", return_value=Path(fake_home)),
+                mock.patch.object(
+                    play_in_engine.shutil,
+                    "which",
+                    side_effect=lambda name: "/usr/bin/flatpak" if name == "flatpak" else (
+                        "/usr/bin/wine" if name == "wine" else None
+                    ),
+                ),
+            ):
+                runner, cmd, ok = play_in_engine._resolve_windows_exe_runner(exe, ["-dbg"])
+            self.assertEqual(runner, "flatpak")
+            self.assertEqual(cmd[:4], ["flatpak", "run", "ru.linux_gaming.PortProton", str(exe)])
+            self.assertTrue(ok)
+
+        with tempfile.TemporaryDirectory() as empty_home:
+            with (
+                mock.patch.object(play_in_engine.sys, "platform", "linux"),
+                mock.patch.object(play_in_engine.Path, "home", return_value=Path(empty_home)),
+                mock.patch.object(
+                    play_in_engine.shutil,
+                    "which",
+                    side_effect=lambda name: "/usr/bin/umu-run" if name == "umu-run" else (
+                        "/usr/bin/wine" if name == "wine" else None
+                    ),
+                ),
+            ):
+                runner, cmd, ok = play_in_engine._resolve_windows_exe_runner(exe, ["-dbg"])
+            self.assertEqual(runner, "umu-run")
+            self.assertEqual(cmd, ["/usr/bin/umu-run", str(exe), "-dbg"])
+            self.assertTrue(ok)
+
+            with (
+                mock.patch.object(play_in_engine.sys, "platform", "linux"),
+                mock.patch.object(play_in_engine.Path, "home", return_value=Path(empty_home)),
+                mock.patch.object(
+                    play_in_engine.shutil,
+                    "which",
+                    side_effect=lambda name: "/usr/bin/wine" if name == "wine" else None,
+                ),
+            ):
+                runner, cmd, ok = play_in_engine._resolve_windows_exe_runner(exe, ["-dbg"])
+            self.assertEqual(runner, "/usr/bin/wine")
+            self.assertEqual(cmd, ["/usr/bin/wine", str(exe), "-dbg"])
+            self.assertTrue(ok)
+
+    def test_linux_explicit_wine_override_bypasses_portproton(self):
+        from unittest import mock
+        exe = Path("/tmp/AnomalyDX11.exe")
+        with tempfile.TemporaryDirectory() as fake_home:
+            (Path(fake_home) / ".var" / "app" / "ru.linux_gaming.PortProton").mkdir(parents=True)
+            with (
+                mock.patch.object(play_in_engine.sys, "platform", "linux"),
+                mock.patch.object(play_in_engine.Path, "home", return_value=Path(fake_home)),
+                mock.patch.object(
+                    play_in_engine.shutil,
+                    "which",
+                    side_effect=lambda name: "/usr/bin/flatpak" if name == "flatpak" else (
+                        "/usr/bin/wine" if name == "wine" else None
+                    ),
+                ),
+            ):
+                runner, cmd, ok = play_in_engine._resolve_windows_exe_runner(
+                    exe, ["-dbg"], preferred_runner="wine"
+                )
+            self.assertEqual(runner, "/usr/bin/wine")
+            self.assertEqual(cmd, ["/usr/bin/wine", str(exe), "-dbg"])
+            self.assertTrue(ok)
+
+
 if __name__ == "__main__":
     unittest.main()

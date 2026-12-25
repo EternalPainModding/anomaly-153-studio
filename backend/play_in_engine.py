@@ -22,6 +22,67 @@ import settings_service  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
+
+def _resolve_windows_exe_runner(
+    exe_path: Path,
+    extra_args: list[str],
+    preferred_runner: str = "auto",
+    *,
+    is_mo2: bool = False,
+) -> tuple[str, list[str], bool]:
+    """Resolve how to launch a Windows ``.exe`` cross-platform.
+
+    - Windows: native direct execution.
+    - Linux (``auto``): PortProton (native CLI or Flatpak) -> ``umu-run`` -> ``wine``/``wine64``.
+    - Explicit ``preferred_runner`` (``portproton``, ``umu-run``, ``wine``, or custom command) overrides auto-detection.
+    """
+    if sys.platform == "win32":
+        return "native", [str(exe_path)] + list(extra_args), True
+
+    pref = (preferred_runner or "auto").strip()
+    pref_l = pref.lower()
+    flatpak_bin = shutil.which("flatpak")
+    portproton_cli = shutil.which("portproton")
+    portproton_flatpak = bool(
+        flatpak_bin and (Path.home() / ".var" / "app" / "ru.linux_gaming.PortProton").is_dir()
+    )
+    umu_bin = shutil.which("umu-run")
+    wine_bin = shutil.which("wine") or shutil.which("wine64")
+
+    if pref_l not in ("", "auto"):
+        if pref_l == "portproton":
+            if portproton_cli:
+                cmd = [portproton_cli, str(exe_path)] + ([] if is_mo2 else list(extra_args))
+                return "portproton", cmd, True
+            if portproton_flatpak:
+                cmd = ["flatpak", "run", "ru.linux_gaming.PortProton", str(exe_path)] + ([] if is_mo2 else list(extra_args))
+                return "flatpak", cmd, True
+            return "portproton", ["portproton", str(exe_path)], False
+        if pref_l in ("umu", "umu-run"):
+            if umu_bin:
+                return "umu-run", [umu_bin, str(exe_path)] + list(extra_args), True
+            return "umu-run", ["umu-run", str(exe_path)] + list(extra_args), False
+        if pref_l in ("wine", "wine64"):
+            if wine_bin:
+                return wine_bin, [wine_bin, str(exe_path)] + list(extra_args), True
+            return "wine", ["wine", str(exe_path)] + list(extra_args), False
+        custom_bin = shutil.which(pref)
+        if custom_bin:
+            return custom_bin, [custom_bin, str(exe_path)] + list(extra_args), True
+        return pref, [pref, str(exe_path)] + list(extra_args), False
+
+    if portproton_cli:
+        cmd = [portproton_cli, str(exe_path)] + ([] if is_mo2 else list(extra_args))
+        return "portproton", cmd, True
+    if portproton_flatpak:
+        cmd = ["flatpak", "run", "ru.linux_gaming.PortProton", str(exe_path)] + ([] if is_mo2 else list(extra_args))
+        return "flatpak", cmd, True
+    if umu_bin:
+        return "umu-run", [umu_bin, str(exe_path)] + list(extra_args), True
+    if wine_bin:
+        return wine_bin, [wine_bin, str(exe_path)] + list(extra_args), True
+    return "wine", ["wine", str(exe_path)] + list(extra_args), False
+
 def _resolve_mo2_dir(raw: str) -> Path:
     p = Path(raw).expanduser()
     if p.is_file():
@@ -288,30 +349,38 @@ def handle_play_in_engine(body: dict) -> dict:
         ]
     chosen_bin = next((b for b in bin_candidates if b.is_file()),
                       bin_candidates[0] if bin_candidates else None)
-    wine_bin = shutil.which("wine") or shutil.which("wine64")
     native_xr = shutil.which("xr_3da")
+    preferred_runner = str(
+        body.get("linux_runner")
+        or os.environ.get("ANOMALY_LINUX_RUNNER")
+        or "auto"
+    ).strip()
 
     start_args = ["-dbg", "-start", f"server({clean_level}/single/alife/new)", "client(localhost)"]
 
-    flatpak_bin = shutil.which("flatpak")
-    portproton_data = Path.home() / ".var" / "app" / "ru.linux_gaming.PortProton"
-    use_portproton = bool(flatpak_bin and portproton_data.is_dir())
     runner = None
+    runner_available = False
     cmd_list = []
     cli_command = ""
     work_cwd = str(ROOT)
     target_exists = False
     if launch_mode == "mo2" and mo2_available:
-        if use_portproton:
-            runner = "flatpak"
-            cmd_list = ["flatpak", "run", "ru.linux_gaming.PortProton", str(mo2_exe)]
+        mo2_args = ["-p", selected_profile, f"moshortcut://:{mo2_exec_title}"]
+        runner, cmd_list, runner_available = _resolve_windows_exe_runner(
+            mo2_exe, mo2_args, preferred_runner=preferred_runner, is_mo2=True
+        )
+        if runner == "flatpak":
             cli_command = (
                 f'flatpak run ru.linux_gaming.PortProton "{mo2_exe}" '
                 f'# MO2 Live-Mod: +{mo2_live_mod_name} -> [{px:.2f}, {py:.2f}, {pz:.2f}] (LVID {lvid})'
             )
+        elif runner == "native":
+            cli_command = (
+                f'cd "{mo2_dir}" && "{mo2_exe}" -p "{selected_profile}" '
+                f'"moshortcut://:{mo2_exec_title}" '
+                f'# MO2 Live-Mod: +{mo2_live_mod_name} -> [{px:.2f}, {py:.2f}, {pz:.2f}] (LVID {lvid})'
+            )
         else:
-            runner = wine_bin or "wine"
-            cmd_list = [runner, str(mo2_exe), "-p", selected_profile, f"moshortcut://:{mo2_exec_title}"]
             cli_command = (
                 f'cd "{mo2_dir}" && {runner} "{mo2_exe}" -p "{selected_profile}" '
                 f'"moshortcut://:{mo2_exec_title}" '
@@ -324,14 +393,23 @@ def handle_play_in_engine(body: dict) -> dict:
             exe_str = str(chosen_bin if (chosen_bin and chosen_bin.is_file()) else (native_xr or ""))
             cmd_list = [exe_str] + start_args if exe_str else []
             runner = "native"
+            runner_available = bool(exe_str)
         elif chosen_bin is not None:
-            runner = wine_bin or "wine"
-            cmd_list = [runner, str(chosen_bin)] + start_args
+            runner, cmd_list, runner_available = _resolve_windows_exe_runner(
+                chosen_bin, start_args, preferred_runner=preferred_runner, is_mo2=False
+            )
         else:
-            runner = wine_bin or "wine"
+            runner = "native" if sys.platform == "win32" else (shutil.which("wine") or shutil.which("wine64") or "wine")
+            runner_available = False
         if chosen_bin is not None:
+            if runner == "flatpak":
+                cli_prefix = f'flatpak run ru.linux_gaming.PortProton "{chosen_bin}"'
+            elif runner == "native":
+                cli_prefix = f'"{chosen_bin}"'
+            else:
+                cli_prefix = f'{runner} "{chosen_bin}"'
             cli_command = (
-                f'cd "{anomaly_dir}" && {runner} "{chosen_bin}" '
+                f'cd "{anomaly_dir}" && {cli_prefix} '
                 f'-dbg -start "server({clean_level}/single/alife/new)" "client(localhost)" '
                 f'# Teleport -> [{px:.2f}, {py:.2f}, {pz:.2f}] (LVID {lvid})'
             )
@@ -363,7 +441,7 @@ def handle_play_in_engine(body: dict) -> dict:
                 "Not launched: direct gamedata teleport hook was not synchronized.")
         if launch_error is None:
             try:
-                if (runner in ("native", "flatpak") or wine_bin) and target_exists and cmd_list:
+                if runner_available and target_exists and cmd_list:
                     env_launch = os.environ.copy()
                     proc = subprocess.Popen(
                         cmd_list,
