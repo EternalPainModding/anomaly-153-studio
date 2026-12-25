@@ -23,16 +23,19 @@ logger = logging.getLogger(__name__)
 
 # Caps for untrusted level.cform data (Python side; the C helper's
 # own NULL/NaN handling is out of scope here -- see audit report).
-MAX_CFORM_FILE_BYTES = 512 * 1024 * 1024
-MAX_CFORM_VERTICES = 4_000_000
-MAX_CFORM_FACES = 8_000_000
+# Vanilla Anomaly 1.5.3 large outdoor levels (jupiter, k00_marsh, zaton)
+# exceed the old 4M/8M caps (~5M verts / ~8.8M faces); keep a hard bound
+# well above real maps but below runaway allocation.
+MAX_CFORM_FILE_BYTES = 768 * 1024 * 1024
+MAX_CFORM_VERTICES = 12_000_000
+MAX_CFORM_FACES = 24_000_000
 
 # Paket D: the CFORM payload (111 MB for promzona, >1 s to build)
 # was rebuilt on every request.  Cache it LRU under a byte budget,
 # keyed by file identity so a changed level.cform never serves
 # stale data; settings/hot-reload invalidation clears it too.
 MEM_CFORM_CACHE = OrderedDict()
-MAX_CFORM_CACHE_BYTES = 256 * 1024 * 1024
+MAX_CFORM_CACHE_BYTES = 384 * 1024 * 1024
 
 
 def cform_cache_get(key) -> bytes | None:

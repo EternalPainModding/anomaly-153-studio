@@ -81,10 +81,10 @@
   var POS_STEP_SANITY_M = 0.1;
   // Sanity caps mirroring the backend (MAX_GEOM_TOTAL_VERTICES etc.):
   // a corrupt header must not turn into a giant allocation attempt.
-  var MAX_GEOM_VERTS = 8000000;
-  var MAX_GEOM_INDICES = 24000000;
-  var MAX_CFORM_VERTS = 4000000;
-  var MAX_CFORM_FACES = 8000000;
+  var MAX_GEOM_VERTS = 12000000;
+  var MAX_GEOM_INDICES = 36000000;
+  var MAX_CFORM_VERTS = 12000000;
+  var MAX_CFORM_FACES = 24000000;
 
   function fail(msg) { throw new Error(msg); }
 
