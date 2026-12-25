@@ -16,7 +16,7 @@ export const TAB_SELECTORS =
   '.nav-tabs button, .nav-btn, [data-tab], .nav-tab, .tab-btn, [role="tab"]';
 
 export const PRIMARY_CONTROL_SELECTORS = [
-  '#btnUndo',
+  '#btnV010Undo',
   '#btnRedo',
   '#btnCloseSettingsModal',
   '#addonSelector',
@@ -193,7 +193,9 @@ export function evaluateCaptureTelemetry(telemetry, ctx = {}) {
     warnings.push({ kind: 'zero_size_control', count: zeroSize.length, samples: zeroSize.slice(0, 5) });
   }
   if (clipped.length) {
-    warnings.push({ kind: 'clipped_control', count: clipped.length, samples: clipped.slice(0, 5) });
+    const msg = { kind: 'clipped_control', count: clipped.length, samples: clipped.slice(0, 5) };
+    if (ctx.failOnOverflow) issues.push(msg);
+    else warnings.push(msg);
   }
   if (overlaps.length) {
     warnings.push({ kind: 'toolbar_overlap', count: overlaps.length, samples: overlaps.slice(0, 5) });
@@ -230,7 +232,7 @@ export function collectLayoutTelemetryInBrowser() {
   }
 
   const primarySel =
-    '#btnUndo,#btnRedo,#btnCloseSettingsModal,#addonSelector,header .nav-btn,header button,header select';
+    '#btnV010Undo,#btnV010Redo,#btnCloseSettingsModal,#addonSelector,header .nav-btn,header button,header select';
   const clippedControls = [];
   const zeroSizeControls = [];
   const vw = window.innerWidth;

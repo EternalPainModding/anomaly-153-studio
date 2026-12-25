@@ -1160,23 +1160,6 @@ def build_moddb_addon_zip(payload: dict) -> dict:
             if cf.parent.name != "l99_test_valley":
                 files_to_include.append(
                     (cf, f"gamedata/levels/{cf.parent.name}/level.cform"))
-    custom_p = INDEX_DIR / "particles_custom.json"
-    if custom_p.is_file():
-        try:
-            particle_data = json.loads(custom_p.read_text(encoding="utf-8"))
-            scoped_particles = (
-                project_scope.scoped_mapping(particle_data, active_project)
-                if isinstance(particle_data, dict) else {})
-        except Exception as exc:
-            scoped_particles = {}
-            warnings.append(
-                f"Custom particles unreadable ({type(exc).__name__}: {exc}); "
-                "excluded from the export")
-        if scoped_particles:
-            generated_to_include.append((
-                "gamedata/particles/particles_studio_overrides.json",
-                json.dumps(scoped_particles, indent=2,
-                           ensure_ascii=False).encode("utf-8")))
     # Export completeness (Phase 1.6): spawn overrides + cloned quest
     # items, validated by the same reference gate as the .db0 export.
     # Staged in a temp gamedata together with the quest LTX/strings so

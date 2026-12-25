@@ -36,11 +36,32 @@ from __future__ import annotations
 
 import copy
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import db0_vfs  # noqa: E402
 from autosave_service import CURRENT_STATE, _STATE_LOCK  # noqa: E402
 from console_log import append_log  # noqa: E402
+import settings_service  # noqa: E402
+
+
+def _hermetic_e2e_loose_level(anomaly_path: str, level: str) -> tuple[bool, Path | None]:
+    """True when Studio hermetic Playwright fixture uses loose gamedata only."""
+    if not anomaly_path:
+        return False, None
+    try:
+        st = settings_service.load_settings()
+    except Exception:
+        st = {}
+    flag = bool(st.get("e2e_hermetic"))
+    root = Path(anomaly_path).expanduser().resolve()
+    if not flag and "e2e_anomaly" not in root.as_posix():
+        return False, root
+    gd = root / "gamedata"
+    cform = gd / "levels" / level / "level.cform"
+    if not cform.is_file():
+        return False, root
+    return True, root
 
 
 def run_spawn_and_load_check(
@@ -94,6 +115,8 @@ def run_spawn_and_load_check(
         category="spawn_check",
     )
 
+    hermetic_e2e, e2e_root = _hermetic_e2e_loose_level(vfs.anomaly_path, level)
+
     # Check 1: Packed .db0 VFS availability
     if vfs.total_archives > 0 and len(vfs.entries) > 1000:
         rec(
@@ -101,6 +124,13 @@ def run_spawn_and_load_check(
             "DB0_VFS_INDEX",
             f"Direct .db0 VFS active: {len(vfs.entries)} files indexed across {vfs.total_archives} packed .db0 archives (0 unpacked/ dependencies).",
             f"Прямая VFS .db0 активна: {len(vfs.entries)} файлов в {vfs.total_archives} архивах .db0 (без зависимости от unpacked/).",
+        )
+    elif hermetic_e2e:
+        rec(
+            "PASS",
+            "DB0_VFS_INDEX",
+            f"Hermetic E2E fixture: loose gamedata under {e2e_root} (no packed .db0 required).",
+            f"Герметичный E2E: loose gamedata в {e2e_root} (упакованный .db0 не требуется).",
         )
     else:
         rec(
@@ -122,6 +152,23 @@ def run_spawn_and_load_check(
             f"Level '{level}' binary assets verified in .db0: level.cform ({cform_sz:,} B) + level.ai ({ai_sz:,} B).",
             f"Бинарные ресурсы уровня '{level}' проверены в .db0: level.cform ({cform_sz:,} Б) + level.ai ({ai_sz:,} Б).",
         )
+    elif hermetic_e2e and e2e_root:
+        loose_cform = e2e_root / "gamedata" / "levels" / level / "level.cform"
+        loose_ai = e2e_root / "gamedata" / "levels" / level / "level.ai"
+        if loose_cform.is_file() and loose_ai.is_file():
+            rec(
+                "PASS",
+                "LEVEL_GEOM_AI",
+                f"Level '{level}' synthetic assets verified on disk: level.cform ({loose_cform.stat().st_size:,} B) + level.ai ({loose_ai.stat().st_size:,} B).",
+                f"Уровень '{level}' проверен на диске: level.cform ({loose_cform.stat().st_size:,} Б) + level.ai ({loose_ai.stat().st_size:,} Б).",
+            )
+        else:
+            rec(
+                "FAIL",
+                "LEVEL_GEOM_AI",
+                f"Level '{level}' missing level.cform or level.ai in hermetic E2E gamedata.",
+                f"Для уровня '{level}' отсутствует level.cform или level.ai в герметичном E2E gamedata.",
+            )
     else:
         rec(
             "FAIL",

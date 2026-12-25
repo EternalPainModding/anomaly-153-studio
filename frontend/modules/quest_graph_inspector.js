@@ -417,7 +417,7 @@ export async function selectBlueprintNode(n) {
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr 70px;gap:5px;">
-        <label style="font-size:11px;color:#bdbcb2;">Reward RU (min:max)
+        <label style="font-size:11px;color:#bdbcb2;">Reward money (min:max)
           <input type="text" id="qiRewardMoney" class="search-box" value="${escapeHtml(curMoney)}" placeholder="4500:6000" style="margin-top:2px;font-size:11px;font-family:monospace;">
         </label>
         <label style="font-size:11px;color:#bdbcb2;">Faction

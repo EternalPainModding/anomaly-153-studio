@@ -392,8 +392,6 @@ export function initMap3D() {
       if (chk) { chk.checked = !chk.checked; toggleMapLayers(); }
     } else if (e.key === 'Home') {
       resetCamera();
-    } else if (e.key === 'F5') {
-      // Handled by studio_play_mode.js (Play-in-Editor)
     } else if (keyLower === 'm') {
       document.getElementById('btn3DRuler')?.click();
     } else if (keyLower === 'h' || e.key === '?') {

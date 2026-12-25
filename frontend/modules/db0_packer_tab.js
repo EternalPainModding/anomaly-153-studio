@@ -4,6 +4,53 @@
  */
 "use strict";
 
+function formatPreflightReportLines(data) {
+  const s = (data && data.summary) || {};
+  const lines = [
+    `Unified pre-flight check: ${data && data.ok ? 'ALL CHECKS PASSED' : 'BLOCKER(S) FOUND'}`,
+    `Checks: ${s.checks_passed || 0}/${s.checks_run || 0} passed`,
+    `Errors: ${s.error_count || 0}  Warnings: ${s.warn_count || 0}`,
+    '',
+  ];
+  for (const c of ((data && data.checks) || [])) {
+    lines.push(`[${c.domain}] ${c.ok ? 'OK' : 'FAILED'} (${c.error_count || 0} errors, ${c.warn_count || 0} warnings)`);
+    for (const e of (c.errors || []).slice(0, 8)) {
+      lines.push(`  ! ${e.code || 'error'}: ${e.message_en || e.message || ''}`);
+    }
+    for (const w of (c.warnings || []).slice(0, 5)) {
+      lines.push(`  - ${w.code || 'warn'}: ${w.message_en || w.message || ''}`);
+    }
+  }
+  if (data && Array.isArray(data.errors) && data.errors.length) {
+    lines.push('', 'Summary errors:');
+    for (const e of data.errors.slice(0, 12)) {
+      lines.push(`  ! ${e.code || 'error'}: ${e.message_en || e.message || ''}`);
+    }
+  }
+  return lines;
+}
+
+function renderPreflightReport(data) {
+  const log = document.getElementById('packResultLog');
+  const summary = document.getElementById('preflightSummaryPanel');
+  const lines = formatPreflightReportLines(data);
+  if (log) log.textContent = lines.join('\n');
+  if (summary) {
+    const s = (data && data.summary) || {};
+    summary.textContent = `${data && data.ok ? 'PASS' : 'BLOCKED'} — ${s.checks_passed || 0}/${s.checks_run || 0} checks, ${s.error_count || 0} error(s)`;
+  }
+}
+
+function renderExportDb0Failure(data, status) {
+  const log = document.getElementById('packResultLog');
+  if (status === 400 && data && (data.checks || data.summary)) {
+    renderPreflightReport(data);
+    return;
+  }
+  const msg = (data && (data.error || data.message_en)) || `HTTP ${status}`;
+  if (log) log.textContent = `ERROR: .db0 export failed.\n${msg}`;
+}
+
 // === TAB 4: DB0 PACKER ===
 async function buildDbArchive() {
   const modName = document.getElementById('packModNameInput')?.value || 'Anomaly_Studio_Custom_Mod';
@@ -20,6 +67,16 @@ async function buildDbArchive() {
     });
     data = await res.json().catch(() => null);
     if (!data) throw new Error(`HTTP ${res.status} (no JSON response)`);
+    if (!res.ok || data.ok === false) {
+      if (typeof renderExportDb0Failure === "function") {
+        renderExportDb0Failure(data, res.status);
+      } else if (log) {
+        const msg = (data && (data.error || data.message_en)) || `HTTP ${res.status}`;
+        log.textContent = `ERROR: .db0 export failed.\n${msg}`;
+      }
+      window.showStudioToast?.(data.error || data.message_en || `.db0 export failed (HTTP ${res.status})`, true);
+      return;
+    }
   } catch (err) {
     // Paket AM: was an unhandled rejection leaving "Compiling &
     // packing..." standing forever -- reads as still working.
@@ -27,10 +84,8 @@ async function buildDbArchive() {
     window.showStudioToast?.(`.db0 export failed: ${(err && err.message) || err}`, true);
     return;
   }
-  if (log) {
-    log.textContent = data.ok
-      ? `SUCCESS!\nArchive: ${data.output_db0} (${data.size_bytes.toLocaleString('en-US')} Bytes)\nVerified TOC Entries (${data.verified_toc_count}):\n  - ${(data.verified_files || []).join('\n  - ')}`
-      : `ERROR: ${data.error || data.message_en || 'Failed to build .db0'}`;
+  if (log && data.ok) {
+    log.textContent = `SUCCESS!\nArchive: ${data.output_db0} (${data.size_bytes.toLocaleString('en-US')} Bytes)\nVerified TOC Entries (${data.verified_toc_count}):\n  - ${(data.verified_files || []).join('\n  - ')}`;
   }
 }
 export function createStub() { return {}; }
@@ -58,23 +113,8 @@ export async function runUnifiedPreFlight() {
     window.showStudioToast?.(`Pre-flight check failed: ${(err && err.message) || err}`, true);
     return;
   }
+  renderPreflightReport(data);
   const s = data.summary || {};
-  const lines = [
-    `Unified pre-flight check: ${data.ok ? 'ALL CHECKS PASSED' : 'BLOCKER(S) FOUND'}`,
-    `Checks: ${s.checks_passed || 0}/${s.checks_run || 0} passed`,
-    `Errors: ${s.error_count || 0}  Warnings: ${s.warn_count || 0}`,
-    '',
-  ];
-  for (const c of (data.checks || [])) {
-    lines.push(`[${c.domain}] ${c.ok ? 'OK' : 'FAILED'} (${c.error_count || 0} errors, ${c.warn_count || 0} warnings)`);
-    for (const e of (c.errors || []).slice(0, 5)) {
-      lines.push(`  ! ${e.code || 'error'}: ${e.message_en || e.message || ''}`);
-    }
-    for (const w of (c.warnings || []).slice(0, 5)) {
-      lines.push(`  - ${w.code || 'warn'}: ${w.message_en || w.message || ''}`);
-    }
-  }
-  if (log) log.textContent = lines.join('\n');
   window.showStudioToast?.(
     `Pre-flight check ${data.ok ? 'passed' : 'found blocker(s)'} (${s.checks_passed || 0}/${s.checks_run || 0} checks)`, !data.ok);
 }
@@ -111,8 +151,8 @@ async function buildMo2Zip() {
     return;
   }
   if (!pre.ok) {
+    renderPreflightReport(pre);
     const s = pre.summary || {};
-    if (log) log.textContent = `MO2 .zip export BLOCKED by pre-flight: ${s.error_count || 0} error(s), ${s.warn_count || 0} warning(s). Fix blockers first.`;
     window.showStudioToast?.(`MO2 .zip blocked: ${s.error_count || 0} pre-flight error(s)`, true);
     return;
   }
@@ -162,5 +202,7 @@ if (typeof window !== "undefined") {
   window.buildDbArchive = buildDbArchive;
   window.runUnifiedPreFlight = runUnifiedPreFlight;
   window.buildMo2Zip = buildMo2Zip;
+  window.renderPreflightReport = renderPreflightReport;
+  window.renderExportDb0Failure = renderExportDb0Failure;
 }
 

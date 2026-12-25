@@ -15,7 +15,7 @@ import { runUnifiedPreFlight } from "./db0_packer_tab.js";
 
 export function ensurePackTabMo2Card() {
   const packTab = document.getElementById('tab-pack');
-  if (!packTab || document.getElementById('mo2ExportTypecheckCard')) return;
+  if (!packTab || document.getElementById('exportPanePack') || document.getElementById('mo2ExportTypecheckCard')) return;
   const body = packTab.querySelector('.inspector-body') || packTab;
   const card = document.createElement('div');
   card.id = 'mo2ExportTypecheckCard';

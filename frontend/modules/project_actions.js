@@ -71,9 +71,36 @@ export function createStudioProjectActions(opts = {}) {
   async function openExportDb0Modal(customProjId, customArchiveName) {
     const projId = customProjId || getActiveProjectId();
     const archName = customArchiveName || `zzz_${projId.toLowerCase()}.db0`;
-    let res;
+    if (typeof window !== "undefined" && typeof window.switchTab === "function") {
+      window.switchTab("pack");
+    }
+    const level = (typeof window !== "undefined" && window.currentLevel) || "l01_escape";
+    let pre;
     try {
-      res = await fetchFn("/api/export_db0", {
+      const preRes = await fetchFn("/api/preflight", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: projId, level }),
+      });
+      pre = await preRes.json().catch(() => null);
+      if (!pre) throw new Error(`HTTP ${preRes.status} (no JSON response)`);
+      if (typeof window.renderPreflightReport === "function") {
+        window.renderPreflightReport(pre);
+      }
+      if (!pre.ok) {
+        const s = pre.summary || {};
+        showToast?.(
+          `Export blocked by pre-flight: ${s.error_count || 0} error(s). See Export tab log.`, true);
+        return { ok: false, error: "preflight_blocked", preflight: pre };
+      }
+    } catch (err) {
+      showToast?.(`Pre-flight failed: ${err.message || err}`, true);
+      return { ok: false, error: String(err.message || err) };
+    }
+    let res;
+    let httpStatus = 0;
+    try {
+      const x = await fetchFn("/api/export_db0", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -82,25 +109,33 @@ export function createStudioProjectActions(opts = {}) {
           archive_name: archName,
           deploy_target: "exports",
         }),
-      }).then(async (x) => {
-        const d = await x.json().catch(() => null);
-        if (!d) throw new Error(`HTTP ${x.status} (no JSON response)`);
-        return d;
       });
+      httpStatus = x.status;
+      const d = await x.json().catch(() => null);
+      if (!d) throw new Error(`HTTP ${x.status} (no JSON response)`);
+      res = d;
+      if (!x.ok || d.ok === false) {
+        if (typeof window.renderExportDb0Failure === "function") {
+          window.renderExportDb0Failure(d, x.status);
+        }
+        showToast?.(d.error || d.message_en || `Export failed (HTTP ${x.status})`, true);
+        return { ok: false, ...d };
+      }
     } catch (err) {
       showToast?.(
         `.db0 export failed: ${err.message || err}. Nothing was packed.`, true);
       return { ok: false, error: String(err.message || err) };
     }
     await pollConsoleLogs();
-    if (res.ok) {
-      showToast?.(
-        `Exported ${res.archive_name} (${res.size_bytes} B, verified TOC entries: ${res.verified_toc_count})`,
-        false
-      );
-    } else {
-      showToast?.(res.error || res.message_en || "Export failed", true);
+    const log = typeof document !== "undefined"
+      ? document.getElementById("packResultLog") : null;
+    if (log && res.ok) {
+      log.textContent = `SUCCESS!\nArchive: ${res.output_db0 || res.archive_name} (${res.size_bytes} B)\nVerified TOC entries: ${res.verified_toc_count}`;
     }
+    showToast?.(
+      `Exported ${res.archive_name || archName} (${res.size_bytes} B, verified TOC entries: ${res.verified_toc_count})`,
+      false
+    );
     return res;
   }
 

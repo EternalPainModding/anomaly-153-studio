@@ -119,6 +119,25 @@ class TestM12SettingsHygiene(unittest.TestCase):
 class TestM12PlayInEngine(unittest.TestCase):
     """H-1: Play-in-Engine deploys only under configured installations."""
 
+    def test_forbidden_zona_path_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            zona = Path(td) / "zona"
+            zona.mkdir()
+            old_load = settings_service.load_settings
+            old_zona = play_in_engine.ZONA_FORBIDDEN
+            play_in_engine.ZONA_FORBIDDEN = zona
+            settings_service.load_settings = lambda: {
+                "anomaly_path": str(zona),
+                "mo2_path": "",
+            }
+            try:
+                out = play_in_engine.handle_play_in_engine({"launch_mode": "direct"})
+            finally:
+                settings_service.load_settings = old_load
+                play_in_engine.ZONA_FORBIDDEN = old_zona
+        self.assertFalse(out.get("ok", True))
+        self.assertEqual(out.get("code"), "FORBIDDEN_PATH")
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(_rmtree_safe, Path(self._tmp.name))

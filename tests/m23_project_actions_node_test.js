@@ -194,12 +194,31 @@ check("openExportDb0Modal: EN locale shows EN toast", async () => {
   assert.ok(o.fetch.toasts().some((t) => t.msg.includes("Exported") && !t.isError));
 });
 
-check("openExportDb0Modal: ok:false body shows Export failed toast", async () => {
-  const o = makeOpts({ okBody: { ok: false } });
+check("openExportDb0Modal: preflight blocker shows blocked toast", async () => {
+  const o = makeOpts({ okBody: { ok: false, summary: { error_count: 2 } } });
   const api = createStudioProjectActions(o);
   const res = await api.openExportDb0Modal("m", "a.db0");
   assert.strictEqual(res.ok, false);
-  assert.ok(o.fetch.toasts().some((t) => t.msg.includes("Export failed") && t.isError));
+  assert.strictEqual(res.error, "preflight_blocked");
+  assert.ok(o.fetch.toasts().some((t) => t.msg.includes("Export blocked by pre-flight") && t.isError));
+});
+
+check("openExportDb0Modal: export ok:false after passing preflight", async () => {
+  let n = 0;
+  const o = makeOpts({
+    fetch: async (url) => {
+      n += 1;
+      if (url.includes("preflight")) {
+        return jsonResponse({ ok: true, summary: { checks_passed: 1, checks_run: 1, error_count: 0 } });
+      }
+      return jsonResponse({ ok: false, error: "index corrupt" }, 400);
+    },
+  });
+  const api = createStudioProjectActions(o);
+  const res = await api.openExportDb0Modal("m", "a.db0");
+  assert.strictEqual(res.ok, false);
+  assert.ok(n >= 2, "preflight then export");
+  assert.ok(o.fetch.toasts().some((t) => t.msg.includes("index corrupt") && t.isError));
 });
 
 check("openExportDb0Modal: no-JSON response reports HTTP error honestly", async () => {
@@ -210,8 +229,15 @@ check("openExportDb0Modal: no-JSON response reports HTTP error honestly", async 
   assert.ok(res.error.includes("no JSON response"));
 });
 
-check("openExportDb0Modal: network error is caught and reported honestly", async () => {
-  const o = makeOpts({ fetch: async () => { throw new Error("export blew up"); } });
+check("openExportDb0Modal: network error on export is caught honestly", async () => {
+  const o = makeOpts({
+    fetch: async (url) => {
+      if (url.includes("preflight")) {
+        return jsonResponse({ ok: true, summary: { checks_passed: 1, checks_run: 1, error_count: 0 } });
+      }
+      throw new Error("export blew up");
+    },
+  });
   const api = createStudioProjectActions(o);
   const res = await api.openExportDb0Modal();
   assert.strictEqual(res.ok, false);

@@ -203,7 +203,7 @@ def run_full_best_practices_qa() -> int:
     # Stage 2: SDK API-first Manifest & Capabilities
     st, man = _api("GET", "/api/sdk/manifest")
     _require(st == 200 and man.get("ok") is True, f"Stage 2 failed: {man}")
-    _require(man.get("sdk_version") == "0.1.1-alpha" and man.get("schema_version") == "1.0.0", 'Release QA check failed: man.get("sdk_version") == "0.1.1-alpha" and man.get("schema_version") == "1.0.0"')
+    _require(man.get("sdk_version") == "0.2.0" and man.get("schema_version") == "1.0.0", 'Release QA check failed: man.get("sdk_version") == "0.2.0" and man.get("schema_version") == "1.0.0"')
     _require(man.get("author") == "EternalPain", 'Release QA check failed: man.get("author") == "EternalPain"')
     caps = man.get("capabilities", {})
     _require(caps.get("db0_vfs_direct_read") and caps.get("db0_archives_mounted", 0) >= 60, 'Release QA check failed: caps.get("db0_vfs_direct_read") and caps.get("db0_archives_mounted", 0) >= 60')
@@ -402,7 +402,11 @@ def run_full_best_practices_qa() -> int:
     rc_rel = build_releases.verify_release_archives()
     _require(rc_rel == 0, "Stage 11 failed: Release archives did not pass verification!")
     print("[STAGE 11 PASS] Standalone Release Packages (Linux .tar.gz & Windows .zip) verified & self-tested.")
-    print("=== RELEASE QA PASSED (mutating stages " + ("ran on isolated instance" if mutating else "skipped, read-only") + ") ===")
+    if not mutating:
+        print("=== RELEASE QA INCOMPLETE: mutating and/or browser stages were skipped "
+              "(isolated instance + ANOMALY_STUDIO_QA_MUTATING=1 required for full gate) ===")
+        return 1
+    print("=== RELEASE QA PASSED (all stages ran on isolated instance) ===")
     return 0
 
 

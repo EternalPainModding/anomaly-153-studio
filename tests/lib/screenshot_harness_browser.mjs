@@ -118,7 +118,10 @@ function attachErrorCollectors(page) {
   page.on('response', (res) => {
     const status = res.status();
     const url = res.url();
-    if (status >= 400 && status !== 503) {
+    if (status === 503 && /\/api\/(landscape|sdk07|map\/place_static_prop|texture_pipeline|ppe_compile|level_5layer)/.test(url)) {
+      return;
+    }
+    if (status >= 400) {
       if (status === 400 && url.includes('/api/preflight')) {
         preflight400Responses += 1;
         return;

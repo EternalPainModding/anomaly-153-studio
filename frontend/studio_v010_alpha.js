@@ -1,5 +1,5 @@
 /**
- * Anomaly Studio v0.1.1-alpha — Must-Ship Core Extension (Strictly EN + RU, 0% DE)
+ * Anomaly Studio v0.2.0 — Must-Ship Core Extension (English only)
  * =================================================================================
  * Author / Credits: EternalPain
  *
@@ -12,7 +12,7 @@
  * 6. Anomaly & MO2 Path Settings Modal (`/api/settings`) + `.db0` Export Modal (`/api/export_db0`)
  * 7. Undo / Redo (`Ctrl+Z` / `Ctrl+Y`) + Autosave (`/api/autosave` every 15s + localStorage backup)
  * 8. Basic 3D Placement (`Place`, `Select`, `Move`, `Rotate/Scale`, `Delete`, `Grid/Terrain Snap`) wired to `/api/placement/action`
- * 9. Full EN + RU Localization (removes all remaining German strings from DOM)
+ * 9. English-only UI (removes all remaining German strings from DOM)
  */
 (function () {
   "use strict";
@@ -27,10 +27,8 @@
   // time (not at IIFE load time) precisely because the module loads later.
   const pollConsoleLogs = async () => window.pollConsoleLogs?.();
 
-  window.currentLang = window.studioStorageGet("anomaly_studio_lang", "en") || "en"; // Paket AQ
-  if (window.currentLang !== "en" && window.currentLang !== "ru") {
-    window.currentLang = "en";
-  }
+  window.currentLang = "en";
+  window.studioStorageSet?.("anomaly_studio_lang", "en"); // Paket AQ: EN-only product
 
   // UI dictionary (tab labels, buttons, console, placement bar) is shared
   // with frontend/modules/i18n.js (I18N_V010, EN/RU) and read at runtime via
@@ -88,11 +86,10 @@
       cluster.id = "v010TopBarCluster";
       cluster.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
       cluster.innerHTML = `
-        <span id="v010TechDemoBadge" title="Early Alpha / Technical Preview (v0.1.1-alpha) — For testing and evaluation. Always back up your gamedata/MO2 profile." style="font-size:10.5px;color:#d6a055;background:#4a3a20;padding:3px 7px;border-radius:4px;border:1px solid #d6a055;font-weight:700;letter-spacing:0.3px;">ALPHA TECH DEMO v0.1.1</span>
+        <span id="v010TechDemoBadge" title="v0.2.0 — For testing and evaluation. Always back up your gamedata/MO2 profile." style="font-size:10.5px;color:#d6a055;background:#4a3a20;padding:3px 7px;border-radius:4px;border:1px solid #d6a055;font-weight:700;letter-spacing:0.3px;">STUDIO v0.2.0</span>
         <button type="button" id="v010AutosaveBadge" title="Meta-Autosave: saves only active level + campaign metadata every 15s (not spawns/quests). Click to toggle." style="cursor:pointer;font-size:11px;color:#a9b287;background:#3e4630;padding:4px 8px;border-radius:4px;border:1px solid #51583b;font-weight:600;">${tr("autosave_ready")}</button>
         <button class="btn" id="btnV010Undo" title="Undo (Ctrl+Z)" style="padding:4px 8px;font-size:11px;">${tr("btn_undo")}</button>
         <button class="btn" id="btnV010Redo" title="Redo (Ctrl+Y)" style="padding:4px 8px;font-size:11px;">${tr("btn_redo")}</button>
-        <button class="btn primary" id="btnV010SpawnCheck" style="background:#174b50;border-color:#8ab8b8;color:#f0eee6;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_spawn_check")}</button>
         <button class="btn" id="btnV010ProjectMgr" title="Godot-Style Project Manager (project.anomaly) & In-Game Lua Spawn Script Generator" style="background:#174b50;border-color:#8ab8b8;color:#a9c8c4;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_project")}</button>
         <button class="btn primary" id="btnV010ExportDb0" style="background:#7d8a5f;border-color:#51583b;color:#2e3527;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_export_db0")}</button>
         <button class="btn" id="btnV010Settings" style="padding:4px 10px;font-size:11px;border-color:#c58a3a;color:#d6a055;">${tr("btn_settings")}</button>
@@ -103,14 +100,13 @@
       window.syncAutosaveBadgeUI?.();
       document.getElementById("btnV010Undo")?.addEventListener("click", () => window.triggerStudioUndo());
       document.getElementById("btnV010Redo")?.addEventListener("click", () => window.triggerStudioRedo());
-      document.getElementById("btnV010SpawnCheck")?.addEventListener("click", () => window.runStudioSpawnLoadCheck());
       document.getElementById("btnV010ProjectMgr")?.addEventListener("click", () => window.openProjectManagerModal());
       document.getElementById("btnV010ExportDb0")?.addEventListener("click", () => window.openExportDb0Modal());
       window.refreshActiveProjectBadge?.();
       document.getElementById("btnV010Settings")?.addEventListener("click", () => window.openStudioSettingsModal());
     }
 
-    // Ensure #langSelect has strictly EN and RU
+    // Ensure #langSelect is English-only
     const langSel = document.getElementById("langSelect");
     if (langSel) {
       langSel.innerHTML = `
@@ -125,7 +121,7 @@
         window.studioFetchJson("/api/settings", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ language: newLang }),
+          body: JSON.stringify({ language: "en" }),
         }).catch((err) => {
           window.showStudioToast?.(
             `Language switched in this tab, but saving it failed (${err.message || err}) -- it may revert on restart.`,
@@ -142,7 +138,6 @@
     const mapIds = {
       btnV010Undo: "btn_undo",
       btnV010Redo: "btn_redo",
-      btnV010SpawnCheck: "btn_spawn_check",
       btnV010ExportDb0: "btn_export_db0",
       btnV010Settings: "btn_settings",
       studioConsoleTitleText: "console_title",

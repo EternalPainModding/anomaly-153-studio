@@ -41,7 +41,7 @@ button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid 
 .list-item.selected{background:var(--accent-soft);border-left:3px solid var(--accent)}
 .list-item .sub{color:#a3a49b}
 .viewport-container{background:#1d2123}
-.viewport-toolbar,.toolbar{position:static!important;max-height:104px;overflow-y:auto;background:#2c3134!important;border:0;border-bottom:1px solid #3a3f42;border-radius:0;padding:6px 8px;gap:5px;flex-shrink:0;scrollbar-width:thin}
+.viewport-toolbar,.toolbar{position:static!important;max-height:none;overflow:visible;background:#2c3134!important;border:0;border-bottom:1px solid #3a3f42;border-radius:0;padding:6px 8px;gap:5px;flex-shrink:0;scrollbar-width:thin}
 .viewport-toolbar label,.toolbar label{background:#32373b;border:1px solid #42474a;border-radius:6px;padding:3px 7px}
 input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 .stat-card{background:#2c3134;border-color:#42474a;border-radius:8px}

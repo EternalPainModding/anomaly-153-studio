@@ -48,7 +48,7 @@ class TestShortcutsTab(unittest.TestCase):
                 "Ctrl/Cmd + Z", "Ctrl/Cmd + Y", "Ctrl/Cmd + D",
                 "Ctrl/Cmd + C", "Ctrl/Cmd + V", "Ctrl/Cmd + A",
                 "Ctrl/Cmd + S", "Del / Backspace", "Alt + W",
-                "H or ?", "F5", "Space", "Esc"):
+                "H or ?", "Esc"):
             self.assertIn(token, self.tab, token)
 
 

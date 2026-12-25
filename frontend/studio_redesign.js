@@ -41,7 +41,6 @@
       ['Snap', [byId('sdkAxisLockSelect'), byId('gizmoSpaceSelect'),
                 byId('placePresetSelect'), byId('gridSnapSelect')]],
       ['Camera', [rulerWrap]],
-      ['Play', [byId('btnPlayHere'), byId('btnPlayInEngine')]],
       ['More', [byId('btnToggleDirector'), byId('btnToggleLandscape')]]
     ];
     // checkbox labels (Normal-Snap / AI-Node Snap) and Ground/Reset buttons

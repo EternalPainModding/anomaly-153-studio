@@ -71,7 +71,6 @@
     injectWorkspacePanels();
     inject3DProToolbar();
     injectArmaEdenToolbar();
-    injectLandscapeToolbarAndDrawer();
     if (typeof window.createStudioBoxSelect === "function") {
       window.studioBoxSelect = window.createStudioBoxSelect({
         viewportId: "mapCanvas",
@@ -242,7 +241,7 @@
         <div id="loadscreenTipsPanel" style="display:none;flex:1;overflow-y:auto;padding:18px;background:#1d2123;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
             <div>
-              <h3 style="font-size:16px;color:#8ab8b8;margin:0;">Ladebildschirm-Texte & Tipps Editor (ui_st_loadscreen.xml)</h3>
+              <h3 style="font-size:16px;color:#8ab8b8;margin:0;">Loadscreen tips editor (ui_st_loadscreen.xml)</h3>
               <p style="font-size:12px;color:#a3a49b;margin:4px 0 0;">Search, edit, or add the loadscreen tips from the mounted configs (<code>ls_header</code>, <code>ls_tip_number</code>, <code>ls_tip_1</code> ..) directly; the badge above shows the real count.</p>
             </div>
             <button class="btn primary" id="btnNewLoadscreenTip">+ New Loadscreen Tip</button>
@@ -403,17 +402,6 @@
               <div class="sc-row"><span class="sc-keys">H or ?</span><span>Open / close shortcut window</span></div>
             </div>
             <div class="sc-card">
-              <h3 style="color:#7d8a5f;">Play Mode (in-editor)</h3>
-              <div class="sc-row"><span class="sc-keys">F5</span><span>Start / stop Play Here</span></div>
-              <div class="sc-row"><span class="sc-keys">W A S D or Arrow Keys</span><span>Move</span></div>
-              <div class="sc-row"><span class="sc-keys">Shift</span><span>Sprint</span></div>
-              <div class="sc-row"><span class="sc-keys">Space</span><span>Jump</span></div>
-              <div class="sc-row"><span class="sc-keys">C or Ctrl</span><span>Toggle crouch</span></div>
-              <div class="sc-row"><span class="sc-keys">F</span><span>Inspect focused spawn, otherwise flashlight</span></div>
-              <div class="sc-row"><span class="sc-keys">L</span><span>Toggle flashlight</span></div>
-              <div class="sc-row"><span class="sc-keys">Esc</span><span>Leave Play Mode</span></div>
-            </div>
-            <div class="sc-card">
               <h3 style="color:#a3a49b;">Quest Graph & Dialogs</h3>
               <div class="sc-row"><span class="sc-keys">Esc</span><span>Cancel wire drag / close panel or dialog</span></div>
               <div class="sc-row"><span class="sc-keys">Enter (camera bookmark name)</span><span>Save camera view</span></div>
@@ -494,7 +482,6 @@
             <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Del / Backspace</kbd> Delete selected spawn</div>
             <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Ctrl + Z</kbd> / <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Ctrl + Y</kbd> Undo / Redo (up to 200 steps)</div>
             <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Ctrl + S</kbd> Save spawns</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">F5</kbd> Play Here (first-person play-test inside the viewport; launching the real engine is the separate Play-in-Engine button)</div>
           </div>
           <div>
             <h4 style="margin:0 0 6px 0;color:#8ab8b8;">Tools & Viewport</h4>
@@ -566,8 +553,8 @@
     toggleBtn.className = "btn";
     toggleBtn.id = "btnToggleDirector";
     toggleBtn.style.cssText = "padding:4px 9px;font-size:11px;background:rgba(16,185,129,0.14);border:1px solid #51583b;color:#a9b287;font-weight:700;";
-    toggleBtn.title = "Shortcut: Q — Open Zone 3D Director for waypoints, trigger zones & quest targets";
-    toggleBtn.innerHTML = `Zone 3D Director (Q) <span id="edenCountBadge" style="background:#3e4630;padding:1px 5px;border-radius:4px;margin-left:3px;">0</span>`;
+    toggleBtn.title = "World overlay: place waypoints, trigger zones, and quest targets on the terrain";
+    toggleBtn.innerHTML = `Zone 3D Director <span id="edenCountBadge" style="background:#3e4630;padding:1px 5px;border-radius:4px;margin-left:3px;">0</span>`;
     toolbar.appendChild(toggleBtn);
 
     const vpEl = document.getElementById("mapCanvas");
@@ -577,7 +564,7 @@
     bar.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;border-bottom:1px solid #303438;padding-bottom:6px;">
         <span style="font-size:12px;font-weight:700;color:#a9b287;">Zone 3D Director (Quest & AI)</span>
-        <button class="btn" id="btnCloseDirector" style="padding:2px 7px;font-size:11px;"></button>
+        <button class="btn" id="btnCloseDirector" style="padding:2px 7px;font-size:11px;">Close</button>
       </div>
       <div style="font-size:11px;color:#a3a49b;margin-bottom:8px;line-height:1.4;">
         Place waypoints, trigger zones, and quest targets directly on the 3D terrain or drag existing markers with the <b>left mouse button</b>.
@@ -1761,10 +1748,9 @@
             window.toggleRealTexturesAndGrass(true);
           }
           if (params.get("play") === "1") {
-            setTimeout(() => {
-              const btn = document.getElementById("btnPlayHere");
-              if (btn && (!window.studioPlayMode || !window.studioPlayMode.active)) btn.click();
-            }, 350);
+            window.showStudioToast?.(
+              "Play-in-Engine UI was removed in v0.2. Use the standalone live-engine smoke CLI for engine tests.",
+              true);
           }
         }
       }, 150);

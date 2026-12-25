@@ -471,10 +471,39 @@ export function setLtxLoadedForTesting(rel) {
   currentLtxRel = rel;
   ltxLoadedRel = rel;
 }
+async function openInspectorSectionInConfig(sectionName) {
+  const sec = (sectionName || document.getElementById("inspSection")?.value || "").trim();
+  if (!sec) {
+    window.showStudioToast?.("No LTX section selected to open in Config.", true);
+    return;
+  }
+  let rel = "";
+  try {
+    const res = await fetch(`/api/ltx_list?q=${encodeURIComponent(sec)}&limit=120`);
+    const data = await res.json().catch(() => null);
+    const matches = (data && Array.isArray(data.matches)) ? data.matches : [];
+    rel = matches.find((m) => String(m).toLowerCase().includes(sec.toLowerCase()))
+      || matches[0]
+      || "";
+  } catch (err) {
+    window.showStudioToast?.(`LTX lookup failed: ${(err && err.message) || err}`, true);
+    return;
+  }
+  if (!rel) {
+    window.showStudioToast?.(`No mounted LTX file matched section "${sec}". Try Config search.`, true);
+    if (typeof window.switchTab === "function") window.switchTab("ltx");
+    return;
+  }
+  if (typeof window.switchTab === "function") window.switchTab("ltx");
+  await loadLtxFile(rel);
+  window.showStudioToast?.(`Opened config for section "${sec}" (${rel})`, false);
+}
+
 export function createStub() { return {}; }
 if (typeof window !== "undefined") {
   window.searchLtxList = searchLtxList;
   window.loadLtxFile = loadLtxFile;
+  window.openInspectorSectionInConfig = openInspectorSectionInConfig;
   window.saveCurrentLtx = saveCurrentLtx;
   window.validateLtx = validateLtx;
   window.setLtxOverrideStatus = setLtxOverrideStatus;

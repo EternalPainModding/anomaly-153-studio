@@ -74,7 +74,6 @@ const implemented = [
   ["Ctrl/Cmd + A", "Select all placed objects"],
   ["Ctrl/Cmd + S", "Save spawns"],
   ["Del / Backspace", "Delete selected spawn"],
-  ["F5", "Start / stop Play Here"],
 ];
 for (const [keys, label] of implemented) {
   check(`handbook lists implemented shortcut "${keys}"`, () => {
