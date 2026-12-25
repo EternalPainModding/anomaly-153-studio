@@ -265,7 +265,26 @@ def run_spawn_and_load_check(
             if not mesh_vfs.endswith(".ogf"):
                 mesh_vfs += ".ogf"
             mesh_ok = vfs.exists(mesh_vfs)
-            lvid = int(obj.get("lvid", -1))
+            raw_lvid = obj.get("lvid", -1)
+            try:
+                lvid = int(raw_lvid)
+            except (TypeError, ValueError):
+                rec(
+                    "WARN",
+                    "SPAWN_LVID_INVALID",
+                    f"Object '{obj_name}' has non-numeric or malformed "
+                    f"LVID={raw_lvid!r}; skipped LVID validation.",
+                    f"У объекта '{obj_name}' некорректный LVID={raw_lvid!r}; "
+                    f"проверка LVID пропущена.",
+                )
+                if not mesh_ok:
+                    rec(
+                        "FAIL",
+                        "SPAWN_MESH_MISSING",
+                        f"Object '{obj_name}' references missing OGF mesh '{mesh_vfs}' (not in .db0 VFS).",
+                        f"Объект '{obj_name}' ссылается на отсутствующий OGF меш '{mesh_vfs}' (нет в .db0 VFS).",
+                    )
+                continue
             if mesh_ok and lvid >= 0:
                 rec(
                     "PASS",

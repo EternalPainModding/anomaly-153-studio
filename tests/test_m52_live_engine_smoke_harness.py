@@ -462,6 +462,7 @@ class TestRunSmokeHarnessIntegrated(unittest.TestCase):
                     studio_root=studio,
                     sandbox=sandbox,
                     project="default",
+                    preferred_runner="wine",
                     popen=fake_popen,
                     cp_al=cp_al_copy,
                 )
