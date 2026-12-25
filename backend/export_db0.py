@@ -32,6 +32,81 @@ from export_quest_gate import _validate_quest_edits_for_export
 
 logger = logging.getLogger(__name__)
 
+# X-Ray Monolith CStringTable::Load hard-crashes on empty <text></text> nodes.
+_EMPTY_TEXT_RE = re.compile(r"<text>\s*</text>", re.IGNORECASE)
+
+
+def _nonempty_xml_string_text(value: Any, *fallbacks: Any) -> str:
+    """Return stripped text for a string-table <text> node; never whitespace-only."""
+    if value is not None:
+        text = str(value).strip()
+        if text:
+            return text
+    for fb in fallbacks:
+        if fb is None:
+            continue
+        text = str(fb).strip()
+        if text:
+            return text
+    return " "
+
+
+def quest_string_table_entries(
+    quest_tid: str,
+    tdata: Dict[str, Any],
+    lang: str,
+) -> List[tuple[str, str]]:
+    """Resolve quest title/descr string ids and non-empty texts for *lang*."""
+    t_id = str(tdata.get("title_id") or f"{quest_tid}_title")
+    d_id = str(tdata.get("descr_id") or f"{quest_tid}_descr")
+    if lang == "rus":
+        title = _nonempty_xml_string_text(
+            tdata.get("title_ru"),
+            tdata.get("title_en"),
+            tdata.get("title_text"),
+            quest_tid,
+        )
+        title_en = _nonempty_xml_string_text(
+            tdata.get("title_en"), tdata.get("title_text"), quest_tid)
+        descr = _nonempty_xml_string_text(
+            tdata.get("descr_ru"),
+            tdata.get("descr_en"),
+            tdata.get("descr_text"),
+            title,
+            title_en,
+            quest_tid,
+        )
+    else:
+        title = _nonempty_xml_string_text(
+            tdata.get("title_en"), tdata.get("title_text"), quest_tid)
+        descr = _nonempty_xml_string_text(
+            tdata.get("descr_en"),
+            tdata.get("descr_text"),
+            title,
+            quest_tid,
+        )
+    return [(t_id, title), (d_id, descr)]
+
+
+def append_string_table_xml_lines(
+    xml_lines: List[str],
+    string_id: str,
+    text_value: str,
+    *,
+    indent: str = "  ",
+) -> None:
+    """Append one <string> row; *text_value* is coerced to non-empty."""
+    safe_text = _nonempty_xml_string_text(text_value, string_id)
+    xml_lines.append(
+        f'{indent}<string id="{escape_xml_attr(string_id)}">'
+        f"<text>{escape_xml_text(safe_text)}</text></string>"
+    )
+
+
+def string_table_xml_has_empty_text_nodes(xml_text: str) -> bool:
+    """True when *xml_text* contains whitespace-only <text></text> (X-Ray crash)."""
+    return _EMPTY_TEXT_RE.search(xml_text) is not None
+
 def export_project_to_db0(
     payload: Dict[str, Any],
     state: Optional[Dict[str, Any]] = None,
@@ -296,19 +371,15 @@ def export_project_to_db0(
             xml_lines = [
                 '<?xml version="1.0" encoding="windows-1251" ?>',
                 "<string_table>",
-                f'  <string id="st_{mod_name.lower()}_credit">',
-                f"    <text>Created with Anomaly Studio v0.1.1-alpha (EternalPain)</text>",
-                "  </string>",
             ]
+            append_string_table_xml_lines(
+                xml_lines,
+                f"st_{mod_name.lower()}_credit",
+                "Created with Anomaly Studio v0.1.1-alpha (EternalPain)",
+            )
             for tid, tdata in quest_edits_snapshot.items():
-                t_id = tdata.get("title_id") or f"{tid}_title"
-                d_id = tdata.get("descr_id") or f"{tid}_descr"
-                t_val = tdata.get("title_ru" if lang == "rus" else "title_text") or tdata.get("title_text") or tid
-                d_val = tdata.get("descr_ru" if lang == "rus" else "descr_text") or tdata.get("descr_text") or ""
-                for sid, sval in ((t_id, t_val), (d_id, d_val)):
-                    xml_lines.append(
-                        f'  <string id="{escape_xml_attr(sid)}"><text>{escape_xml_text(sval)}</text></string>'
-                    )
+                for sid, sval in quest_string_table_entries(tid, tdata, lang):
+                    append_string_table_xml_lines(xml_lines, sid, sval)
             xml_lines.append("</string_table>")
             atomic_write_bytes(st_xml, "\r\n".join(xml_lines).encode("cp1251", errors="replace"))
             generated_files.add(string_rel)

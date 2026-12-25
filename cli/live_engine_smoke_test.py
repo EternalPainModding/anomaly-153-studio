@@ -2,11 +2,12 @@
 """
 Isolated live Anomaly 1.5.3 engine smoke harness (M5.2).
 
-Stages a throwaway install under /tmp/anomaly-smoke-sandbox (hardlinks
-db/bin from a read-only vanilla source when on the same filesystem, else
-symlinks), merges an exported Studio MO2
-mod plus a Lua quit harness, launches via PortProton -> umu-run -> wine
-(with gamescope when installed), and fail-closes on harness JSON + xray log.
+Stages a throwaway install (default under /tmp or ~/.local/share when
+PortProton Flatpak cannot see /tmp): hardlinks db/bin, copies root
+fsgame.ltx and *.mhr, and copies appdata/gamedata from a read-only vanilla
+source. Merges an exported Studio MO2 mod plus a Lua quit harness, launches
+via PortProton / umu-run / wine (optional gamescope; optional --wine-bin for
+silent Proton/Wine), and fail-closes on harness JSON + xray log.
 
 Never writes under the Studio repo, /media/SanDisk/Zona, or the source
 Anomaly tree.
@@ -42,7 +43,9 @@ ROOT = get_studio_root()
 
 DEFAULT_ANOMALY_DIR = Path("/media/SanDisk/Anomaly-1.5.3-Full.2")
 FORBIDDEN_ZONA_ROOT = Path("/media/SanDisk/Zona")
-DEFAULT_SANDBOX = Path("/tmp/anomaly-smoke-sandbox")
+DEFAULT_SANDBOX_TMP = Path("/tmp/anomaly-smoke-sandbox")
+DEFAULT_SANDBOX_HOME = (
+    Path.home() / ".local" / "share" / "anomaly-smoke-sandbox")
 DEFAULT_SMOKE_PROJECT = "studio_full_spectrum_smoke"
 EPHEMERAL_SMOKE_PROJECT = "studio_live_smoke"
 
@@ -58,6 +61,9 @@ LAUNCH_TIMEOUT_SEC = 90
 READ_ONLY_SOURCE_PARTS = ("db", "bin")
 
 XRAY_FATAL_RE = re.compile(r"FATAL\s+ERROR", re.IGNORECASE)
+XRAY_EXPRESSION_RE = re.compile(r"^\s*Expression:\s*", re.IGNORECASE | re.MULTILINE)
+XRAY_DESCRIPTION_RE = re.compile(r"^\s*Description:\s*", re.IGNORECASE | re.MULTILINE)
+XRAY_ARGUMENTS_RE = re.compile(r"^\s*Arguments:\s*", re.IGNORECASE | re.MULTILINE)
 XRAY_LUA_ERROR_RE = re.compile(r"\bLUA\s+ERROR\b", re.IGNORECASE)
 XRAY_SCRIPT_ERROR_RE = re.compile(
     r"SCRIPT\s+ERROR|!\s*\[LUA\]|stack\s+traceback", re.IGNORECASE)
@@ -359,6 +365,12 @@ def build_smoke_sandbox(
             _duplicate_tree(src, dest, link_mode=False)
         else:
             dest.mkdir(parents=True, exist_ok=True)
+    fsgame = anomaly_dir / "fsgame.ltx"
+    if fsgame.is_file():
+        _copy_file(fsgame, sandbox / "fsgame.ltx")
+    for mhr in sorted(anomaly_dir.glob("*.mhr")):
+        if mhr.is_file():
+            _copy_file(mhr, sandbox / mhr.name)
     (sandbox / "appdata" / "logs").mkdir(parents=True, exist_ok=True)
 
 
@@ -383,6 +395,8 @@ def _smoke_project_autosave_state(project_id: str) -> dict[str, Any]:
             "studio_live_smoke_quest": {
                 "title_en": "Studio live smoke quest marker",
                 "title_ru": "Маркер live smoke квеста",
+                "descr_en": "Ephemeral quest exported for the Studio live engine smoke harness.",
+                "descr_ru": "Эфемерный квест для live smoke harness Studio.",
             },
         },
         "dialog_edits": {},
@@ -618,10 +632,93 @@ def pick_anomaly_exe(sandbox: Path) -> Path:
     raise SmokeHarnessError(f"No Anomaly binary found under {bin_dir}")
 
 
-def wrap_with_gamescope(cmd: list[str]) -> list[str]:
-    if shutil.which("gamescope"):
+def _portproton_flatpak_available() -> bool:
+    flatpak_bin = shutil.which("flatpak")
+    return bool(
+        flatpak_bin
+        and (Path.home() / ".var" / "app" / "ru.linux_gaming.PortProton").is_dir()
+    )
+
+
+def runner_uses_portproton_flatpak(
+    preferred_runner: str,
+    *,
+    wine_bin: str | None = None,
+) -> bool:
+    """True when launch would use PortProton via Flatpak (cannot see host /tmp)."""
+    if wine_bin:
+        return False
+    pref = (preferred_runner or "auto").strip().lower()
+    if pref in ("wine", "wine64", "umu", "umu-run"):
+        return False
+    if pref == "portproton":
+        return not shutil.which("portproton") and _portproton_flatpak_available()
+    if pref not in ("", "auto"):
+        return False
+    if shutil.which("portproton"):
+        return False
+    return _portproton_flatpak_available()
+
+
+def sandbox_path_under_tmp(sandbox: Path) -> bool:
+    try:
+        resolved = sandbox.expanduser().resolve()
+        tmp = Path("/tmp").resolve()
+        return resolved == tmp or tmp in resolved.parents
+    except OSError:
+        return str(sandbox).startswith("/tmp")
+
+
+def resolve_default_sandbox(
+    preferred_runner: str = "auto",
+    *,
+    wine_bin: str | None = None,
+) -> Path:
+    """Pick a sandbox root visible to Flatpak PortProton when needed."""
+    if runner_uses_portproton_flatpak(preferred_runner, wine_bin=wine_bin):
+        return DEFAULT_SANDBOX_HOME
+    return DEFAULT_SANDBOX_TMP
+
+
+def assert_sandbox_accessible_for_runner(
+    sandbox: Path,
+    preferred_runner: str,
+    *,
+    wine_bin: str | None = None,
+) -> None:
+    if (
+        runner_uses_portproton_flatpak(preferred_runner, wine_bin=wine_bin)
+        and sandbox_path_under_tmp(sandbox)
+    ):
+        raise SmokeHarnessError(
+            "PortProton Flatpak cannot access host /tmp. Pass --sandbox "
+            f"{DEFAULT_SANDBOX_HOME} (or another path outside /tmp), or use "
+            "--wine-bin with a direct Wine/Proton binary to run silently "
+            "without the PortProton GUI.")
+
+
+def wrap_with_gamescope(cmd: list[str], *, use_gamescope: bool = False) -> list[str]:
+    if use_gamescope and shutil.which("gamescope"):
         return ["gamescope", "--"] + cmd
     return cmd
+
+
+def build_smoke_launch_env(
+    base_env: dict[str, str] | None = None,
+    *,
+    wineprefix: str | None = None,
+    winedlloverrides: str | None = None,
+    ld_library_path: str | None = None,
+) -> dict[str, str]:
+    """Merge runner env overrides; caller environment is preserved by default."""
+    env = dict(base_env if base_env is not None else os.environ)
+    if wineprefix:
+        env["WINEPREFIX"] = str(_resolve(wineprefix))
+    if winedlloverrides is not None:
+        env["WINEDLLOVERRIDES"] = winedlloverrides
+    if ld_library_path is not None:
+        env["LD_LIBRARY_PATH"] = ld_library_path
+    return env
 
 
 def build_engine_launch_command(
@@ -630,15 +727,21 @@ def build_engine_launch_command(
     *,
     level: str = "l01_escape",
     preferred_runner: str = "auto",
+    use_gamescope: bool = False,
+    wine_bin: str | None = None,
 ) -> tuple[list[str], str]:
     start_args = [
         "-dbg", "-start", f"server({level}/single/alife/new)",
         "client(localhost)",
     ]
-    _runner, cmd, _avail = _resolve_windows_exe_runner(
-        exe, start_args, preferred_runner=preferred_runner, is_mo2=False,
-    )
-    cmd = wrap_with_gamescope(cmd)
+    if wine_bin:
+        wine_path = str(_resolve(Path(wine_bin)))
+        cmd = [wine_path, str(exe)] + start_args
+    else:
+        _runner, cmd, _avail = _resolve_windows_exe_runner(
+            exe, start_args, preferred_runner=preferred_runner, is_mo2=False,
+        )
+    cmd = wrap_with_gamescope(cmd, use_gamescope=use_gamescope)
     return cmd, str(_resolve(sandbox))
 
 
@@ -673,6 +776,7 @@ def launch_engine(
     cwd: Path,
     *,
     timeout_sec: int = LAUNCH_TIMEOUT_SEC,
+    env: dict[str, str] | None = None,
     popen: Callable[..., subprocess.Popen[Any]] | None = None,
 ) -> subprocess.Popen[Any]:
     cwd = _resolve(cwd)
@@ -680,7 +784,7 @@ def launch_engine(
     proc = factory(
         cmd,
         cwd=str(cwd),
-        env=os.environ.copy(),
+        env=env if env is not None else os.environ.copy(),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -757,6 +861,60 @@ def load_harness_result(path: Path) -> dict[str, Any]:
     return data
 
 
+def iter_xray_diagnostic_lines(text: str) -> list[str]:
+    """Lines from an xray log that help diagnose a Monolith crash."""
+    out: list[str] = []
+    for line in text.splitlines():
+        if (
+            XRAY_FATAL_RE.search(line)
+            or XRAY_EXPRESSION_RE.search(line)
+            or XRAY_DESCRIPTION_RE.search(line)
+            or XRAY_ARGUMENTS_RE.search(line)
+        ):
+            out.append(line.rstrip())
+    return out
+
+
+def emit_xray_crash_excerpt(log_path: Path) -> None:
+    if not log_path.is_file():
+        return
+    raw = log_path.read_text(encoding="utf-8", errors="replace")
+    lines = iter_xray_diagnostic_lines(raw)
+    if not lines:
+        return
+    print(f"--- xray crash excerpt ({log_path}) ---", file=sys.stderr)
+    for line in lines:
+        print(line, file=sys.stderr)
+    print("--- end xray crash excerpt ---", file=sys.stderr)
+
+
+def preserve_fresh_xray_logs(
+    log_dir: Path,
+    *,
+    not_before: float,
+    dest_dir: Path | None = None,
+) -> list[Path]:
+    """Copy fresh xray_*.log files before sandbox teardown; print crash excerpts."""
+    log_dir = _resolve(log_dir)
+    preserved: list[Path] = []
+    if not log_dir.is_dir():
+        return preserved
+    for cand in sorted(log_dir.glob("xray_*.log"), key=lambda p: p.stat().st_mtime):
+        if not cand.is_file():
+            continue
+        if cand.stat().st_mtime < not_before:
+            continue
+        emit_xray_crash_excerpt(cand)
+        if dest_dir is not None:
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            target = dest_dir / cand.name
+            shutil.copy2(cand, target)
+            preserved.append(target)
+        else:
+            preserved.append(cand)
+    return preserved
+
+
 def verify_harness_result(data: dict[str, Any]) -> None:
     if not data.get("ok"):
         raise SmokeHarnessError(
@@ -779,13 +937,22 @@ def run_smoke_harness(
     project: str | None = None,
     skip_launch: bool = False,
     preferred_runner: str = "auto",
+    use_gamescope: bool = False,
+    wine_bin: str | None = None,
+    wineprefix: str | None = None,
+    winedlloverrides: str | None = None,
+    ld_library_path: str | None = None,
+    keep_sandbox: bool = False,
     popen: Callable[..., subprocess.Popen[Any]] | None = None,
     cp_al: Callable[..., subprocess.CompletedProcess] | None = None,
 ) -> dict[str, Any]:
     studio_root = _resolve(studio_root or ROOT)
     anomaly_dir = _resolve(anomaly_dir)
-    sandbox = _resolve(sandbox or DEFAULT_SANDBOX)
+    sandbox = _resolve(
+        sandbox or resolve_default_sandbox(preferred_runner, wine_bin=wine_bin))
     project = project or resolve_smoke_project(studio_root)
+    assert_sandbox_accessible_for_runner(
+        sandbox, preferred_runner, wine_bin=wine_bin)
 
     guard_paths = [anomaly_dir, sandbox]
     assert_forbidden_paths_absent(guard_paths, studio_root=studio_root)
@@ -795,6 +962,8 @@ def run_smoke_harness(
 
     temp_dirs: list[Path] = []
     zip_path: Path | None = None
+    launch_t0: float | None = None
+    harness_failed = False
     try:
         build_smoke_sandbox(
             anomaly_dir, sandbox, studio_root=studio_root, cp_al=cp_al)
@@ -808,15 +977,27 @@ def run_smoke_harness(
         inject_smoke_harness(sandbox)
         exe = pick_anomaly_exe(sandbox)
         cmd, workdir = build_engine_launch_command(
-            exe, sandbox, preferred_runner=preferred_runner)
+            exe,
+            sandbox,
+            preferred_runner=preferred_runner,
+            use_gamescope=use_gamescope,
+            wine_bin=wine_bin,
+        )
+        launch_env = build_smoke_launch_env(
+            wineprefix=wineprefix,
+            winedlloverrides=winedlloverrides,
+            ld_library_path=ld_library_path,
+        )
         assert_forbidden_paths_absent(
             [exe, workdir], studio_root=studio_root)
         log_dir = sandbox / "appdata" / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         t0 = time.time()
+        launch_t0 = t0
         proc = None
         if not skip_launch:
-            proc = launch_engine(cmd, Path(workdir), popen=popen)
+            proc = launch_engine(
+                cmd, Path(workdir), env=launch_env, popen=popen)
         result_path = log_dir / "studio_smoke_result.json"
         if skip_launch:
             # Dry path for tests: caller may inject result/log fixtures later.
@@ -842,11 +1023,19 @@ def run_smoke_harness(
             "pid": proc.pid if proc else None,
             "returncode": proc.returncode if proc else None,
         }
+    except BaseException:
+        harness_failed = True
+        raise
     finally:
         for d in temp_dirs:
             shutil.rmtree(d, ignore_errors=True)
         if sandbox.exists():
-            shutil.rmtree(sandbox, ignore_errors=True)
+            not_before = (launch_t0 if launch_t0 is not None else time.time()) - 2.0
+            if harness_failed and (sandbox / "appdata" / "logs").is_dir():
+                preserve_fresh_xray_logs(
+                    sandbox / "appdata" / "logs", not_before=not_before)
+            if not keep_sandbox:
+                shutil.rmtree(sandbox, ignore_errors=True)
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
@@ -861,8 +1050,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--sandbox",
-        default=str(DEFAULT_SANDBOX),
-        help="Writable isolated install root (default: /tmp/anomaly-smoke-sandbox)",
+        default="",
+        help="Writable isolated install root (default: /tmp/... or "
+        "~/.local/share/anomaly-smoke-sandbox when PortProton Flatpak is used)",
     )
     p.add_argument(
         "--project",
@@ -881,6 +1071,42 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Linux runner override (portproton, umu-run, wine, auto)",
     )
     p.add_argument(
+        "--gamescope",
+        action="store_true",
+        help="Wrap the launch command with gamescope when installed (default: off)",
+    )
+    p.add_argument(
+        "--no-gamescope",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
+    p.add_argument(
+        "--wine-bin",
+        default=os.environ.get("ANOMALY_WINE_BIN", ""),
+        help="Direct Wine/Proton binary (skips PortProton GUI; e.g. PROTON_LG/bin/wine)",
+    )
+    p.add_argument(
+        "--wineprefix",
+        default=os.environ.get("WINEPREFIX", ""),
+        help="WINEPREFIX for --wine-bin / wine runner",
+    )
+    p.add_argument(
+        "--winedlloverrides",
+        default=os.environ.get("WINEDLLOVERRIDES", ""),
+        help="WINEDLLOVERRIDES value for the engine subprocess",
+    )
+    p.add_argument(
+        "--ld-library-path",
+        dest="ld_library_path",
+        default=os.environ.get("LD_LIBRARY_PATH", ""),
+        help="LD_LIBRARY_PATH value for the engine subprocess",
+    )
+    p.add_argument(
+        "--keep-sandbox",
+        action="store_true",
+        help="Leave the sandbox directory on disk after the run",
+    )
+    p.add_argument(
         "--skip-launch",
         action="store_true",
         help=argparse.SUPPRESS,
@@ -890,14 +1116,28 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_arg_parser().parse_args(argv)
+    wine_bin = (args.wine_bin or "").strip() or None
+    runner = str(args.linux_runner)
+    sandbox_raw = (args.sandbox or "").strip()
+    sandbox_path = (
+        Path(sandbox_raw)
+        if sandbox_raw
+        else resolve_default_sandbox(runner, wine_bin=wine_bin)
+    )
     try:
         res = run_smoke_harness(
             anomaly_dir=Path(args.anomaly_dir),
             studio_root=Path(args.studio_root),
-            sandbox=Path(args.sandbox),
+            sandbox=sandbox_path,
             project=(args.project.strip() or None),
             skip_launch=bool(args.skip_launch),
-            preferred_runner=str(args.linux_runner),
+            preferred_runner=runner,
+            use_gamescope=bool(args.gamescope) and not bool(args.no_gamescope),
+            wine_bin=wine_bin,
+            wineprefix=(args.wineprefix or "").strip() or None,
+            winedlloverrides=(args.winedlloverrides or "").strip() or None,
+            ld_library_path=(args.ld_library_path or "").strip() or None,
+            keep_sandbox=bool(args.keep_sandbox),
         )
     except SmokeHarnessError as exc:
         print(f"LIVE ENGINE SMOKE FAILED: {exc}", file=sys.stderr)
