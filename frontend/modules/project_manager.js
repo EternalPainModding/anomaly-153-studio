@@ -103,7 +103,7 @@ export function createStudioProjectManager(opts = {}) {
           <div>
             <h3 style="margin:0;color:#8ab8b8;font-size:16px;">Project Workspace Manager (project.anomaly) & In-Game Lua Spawn Generator</h3>
             <div style="font-size:11px;color:#a3a49b;margin-top:3px;">
-              Base Anomaly 1.5.3 .db0 archives stay 100% read-only. Each mod workspace is isolated in projects/<id>/.
+              Base Anomaly 1.5.3 .db0 archives stay 100% read-only. Each mod workspace is isolated in ${escapeHtml("projects/<id>/")}.
             </div>
           </div>
           <button class="btn" id="btnCloseProjectModal">Close</button>

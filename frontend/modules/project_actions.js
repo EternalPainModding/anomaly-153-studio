@@ -69,6 +69,16 @@ export function createStudioProjectActions(opts = {}) {
   }
 
   async function openExportDb0Modal(customProjId, customArchiveName) {
+    if (arguments.length === 0) {
+      if (typeof window !== "undefined" && typeof window.switchTab === "function") {
+        window.switchTab("pack");
+      }
+      showToast?.(
+        "Opened Export tab — run pre-flight, then build your .db0 archive.",
+        false
+      );
+      return { ok: true, navigated: true, tab: "pack" };
+    }
     const projId = customProjId || getActiveProjectId();
     const archName = customArchiveName || `zzz_${projId.toLowerCase()}.db0`;
     if (typeof window !== "undefined" && typeof window.switchTab === "function") {

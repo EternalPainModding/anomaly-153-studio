@@ -439,31 +439,20 @@ function wireQuestTabEvents() {
       if (typeof window.renderPlaced3DObjectsOnMap === "function") window.renderPlaced3DObjectsOnMap();
       window.renderPlacedList?.();
     }
+    const pickedNode = st.questNode;
+    const pickedQuestId = st.questId;
     const banner = document.getElementById("quest3DPickBanner");
-    if (banner) {
-      banner.innerHTML = `
-        <span style="color:#a9b287;">Picked 3D Position (${d?.object?.x ?? pt.x.toFixed(2)}, ${d?.object?.y ?? pt.y.toFixed(2)}, ${d?.object?.z ?? pt.z.toFixed(2)}) [LVID ${d?.object?.lvid ?? 0} | GVID ${d?.object?.gvid ?? 0}] for <code>${escapeHtml(st.questId)}</code>!</span>
-        <button class="btn primary" id="btnReturnToQuestFrom3D" style="padding:4px 10px;font-size:11px;">Return to Quest Builder</button>
-      `;
-      document.getElementById("btnReturnToQuestFrom3D")?.addEventListener("click", () => {
-        banner.style.display = "none";
-        window.quest3DPickState = null;
-        if (typeof window.switchTab === "function") window.switchTab("quests");
-        if (st.questNode) selectBlueprintNode(st.questNode);
-      });
-    }
-    if (st.questNode && state.selectedQuestNode && state.selectedQuestNode.id === st.questNode.id) {
-      const xEl = document.getElementById("qiSpawnX");
-      const yEl = document.getElementById("qiSpawnY");
-      const zEl = document.getElementById("qiSpawnZ");
-      const bEl = document.getElementById("qiSpawnLvGvBadge");
-      if (xEl && d?.object) xEl.value = String(d.object.x);
-      if (yEl && d?.object) yEl.value = String(d.object.y);
-      if (zEl && d?.object) zEl.value = String(d.object.z);
-      if (bEl && d?.object) bEl.textContent = `LVID ${d.object.lvid} | GVID ${d.object.gvid}`;
-    }
+    if (banner) banner.style.display = "none";
     window.quest3DPickState = null;
-    if (typeof window.hideStudio3DGhostPreview === 'function') window.hideStudio3DGhostPreview();
+    if (typeof window.hideStudio3DGhostPreview === "function") {
+      window.hideStudio3DGhostPreview();
+    }
+    if (typeof window.switchTab === "function") window.switchTab("quests");
+    if (pickedNode) selectBlueprintNode(pickedNode);
+    window.showStudioToast?.(
+      `Quest target placed for ${pickedQuestId} (LVID ${d.object.lvid}, GVID ${d.object.gvid}) — returned to Story.`,
+      false
+    );
     return true;
   };
 

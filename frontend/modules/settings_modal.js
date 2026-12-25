@@ -384,3 +384,7 @@ export function createStudioSettingsModal(opts = {}) {
 
   return { open };
 }
+
+if (typeof window !== "undefined") {
+  window.createStudioSettingsModal = createStudioSettingsModal;
+}

@@ -1,6 +1,6 @@
 # LTX & DLTX Editor — Anomaly Studio (English)
 
-This guide describes the existing LTX Config Editor (Tab 4) and the DLTX override rules enforced by Anomaly Studio. It describes existing behavior only — nothing here is a planned or promised feature.
+This guide describes the existing LTX Config Editor (Tab 4 in the six-tab shell) and the DLTX override rules enforced by Anomaly Studio. It describes existing behavior only — nothing here is a planned or promised feature.
 
 ## 1. LTX Config Editor (Tab 4)
 

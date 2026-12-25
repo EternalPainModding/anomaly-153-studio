@@ -12,7 +12,7 @@ You will build a small free-stalker base at the Promzone station: a trader, a me
 
 Work from top to bottom. Every chapter has a goal and a checklist at the end. If a box does not fit yet, fix that first. Do not build on a broken step.
 
-**Contents:** 1 What is Anomaly Studio? · 2 Start the Studio · 3 Tell the Studio where your game is · 4 The five tabs · 5 Open the Promzone · 6 Move the camera · 7 Place your first object · 8 People and places · 9 Build the station base · 10 Give the trader a dialog · 11 Make two quests · 12 Let the Studio check your work · 13 Export your mod · 14 Test it in the game · 15 When something goes wrong · 16 Words explained · 17 What next?
+**Contents:** 1 What is Anomaly Studio? · 2 Start the Studio · 3 Tell the Studio where your game is · 4 The six tabs · 5 Open the Promzone · 6 Move the camera · 7 Place your first object · 8 People and places · 9 Build the station base · 10 Give the trader a dialog · 11 Make two quests · 12 Let the Studio check your work · 13 Export your mod · 14 Test it in the game · 15 When something goes wrong · 16 Words explained · 17 What next?
 
 ---
 
@@ -125,17 +125,18 @@ The first start takes longer. The Studio builds its cache. Later starts are much
 - [ ] My Anomaly folder shows “Valid”
 - [ ] MO2 is set, or I skipped it on purpose
 
-## 4. The five tabs
+## 4. The six tabs
 
-![The five tabs at the top: Tab 2 is the 3D world, Tab 1 is quests and dialogs, Tab 4 is export](tutorial-images/tabs-overview.png)
+![The six tabs at the top: Tab 1 is Story, Tab 2 is the 3D world, Tab 5 is export](tutorial-images/tabs-overview.png)
 
 | Tab | What it is for |
 |---|---|
 | **1. Story, Dialog & Quest Builder** | Dialogs and quests as boxes with lines. |
-| **2. 3D World & Eden Placement** | The map in 3D. Place people and objects here. |
+| **2. World** | The map in 3D. Place people and objects here. |
 | **3. 3D Asset & OGF Viewer** | Look at models and textures from the game. |
-| **4. .db0 Export & Spawn Check** | Check your work and export your mod. |
-| **5. Handbook & Shortcuts** | Help inside the Studio. |
+| **4. LTX Config Editor** | Edit configs and project overrides. |
+| **5. .db0 Export & Spawn Check** | Check your work and export your mod. |
+| **6. Handbook & Shortcuts** | Help inside the Studio. |
 
 ![Tab 1, the quest builder: task list on the left, quest boxes in the middle, Validation: OK at the top](tutorial-images/quest-nodes-pins.png)
 
@@ -298,10 +299,10 @@ Lines only connect where they make sense. If a line refuses, read the message �
 1. In tab 1, run **Validation / Pre-Flight**.
 2. Read every message. **Errors** stop the export. They are real problems. Fix them.
 3. **Warnings** are “please look at this”. They do not stop you.
-4. In tab 4, run the **Spawn & Load Check**.
+4. In tab 5, run the **Spawn & Load Check**.
 5. Fix, check again, repeat — until it is green.
 
-![Tab 4, export: Run Pre-Flight Check first, then Export MO2 Mod Package](tutorial-images/export-preflight.png)
+![Tab 5, export: Run Pre-Flight Check first, then Export MO2 Mod Package](tutorial-images/export-preflight.png)
 
 A blocked export is not the Studio being mean. It is the Studio protecting your savegame. Read the message. It names the problem.
 
@@ -310,7 +311,7 @@ A blocked export is not the Studio being mean. It is the Studio protecting your 
 
 ## 13. Export your mod
 
-1. Open tab **4. Export**.
+1. Open tab **5. .db0 Export & Spawn Check**.
 2. Choose the format:
    - **MO2 package (.zip)** — recommended. Install it in MO2 like any mod. Turn it on or off per profile. Your game folder stays clean.
    - **.db0 archive** — for sharing, or manual install into `db/mods`.

@@ -16,6 +16,17 @@ if (typeof window !== "undefined") {
 }
 
 let currentLang = 'en';
+
+/** Legacy I18N keys with stale copy; index.html carries the current Export tab labels. */
+const LEGACY_I18N_SKIP_DOM_KEYS = new Set([
+  'packer_title',
+  'packer_desc',
+  'packer_out_lbl',
+  'btn_build_db',
+  'addons_title',
+  'addons_desc',
+]);
+
 function setLanguage(lang) {
   lang = 'en';
   currentLang = lang;
@@ -27,10 +38,12 @@ function setLanguage(lang) {
   if (btn) btn.classList.add('active');
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const k = el.getAttribute('data-i18n');
+    if (LEGACY_I18N_SKIP_DOM_KEYS.has(k)) return;
     if (dict[k] != null) el.textContent = String(dict[k]);
   });
   document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
     const k = el.getAttribute('data-i18n-placeholder');
+    if (LEGACY_I18N_SKIP_DOM_KEYS.has(k)) return;
     if (dict[k] != null) el.placeholder = String(dict[k]);
   });
 }
