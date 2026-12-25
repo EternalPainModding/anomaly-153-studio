@@ -73,6 +73,13 @@ XRAY_ARGUMENTS_RE = re.compile(
 XRAY_LUA_ERROR_RE = re.compile(r"\bLUA\s+ERROR\b", re.IGNORECASE)
 XRAY_SCRIPT_ERROR_RE = re.compile(
     r"SCRIPT\s+ERROR|!\s*\[LUA\]|stack\s+traceback", re.IGNORECASE)
+XRAY_LUA_STACK_LINE_RE = re.compile(r"^\s*!\s*\[LUA\]", re.IGNORECASE)
+# Known harmless vanilla 1.5.3 C++ HUD warning during actor_on_first_update.
+STOPSCRIPTANIM_BENIGN_WARN_RE = re.compile(
+    r"!\[player_hud::StopScriptAnim\(\)\]\s+invalid\s+script_anim_part",
+    re.IGNORECASE,
+)
+STUDIO_HARNESS_IN_STACK_RE = re.compile(r"studio_smoke|zz_studio_", re.IGNORECASE)
 
 EXE_CANDIDATES = (
     "AnomalyDX11AVX.exe",
@@ -838,11 +845,44 @@ def find_fresh_xray_log(log_dir: Path, *, not_before: float) -> Path | None:
     return None
 
 
+def strip_benign_stopscriptanim_lua_stack_frames(text: str) -> str:
+    """Drop contiguous ``! [LUA]`` frames after vanilla StopScriptAnim HUD warning.
+
+    Skips only the stack immediately following
+    ``![player_hud::StopScriptAnim()] invalid script_anim_part``. If any frame in
+    that stack references Studio smoke harness scripts, nothing is stripped.
+    """
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if STOPSCRIPTANIM_BENIGN_WARN_RE.search(line):
+            j = i + 1
+            stack: list[str] = []
+            while j < len(lines) and XRAY_LUA_STACK_LINE_RE.match(lines[j]):
+                stack.append(lines[j])
+                j += 1
+            if stack:
+                block = "\n".join([line, *stack])
+                out.append(line)
+                if STUDIO_HARNESS_IN_STACK_RE.search(block):
+                    out.extend(stack)
+                i = j
+                continue
+        out.append(line)
+        i += 1
+    if text.endswith("\n"):
+        return "\n".join(out) + "\n"
+    return "\n".join(out)
+
+
 def parse_xray_log(text: str) -> dict[str, int]:
+    script_scan = strip_benign_stopscriptanim_lua_stack_frames(text)
     return {
         "fatal_error": len(XRAY_FATAL_RE.findall(text)),
         "lua_error": len(XRAY_LUA_ERROR_RE.findall(text)),
-        "script_error": len(XRAY_SCRIPT_ERROR_RE.findall(text)),
+        "script_error": len(XRAY_SCRIPT_ERROR_RE.findall(script_scan)),
     }
 
 
