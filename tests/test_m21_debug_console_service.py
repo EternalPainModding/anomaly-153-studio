@@ -249,6 +249,23 @@ class TestDebugConsoleServiceModule(unittest.TestCase):
         inv_mock.assert_called_once_with("hot_reload")
         load_mock.assert_called_once_with("default", apply_to_current=True)
 
+    def test_vfs_reload_fails_honestly_when_config_cache_clear_raises(self):
+        fake_vfs = mock.Mock()
+        fake_vfs.total_archives = 1
+        fake_vfs.entries = {"a": 1}
+        with mock.patch.object(dcs.db0_vfs, "get_global_vfs",
+                               return_value=fake_vfs), \
+                mock.patch.object(dcs.config_index_service, "clear_cache",
+                                  side_effect=RuntimeError("cache busted")), \
+                mock.patch.object(dcs.db0_vfs, "ensure_core_configs_mounted"), \
+                mock.patch.object(dcs.cache_registry, "invalidate_caches"), \
+                mock.patch.object(dcs, "load_autosave_state"):
+            res = dcs.execute_debug_console_command("vfs.reload")
+        self.assertFalse(res.get("ok"), res)
+        self.assertEqual(res.get("code"), "CONFIG_INDEX_CLEAR_FAILED")
+        self.assertIn("cache busted", res.get("error", ""))
+        fake_vfs.build_index.assert_called_once_with(force_rescan=False)
+
     def test_undo_redo_through_console(self):
         # Seed one undo step directly on the shared autosave state.
         asvc.push_undo_snapshot("Place 3D object 'o1'")

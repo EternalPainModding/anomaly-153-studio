@@ -595,7 +595,11 @@ try {
             await page.waitForTimeout(500);
           }
           clickedTabs.push(label);
-        } catch {}
+        } catch (tabErr) {
+          // eslint-disable-next-line no-console
+          console.error(`[${label}] tab workflow failed for "${label}":`, tabErr);
+          throw tabErr;
+        }
       }
     }
 

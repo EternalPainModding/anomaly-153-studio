@@ -1608,3 +1608,9 @@ Re-verified the blocked state above (unchanged):
 - `docs/REVIEW_INBOX.md` zero open `[ ]`/`[~]` P0/P1 items.
 
 No code changed, no new tests added, nothing fabricated. M4.3 stays `[~]` (externally blocked on Nils' Windows artifacts); M5.1 stays `[~]` (functional Playwright slices green across the 7-resolution matrix, visual screenshot overlap/clipping inspection deferred to Grok after Fri 2026-12-25 13:17 — I must not open PNGs). Per strict top-to-bottom order, no later milestone can start while M4.3 is `[~]`.
+
+## This round (Fri Dec 25 2026) — M3.5–M5.1 verified bugfixes (audit + CI)
+
+**Shipped:** Windows CI skip for Linux-only `build_linux_archive()` test (`os.name == "posix"`, matching `cli/build_releases.py` `os.name == "nt"` guard); `subprocess` pipe cleanup via `communicate()`; MO2 `.zip` export gated by unified `export_service.run_preflight_check` on `/api/quests/export_mod`; Pack Tab + `mod_archive_panel.js` wired to `/api/preflight` / `buildMo2Zip()`; `vfs.reload` returns `ok: false` when `config_index_service.clear_cache()` raises; real headless `run_native_gtk_app` IPC-pool shutdown test; M5.1 matrix tab-loop errors surfaced (no empty `catch`); Linux `libfast_cform.so` export verify regression test; prompt header sync (`Experimental`, vision wording).
+
+**Milestone state:** M4.3 stays `[~]` — still needs Nils' Windows-hosted `AnomalyStudio.exe`, `tools/win_runtime/`, and `backend/fast_cform.dll` rebuild (`tools/build_fast_cform.py --verify backend/fast_cform.dll` fails until rebuilt on Windows; Linux `libfast_cform.so` is CI-verified). M5.1 stays `[~]` — code/test fix for swallowed tab errors; Grok screenshot overlap/clipping pass still pending.

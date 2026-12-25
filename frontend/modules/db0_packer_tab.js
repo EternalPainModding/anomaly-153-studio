@@ -40,7 +40,7 @@ export function createStub() { return {}; }
  * LTX/DLTX overrides, and Assets. POSTs /api/preflight (dry run, no
  * writes, no pack) and renders a combined pass/fail report.
  */
-async function runUnifiedPreFlight() {
+export async function runUnifiedPreFlight() {
   const log = document.getElementById('packResultLog');
   const project = window.activeStudioProjectId || 'default';
   if (log) log.textContent = `Running unified pre-flight check for project "${project}"...`;

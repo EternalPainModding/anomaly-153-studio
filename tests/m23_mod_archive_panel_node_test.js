@@ -124,6 +124,15 @@ function mkWindow() {
     studioFetchJson: async (url, opts) => {
       calls.push({ url, method: (opts && opts.method) || "GET", body: opts && opts.body });
       if (typeof customFetch === "function") return customFetch(url, opts);
+      if (url === "/api/preflight") {
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true,
+            summary: { checks_passed: 4, checks_run: 4, error_count: 0, warn_count: 0 },
+          }),
+        };
+      }
       return { ok: true, json: async () => ({ ok: true, download_url: "/api/quests/download_mod/out.zip", zip_filename: "out.zip", size_bytes: 123, included_files: [], warnings: [] }) };
     },
     winFail: () => { throw new Error("network down"); },
@@ -257,10 +266,11 @@ check("export success POSTs the default payload, downloads and notifies onExport
   const exportClick = el("btnModArchiveExport")._listeners["click"][0]();
   await exportClick;
 
-  assert.strictEqual(calls.length, 1);
-  assert.strictEqual(calls[0].url, "/api/quests/export_mod");
+  assert.strictEqual(calls.length, 2);
+  assert.strictEqual(calls[0].url, "/api/preflight");
+  assert.strictEqual(calls[1].url, "/api/quests/export_mod");
   assert.strictEqual(calls[0].method, "POST");
-  const body = JSON.parse(calls[0].body);
+  const body = JSON.parse(calls[1].body);
   assert.deepStrictEqual(body, { mod_name: "My_Mod", version: "1.0.0", author: "Me", include_loadscreen: true });
 
   const anchor = doc.created.filter(
@@ -283,8 +293,33 @@ check("export uses a custom buildPayload when provided", async () => {
   const p = createStudioModArchivePanel({ window: win });
   p.open({ modName: "X", buildPayload: (v) => ({ custom: true, mod_name: v.modName }) });
   await el("btnModArchiveExport")._listeners["click"][0]();
+  assert.strictEqual(calls.length, 2);
+  assert.strictEqual(calls[0].url, "/api/preflight");
+  assert.deepStrictEqual(JSON.parse(calls[1].body), { custom: true, mod_name: "X" });
+});
+
+check("export blocked when preflight fails posts nothing to export_mod", async () => {
+  const { win, el, calls } = mkPanelWindow();
+  win.studioFetchJson = async (url, opts) => {
+    calls.push({ url, body: opts && opts.body });
+    if (url === "/api/preflight") {
+      return {
+        ok: false,
+        json: async () => ({
+          ok: false,
+          summary: { error_count: 2 },
+          errors: [{ code: "SOFTLOCK_NO_ENTRY", message_en: "graph blocked" }],
+        }),
+      };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const p = createStudioModArchivePanel({ window: win });
+  p.open({ modName: "My_Mod", version: "1.0.0", author: "Me" });
+  await el("btnModArchiveExport")._listeners["click"][0]();
   assert.strictEqual(calls.length, 1);
-  assert.deepStrictEqual(JSON.parse(calls[0].body), { custom: true, mod_name: "X" });
+  assert.strictEqual(calls[0].url, "/api/preflight");
+  assert.ok(el("lblModArchiveStatus").textContent.includes("graph blocked"));
 });
 
 check("export with invalid input posts nothing and shows the error", async () => {

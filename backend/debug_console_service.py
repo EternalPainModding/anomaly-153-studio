@@ -75,11 +75,23 @@ def perform_hot_reload() -> Dict[str, Any]:
     vfs.build_index(force_rescan=False)
     try:
         config_index_service.clear_cache()
-    except Exception:
+    except Exception as exc:
         # Paket AQ: never claim hot-reload success while the config
-        # index stayed stale; surface the warning honestly.
+        # index stayed stale; surface the failure honestly.
         logger.warning("Config-index clear failed during hot-reload",
                        exc_info=True)
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        append_log(
+            "ERROR",
+            f"Hot-Reload aborted: config index clear failed ({exc})",
+            category="hot_reload",
+        )
+        return {
+            "ok": False,
+            "code": "CONFIG_INDEX_CLEAR_FAILED",
+            "error": str(exc),
+            "elapsed_ms": elapsed_ms,
+        }
     db0_vfs.ensure_core_configs_mounted(vfs)
     cache_report = cache_registry.invalidate_caches("hot_reload")
     with autosave_service._STATE_LOCK:

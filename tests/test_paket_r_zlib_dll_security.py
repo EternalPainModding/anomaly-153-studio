@@ -240,7 +240,9 @@ class ExportHttpStatusTest(unittest.TestCase):
             ROOT / "backend" / "routes" / "quest_dialog.py").read_text(
             encoding="utf-8")
         block = quest_routes.split(
-            'if path == "/api/quests/export_mod":')[1][:400]
+            'if path == "/api/quests/export_mod":')[1][:650]
+        self.assertIn("run_preflight_check", block)
+        self.assertIn("http_status", block)
         self.assertIn("200 if res.get", block)
         frontend = (ROOT / "frontend" / "modules" / "mod_archive_panel.js").read_text(encoding="utf-8")
         self.assertIn("Mod archive export failed", frontend)
