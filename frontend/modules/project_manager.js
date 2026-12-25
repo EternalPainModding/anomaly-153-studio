@@ -99,14 +99,16 @@ export function createStudioProjectManager(opts = {}) {
     m.style.display = "flex";
     m.innerHTML = `
       <div style="width:940px;max-width:96vw;max-height:90vh;overflow:auto;resize:both;background:#202326;border:1px solid #8ab8b8;border-radius:10px;padding:18px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:14px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303438;padding-bottom:10px;">
-          <div>
+        <div class="modal-header-row" style="border-bottom:1px solid #303438;padding-bottom:10px;">
+          <div class="modal-header-main">
             <h3 style="margin:0;color:#8ab8b8;font-size:16px;">Project Workspace Manager (project.anomaly) & In-Game Lua Spawn Generator</h3>
             <div style="font-size:11px;color:#a3a49b;margin-top:3px;">
               Base Anomaly 1.5.3 .db0 archives stay 100% read-only. Each mod workspace is isolated in ${escapeHtml("projects/<id>/")}.
             </div>
           </div>
-          <button class="btn" id="btnCloseProjectModal">Close</button>
+          <div class="modal-header-actions">
+            <button class="btn" id="btnCloseProjectModal">Close</button>
+          </div>
         </div>
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">

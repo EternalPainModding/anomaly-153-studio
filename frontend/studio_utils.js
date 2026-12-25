@@ -297,9 +297,107 @@
   }
   if (global) global.studioConfirm = studioConfirm;
 
+  function isOverlayVisible(el) {
+    if (!el) return false;
+    const d = el.style && el.style.display;
+    if (d === "none") return false;
+    if (d === "flex" || d === "block" || d === "grid") return true;
+    try {
+      return typeof getComputedStyle !== "undefined"
+        && getComputedStyle(el).display !== "none";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
+   * Close open modals, popovers, and floating panels (Esc). Returns true
+   * when something visible was dismissed (confirm dialogs manage Esc themselves).
+   */
+  function studioDismissOverlays(options) {
+    const opts = options || {};
+    if (typeof document === "undefined" || !document.body) return false;
+    if (document.getElementById("studioConfirmOverlay")) return false;
+
+    let dismissed = false;
+    const doc = document;
+
+    if (!opts.skipPopovers) {
+      const openPopover = doc.querySelector(".studio-popover.studio-popover--open")
+        || Array.from(doc.querySelectorAll(".studio-popover")).find((m) =>
+          m.style.display === "grid" || m.style.display === "block");
+      if (openPopover) dismissed = true;
+      if (typeof global.closeAllStudioPopovers === "function") {
+        global.closeAllStudioPopovers();
+      } else {
+        doc.querySelectorAll(".studio-popover").forEach((m) => { m.style.display = "none"; });
+      }
+    }
+
+    [
+      "v010SettingsModal",
+      "v010ProjectModal",
+      "shortcutsModal",
+      "qGraphResetModal",
+      "questLogicGuideModal",
+      "v010CrossDirPickerModal",
+      "modArchivePanel",
+    ].forEach((id) => {
+      const el = doc.getElementById(id);
+      if (isOverlayVisible(el)) {
+        el.style.display = "none";
+        dismissed = true;
+      }
+    });
+
+    doc.querySelectorAll("details.rd-overflow-menu[open]").forEach((d) => {
+      d.open = false;
+      dismissed = true;
+    });
+
+    if (!opts.skipEditorCancel) {
+      if (global.editorMode === "place" && typeof global.setGizmoMode === "function") {
+        global.setGizmoMode("translate");
+        dismissed = true;
+      }
+      if (global.transformControl && typeof global.transformControl.detach === "function") {
+        global.transformControl.detach();
+      }
+    }
+
+    return dismissed;
+  }
+
+  function studioInstallGlobalEscape() {
+    if (typeof document === "undefined" || !document.addEventListener) return;
+    if (global._studioEscapeInstalled) return;
+    global._studioEscapeInstalled = true;
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape" || ev.defaultPrevented) return;
+      if (document.getElementById("studioConfirmOverlay")) return;
+      if (studioDismissOverlays()) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    }, true);
+  }
+
+  if (global) {
+    global.studioDismissOverlays = studioDismissOverlays;
+    global.studioInstallGlobalEscape = studioInstallGlobalEscape;
+    if (typeof document !== "undefined") {
+      if (document.readyState === "loading" && document.addEventListener) {
+        document.addEventListener("DOMContentLoaded", () => studioInstallGlobalEscape());
+      } else {
+        studioInstallGlobalEscape();
+      }
+    }
+  }
+
   if (typeof module !== "undefined" && module.exports) {
     module.exports = { escapeHtml, studioBackendError, studioFetchJson,
                        createLruCache, studioCopyText, studioConfirm,
-                       studioStorageGet, studioStorageSet };
+                       studioStorageGet, studioStorageSet,
+                       studioDismissOverlays, studioInstallGlobalEscape };
   }
 })(typeof window !== "undefined" ? window : null);

@@ -13,6 +13,11 @@ import { CAT_NAMES } from "./map_viewport_state_core.js";
 import { toggleMapLayers } from "./map_viewport_view.js";
 import { resetCamera, focusStudioSelection } from "./map_viewport_camera.js";
 import { applyGizmoSpace } from "./map_viewport_view.js";
+import {
+  closeAllStudioPopovers,
+  repositionOpenStudioPopovers,
+  toggleStudioPopoverById,
+} from "./studio_popover.js";
 
 let mouse = new THREE.Vector2();
 let raycaster = new THREE.Raycaster();
@@ -276,17 +281,15 @@ export function onMapPointerUp(e) {
 
 // --- World toolbar popover toggle (View / Snap / Camera bookmarks) ---
 export function toggleStudioMenu(menuId) {
-  const menu = document.getElementById(menuId);
-  if (!menu) return;
-  const alreadyOpen = menu.style.display === 'grid' || menu.style.display === 'block';
-  document.querySelectorAll('.studio-popover').forEach((m) => { m.style.display = 'none'; });
-  const btn = document.querySelector(`[onclick*="${menuId}"]`);
-  if (btn) btn.setAttribute('aria-expanded', String(!alreadyOpen));
-  if (!alreadyOpen) menu.style.display = 'grid';
+  toggleStudioPopoverById(menuId, document);
 }
+export { closeAllStudioPopovers };
+
 window.addEventListener('click', (e) => {
-  if (!e.target.closest('.tgroup')) {
-    document.querySelectorAll('.studio-popover').forEach((m) => { m.style.display = 'none'; });
-    document.querySelectorAll('[aria-expanded="true"]').forEach((b) => { b.setAttribute('aria-expanded', 'false'); });
+  if (!e.target.closest('.tgroup') && !e.target.closest('#studioPopoverHost')) {
+    closeAllStudioPopovers(document);
   }
+});
+window.addEventListener('resize', () => {
+  repositionOpenStudioPopovers(document);
 });

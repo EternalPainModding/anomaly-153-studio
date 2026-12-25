@@ -117,9 +117,25 @@ code{overflow-wrap:anywhere;word-break:break-all}
   gap:var(--ds-space-2)}
 .viewport-toolbar,.toolbar{position:static!important;flex:0 0 auto;
   display:flex;flex-wrap:wrap;align-items:center;gap:5px;
-  max-height:var(--ds-toolbar-max-h);overflow-y:auto;overflow-x:hidden;
+  max-height:var(--ds-toolbar-max-h);overflow-x:hidden;overflow-y:auto;
   background:#2c3134!important;border-bottom:1px solid var(--ds-border);
-  padding:6px 8px;scrollbar-width:thin}
+  padding:6px 8px;scrollbar-width:thin;z-index:12}
+/* Toolbar menus use fixed portal host (studio_popover.js) — not clipped here */
+.studio-popover.studio-popover--open{
+  position:fixed!important;z-index:20010!important;
+  pointer-events:auto!important;max-height:min(72dvh,560px);overflow:auto}
+#studioPopoverHost{position:fixed;inset:0;pointer-events:none;z-index:20000}
+#tab-map>.sidebar{min-height:0;overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:contain}
+#tab-map>.sidebar .list-scroll{flex:0 0 auto;max-height:none!important;min-height:0}
+.workspace.active>.sidebar,.workspace.active>.sidebar-right,
+.workspace.active>.viewport-container{min-height:0;min-width:0}
+#tab-quests>.sidebar-right{display:flex;flex-direction:column;min-height:0}
+#tab-quests #qInspectorBody{flex:1 1 auto;min-height:0;overflow-y:auto}
+.modal-header-row{display:flex;align-items:flex-start;justify-content:space-between;
+  gap:12px;min-width:0}
+.modal-header-row>.modal-header-main{flex:1 1 auto;min-width:0}
+.modal-header-row>.modal-header-actions{flex:0 0 auto;align-self:flex-start}
 .viewport-toolbar label,.toolbar label{background:#32373b;
   border:1px solid var(--ds-border);border-radius:var(--ds-radius);
   padding:3px 7px;white-space:nowrap}
@@ -179,10 +195,17 @@ code{overflow-wrap:anywhere;word-break:break-all}
 }
 /* Compact desktop */
 @media (max-width:1439px){
-  :root{--ds-sidebar-w:270px;--ds-inspector-w:310px;
-    --ds-sidebar-min:210px;--ds-inspector-min:240px;
+  :root{--ds-sidebar-w:260px;--ds-inspector-w:290px;
+    --ds-sidebar-min:200px;--ds-inspector-min:220px;
     --ds-toolbar-max-h:92px}
   .brand span.badge{display:none}
+  #tab-quests>.sidebar{width:min(280px,28vw)!important}
+  #tab-quests>.sidebar-right{width:min(300px,30vw)!important;
+    max-width:var(--ds-inspector-max)}
+}
+@media (max-width:1366px){
+  :root{--ds-sidebar-w:240px;--ds-inspector-w:268px;
+    --ds-inspector-min:210px}
 }
 /* 720p class (1280x720 and similar): everything stays reachable */
 @media (max-width:1024px){

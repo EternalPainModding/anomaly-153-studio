@@ -385,8 +385,7 @@ export function initMap3D() {
     else if (keyLower === 'f') {
       window.focusStudioSelection?.();
     } else if (keyLower === 'v') {
-      const m = document.getElementById('layerDropdownMenu');
-      if (m) m.style.display = m.style.display === 'grid' ? 'none' : 'grid';
+      window.toggleStudioMenu?.('layerDropdownMenu');
     } else if (keyLower === 'z') {
       const chk = document.getElementById('chkAI');
       if (chk) { chk.checked = !chk.checked; toggleMapLayers(); }
@@ -397,12 +396,9 @@ export function initMap3D() {
     } else if (keyLower === 'h' || e.key === '?') {
       if (typeof window.toggleShortcutsModal === 'function') window.toggleShortcutsModal();
     } else if (e.key === 'Escape') {
-      if (window.editorMode === 'place') gizmo.setGizmoMode('translate');
-      if (transformControl) transformControl.detach();
-      const lm = document.getElementById('layerDropdownMenu');
-      if (lm) lm.style.display = 'none';
-      const sm = document.getElementById('shortcutsModal');
-      if (sm) sm.style.display = 'none';
+      if (typeof window.studioDismissOverlays === 'function') {
+        window.studioDismissOverlays();
+      }
     }
   });
 
