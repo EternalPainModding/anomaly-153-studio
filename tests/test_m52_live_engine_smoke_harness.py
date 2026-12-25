@@ -214,6 +214,68 @@ class TestLogParser(unittest.TestCase):
             with self.assertRaises(smoke.SmokeHarnessError):
                 smoke.verify_xray_log_clean(log)
 
+    def test_vanilla_stopscriptanim_lua_stack_is_benign(self):
+        text = (
+            "![player_hud::StopScriptAnim()] invalid script_anim_part 255, must be < 3\n"
+            "! [LUA]  0 : [C  ] stop_hud_motion\n"
+            "! [LUA]  1 : [Lua] ...\\gamedata\\scripts\\actor_effects.script(1856) : func_or_userdata\n"
+            "! [LUA]  2 : [Lua] ...\\gamedata\\scripts\\axr_main.script(613) : make_callback\n"
+            "! [LUA]  3 : [Lua] ...\\gamedata\\scripts\\_g.script(118) : SendScriptCallback\n"
+            "! [LUA]  4 : [Lua] ...\\gamedata\\scripts\\bind_stalker_ext.script(77) : actor_on_first_update\n"
+            "! [LUA]  5 : [Lua] ...\\gamedata\\scripts\\bind_stalker.script(218) :\n"
+        )
+        counts = smoke.parse_xray_log(text)
+        self.assertEqual(counts["script_error"], 0)
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / "xray_user.log"
+            log.write_text(text, encoding="utf-8")
+            smoke.verify_xray_log_clean(log)
+
+    def test_standalone_lua_stack_still_fails(self):
+        text = "! [LUA]  0 : [Lua] ...\\gamedata\\scripts\\bad.script(1) : boom\n"
+        counts = smoke.parse_xray_log(text)
+        self.assertGreaterEqual(counts["script_error"], 1)
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / "xray_user.log"
+            log.write_text(text, encoding="utf-8")
+            with self.assertRaises(smoke.SmokeHarnessError):
+                smoke.verify_xray_log_clean(log)
+
+    def test_lua_error_and_script_error_still_strict(self):
+        cases = (
+            ("LUA ERROR", "something LUA ERROR here\n"),
+            ("SCRIPT ERROR", "SCRIPT ERROR in bad.script\n"),
+            ("FATAL ERROR", "FATAL ERROR: boom\n"),
+        )
+        for label, text in cases:
+            with self.subTest(label=label):
+                counts = smoke.parse_xray_log(text)
+                self.assertGreater(
+                    counts["fatal_error"]
+                    + counts["lua_error"]
+                    + counts["script_error"],
+                    0,
+                    msg=f"expected verification failure for: {text!r}",
+                )
+                with tempfile.TemporaryDirectory() as td:
+                    log = Path(td) / "xray_user.log"
+                    log.write_text(text, encoding="utf-8")
+                    with self.assertRaises(smoke.SmokeHarnessError):
+                        smoke.verify_xray_log_clean(log)
+
+    def test_stopscriptanim_stack_with_studio_script_still_fails(self):
+        text = (
+            "![player_hud::StopScriptAnim()] invalid script_anim_part 255, must be < 3\n"
+            "! [LUA]  0 : [Lua] ...\\gamedata\\scripts\\zz_studio_smoke_harness.script(10) : boom\n"
+        )
+        counts = smoke.parse_xray_log(text)
+        self.assertGreaterEqual(counts["script_error"], 1)
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / "xray_user.log"
+            log.write_text(text, encoding="utf-8")
+            with self.assertRaises(smoke.SmokeHarnessError):
+                smoke.verify_xray_log_clean(log)
+
 
 class TestHarnessResultFailClosed(unittest.TestCase):
     def test_missing_result_fails(self):
