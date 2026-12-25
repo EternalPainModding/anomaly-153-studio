@@ -286,11 +286,79 @@ check("auto-detect posts /api/settings with auto_detect", async () => {
   assert.ok(calls.toast.some((t) => t[0] && t[0].includes("Auto-detected")), "auto-detect toast");
 });
 
-check("window exposure sets createStudioSettingsModal", () => {
-  const fakeWindow = {};
-  // Simulate browser exposure done by the module loader pattern.
-  fakeWindow.createStudioSettingsModal = createStudioSettingsModal;
-  assert.ok(typeof fakeWindow.createStudioSettingsModal === "function");
+const browserFetchRoutes = {
+  "/api/settings": () => ({
+    ok: true,
+    body: {
+      settings: { first_run_completed: false, anomaly_path: "", mo2_path: "", addons_input_path: "", mods_output_path: "" },
+      validation: { anomaly_valid: false, anomaly_db0_count: 0, mo2_valid: false, addons_input_valid: false, mods_output_valid: false },
+    },
+  }),
+  "/api/settings/importable_mods": () => ({ ok: true, body: { ok: true, mods: [] } }),
+};
+
+function wireBrowserSettingsModal(browserWin) {
+  const esc = (s) => String(s === null || s === undefined ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  browserWin.studioSettingsModal = browserWin.createStudioSettingsModal({
+    document: browserWin.document,
+    fetch: makeFetch(browserFetchRoutes),
+    studioBackendError: (d, s) => "HTTP " + s,
+    showToast: () => {},
+    pollConsoleLogs: () => {},
+    refreshActiveProjectBadge: () => {},
+    openCrossPlatformDirPicker: () => {},
+    setShowExperimentalLabs: () => {},
+    getStorage: () => "0",
+    escapeHtml: esc,
+  });
+}
+
+check("browser-style module load exposes window.createStudioSettingsModal", async () => {
+  const browserWin = {
+    document: new FakeDoc(),
+    createStudioSettingsModal: undefined,
+    studioSettingsModal: null,
+  };
+  global.window = browserWin;
+  global.document = browserWin.document;
+  const bust = `browser-exposure-${Date.now()}`;
+  await import(`../frontend/modules/settings_modal.js?v=${bust}`);
+  assert.strictEqual(typeof browserWin.createStudioSettingsModal, "function");
+});
+
+check("first-run wizard opens #v010SettingsModal via exposed factory", async () => {
+  const browserWin = {
+    document: new FakeDoc(),
+    studioSettingsModal: null,
+  };
+  global.window = browserWin;
+  global.document = browserWin.document;
+  const bust = `first-run-${Date.now()}`;
+  await import(`../frontend/modules/settings_modal.js?v=${bust}`);
+  wireBrowserSettingsModal(browserWin);
+  await browserWin.studioSettingsModal.open(true);
+  const modal = browserWin.document.getElementById("v010SettingsModal");
+  assert.ok(modal, "v010SettingsModal exists");
+  assert.strictEqual(modal.style.display, "flex");
+  assert.ok(modal.innerHTML.includes("First-Launch Setup Wizard"));
+});
+
+check("Paths & Settings click path opens #v010SettingsModal", async () => {
+  const browserWin = {
+    document: new FakeDoc(),
+    studioSettingsModal: null,
+  };
+  global.window = browserWin;
+  global.document = browserWin.document;
+  const bust = `settings-btn-${Date.now()}`;
+  await import(`../frontend/modules/settings_modal.js?v=${bust}`);
+  wireBrowserSettingsModal(browserWin);
+  await browserWin.studioSettingsModal.open(false);
+  const modal = browserWin.document.getElementById("v010SettingsModal");
+  assert.ok(modal, "v010SettingsModal exists after header-style open");
+  assert.strictEqual(modal.style.display, "flex");
+  assert.ok(modal.innerHTML.includes("Workspace Paths"));
 });
 
 finish("SETTINGS_MODAL_NODE_TESTS_PASS");

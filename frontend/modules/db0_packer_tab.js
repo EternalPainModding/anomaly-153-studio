@@ -48,7 +48,12 @@ function renderExportDb0Failure(data, status) {
     return;
   }
   const msg = (data && (data.error || data.message_en)) || `HTTP ${status}`;
-  if (log) log.textContent = `ERROR: .db0 export failed.\n${msg}`;
+  const deployOnly = data && data.code === 'DEPLOY_COPY_FAILED';
+  if (log) {
+    log.textContent = deployOnly
+      ? `WARNING: .db0 archive built and verified; deploy copy failed.\n${msg}`
+      : `ERROR: .db0 export failed.\n${msg}`;
+  }
 }
 
 // === TAB 4: DB0 PACKER ===
@@ -74,7 +79,11 @@ async function buildDbArchive() {
         const msg = (data && (data.error || data.message_en)) || `HTTP ${res.status}`;
         log.textContent = `ERROR: .db0 export failed.\n${msg}`;
       }
-      window.showStudioToast?.(data.error || data.message_en || `.db0 export failed (HTTP ${res.status})`, true);
+      const deployOnly = data && data.code === 'DEPLOY_COPY_FAILED';
+      const fallback = deployOnly
+        ? `.db0 built but deploy copy failed (HTTP ${res.status})`
+        : `.db0 export failed (HTTP ${res.status})`;
+      window.showStudioToast?.(data.error || data.message_en || fallback, true);
       return;
     }
   } catch (err) {

@@ -224,7 +224,9 @@ class TestWiringPins(unittest.TestCase):
         self.assertNotIn("Mod list could not be loaded", v010)
         self.assertNotIn("Native folder dialog failed", v010)
         self.assertIn("modules/settings_modal.js", read("index.html"))
-        self.assertIn("window.studioSettingsModal?.open", v010)
+        self.assertIn("window.createStudioSettingsModal", v010)
+        self.assertRegex(v010, r"window\.studioSettingsModal\.open\(")
+        self.assertIn("settings module failed to load", v010)
         # M2.3 slice 18: "Nothing was packed" (.db0 export error honesty)
         # moved with window.openExportDb0Modal to
         # frontend/modules/project_actions.js; v010 keeps only the thin

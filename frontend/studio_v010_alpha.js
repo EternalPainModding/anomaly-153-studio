@@ -246,7 +246,14 @@
         escapeHtml: window.escapeHtml,
       });
     }
-    await window.studioSettingsModal?.open(isFirstRunPrompt);
+    if (!window.studioSettingsModal) {
+      window.showStudioToast?.(
+        "Paths & Settings is not available (settings module failed to load). Reload the page.",
+        true
+      );
+      return;
+    }
+    await window.studioSettingsModal.open(isFirstRunPrompt);
   };
 
   window.activeStudioProjectId = "default";

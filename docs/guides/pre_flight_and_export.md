@@ -1,10 +1,10 @@
 # Pre-Flight Check & Export — Anomaly Studio (English)
 
-This guide describes the existing pre-flight validation and `.db0` / MO2 `.zip` export behavior in Anomaly Studio (Tab 4, Addons & DB0 Packer). It describes existing behavior only — nothing here is a planned or promised feature.
+This guide describes the existing pre-flight validation and `.db0` / MO2 `.zip` export behavior in Anomaly Studio (Tab 5, **.db0 Export & Spawn Check**). It describes existing behavior only — nothing here is a planned or promised feature.
 
 ## 1. Unified Pre-Flight Check
 
-Run it from Tab 4 with **Run Unified Pre-Flight Check** (or the backend route `POST /api/preflight`).
+Run it from Tab 5 with **Run Unified Pre-Flight Check** (or the backend route `POST /api/preflight`).
 
 The pre-flight runs the full export validation gate **as a dry run**:
 - Against a temporary staging tree — it writes nothing to your project tree and packs no archive.
@@ -35,7 +35,7 @@ Key behavior:
 
 ## 2. Build & Verify `.db0` Archive
 
-From Tab 4, fill in:
+From Tab 5, fill in:
 - **Mod Package Name**
 - **Output `.db0` Archive Name** (for example `zzz_anomaly_studio_custom_mod.db0`)
 - **Deployment Target**: Studio `exports/` folder only / deploy directly to Anomaly `/mods/` / deploy directly to MO2 `/mods/<ModName>/db/` / both

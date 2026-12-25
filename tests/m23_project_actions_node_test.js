@@ -160,6 +160,19 @@ check("runLuaPlacerSimulation: falls back to getActiveProjectId when no arg", as
   assert.strictEqual(JSON.parse(o.fetch.captured().init.body).project_id, "default");
 });
 
+check("openExportDb0Modal: header call (no args) only switches to Export tab", async () => {
+  let switchTabArg = null;
+  global.window.switchTab = (tab) => { switchTabArg = tab; };
+  const o = makeOpts();
+  const api = createStudioProjectActions(o);
+  const res = await api.openExportDb0Modal();
+  assert.strictEqual(res.navigated, true);
+  assert.strictEqual(res.tab, "pack");
+  assert.strictEqual(switchTabArg, "pack");
+  assert.strictEqual(o.fetch.captured(), null, "header export must not preflight or pack");
+  assert.ok(o.fetch.toasts().some((t) => t.msg.includes("Opened Export tab") && !t.isError));
+});
+
 check("openExportDb0Modal: posts to export_db0 with project/mod_name/archive_name/deploy_target", async () => {
   const o = makeOpts({ okBody: { ok: true, archive_name: "zzz_my.db0", size_bytes: 123, verified_toc_count: 5 } });
   const api = createStudioProjectActions(o);
@@ -180,7 +193,7 @@ check("openExportDb0Modal: posts to export_db0 with project/mod_name/archive_nam
 check("openExportDb0Modal: defaults projId + archiveName from getActiveProjectId", async () => {
   const o = makeOpts();
   const api = createStudioProjectActions(o);
-  await api.openExportDb0Modal();
+  await api.openExportDb0Modal(undefined, undefined);
   assert.strictEqual(o.getActiveProjectIdCalled(), "called");
   const body = JSON.parse(o.fetch.captured().init.body);
   assert.strictEqual(body.project, "default");
@@ -239,7 +252,7 @@ check("openExportDb0Modal: network error on export is caught honestly", async ()
     },
   });
   const api = createStudioProjectActions(o);
-  const res = await api.openExportDb0Modal();
+  const res = await api.openExportDb0Modal("m", "a.db0");
   assert.strictEqual(res.ok, false);
   assert.ok(res.error.includes("export blew up"));
   assert.ok(o.fetch.toasts().some((t) => t.msg.includes(".db0 export failed: export blew up")));

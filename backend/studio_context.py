@@ -236,18 +236,32 @@ def merged_levels_summary():
     return merged
 
 
+def _mounted_db0_vfs_has_game_data() -> bool:
+    """True only when packed .db0 archives are indexed with a non-empty VFS."""
+    try:
+        vfs = db0_vfs.get_global_vfs()
+        archives = int(getattr(vfs, "total_archives", 0) or 0)
+        entries = getattr(vfs, "entries", None) or {}
+        return archives > 0 and len(entries) > 0
+    except Exception:
+        logger.warning("Could not read global .db0 VFS for addons status",
+                       exc_info=True)
+        return False
+
+
 def get_addons_status():
     """Return S.T.A.L.K.E.R. Anomaly 1.5.3 installation status."""
+    vfs_ready = _mounted_db0_vfs_has_game_data()
     return [
         {
             "id": "anomaly153",
             "name": "S.T.A.L.K.E.R. Anomaly 1.5.3",
             "type": "base",
             "path": str(UNPACKED_DIR),
-            "ready": UNPACKED_DIR.is_dir(),
-            "levels_count": len(LEVELS_SUMMARY),
-            "ogf_count": len(OGF_FILES),
-            "ltx_count": len(LTX_FILES),
+            "ready": vfs_ready,
+            "levels_count": len(LEVELS_SUMMARY) if vfs_ready else 0,
+            "ogf_count": len(OGF_FILES) if vfs_ready else 0,
+            "ltx_count": len(LTX_FILES) if vfs_ready else 0,
         }
     ]
 

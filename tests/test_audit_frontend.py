@@ -220,6 +220,7 @@ class TestShortcutsUndo(unittest.TestCase):
 class TestSettingsProjectFakeSuccess(unittest.TestCase):
     def test_settings_modal_extracted_to_settings_modal_js(self):
         MOD = read("modules/settings_modal.js")
+        self.assertIn("window.createStudioSettingsModal = createStudioSettingsModal", MOD)
         # settingsLoaded save-blocking gate + Save button live in the module.
         self.assertIn("settingsLoaded", MOD)
         self.assertRegex(MOD, r"btnSaveSettingsModal[^\n]*disabled|disabled[^\n]*btnSaveSettingsModal")
@@ -229,7 +230,9 @@ class TestSettingsProjectFakeSuccess(unittest.TestCase):
         # Module is loaded by index.html before the monoliths.
         self.assertIn('modules/settings_modal.js', INDEX_HTML)
         # Monolith keeps only a thin lazy delegate (no inline modal body).
-        self.assertIn("window.studioSettingsModal?.open", V010)
+        self.assertIn("window.createStudioSettingsModal", V010)
+        self.assertRegex(V010, r"window\.studioSettingsModal\.open\(")
+        self.assertIn("settings module failed to load", V010)
         self.assertNotIn("inpSettingAnomalyPath", V010)
         self.assertNotRegex(V010, r"modal\.innerHTML = `")
 
