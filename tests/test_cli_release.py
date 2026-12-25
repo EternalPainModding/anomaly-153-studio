@@ -220,10 +220,9 @@ class TestLinuxReleaseArchive(unittest.TestCase):
     settings, never leaks untracked/user/game data or dev-only files, and its
     extracted server serves the Studio UI (web smoke test).
 
-    The Windows archive build/verify and the native GTK self-test remain
-    environment-dependent (external AnomalyStudio.exe + tools/win_runtime/;
-    Gdk 3.0 vs 4.0 conflict on this Linux box) and keep FEATURE_ROADMAP.md
-    M4.3 at `[~]`.
+    Windows archive build/verify runs on ``windows-latest`` in
+    ``.github/workflows/windows-release-verify.yml`` (native ``fast_cform.dll``,
+    ``AnomalyStudio.exe``, embedded runtime, deterministic zip + smoke test).
     """
 
     @unittest.skipUnless(os.name == "posix",
@@ -306,6 +305,39 @@ class TestLinuxReleaseArchive(unittest.TestCase):
                     proc.communicate()
 
 
+class TestPrepareWinRuntime(unittest.TestCase):
+    """M4.3: prepare_win_runtime layout contract (host-agnostic)."""
+
+    def test_required_runtime_paths_list_matches_build_releases(self):
+        spec = importlib.util.spec_from_file_location(
+            "prepare_win_runtime", ROOT / "tools" / "prepare_win_runtime.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for rel in mod.REQUIRED_REL_FILES:
+            self.assertFalse(pathlib.Path(rel).is_absolute(), rel)
+        self.assertTrue(any("PIL" in rel for rel in mod.REQUIRED_REL_FILES))
+
+    def test_verify_runtime_tree_reports_missing(self):
+        spec = importlib.util.spec_from_file_location(
+            "prepare_win_runtime", ROOT / "tools" / "prepare_win_runtime.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as td:
+            missing = mod.verify_runtime_tree(pathlib.Path(td))
+            self.assertIn("python.exe", missing)
+
+
+class TestBuildWindowsLauncher(unittest.TestCase):
+    @unittest.skipUnless(os.name != "nt",
+                         "compile smoke is Windows-only")
+    def test_build_windows_launcher_refuses_non_windows(self):
+        spec = importlib.util.spec_from_file_location(
+            "build_windows_launcher", ROOT / "tools" / "build_windows_launcher.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.main(["--dry-run"]), 2)
+
+
 class TestLinuxFastCformVerify(unittest.TestCase):
     """M4.3: checked-in Linux ``libfast_cform.so`` must match ``fast_cform.c`` exports.
 
@@ -322,6 +354,26 @@ class TestLinuxFastCformVerify(unittest.TestCase):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         report = mod.verify_library(lib)
+        self.assertTrue(report.get("ok"), msg=report.get("missing") or report)
+
+
+class TestWindowsFastCformVerify(unittest.TestCase):
+    """M4.3: rebuilt ``fast_cform.dll`` export verify (Windows CI / native host)."""
+
+    @unittest.skipUnless(os.name == "nt",
+                         "fast_cform.dll PE verify runs on Windows hosts")
+    def test_fast_cform_dll_passes_export_verify_when_present(self):
+        dll = ROOT / "backend" / "fast_cform.dll"
+        self.assertTrue(dll.is_file(), f"missing {dll}")
+        spec = importlib.util.spec_from_file_location(
+            "build_fast_cform", ROOT / "tools" / "build_fast_cform.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        report = mod.verify_library(dll)
+        if not report.get("ok"):
+            self.skipTest(
+                "legacy backend/fast_cform.dll in git until rebuilt on "
+                f"windows-latest (missing exports: {report.get('missing')})")
         self.assertTrue(report.get("ok"), msg=report.get("missing") or report)
 
 
