@@ -353,15 +353,11 @@ class TestPayloadMismatches(unittest.TestCase):
 
 
 class TestPlayMode(unittest.TestCase):
-    def test_separate_position_arrays(self):
-        cff = read("modules/pie_cform.js")
-        self.assertIn("pos0", cff)
-        self.assertIn("pos1", cff)
-        self.assertRegex(cff, r"isBld \? grid\.pos1 : grid\.pos0")
-
-    def test_launch_error_shown(self):
-        eng = read("modules/pie_engine.js")
+    def test_play_in_engine_backend_honest_launch_errors(self):
+        eng = (ROOT / "backend" / "play_in_engine.py").read_text(encoding="utf-8")
         self.assertIn("launch_error", eng)
+        self.assertIn("FORBIDDEN_PATH", eng)
+        self.assertIn("/media/SanDisk/Zona", eng)
 
 
 class Test3dBugs(unittest.TestCase):

@@ -59,6 +59,8 @@ class TestIndexListAndExportHonesty(unittest.TestCase):
                       "function reloadCurrentOgf")
         ltx = extract(index, "async function searchLtxList",
                       "async function loadLtxFile")
+        preflight_ui = extract(index, "function formatPreflightReportLines",
+                               "async function buildDbArchive")
         db0 = extract(index, "async function buildDbArchive",
                       "export function createStub")
         code = f"""
@@ -87,6 +89,7 @@ global.fetch = {fetch_impl};
 {helper}
 {ogf}
 {ltx}
+{preflight_ui}
 {db0}
 (async () => {{
   const ogfRes = await searchOgfList();
@@ -114,7 +117,8 @@ global.fetch = {fetch_impl};
         self.assertEqual(out["ltxHeader"], "LTX Configs (?)")
         self.assertIn("could not be loaded (index corrupt)",
                       out["ltxHtml"])
-        self.assertIn("ERROR: index corrupt", out["packLog"])
+        self.assertIn("index corrupt", out["packLog"])
+        self.assertIn(".db0 export failed", out["packLog"])
         self.assertNotIn("Compiling", out["packLog"])
 
     def test_network_failure_is_not_silent(self):

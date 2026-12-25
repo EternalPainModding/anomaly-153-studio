@@ -46,6 +46,7 @@ check("every data-i18n key used in index.html exists in en", () => {
 check("I18N_V010 exposes en branch only (EN-only UI)", () => {
   assert.ok(I18N_V010 && I18N_V010.en);
   assert.strictEqual(I18N_V010.en.tab_quests, "1. Story, Dialog & Quest Builder");
+  assert.strictEqual(I18N_V010.en.tab_map, "2. World");
   assert.strictEqual(I18N_V010.en.btn_export_db0, "Export .db0");
   assert.strictEqual(I18N_V010.en.console_title, "Studio Console & Diagnostic Log (Direct .db0 VFS)");
   assert.strictEqual(I18N_V010.en.place_bar_title, "3D Object Placement (CFORM + AI Node):");

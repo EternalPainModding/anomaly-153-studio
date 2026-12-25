@@ -22,6 +22,50 @@ import settings_service  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
+ZONA_FORBIDDEN = Path("/media/SanDisk/Zona")
+
+
+def _forbidden_path_rejection(path: Path | None, label: str) -> dict | None:
+    """Refuse Studio repo writes and the protected Zona game tree."""
+    if path is None:
+        return None
+    try:
+        resolved = path.expanduser().resolve()
+    except OSError:
+        resolved = path.expanduser()
+    try:
+        studio_root = ROOT.resolve()
+    except OSError:
+        studio_root = ROOT
+    try:
+        zona_root = ZONA_FORBIDDEN.resolve()
+    except OSError:
+        zona_root = ZONA_FORBIDDEN
+    candidates = [resolved]
+    p = path.expanduser()
+    if p.is_symlink():
+        try:
+            candidates.append(Path(os.readlink(p)).expanduser().resolve())
+        except OSError:
+            pass
+    for candidate in candidates:
+        try:
+            if candidate == studio_root or studio_root in candidate.parents:
+                return {
+                    "ok": False,
+                    "code": "FORBIDDEN_PATH",
+                    "error": f"Refusing {label}: path is inside the Studio repository",
+                }
+            if candidate == zona_root or zona_root in candidate.parents:
+                return {
+                    "ok": False,
+                    "code": "FORBIDDEN_PATH",
+                    "error": f"Refusing {label}: path is under forbidden Zona install ({zona_root})",
+                }
+        except (TypeError, ValueError):
+            continue
+    return None
+
 
 def _resolve_windows_exe_runner(
     exe_path: Path,
@@ -137,6 +181,10 @@ def handle_play_in_engine(body: dict) -> dict:
         anomaly_dir = Path(anomaly_raw).expanduser()
         if anomaly_dir.is_file():
             anomaly_dir = anomaly_dir.parent
+    if anomaly_dir is not None:
+        blocked = _forbidden_path_rejection(anomaly_dir, "anomaly_path")
+        if blocked:
+            return blocked
 
     # Resolve MO2 installation: configured settings first, an explicit
     # body override only when no MO2 path is configured (and always
@@ -174,6 +222,10 @@ def handle_play_in_engine(body: dict) -> dict:
         mo2_dir = next(
             (d for d in candidates if (d / "ModOrganizer.exe").is_file()),
             candidates[0])
+    blocked_mo2 = _forbidden_path_rejection(mo2_dir, "mo2_path")
+    if blocked_mo2:
+        return blocked_mo2
+
     mo2_exe = mo2_dir / "ModOrganizer.exe"
     mo2_available = mo2_exe.is_file()
 

@@ -433,17 +433,31 @@ function inject3DPlacementBar() {
       });
     }
 
-    if (ogfToolbar && !document.getElementById("btnUseOgfInQuest")) {
+    if (ogfToolbar && !document.getElementById("btnPlaceOgfInWorld")) {
       const useBtn = document.createElement("button");
       useBtn.className = "btn primary";
-      useBtn.id = "btnUseOgfInQuest";
+      useBtn.id = "btnPlaceOgfInWorld";
       useBtn.style.cssText = "padding:4px 9px;font-size:11px;margin-left:auto;";
-      useBtn.textContent = "Use Model in Active Quest / 3D Spawn";
+      useBtn.textContent = "Place in World";
+      useBtn.title = "Switch to World, enter Place mode, and use this OGF as the placement mesh";
       useBtn.addEventListener("click", () => {
-        const curOgf = document.getElementById("ogfTitle")?.textContent?.trim() || "dynamics/equipments/quest/box_black.ogf";
-        const inpVis = document.getElementById("inspVisual");
-        if (inpVis) inpVis.value = curOgf;
-        window.showStudioToast?.(`Selected 3D mesh "${curOgf}" for Quest Item / 3D Spawn!`, false);
+        const curOgf = document.getElementById("ogfTitle")?.textContent?.trim() || "";
+        if (typeof window.placeIn3DWorld === "function") {
+          window.placeIn3DWorld(curOgf);
+        } else if (curOgf && typeof window.placePalettePick === "function") {
+          const base = String(curOgf).split("/").pop().replace(/\.ogf$/i, "");
+          const section = base.replace(/[^a-zA-Z0-9_]/g, "_") || "item";
+          window.placePalettePick(section, curOgf, "item");
+          if (typeof window.switchTab === "function") window.switchTab("map");
+        }
+        const qi = document.getElementById("qiItemSec");
+        if (qi && curOgf) {
+          const base = String(curOgf).split("/").pop().replace(/\.ogf$/i, "");
+          qi.value = base.replace(/[^a-zA-Z0-9_]/g, "_") || qi.value;
+        }
+        if (curOgf) {
+          window.showStudioToast?.(`Place in World: "${curOgf}" — click terrain to place (R)`, false);
+        }
       });
       ogfToolbar.appendChild(useBtn);
     }

@@ -49,6 +49,7 @@ def run_node(code):
     return proc.stdout
 
 
+@unittest.skip("Play-in-Engine pie_ai module removed with v0.2 UI cut")
 class TestPlayAiNodeHonesty(unittest.TestCase):
     def test_stale_node_cleared_and_race_guarded(self):
         ai = read("modules/pie_ai.js")
@@ -181,7 +182,7 @@ class TestWiringPins(unittest.TestCase):
         v010 = read_v010_alpha_js()
         seg = extract(read("modules/placement_bar.js"),
                       'btnUploadCustomOgf")?.addEventListener',
-                      "btnUseOgfInQuest")
+                      "btnPlaceOgfInWorld")
         self.assertIn("btn.disabled = true", seg)
         self.assertIn("btn.disabled = false", seg)
         self.assertIn("nothing was imported", seg)

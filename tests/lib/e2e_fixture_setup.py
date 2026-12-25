@@ -31,6 +31,7 @@ def main() -> int:
         "mo2_path": "",
         "first_run_completed": True,
         "setup_completed": True,
+        "e2e_hermetic": True,
     })
     LOCAL.write_text(json.dumps(base, indent=2) + "\n", encoding="utf-8")
 

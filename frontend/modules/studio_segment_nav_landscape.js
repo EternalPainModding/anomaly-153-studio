@@ -98,7 +98,21 @@ export async function triggerPatch5Layers() {
   }
 }
 
+function labsEnabled() {
+  if (typeof document !== 'undefined' &&
+      document.body &&
+      document.body.classList.contains('rd-show-experimental-labs')) {
+    return true;
+  }
+  if (typeof window !== 'undefined' &&
+      typeof window.studioStorageGet === 'function') {
+    return window.studioStorageGet('anomaly_studio_show_experimental_labs', '0') === '1';
+  }
+  return false;
+}
+
 export function ensureLandscapeDrawerButton() {
+  if (!labsEnabled()) return;
   const mapWorkspace = document.getElementById('tab-map');
   if (!mapWorkspace) return;
 

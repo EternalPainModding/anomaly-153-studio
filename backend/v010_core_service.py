@@ -449,7 +449,7 @@ def get_sdk_manifest(has_fast_cform: bool = True) -> Dict[str, Any]:
     return {
         "ok": True,
         "sdk_name": "S.T.A.L.K.E.R. Anomaly 1.5.3 Studio SDK",
-        "sdk_version": "0.1.1-alpha",
+        "sdk_version": "0.2.0",
         "schema_version": "1.0.0",
         "author": "EternalPain",
         "supported_languages": ["en", "ru"],

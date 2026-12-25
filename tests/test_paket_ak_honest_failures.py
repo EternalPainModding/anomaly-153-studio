@@ -78,7 +78,6 @@ const u = require({json.dumps(str(FE / "studio_utils.js"))});
 
     def test_all_copy_sites_use_the_honest_helper(self):
         sources = {
-            "pie_ui.js": read("modules/pie_ui.js"),
             "studio_v010_alpha.js": read_v010_alpha_js(),
             "quest_graph_events.js": read("modules/quest_graph_events.js"),
         }
@@ -94,7 +93,7 @@ const u = require({json.dumps(str(FE / "studio_utils.js"))});
 
 class TestConfirmDialogs(unittest.TestCase):
     def test_no_native_confirm_or_alert_remains(self):
-        for name in ("studio_utils.js", "studio_play_mode.js",
+        for name in ("studio_utils.js",
                      "studio_pro_tabs.js", "studio_v010_alpha.js",
                      "studio_segment_nav.js", "index.html"):
             text = read(name)

@@ -94,43 +94,16 @@ class TestMo2SyncHonesty(unittest.TestCase):
 
 
 class TestFrontendHonesty(unittest.TestCase):
-    def test_pointer_lock_helper_under_node(self):
-        src = read("modules/pie_audio.js")
-        start = src.index("function requestStudioPointerLock")
-        end = src.index("export function noteAudioUnavailable", start)
-        helper = src[start:end]
-        code = f"""
-global.window = {{ toasts: [],
-  showStudioToast: (m, e) => window.toasts.push([m, e]) }};
-{helper}
-const out = {{}};
-requestStudioPointerLock({{ requestPointerLock() {{
-  return Promise.reject(new Error("denied")); }} }});
-requestStudioPointerLock({{ requestPointerLock() {{
-  throw new Error("denied sync"); }} }});
-requestStudioPointerLock(null);
-requestStudioPointerLock({{}});
-setTimeout(() => {{
-  out.toasts = window.toasts;
-  console.log(JSON.stringify(out));
-}}, 20);
-"""
-        proc = subprocess.run(["node", "-e", code],
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        out = json.loads(proc.stdout)
-        # Both failure shapes, exactly one toast, drag fallback named.
-        self.assertEqual(len(out["toasts"]), 1)
-        self.assertIn("Pointer lock unavailable", out["toasts"][0][0])
-        self.assertIn("drag", out["toasts"][0][0])
-        self.assertTrue(out["toasts"][0][1])
+    def test_play_in_engine_ui_removed(self):
+        index = read("index.html")
+        self.assertNotIn("btnPlayHere", index)
+        self.assertNotIn("pie_engine.js", index)
 
     def test_wiring_pins(self):
-        engine = read("modules/pie_engine.js")
-        ai = read("modules/pie_ai.js")
-        self.assertIn("data.mo2_sync_error", engine)
-        self.assertIn("teleport hook NOT synchronized", engine)
-        self.assertNotIn("catch (e) {}\n }\n\n queryNearestAiNode", ai)
+        eng = (ROOT / "backend" / "play_in_engine.py").read_text(encoding="utf-8")
+        self.assertIn("mo2_sync_error", eng)
+        self.assertIn("stale/missing teleport hook", eng)
+        self.assertIn("_forbidden_path_rejection", eng)
         v010 = read_v010_alpha_js()
         ghost = read("modules/placement_ghost.js")
         render = read("modules/placement_render.js")
@@ -139,23 +112,21 @@ setTimeout(() => {{
         self.assertIn("Some placed-object models failed to load", render)
         self.assertIn("_placedModelToastLevel", render)
         self.assertIn("placedModelFailed(); return;", render)
-        index = read_shell_js()
+        init = read("modules/map_viewport_init.js")
+        view = read("modules/map_viewport_view.js")
         self.assertIn(
             "window.studioStorageGet('anomaly_studio_gizmo_space'",
-            index)
-        # gizmo space persistence lives in map_viewport_view.js
-        # (applyGizmoSpace), not inline in the thin shell.
-        view = (ROOT / "frontend" / "modules" / "map_viewport_view.js"
-                ).read_text(encoding="utf-8")
+            init)
         self.assertIn(
             "window.studioStorageSet('anomaly_studio_gizmo_space'",
             view)
+        shell = read_shell_js()
         self.assertNotIn(
             "localStorage.getItem('anomaly_studio_gizmo_space')",
-            index)
+            shell)
         self.assertNotIn(
             "localStorage.setItem('anomaly_studio_gizmo_space',",
-            index)
+            shell)
         # Handbook prose removed 2026-12-21 (shortcuts only).
 
 

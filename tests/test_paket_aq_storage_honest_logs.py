@@ -65,15 +65,12 @@ console.log(JSON.stringify(out));
         self.assertTrue(out["toasts"][0][1])
 
     def test_unguarded_sites_routed_through_helper(self):
-        index = read_shell_js()
-        self.assertIn("window.studioStorageGet('anomaly_studio_lang'",
-                      index)
-        self.assertIn("window.studioStorageSet('anomaly_studio_lang'",
-                      index)
+        bootstrap = read("modules/studio_bootstrap.js")
+        self.assertIn("window.studioStorageSet('anomaly_studio_lang'", bootstrap)
+        self.assertIn("currentLang = 'en'", bootstrap)
         v010 = read_v010_alpha_js()
         qi = read("modules/quest_inspector.js")
-        self.assertIn('window.studioStorageGet("anomaly_studio_lang"',
-                      v010)
+        self.assertNotIn('studioStorageGet("anomaly_studio_lang"', v010)
         # M2.3 slice 20: the inspector width storage moved verbatim into the
         # extracted module (storageGet/storageSet + the anomaly_qinspector_width
         # key); v010 keeps only the thin call-time delegate.
@@ -82,14 +79,11 @@ console.log(JSON.stringify(out));
         self.assertIn("storageSet(STORAGE_KEY", qi)
         self.assertIn("window.studioQuestInspector?.init()", v010)
         self.assertNotIn("qInspectorSplitter", v010)
-        pie = read("studio_play_mode.js")
-        ui = read("modules/pie_ui.js")
-        # Thin shell: no direct localStorage in the monolith shell;
-        # storage calls live in the PIE UI module.
-        self.assertNotIn("localStorage.", pie)
-        self.assertIn('studioStorageGet("studio_pie_launch_mode"', ui)
-        self.assertIn('studioStorageSet("studio_pie_launch_mode"', ui)
-        self.assertIn('studioStorageSet("studio_pie_mo2_path"', ui)
+        index = read("index.html")
+        self.assertNotIn("pie_ui.js", index)
+        self.assertNotIn("studio_play_mode.js", index)
+        self.assertNotIn("btnPlayHere", index)
+        self.assertNotIn("btnPlayInEngine", index)
 
 
 class TestBackendHonesty(unittest.TestCase):

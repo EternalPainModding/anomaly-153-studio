@@ -15,18 +15,16 @@ if (typeof window !== "undefined") {
   }
 }
 
-let currentLang = window.studioStorageGet('anomaly_studio_lang', 'en') === 'ru' ? 'ru' : 'en'; // Paket AQ: throwing storage must not abort the inline script
+let currentLang = 'en';
 function setLanguage(lang) {
-  lang = lang === 'ru' ? 'ru' : 'en';
+  lang = 'en';
   currentLang = lang;
   window.currentLang = lang;
   if (window.studioI18n) window.studioI18n.setLanguage(lang); // dictionary + state: frontend/modules/i18n.js
   window.studioStorageSet('anomaly_studio_lang', lang); // Paket AQ: session-only + toast if storage blocked
   const dict = window.studioI18n ? window.studioI18n.dictFor() : {};
-  ['en','ru'].forEach(l => {
-    const btn = document.getElementById('lang' + l.toUpperCase());
-    if (btn) btn.classList.toggle('active', l === lang);
-  });
+  const btn = document.getElementById('langEN');
+  if (btn) btn.classList.add('active');
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const k = el.getAttribute('data-i18n');
     if (dict[k] != null) el.textContent = String(dict[k]);

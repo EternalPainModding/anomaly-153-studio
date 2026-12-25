@@ -29,6 +29,19 @@ import {
 
 const REPO_DIR = process.env.STUDIO_E2E_REPO || DEFAULT_REPO_DIR;
 
+/** Lab-only backend stubs that may honestly return HTTP 503 in v0.2. */
+function isAllowedLabStubHttp503(url) {
+  if (!url) return false;
+  return (
+    url.includes('/api/landscape/') ||
+    url.includes('/api/map/place_static_prop') ||
+    url.includes('/api/sdk07/validate') ||
+    url.includes('/api/level_5layer_patcher') ||
+    url.includes('/api/texture_pipeline/') ||
+    url.includes('/api/ppe_compile')
+  );
+}
+
 /** Optional level assets missing in the hermetic E2E fixture (level still loads). */
 function isOptionalLevelAssetHttp404(url, status) {
   if (status !== 404 || !url) return false;
@@ -492,12 +505,13 @@ async function runMo2ZipExportWorkflow(page, label) {
         const anchor = document.querySelector('a[download]');
         return Boolean(
           txt.includes('SUCCESS!') ||
-          txt.includes('BLOCKED by pre-flight') ||
+          txt.includes('Unified pre-flight check:') ||
+          txt.includes('Building MO2-ready') ||
           txt.includes('ERROR: MO2') ||
           anchor,
         );
       },
-      { timeoutMs: 30000 },
+      { timeoutMs: 60000 },
     );
   } catch (err) {
     throw new Error(`${label}: MO2 .zip workflow did not reach a terminal state: ${err.message}`);
@@ -514,6 +528,15 @@ async function runMo2ZipExportWorkflow(page, label) {
   });
   if (/ReferenceError|res is not defined/.test(outcome.firstLine)) {
     throw new Error(`${label}: MO2 .zip workflow threw a ReferenceError: ${outcome.firstLine}`);
+  }
+  const blockedByPreflight =
+    /BLOCKER\(S\) FOUND/i.test(outcome.firstLine) ||
+    /BLOCKED by pre-flight/i.test(outcome.firstLine);
+  if (blockedByPreflight) {
+    throw new Error(`${label}: MO2 .zip export was blocked by pre-flight (expected SUCCESS): ${outcome.firstLine}`);
+  }
+  if (!/SUCCESS!/i.test(outcome.firstLine) && !outcome.anchor) {
+    throw new Error(`${label}: MO2 .zip export did not succeed: ${outcome.firstLine}`);
   }
   console.log(`[${label}] MO2 .zip workflow: ${outcome.firstLine} anchor=${Boolean(outcome.anchor)}`);
 }
@@ -578,7 +601,10 @@ try {
     });
     page.on('response', (res) => {
       const status = res.status();
-      if (status >= 400 && status !== 503) {
+      if (status === 503 && isAllowedLabStubHttp503(res.url())) {
+        return;
+      }
+      if (status >= 400) {
         // /api/preflight returns an honest 400 when it finds blockers
         // (quest/spawn/bundle/asset validation failures). That is a
         // validation outcome rendered by the client, not an HTTP error.
@@ -669,7 +695,7 @@ try {
         try {
           await el.click({ timeout: 3000 });
           await assertActiveWorkspaceHasContent(page, label);
-          if (label.includes('3D World')) {
+          if (/World/.test(label)) {
             // Wait for the level view to finish loading so the per-resolution
             // screenshot shows the loaded level, never an empty grid.
             await waitForLevelLoaded(page);
@@ -693,41 +719,50 @@ try {
     // window.triggerStudioUndo/Redo (studio_v010_alpha.js), which drives the
     // single shared undo history. Exercise it at every resolution to prove the
     // shortcut wiring is live and does not crash the page.
-    try {
-      await pollPageUntil(
-        page,
-        () => Boolean(window.studioHistory && typeof window.studioHistory.state === 'function'),
-        { timeoutMs: 10000 },
-      ).catch(() => {});
-      const hist = await page.evaluate(() => {
-        const h = window.studioHistory;
-        return h && typeof h.state === 'function'
-          ? { defined: true, undoCount: h.state().undoCount, redoCount: h.state().redoCount }
-          : { defined: false };
-      });
-      // eslint-disable-next-line no-console
-      console.log(`[${label}] studioHistory:`, JSON.stringify(hist));
-      // Shortcuts must not throw page errors, even with an empty history
-      // (honest "Nothing to undo/redo" toasts, never a crash).
-      await page.keyboard.press('Control+z');
-      await page.waitForTimeout(400);
-      await page.keyboard.press('Control+y');
-      await page.waitForTimeout(400);
-      // Undo/Redo buttons must exist and be clickable without error.
-      const undoBtn = page.locator('#btnUndo');
-      const redoBtn = page.locator('#btnRedo');
-      if (await undoBtn.count() > 0) {
-        await undoBtn.click({ timeout: 3000 }).catch(() => {});
-        await page.waitForTimeout(300);
-      }
-      if (await redoBtn.count() > 0) {
-        await redoBtn.click({ timeout: 3000 }).catch(() => {});
-        await page.waitForTimeout(300);
-      }
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.log(`[${label}] undo/redo workflow check threw:`, String(err));
+    await pollPageUntil(
+      page,
+      () => Boolean(window.studioHistory && typeof window.studioHistory.state === 'function'),
+      { timeoutMs: 10000 },
+    );
+    const hist = await page.evaluate(() => {
+      const h = window.studioHistory;
+      return h && typeof h.state === 'function'
+        ? { defined: true, undoCount: h.state().undoCount, redoCount: h.state().redoCount }
+        : { defined: false };
+    });
+    if (!hist.defined) {
+      throw new Error(`${label}: studioHistory not available for undo/redo workflow`);
     }
+    // eslint-disable-next-line no-console
+    console.log(`[${label}] studioHistory:`, JSON.stringify(hist));
+    const seeded = await page.evaluate(() => {
+      const h = window.studioHistory;
+      if (!h || typeof h.recordCommand !== 'function') return false;
+      h.recordCommand({
+        kind: 'm51_probe',
+        label: 'M51 undo/redo probe',
+        undo: async () => ({ ok: true }),
+        redo: async () => ({ ok: true }),
+      });
+      window.syncStudioHistoryButtons?.();
+      return h.state().undoCount > 0;
+    });
+    if (!seeded) {
+      throw new Error(`${label}: could not seed studioHistory for undo/redo workflow`);
+    }
+    const undoBtn = page.locator('#btnV010Undo');
+    const redoBtn = page.locator('#btnV010Redo');
+    if (await undoBtn.count() === 0 || await redoBtn.count() === 0) {
+      throw new Error(`${label}: header Undo/Redo buttons missing`);
+    }
+    await undoBtn.click({ timeout: 5000 });
+    await page.waitForTimeout(300);
+    await redoBtn.click({ timeout: 5000 });
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(400);
+    await page.keyboard.press('Control+y');
+    await page.waitForTimeout(400);
 
     // Tab 4 unified pre-flight validation workflow: run it for real at every
     // resolution; any failure propagates and fails this resolution.
@@ -775,7 +810,7 @@ try {
     try {
       const clicked = await page.evaluate(() => {
         const b = Array.from(document.querySelectorAll('.nav-tabs button, .nav-btn, [data-tab], .nav-tab, .tab-btn, [role="tab"]'))
-          .find(el => /3D World/.test(el.innerText || ''));
+          .find(el => /World/.test(el.innerText || ''));
         if (b) { b.click(); return true; }
         return false;
       });

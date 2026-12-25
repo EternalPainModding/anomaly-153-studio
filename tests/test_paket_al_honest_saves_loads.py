@@ -168,7 +168,7 @@ class TestHonestSaveSites(unittest.TestCase):
         self.assertIn("was NOT saved:", pro)
         # Last native alert fallback is gone from the frontend.
         for name in ("studio_pro_tabs.js", "studio_v010_alpha.js",
-                     "studio_segment_nav.js", "studio_play_mode.js",
+                     "studio_segment_nav.js",
                      "index.html"):
             self.assertNotIn("|| alert)", read(name), name)
 

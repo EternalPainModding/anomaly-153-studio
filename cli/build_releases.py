@@ -289,7 +289,6 @@ _COMMON_REQUIRED = [
     "frontend/studio_history.js",
     "frontend/studio_pro_tabs.js",
     "frontend/studio_v010_alpha.js",
-    "frontend/studio_play_mode.js",
     "frontend/studio_segment_nav.js",
     "frontend/vendor/three.min.js",
     "frontend/vendor/OrbitControls.js",

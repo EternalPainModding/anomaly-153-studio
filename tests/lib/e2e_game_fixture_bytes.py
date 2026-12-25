@@ -39,6 +39,13 @@ def write_minimal_cform(path: Path) -> None:
     path.write_bytes(header + body)
 
 
+def write_minimal_level_ai(path: Path) -> None:
+    """Placeholder AI nav mesh file for hermetic spawn/pre-flight checks."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file():
+        path.write_bytes(b"STUDIO_E2E_LEVEL_AI_PLACEHOLDER\n")
+
+
 def _chunk(cid: int, body: bytes) -> bytes:
     return struct.pack("<II", cid, len(body)) + body
 
@@ -152,5 +159,6 @@ def ensure_e2e_anomaly_gamedata(fixture_root: Path) -> None:
     """Write minimal synthetic game files under fixture_root/gamedata."""
     gd = fixture_root / "gamedata"
     write_minimal_cform(gd / "levels" / "l01_escape" / "level.cform")
+    write_minimal_level_ai(gd / "levels" / "l01_escape" / "level.ai")
     write_all_spawn(gd / "spawns" / "all.spawn")
     write_level_spawn(gd / "levels" / "l01_escape" / "level.spawn")

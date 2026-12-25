@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark" />
   <link rel="icon" type="image/png" href="assets/favicon.png" />
-  <title>S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (v0.1.1-alpha)</title>
+  <title>S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (v0.2.0)</title>
   <script src="vendor/three.min.js"></script>
   <script src="vendor/OrbitControls.js"></script>
   <script src="vendor/TransformControls.js"></script>
@@ -186,13 +186,6 @@
       </div>
       <span class="tsep" style="color:var(--border);font-size:11px;">|</span>
 
-      <!-- GROUP: Play — Play Here / Play in Engine -->
-      <div class="tgroup" data-group="play" style="display:inline-flex;align-items:center;gap:4px;">
-        <button class="btn btn-pie-play" id="btnPlayHere" onclick="window.togglePlayHereMode?.()" title="Shortcut: F5 — First-Person S.T.A.L.K.E.R. Play Mode with CFORM gravity & collision">Play Here (F5)</button>
-        <button class="btn btn-pie-engine" id="btnPlayInEngine" onclick="window.triggerPlayInEngine?.(false)" title="POST /api/play_in_engine — Generate teleport script & launch native engine here">Play in Engine</button>
-      </div>
-      <span class="tsep" style="color:var(--border);font-size:11px;">|</span>
-
       <!-- GROUP: More — Ruler / Shortcuts -->
       <div class="tgroup" data-group="more" style="display:inline-flex;align-items:center;gap:4px;">
         <button class="btn" id="btn3DRuler" onclick="window.toggleStudioRuler?.()" title="Shortcut: M — 3D ruler measurement (two clicks on terrain)">Ruler (M)</button>
@@ -211,8 +204,6 @@
         <label style="font-size:10px;color:var(--accent-green);display:flex;align-items:center;gap:3px;cursor:pointer;text-transform:none;" title="Automatically saves every move/edit to disk in the background">
           <input type="checkbox" id="chkAutoSave" checked /> Auto-Save
         </label>
-        <button class="btn" id="btnUndo" onclick="undoSpawnEdit()" title="Undo (Ctrl+Z) — up to 200 steps" style="padding:3px 7px;">Undo (0)</button>
-        <button class="btn" id="btnRedo" onclick="redoSpawnEdit()" title="Redo (Ctrl+Y) — up to 200 steps" style="padding:3px 7px;">Redo (0)</button>
         <button class="btn btn-primary" id="btnSaveSpawns" onclick="saveCurrentSpawns()" data-i18n="btn_save" style="padding:3px 8px;">Save</button>
       </div>
     </div>
@@ -249,7 +240,10 @@
         </div>
         <div class="field-group">
           <label data-i18n="fld_section_name">LTX Section Name</label>
-          <input type="text" id="inspSection" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+          <div style="display:flex; gap:5px; align-items:center;">
+            <input type="text" id="inspSection" style="flex:1;" onfocus="pushUndoSnapshot()" oninput="updateSelectedSpawnField()" />
+            <button type="button" class="btn" id="btnOpenInspSectionInConfig" onclick="window.openInspectorSectionInConfig?.()" title="Switch to the Config tab and open the LTX file for this section">Open in Config</button>
+          </div>
         </div>
         <div class="field-group">
           <label data-i18n="fld_visual_ogf">3D Visual (.ogf Mesh)</label>
@@ -360,26 +354,33 @@
   </div>
 </div>
 
-<!-- TAB 4: DIRECT .DB0 EXPORT & PRE-FLIGHT SPAWN CHECK -->
-<div id="tab-pack" class="workspace">
-  <div class="inspector-body" style="max-width:920px; margin:20px auto; display:flex; flex-direction:column; gap:16px;">
-    <div class="stat-card" style="padding:18px;">
-      <h2 style="color:var(--accent); margin-bottom:8px;" data-i18n="packer_title">Direct .db0 Mod Archive Builder & TOC Verifier</h2>
-      <p style="color:var(--text-muted); margin-bottom:14px;" data-i18n="packer_desc">
-        Compiles your edited quests, dialogs, string tables (EN/RU), and placed 3D objects directly into a verified S.T.A.L.K.E.R. Anomaly 1.5.3 <code>.db0</code> archive without requiring an unpacked folder.
-      </p>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px;">
-        <div class="field-group">
-          <label>Mod Package Name</label>
-          <input type="text" id="packModNameInput" value="Anomaly_Studio_Custom_Mod" />
-        </div>
-        <div class="field-group">
-          <label data-i18n="packer_out_lbl">Output .db0 Archive Name</label>
-          <input type="text" id="packOutputName" value="zzz_anomaly_studio_custom_mod.db0" />
-        </div>
+<!-- TAB 5: EXPORT — pre-flight, build log, pack options (3-pane) -->
+<div id="tab-pack" class="workspace" style="display:flex; flex-direction:column; min-height:0;">
+  <div class="export-tab-grid inspector-body" style="flex:1; display:grid; grid-template-columns: minmax(260px, 0.95fr) minmax(320px, 1.35fr) minmax(280px, 1fr); gap:12px; padding:16px; box-sizing:border-box; align-items:stretch; min-height:0; overflow:hidden;">
+    <div id="exportPanePreflight" class="stat-card" style="padding:14px; display:flex; flex-direction:column; gap:10px; min-height:0; overflow-y:auto;">
+      <h2 style="color:var(--accent); margin:0 0 4px; font-size:15px;">Pre-flight</h2>
+      <p style="color:var(--text-muted); margin:0; font-size:12px;">Validate quests, dialogs, spawns, LTX overrides, and asset paths before any export writes files.</p>
+      <button type="button" class="btn btn-primary" id="btnPackUnifiedPreflight" onclick="window.runUnifiedPreFlight && window.runUnifiedPreFlight()" style="padding:9px 12px; font-weight:700;">Run Unified Pre-Flight Check</button>
+      <button type="button" class="btn" id="btnPackSpawnLoadCheck" onclick="window.runStudioSpawnLoadCheck && window.runStudioSpawnLoadCheck()" style="padding:8px 12px; border-color:#8ab8b8; color:#8ab8b8;">Spawn &amp; Load Check</button>
+      <div id="preflightSummaryPanel" style="font-size:11px; color:var(--text-muted); border-top:1px solid var(--border); padding-top:8px; white-space:pre-wrap;"></div>
+    </div>
+    <div id="exportPaneLog" class="stat-card" style="padding:14px; display:flex; flex-direction:column; min-height:0; overflow:hidden;">
+      <h2 style="color:var(--accent); margin:0 0 8px; font-size:15px;">Build log</h2>
+      <pre id="packResultLog" style="flex:1; margin:0; background:#1d2123; padding:12px; border-radius:4px; border:1px solid var(--border); font-size:12px; white-space:pre-wrap; overflow:auto; min-height:120px;">Ready. Run pre-flight, then build a .db0 archive or MO2-ready .zip from the right pane.</pre>
+    </div>
+    <div id="exportPanePack" class="stat-card" style="padding:14px; display:flex; flex-direction:column; gap:10px; min-height:0; overflow-y:auto;">
+      <h2 style="color:var(--accent); margin:0 0 4px; font-size:15px;" data-i18n="packer_title">Pack &amp; deploy</h2>
+      <p style="color:var(--text-muted); margin:0; font-size:12px;" data-i18n="packer_desc">Build a verified .db0 archive or a pre-flight-gated MO2 .zip from your project.</p>
+      <div class="field-group" style="margin:0;">
+        <label>Mod package name</label>
+        <input type="text" id="packModNameInput" value="Anomaly_Studio_Custom_Mod" />
       </div>
-      <div class="field-group" style="margin-bottom:14px;">
-        <label>Deployment Target</label>
+      <div class="field-group" style="margin:0;">
+        <label data-i18n="packer_out_lbl">Output .db0 archive name</label>
+        <input type="text" id="packOutputName" value="zzz_anomaly_studio_custom_mod.db0" />
+      </div>
+      <div class="field-group" style="margin:0;">
+        <label>Deployment target (.db0)</label>
         <select id="packDeployTarget">
           <option value="exports">Studio exports/ folder only</option>
           <option value="anomaly_mods">Deploy directly to Anomaly 1.5.3 /mods/</option>
@@ -387,52 +388,29 @@
           <option value="both">Deploy to both Anomaly /mods/ and MO2</option>
         </select>
       </div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:8px;">
-        <div class="field-group">
-          <label>MO2 Archive Version</label>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <div class="field-group" style="margin:0;">
+          <label>MO2 archive version</label>
           <input type="text" id="packMo2Version" value="1.0.0" />
         </div>
-        <div class="field-group">
-          <label>Author (meta.ini / readme)</label>
+        <div class="field-group" style="margin:0;">
+          <label>Author (meta.ini)</label>
           <input type="text" id="packMo2Author" value="EternalPain / Anomaly Studio 1.5.3" />
         </div>
       </div>
-      <div style="display:flex; gap:10px; flex-wrap:wrap;">
-        <button class="btn btn-primary" onclick="buildDbArchive()" style="padding:9px 16px; font-size:13px;" data-i18n="btn_build_db">Build & Verify .db0 Archive Now</button>
-        <button class="btn" onclick="window.runStudioSpawnLoadCheck && window.runStudioSpawnLoadCheck()" style="padding:9px 16px; font-size:13px; border-color:#8ab8b8; color:#8ab8b8;">Run Pre-Flight Spawn & Load Check</button>
-        <button class="btn btn-primary" onclick="window.runUnifiedPreFlight && window.runUnifiedPreFlight()" style="padding:9px 16px; font-size:13px; border-color:#a9b287; color:#a9b287;">Run Unified Pre-Flight Check</button>
-        <button class="btn btn-primary" onclick="window.buildMo2Zip && window.buildMo2Zip()" style="padding:9px 16px; font-size:13px; border-color:#8aa36b; color:#dff0d8;">Build MO2-ready .zip (Pre-flight gated)</button>
+      <button type="button" class="btn btn-primary" onclick="buildDbArchive()" style="padding:9px 12px; font-weight:700;" data-i18n="btn_build_db">Build &amp; verify .db0</button>
+      <button type="button" class="btn btn-primary" id="btnPackExportMo2Zip" onclick="window.buildMo2Zip && window.buildMo2Zip()" style="padding:9px 12px; font-weight:700; border-color:#8aa36b; color:#dff0d8;">Build MO2-ready .zip (pre-flight gated)</button>
+      <div style="border-top:1px solid var(--border); padding-top:10px; margin-top:4px;">
+        <h3 style="margin:0 0 6px; font-size:13px; color:var(--accent);" data-i18n="addons_title">Mounted .db0 VFS</h3>
+        <p style="color:var(--text-muted); margin:0 0 8px; font-size:11px;" data-i18n="addons_desc">Reads from your configured Anomaly installation and MO2 profile.</p>
+        <div id="addonsListContainer" style="display:flex; flex-direction:column; gap:6px; font-size:11px;"></div>
       </div>
-      <pre id="packResultLog" style="margin-top:14px; background:#1d2123; padding:12px; border-radius:4px; border:1px solid var(--border); font-size:12px; white-space:pre-wrap; min-height:90px;">Ready. Click "Build & Verify .db0 Archive Now" or "Run Pre-Flight Spawn & Load Check".</pre>
-    </div>
-
-    <div class="stat-card" style="padding:18px;">
-      <h2 style="color:var(--accent); margin-bottom:8px;" data-i18n="addons_title">Mounted .db0 VFS & Game Profile Status</h2>
-      <p style="color:var(--text-muted); margin-bottom:12px;" data-i18n="addons_desc">
-        Reads directly on demand from your configured S.T.A.L.K.E.R. Anomaly 1.5.3 installation and Mod Organizer 2 profile.
-      </p>
-      <div id="addonsListContainer" style="display:flex; flex-direction:column; gap:8px;"></div>
     </div>
   </div>
 </div>
 
   <script type="module" src="/modules/store.js?v=m23_slice_30"></script>
   <script type="module" src="/modules/index_app.js?v=m23_slice_30"></script>
-
-  <script type="module" src="/modules/pie_state.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_i18n.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_cform.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_audio.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_flashlight.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_ui.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_spawn.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_ai.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_interaction.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_physics.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_engine.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_input.js?v=m23_pie"></script>
-  <script type="module" src="/modules/pie_loop.js?v=m23_pie"></script>
-  <script type="module" src="/studio_play_mode.js?v=20261026_v6"></script>
   <script type="module" src="/modules/input_validation.js?v=m23_slice_3"></script>
   <script type="module" src="/modules/graph_layout.js?v=m23_slice_4"></script>
   <script type="module" src="/modules/console_panel.js?v=m23_slice_7"></script>

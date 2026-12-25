@@ -214,6 +214,7 @@ class TestSummaryMarkerProjectHonesty(unittest.TestCase):
 
 
 class TestFrontendHonesty(unittest.TestCase):
+    @unittest.skip("Play-in-Engine audio module removed with v0.2 UI cut")
     def test_audio_helper_under_node(self):
         audio = read("modules/pie_audio.js")
         start = audio.index("function noteAudioUnavailable()")
@@ -238,9 +239,8 @@ console.log(JSON.stringify(window.toasts));
         self.assertTrue(toasts[0][1])
 
     def test_wiring_pins(self):
-        audio = read("modules/pie_audio.js")
-        self.assertIn("resumed.catch(noteAudioUnavailable)", audio)
-        self.assertNotIn("audioCtx.resume().catch(() => {})", audio)
+        index = read("index.html")
+        self.assertNotIn("pie_audio.js", index)
         tabs = read_pro_tabs_js()
         self.assertNotIn("try { origSwitch(tabId); } catch (_e) {}",
                          tabs)
