@@ -17,7 +17,11 @@ import unittest
 import zipfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT_DIR / "tests"))
+sys.path.insert(0, str(ROOT_DIR / "backend"))
+
+from placed_fixtures import placed_obj  # noqa: E402
 
 import project_service
 import quest_logic_service as quest
@@ -264,12 +268,13 @@ class ReadOnlyListingTests(IsolatedStudioTestCase):
         other = self.root / "projects/other/autosave"
         other.mkdir(parents=True)
         (other / "state_latest.json").write_text(json.dumps(
-            {"project": "other", "placed_objects": [{"id": "x"}]}), encoding="utf-8")
+            {"project": "other", "placed_objects": [placed_obj("x")]}),
+            encoding="utf-8")
         v010.CURRENT_STATE.update({"project": "alpha", "placed_objects": []})
 
         state = v010.load_autosave_state("other")
         self.assertEqual(state["project"], "other")
-        self.assertEqual(state["placed_objects"], [{"id": "x"}])
+        self.assertEqual(state["placed_objects"], [placed_obj("x")])
         self.assertEqual(v010.CURRENT_STATE["project"], "alpha")
         self.assertEqual(v010.CURRENT_STATE["placed_objects"], [])
 
@@ -281,7 +286,8 @@ class ReadOnlyListingTests(IsolatedStudioTestCase):
         other = self.root / "projects/other/autosave"
         other.mkdir(parents=True)
         (other / "state_latest.json").write_text(json.dumps(
-            {"project": "other", "placed_objects": [{"id": "x"}]}), encoding="utf-8")
+            {"project": "other", "placed_objects": [placed_obj("x")]}),
+            encoding="utf-8")
         v010.load_autosave_state("other", apply_to_current=True)
         self.assertEqual(v010.CURRENT_STATE["project"], "other")
 
@@ -329,14 +335,14 @@ class AutosaveValidationTests(IsolatedStudioTestCase):
     def test_valid_payload_still_saves(self):
         v010.CURRENT_STATE.update({"project": "alpha"})
         res = v010.save_autosave_payload({
-            "placed_objects": [{"id": "o1"}],
+            "placed_objects": [placed_obj("o1")],
             "quest_edits": {"q1": {"title_text": "T"}},
             "active_level": "l01_escape",
         })
         self.assertTrue(res["ok"], res)
         saved = json.loads(
             (self.root / "projects/alpha/autosave/state_latest.json").read_text(encoding="utf-8"))
-        self.assertEqual(saved["placed_objects"], [{"id": "o1"}])
+        self.assertEqual(saved["placed_objects"], [placed_obj("o1")])
 
 
 class TruncationAndNotFoundTests(IsolatedStudioTestCase):

@@ -23,6 +23,41 @@ import {
 import { toggleMapLayers } from "./map_viewport_view.js";
 import { loadLevel3D } from "./map_viewport_level.js";
 
+/** Reload Tab 2 level list / VFS mount status (e.g. after settings save). */
+export async function refreshWorldOverviewFromServer(opts = {}) {
+  const silent = Boolean(opts.silent);
+  try {
+    const res = await fetch('/api/overview');
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.ok === false || !Array.isArray(data.levels)) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    setOverviewData(data);
+    setAllLevels(data.levels);
+    renderLevelList(getAllLevels());
+    renderAddonsPanel(data.addons || []);
+    if (!silent) {
+      window.showStudioToast?.(
+        `Game data refreshed (${data.levels.length} levels, `
+        + `${data.ogf_count || 0} OGF, ${data.ltx_count || 0} LTX in mount).`,
+        false);
+    }
+    return data;
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (!silent) {
+      window.showStudioToast?.(
+        `Level overview could not be refreshed (${msg}) -- reload Studio if levels stay stale.`,
+        true);
+    }
+    throw e;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.refreshWorldOverviewFromServer = refreshWorldOverviewFromServer;
+}
+
 // ---------------------------------------------------------------------------
 // initApp — app bootstrap (unchanged behaviour)
 // ---------------------------------------------------------------------------
@@ -51,16 +86,7 @@ export async function initApp() {
 
   let overviewError = '';
   try {
-    const res = await fetch('/api/overview');
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data || data.ok === false
-        || !Array.isArray(data.levels)) {
-      throw new Error((data && data.error) || `HTTP ${res.status}`);
-    }
-    setOverviewData(data);
-    setAllLevels(data.levels);
-    renderLevelList(getAllLevels());
-    renderAddonsPanel(data.addons || []);
+    await refreshWorldOverviewFromServer({ silent: true });
   } catch (e) {
     overviewError = String((e && e.message) || e);
     console.error('Overview load error:', e);

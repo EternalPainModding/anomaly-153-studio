@@ -33,6 +33,7 @@ from autosave_state import (
     _placed_group_state_problems,
     _prune_empty_group_state,
     _sanitize_placed_group_state,
+    _sanitize_placed_objects,
     check_payload_project_guard,
     get_project_generation,
 )
@@ -118,20 +119,9 @@ def load_autosave_state(project: str = "default", apply_to_current: bool = False
             loaded["placed_group_state"] = \
                 _sanitize_placed_group_state(
                     loaded["placed_group_state"])
-        placed = loaded.get("placed_objects")
-        if isinstance(placed, list):
-            for obj in placed:
-                if isinstance(obj, dict) and "group" in obj:
-                    grp = obj.get("group")
-                    obj["group"] = grp.strip()[:GROUP_NAME_MAX] \
-                        if isinstance(grp, str) else ""
-                # Paket AH: per-object editor visibility is stored
-                # only as hidden=true; anything else (false, a
-                # hand-edited string) degrades to visible instead
-                # of hiding an object the user cannot find.
-                if isinstance(obj, dict) and "hidden" in obj \
-                        and obj.get("hidden") is not True:
-                    obj.pop("hidden", None)
+        if "placed_objects" in loaded:
+            loaded["placed_objects"] = _sanitize_placed_objects(
+                loaded.get("placed_objects"))
     if apply_to_current:
         with ag._STATE_LOCK:
             if loaded is not None:
@@ -314,6 +304,9 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
                         "placed object 'hidden' must be a boolean "
                         "(editor-only visibility)")
                     break
+            placed = _sanitize_placed_objects(placed)
+            payload = dict(payload)
+            payload["placed_objects"] = placed
     group_state_payload = payload.get("placed_group_state")
     if group_state_payload is not None:
         problems.extend(

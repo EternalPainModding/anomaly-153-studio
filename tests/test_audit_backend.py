@@ -17,7 +17,11 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT_DIR / "tests"))
+sys.path.insert(0, str(ROOT_DIR / "backend"))
+
+from placed_fixtures import placed_obj  # noqa: E402
 
 import project_service
 import quest_logic_service as quest
@@ -353,14 +357,14 @@ class PlacementAutosaveTests(IsolatedStudioTestCase):
         self.assertEqual(len(set(ids)), len(ids))
 
     def test_autosave_without_change_consumes_no_undo(self):
-        v010.CURRENT_STATE["placed_objects"] = [{"id": "o1"}]
+        v010.CURRENT_STATE["placed_objects"] = [placed_obj("o1")]
         res = v010.save_autosave_payload(
-            {"placed_objects": [{"id": "o1"}], "active_level": "l01_escape"})
+            {"placed_objects": [placed_obj("o1")], "active_level": "l01_escape"})
         self.assertTrue(res["ok"], res)
         self.assertFalse(res["changed"])
         self.assertEqual(v010.UNDO_STACK, [])
         res = v010.save_autosave_payload(
-            {"placed_objects": [{"id": "o2"}]})
+            {"placed_objects": [placed_obj("o2")]})
         self.assertTrue(res["changed"])
         self.assertEqual(len(v010.UNDO_STACK), 1)
 

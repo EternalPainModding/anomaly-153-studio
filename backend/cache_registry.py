@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,98 @@ _LOCK = threading.RLock()
 _INVALIDATORS: Dict[str, List[Callable[[], None]]] = {}
 _GENERATION = 0
 _LOCAL = threading.local()
+
+# VFS/settings reload can fan out dozens of get_global_vfs() calls in a
+# few seconds; coalesce those into one invalidation per debounce window.
+_DEBOUNCE_SEC = 0.35
+_DEBOUNCE_REASONS = frozenset({
+    "vfs_path_change", "vfs_reload", "hot_reload", "settings",
+})
+_DEBOUNCE_STATE: Dict[str, object] = {
+    "timer": None,
+    "reason": "",
+    "exclude": (),
+    "pending": False,
+}
+
+
+def _flush_debounced_locked() -> None:
+    _DEBOUNCE_STATE["pending"] = False
+    _DEBOUNCE_STATE["timer"] = None
+    reason = str(_DEBOUNCE_STATE.get("reason") or "vfs_debounced")
+    exclude = _DEBOUNCE_STATE.get("exclude") or ()
+    _DEBOUNCE_STATE["reason"] = ""
+    _DEBOUNCE_STATE["exclude"] = ()
+    _LOCAL.immediate_vfs_invalidate = True
+    try:
+        _invalidate_caches_immediate(reason, exclude=exclude)
+    finally:
+        _LOCAL.immediate_vfs_invalidate = False
+
+
+def _debounce_fire() -> None:
+    with _LOCK:
+        timer = _DEBOUNCE_STATE.get("timer")
+        if timer is not None:
+            timer.cancel()
+        if not _DEBOUNCE_STATE.get("pending"):
+            return
+
+        def _on_fire() -> None:
+            with _LOCK:
+                _flush_debounced_locked()
+
+        t = threading.Timer(_DEBOUNCE_SEC, _on_fire)
+        t.daemon = True
+        _DEBOUNCE_STATE["timer"] = t
+        t.start()
+
+
+def flush_pending_invalidate_caches() -> Dict[str, object]:
+    """Run any debounced VFS/settings invalidation now (settings save)."""
+    with _LOCK:
+        timer = _DEBOUNCE_STATE.get("timer")
+        if timer is not None:
+            timer.cancel()
+            _DEBOUNCE_STATE["timer"] = None
+        if not _DEBOUNCE_STATE.get("pending"):
+            return {
+                "ok": True, "flushed": False,
+                "generation": cache_generation(),
+                "invalidated": [], "errors": {},
+            }
+    with _LOCK:
+        _flush_debounced_locked()
+    return {"ok": True, "flushed": True, "generation": cache_generation()}
+
+
+def schedule_invalidate_caches(
+    reason: str = "", exclude: Optional[Tuple[str, ...]] = None,
+) -> Dict[str, object]:
+    """Debounce invalidation for VFS/settings reasons (Wave 1).
+
+    Immediate invalidation for other reasons.  Multiple scheduled calls
+    within :data:`_DEBOUNCE_SEC` collapse into one flush.
+    """
+    reason = str(reason or "")
+    if reason not in _DEBOUNCE_REASONS:
+        return _invalidate_caches_immediate(reason, exclude=exclude)
+    with _LOCK:
+        _DEBOUNCE_STATE["pending"] = True
+        if reason:
+            _DEBOUNCE_STATE["reason"] = reason
+        if exclude:
+            prev = _DEBOUNCE_STATE.get("exclude") or ()
+            _DEBOUNCE_STATE["exclude"] = tuple(set(prev) | set(exclude))
+    _debounce_fire()
+    return {
+        "ok": True,
+        "reason": reason,
+        "generation": cache_generation(),
+        "invalidated": [],
+        "errors": {},
+        "debounced": True,
+    }
 
 
 def register_cache_invalidator(name: str, fn: Callable[[], None]) -> None:
@@ -60,11 +152,19 @@ def cache_generation() -> int:
 def invalidate_caches(reason: str = "", exclude=()) -> Dict[str, object]:
     """Drop every registered cache; returns a small report dict.
 
-    *exclude* names caches that must survive this reason (Paket D:
-    a level switch must not drop the VFS mount memo -- materialized
-    level files are installation-scoped and keyed by mount version,
-    so clearing it only forced a ~0.57 s archive rescan per switch).
+    VFS-related *reason* values are debounced via
+    :func:`schedule_invalidate_caches` unless
+    ``_LOCAL.immediate_vfs_invalidate`` is set (unit tests).
     """
+    if (reason in _DEBOUNCE_REASONS
+            and not getattr(_LOCAL, "running", False)
+            and not getattr(_LOCAL, "immediate_vfs_invalidate", False)):
+        return schedule_invalidate_caches(reason, exclude=exclude)
+    return _invalidate_caches_immediate(reason, exclude=exclude)
+
+
+def _invalidate_caches_immediate(reason: str = "", exclude=()) -> Dict[str, object]:
+    """Run all invalidators immediately (internal; tests may call directly)."""
     global _GENERATION
     if getattr(_LOCAL, "running", False):
         return {"ok": True, "reason": reason, "generation": cache_generation(),

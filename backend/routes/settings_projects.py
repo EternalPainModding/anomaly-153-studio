@@ -9,10 +9,12 @@ POST /api/settings/list_dirs, /api/settings/browse_dir,
 from __future__ import annotations
 
 from studio_context import ROOT
+import cache_registry
 import db0_vfs
 import project_scope
 import project_service
 import settings_service
+import studio_context
 import v010_core_service
 
 
@@ -79,6 +81,8 @@ def handle_post(handler, path, body) -> bool:
             return True
         vfs = db0_vfs.reload_global_vfs(
             saved.get("anomaly_path", ""), saved.get("mo2_path", ""))
+        cache_registry.flush_pending_invalidate_caches()
+        studio_context.refresh_file_indexes()
         v010_core_service.append_log(
             "INFO",
             f"Updated Studio paths: anomaly={saved.get('anomaly_path')} "

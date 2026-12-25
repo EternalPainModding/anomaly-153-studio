@@ -171,9 +171,12 @@ class TestObjectVisibility(Case):
         import json
         state = v010._default_state("default")
         state["placed_objects"] = [
-            {"id": "a", "level": "promzona", "hidden": True},
-            {"id": "b", "level": "promzona", "hidden": "yes"},
-            {"id": "c", "level": "promzona", "hidden": False},
+            {"id": "a", "level": "promzona", "name": "a",
+             "x": 0.0, "y": 0.0, "z": 0.0, "hidden": True},
+            {"id": "b", "level": "promzona", "name": "b",
+             "x": 0.0, "y": 0.0, "z": 0.0, "hidden": "yes"},
+            {"id": "c", "level": "promzona", "name": "c",
+             "x": 0.0, "y": 0.0, "z": 0.0, "hidden": False},
         ]
         autosave = (v010.PROJECTS_DIR / "default" / "autosave")
         autosave.mkdir(parents=True)
@@ -187,7 +190,8 @@ class TestObjectVisibility(Case):
         # Payload path rejects a non-boolean hidden outright.
         res = v010.save_autosave_payload({
             "placed_objects": [
-                {"id": "x", "hidden": "yes"}]})
+                {"id": "x", "level": "l01_escape", "name": "x",
+                 "x": 0.0, "y": 0.0, "z": 0.0, "hidden": "yes"}]})
         self.assertFalse(res["ok"], res)
         self.assertIn("hidden", str(res))
 

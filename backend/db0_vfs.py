@@ -1290,8 +1290,8 @@ def get_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str] =
             _GLOBAL_VFS = vfs
             _MOUNT_VERSION_CURRENT = mount_version(vfs)
             ensure_core_configs_mounted(vfs)
-            from cache_registry import invalidate_caches
-            invalidate_caches("vfs_path_change")
+            from cache_registry import schedule_invalidate_caches
+            schedule_invalidate_caches("vfs_path_change")
         return _GLOBAL_VFS
 
 
@@ -1312,8 +1312,12 @@ def reload_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str
         ensure_core_configs_mounted(vfs)
         # One central invalidation after the (single) VFS rebuild:
         # invalidators only drop in-memory caches, they never rescan.
-        from cache_registry import invalidate_caches
-        invalidate_caches("vfs_reload")
+        from cache_registry import _LOCAL, invalidate_caches
+        _LOCAL.immediate_vfs_invalidate = True
+        try:
+            invalidate_caches("vfs_reload")
+        finally:
+            _LOCAL.immediate_vfs_invalidate = False
         return vfs
 
 

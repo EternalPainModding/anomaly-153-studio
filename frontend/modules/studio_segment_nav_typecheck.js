@@ -1,72 +1,56 @@
 /**
- * Anomaly 1.5.3 Studio — Segment Nav X-Ray Pre-Flight Typecheck
+ * Anomaly 1.5.3 Studio — Segment Nav unified Pre-Flight check
  *
- * Extracted from `frontend/studio_segment_nav.js` (whole-file M2.3 split).
- *
- * Owns `triggerXrayPreFlightTypecheck()` — POST `/api/quests/typecheck` with
- * the 7-check payload (ltx_sections, dialogs_xml, task_manager, infoportions,
- * spawn_story_ids, patrol_graphs, script_syntax), renders the passed/failed
- * summary and error lines (5-line cap), and dispatches
- * `xrayTypecheckCompleted`.
- *
- * Imports `studioSegmentToast` (from `studio_segment_nav_toast.js`) as its
- * local `showStudioToast`, matching the IIFE-local binding the code had
- * before extraction. English (EN) only. Loads headless under Node (no DOM
- * access at import time).
+ * Wave 1: Tab 1 "Pre-Flight Check" uses the same VFS-backed engine as Tab 5
+ * (`POST /api/preflight`), not a separate exports/gamedata typechecker path.
  */
 
 import { studioSegmentToast as showStudioToast } from "./studio_segment_nav_toast.js";
 
 export async function triggerXrayPreFlightTypecheck() {
-  const autoStart = Boolean(document.getElementById('chkQuestAutoStart')?.checked);
   const activeLevel =
     (typeof window.currentLevel === 'string' && window.currentLevel) ||
     document.getElementById('currentLevelBadge')?.textContent?.trim() ||
     'l01_escape';
+  const project = window.activeStudioProjectId || 'default';
 
   try {
-    const resp = await fetch('/api/quests/typecheck', {
+    const resp = await fetch('/api/preflight', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        level: activeLevel,
-        auto_start_test_mode: autoStart,
-        checks: [
-          'ltx_sections',
-          'dialogs_xml',
-          'task_manager',
-          'infoportions',
-          'spawn_story_ids',
-          'patrol_graphs',
-          'script_syntax'
-        ]
-      })
+      body: JSON.stringify({ level: activeLevel, project }),
     });
     const data = await resp.json().catch(() => null);
-    if (!resp.ok || !data || !Array.isArray(data.checks)) {
+    if (!data || !Array.isArray(data.checks)) {
       throw new Error(window.studioBackendError(data, resp.status));
     }
     const summary = (data.summary && typeof data.summary === 'object') ? data.summary : {};
-    const checksCount = summary.total_checks ?? data.checks.length;
-    const passedCount = summary.passed_checks ?? data.checks.filter(c => c.ok).length;
-    const failedChecks = data.checks.filter(c => !c.ok);
-    const allErrorLines = Array.isArray(data.errors) ? data.errors : [];
-    // Paket AP: the 5-line cap was silent.
-    const errorLines = allErrorLines.slice(0, 5)
-      .map(e => `• ${e}`).join('\n')
-      + (allErrorLines.length > 5
-        ? `\n• … +${allErrorLines.length - 5} more error(s)` : '');
+    const checksRun = summary.checks_run ?? data.checks.length;
+    const checksPassed = summary.checks_passed
+      ?? data.checks.filter((c) => c.ok).length;
+    const failedDomains = data.checks.filter((c) => !c.ok)
+      .map((c) => c.domain || 'check');
+    const errorLines = (Array.isArray(data.errors) ? data.errors : [])
+      .slice(0, 5)
+      .map((e) => {
+        if (typeof e === 'string') return `• ${e}`;
+        const msg = e.message_en || e.message || e.code || JSON.stringify(e);
+        return `• ${msg}`;
+      })
+      .join('\n');
+    const more = (data.errors || []).length > 5
+      ? `\n• … +${data.errors.length - 5} more error(s)` : '';
     showStudioToast(
-      `X-Ray Pre-Flight Typecheck (${passedCount}/${checksCount} Checks OK)`,
+      `Unified Pre-Flight (${checksPassed}/${checksRun} checks passed)`,
       data.ok
-        ? `All checks passed for level "${activeLevel}" (${summary.warning_count ?? 0} warnings).`
-        : `Failed: ${failedChecks.map(c => c.id || c.name || 'check').join(', ') || 'unknown'}` +
-          (errorLines ? `\n${errorLines}` : '') +
-          (data.error ? `\n${data.error}` : ''),
+        ? `All pre-flight domains passed for level "${activeLevel}" (${summary.warn_count ?? 0} warnings).`
+        : `Blocked: ${failedDomains.join(', ') || 'unknown'}`
+          + (errorLines ? `\n${errorLines}${more}` : '')
+          + (data.error ? `\n${data.error}` : ''),
       !data.ok
     );
     window.dispatchEvent(new CustomEvent('xrayTypecheckCompleted', { detail: data }));
   } catch (err) {
-    showStudioToast('X-Ray Pre-Flight Typecheck Warning', String(err.message || err), true);
+    showStudioToast('Unified Pre-Flight Warning', String(err.message || err), true);
   }
 }

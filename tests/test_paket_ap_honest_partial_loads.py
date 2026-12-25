@@ -230,7 +230,8 @@ class TestSilentCaps(unittest.TestCase):
     def test_typecheck_error_cap_named(self):
         seg = read("modules/studio_segment_nav_typecheck.js")
         self.assertIn("more error(s)", seg)
-        self.assertIn("allErrorLines.length > 5", seg)
+        self.assertIn("/api/preflight", seg)
+        self.assertIn("data.errors", seg)
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).

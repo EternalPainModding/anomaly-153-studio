@@ -9,6 +9,7 @@ re-exported through `autosave_service`.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -116,6 +117,59 @@ MAX_PLACED_SCALE = 20.0
 MAX_GROUP_STATE_LEVELS = 256
 MAX_GROUPS_PER_LEVEL = 512
 GROUP_NAME_MAX = 64
+
+
+def _sanitize_placed_objects(raw: Any) -> List[Dict[str, Any]]:
+    """Drop malformed placed-object stubs on load (Wave 1).
+
+    A valid entry needs id, level, name, and numeric x/y/z.  Broken
+    autosave fixtures (e.g. ``{"id": "o1"}`` only) must not poison every
+    map or fail spawn/load checks for the whole project.
+    """
+    clean: List[Dict[str, Any]] = []
+    if not isinstance(raw, list):
+        return clean
+    for obj in raw:
+        if not isinstance(obj, dict):
+            continue
+        oid = obj.get("id")
+        if not isinstance(oid, str) or not oid.strip():
+            continue
+        level = obj.get("level")
+        if not isinstance(level, str) or not level.strip():
+            continue
+        name = obj.get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        try:
+            x = float(obj.get("x"))
+            y = float(obj.get("y"))
+            z = float(obj.get("z"))
+        except (TypeError, ValueError):
+            continue
+        if not all(math.isfinite(v) for v in (x, y, z)):
+            continue
+        scale_raw = obj.get("scale", 1.0)
+        try:
+            scale = float(scale_raw)
+        except (TypeError, ValueError):
+            scale = 1.0
+        if not MIN_PLACED_SCALE <= scale <= MAX_PLACED_SCALE:
+            scale = 1.0
+        entry = dict(obj)
+        entry["id"] = oid.strip()
+        entry["level"] = level.strip()
+        entry["name"] = name.strip()
+        entry["x"], entry["y"], entry["z"] = x, y, z
+        entry["scale"] = scale
+        grp = entry.get("group")
+        if grp is not None:
+            entry["group"] = grp.strip()[:GROUP_NAME_MAX] \
+                if isinstance(grp, str) else ""
+        if entry.get("hidden") is not True:
+            entry.pop("hidden", None)
+        clean.append(entry)
+    return clean[:MAX_PLACED_OBJECTS]
 
 
 def _sanitize_placed_group_state(raw: Any) -> Dict[str, Any]:

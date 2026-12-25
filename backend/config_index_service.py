@@ -533,10 +533,24 @@ def _collect_loose(root: Path, origin: str,
         origins[rel] = origin
 
 
+def _priority_vfs_config_keys(vfs: Any) -> List[str]:
+    """Core vanilla anchors first so completeness is honest on full mounts."""
+    keys: List[str] = []
+    for anchor in _CORE_ANCHORS:
+        keys.append(f"configs/{anchor}")
+    for kind_anchors in _KIND_ANCHORS.values():
+        for anchor in kind_anchors:
+            keys.append(f"configs/{anchor}")
+    entries = getattr(vfs, "entries", {}) or {}
+    present = {k for k in keys if k in entries}
+    return sorted(present)
+
+
 def _collect_vfs(vfs: Any, texts: Dict[str, str],
                  origins: Dict[str, str], skipped: List[str],
                  budget: List[int],
-                 skipped_counter: Optional[List[int]] = None) -> None:
+                 skipped_counter: Optional[List[int]] = None,
+                 only_keys: Optional[List[str]] = None) -> None:
     if skipped_counter is None:
         skipped_counter = [len(skipped)]
     entries = getattr(vfs, "entries", {}) or {}
@@ -544,7 +558,11 @@ def _collect_vfs(vfs: Any, texts: Dict[str, str],
         _note_skipped(skipped, skipped_counter,
                       "VFS entry table is not an object")
         return
-    for key in sorted(k for k in entries if isinstance(k, str)):
+    if only_keys is not None:
+        vfs_keys = [k for k in only_keys if k in entries]
+    else:
+        vfs_keys = sorted(k for k in entries if isinstance(k, str))
+    for key in vfs_keys:
         if key.startswith("configs/") and \
                 key.endswith((".ltx", ".xml")):
             rel = key[len("configs/"):]
@@ -657,6 +675,13 @@ def config_index(force: bool = False,
         _collect_loose(Path(vfs.anomaly_path) / "gamedata", "loose",
                        texts, origins, skipped, budget,
                        skipped_counter)
+    # Always read vanilla anchor configs before the bulk VFS walk so a
+    # full Anomaly install is not mislabeled addon/partial when the file
+    # cap is hit mid-scan.
+    _collect_vfs(
+        vfs, texts, origins, skipped, budget, skipped_counter,
+        only_keys=_priority_vfs_config_keys(vfs),
+    )
     _collect_vfs(vfs, texts, origins, skipped, budget,
                  skipped_counter)
     index = build_index_from_texts(

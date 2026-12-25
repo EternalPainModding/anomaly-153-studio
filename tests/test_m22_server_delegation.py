@@ -87,6 +87,7 @@ class TestServerDelegatesToRoutes(unittest.TestCase):
             ("/api/spawn_load_check", routes.export_preflight),
             ("/api/pack_db", routes.export_preflight),
             ("/api/projects/create", routes.settings_projects),
+            ("/api/settings/browse_dir", routes.settings_projects),
             ("/api/map/generate_smart_terrain", routes.studio_catalog),
             ("/api/landscape/preset", routes.landscape_routes),
         ]

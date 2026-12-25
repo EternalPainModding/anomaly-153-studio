@@ -349,6 +349,10 @@ def run_spawn_and_load_check(
         category="spawn_check",
     )
 
+    blockers = [
+        c.get("msg_en") or c.get("code", "FAIL")
+        for c in checks if c.get("status") == "FAIL"
+    ]
     return {
         "ok": fail_cnt == 0,
         "level": level,
@@ -359,4 +363,9 @@ def run_spawn_and_load_check(
         "fail_count": fail_cnt,
         "elapsed_ms": elapsed_ms,
         "checks": checks,
+        "blockers": blockers,
+        "warnings": [
+            c.get("msg_en") or c.get("code", "WARN")
+            for c in checks if c.get("status") == "WARN"
+        ],
     }
