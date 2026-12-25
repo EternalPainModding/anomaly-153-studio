@@ -97,7 +97,7 @@ export function renderAddonsPanel(addons) {
         <div style="font-size:11px;color:var(--text-muted);">Path: <code>${escapeHtml(a.path)}</code> ${a.source_path ? ' | Source: <code>' + escapeHtml(a.source_path) + '</code>' : ''}</div>
       </div>
       <span style="font-size:11px;padding:3px 8px;border-radius:4px;background:${a.ready ? 'rgba(169,178,135,0.18)' : 'rgba(197,138,58,0.18)'};color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">
-        ${a.ready ? 'READY (' + a.levels_count + ' Levels)' : 'SEPARATED / MODULAR'}
+        ${a.ready ? 'READY (' + a.levels_count + ' Levels)' : 'NOT MOUNTED — set Anomaly path in Paths & Settings'}
       </span>
     `;
     container.appendChild(row);

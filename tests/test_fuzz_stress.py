@@ -160,6 +160,24 @@ def _free_port():
         return sock.getsockname()[1]
 
 
+def _minimal_level_ai_bytes():
+    """Tiny valid level.ai (v13, rec_size 25) for hermetic placement stress."""
+    import struct
+    nodes = [(2, 3, 0x8000), (8, 8, 0x4000)]
+    header = struct.pack(
+        "<IIffffffff", 13, len(nodes), 1.0, 10.0,
+        0.0, 0.0, 0.0, 10.0, 10.0, 10.0)
+    header = header.ljust(56, b"\x00")
+    body = b""
+    for row, col, packed_y in nodes:
+        rec = bytearray(25)
+        packed_xz = row * 11 + col
+        struct.pack_into("<I", rec, 19, packed_xz)
+        struct.pack_into("<H", rec, 23, packed_y)
+        body += bytes(rec)
+    return header + body
+
+
 class TestParallelRequests(unittest.TestCase):
     def test_parallel_placement_and_reads(self):
         port = _free_port()
@@ -172,6 +190,9 @@ class TestParallelRequests(unittest.TestCase):
                 except (OSError, NotImplementedError):
                     self.skipTest("symlinks unavailable")
             (root / "projects").mkdir()
+            lvl_dir = root / ".studio_cache" / "vfs_mount" / "levels" / "l01_escape"
+            lvl_dir.mkdir(parents=True, exist_ok=True)
+            (lvl_dir / "level.ai").write_bytes(_minimal_level_ai_bytes())
             env = dict(os.environ,
                        ANOMALY_STUDIO_ROOT=str(root),
                        ANOMALY_STUDIO_PORT=str(port),

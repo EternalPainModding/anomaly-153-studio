@@ -362,6 +362,9 @@
       window.showStudioToast?.(".db0 export module not loaded", true);
       return { ok: false, error: "project_actions module not loaded" };
     }
+    if (arguments.length === 0) {
+      return pa.openExportDb0Modal();
+    }
     return pa.openExportDb0Modal(customProjId, customArchiveName);
   };
 

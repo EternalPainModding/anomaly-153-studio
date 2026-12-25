@@ -47,8 +47,8 @@ The editor shell (`frontend/index.html`, served by `backend/server.py` on `http:
 | `ltx` | 4. LTX Config Editor | Browse LTX configs, edit project overrides, save LTX files, view validation conflicts and diffs, DLTX override rules. |
 | `pack` | 5. .db0 Export & Spawn Check | Run pre-flight checks (quests, spawns, bundle, assets), build & verify a `.db0` archive, and build a pre-flight-gated MO2 `.zip`. |
 | `howto` | 6. Handbook & Shortcuts | In-app keyboard-shortcut overview and editor handbook. |
-| `particles` | 7. Particle Editor | Particle preview (2D approximation, local only — not a `particles.xr` editor; nothing is written to the game). |
-| `sdk07` | 8. Shaders, PPE & Engine Assets | Read-only preview of engine-asset indexes (shaders, PPE, etc.). The Validator sub-tab reports unavailability honestly (backend 503) instead of faking results. |
+
+The default header shows these **six** tabs. Optional **Experimental Labs** tabs (Particle Editor, Shaders/PPE/SDK 0.7 preview) appear only when you enable *Show experimental labs* in **Paths & Settings**; they are preview/local-only and are not part of the default workflow.
 
 - **Tab 1 — Story, Dialog & Quest Builder:** Create or edit quests and NPC dialogs in a visual node graph, edit conditions in the right-hand Inspector, or pick 3D target coordinates directly from the map.
 - **Tab 2 — World (3D Map & Spawn Editor):** Pick any Anomaly level (e.g. `l01_escape`), click any 3D object or spawn to inspect it, or place new objects with **Snap to Ground (`G`)** and **Surface Normal (`N`)**.

@@ -29,8 +29,8 @@ The header shows the app title **S.T.A.L.K.E.R. ANOMALY 1.5.3 STUDIO** with the 
 | `ltx` | 4. LTX Config Editor | Browse LTX configs, edit project overrides, save LTX files, view validation conflicts and diffs. |
 | `pack` | 5. .db0 Export & Spawn Check | Build and verify a `.db0` archive, run pre-flight checks, build a MO2-ready `.zip`. |
 | `howto` | 6. Handbook & Shortcuts | In-app keyboard-shortcut overview and editor handbook. |
-| `particles` | 7. Particle Editor | Particle preview (2D approximation, local only — not a `particles.xr` editor; nothing is written to the game). |
-| `sdk07` | 8. Shaders, PPE & Engine Assets | Read-only preview of engine-asset indexes. The Validator sub-tab reports unavailability honestly (backend 503) instead of faking results. |
+
+The default header shows these **six** tabs. Optional **Experimental Labs** tabs (Particle Editor, Shaders/PPE/SDK 0.7 preview) appear only when you enable *Show experimental labs* in **Paths & Settings**; they are preview/local-only and are not part of the default workflow.
 
 Only **English (EN)** is available as the UI language; the language switcher shows `EN` only. Game-data parsing (cp1251/Cyrillic `.xml`/`.ltx` for vanilla Anomaly 1.5.3) is unchanged — only Studio UI strings are English.
 

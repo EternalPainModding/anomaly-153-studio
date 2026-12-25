@@ -347,8 +347,8 @@ def gvid_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape") -
                     })
                     if not is_valid:
                         errors.append(
-                            f"[gvid_check] scripts/{sf.name}:{lineno}: Ungültige GVID {gval} "
-                            f"(gehört zu Level '{actual_lvl}', nicht zu '{resolved_lvl}')."
+                            f"[gvid_check] scripts/{sf.name}:{lineno}: Invalid GVID {gval} "
+                            f"(belongs to level '{actual_lvl}', not '{resolved_lvl}')."
                         )
 
     # 1b. Check gamedata/configs/**/*.ltx
@@ -374,8 +374,8 @@ def gvid_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape") -
                     })
                     if not is_valid:
                         errors.append(
-                            f"[gvid_check] {rel_path}:{lineno}: Ungültige GVID {gval} "
-                            f"(gehört zu Level '{actual_lvl}', nicht zu '{resolved_lvl}')."
+                            f"[gvid_check] {rel_path}:{lineno}: Invalid GVID {gval} "
+                            f"(belongs to level '{actual_lvl}', not '{resolved_lvl}')."
                         )
 
     if unverifiable_gvids:
@@ -413,7 +413,7 @@ def _collect_dialogs_from_xml_with_includes(
     if visited is None:
         visited = set()
     if depth > MAX_INCLUDE_DEPTH:
-        return set(), [f"{xml_path.name} -> #include-Kette tiefer als {MAX_INCLUDE_DEPTH} (Parser-Cap)"]
+        return set(), [f"{xml_path.name} -> #include chain deeper than {MAX_INCLUDE_DEPTH} (parser cap)"]
     resolved = xml_path.resolve()
     if resolved in visited or not xml_path.is_file():
         return set(), []
@@ -421,7 +421,7 @@ def _collect_dialogs_from_xml_with_includes(
 
     raw = read_text_capped(xml_path, encoding="cp1251")
     if raw is None:
-        return set(), [f"{xml_path.name} -> Datei zu gross/unlesbar (Parser-Cap)"]
+        return set(), [f"{xml_path.name} -> file too large or unreadable (parser cap)"]
     raw_no_comments = strip_xml_comments(raw)
 
     dialog_ids = set(
@@ -444,7 +444,7 @@ def _collect_dialogs_from_xml_with_includes(
             dialog_ids.update(sub_ids)
             missing_includes.extend(sub_missing)
         else:
-            missing_includes.append(f"{xml_path.name} -> #include \"{inc}\" (Datei existiert nicht)")
+            missing_includes.append(f"{xml_path.name} -> #include \"{inc}\" (file does not exist)")
 
     return dialog_ids, missing_includes
 
@@ -499,12 +499,14 @@ def dialog_xml_include_check(gamedata_dir: Union[str, Path], level_name: str = "
                 ids, miss_inc = _collect_dialogs_from_xml_with_includes(px_mod, gd_configs)
                 reachable_ids.update(ids)
                 for mi in miss_inc:
-                    errors.append(f"[dialog_xml_include_check] Fehlende #include-Datei in {mi}")
+                    errors.append(f"[dialog_xml_include_check] Missing #include file in {mi}")
 
         if not found_primary and registered_dialogs:
             errors.append(
-                f"[dialog_xml_include_check] '{primary_xml_names[0]}' fehlt in 'gamedata/configs/gameplay/' "
-                f"(CXML_IdToIndex<CPhraseDialog>::GetById benötigt dialogs_{short_lvl}.xml inkl. #include)."
+                f"[dialog_xml_include_check] '{primary_xml_names[0]}' is missing in "
+                f"'gamedata/configs/gameplay/' "
+                f"(CXML_IdToIndex<CPhraseDialog>::GetById requires dialogs_{short_lvl}.xml "
+                "including #include chain)."
             )
 
     # Also collect vanilla unpacked dialog IDs for dialogs_<short_lvl>.xml
@@ -524,17 +526,18 @@ def dialog_xml_include_check(gamedata_dir: Union[str, Path], level_name: str = "
         elif did in all_mod_gp_ids:
             reg["ok"] = False
             errors.append(
-                f"[dialog_xml_include_check] Dialog '{did}' (aus {reg['script']}:{reg['line']}) "
-                f"ist zwar in '{all_mod_gp_ids[did]}' definiert, wird aber NICHT über "
-                f"'gamedata/configs/gameplay/{primary_xml_names[0]}' (oder #include) eingebunden -> "
-                f"Crash in CXML_IdToIndex<CPhraseDialog>::GetById!"
+                f"[dialog_xml_include_check] Dialog '{did}' (from {reg['script']}:{reg['line']}) "
+                f"is defined in '{all_mod_gp_ids[did]}' but is NOT reachable via "
+                f"'gamedata/configs/gameplay/{primary_xml_names[0]}' (or #include) -> "
+                "engine crash in CXML_IdToIndex<CPhraseDialog>::GetById!"
             )
         else:
             reg["ok"] = False
             errors.append(
-                f"[dialog_xml_include_check] Dialog '{did}' (registriert in {reg['script']}:{reg['line']}) "
-                f"wurde in keiner gamedata/configs/gameplay/dialogs_{short_lvl}.xml gefunden -> "
-                f"Crash in CXML_IdToIndex<CPhraseDialog>::GetById!"
+                f"[dialog_xml_include_check] Dialog '{did}' (registered in "
+                f"{reg['script']}:{reg['line']}) was not found in any "
+                f"gamedata/configs/gameplay/dialogs_{short_lvl}.xml -> "
+                "engine crash in CXML_IdToIndex<CPhraseDialog>::GetById!"
             )
 
     return {
@@ -617,12 +620,12 @@ def lua_callback_check(gamedata_dir: Union[str, Path], level_name: str = "l01_es
                         if not (mod_script and mod_script.is_file()) and not (unp_script and unp_script.is_file()):
                             errors.append(
                                 f"[lua_callback_check] {rel_xml}: <{tag_type}>{mod_name}.{func_name}</{tag_type}> "
-                                f"verweist auf fehlendes Skript 'gamedata/scripts/{mod_name}.script'."
+                                f"references missing script 'gamedata/scripts/{mod_name}.script'."
                             )
                         else:
                             errors.append(
                                 f"[lua_callback_check] {rel_xml}: <{tag_type}>{mod_name}.{func_name}</{tag_type}> "
-                                f"verweist auf fehlende Funktion 'function {func_name}(' in '{mod_name}.script'."
+                                f"references missing function 'function {func_name}(' in '{mod_name}.script'."
                             )
 
     return {
@@ -727,7 +730,7 @@ def string_table_check(gamedata_dir: Union[str, Path], level_name: str = "l01_es
                 })
                 if not ok:
                     errors.append(
-                        f"[string_table_check] {rel_xml}: <text>{tid}</text> fehlt in "
+                        f"[string_table_check] {rel_xml}: <text>{tid}</text> is missing from "
                         f"'gamedata/configs/text/eng/*.xml'."
                     )
 
@@ -758,7 +761,7 @@ def string_table_check(gamedata_dir: Union[str, Path], level_name: str = "l01_es
                     if not ok:
                         errors.append(
                             f"[string_table_check] {rel_ltx}:{lineno} ({key_name} = {sid}): "
-                            f"String-ID '{sid}' fehlt in 'gamedata/configs/text/eng/*.xml'."
+                            f"String-ID '{sid}' is missing from 'gamedata/configs/text/eng/*.xml'."
                         )
 
     return {
@@ -824,8 +827,8 @@ def ogf_visual_check(gamedata_dir: Union[str, Path], level_name: str = "l01_esca
                             unp_path, mod_path, exc_info=True,
                         )
                         warnings.append(
-                            f"[ogf_visual_check] Konnte '{vis_norm}' nicht automatisch nach "
-                            f"gamedata/meshes/ kopieren: {exc}"
+                            f"[ogf_visual_check] Could not auto-copy '{vis_norm}' to "
+                            f"gamedata/meshes/: {exc}"
                         )
 
                 ok = exists_unpacked or exists_mod
@@ -840,8 +843,8 @@ def ogf_visual_check(gamedata_dir: Union[str, Path], level_name: str = "l01_esca
 
                 if not ok:
                     errors.append(
-                        f"[ogf_visual_check] {rel_ltx}:{lineno}: OGF-Mesh '{vis_norm}' existiert weder in "
-                        f"'{UNPACKED_MESHES_DIR}' noch in 'gamedata/meshes/' -> Engine-Crash beim Spawnen!"
+                        f"[ogf_visual_check] {rel_ltx}:{lineno}: OGF mesh '{vis_norm}' exists in neither "
+                        f"'{UNPACKED_MESHES_DIR}' nor 'gamedata/meshes/' -> engine crash on spawn!"
                     )
 
     return {
@@ -893,13 +896,15 @@ def pickup_callback_check(gamedata_dir: Union[str, Path], level_name: str = "l01
     if script_files:
         if not has_any_item_take:
             errors.append(
-                "[pickup_callback_check] Kein Skript in 'gamedata/scripts/*.script' registriert "
-                "'actor_on_item_take' (benötigt, damit Quest-Item-Pickups sofort unabhängig vom Level weiterschalten)."
+                "[pickup_callback_check] No script in 'gamedata/scripts/*.script' registers "
+                "'actor_on_item_take' (required so quest item pickups advance immediately, "
+                "independent of level)."
             )
         if not has_any_story_reg:
             errors.append(
-                "[pickup_callback_check] Kein Skript in 'gamedata/scripts/*.script' nutzt "
-                "'story_objects.register' (benötigt für zuverlässige Story-ID-Registrierung von gespawnten Quest-Objekten)."
+                "[pickup_callback_check] No script in 'gamedata/scripts/*.script' uses "
+                "'story_objects.register' (required for reliable story-id registration "
+                "of spawned quest objects)."
             )
 
     return {
@@ -946,13 +951,13 @@ def alao_lua_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape
                     elif ch in pairs:
                         if not stack or stack[-1][0] != pairs[ch]:
                             file_errs.append(
-                                f"[alao_lua_check] scripts/{sf.name}:{lineno}: Unbalancierte Klammer '{ch}'."
+                                f"[alao_lua_check] scripts/{sf.name}:{lineno}: Unbalanced bracket '{ch}'."
                             )
                         else:
                             stack.pop()
             for op_ch, op_line in stack:
                 file_errs.append(
-                    f"[alao_lua_check] scripts/{sf.name}:{op_line}: Nicht geschlossene Klammer '{op_ch}'."
+                    f"[alao_lua_check] scripts/{sf.name}:{op_line}: Unclosed bracket '{op_ch}'."
                 )
 
             # 7b. Lua block keyword balance (function / if / do / repeat vs end / until)
@@ -973,11 +978,13 @@ def alao_lua_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape
 
             if open_blocks != 0:
                 file_errs.append(
-                    f"[alao_lua_check] scripts/{sf.name}: Lua-Block-Imbalance (function/if/do vs. end Differenz = {open_blocks:+d})."
+                    f"[alao_lua_check] scripts/{sf.name}: Lua block imbalance "
+                    f"(function/if/do vs end difference = {open_blocks:+d})."
                 )
             if repeat_blocks != 0:
                 file_errs.append(
-                    f"[alao_lua_check] scripts/{sf.name}: Lua repeat/until-Imbalance (Differenz = {repeat_blocks:+d})."
+                    f"[alao_lua_check] scripts/{sf.name}: Lua repeat/until imbalance "
+                    f"(difference = {repeat_blocks:+d})."
                 )
 
             # 7c. db.actor caching check
@@ -987,16 +994,16 @@ def alao_lua_check(gamedata_dir: Union[str, Path], level_name: str = "l01_escape
             )
             if db_actor_hits > 2 and not has_local_actor_cache:
                 file_warns.append(
-                    f"[alao_lua_check] scripts/{sf.name}: 'db.actor' wird {db_actor_hits}x ohne lokales Caching "
-                    f"('local actor = db.actor') aufgerufen (ALAO Performance-Hinweis)."
+                    f"[alao_lua_check] scripts/{sf.name}: 'db.actor' is used {db_actor_hits} times "
+                    "without local caching ('local actor = db.actor') (ALAO performance hint)."
                 )
 
             # 7d. table.insert check
             table_insert_hits = len(re.findall(r"\btable\.insert\s*\(", clean_code))
             if table_insert_hits > 0:
                 file_warns.append(
-                    f"[alao_lua_check] scripts/{sf.name}: 'table.insert' wird {table_insert_hits}x verwendet "
-                    f"(ALAO-Empfehlung: 't[#t + 1] = v' für schnelleren LuaJIT-Zugriff)."
+                    f"[alao_lua_check] scripts/{sf.name}: 'table.insert' is used {table_insert_hits} times "
+                    "(ALAO recommendation: use 't[#t + 1] = v' for faster LuaJIT access)."
                 )
 
             errors.extend(file_errs)

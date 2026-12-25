@@ -78,7 +78,7 @@ def handle_object_ops(
                 f"{autosave_service.MAX_PLACED_SCALE:g} (editor-only factor; the engine "
                 "spawn has no scale, objects spawn at scale 1 in-game)")
         lvid = _placement_int(body, "lvid", 0, problems)
-        gvid = _placement_int(body, "gvid", 362, problems)
+        gvid = _placement_int(body, "gvid", 0, problems)
         story_id = _placement_str(body, "story_id", "", problems)
         # Paket I: editor group/layer name for placed objects.  Free
         # text label persisted with the object (state autosave); the
@@ -110,37 +110,67 @@ def handle_object_ops(
                 return _group_locked_error(
                     level, group, "placing into it")
         # Foreign callback: never call it under autosave_service._STATE_LOCK.
+        ai_resolved = False
+        ai_mount_error = None
         if find_nearest_ai_fn:
             try:
                 ai_res = find_nearest_ai_fn(level, x, y, z)
                 if isinstance(ai_res, dict):
-                    if "level_vertex_id" in ai_res:
-                        lvid = int(ai_res["level_vertex_id"])
-                    elif "vertex_id" in ai_res:
-                        lvid = int(ai_res["vertex_id"])
-                    if "game_vertex_id" in ai_res:
-                        gvid = int(ai_res["game_vertex_id"])
-                    if body.get("snap_to_ai_y", False):
-                        cand = None
-                        if "node_pos" in ai_res and len(ai_res["node_pos"]) >= 2:
-                            cand = float(ai_res["node_pos"][1])
-                        elif "y" in ai_res:
-                            cand = float(ai_res["y"])
-                        if cand is not None and math.isfinite(cand):
-                            y = round(cand, 3)
-            except Exception:
+                    if ai_res.get("error"):
+                        ai_mount_error = str(ai_res["error"])
+                    else:
+                        if "level_vertex_id" in ai_res:
+                            lvid = int(ai_res["level_vertex_id"])
+                            ai_resolved = True
+                        elif "vertex_id" in ai_res:
+                            lvid = int(ai_res["vertex_id"])
+                            ai_resolved = True
+                        if "game_vertex_id" in ai_res:
+                            gvid = int(ai_res["game_vertex_id"])
+                        if body.get("snap_to_ai_y", False):
+                            cand = None
+                            if "node_pos" in ai_res and len(ai_res["node_pos"]) >= 2:
+                                cand = float(ai_res["node_pos"][1])
+                            elif "y" in ai_res:
+                                cand = float(ai_res["y"])
+                            if cand is not None and math.isfinite(cand):
+                                y = round(cand, 3)
+            except Exception as exc:
+                ai_mount_error = f"AI lookup failed ({type(exc).__name__})"
                 logger.debug(
                     "find_nearest_ai_fn failed for placement on %s",
                     level, exc_info=True,
                 )
+        if find_nearest_ai_fn and ai_mount_error:
+            return make_error_response(
+                "LEVEL_AI_NOT_MOUNTED",
+                f"Cannot place on '{level}': level AI/NavMesh data is not mounted "
+                f"({ai_mount_error}). Set the Anomaly path in Paths & Settings and "
+                "reload the level. Nothing was placed.",
+                f"Размещение на '{level}' невозможно: level.ai не смонтирован "
+                f"({ai_mount_error}).")
+        if find_nearest_ai_fn and not ai_resolved:
+            return make_error_response(
+                "LEVEL_AI_NOT_MOUNTED",
+                f"Cannot place on '{level}': could not resolve AI vertex ids for "
+                "this position (level.ai missing or unreadable). Nothing was placed.",
+                f"Размещение на '{level}' невозможно: не удалось получить AI vertex "
+                "ids (level.ai отсутствует или не читается).")
         # M3.2 CFORM/terrain snapping: when requested, snap the placed
-        # object's y to the level ground height at (x, z).  The provider
-        # is optional; when absent or failing, the original y is kept
-        # honestly (no invented terrain).
+        # object's y to the level ground height at (x, z).  Refuse when
+        # CFORM is missing instead of keeping a guessed y.
         if body.get("snap_to_ground") and get_ground_height_fn is not None:
             ground_y = _snap_y_to_ground(level, x, z, get_ground_height_fn)
             if ground_y is not None:
                 y = round(ground_y, 3)
+            else:
+                return make_error_response(
+                    "LEVEL_CFORM_NOT_MOUNTED",
+                    f"Cannot place on '{level}': level CFORM/terrain is not mounted "
+                    f"at ({x}, {z}). Set the Anomaly path in Paths & Settings and "
+                    "reload the level. Nothing was placed.",
+                    f"Размещение на '{level}' невозможно: level.cform не смонтирован "
+                    f"в точке ({x}, {z}).")
         with autosave_service._STATE_LOCK:
             # Re-check under the lock: the group may have been
             # locked (or the cap reached) during the AI callback.
