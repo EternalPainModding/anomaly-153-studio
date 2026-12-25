@@ -130,7 +130,7 @@ class TestExportDb0StringTableExport(unittest.TestCase):
             mock.patch("project_service.load_manifest", return_value={}),
             mock.patch("project_service.save_manifest"),
             mock.patch("project_service.generate_lua_spawn_script",
-                       return_value={"ok": False}),
+                       return_value={"ok": True, "lua_code": "", "script_rel": ""}),
         ]
         for p in self._patches:
             p.start()

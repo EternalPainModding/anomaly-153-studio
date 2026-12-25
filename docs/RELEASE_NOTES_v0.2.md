@@ -58,7 +58,7 @@ The editor shell (`frontend/index.html`, served by `backend/server.py` on `http:
 
 ## Verification
 
-- `python3 -m unittest discover -s tests` → **1516 ran, OK (skipped=4)**.
+- `python3 -m unittest discover -s tests` → **1545 ran, OK (skipped=22)**.
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**.
 - `node --check frontend/*.js frontend/modules/*.js` → exit 0.
 

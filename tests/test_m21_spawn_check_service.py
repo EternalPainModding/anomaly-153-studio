@@ -293,6 +293,15 @@ class TestSpawnCheckServiceModule(unittest.TestCase):
         self.assertEqual(len(w), 1)
         self.assertEqual(w[0]["status"], "WARN")
 
+    def test_placed_object_malformed_lvid_warns_without_crash(self):
+        self._place(mesh="static/mesh.ogf", lvid="not_a_number")
+        self._mount(entries={"meshes/static/mesh.ogf": _FakeEntry("x", 1)})
+        res = scs.run_spawn_and_load_check({})
+        bad = [c for c in res["checks"] if c["code"] == "SPAWN_LVID_INVALID"]
+        self.assertEqual(len(bad), 1)
+        self.assertEqual(bad[0]["status"], "WARN")
+        self.assertIn("not_a_number", bad[0]["msg_en"])
+
     def test_placed_object_valid_passes(self):
         self._place(mesh="static/mesh.ogf", lvid=7, gvid=123)
         self._mount(entries={"meshes/static/mesh.ogf": _FakeEntry("x", 1)})

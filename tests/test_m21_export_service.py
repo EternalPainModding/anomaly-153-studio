@@ -298,6 +298,9 @@ class TestExportEndToEnd(unittest.TestCase):
         self.assertIn("configs/misc/task/tm_mod.ltx", gen)
         self.assertIn("configs/text/eng/st_mod.xml", gen)
         self.assertIn("configs/text/rus/st_mod.xml", gen)
+        st_text = st_eng.read_bytes().decode("cp1251", errors="replace")
+        self.assertIn("v0.2.0-alpha", st_text)
+        self.assertIn("EternalPain", st_text)
 
     def test_mod_name_sanitized_and_default_archive_name(self):
         res = self._export({"gq": {"title_text": "G", "title_id": "t",
@@ -447,6 +450,60 @@ class TestExportEndToEnd(unittest.TestCase):
             "anomaly_export_stage_*"))
         self.assertEqual(leftovers, [],
                          f"staging dirs left behind: {leftovers}")
+
+    # --- v0.2 polish regressions -------------------------------------------
+
+    def test_lua_generation_failure_blocks_export(self):
+        self._mock_lua.return_value = {
+            "ok": False,
+            "code": "CORRUPT_AUTOSAVE_STATE",
+            "error": "Autosave corrupt",
+        }
+        res = self._export({"gq": {"title_text": "G", "title_id": "t",
+                                   "descr_id": "d"}}, force=True)
+        self.assertFalse(res.get("ok"))
+        self.assertEqual(res.get("code"), "CORRUPT_AUTOSAVE_STATE")
+        self.assertFalse((self.exp_dir / "zzz_mod.db0").exists())
+
+    def test_archive_name_truncation_emits_warning(self):
+        long_base = "z" * 130
+        res = self._export(
+            {"gq": {"title_text": "G", "title_id": "t", "descr_id": "d"}},
+            archive_name=f"{long_base}.db0",
+        )
+        self.assertTrue(res.get("ok"), res)
+        self.assertLessEqual(len(res["archive_name"]), 128 + len(".db0"))
+        codes = [w.get("code") for w in res["validation"]["warnings"]]
+        self.assertIn("ARCHIVE_NAME_TRUNCATED", codes)
+
+    def test_deploy_copy_io_error_returns_structured_payload(self):
+        import export_db0
+        import atomic_io
+
+        self._mock_settings.return_value = {
+            "anomaly_path": str(self.root / "anomaly"),
+            "mo2_path": "",
+            "addons_input_path": "",
+            "mods_output_path": "",
+        }
+        (self.root / "anomaly" / "mods").mkdir(parents=True)
+        real_atomic = atomic_io.atomic_copy_file
+
+        def flaky_atomic(src, dest, **kwargs):
+            dest_s = str(dest)
+            if "/mods/" in dest_s.replace("\\", "/") and "anomaly" in dest_s:
+                raise PermissionError("deploy denied")
+            return real_atomic(src, dest, **kwargs)
+
+        with mock.patch.object(export_db0, "atomic_copy_file",
+                               side_effect=flaky_atomic):
+            res = self._export(deploy_target="anomaly_mods")
+        self.assertFalse(res.get("ok"))
+        self.assertEqual(res.get("code"), "DEPLOY_COPY_FAILED")
+        self.assertEqual(res.get("http_status"), 200)
+        self.assertTrue((self.exp_dir / "zzz_mod.db0").is_file())
+        self.assertIn("exports_archive", res)
+        self.assertTrue(res.get("deploy_failures"))
 
     # --- Deploy ------------------------------------------------------------
 
