@@ -43,6 +43,17 @@ BASE_URL = os.environ.get("ANOMALY_STUDIO_BASE_URL", DEFAULT_BASE_URL).rstrip("/
 
 FORBIDDEN_WORDS = re.compile(r"\b(GAMMA|OP-2\.2|OLR\s*3\.0)\b")
 UMLAUT_PATTERN = re.compile(r"[A-Za-zÄÖÜäöüß]*[ÄÖÜäöüß][A-Za-zÄÖÜäöüß]*")
+# Common German tokens in user-facing English strings (typechecker / pre-flight).
+GERMAN_HINT_WORDS = re.compile(
+    r"\b("
+    r"existiert|weder|beim Spawnen|verweist|Ungültige|gehört|Fehlende|fehlt|"
+    r"Kein|Konnte|Skript|Funktion|benötigt|nutzt|wurde|Datei|"
+    r"fehlendes|fehlende|eingebunden|registriert|"
+    r"Unbalancierte|geschlossene|Empfehlung|Differenz|Klammer|"
+    r"Parser-Cap|zu gross|automatisch nach|fehlt in"
+    r")\b",
+    re.I,
+)
 EMOJI_PATTERN = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 
 
@@ -97,6 +108,14 @@ def run_static_gate(root: Path | None = None) -> int:
             emojis = EMOJI_PATTERN.findall(txt)
             if emojis:
                 errors.append(f"[EMOJI_FORBIDDEN] {rel} contains emojis: {list(set(emojis))[:5]}")
+
+        if rel == "backend/xray_typechecker_service.py":
+            german_hits = GERMAN_HINT_WORDS.findall(txt)
+            if german_hits:
+                uniq = sorted(set(h.lower() for h in german_hits))
+                errors.append(
+                    f"[GERMAN_USER_STRING] {rel} contains German words in "
+                    f"user-facing messages: {uniq[:8]}")
 
     for req_doc in ("README.md", "CHANGELOG.md", "CREDITS.md"):
         doc_p = root / req_doc

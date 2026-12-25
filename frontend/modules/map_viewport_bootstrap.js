@@ -25,7 +25,25 @@ import { loadLevel3D } from "./map_viewport_level.js";
 // ---------------------------------------------------------------------------
 export async function initApp() {
   setLanguage(currentLang);
-  initMap3D();
+  try {
+    initMap3D();
+  } catch (e) {
+    console.error('WebGL / 3D viewport init failed:', e);
+    const mapCanvas = document.getElementById('mapCanvas');
+    if (mapCanvas) {
+      mapCanvas.innerHTML = `
+        <div class="stat-card" style="margin:12px;padding:14px;border:1px solid var(--border);border-radius:6px;background:#292d30;">
+          <div style="font-weight:700;margin-bottom:6px;color:var(--accent);">3D map viewport unavailable</div>
+          <div style="color:var(--text-muted);font-size:12px;line-height:1.55;">
+            WebGL initialization failed (${escapeHtml(String((e && e.message) || e))}).
+            Level lists, OGF/LTX editors, quest graph, and export still load — fix GPU drivers or reload to retry the 3D view.
+          </div>
+        </div>`;
+    }
+    window.showStudioToast?.(
+      `3D map viewport could not start (WebGL): ${(e && e.message) || e}. Other tabs still work.`,
+      true);
+  }
   window.initOgf3D?.();
 
   let overviewError = '';

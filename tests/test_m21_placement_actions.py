@@ -272,16 +272,36 @@ class TestPlacementActionsModule(unittest.TestCase):
         self.assertEqual(res["object"]["lvid"], 30)
         self.assertEqual(res["object"]["gvid"], 903)
 
-    def test_ai_callback_failure_keeps_inherited_ids(self):
+    def test_place_refuses_when_level_ai_missing(self):
         res = pa.handle_placement_action({
             "op": "place", "section": "stalker_sim_ecolog",
             "x": 3.0, "y": 0.0, "z": 0.0, "level": "promzona",
-            "lvid": 111, "gvid": 222,
+            "snap_to_ai_y": True,
+        }, find_nearest_ai_fn=lambda l, x, y, z: {
+            "error": "level.ai not found for promzona", "level": l})
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["code"], "LEVEL_AI_NOT_MOUNTED")
+        self.assertIn("level AI/NavMesh", res["message_en"])
+
+    def test_place_refuses_fake_gvid_when_ai_fn_errors(self):
+        res = pa.handle_placement_action({
+            "op": "place", "section": "stalker_sim_ecolog",
+            "x": 3.0, "y": 0.0, "z": 0.0, "level": "promzona",
         }, find_nearest_ai_fn=lambda l, x, y, z: (_ for _ in ()).throw(
             RuntimeError("no ai graph")))
-        self.assertTrue(res["ok"], res)
-        self.assertEqual(res["object"]["lvid"], 111)
-        self.assertEqual(res["object"]["gvid"], 222)
+        self.assertFalse(res["ok"], res)
+        self.assertEqual(res["code"], "LEVEL_AI_NOT_MOUNTED")
+
+    def test_place_refuses_when_cform_ground_missing(self):
+        res = pa.handle_placement_action({
+            "op": "place", "section": "stalker_sim_ecolog",
+            "x": 3.0, "y": 7.7, "z": 0.0, "level": "promzona",
+            "snap_to_ground": True,
+        }, find_nearest_ai_fn=lambda l, x, y, z: {
+            "level_vertex_id": 1, "game_vertex_id": 42},
+            get_ground_height_fn=lambda l, x, z: None)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["code"], "LEVEL_CFORM_NOT_MOUNTED")
 
     # --- M3.2: CFORM/terrain ground-height snapping -----------------------
 
@@ -303,15 +323,17 @@ class TestPlacementActionsModule(unittest.TestCase):
         self.assertTrue(res["ok"], res)
         self.assertEqual(res["object"]["y"], 7.7)
 
-    def test_place_keeps_y_when_ground_fn_fails(self):
+    def test_place_refuses_when_ground_fn_fails_with_snap_to_ground(self):
         res = pa.handle_placement_action({
             "op": "place", "section": "stalker_sim_ecolog",
             "x": 3.0, "y": 7.7, "z": 0.0, "level": "promzona",
             "snap_to_ground": True,
-        }, get_ground_height_fn=lambda l, x, z: (_ for _ in ()).throw(
+        }, find_nearest_ai_fn=lambda l, x, y, z: {
+            "level_vertex_id": 1, "game_vertex_id": 42},
+            get_ground_height_fn=lambda l, x, z: (_ for _ in ()).throw(
             RuntimeError("no cform")))
-        self.assertTrue(res["ok"], res)
-        self.assertEqual(res["object"]["y"], 7.7)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["code"], "LEVEL_CFORM_NOT_MOUNTED")
 
 
 class TestPlacementActionsOnV010Namespace(unittest.TestCase):

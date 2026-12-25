@@ -315,7 +315,7 @@ A blocked export is not the Studio being mean. It is the Studio protecting your 
 2. Choose the format:
    - **MO2 package (.zip)** — recommended. Install it in MO2 like any mod. Turn it on or off per profile. Your game folder stays clean.
    - **.db0 archive** — for sharing, or manual install into `db/mods`.
-3. Click **Export**. The Studio checks everything again. If it stops, read the message and fix the cause.
+3. Click **Build MO2-ready .zip (pre-flight gated)** for an MO2 package, or **Build & verify .db0** for a `.db0` archive. The Studio runs pre-flight again. If it stops, read the message and fix the cause.
 4. Look in the output folder. Your mod is there.
 
 Your package contains only **your** work. No game files are copied. Anyone who uses your mod needs their own Anomaly — and New Levels for the Promzone.

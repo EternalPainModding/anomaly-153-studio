@@ -152,7 +152,7 @@ class TestXrayCaps(unittest.TestCase):
             ids, missing = xray._collect_dialogs_from_xml_with_includes(
                 gp / "d0.xml", cfg)
             self.assertIn("dlg_0", ids)
-            self.assertTrue(any("Parser-Cap" in m for m in missing), missing)
+            self.assertTrue(any("parser cap" in m.lower() for m in missing), missing)
             big = gp / "big.xml"
             big.write_text('<dialog id="big"></dialog>' + " " * 4096, encoding="utf-8")
             real = parser_caps.read_text_capped
@@ -162,7 +162,7 @@ class TestXrayCaps(unittest.TestCase):
             ):
                 ids2, missing2 = xray._collect_dialogs_from_xml_with_includes(big, cfg)
             self.assertEqual(ids2, set())
-            self.assertTrue(any("Parser-Cap" in m for m in missing2), missing2)
+            self.assertTrue(any("parser cap" in m.lower() for m in missing2), missing2)
 
 
 class TestQuestCaps(unittest.TestCase):

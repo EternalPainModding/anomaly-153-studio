@@ -696,6 +696,8 @@ class TestProjectActionsExtracted(unittest.TestCase):
         # The legacy names stay wired as thin call-time delegates to the module singleton.
         self.assertRegex(V010, r"window\.runLuaPlacerSimulation[\s\S]{0,120}window\.studioProjectActions")
         self.assertRegex(V010, r"window\.openExportDb0Modal[\s\S]{0,120}window\.studioProjectActions")
+        self.assertIn("if (arguments.length === 0)", V010)
+        self.assertIn("return pa.openExportDb0Modal();", V010)
 
 
 class TestQuestInspectorExtracted(unittest.TestCase):
