@@ -1,6687 +1,6723 @@
-# Anomaly Studio — Gesamt-Audit (Phase 1.5, 20.12.2026)
+# Anomaly Studio — Full Audit (Phase 1.5, 20 Dec 2026)
 
-> Grundsatz des Projekts (Nils): „Scheiße auf Scheiße stapeln funktioniert
-> nicht.“ Deshalb wurde vor jeder neuen Funktion alles gründlich geprüft
-> und gefixt, was ohne Nils' Installation seriös fixbar ist. Dieses
-> Dokument ist das vollständige Ergebnis: geprüfte Bereiche, alle Funde
-> nach Schweregrad mit Datei:Zeile, Status gefixt/offen, Fix-Commits,
-> Testergebnisse, offene Prüfliste für Nils' Installation und Restrisiken.
-> Nichts steht nur im Chat.
+> Project principle (Nils): “Stacking crap on crap doesn’t work.” That is why
+> before every new feature everything was reviewed thoroughly and fixed where
+> it could be fixed seriously without Nils’ installation. This document is the
+> complete result: areas reviewed, all findings by severity with file:line,
+> status fixed/open, fix commits, test results, open checklist for Nils’
+> installation, and residual risks. Nothing lives only in chat.
 
-**Stand:** Branch `refactor/phase1-5-audit` (Basis `refactor/phase1-stability`,
-davor Phase 0 Sicherheit + Phase 1 Stabilität). Kein Push. Tab-Layout
-unverändert, keine neuen Features, keine Spieldaten im Repo.
-Fortsetzung: Phase 1.6 und die Nacht-Pakete A–S stehen weiter unten
-in diesem Dokument (Branch `refactor/phase1-6-hardening`); die
-historischen Abschnitte bleiben unverändert.
+**Status:** Branch `refactor/phase1-5-audit` (based on `refactor/phase1-stability`,
+preceded by Phase 0 security + Phase 1 stability). No push. Tab layout
+unchanged, no new features, no game data in the repo.
+Continuation: Phase 1.6 and night packages A–S are further down in this
+document (branch `refactor/phase1-6-hardening`); historical sections remain
+unchanged.
 
-**Methode:** Fünf parallele Prüfungsteams (Backend-Korrektheit, Frontend/
-API-Abgleich, Sicherheit + Parser-Härtung, statische Analyse/Testabdeckung,
-3D-Editor-Usability), danach vier Fix-Teams mit disjunkten Dateibereichen,
-zentrale Integration mit Regressionstests. „Verifiziert“ = im Code belegt
-und/oder per Snippet/Test reproduziert; „Verdacht“ = plausibel, aber von
-Laufzeit/Hardware abhängig. Zeilennummern beziehen sich auf den Stand
-**vor** den Fixes (Audit-Beginn), sofern nicht anders angegeben.
+**Method:** Five parallel review teams (backend correctness, frontend/API
+alignment, security + parser hardening, static analysis/test coverage,
+3D editor usability), then four fix teams with disjoint file areas,
+central integration with regression tests. “Verified” = evidenced in code
+and/or reproduced via snippet/test; “suspected” = plausible but depends on
+runtime/hardware. Line numbers refer to the state **before** fixes (audit
+start) unless stated otherwise.
 
-## Ergebnis in Zahlen
+## Results in numbers
 
 | | |
 |---|---|
-| Tests vorher | 109 grün |
-| Tests nachher | **226 grün** (117 neue Regressionstests), 0,75 s |
-| Ruff (Projekt-Config) | vorher 5 Fehler (CI komplett rot) → **alle Checks bestanden** |
-| compileall / node --check (inkl. Inline-Skript) | OK |
-| Server-Smoke-Test 127.0.0.1 | Index 200, API ohne Token 401, mit Cookie 200, fremder Origin 403, QA 404, CSP/X-Frame-Options gesetzt; Server danach beendet |
+| Tests before | 109 green |
+| Tests after | **226 green** (117 new regression tests), 0.75 s |
+| Ruff (project config) | before 5 errors (CI fully red) → **all checks passed** |
+| compileall / node --check (incl. inline script) | OK |
+| Server smoke test 127.0.0.1 | Index 200, API without token 401, with cookie 200, foreign origin 403, QA 404, CSP/X-Frame-Options set; server stopped afterward |
 
-### Fix-Commits (lokal, kein Push)
+### Fix commits (local, no push)
 
-| Commit | Inhalt |
+| Commit | Content |
 |---|---|
-| `a4723cc` | Backend: Datenverlust Import/Switch/Quest/Placement gestoppt |
-| `58d914c` | Sicherheit/Parser: Caps, CLI-Zip-Slip, Native-Scheme, toter Geom-Pfad |
-| `a439647` | Frontend: Level-/LTX-Races, Doppel-Undo, Fake-Erfolge, ehrliche 503-UI, 3D-Bugs |
-| `25e99bb` | Server/CI: atomare Writes, CSP, QA-Gate in-process, CI repariert |
-| (dieser) | Audit-Dokumentation |
+| `a4723cc` | Backend: stopped data loss on import/switch/quest/placement |
+| `58d914c` | Security/parser: caps, CLI zip-slip, native scheme, dead geom path |
+| `a439647` | Frontend: level/LTX races, double undo, fake successes, honest 503 UI, 3D bugs |
+| `25e99bb` | Server/CI: atomic writes, CSP, QA gate in-process, CI fixed |
+| (this) | Audit documentation |
 
-## Geprüfte Bereiche
+## Areas reviewed
 
-1. **Backend-Korrektheit** — alle 26 Module in `backend/` + `cli/`
-   (~14.200 Zeilen): Datenverlust, stille Fehler, falsche Erfolge,
-   Races/Locks, Caches, Import-Seiteneffekte, GET-Schreiber, Root-Pfade,
-   doppelte IDs, Payload-Mismatches.
-2. **Frontend** — alle eigenen JS-Dateien + Inline-Skript in
-   `frontend/index.html` (~2.630 Zeilen), CSS, Vendor-Hashes; 74
-   Frontend-Routen-Templates gegen Backend-Routen abgeglichen (keine
-   fehlende Route; Probleme waren 503/QA-404/Payload/Response/ok-Prüfung).
-3. **Sicherheit + Parser** — Auth/Token/Cookie/Host/Origin/CORS, Pfade,
-   Injection (Lua/XML/LTX/PowerShell), ZIP/DB0-Import, VFS, XSS, Secrets
-   (keine gefunden), native Binaries; Parser DB0/LZO/LZHUF/OGF/CFORM/
-   level.geom/level.ai/level.details/DDS/LTX/XML gegen kaputte Eingaben.
-4. **Statische Analyse** — Ruff 0.17.8 (Projekt-Config + breiter Satz
-   E,F,W,B,SIM,UP: 690 Befunde, davon 5 echte Bugs, Rest Stil/Hygiene),
-   Grep-Checks, Testabdeckung (Line-Coverage pro Modul), CI, .gitignore,
-   LICENSE/Doku/pyproject.
-5. **3D-Editor-Usability** — gegen Eden-Capabilities (nicht Layout):
-   Kamera, Auswahl, Gizmo, Snap, Texturmodi, Performance, Layer, Suche,
-   Attribute, Undo/Redo, Shortcuts, Lade-Feedback, Platzieren; plus
-   Quest-Items und nicht-destruktive Level-Änderungen (siehe eigener
-   Abschnitt unten).
+1. **Backend correctness** — all 26 modules in `backend/` + `cli/`
+   (~14,200 lines): data loss, silent errors, false successes,
+   races/locks, caches, import side effects, GET writers, root paths,
+   duplicate IDs, payload mismatches.
+2. **Frontend** — all own JS files + inline script in
+   `frontend/index.html` (~2,630 lines), CSS, vendor hashes; 74
+   frontend route templates checked against backend routes (no missing
+   route; problems were 503/QA-404/payload/response/ok checks).
+3. **Security + parser** — auth/token/cookie/host/origin/CORS, paths,
+   injection (Lua/XML/LTX/PowerShell), ZIP/.db0 import, VFS, XSS, secrets
+   (none found), native binaries; parser DB0/LZO/LZHUF/OGF/CFORM/
+   level.geom/level.ai/level.details/DDS/LTX/XML against broken input.
+4. **Static analysis** — Ruff 0.17.8 (project config + broad rule set
+   E,F,W,B,SIM,UP: 690 findings, 5 real bugs, rest style/hygiene),
+   grep checks, test coverage (line coverage per module), CI, .gitignore,
+   LICENSE/docs/pyproject.
+5. **3D editor usability** — against Eden capabilities (not layout):
+   camera, selection, gizmo, snap, texture modes, performance, layer, search,
+   attributes, undo/redo, shortcuts, load feedback, placement; plus
+   quest items and non-destructive level edits (see dedicated section below).
 
-Offene Phase-1-Bugs B06/B17/B09/B19/B08/B20/B22/B23/B24/B25: alle
-bestätigt und in diesem Audit adressiert (siehe Funde; Reste stehen bei
-„Offen“).
+Open Phase 1 bugs B06/B17/B09/B19/B08/B20/B22/B23/B24/B25: all
+confirmed and addressed in this audit (see findings; remainder listed under
+“Open”).
 
 ---
 
-## Funde: Kritisch
+## Findings: Critical
 
-### K1. Mod-Import überschrieb bestehendes Projekt, Teilimport ohne Rollback — GEFIXT
-`backend/settings_service.py:453-523` (vorher). `create_project()`-Ergebnis
-wurde ignoriert; bei existierendem Projekt (409) wurde trotzdem
-hineinimportiert und ohne Backup überschrieben. Formatfehler nach
-Projektanlage + Aktiv-Wechsel. **Fix:** Format vor Anlage validieren,
-`switch_to=False`, Ergebnis prüfen/abbrechen, Staging-Verzeichnis +
-Commit mit Backup/Rollback, ZIP gestreamt mit Budget auf echte Bytes.
+### K1. Mod import overwrote existing project, partial import without rollback — FIXED
+`backend/settings_service.py:453-523` (before). `create_project()` result
+was ignored; for an existing project (409) import still proceeded and
+overwrote without backup. Format errors after project creation + active
+switch. **Fix:** validate format before creation,
+`switch_to=False`, check/abort on result, staging directory +
+commit with backup/rollback, ZIP streamed with budget on real bytes.
 Tests: `ImportSafetyTests` (7).
 
-### K2. Levelwechsel-Race konnte Spawns des falschen Levels speichern — GEFIXT
-`frontend/index.html:1406,1806,2391` (vorher). Kein Load-Token: langsamer
-Load A überschrieb nach B Szene/`currentSpawns`, Save schrieb A-Spawns als
-Level B. **Fix:** monotoner `levelLoadToken`, Checks nach jedem Await,
-Response-Validierung, Save-Sperre bis Ladeabschluss, Autosave an
-Level+Snapshot gebunden, OGF-Batch an Token gebunden.
+### K2. Level-switch race could save spawns from wrong level — FIXED
+`frontend/index.html:1406,1806,2391` (before). No load token: slow
+load A overwrote B’s scene/`currentSpawns` after B; save wrote A spawns as
+level B. **Fix:** monotonic `levelLoadToken`, checks after every await,
+response validation, save lock until load completes, autosave bound to
+level+snapshot, OGF batch bound to token.
 
-### K3. LTX-Ladefehler konnte anschließend die Datei leeren — GEFIXT
-`frontend/index.html:3173-3195` (vorher). Ladefehler → leerer Editor auf
-echter Datei → Save überschrieb mit leerem Inhalt. **Fix:** Pfad/Editor
-erst nach erfolgreicher Response, Request-Token, Save-Fehler sichtbar.
+### K3. LTX load failure could subsequently empty the file — FIXED
+`frontend/index.html:3173-3195` (before). Load failure → empty editor on
+real file → save overwrote with empty content. **Fix:** path/editor
+only after successful response, request token, visible save error.
 
-## Funde: Hoch (alle GEFIXT, sofern nicht anders vermerkt)
+## Findings: High (all FIXED unless noted)
 
-### Backend / State
-- **Projektwechsel zerstörte korruptes Autosave** (`project_service.py:497`,
-  `v010_core_service.py:165`): korruptes `state_latest.json` wurde still
-  durch leeren Default ersetzt. Fix: Quarantäne-Kopie
-  `state_latest.json.corrupt-<ts>`, Warnung, Abbruch wenn Backup scheitert.
-- **Kein Projekt-Lock / Undo-Rebinding / Autosave-Projekt-Mismatch**
-  (`project_service.py:481`, `v010_core_service.py:224-527`): Races
-  Switch/Placement/Undo. Fix (Teil): Undo in-place statt Rebinding,
-  Autosave-`project` gegen aktives Projekt geprüft, Validierung vor
-  Mutation. **Offen:** übergreifendes Projekt-Lock/Generations-Token als
-  bewusster Eingriff ins Locking-Modell (Phase 2, siehe Offen).
-- **Quest-Zip-Export überschrieb guten Export bei Fehler**
-  (`quest_logic_service.py:758`): Early-Return im `atomic_output_path`.
-  Fix: Validierung vor Öffnen, Fehler werfen, Warnungen ehrlich.
-- **Quest-Save löschte `compiled_ltx`, Strings nicht leerbar, Cache stale**
-  (`quest_logic_service.py:549-654`). Fix: Merge statt Replace, leere
-  Strings löschen, Cache nach Disk-Write, `TASKS_CACHE`-Invalidierung.
-- **Placement-Teilmutation + Undo-Verschmutzung + ID-Kollisionen**
-  (`v010_core_service.py:298-527`): `x` mutiert bevor `y` validiert,
-  IDs `obj_<ms>_<len+1>`. Fix: erst validieren, UUID-IDs, Autosave ohne
-  Änderung verbraucht kein Undo.
-- **Spawn-Katalog: leer = „100 % verifiziert“, für immer gecacht**
-  (`spawn_catalog_service.py:1040`). Fix: leer → `ok:false`, kein Cache,
-  Source-Signatur, `invalidate/rebuild/force_rebuild`.
-- **Lua-Generierung: falsche `entity_count`, Löcher, doppelte IDs**
-  (`project_service.py:243-377`). Fix: nur Valide kompakt indiziert,
-  doppelte IDs unique + Warnung, Snapshot-Namen mit ms+UUID.
-- **Export ohne Validierungs-Gate, Deploy-Fake-ok**
-  (`v010_core_service.py:740-880`). Fix: Graph-Validierung vor Export,
-  Fehler blockieren (außer `force=true`), Deploy ohne gültigen Pfad →
-  `ok:false` vor dem Export. **Offen:** Export enthält weiterhin keine
-  Spawn-Overrides/geklonten Quest-Items (siehe 3D-Abschnitt P0).
-- **`save_spawns` nicht atomar; korrupter Cache → Spawns auferstehen**
-  (`server.py:647,1163`). Fix: atomar + Lock + Backup, korrupter Cache =
-  ehrlicher 500 statt Base-Fallback, Patrol-Cache-Priorität korrigiert.
-  Ebenso `save_ltx`/`save_particle`/OGF-Import atomar mit Backup;
-  korrupter Particle-Store wird nicht überschrieben.
+### Backend / state
+- **Project switch destroyed corrupt autosave** (`project_service.py:497`,
+  `v010_core_service.py:165`): corrupt `state_latest.json` was quietly
+  replaced by empty default. Fix: quarantine copy
+  `state_latest.json.corrupt-<ts>`, warning, abort if backup fails.
+- **No project lock / undo rebinding / autosave project mismatch**
+  (`project_service.py:481`, `v010_core_service.py:224-527`): races on
+  switch/placement/undo. Fix (partial): undo in-place instead of rebinding,
+  autosave `project` checked against active project, validation before
+  mutation. **Open:** cross-cutting project lock/generation token as a
+  deliberate change to the locking model (Phase 2, see Open).
+- **Quest ZIP export overwrote good export on error**
+  (`quest_logic_service.py:758`): early return in `atomic_output_path`.
+  Fix: validate before open, throw errors, honest warnings.
+- **Quest save deleted `compiled_ltx`, strings not clearable, cache stale**
+  (`quest_logic_service.py:549-654`). Fix: merge instead of replace, empty
+  strings delete, cache after disk write, `TASKS_CACHE` invalidation.
+- **Placement partial mutation + undo pollution + ID collisions**
+  (`v010_core_service.py:298-527`): `x` mutated before `y` validated,
+  IDs `obj_<ms>_<len+1>`. Fix: validate first, UUID IDs, autosave without
+  change consumes no undo.
+- **Spawn catalog: empty = “100% verified”, cached forever**
+  (`spawn_catalog_service.py:1040`). Fix: empty → `ok:false`, no cache,
+  source signature, `invalidate/rebuild/force_rebuild`.
+- **Lua generation: wrong `entity_count`, gaps, duplicate IDs**
+  (`project_service.py:243-377`). Fix: only valid entries compactly indexed,
+  duplicate IDs unique + warning, snapshot names with ms+UUID.
+- **Export without validation gate, deploy fake-ok**
+  (`v010_core_service.py:740-880`). Fix: graph validation before export,
+  errors block (except `force=true`), deploy without valid path →
+  `ok:false` before export. **Open:** export still does not include
+  spawn overrides/cloned quest items (see 3D section P0).
+- **`save_spawns` not atomic; corrupt cache → spawns resurrected**
+  (`server.py:647,1163`). Fix: atomic + lock + backup, corrupt cache =
+  honest 500 instead of base fallback, patrol cache priority fixed.
+  Likewise `save_ltx`/`save_particle`/OGF import atomic with backup;
+  corrupt particle store is not overwritten.
 
-### Sicherheit / Parser
-- **DB0-CLI-Extract Zip-Slip** (`cli/anomaly_db_tool.py:27`,
-  `db0_vfs.py:284`): einziger Extract-Pfad ohne Containment. Fix:
-  `safe_join`, Überspringen+Loggen, Budgets (200k Einträge/4 GiB).
-- **OGF-Parser-DoS** (`ogf_geometry.py:22,55`): `vcnt=0xFFFFFFFF` →
-  OOM/Hang. Fix: vcnt gegen Chunk-Länge + Cap 2 Mio., Dateigrößen-Cap
-  256 MiB, Indizes geprüft, ehrliche Fehler.
-- **level.ai nativer OOB-Read** (`ai_graph.py:131`,
-  `smart_terrain_waypoint_service.py:195`, `fast_cform.c:377`): Fix
-  Python-seitig (Count gegen Pufferlänge, cell_size/AABB/row_length
-  validiert). C-seitig bleibt die fehlende Längenübergabe als Restrisiko.
-- **level.geom `uv_off`-OOB + Amplifikation + toter Pfad**
-  (`level_geometry.py:87-228`, `_GeomDrawSpec` undefiniert →
-  Level-Geometrie lieferte immer `None`). Fix: Klasse auf Modulebene +
-  Import, `uv_off+8<=stride`, Caps total_v/total_i/Draws, Logging statt
-  print, mtype-7/11-Baumcode erreichbar.
-- **LZO-Match-OOM** (`db0_vfs.py:152`): Länge erst nach Kopieren geprüft.
-  Fix: vor Kopieren ablehnen; Truncation ehrlicher Fehler; Mount-Budgets;
-  Null-Byte-Dateien ehrlich.
-- **Native-App-Scheme ungehärtet** (`native_desktop_app.py:64-161`):
-  CORS-enabled, kein Host-Check, keine Navigations-Policy, DevTools an,
-  Worker-Fehler → hängender Request. Fix: CORS raus, Host `studio`,
-  decide-policy, DevTools nur per Env, `finish_error`. QA-Gate gilt jetzt
-  auch in-process (`server.py`).
-- **Stored XSS Eden-Inspector** (`studio_pro_tabs.js:3231`): numerische
-  Felder unescapt in innerHTML. Fix: `Number()`-Koersion.
+### Security / parser
+- **DB0 CLI extract zip-slip** (`cli/anomaly_db_tool.py:27`,
+  `db0_vfs.py:284`): only extract path without containment. Fix:
+  `safe_join`, skip+log, budgets (200k entries/4 GiB).
+- **OGF parser DoS** (`ogf_geometry.py:22,55`): `vcnt=0xFFFFFFFF` →
+  OOM/hang. Fix: vcnt against chunk length + cap 2M,
+  file size cap 256 MiB, indices checked, honest errors.
+- **level.ai native OOB read** (`ai_graph.py:131`,
+  `smart_terrain_waypoint_service.py:195`, `fast_cform.c:377`): fix
+  Python-side (count against buffer length, cell_size/AABB/row_length
+  validated). C-side missing length handoff remains as residual risk.
+- **level.geom `uv_off` OOB + amplification + dead path**
+  (`level_geometry.py:87-228`, `_GeomDrawSpec` undefined →
+  level geometry always returned `None`). Fix: class at module level +
+  import, `uv_off+8<=stride`, caps total_v/total_i/draws, logging instead of
+  print, mtype 7/11 tree code reachable.
+- **LZO match OOM** (`db0_vfs.py:152`): length checked only after copy.
+  Fix: reject before copy; truncation honest error; mount budgets;
+  zero-byte files honest.
+- **Native app scheme unhardened** (`native_desktop_app.py:64-161`):
+  CORS enabled, no host check, no navigation policy, DevTools on,
+  worker error → hanging request. Fix: CORS off, host `studio`,
+  decide-policy, DevTools only via env, `finish_error`. QA gate now
+  applies in-process too (`server.py`).
+- **Stored XSS Eden inspector** (`studio_pro_tabs.js:3231`): numeric
+  fields unescaped in innerHTML. Fix: `Number()` coercion.
 
 ### Frontend / 3D
-- **Placed Objects/Eden levelübergreifend inkonsistent**
-  (`studio_v010_alpha.js:1244`, `studio_pro_tabs.js:3134`): Fix über
-  Level-Token/Filter (Details im Frontend-Commit).
-- **Settings-Ladefehler → Pfade mit Leerstrings überschrieben**
-  (`studio_v010_alpha.js:708,872`): Fix Fehlerzustand + Save-Sperre.
-- **Projekt-Fake-Erfolge** (`studio_v010_alpha.js:999,1107`): Fix ok/Status
-  prüfen, Backend-Meldung zeigen.
-- **Drei POSTs 415 + Doppel-Undo** (`studio_v010_alpha.js:463,1244`,
-  `index.html:1222`): Fix JSON-Header, ein zentraler Shortcut-Handler mit
-  Tab-/Fokus-Scope, Q/E-Konflikt gelöst, S = Scale.
-- **Quest-Presets-Race → TypeError; 3D-Pick Fake-Erfolg**
-  (`studio_pro_tabs.js:1419,2298`): Fix Promise-Cache, Erfolg nur bei ok.
-- **B22: aktive Buttons für 503-Features mit Fake-Zahlen**
-  (`studio_pro_tabs.js:3434ff`, `studio_segment_nav.js:639ff`): Fix
-  deaktiviert/gekennzeichnet, keine erfundenen Zahlen, Fehler ehrlich.
-- **Payload-Mismatches** Typecheck/Item-Cloner/Console-Log
-  (`studio_segment_nav.js:452,488`, `studio_pro_tabs.js:620`): Fix.
-- **Play-Mode falsche Kollision + ignorierter Launch-Fehler**
-  (`studio_play_mode.js:166,1409`): Fix getrennte Arrays, `launch_error`
-  sichtbar.
-- **3D-Bugs**: Toolbar-Presets platzierten Default statt Auswahl (jetzt
-  gemappt inkl. Clone Selected), Marquee war nur Overlay (jetzt echte
-  Mehrfachauswahl-Markierung; Gruppen-Move/Delete bewusst nicht),
-  Wireframe nur CFORM + Verlust bei Atlas-Load (jetzt erhalten),
-  Textur-Toggle-Fake (jetzt ehrliches Label), `resetCamera` auf
-  Level-Zentrum, Spawn-Liste synchron, Rotation in Grad, Snap-Defaults
-  einig, Export-Deploy-Default `exports` statt `both`.
+- **Placed objects/Eden inconsistent across levels**
+  (`studio_v010_alpha.js:1244`, `studio_pro_tabs.js:3134`): fix via
+  level token/filter (details in frontend commit).
+- **Settings load failure → paths overwritten with empty strings**
+  (`studio_v010_alpha.js:708,872`): fix error state + save lock.
+- **Project fake successes** (`studio_v010_alpha.js:999,1107`): fix ok/status
+  checks, show backend message.
+- **Three POSTs 415 + double undo** (`studio_v010_alpha.js:463,1244`,
+  `index.html:1222`): fix JSON header, one central shortcut handler with
+  tab/focus scope, Q/E conflict resolved, S = scale.
+- **Quest presets race → TypeError; 3D pick fake success**
+  (`studio_pro_tabs.js:1419,2298`): fix promise cache, success only on ok.
+- **B22: active buttons for 503 features with fake numbers**
+  (`studio_pro_tabs.js:3434ff`, `studio_segment_nav.js:639ff`): fix
+  disabled/labeled, no invented numbers, honest errors.
+- **Payload mismatches** typecheck/item cloner/console log
+  (`studio_segment_nav.js:452,488`, `studio_pro_tabs.js:620`): fix.
+- **Play mode wrong collision + ignored launch error**
+  (`studio_play_mode.js:166,1409`): fix separate arrays, visible
+  `launch_error`.
+- **3D bugs**: toolbar presets placed default instead of selection (now
+  mapped incl. clone selected), marquee was overlay only (now real
+  multi-select marking; group move/delete intentionally not),
+  wireframe only CFORM + loss on atlas load (now preserved),
+  texture toggle fake (now honest label), `resetCamera` on
+  level center, spawn list sync, rotation in degrees, snap defaults
+  aligned, export-deploy default `exports` instead of `both`.
 
-### Statik / CI
-- **Python-Versionsversprechen falsch** (`smart_terrain…:637,883`):
-  3.12-Syntax bei „3.10+“, CI 3.11 rot, Windows-Release mit Python 3.11
-  hätte Smart-Terrain dauerhaft 503. Fix: f-Strings 3.10-kompatibel,
-  CI-Matrix 3.10/3.11/3.12.
-- **CI komplett rot**: Ruff ungepinnt, Pillow fehlte (14 Tests still
-  übersprungen), Inline-JS ungeprüft. Fix: `ruff==0.17.8`, Pillow-Step,
-  Inline-Skript-Check, Timeout/Concurrency.
-- **Server-Robustheit**: daemon_threads + Timeout, Broken-Pipe-sicheres
-  `send_json`, Token-Vergleich auf Bytes (Nicht-ASCII → 401 statt 500),
-  CSP + `frame-ancestors 'none'`, Service-Status auf mehr POST-Routen,
-  Settings-Warnungen durchgereicht.
+### Static / CI
+- **Python version promise wrong** (`smart_terrain…:637,883`):
+  3.12 syntax at “3.10+”, CI 3.11 red, Windows release with Python 3.11
+  would have smart terrain permanently 503. Fix: f-strings 3.10-compatible,
+  CI matrix 3.10/3.11/3.12.
+- **CI fully red**: Ruff unpinned, Pillow missing (14 tests silently
+  skipped), inline JS unchecked. Fix: `ruff==0.17.8`, Pillow step,
+  inline script check, timeout/concurrency.
+- **Server robustness**: daemon_threads + timeout, broken-pipe-safe
+  `send_json`, token compare on bytes (non-ASCII → 401 not 500),
+  CSP + `frame-ancestors 'none'`, service status on more POST routes,
+  settings warnings passed through.
 
-## Funde: Mittel (gefixt)
+## Findings: Medium (fixed)
 
-- **DDS-Decompression-Bomb / Atlas-Traversal** (`texture_pipeline.py:140`,
-  `level_geometry.py:300`): Dimensionen/Produkt/Pitch vor Pillow-`load()`
-  begrenzt (max. 4096² Pixel), `MAX_IMAGE_PIXELS`, Atlas-Fallback
-  contained, Temp-Dateien per `mkstemp`, Terrain-Cache nicht mehr in
-  vorhersagbarem `/tmp`.
-- **CFORM-RAM-Vervielfachung** (`cform_service.py:98`): Datei-/Vertex-/
-  Face-Caps, `rc<=facecount` validiert. C-NULL/NaN offen (siehe unten).
-- **level.details Div0/Exceptions** (`level_details_grass_service.py:44`):
-  Längen-/Grid-/Slot-Caps, ehrliche Fehler, kein `[1e9,-1e9]` mehr.
-- **ZIP-Import RAM vor Budget** (`settings_service.py:466`): gestreamt
-  (siehe K1). Windows-ADS/reservierte Namen bleiben Restrisiko.
-- **DB0-VFS-Quotas/Truncation** (`db0_vfs.py:40,321`): Eintrags-/Mount-
-  Budgets, Truncation-Fehler. CRC-Prüfung und Cache-Signatur (ns-mtime/
-  TOC-Hash) offen.
-- **`.gitignore`-Lücken**: `addons_input/` (Nutzer-Mods/Spieldateien!),
+- **DDS decompression bomb / atlas traversal** (`texture_pipeline.py:140`,
+  `level_geometry.py:300`): dimensions/product/pitch limited before Pillow `load()`
+  (max 4096² pixels), `MAX_IMAGE_PIXELS`, atlas fallback
+  contained, temp files via `mkstemp`, terrain cache no longer in
+  predictable `/tmp`.
+- **CFORM RAM multiplication** (`cform_service.py:98`): file/vertex/
+  face caps, `rc<=facecount` validated. C NULL/NaN open (see below).
+- **level.details div0/exceptions** (`level_details_grass_service.py:44`):
+  length/grid/slot caps, honest errors, no more `[1e9,-1e9]`.
+- **ZIP import RAM before budget** (`settings_service.py:466`): streamed
+  (see K1). Windows ADS/reserved names remain residual risk.
+- **DB0 VFS quotas/truncation** (`db0_vfs.py:40,321`): entry/mount
+  budgets, truncation errors. CRC check and cache signature (ns-mtime/
+  TOC hash) open.
+- **`.gitignore` gaps**: `addons_input/` (user mods/game files!),
   `.ruff_cache/`, `.venv/`, `dist/`, `build/`, `*.egg-info/`, `.env`,
-  `*.log`, `.DS_Store`, `Thumbs.db`, `node_modules/` ergänzt.
-- **Doku-Konsistenz**: DISCLAIMER-Version, CREDITS (lupa/PyGObject),
-  pyproject-Kommentare (Pillow-Ort, `packages=[]` erklärt).
-- **Autosave-Badge ehrlich** („Meta-Autosave (Level/Campaign)“),
-  Camera-Bookmarks defensiv, OGF-Fehler nicht dauerhaft gecacht.
+  `*.log`, `.DS_Store`, `Thumbs.db`, `node_modules/` added.
+- **Doc consistency**: DISCLAIMER version, CREDITS (lupa/PyGObject),
+  pyproject comments (Pillow location, `packages=[]` explained).
+- **Autosave badge honest** (“Meta autosave (level/campaign)”),
+  camera bookmarks defensive, OGF errors not cached permanently.
 
-## Funde: Mittel/Niedrig (offen, priorisiert für Phase 2)
+## Findings: Medium/Low (open, prioritized for Phase 2)
 
-Diese Punkte sind bewusst **nicht** geraten gefixt, weil sie ein Konzept,
-eine Migration oder Nils' Umgebung brauchen:
+These items were deliberately **not** guessed-fixed because they need a
+concept, migration, or Nils’ environment:
 
-1. **Cache-/Mount-Invalidierung als Konzept (B17-Kern)**
-   (`db0_vfs.py:718-850`, `studio_context.py:59-129`): VFS-Mount-Marker
-   und Materialisierungen überleben Pfadwechsel; `OGF_FILES`/`LTX_FILES`/
-   Summaries werden nie aktualisiert; Nutzer-Edits im Mount schatten
-   Vanilla dauerhaft. Gebraucht: Mount-Versionierung pro Installation +
-   zentrale `invalidate_caches()` bei Settings-Save/Hot-Reload.
-   Spawn-Katalog ist als Einzelpunkt bereits gefixt (Signatur).
-2. **Globale Stores statt Projekt-Scope**
+1. **Cache/mount invalidation as a concept (B17 core)**
+   (`db0_vfs.py:718-850`, `studio_context.py:59-129`): VFS mount markers
+   and materializations survive path changes; `OGF_FILES`/`LTX_FILES`/
+   summaries are never refreshed; user edits in the mount shadow
+   vanilla permanently. Needs: mount versioning per installation +
+   central `invalidate_caches()` on settings save/hot-reload.
+   Spawn catalog is already fixed as a single point (signature).
+2. **Global stores instead of project scope**
    (`quest_logic_service.py:586,672,985`, `server.py:955`,
-   `quest_item_cloner_service.py:37`): Quest-Overrides, Loadscreen,
-   Zone-Kampagnen, Partikel, Custom-Items liegen global in `index/` und
-   landen in jedem Projekt-Export. Gebraucht: Migration nach
-   `projects/<id>/` oder Projekt-ID-Filter beim Export.
-3. **Projekt-Lock/Generations-Token** (Rest von B06/B19): Switch ist
-   mehrstufig ohne übergreifendes Lock; Snapshots ohne Projektbindung.
-   Gebraucht: ein State-Lock oder Token-Prüfung in jedem mutierenden
-   Request.
-4. **Export-Vollständigkeit**: Spawn-Overrides (Cache-JSON) und geklonte
-   Quest-Items (DLTX/Strings/Mesh) fehlen im .db0; Quest verweist dann
-   auf nicht existierende Section. Plus Diff-Vorschau (fehlt komplett).
-5. **LTX/XML-Parser-Caps** (`spawn_catalog_service.py:286`,
+   `quest_item_cloner_service.py:37`): quest overrides, loadscreen,
+   zone campaigns, particles, custom items live globally in `index/` and
+   end up in every project export. Needs: migration to
+   `projects/<id>/` or project-ID filter on export.
+3. **Project lock/generation token** (remainder of B06/B19): switch is
+   multi-step without cross-cutting lock; snapshots without project binding.
+   Needs: one state lock or token check on every mutating
+   request.
+4. **Export completeness**: spawn overrides (cache JSON) and cloned
+   quest items (DLTX/strings/mesh) missing from .db0; quest then points
+   to non-existent section. Plus diff preview (completely missing).
+5. **LTX/XML parser caps** (`spawn_catalog_service.py:286`,
    `xray_typechecker_service.py:341`, `quest_logic_service.py:121`):
-   Glob-Include-Scan außerhalb, Rekursion ohne Tiefenlimit,
-   Regex-Backtracking, keine Datei-Caps. Schrittweise härten.
-6. **Authentifizierte API als Schreib-/Start-Primitiv**
+   glob include scan unrestricted, recursion without depth limit,
+   regex backtracking, no file caps. Harden incrementally.
+6. **Authenticated API as write/start primitive**
    (`smart_terrain…:914`, `quest_item_cloner…:422`, `play_in_engine.py:54`):
-   Zielverzeichnisse aus Payload ohne Allowlist. Designentscheidung:
-   Roots validieren/Systemverzeichnisse sperren. Token-Modell: jeder
-   lokale Prozess bekommt per `GET /` den Token (schützt gegen Websites,
-   nicht gegen lokale Prozesse) — Token-Ausgabe per 0600-Datei wäre die
-   Härtung, ändert aber den Start-Flow.
-7. **Import-Seiteneffekte (B09)** (`studio_context.py:33,59`,
-   `v010_core_service.py:883`, doppelte native Lib): Lazy-Init ist ein
-   größerer Umbau; mindestens Index-Laden fehlertolerant machen.
-8. **Root-Pfad-Split-Brain (B23)** (`db0_vfs.py:34`,
+   target directories from payload without allowlist. Design decision:
+   validate roots/block system directories. Token model: every
+   local process gets the token via `GET /` (protects against websites,
+   not local processes) — token via 0600 file would be the
+   hardening but changes the start flow.
+7. **Import side effects (B09)** (`studio_context.py:33,59`,
+   `v010_core_service.py:883`, duplicate native lib): lazy-init is a
+   larger refactor; at minimum make index loading fault-tolerant.
+8. **Root path split-brain (B23)** (`db0_vfs.py:34`,
    `quest_item_cloner…:31`, `smart_terrain…:41`, `spawn_catalog…:37`,
-   `story_campaign…:28`, `xray…:44`, `dialog…:49`, `cli/`): 7 Module
-   ignorieren `ANOMALY_STUDIO_ROOT`/Frozen. Gebraucht: eine
-   `get_studio_root()`-Quelle. Phantom-Pfade (`tools/_unpacked` u. a.)
-   aufräumen.
-9. **Toter Code**: `dialog_dxml_linker_service.py` (1.066 Zeilen, nirgends
-   importiert, 0 % Coverage), `load_level_terrain_dds` immer `None`,
-   Mirror=Originalpfad, QA-Automatik im Produktions-Frontend.
-   Entscheiden: verdrahten oder entfernen.
-10. **Release-Builder** (`cli/build_releases.py:68`): packt kompletten
-    `index/`-Baum inkl. untracked Nutzerdaten, löscht `~/Desktop/
-    AnomalyStudio` rekursiv, nicht atomar, „deterministic“ stimmt nicht.
-    Release-Gate (`cli/release_gate_check.py:87`) ohne Token → 401,
-    mutiert Live-Daten. Vor erstem Release fixen.
-11. **LICENSE war kein MIT** (Zusatzbedingungen Credits/AI-Disclosure/
-    Free-of-Charge). Entschieden und gefixt am 20.12.2026: echtes
-    Standard-MIT in `LICENSE`, Credits/AI-Transparenz/Projektabsicht
-    in `NOTICE` und `CREDITS.md`.
-12. **Native Binaries ohne Herkunft** (`fast_cform.dll/.so`,
-    `libxr_unpack.so` ohne Quelle, kein Build-Rezept/Hash-Doku wie bei
-    `frontend/vendor/`). Hash-Doku + Build-Skript nötig; Quelle für
-    `xr_unpack` vom Autor.
-13. **Testabdeckung**: Kern gut (path_security 97 %, project 78 %), aber
-    `dialog_dxml` 0 %, `cli/` 0 %, `play_in_engine` 5 %, `ogf_geometry`
-    7 %, nur 20/83 Routen in Tests erwähnt. Frontend-Tests sind
-    String-Assertions. Empfehlung: Routen-Smoke-Test (jede Route mit
-    ungültigen Parametern → kein 500/Fake-ok), Release-Builder-Test.
-    Flaky: fester Port 18780 in `test_api_security.py`, DEVNULL-Diagnose,
-    mtime-Sleep im Texture-Test.
-14. **Breites Exception-Schlucken**: 81× `except Exception`, 14× `pass`.
-    An Modulgrenzen `logger.exception` ergänzen (teilweise geschehen).
-    Ruff-Config schrittweise um F401/F811/F841/F541/B erweitern (23
-    kleine Befunde), UP/E501 bewusst nicht (416+193 Zeilen Churn).
-15. **Kleinigkeiten**: `atomic_io` Backup-Suffix-Kollision
-    (`file.json`/`file.txt` → gleiches `file.bak`), Symlink-/TOCTOU-Reste,
-    Launcher `system()`/Port-Env/`fuser -k`, Lua-Simulation ohne
-    Sandbox-Limits, GET-Seiteneffekte (Cache-Materialisierung ist ok,
-    aber dokumentieren), Fehlerantworten mit Pfad-Leaks.
+   `story_campaign…:28`, `xray…:44`, `dialog…:49`, `cli/`): 7 modules
+   ignore `ANOMALY_STUDIO_ROOT`/frozen. Needs: one
+   `get_studio_root()` source. Clean up phantom paths (`tools/_unpacked` etc.).
+9. **Dead code**: `dialog_dxml_linker_service.py` (1,066 lines, never
+   imported, 0% coverage), `load_level_terrain_dds` always `None`,
+   mirror=original path, QA automation in production frontend.
+   Decide: wire up or remove.
+10. **Release builder** (`cli/build_releases.py:68`): packs full
+    `index/` tree incl. untracked user data, deletes `~/Desktop/
+    AnomalyStudio` recursively, not atomic, “deterministic” incorrect.
+    Release gate (`cli/release_gate_check.py:87`) without token → 401,
+    mutates live data. Fix before first release.
+11. **LICENSE was not MIT** (extra terms credits/AI disclosure/
+    free-of-charge). Decided and fixed 20 Dec 2026: real
+    standard MIT in `LICENSE`, credits/AI transparency/project intent
+    in `NOTICE` and `CREDITS.md`.
+12. **Native binaries without provenance** (`fast_cform.dll/.so`,
+    `libxr_unpack.so` without source, no build recipe/hash docs like
+    `frontend/vendor/`). Hash docs + build script needed; source for
+    `xr_unpack` from author.
+13. **Test coverage**: core good (path_security 97%, project 78%), but
+    `dialog_dxml` 0%, `cli/` 0%, `play_in_engine` 5%, `ogf_geometry`
+    7%, only 20/83 routes mentioned in tests. Frontend tests are
+    string assertions. Recommendation: route smoke test (each route with
+    invalid params → no 500/fake-ok), release builder test.
+    Flaky: fixed port 18780 in `test_api_security.py`, DEVNULL diagnosis,
+    mtime sleep in texture test.
+14. **Broad exception swallowing**: 81× `except Exception`, 14× `pass`.
+    Add `logger.exception` at module boundaries (partly done).
+    Extend Ruff config incrementally with F401/F811/F841/F541/B (23
+    small findings), UP/E501 deliberately not (416+193 lines churn).
+15. **Minor**: `atomic_io` backup suffix collision
+    (`file.json`/`file.txt` → same `file.bak`), symlink/TOCTOU leftovers,
+    launcher `system()`/port env/`fuser -k`, Lua simulation without
+    sandbox limits, GET side effects (cache materialization is ok,
+    but document), error responses with path leaks.
 
 ---
 
-## 3D-Editor-Usability (eigener Abschnitt)
+## 3D editor usability (dedicated section)
 
-Bewertung gegen Eden-Capabilities, Tab-Ansicht bleibt. Kurzfazit: Der
-Editor ist funktional weit (Orbit, Gizmo, Ghost-Platzierung, Snap, Layer,
-Undo, Quest-Pick), aber drei systemische Schwächen trafen Nils' Ziel
-(„richtig useable“, „ohne dass alles zersprengt wird“): nicht verdrahtete
-UI-Versprechen, drei parallele Editier-Welten ohne gemeinsame Wahrheit
-(Level-Spawns / platzierte Objekte / statische Visuals), Validierung ohne
-Export-Gate. Die klaren Bugs sind gefixt (siehe Hoch/Frontend); die
-Lücken unten sind die priorisierte Phase-2-Liste.
+Assessment against Eden capabilities; tab view unchanged. Short verdict: The
+editor is functionally far along (orbit, gizmo, ghost placement, snap, layer,
+undo, quest pick), but three systemic weaknesses hit Nils’ goal
+(“actually usable”, “without everything blowing up”): UI promises not wired,
+three parallel edit worlds without shared truth
+(level spawns / placed objects / static visuals), validation without
+export gate. Clear bugs are fixed (see High/Frontend); gaps below are the
+prioritized Phase 2 list.
 
-| Kriterium | Status nach Audit |
+| Criterion | Status after audit |
 |---|---|
-| Kamera Orbit/Pan/Zoom/Fly | vorhanden; kein WASD-Fly, Near-Plane 1 m clippt Nahinspektion, Fokus fixer Offset statt BBox, Reset jetzt Level-Zentrum |
-| Auswahl/Hover | Klick ok; Marquee jetzt echte Mehrfach-Markierung, Gruppen-Transform fehlt; kein Hover-Highlight für Objekte/Gebäude |
-| Transform-Gizmo | Move/Rotate/Scale + Achsen; Spawn-Scale wird nicht persistiert, Rotation jetzt Grad, kein Local/World-Toggle |
-| Snap Ground/Grid/Winkel | echt; „Vertex/AI-Snap“ ist 0,7-m-Raster-Fake (Nearest-Node-API existiert bereits), Defaults jetzt einig |
-| Texturmodi plain/Textur/Wireframe | kein Plain-Modus; Toggle ändert nur Gras+Tint (jetzt ehrlich beschriftet); Wireframe jetzt breiter + state-erhaltend |
-| Performance | Binär-Geometrie gut; kein LOD/Chunking, bis ~256 Draw Calls Gebäude, Spawn-OGFs ohne Distanz-Culling, Caches unbegrenzt, Dispose-Lücken |
-| Layer/Sichtbarkeit | Kategorie-Toggles; keine User-Layer/Gruppen/Solo/Per-Objekt-Hide |
-| Suche/Filter | Substring; Cap 350 ohne Hinweis, keine Typ-Filter/Baumansicht |
-| Attribut-Panel | Spawn/Objekt-Basics; GVID/LVID nach Move stale, Scale/Kategorie/Story-ID fehlen, statische Visuals nicht persistiert |
-| Undo/Redo | Doppel-Undo gefixt; drei getrennte Historien, kein History-Panel, nicht persistiert |
-| Tastenkürzel | dokumentiert; Konflikte gefixt, Scope jetzt Map-Tab/Fokus |
-| Ladezeiten/Feedback | Race/Fehler jetzt ehrlich; Progress/Abbrechen fehlt |
-| Platzieren | Ghost/Q/E/Shift/Esc; Presets jetzt verdrahtet; kein Drag aus Liste, kein Array/Copy-Paste |
+| Camera orbit/pan/zoom/fly | present; no WASD fly, near plane 1 m clips close inspection, focus fixed offset not BBox, reset now level center |
+| Selection/hover | click ok; marquee now real multi marking, group transform missing; no hover highlight for objects/buildings |
+| Transform gizmo | move/rotate/scale + axes; spawn scale not persisted, rotation now degrees, no local/world toggle |
+| Snap ground/grid/angle | real; “vertex/AI snap” is 0.7 m grid fake (nearest-node API already exists), defaults now aligned |
+| Texture modes plain/texture/wireframe | no plain mode; toggle only changes grass+tint (now honestly labeled); wireframe now broader + state-preserving |
+| Performance | binary geometry good; no LOD/chunking, up to ~256 draw calls buildings, spawn OGFs without distance culling, caches unbounded, dispose gaps |
+| Layer/visibility | category toggles; no user layers/groups/solo/per-object hide |
+| Search/filter | substring; cap 350 without hint, no type filters/tree view |
+| Attribute panel | spawn/object basics; GVID/LVID stale after move, scale/category/story-ID missing, static visuals not persisted |
+| Undo/redo | double undo fixed; three separate histories, no history panel, not persisted |
+| Shortcuts | documented; conflicts fixed, scope now map tab/focus |
+| Load times/feedback | race/errors now honest; progress/cancel missing |
+| Placement | ghost/Q/E/Shift/Esc; presets now wired; no drag from list, no array/copy-paste |
 
-### Quest-Items & nicht-destruktive Level-Änderungen (Nils' Akzeptanzkriterien)
+### Quest items & non-destructive level changes (Nils’ acceptance criteria)
 
-| Kriterium | Ist-Stand |
+| Criterion | Current state |
 |---|---|
-| Quest-Items per Klick/Drag platzieren + Quest/Dialog-Verknüpfung | teilweise: Pick-Modus + Cloner vorhanden, aber Cloner-UI sind `window.prompt()`-Dialoge, geklontes Item taucht nirgends auf (Event ohne Listener), keine `quest_id` am Objekt, kein Badge/Linie in 3D |
-| Nicht-destruktive Overrides statt Originale | teilweise: Spawn-Cache-Override ja; LTX/OGF schreiben in Cache-Mount (nicht Projekt, nicht Export); kein einheitliches Override-Konzept; statische Edits gar nicht persistiert |
-| Validierung vor Export, blockierend | **jetzt**: Graph-Validierung als Gate (force-Override); Spawn-Check/Typechecker noch nicht ans Gate gekoppelt |
-| Backup/Undo | Snapshots/Autosave/atomare Writes teilweise; Spawn-/LTX-Pfade jetzt atomar+Backup; Autosave ohne Rotation, Undo nur im Speicher |
-| Diff-Vorschau | fehlt komplett |
-| Isolierte Mod (.db0/MO2) | vorhanden, aber unvollständig (Spawn-Overrides + Quest-Items fehlen); Deploy-Default jetzt `exports` |
-| Schutz vor kaputten Referenzen | teilweise: Identifier/Lua-Escaping ja; Referenz-Integrität als Gate nur Graph, Löschen referenzierter Objekte warnt nicht |
-| Ohne Config-Handarbeit | Guided Builder gut; Cloner-Prompts, rohe Condlist-Felder, LTX-Tab raw bleiben |
-| Quest-Logik wie UE5-Blueprints (Nils) | Graph-Editor vorhanden; Blueprint-Capabilities (typisierte Pins, Live-Validierung, Verknüpfung zu 3D-Objekten) als Phase-2-Ziel aufnehmen |
+| Place quest items by click/drag + quest/dialog link | partial: pick mode + cloner present, but cloner UI uses `window.prompt()` dialogs, cloned item appears nowhere (event without listener), no `quest_id` on object, no badge/line in 3D |
+| Non-destructive overrides instead of originals | partial: spawn cache override yes; LTX/OGF write to cache mount (not project, not export); no unified override concept; static edits not persisted at all |
+| Validation before export, blocking | **now**: graph validation as gate (force override); spawn check/typechecker not yet coupled to gate |
+| Backup/undo | snapshots/autosave/atomic writes partly; spawn/LTX paths now atomic+backup; autosave without rotation, undo memory-only |
+| Diff preview | completely missing |
+| Isolated mod (.db0/MO2) | present but incomplete (spawn overrides + quest items missing); deploy default now `exports` |
+| Protection from broken references | partial: identifier/Lua escaping yes; reference integrity as gate only graph, deleting referenced objects does not warn |
+| Without config hand work | guided builder good; cloner prompts, raw condlist fields, LTX tab raw remain |
+| Quest logic like UE5 Blueprints (Nils) | graph editor present; blueprint capabilities (typed pins, live validation, link to 3D objects) as Phase 2 goal |
 
-### Phase-2-Prioritäten (3D/Editor)
+### Phase 2 priorities (3D/editor)
 
-- **P0:** Export vollständig (Spawn-Overrides + Quest-Items) + Gate um
-  Spawn-Check/Typechecker erweitern; ein Undo-System mit Historie;
-  Gruppen-Transform für Marquee-Auswahl (Basis-Bau Promzone).
-- **P1:** Lade-Pipeline mit Progress/Abbrechen; echte Texturmodi
-  (Plain/Textur/Wireframe für alle Klassen); Quest-Item-Flow ohne
-  Prompts mit `quest_id`/Badge; GVID/LVID-Neuberechnung, Scale
-  persistieren; echter AI-Snap; Kamera (Near-Plane, BBox-Fokus,
-  WASD-Fly mit RMB-Hold wie Eden).
-- **P2:** Performance (Chunking/LOD/Distanz-Culling/Instancing/
-  OGF-Binär/Dispose); User-Layer/Gruppen/Filter/Baum; Diff-Vorschau +
-  Override-Übersicht pro Level; Backup-Rotation; Attribut-Panel-Ausbau;
-  UE5-Blueprint-Quest-Logik.
-
----
-
-## Offene Prüfliste für Nils' Installation
-
-Hier nicht verifizierbar (keine Spieldaten/Windows/GTK, Nils in Reha) —
-bitte bei Gelegenheit zu Hause prüfen, Ergebnisse hier nachtragen:
-
-1. **Serverstart auf Nobara** ohne liblzo2: läuft durch, Warnung unter
-   Settings/VFS sichtbar? `curl http://127.0.0.1:8780/api/projects`
-   muss ohne Cookie 401 geben.
-2. **Textur-Toggle mit echten Karten** (New Levels/Promzone): Gebäude-
-   Atlas frisch ohne Disk-Cache, Gras-Toggle, Terrain-Orientierung,
-   Alpha-Heuristik-Stichproben (Rinde/Zäune), „komisch aussehen“ A/B:
-   Farb-LUT/sRGB, CFORM-Normalen-Bias, Kamera near/far, Fog/Hintergrund.
-3. **mtype 7/11 Baum-Geometrie** erstmals aktiv: Optik/Performance/Dedup
-   mit echten Levels (Jupiter = Stresstest).
-4. **Native GTK-App**: Start, Navigation nur `anomaly://studio`,
-   DevTools nur mit `ANOMALY_STUDIO_DEVTOOLS=1`, kein hängender Request
-   bei Fehlern.
-5. **Windows**: PowerShell-Ordnerdialog, `fast_cform.dll`-Ladepfad,
-   LZHUF-Archive (auf Windows/macOS ohne native Lib weiterhin unlesbar —
-   Pure-Python-LZHUF braucht Fixture von Nils' Installation oder
-   Windows-DLL-Build, Aufwand 0,5–1 Tag).
-6. **Echte Anomaly-Installation**: Level laden (Kordon/Promzone),
-   Spawn-Edit → Save → Reload, Quest-Item klonen/platzieren/exportieren,
-   Export in MO2-Profil testen, Play-in-Engine-Launch.
-7. **Cap-Grenzen**: legitime Mod-Assets über DDS 4096² Pixel / OGF
-   256 MiB / CFORM 4 Mio. Verts würden abgelehnt — melden, dann Caps
-   gezielt anheben.
-8. **CI auf GitHub** nach erstem Push: alle Jobs (3.10/3.11/3.12 ×
-   Linux/Windows) grün? Ruff gepinnt, Pillow installiert.
-
-## Restrisiken (ehrlich)
-
-- **Bedrohungsmodell:** Token schützt gegen fremde Websites/CSRF/DNS-
-  Rebinding, nicht gegen lokale Prozesse/Nutzer. Authentifizierte API
-  kann in beliebige Verzeichnisse schreiben und das Spiel starten —
-  gewollt für einen lokalen Editor, aber ohne Allowlist.
-- **Native Binaries** ohne Quelle/Hash-Doku (`libxr_unpack.so`) und
-  C-Code ohne NULL/NaN-Härtung (`fast_cform.c`); Python-Validierung
-  davor ersetzt kein C-Audit.
-- **Drei Editier-Welten** ohne gemeinsame Wahrheit bleiben das größte
-  Architekturrisiko für „alles zersprengt“: Spawn-Overrides, platzierte
-  Objekte und statische Visuals haben getrennte Undo-/Export-/Validie-
-  rungspfade. Phase 2 muss das zusammenführen, bevor neue Features
-  darauf stapeln.
-- **Nicht getestet:** GTK, Windows-Dialog, echte Spieldaten, 3D-Visuals/
-  FPS auf Nils' PC, LZHUF.
-- **Fuzz-Repros** der Parser-DoS-Pfade sind statisch verifiziert und per
-  synthetischer Fixtures regressiongetestet; Last-/Grenzwert-Messungen
-  mit echten Archiven stehen aus.
-
-## Empfehlung: Fundament tragfähig für Phase 2?
-
-**Ja, mit klarer Reihenfolge.** Datenverlust-Pfade, Parser-DoS,
-Fake-Erfolge und die kaputte CI sind gefixt und durch 226 Tests
-abgesichert; das Fundament trägt. Phase 2 sollte aber nicht mit neuen
-Features beginnen, sondern mit den P0-Punkten oben: Export-Vollständig-
-keit + Gate, ein Undo-System, Cache-/Mount-Invalidierung und
-Projekt-Scope der globalen Stores. Erst dann Eden-Capabilities und
-UE5-Blueprint-Quest-Logik darauf bauen — sonst stapeln wir wieder
-Scheiße auf Scheiße.
+- **P0:** Complete export (spawn overrides + quest items) + extend gate with
+  spawn check/typechecker; one undo system with history;
+  group transform for marquee selection (Promzone base).
+- **P1:** Load pipeline with progress/cancel; real texture modes
+  (plain/texture/wireframe for all classes); quest item flow without
+  prompts with `quest_id`/badge; GVID/LVID recalculation, persist
+  scale; real AI snap; camera (near plane, BBox focus,
+  WASD fly with RMB hold like Eden).
+- **P2:** Performance (chunking/LOD/distance culling/instancing/
+  OGF binary/dispose); user layers/groups/filter/tree; diff preview +
+  override overview per level; backup rotation; attribute panel expansion;
+  UE5 blueprint quest logic.
 
 ---
 
-## Echte-Daten-Test Promzone (Phase 1.6)
+## Open checklist for Nils’ installation
 
-**Setup:** New Levels 0.53 als Test-Installation außerhalb des Repos
-(`db/mods/*.db0/.db1` + lose `gamedata/`), Server nur auf 127.0.0.1,
-keine Spieldaten im Repo (Mount-/Textur-Caches sind gitignored und
-wurden nach dem Test gelöscht). Kein Headless-Browser verfügbar, daher
-API-/Datenbelege statt Screenshots; 3D-Optik/FPS bleiben Nils' Prüfung
-auf dem Nobara-PC (Ryzen 5 5600G, 32 GB, APU).
+Not verifiable here (no game data/Windows/GTK, Nils in rehab) —
+please check at home when possible and record results here:
 
-**Download-Integrität (ehrlich):** Datei 1.688.295.222 Bytes (exakt wie
-angegeben), MD5 der Datei `9ffc692e…` weicht von der ModDB-Angabe
-`9ffc7c3e…` ab. Sicher entpackt mit Pfad-Validierung (381 Einträge,
-keine Zip-Slip-Pfade, keine Symlinks); CRC-Test (`zipfile.testzip`)
-über alle Einträge: **kein Fehler**. Die Abweichung ist damit nicht
-durch einen kaputten Download erklärbar (intern konsistentes ZIP,
-exakte Größe) — vermutlich veraltete/abweichende Hash-Angabe oder
-anderer Build; Inhalt wurde trotzdem nur als Testdaten verwendet.
+1. **Server start on Nobara** without liblzo2: runs through, warning under
+   Settings/VFS visible? `curl http://127.0.0.1:8780/api/projects`
+   must return 401 without cookie.
+2. **Texture toggle with real maps** (New Levels/Promzone): building
+   atlas fresh without disk cache, grass toggle, terrain orientation,
+   alpha heuristic samples (bark/fences), “looks wrong” A/B:
+   color LUT/sRGB, CFORM normal bias, camera near/far, fog/background.
+3. **mtype 7/11 tree geometry** active for first time: look/performance/dedup
+   with real levels (Jupiter = stress test).
+4. **Native GTK app**: start, navigation only `anomaly://studio`,
+   DevTools only with `ANOMALY_STUDIO_DEVTOOLS=1`, no hanging request
+   on errors.
+5. **Windows**: PowerShell folder dialog, `fast_cform.dll` load path,
+   LZHUF archives (on Windows/macOS without native lib still unreadable —
+   pure-Python LZHUF needs fixture from Nils’ installation or
+   Windows DLL build, effort 0.5–1 day).
+6. **Real Anomaly installation**: load level (Cordon/Promzone),
+   spawn edit → save → reload, clone/place/export quest item,
+   test export in MO2 profile, play-in-engine launch.
+7. **Cap limits**: legitimate mod assets above DDS 4096² pixels / OGF
+   256 MiB / CFORM 4M verts would be rejected — report, then raise caps
+   selectively.
+8. **CI on GitHub** after first push: all jobs (3.10/3.11/3.12 ×
+   Linux/Windows) green? Ruff pinned, Pillow installed.
+## Residual risks (honest)
 
-### Gefundene Bugs — GEFIXT (mit Regressionstests)
+- **Threat model:** Token protects against foreign websites/CSRF/DNS
+  rebinding, not local processes/users. Authenticated API
+  can write to arbitrary directories and start the game —
+  intended for a local editor, but without allowlist.
+- **Native binaries** without source/hash docs (`libxr_unpack.so`) and
+  C code without NULL/NaN hardening (`fast_cform.c`); Python validation
+  beforehand does not replace a C audit.
+- **Three edit worlds** without shared truth remain the biggest
+  architecture risk for “everything blows up”: spawn overrides, placed
+  objects, and static visuals have separate undo/export/validation
+  paths. Phase 2 must unify them before stacking new features
+  on top.
+- **Not tested:** GTK, Windows dialog, real game data, 3D visuals/
+  FPS on Nils’ PC, LZHUF.
+- **Fuzz repros** of parser DoS paths are statically verified and regression-tested with
+  synthetic fixtures; load/limit measurements
+  with real archives pending.
 
-1. **Promzone lud gar nicht (Kern-Bug):** New-Levels-Archive enthalten
-   explizite Verzeichnis-Einträge im TOC (`levels/promzona/`). Der VFS
-   materialisierte sie als 0-Byte-*Datei* namens `promzona`; danach
-   scheiterte jede echte Level-Datei mit NotADirectory, der Fehler
-   wurde in `resolve_level_dir` still geschluckt → Geom/CFORM/Atlas
-   404. Fix: Verzeichnis-Einträge in `parse_toc_bytes` und beim Laden
-   alter Index-Caches überspringen (0-Byte-Dateien bleiben echt),
-   kaputte Mount-Blocker im verwalteten Cache reparieren, Mount-Fehler
-   loggen statt schlucken.
-2. **Addon-Level unsichtbar:** Level-Liste war der statische
-   34-Level-Index; Promzone & Co. konnten nicht ausgewählt werden.
-   Fix: `discover_levels()` (gepackt + lose) und Merge in
-   `/api/overview` inkl. ehrlichem `available`-Flag. Ergebnis hier:
-   34 Basis-Level (`available:false`, keine Basis-Assets) + bunker_a1
-   (lose), collaider/grimwood/poselok_ug/promzona (db0).
-3. **Lose `gamedata/` ignoriert:** bunker_a1 existiert nur lose,
-   Texturen/Configs teils lose — fürs Studio unsichtbar. Fix:
-   enthaltener Lose-Fallback in `ensure_vfs_level`/`ensure_vfs_file`
-   (Symlink-Escapes abgelehnt, Budgets wie gepackt).
-4. **SHORT2-UVs verworfen:** Guard `uv_off+8<=stride` droppte alle
-   Vertex-Buffer mit SHORT2-UV bei Offset 28/Stride 32 (Promzone:
-   12 von 64 VBs = fehlende Geometrie). Der C-Extraktor liest zwei
-   int16. Fix: deklarierte UV-Größe prüfen. Wirkung Promzone-Geom:
-   3.632.889 → **4.316.032 Verts**, 12.516.540 → **14.229.843
-   Indizes** (4,74 Mio. Tris, 6.208 Draws, 256 Textur-Gruppen).
-5. **Fake-oks bei fehlenden Daten:** `level_ai` Fehler mit HTTP 200
-   (jetzt 404), Terrain-Splat lieferte ein Beton-PNG für nicht
-   existierende Level (jetzt 404, Untergrund-Fallback nur für echte
-   Level), `level_details` behauptete `ok:true/underground` für jedes
-   fehlende File (jetzt `ok:false`), `level_spawns` leere Liste ohne
-   Hinweis (jetzt `spawns_source:"none"` + Warnung, bleibt 200 damit
-   Geometrie lädt).
-6. **AI-Sampling über Limit:** 25.525 statt max. 25.000 Knoten
-   (Floor- statt Ceil-Schritt). Jetzt 24.816, Payload 690.128 →
-   670.988 Bytes.
+## Recommendation: foundation viable for Phase 2?
 
-### Performance (eigener Messpunkt, Nils: „bissl auf Performance achten“)
+**Yes, with clear ordering.** Data-loss paths, parser DoS,
+fake successes, and broken CI are fixed and backed by 226 tests;
+the foundation holds. Phase 2 should not start with new
+features, but with the P0 items above: export completeness
++ gate, one undo system, cache/mount invalidation, and
+project scope of global stores. Only then build Eden capabilities and
+UE5 blueprint quest logic on top — otherwise we stack
+crap on crap again.
 
-Gemessen auf der Test-VM (4 Kerne, 8 GB), Server 127.0.0.1, Promzone.
-Kalt = Mount-/Textur-Cache geleert; warm = gleicher Serverlauf danach.
+---
 
-| Schritt | Kalt | Warm | Payload / Ergebnis |
+## Real-data test Promzone (Phase 1.6)
+
+**Setup:** New Levels 0.53 as test installation outside the repo
+(`db/mods/*.db0/.db1` + loose `gamedata/`), server only on 127.0.0.1,
+no game data in repo (mount/texture caches are gitignored and
+were deleted after the test). No headless browser available, therefore
+API/data evidence instead of screenshots; 3D look/FPS remain Nils’ check
+on the Nobara PC (Ryzen 5 5600G, 32 GB, APU).
+
+**Download integrity (honest):** file 1,688,295,222 bytes (exactly as
+stated), file MD5 `9ffc692e…` differs from ModDB figure
+`9ffc7c3e…`. Safely unpacked with path validation (381 entries,
+no zip-slip paths, no symlinks); CRC test (`zipfile.testzip`)
+over all entries: **no error**. The discrepancy is therefore not
+explained by a broken download (internally consistent ZIP,
+exact size) — likely outdated/divergent hash listing or
+different build; content was still used only as test data.
+
+### Bugs found — FIXED (with regression tests)
+
+1. **Promzone did not load at all (core bug):** New Levels archives contain
+   explicit directory entries in the TOC (`levels/promzona/`). The VFS
+   materialized them as a 0-byte *file* named `promzona`; afterward
+   every real level file failed with NotADirectory, the error
+   was swallowed quietly in `resolve_level_dir` → geom/CFORM/atlas
+   404. Fix: skip directory entries in `parse_toc_bytes` and when loading
+   old index caches (0-byte files remain real),
+   repair broken mount blockers in managed cache, log mount errors
+   instead of swallowing.
+2. **Addon level invisible:** level list was the static
+   34-level index; Promzone & co. could not be selected.
+   Fix: `discover_levels()` (packed + loose) and merge in
+   `/api/overview` incl. honest `available` flag. Result here:
+   34 base levels (`available:false`, no base assets) + bunker_a1
+   (loose), collaider/grimwood/poselok_ug/promzona (db0).
+3. **Loose `gamedata/` ignored:** bunker_a1 exists only loose,
+   textures/configs partly loose — invisible to Studio. Fix:
+   contained loose fallback in `ensure_vfs_level`/`ensure_vfs_file`
+   (symlink escapes rejected, budgets like packed).
+4. **SHORT2 UVs discarded:** guard `uv_off+8<=stride` dropped all
+   vertex buffers with SHORT2 UV at offset 28/stride 32 (Promzone:
+   12 of 64 VBs = missing geometry). The C extractor reads two
+   int16. Fix: check declared UV size. Effect Promzone geom:
+   3,632,889 → **4,316,032 verts**, 12,516,540 → **14,229,843
+   indices** (4.74M tris, 6,208 draws, 256 texture groups).
+5. **Fake oks on missing data:** `level_ai` error with HTTP 200
+   (now 404), terrain splat delivered concrete PNG for non-
+   existent level (now 404, ground fallback only for real
+   levels), `level_details` claimed `ok:true/underground` for every
+   missing file (now `ok:false`), `level_spawns` empty list without
+   hint (now `spawns_source:"none"` + warning, stays 200 so
+   geometry loads).
+6. **AI sampling over limit:** 25,525 instead of max 25,000 nodes
+   (floor not ceil step). Now 24,816, payload 690,128 →
+   670,988 bytes.
+
+### Performance (dedicated measurement; Nils: “pay some attention to performance”)
+
+Measured on test VM (4 cores, 8 GB), server 127.0.0.1, Promzone.
+Cold = mount/texture cache cleared; warm = same server run afterward.
+
+| Step | Cold | Warm | Payload / result |
 |---|---|---|---|
-| Serverstart bis `/api/settings` 200 | 0,53 s | — | RSS 34 MB |
-| VFS-Index (6 Archive, 2.425 Dateien) | 10–55 ms Scan | 3–8 ms (Cache) | TOCs aller Archive lesbar |
-| `/api/overview` | <0,01 s | <0,01 s | 22.641 B, 39 Level (34+5) |
-| CFORM Promzone (inkl. Mount 323 MB Level-Dateien) | 4,85 s | 0,71 s | 111.345.164 B; 2.148.734 Verts, 3.735.968 Faces, BBox ±600 m |
-| Level-Geom Promzone | 1,82 s (Mount schon da) / 5,87 s ganz kalt | 0,30 s (MEM-Cache, nur Transfer) | 230.059.740 B; 4.316.032 Verts, 14.229.843 Indizes |
-| AI-Graph (max_nodes=25.000) | 0,08 s | 0,06 s | 670.988 B; 893.360 Knoten gesamt, 24.816 gesampelt |
-| Terrain-Splat 2048² | 1,70 s | ~0 s (Disk-Cache) | 3.685.848 B PNG |
-| Geom-Atlas 2048² (256 Kacheln) | 3,56 s | ~0 s (Disk-Cache) | 2.508.927 B PNG |
-| Level-Details (Gras) | 0,20 s | — | 1.127.793 B; 22.000 Instanzen |
-| Einzeltextur DDS→PNG 1024² | 0,23 s | ~0 s | 1.817.114 B |
-| RSS nach Promzone komplett | — | **502 MB** | Geom-Payload allein 230 MB im MEM-Cache |
-| Kalt-Summe Lade-Sequenz (sequenziell) | ≈12,2 s | ≈1,1 s | Frontend lädt CFORM/Geom/AI/Spawns parallel |
+| Server start until `/api/settings` 200 | 0.53 s | — | RSS 34 MB |
+| VFS index (6 archives, 2,425 files) | 10–55 ms scan | 3–8 ms (cache) | TOCs of all archives readable |
+| `/api/overview` | <0.01 s | <0.01 s | 22,641 B, 39 levels (34+5) |
+| CFORM Promzone (incl. mount 323 MB level files) | 4.85 s | 0.71 s | 111,345,164 B; 2,148,734 verts, 3,735,968 faces, BBox ±600 m |
+| Level geom Promzone | 1.82 s (mount already there) / 5.87 s fully cold | 0.30 s (MEM cache, transfer only) | 230,059,740 B; 4,316,032 verts, 14,229,843 indices |
+| AI graph (max_nodes=25,000) | 0.08 s | 0.06 s | 670,988 B; 893,360 nodes total, 24,816 sampled |
+| Terrain splat 2048² | 1.70 s | ~0 s (disk cache) | 3,685,848 B PNG |
+| Geom atlas 2048² (256 tiles) | 3.56 s | ~0 s (disk cache) | 2,508,927 B PNG |
+| Level details (grass) | 0.20 s | — | 1,127,793 B; 22,000 instances |
+| Single texture DDS→PNG 1024² | 0.23 s | ~0 s | 1,817,114 B |
+| RSS after Promzone complete | — | **502 MB** | geom payload alone 230 MB in MEM cache |
+| Cold sum load sequence (sequential) | ≈12.2 s | ≈1.1 s | frontend loads CFORM/geom/AI/spawns in parallel |
 
-Weitere Level (warm, Geom/CFORM/AI): bunker_a1 0,42/0,01/0,01 s
-(264.600 Verts), collaider 1,47/0,12/0,05 s (1.717.746),
-grimwood 1,66/0,18/0,07 s (2.100.105), poselok_ug 7,84/0,95/0,08 s
-(5.536.174 Verts, 305.755.060 B Payload). Nach allen fünf Leveln:
-RSS 753 MB — der Geom-MEM-Cache hält bis zu 4 Payloads ohne
-Byte-Limit (siehe Offen).
+Further levels (warm, geom/CFORM/AI): bunker_a1 0.42/0.01/0.01 s
+(264,600 verts), collaider 1.47/0.12/0.05 s (1,717,746),
+grimwood 1.66/0.18/0.07 s (2,100,105), poselok_ug 7.84/0.95/0.08 s
+(5,536,174 verts, 305,755,060 B payload). After all five levels:
+RSS 753 MB — geom MEM cache holds up to 4 payloads without
+byte limit (see Open).
 
-**Optimiert (verhaltensneutral, mit Tests):** `ensure_vfs_level` und
-der Textur-Fallback scannten pro Aufruf alle VFS-Einträge. Neuer
-generationsgebundener Index (Level→Einträge, Textur-Suffix→Eintrag,
-First-Wins wie der alte Scan). Vorher bei Vanilla-Größe (~100k
-Einträge, synthetisch): Level-Scan 6,3 ms/Aufruf, Textur-Miss
-19,0 ms/Aufruf → Atlas mit 256 Texturen ≈5 s reines Scannen.
-Nachher: ~1 µs/Lookup (1.000 Lookups in 1 ms, echte Daten).
+**Optimized (behavior-neutral, with tests):** `ensure_vfs_level` and
+the texture fallback scanned all VFS entries per call. New
+generation-bound index (level→entries, texture suffix→entry,
+first-wins like old scan). Before at vanilla scale (~100k
+entries, synthetic): level scan 6.3 ms/call, texture miss
+19.0 ms/call → atlas with 256 textures ≈5 s pure scanning.
+After: ~1 µs/lookup (1,000 lookups in 1 ms, real data).
 
-### Offen / Grenzen (ehrlich)
+### Open / limits (honest)
 
-- **Keine Basis-Anomaly-Assets im Test:** Von 604 Texturen der
-  Promzone-Shader sind nur 195 im New-Levels-Paket; 409 sind
-  Basis-Spiel-Texturen. Im Atlas sind daher 173 von 256 Kacheln
-  uniform grau (fehlend) — Plain-Grau statt Textur, bis Nils'
-  echte Installation gemountet ist. Fehlende Texturen sind ein
-  ehrliches 404, kein Fake.
-- **Atlas-Cap 256 Texturen:** Promzone hat 604; Draws jenseits der
-  256 größten Textur-Gruppen fallen komplett aus der Geometrie
-  (nicht nur untexturiert). Multi-Atlas/größeres Raster ist eine
-  Konzeptentscheidung (Payload/Performance), kein Quick-Fix.
-- **Spawns:** `all.spawn` (lose, ~120 MB) und `level.spawn` werden
-  vom Spawn-Endpunkt nicht geparst → 0 Spawns mit Warnung.
-  `ogf_list`/`ltx_list` leer (nur gepackte `meshes/`/`configs/`
-  im Boot-Index; lose Configs/Meshes nicht gelistet, Boot-Listen
-  veralten bei Pfadwechsel — Cache-Konzept, anderer Worker).
-- **Speicher:** Geom-MEM-Cache ohne Byte-Cap (bis 4 Payloads,
-  hier 753 MB RSS nach 5 Leveln); CFORM ohne Cache (0,5–0,8 s
-  Neuberechnung pro Aufruf, dafür kein RAM). Byte-Cap/LRU ist
-  Cache-Konzept-Entscheidung.
-- **Baum-Culling hartcodiert:** mtype 7/11 außerhalb dreier
-  Kordon-Koordinatenboxen wird per Hash auf 1/6 ausgedünnt — gilt
-  auch für Promzone. Bewusst nicht geändert (Optik/Performance-
-  Entscheidung mit Nils am echten Bild).
-- **Mount-Cache-Priorität:** Bereits materialisierte gepackte
-  Dateien gewinnen gegen lose Overrides; Atlas-Disk-Cache kann nach
-  Geom-Änderungen stale sein (Key ohne Quell-Signatur).
-- Nicht verifiziert: 3D-Optik (Plain↔Textur-Umschaltung im Browser,
-  Atlas-UVs, Splat-Orientierung), FPS auf der 5600G-APU, Windows,
-  echte Basis-Installation (Kordon), Spawn-Edit/Export mit Promzone.
+- **No base Anomaly assets in test:** Of 604 textures in
+  Promzone shaders only 195 are in the New Levels package; 409 are
+  base game textures. In the atlas 173 of 256 tiles are
+  uniform gray (missing) — plain gray instead of texture until Nils’
+  real installation is mounted. Missing textures are honest
+  404, not fake.
+- **Atlas cap 256 textures:** Promzone has 604; draws beyond the
+  256 largest texture groups drop entirely from geometry
+  (not just untextured). Multi-atlas/larger grid is a
+  design decision (payload/performance), not a quick fix.
+- **Spawns:** `all.spawn` (loose, ~120 MB) and `level.spawn` are
+  not parsed by the spawn endpoint → 0 spawns with warning.
+  `ogf_list`/`ltx_list` empty (only packed `meshes/`/`configs/`
+  in boot index; loose configs/meshes not listed, boot lists
+  go stale on path change — cache concept, other worker).
+- **Memory:** geom MEM cache without byte cap (up to 4 payloads,
+  here 753 MB RSS after 5 levels); CFORM without cache (0.5–0.8 s
+  recompute per call, therefore no RAM). Byte cap/LRU is
+  cache design decision.
+- **Tree culling hardcoded:** mtype 7/11 outside three
+  Cordon coordinate boxes is thinned by hash to 1/6 — also applies
+  to Promzone. Deliberately unchanged (look/performance
+  decision with Nils on real image).
+- **Mount cache priority:** already materialized packed
+  files win over loose overrides; atlas disk cache can be stale after
+  geom changes (key without source signature).
+- Not verified: 3D look (plain↔texture toggle in browser,
+  atlas UVs, splat orientation), FPS on 5600G APU, Windows,
+  real base installation (Cordon), spawn edit/export with Promzone.
 
-Tests: 226 → **236 grün** (10 neue Regressionstests in
-`tests/test_phase16_real_data.py`, synthetische Fixtures).
+Tests: 226 → **236 green** (10 new regression tests in
+`tests/test_phase16_real_data.py`, synthetic fixtures).
 
 ---
 
-## Phase 1.6 Härtung: Integration (Backend/Frontend/Performance)
+## Phase 1.6 hardening: integration (backend/frontend/performance)
 
-Branch `refactor/phase1-6-hardening`, keine neuen Features, kein Push.
-Drei Teilbereiche (Echte-Daten oben, Backend-P0, Frontend/Parser/CLI)
-wurden integriert; Merge-Konflikte in `db0_vfs.py`/`server.py` und den
-Parser-Dateien sind semantisch zusammengeführt (Mount-Reparatur +
-Mount-Versionierung, ehrliche Spawn-Warnung + Response-Cache,
-Parser-Caps + Projekt-Scope/Allowlist).
+Branch `refactor/phase1-6-hardening`, no new features, no push.
+Three sub-areas (real data above, backend P0, frontend/parser/CLI)
+were integrated; merge conflicts in `db0_vfs.py`/`server.py` and
+parser files were merged semantically (mount repair +
+mount versioning, honest spawn warning + response cache,
+parser caps + project scope/allowlist).
 
-### P0-Stand
+### P0 status
 
-- **Export-Vollständigkeit: umgesetzt.** Spawn-Overrides als
-  Lua-`alife_create`-Delta und geklonte Quest-Items (LTX/DLTX/
-  Strings/Mesh) landen in .db0 und MO2-ZIP; Gate prüft Quest-Graph,
-  korrupte Stores, Typechecker-Referenzen und Spawn-/Load-Check.
-  Blockierter Export lässt das alte Archiv unangetastet, `force`
-  bleibt der ehrliche Ausweg. Grenze: Vanilla-Spawn-Löschungen/
-  -Änderungen sind ohne all.spawn-Compiler nur Warnungen.
-- **Ein Undo-System: umgesetzt.** Gemeinsame History für Spawns,
-  Graph, platzierte Objekte und statische Visuals mit Labels,
-  Busy-Guard, Dedupe/Coalesce und 32-MiB-Byte-Budget.
-- **Cache-/Mount-Invalidierung (B17): umgesetzt.** Zentrale
-  `invalidate_caches()` bei Settings-/Pfad-/Mount-/Projekt-/
-  Level-Wechsel ohne Archiv-Rescan; Mount-Versionierung mit
-  Backup abweichender Dateien vor Refresh.
-- **Projekt-Scope + Lock: umgesetzt.** Globale Stores sind
-  projektgetaggt/gefiltert, Legacy-Migration mit `.pre-scope.bak`,
-  Generations-Token gegen Schreiben ins falsche Projekt (409);
-  Frontend sendet die Generation bei mutierenden JSON-Requests und
-  exportiert das aktive statt hartkodiert `default`.
-- **Weitere Audit-Punkte:** LTX/XML/Lua-Parser-Caps, Schreib-
-  Allowlist, eine `get_studio_root()`-Quelle, Release-Builder nur
-  mit Allowlist getrackter Dateien (keine Nutzerdaten, kein
-  Desktop-Löschen, deterministisch/atomar), `fast_cform.c`
-  NULL/NaN-Guards, fehlertolerantes Index-Laden, Dialog-Linker als
-  NOT WIRED markiert + getestet, Fuzz/Stress (440 Mutationen,
-  50 Save-Zyklen, 64 parallele Placements + 128 Reads).
-- **LICENSE:** entschieden und gefixt am 20.12.2026 — echtes
-  Standard-MIT, Credits/AI-Transparenz in `NOTICE`.
+- **Export completeness: done.** Spawn overrides as
+  Lua `alife_create` delta and cloned quest items (LTX/DLTX/
+  strings/mesh) land in .db0 and MO2 ZIP; gate checks quest graph,
+  corrupt stores, typechecker references, and spawn/load check.
+  Blocked export leaves old archive untouched, `force`
+  remains the honest escape. Limit: vanilla spawn deletions/
+  changes without all.spawn compiler are warnings only.
+- **One undo system: done.** Shared history for spawns,
+  graph, placed objects, and static visuals with labels,
+  busy guard, dedupe/coalesce, and 32 MiB byte budget.
+- **Cache/mount invalidation (B17): done.** Central
+  `invalidate_caches()` on settings/path/mount/project/
+  level change without archive rescan; mount versioning with
+  backup of differing files before refresh.
+- **Project scope + lock: done.** Global stores are
+  project-tagged/filtered, legacy migration with `.pre-scope.bak`,
+  generation token against writing to wrong project (409);
+  frontend sends generation on mutating JSON requests and
+  exports active instead of hardcoded `default`.
+- **Further audit items:** LTX/XML/Lua parser caps, write
+  allowlist, one `get_studio_root()` source, release builder only
+  with allowlist of tracked files (no user data, no
+  desktop delete, deterministic/atomic), `fast_cform.c`
+  NULL/NaN guards, fault-tolerant index loading, dialog linker marked
+  NOT WIRED + tested, fuzz/stress (440 mutations,
+  50 save cycles, 64 parallel placements + 128 reads).
+- **LICENSE:** decided and fixed 20 Dec 2026 — real
+  standard MIT, credits/AI transparency in `NOTICE`.
 
-### Performance (Backend/Frontend, Vorher → Nachher)
+### Performance (backend/frontend, before → after)
 
-| Messung | Vorher | Nachher |
+| Measurement | Before | After |
 |---|---|---|
-| `load_settings` ×100 | 10,1 ms | 0,5 ms |
-| `get_global_vfs` ×100 | 10,1 ms | 0,6 ms |
-| `GET /api/level_spawns` (5000 Spawns) | 12,8 ms | 0,5 ms |
-| Pack 50 MB Peak-RAM | 100 MB | 1,5 MB (Streaming, byte-identisch) |
-| Cache-Invalidierung | — | 0,09 ms, kein Rescan |
-| Marker-Highlight (N=3000, 20 Läufe) | 206 ms | 4,3 ms (~48×) |
-| Textur-/OGF-Caches | unbegrenzt | LRU 256/128 mit Dispose |
-| Undo-History worst-case | ~208 MB | 32-MiB-Byte-Budget |
+| `load_settings` ×100 | 10.1 ms | 0.5 ms |
+| `get_global_vfs` ×100 | 10.1 ms | 0.6 ms |
+| `GET /api/level_spawns` (5000 spawns) | 12.8 ms | 0.5 ms |
+| Pack 50 MB peak RAM | 100 MB | 1.5 MB (streaming, byte-identical) |
+| Cache invalidation | — | 0.09 ms, no rescan |
+| Marker highlight (N=3000, 20 runs) | 206 ms | 4.3 ms (~48×) |
+| Texture/OGF caches | unbounded | LRU 256/128 with dispose |
+| Undo history worst case | ~208 MB | 32 MiB byte budget |
 
-Draw-Calls bleiben architekturbedingt objektabhängig (Picking/
-Gizmo); Instancing wäre ein Phase-2-Konzept, kein Härtungs-Fix.
-Geom-MEM-Cache ohne Byte-Cap und Atlas-Cap 256 bleiben offen
-(siehe Echte-Daten-Test).
+Draw calls remain architecture-dependent on objects (picking/
+gizmo); instancing would be a Phase 2 concept, not a hardening fix.
+Geom MEM cache without byte cap and atlas cap 256 remain open
+(see real-data test).
 
 ### Tests
 
-226 → **304 Tests grün** (Echte-Daten +12, Backend +25,
-Frontend/Parser/CLI/Fuzz +40), `compileall` und `node --check`
-für alle Frontend-Dateien OK. Ruff: Backend-Teilbereich mit
-Ruff 0.17.8 sauber geprüft; auf der Integrations-VM nicht
-installiert, CI prüft es beim ersten Push.
+226 → **304 tests green** (real data +12, backend +25,
+frontend/parser/CLI/fuzz +40), `compileall` and `node --check`
+for all frontend files OK. Ruff: backend subset with
+Ruff 0.17.8 clean; not installed on integration VM,
+CI checks on first push.
 
 ---
 
-## QA-Fixes 20.12.2026 (Paket A, Browser-Playtest)
+## QA fixes 20 Dec 2026 (Package A, browser playtest)
 
-Quelle: QA-Bericht 20.12.2026 (New-Levels-Testdaten, kein Basis-
-Anomaly). Kein Push/Tag, Tab-Layout unverändert, nichts aus
-experimental/dev/Cursor übernommen.
+Source: QA report 20 Dec 2026 (New Levels test data, no base
+Anomaly). No push/tag, tab layout unchanged, nothing taken from
+experimental/dev/Cursor.
 
-- **B-08 (HOCH, Blocker):** Toolbar-Preset defaultete auf
-  `clone` und überschrieb das Inspector-Preset (Quest Box), sodass
-  Platzieren ohne Auswahl scheiterte. Default ist jetzt
-  „Preset: Inspector (right)“ (`value=""`); Clone greift nur bei
-  expliziter Auswahl, sonst gilt das rechte Preset. Clone ohne
-  Auswahl meldet klar, was zu tun ist.
-- **B-09/B-10:** Placed-Objects-Liste und Inspector aktualisieren
-  jetzt synchron mit dem Klick (optimistisches Platzieren mit
-  Pending-Eintrag + Rollback bei Fehler; Move/Rotate lokal anwenden,
-  Inspector/Liste sofort syncen, bei Backend-Fehler zurückrollen).
-  Das Backend-`objects`-Array ist level-gefiltert; das bearbeitete
-  Objekt wird per Upsert nie still aus der Liste fallen gelassen.
-  Undo/Redo syncen Inspector/Liste und löschen eine veraltete
-  Auswahl.
-- **B-11:** „Undo applied“ 3× pro Klick war kein dreifaches Undo,
-  sondern `pollConsoleLogs` ohne In-Flight-Guard: Intervall-,
-  Undo- und Autosave-Poll holten mit derselben `since_id` dieselben
-  Einträge und hängten sie mehrfach an. Jetzt Single-Flight mit
-  einem gequeueten Follow-up, Dedupe per Log-ID und Generation-
-  Zähler gegen Clear-Races. Verifiziert: ein Backend-Undo = ein
-  Schritt = ein Logeintrag (Unit-Test + Live-Smoke).
-- **B-03:** Quest-Badge zeigte hartcodierte 611/1.016/103, während
-  Campaign-Select und Dialog-Liste ohne Basis-Configs leer waren.
-  Badge zeigt jetzt die echten Backend-Zähler; Campaign-Select ist
-  im Leerzustand deaktiviert mit Erklärung, Story/Dialog/Tips-Listen
-  haben ehrliche Leerzustände („No dialogs found“ + Hinweis auf
-  Settings/Basis-Pfad), Dialog-`preview`-Feld wird genutzt,
-  Trunkierung (250 von N) wird ausgewiesen. `/api/quests/overview`
-  liefert zusätzlich `base_data_available`, `dialogs_returned` und
-  `message_en`. Ohne Basis-Installation bleiben die Listen leer —
-  das ist korrekt, jetzt aber erklärt.
-- **B-12:** Bei 1024×700 stapelte der alte Breakpoint Sidebar/
-  Viewport/Inspector in eine Spalte (Viewport-Streifen, absolute
-  Toolbar über der Karte). Jetzt bleibt die Reihen-Anordnung bis
-  760 px: schmalere Sidebars, Toolbar ab 1280 px im Fluss
-  (scrollbar, kein Overlay), HUD ausgeblendet, Viewport mit
-  `min-width: 0`. Tab-Layout unverändert.
-- **B-01:** Start lädt nicht mehr blind `l01_escape`. Das
-  `available`-Flag der Level-Summary entscheidet: `l01_escape`
-  wenn gemountet, sonst erstes verfügbares Level, sonst ehrlicher
-  Leerzustand ohne Ladeversuch/404-Toast. Nicht verfügbare Level
-  sind in der Liste als „not in mounted data“ markiert.
-- **B-02:** LTX-Endpunkt unterscheidet `INVALID_LTX_PATH` (400,
-  Traversal) von `LTX_NOT_FOUND` (404, Datei fehlt in den
-  gemounteten Daten). Der Start-Ladeversuch (`w_ak74.ltx`) ist
-  still und zeigt einen ehrlichen Status statt Fehler-Toast.
-- **B-05:** OGF-Viewer zeigt bei fehlendem Modell einen Leerzustand
-  mit Pfad, Grund und nächster Aktion statt leerer Fläche;
-  Start-Ladeversuch ohne Fehler-Toast.
-- **B-06:** Mod-Import bietet keine Cache-/Helper-Ordner mehr an
-  (`[MO2]_tex_cache`, `*_cache`, `overwrite`, Separatoren) und
-  keine Ordner ohne Spielinhalt; der Import-Endpunkt lehnt
-  Cache-Ordner mit `NOT_A_MOD` ab. Der Scan ist dabei von vier
-  `rglob`-Läufen auf einen reduziert.
-- **B-07:** Grass-Label heißt „3D Grass (level.details): ON/OFF“;
-  die Erklärung (Terrain-Splat ändert sich nicht) steht im Tooltip
-  statt widersprüchlich im Button.
+- **B-08 (HIGH, blocker):** toolbar preset defaulted to
+  `clone` and overwrote inspector preset (quest box), so
+  placing without selection failed. Default is now
+  “Preset: Inspector (right)” (`value=""`); clone only on
+  explicit selection, otherwise right preset applies. Clone without
+  selection reports clearly what to do.
+- **B-09/B-10:** placed objects list and inspector now update
+  synchronously on click (optimistic place with
+  pending entry + rollback on error; move/rotate applied locally,
+  inspector/list sync immediately, rollback on backend error).
+  Backend `objects` array is level-filtered; edited
+  object is never quietly dropped from list via upsert.
+  Undo/redo sync inspector/list and clear stale
+  selection.
+- **B-11:** “Undo applied” 3× per click was not triple undo,
+  but `pollConsoleLogs` without in-flight guard: interval,
+  undo, and autosave poll fetched with same `since_id` and
+  appended entries multiple times. Now single-flight with
+  one queued follow-up, dedupe by log ID and generation
+  counter against clear races. Verified: one backend undo = one
+  step = one log entry (unit test + live smoke).
+- **B-03:** quest badge showed hardcoded 611/1,016/103 while
+  campaign select and dialog list were empty without base configs.
+  Badge now shows real backend counters; campaign select
+  disabled in empty state with explanation, story/dialog/tips lists
+  have honest empty states (“No dialogs found” + hint on
+  settings/base path), dialog `preview` field used,
+  truncation (250 of N) shown. `/api/quests/overview`
+  also returns `base_data_available`, `dialogs_returned`, and
+  `message_en`. Without base installation lists stay empty —
+  correct, but now explained.
+- **B-12:** at 1024×700 old breakpoint stacked sidebar/
+  viewport/inspector in one column (viewport strip, absolute
+  toolbar over map). Now row layout remains until
+  760 px: narrower sidebars, toolbar from 1280 px in flow
+  (scrollable, no overlay), HUD hidden, viewport with
+  `min-width: 0`. Tab layout unchanged.
+- **B-01:** start no longer blindly loads `l01_escape`. Level
+  summary `available` flag decides: `l01_escape`
+  if mounted, else first available level, else honest
+  empty state without load attempt/404 toast. Unavailable levels
+  marked in list as “not in mounted data”.
+- **B-02:** LTX endpoint distinguishes `INVALID_LTX_PATH` (400,
+  traversal) from `LTX_NOT_FOUND` (404, file missing in
+  mounted data). Startup load attempt (`w_ak74.ltx`) is
+  silent and shows honest status instead of error toast.
+- **B-05:** OGF viewer shows empty state with path, reason, and next action instead of blank area;
+  startup load attempt without error toast.
+- **B-06:** mod import no longer offers cache/helper folders
+  (`[MO2]_tex_cache`, `*_cache`, `overwrite`, separators) and
+  no folders without game content; import endpoint rejects
+  cache folders with `NOT_A_MOD`. Scan reduced from four
+  `rglob` passes to one.
+- **B-07:** grass label is “3D Grass (level.details): ON/OFF”;
+  explanation (terrain splat does not change) in tooltip
+  instead of contradictory button text.
 
-Tests: 304 → **324 grün** (20 neue Regressionstests in
-`tests/test_qa_fixes_20261220.py`), `node --check` für alle
-Frontend-Dateien OK. Live-Smoke gegen New-Levels-Testdaten
-(127.0.0.1, Server danach beendet): Overview meldet nur die fünf
-New-Levels als `available`, Quests-Overview ehrlich
-`base_data_available: false`, LTX `LTX_NOT_FOUND`, Placement
-place/move/rotate/undo/redo/delete auf Promzone OK mit genau
-einem Undo-/Redo-Logeintrag.
+Tests: 304 → **324 green** (20 new regression tests in
+`tests/test_qa_fixes_20261220.py`), `node --check` for all
+frontend files OK. Live smoke against New Levels test data
+(127.0.0.1, server stopped afterward): overview reports only five
+New Levels as `available`, quests overview honest
+`base_data_available: false`, LTX `LTX_NOT_FOUND`, placement
+place/move/rotate/undo/redo/delete on Promzone OK with exactly
+one undo/redo log entry.
 
-Offen (bewusst, braucht Nils/Basis-Installation): Browser-
-Verifikation der UI-Fixes am echten Bild (Default-Platzieren,
-1024×700-Layout, Inspector-Sync), Basis-Texturen/FPS auf der
-5600G-APU, MO2-Export und Play-in-Engine. B-04 aus dem QA-Bericht
-war nicht Teil von Paket A.
+Open (deliberate, needs Nils/base installation): browser
+verification of UI fixes on real image (default place,
+1024×700 layout, inspector sync), base textures/FPS on
+5600G APU, MO2 export and play-in-engine. B-04 from QA report
+was not part of Package A.
 
-## Paket B: all.spawn-/level.spawn-Leseparser (20.12.2026, Nacht)
+## Package B: all.spawn / level.spawn read parser (20 Dec 2026, night)
 
-Ziel laut Nachtplan: Spawns, GVIDs und Übergänge sichtbar machen, damit
-die Promzone-Bahnhof-Basis nicht blind neben der vorhandenen Bevölkerung
-gebaut wird. **Nur Lesen/Sichtbarmachen — kein Spawn-Compiler, kein
-Schreiben von all.spawn in diesem Paket.** Tab-Layout unverändert,
-keine Spieldaten im Repo, kein Push.
+Goal per night plan: make spawns, GVIDs, and transitions visible so
+Promzone station base is not built blindly next to existing population.
+**Read/display only — no spawn compiler, no
+writing all.spawn in this package.** Tab layout unchanged,
+no game data in repo, no push.
 
-### Ausgangslage (Recherche im eigenen Code)
+### Starting point (research in own code)
 
-- Es gab **keinen** all.spawn-/level.spawn-Parser: `/api/all_spawn/inspect`
-  war ein 503-Stub (`all_spawn_compiler` in `UNAVAILABLE_FEATURES`),
-  `/api/level_spawns/<level>` las nur JSON-Caches und meldete ehrlich
-  „all.spawn/level.spawn are not parsed by this endpoint yet“.
-- Vorhanden und wiederverwendet: `spawn_catalog` (LTX-Section-Katalog,
-  keine Spawn-Dateien), `index/game_graph_gvids.json` (GVID-Tabelle nur
-  für die 34 Basis-Level, ohne New Levels), `ai_graph` (level.ai/LVID),
-  db0-VFS (lose + gepackte Dateien), Spawn-Liste/3D-Marker/Patrol-Linien
-  in der UI.
-- Testdaten New Levels 0.53 (außerhalb des Repos, nur lesend):
-  lose `gamedata/spawns/all.spawn` (119.963.756 Bytes, vollständige
-  Anomaly-1.5.3-Spawn-Datei inkl. New Levels), lose
-  `levels/bunker_a1/level.spawn`, `level.spawn` für promzona/grimwood/
-  poselok_ug/collaider gepackt in den jeweiligen `*_levels.db0`.
+- There was **no** all.spawn/level.spawn parser: `/api/all_spawn/inspect`
+  was a 503 stub (`all_spawn_compiler` in `UNAVAILABLE_FEATURES`),
+  `/api/level_spawns/<level>` read only JSON caches and reported honestly
+  “all.spawn/level.spawn are not parsed by this endpoint yet”.
+- Present and reused: `spawn_catalog` (LTX section catalog,
+  no spawn files), `index/game_graph_gvids.json` (GVID table only
+  for 34 base levels, without New Levels), `ai_graph` (level.ai/LVID),
+  db0 VFS (loose + packed files), spawn list/3D markers/patrol lines
+  in UI.
+- Test data New Levels 0.53 (outside repo, read-only):
+  loose `gamedata/spawns/all.spawn` (119,963,756 bytes, full
+  Anomaly 1.5.3 spawn file incl. New Levels), loose
+  `levels/bunker_a1/level.spawn`, `level.spawn` for promzona/grimwood/
+  poselok_ug/collaider packed in respective `*_levels.db0`.
 
-### Format (empirisch verifiziert, Details im Modul-Docstring)
+### Format (empirically verified, details in module docstring)
 
-`backend/spawn_parser.py` dokumentiert das Format vollständig. Kurzform:
-Chunk-Strom (`u32 id, u32 size`, Kompressions-Flag wird abgelehnt statt
-geraten). all.spawn: Chunk 0 Header (Version 10, Spawn-/Graph-GUID,
-Entity-/Level-Zähler), Chunk 1 ALife-Objekte (21.623 Records,
-CSE-Serialisierung mit Section/Name/Position/Winkel, object_id,
+`backend/spawn_parser.py` documents the format fully. Short form:
+chunk stream (`u32 id, u32 size`, compression flag rejected instead of
+guessed). all.spawn: chunk 0 header (version 10, spawn/graph GUID,
+entity/level counters), chunk 1 ALife objects (21,623 records,
+CSE serialization with section/name/position/angles, object_id,
 spawn_id, game_vertex_id, level_vertex_id, flags, custom_data,
-story_id), Chunk 2 Positions-Records (146.624 × Position+LVID+Float,
-**Semantik unbestätigt** — nur Form/Zähler geprüft, nicht interpretiert),
-Chunk 3 Patrouillen (16.633 Pfade, 31.354 Punkte mit Name/Position/LVID),
-Chunk 4 Game Graph (39 Level inkl. promzona/grimwood/poselok_ug/
-bunker_a1/collaider, 6.114 Vertices mit Level-Zuordnung, LVID, lokaler/
-globaler Position; Kanten/Todespunkte dahinter werden vermessen, aber
-**nicht dekodiert**). level.spawn ist ein flacher Entity-Chunk-Strom;
-`graph_point`-Entities haben dort keinen ALife-Kopf (sie sind die
-Game-Graph-Vertices: Promzona 215 graph_points = 215 Graph-Vertices) und
-werden als solche ehrlich ausgewiesen statt mit erfundenen GVIDs.
-Level-Changer-Ziele (dest_level, dest_graph_point, dest GVID/LVID,
-Position/Winkel) werden dekodiert und gegen den Game Graph validiert:
-**144/144 Changer** der Testdaten lösen auf ein Ziel auf, dessen GVID
-wirklich zum genannten Ziel-Level gehört. Unklare Felder bleiben als
-`*_raw`/unbenannt dokumentiert statt geraten (u. a. Chunk-2-Semantik,
-einige Wrapper-/Shape-Bytes, Graph-Tail).
+story_id), chunk 2 position records (146,624 × position+LVID+float,
+**semantics unconfirmed** — only shape/counters checked, not interpreted),
+chunk 3 patrols (16,633 paths, 31,354 points with name/position/LVID),
+chunk 4 game graph (39 levels incl. promzona/grimwood/poselok_ug/
+bunker_a1/collaider, 6,114 vertices with level assignment, LVID, local/
+global position; edges/death points measured behind but
+**not decoded**). level.spawn is a flat entity chunk stream;
+`graph_point` entities have no ALife header there (they are
+game graph vertices: Promzone 215 graph_points = 215 graph vertices) and
+are reported honestly instead of invented GVIDs.
+Level-changer destinations (dest_level, dest_graph_point, dest GVID/LVID,
+position/angles) are decoded and validated against game graph:
+**144/144 changers** in test data resolve to a target whose GVID
+really belongs to named destination level. Unclear fields remain documented as
+`*_raw`/unnamed instead of guessed (incl. chunk 2 semantics,
+some wrapper/shape bytes, graph tail).
 
-### Sicherheit / Ehrlichkeit
+### Security / honesty
 
-Spawn-Dateien sind unvertraute Mod-Eingaben: grenzgeprüfter Reader,
-Datei-/Entity-/Patrol-/Vertex-/String-Caps, exakte Chunk-Konsumierung
-(kein stilles Teil-Parsen), Zähler-Abgleich Header↔Chunk↔Records,
-Finite-Float-Prüfung. Jeder Strukturfehler ist ein `SpawnParseError`
-mit stabilem Code + Byte-Offset; die API liefert ehrliche Fehler
-(z. B. `ALL_SPAWN_NOT_FOUND` 404, Parser-Codes 400) statt leerer
-Fake-Erfolge. Keine Schreibzugriffe auf Originale, kein Materialisieren
-in den Mount-Cache; lose `gamedata/` gewinnt vor `.db0` wie im Spiel.
+Spawn files are untrusted mod input: bounded reader,
+file/entity/patrol/vertex/string caps, exact chunk consumption
+(no silent partial parse), counter reconciliation header↔chunk↔records,
+finite-float check. Every structural error is a `SpawnParseError`
+with stable code + byte offset; API returns honest errors
+(e.g. `ALL_SPAWN_NOT_FOUND` 404, parser codes 400) instead of empty
+fake successes. No writes to originals, no materializing
+into mount cache; loose `gamedata/` wins over `.db0` like in-game.
 
 ### API + UI
 
 - `GET /api/all_spawn/inspect` (optional `?patrol_query=&patrol_limit=`):
-  Header/Chunks, Entities pro Level, Section-Zähler, Changer-Zähler,
-  Patrouillen, Graph-Level mit GVID-Bereichen, Warnungen, Parse-Zeit.
-- `GET /api/parsed_spawns/<level>`: Entities des Levels aus all.spawn
-  (Level über GVID→Graph-Vertex aufgelöst) plus level.spawn-only
-  Entities (v. a. graph_points), klar per `source` gekennzeichnet,
-  inkl. Level-Changern, Section-Zählern und den Patrouillen, die die
-  Entities per `custom_data` (`path = …`) referenzieren — keine
-  Namenspräfix-Raterei.
-- `GET /api/level_transitions/<level>`: ausgehende/eingehende
-  Level-Changer mit Ziel-GVID/LVID/Position plus Graph-Vertices des Levels.
-- `GET /api/level_spawns/<level>` fällt auf die geparsten Daten zurück,
-  wenn kein User-/Projekt-Spawn-Cache existiert; ein vorhandener Cache
-  (auch leer, B01) gewinnt immer, `?source=parsed` erzwingt die
-  geparste Ansicht. Bestehende Save-/Cache-Semantik unverändert.
-- UI (Tab-Layout unverändert): Spawn-Liste zeigt GVID/LVID, Changer-Ziel
-  (`→ level`) und Quelle; Inspector/Pick-Card zeigen GVID/LVID bzw.
-  Transition-Ziel; Meta-Zeile nennt Spawn-Quelle („parsed
-  all.spawn/level.spawn, read-only“) und Transition-Zahl. Null-GVID/LVID
-  wird nicht mehr zu 0 verfälscht.
+  header/chunks, entities per level, section counters, changer counters,
+  patrols, graph levels with GVID ranges, warnings, parse time.
+- `GET /api/parsed_spawns/<level>`: level entities from all.spawn
+  (level resolved via GVID→graph vertex) plus level.spawn-only
+  entities (esp. graph_points), clearly tagged by `source`,
+  incl. level changers, section counters, and patrols referenced by
+  entities via `custom_data` (`path = …`) — no
+  name-prefix guessing.
+- `GET /api/level_transitions/<level>`: outgoing/incoming
+  level changers with target GVID/LVID/position plus graph vertices of level.
+- `GET /api/level_spawns/<level>` falls back to parsed data
+  when no user/project spawn cache exists; existing cache
+  (even empty, B01) always wins, `?source=parsed` forces
+  parsed view. Existing save/cache semantics unchanged.
+- UI (tab layout unchanged): spawn list shows GVID/LVID, changer target
+  (`→ level`) and source; inspector/pick card show GVID/LVID or
+  transition target; meta line names spawn source (“parsed
+  all.spawn/level.spawn, read-only”) and transition count. Null GVID/LVID
+  no longer falsified to 0.
 
-### Echte Zahlen (New Levels 0.53, nur lesend)
+### Real numbers (New Levels 0.53, read-only)
 
-| Level | all.spawn-Entities | level.spawn gesamt | davon zusätzlich | Changer (all.spawn) | Graph-Vertices (GVID) |
+| Level | all.spawn entities | level.spawn total | thereof additional | Changers (all.spawn) | Graph vertices (GVID) |
 |---|---:|---:|---:|---:|---|
 | promzona | 759 | 971 | 216 | 4 | 215 (5345–5559) |
 | grimwood | 597 | 617 | 246 | 3 | 164 |
-| poselok_ug | 1.026 | 734 | 440 | 4 | 311 |
+| poselok_ug | 1,026 | 734 | 440 | 4 | 311 |
 | bunker_a1 | 88 | 69 | 8 | 2 | 10 |
 | collaider | 491 | 533 | 96 | 2 | 69 |
 
-Promzona-Übergänge: → l07_military (`mil_actor_start_from_tc`),
+Promzone transitions: → l07_military (`mil_actor_start_from_tc`),
 → k02_trucks_cemetery (`tc_actor_start_from_military`), → collaider,
-→ bunker_a1; eingehend u. a. aus collaider/bunker_a1. Größte
-Section-Gruppen in Promzona: lights_hanging_lamp 95,
+→ bunker_a1; incoming e.g. from collaider/bunker_a1. Largest
+section groups in Promzone: lights_hanging_lamp 95,
 zone_field_radioactive_average 74, breakable_object 55,
-zone_mine_electric_average 53, inventory_box 35; dazu 15 smart_terrain
-und 11 campfire als vorhandene Bevölkerung/Infrastruktur für die Basis.
-Auffällig: grimwood/poselok_ug/collaider haben in ihrer level.spawn
-**keine** Level-Changer (nur in der kompilierten all.spawn) — wer nur
-level.spawn liest, sieht deren Übergänge nicht.
+zone_mine_electric_average 53, inventory_box 35; plus 15 smart_terrain
+and 11 campfire as existing population/infrastructure for the base.
+Notable: grimwood/poselok_ug/collaider have **no** level changers in their level.spawn
+(only in compiled all.spawn) — reading level.spawn only, their transitions are invisible.
 
-### Performance (gemessen, diese VM)
+### Performance (measured, this VM)
 
-all.spawn kalt parsen ≈ 0,74–0,82 s (120 MB, 21.623 Entities,
-16.633 Patrouillen, 6.114 Vertices); level.spawn 1–13 ms je Level;
-warme Level-Payload ≈ 60–90 ms (Summary-Aufbau), warmes Inspect
-≈ 10 ms. Ergebnis-Cache per Datei-Identität (Pfad/mtime/Größe bzw.
-Archiv/Offset/CRC); rohe Bytes > 16 MB werden nicht neben der
-geparsten Form gehalten.
+Parse all.spawn cold ≈ 0.74–0.82 s (120 MB, 21,623 entities,
+16,633 patrols, 6,114 vertices); level.spawn 1–13 ms per level;
+warm level payload ≈ 60–90 ms (summary build), warm inspect
+≈ 10 ms. Result cache per file identity (path/mtime/size or
+archive/offset/CRC); raw bytes > 16 MB not held alongside
+parsed form.
 
 ### Tests
 
-`tests/test_spawn_parser.py`: 19 neue Tests — synthetische Fixtures
-(all.spawn/level.spawn/graph_point/Changer/Patrouillen), kaputte
-Eingaben (leer, Müll, Chunk-Overrun, komprimierter Chunk, Zähler-
-Mismatch, unterminierte Strings, Inf-Position, Record-ID-Mismatch),
-deterministisches Mutations-Fuzzing (300 Fälle: nur Parse oder
-`SpawnParseError`, nie Crash/Hänger), Service-Verhalten (lose vor
-db0, fehlende/korrupte Dateien, level.spawn-only-Fallback, ungültige
-Level-Namen), Server-Route `?source=parsed` gegen den Response-Cache
-(Live-Smoke-Fund) und env-gated Echte-Daten-Test
-(`ANOMALY_STUDIO_SPAWN_TESTDATA`, read-only; mit New Levels bestanden).
-Gesamtsuite: 324 → **343 grün** (1 env-gated Skip ohne Testdaten).
-Live-Smoke gegen 127.0.0.1 (Server danach beendet): Inspect 200
-(21.623 Entities), parsed Promzona 975 Spawns/4 Changer, Grimwood
-über level_spawns-Fallback 843 Spawns, Transitions Promzona 4 raus/
-4 rein/215 Vertices, Promzona-Cache (leer) gewinnt ohne
-`?source=parsed` wie vorgesehen.
+`tests/test_spawn_parser.py`: 19 new tests — synthetic fixtures
+(all.spawn/level.spawn/graph_point/changer/patrols), broken
+input (empty, garbage, chunk overrun, compressed chunk, counter
+mismatch, unterminated strings, inf position, record ID mismatch),
+deterministic mutation fuzzing (300 cases: only parse or
+`SpawnParseError`, never crash/hang), service behavior (loose before
+db0, missing/corrupt files, level.spawn-only fallback, invalid
+level names), server route `?source=parsed` against response cache
+(live smoke finding) and env-gated real-data test
+(`ANOMALY_STUDIO_SPAWN_TESTDATA`, read-only; passed with New Levels).
+Full suite: 324 → **343 green** (1 env-gated skip without test data).
+Live smoke against 127.0.0.1 (server stopped afterward): inspect 200
+(21,623 entities), parsed Promzone 975 spawns/4 changers, Grimwood
+via level_spawns fallback 843 spawns, transitions Promzone 4 out/
+4 in/215 vertices, Promzone cache (empty) wins without
+`?source=parsed` as intended.
 
-### Grenzen / offene Punkte
+### Limits / open points
 
-- Kein Schreiben/Kompilieren von all.spawn oder level.spawn (bewusst
-  nicht Teil von Paket B); geparste Spawns sind in der UI read-only
-  gekennzeichnet, Editieren läuft weiter über den Projekt-Cache.
-- Klassen-spezifische CSE-Tails (außer Level-Changer) bleiben opak:
-  Smart-Terrain-/Zonen-/NPC-Details stehen nur als custom_data/Section
-  zur Verfügung, nicht feldweise dekodiert.
-- Chunk 2 (146.624 Positions-Records) und Graph-Tail (Kanten/
-  Todespunkte, ~107,6 MB) sind vermessen, aber nicht interpretiert.
-- Patrouillen haben keine GVID; Level-Zuordnung nur über
-  custom_data-Referenzen der Entities, nicht über Namen.
-- Browser-Verifikation der UI-Anzeige am echten Bild steht noch aus
-  (wie Paket A; Headless-Grenze), ebenso Test an Nils' Basis-Installation
-  (dort liegt all.spawn ggf. gepackt statt lose — VFS-Pfad ist getestet,
-  aber nicht an echten Basis-Archiven).
+- No write/compile of all.spawn or level.spawn (deliberately
+  not part of Package B); parsed spawns marked read-only in UI,
+  editing still via project cache.
+- Class-specific CSE tails (except level changer) remain opaque:
+  smart terrain/zone/NPC details only via custom_data/section,
+  not field-decoded.
+- Chunk 2 (146,624 position records) and graph tail (edges/
+  death points, ~107.6 MB) measured but not interpreted.
+- Patrols have no GVID; level assignment only via
+  custom_data references from entities, not via names.
+- Browser verification of UI display on real image still pending
+  (like Package A; headless limit), likewise test on Nils’ base installation
+  (all.spawn may be packed not loose — VFS path tested,
+  but not on real base archives).
 
-### Was jetzt für Basis/Quests möglich ist
+### What is possible now for base/quests
 
-Die vorhandene Bevölkerung ist sichtbar: Smart Terrains, Campfires,
-Zonen, Changer und Graph-Vertices pro Level mit echten GVIDs/LVIDs und
-Positionen — die Bahnhof-Basis in Promzone kann gegen die 759
-vorhandenen Entities, 15 Smart Terrains und 4 Übergänge geplant
-werden statt blind. Quest-/Dialog-Validatoren können GVID/LVID- und
-Changer-Ziele gegen den echten Graphen prüfen. Nächster Schritt
-Richtung Basis: Promzona-Bahnhof-Umgebung aus den geparsten Daten
-auswerten (Smart Terrains/Campfires/Patrouillen im Bahnhofsbereich,
-freie GVIDs/LVIDs für neue Spawns bestimmen), dann Basis-Showcase
-mit dem Studio bauen (Paket C).
+Existing population is visible: smart terrains, campfires,
+zones, changers, and graph vertices per level with real GVIDs/LVIDs and
+positions — Promzone station base can be planned against 759
+existing entities, 15 smart terrains, and 4 transitions instead of
+blindly. Quest/dialog validators can check GVID/LVID and
+changer targets against real graph. Next step
+toward base: evaluate Promzone station surroundings from parsed data
+(smart terrains/campfires/patrols in station area,
+free GVIDs/LVIDs for new spawns), then build base showcase
+with Studio (Package C).
+## Package C: Promzone station base as showcase (20 Dec 2026, night)
 
-## Paket C: Promzone-Bahnhof-Basis als Showcase (20.12.2026, Nacht)
+Full docs: `docs/promzone-base.md`. Summary: The station is
+`prom_9` (“Yuzhniy train station”, -154.1/-28.5/22.1, GVID 5401,
+LVID 165511) and already had Freedom simulation, 3 campfires,
+5 animpoints, 2 camp zones, surge hide, and guard/surge patrols.
+The base adds a Loner occupation (trader, mechanic,
+3 camp stalkers, 2 guards on existing guard points,
+1 patrol; 7 objects incl. new east-yard campfire, personal
+crate, 3 sleep spots, workbench), 4 repeatable daily quests
+(artifact, mutant hunt, supply run, bounty) + 1 main quest
+(arrival/trader crate), dialogs EN+RU, simulation hook via
+DLTX (`stalker_sim_squad_novice` additionally in prom_9), task/
+dialog/profile registration via DLTX pattern from New Levels.
+Built via placement/project/dialog bundle/smart terrain/
+validator APIs (`backend/promzone_base_service.py`,
+`tools/build_promzone_base.py`), project `prom_station_base`,
+validated export outside repo (`/tmp/promzone-base-export`,
+17 files, gate green, no game data). No all.spawn writing,
+no push/tag, tab layout unchanged.
 
-Vollständige Doku: `docs/promzone-base.md`. Kurzfassung: Der Bahnhof
-ist `prom_9` („Yuzhniy train station“, -154.1/-28.5/22.1, GVID 5401,
-LVID 165511) und hatte bereits Freedom-Simulation, 3 Campfires,
-5 Animpoints, 2 Camp Zones, Surge Hide und Guard-/Surge-Patrouillen.
-Die Basis ergänzt ihn um eine Loner-Besetzung (Händler, Mechaniker,
-3 Camp-Stalker, 2 Wachen auf den vorhandenen Guard-Punkten,
-1 Patrouille; 7 Objekte inkl. neuem Osthof-Lagerfeuer, persönlicher
-Kiste, 3 Schlafplätzen, Werkbank), 4 wiederholbare Alltags-Quests
-(Artefakt, Mutantenjagd, Nachschub, Kopfgeld) + 1 Mainquest
-(Ankunft/Händler-Kiste), Dialoge EN+RU, Simulation-Anschluss per
-DLTX (`stalker_sim_squad_novice` zusätzlich in prom_9), Task-/
-Dialog-/Profil-Registrierung per DLTX-Muster aus New Levels.
-Gebaut über Placement-/Projekt-/Dialog-Bundle-/Smart-Terrain-/
-Validator-APIs (`backend/promzone_base_service.py`,
-`tools/build_promzone_base.py`), Projekt `prom_station_base`,
-validierter Export außerhalb des Repos (`/tmp/promzone-base-export`,
-17 Dateien, Gate grün, keine Spieldaten). Kein all.spawn-Schreiben,
-kein Push/Tag, Tab-Layout unverändert.
+Gate fixes with tests: `gvid_check` fake-passed unknown levels
+(fallback range 0–65535) — now honest “unverifiable” warning,
+errors only when GVID of another known level; quest ZIP export
+checked references against `l01_escape` instead of active level;
+Lua spawn generator keys storage now by story_id not
+placement UUID (rebuild otherwise duplicated base in savegame).
+Tests: 343 → 359 green (16 new in `tests/test_promzone_base.py`).
 
-Gate-Fixes mit Tests: `gvid_check` fake-passte unbekannte Level
-(Fallback-Range 0–65535) — jetzt ehrliche „unverifiable“-Warnung,
-Fehler nur bei GVID eines bekannten anderen Levels; Quest-Zip-Export
-prüfte Referenzen gegen `l01_escape` statt aktives Level;
-Lua-Spawn-Generator keyt Storage jetzt per story_id statt
-Placement-UUID (Rebuild duplizierte sonst die Basis im Savegame).
-Tests: 343 → 359 grün (16 neue in `tests/test_promzone_base.py`).
+Open/honest: not tested in engine (DLTX registration,
+tm scan, simulation merge, beh routines, ordered task binding,
+sleep spot use, trader inventory are pattern-copied);
+no new patrol paths/smart terrain entity without all.spawn
+compiler; trader/mechanic without respawn; mechanic repair
+dialog ID not verifiable and therefore not registered;
+escort quest omitted without verified pattern.
+Next step: playtest on Nils’ installation (New Levels +
+base export), then balancing and possibly simulation squads for
+trader/mechanic instead of Lua spawns.
 
-Offen/ehrlich: nicht in der Engine getestet (DLTX-Registrierung,
-tm-Scan, Simulation-Merge, beh-Routinen, Ordered-Task-Bindung,
-Schlafplatz-Nutzung, Händler-Inventar sind Muster-übernommen);
-keine neuen Patrol-Pfade/Smart-Terrain-Entity ohne all.spawn-
-Compiler; Händler/Mechaniker ohne Respawn; Mechaniker-Reparatur-
-Dialog-ID nicht verifizierbar und deshalb nicht eingetragen;
-Eskort-Quest ohne verifiziertes Muster bewusst weggelassen.
-Nächster Schritt: Playtest an Nils' Installation (New Levels +
-Basis-Export), dann Balancing und ggf. Simulation-Squads für
-Händler/Mechaniker statt Lua-Spawns.
+## Package D: Browser retest, performance, export hardening (20 Dec 2026, night)
 
-## Paket D: Browser-Retest, Performance, Export-Härtung (20.12.2026, Nacht)
-
-### Browser-Retest der Paket-A-Fixes (Headless Chromium, SwiftShader)
+### Browser retest of Package A fixes (headless Chromium, SwiftShader)
 
 Screenshots: `~/workspace/your_files/playtest-2026-12-20/retest/`
-(01-start-b01 … 09-layout-1024x700-b12). Server nur 127.0.0.1,
-danach beendet. SwiftShader ist langsam (Screenshots ~50 s,
-Promzone-Lade-Wartezeit im Browser 92 s inkl. Software-Rendering;
-nicht mit Nils' 5600G-APU vergleichbar).
+(01-start-b01 … 09-layout-1024x700-b12). Server only 127.0.0.1,
+stopped afterward. SwiftShader is slow (screenshots ~50 s,
+Promzone load wait in browser 92 s incl. software rendering;
+not comparable to Nils’ 5600G APU).
 
-| Bug | Ergebnis |
+| Bug | Result |
 |---|---|
-| B-08 Default-Platzieren ohne Auswahl | **PASS**: „Place on Terrain“ mit Toolbar-Preset „Inspector (right)“ platziert Quest Box `quest_case_01_d419ea77` (05), kein Clone-Toast |
-| B-09 Liste nach Place/Move | **PASS mit neuem Fund N-01**: Liste sofort „Placed Objects (1)“, nach Move synchron (2/−22.928/−22). Aber: ein altes QA-Objekt (`medkit_31d23b23`, Backend-State aus Paket A) tauchte erst nach dem ersten Place in der Liste auf — beim Level-Laden zeigte sie (0), obwohl das Objekt serverseitig existierte. Nicht gefixt, dokumentiert |
-| B-10 Inspector nach Move/Rotate | **PASS**: Position sofort 2/−22.928/−22, Rotation sofort 0/45/0 (06/07) |
-| B-11 Undo genau 1× | **PASS**: Console-Log-API zeigt genau einen Eintrag „Undo applied: Transform 3D object …“ (id 5); UI-Lesung war nur durch SwiftShader-Asynchronität verzögert (08/09) |
-| B-03 Quest/Dialog-Leerzustände | **PASS**: „No campaigns — base-game configs not mounted“, „No dialogs found.“, ehrlich „0 Quests \| 0 Dialogs \| 1 Tips“ (02/03). Hinweis: QA-Lauf sah 611/1016, weil damals Basis-Configs gemountet waren; mit reinen New-Levels-Daten ist 0 ehrlich |
-| B-12 Layout 1024×700 | **PASS**: kein Horizontal-Overflow (scrollWidth=1024), Toolbar wrappt über dem Canvas (599×272), keine Überlagerung (09). Canvas bleibt klein — bedienbar, nicht komfortabel |
-| B-01 Start ohne 404-Toast | **PASS nach Rest-Fix**: vorher noch stiller 404 auf `weapons/w_ak74.ltx` + Console-Error beim Start; jetzt werden Default-OGF/LTX nur geladen, wenn sie in den gemounteten Listen stehen, sonst ehrlicher Leerzustand ohne Fetch. Retest: 0 Responses ≥400, 0 Page-Errors, kein Toast (01) |
+| B-08 default place without selection | **PASS**: “Place on Terrain” with toolbar preset “Inspector (right)” places quest box `quest_case_01_d419ea77` (05), no clone toast |
+| B-09 list after place/move | **PASS with new finding N-01**: list immediately “Placed Objects (1)”, after move in sync (2/−22.928/−22). But: one old QA object (`medkit_31d23b23`, backend state from Package A) appeared in list only after first place — on level load it showed (0) although object existed server-side. Not fixed, documented |
+| B-10 inspector after move/rotate | **PASS**: position immediately 2/−22.928/−22, rotation immediately 0/45/0 (06/07) |
+| B-11 undo exactly 1× | **PASS**: console log API shows exactly one entry “Undo applied: Transform 3D object …” (id 5); UI read delayed only by SwiftShader async (08/09) |
+| B-03 quest/dialog empty states | **PASS**: “No campaigns — base-game configs not mounted”, “No dialogs found.”, honest “0 Quests \| 0 Dialogs \| 1 Tips” (02/03). Note: QA run saw 611/1016 because base configs were mounted then; with pure New Levels data 0 is honest |
+| B-12 layout 1024×700 | **PASS**: no horizontal overflow (scrollWidth=1024), toolbar wraps above canvas (599×272), no overlap (09). Canvas stays small — usable, not comfortable |
+| B-01 start without 404 toast | **PASS after remainder fix**: previously silent 404 on `weapons/w_ak74.ltx` + console error on start; now default OGF/LTX load only when in mounted lists, else honest empty state without fetch. Retest: 0 responses ≥400, 0 page errors, no toast (01) |
 
-Cleanup: Testobjekt per Delete entfernt (Log id 6); das alte
-QA-Medkit wurde nicht angefasst.
+Cleanup: test object removed via delete (log id 6); old
+QA medkit left untouched.
 
-### Performance (gemessen, diese VM, New Levels 0.53, Promzone)
+### Performance (measured, this VM, New Levels 0.53, Promzone)
 
-Payloads eines Level-Ladens: Geometrie **230.059.740 B**
-(4.316.032 Verts, 14.229.843 Indizes, 4.743.281 Tris, 256 Gruppen),
-CFORM **111.345.164 B**, Atlas-PNG 2.508.927 B, Terrain-Splat
-3.685.848 B, AI (25k Nodes) 670.988 B — zusammen ≈ **348 MB** pro
-Level-Wechsel durch Browser+GPU-Upload. Das ist der eigentliche
-Ladezeit-Treiber, nicht die API-Latenz.
+Payloads of one level load: geometry **230,059,740 B**
+(4,316,032 verts, 14,229,843 indices, 4,743,281 tris, 256 groups),
+CFORM **111,345,164 B**, atlas PNG 2,508,927 B, terrain splat
+3,685,848 B, AI (25k nodes) 670,988 B — total ≈ **348 MB** per
+level change through browser+GPU upload. That is the real
+load-time driver, not API latency.
 
-| Endpunkt | kalt | warm vorher | warm nachher |
+| Endpoint | cold | warm before | warm after |
 |---|---:|---:|---:|
-| `/api/level_geom/promzona` | 11,8 s (HTTP) / 4,7 s (Build in-process) | 287 ms | 211 ms (Transfer) |
-| `/api/level_cform_bin/promzona` | 1,44 s | 1.044–1.320 ms | **111 ms** |
+| `/api/level_geom/promzona` | 11.8 s (HTTP) / 4.7 s (build in-process) | 287 ms | 211 ms (transfer) |
+| `/api/level_cform_bin/promzona` | 1.44 s | 1,044–1,320 ms | **111 ms** |
 | `/api/level_ai/promzona` | 787 ms | 602–891 ms | **62 ms** |
-| Atlas | 1,61 s Build, 30 ms Disk-Cache | 1–4 ms | 2–3 ms |
-| `/api/parsed_spawns/promzona` | 935 ms (inkl. all.spawn-Parse) | 63 ms | 67 ms |
+| Atlas | 1.61 s build, 30 ms disk cache | 1–4 ms | 2–3 ms |
+| `/api/parsed_spawns/promzona` | 935 ms (incl. all.spawn parse) | 63 ms | 67 ms |
 | `/api/level_transitions/promzona` | 57 ms | 55 ms | 58–66 ms |
-| `/api/overview`, Quests, Settings, Projekte | 3–23 ms | 0–2 ms | 1–2 ms |
+| `/api/overview`, quests, settings, projects | 3–23 ms | 0–2 ms | 1–2 ms |
 
-Speicher: Server-RSS 36 MB Start → 483 MB nach Geometrie+Spawns →
-**900 MB** mit Geometrie- (230 MB) + CFORM-Cache (111 MB) +
-all.spawn-Parse. Ehrlicher Trade-off der Caches; Budgets begrenzen ihn.
+Memory: server RSS 36 MB start → 483 MB after geometry+spawns →
+**900 MB** with geometry (230 MB) + CFORM cache (111 MB) +
+all.spawn parse. Honest cache trade-off; budgets limit it.
 
-Ursachen/Fixes (ohne Verhaltensänderung, mit Tests):
+Causes/fixes (no behavior change, with tests):
 
-1. **`resolve_level_dir` rescannte bei jedem Aufruf** (~0,57 s):
-   der Mount-Fast-Path verlangt ein `terrain/`-Verzeichnis, das
-   Addon-Level wie Promzone nicht haben (`terrain_*.dds`-Dateien).
-   Jeder Geometrie-/CFORM-/Textur-/AI-Request zahlte den Rescan.
-   Fix: In-Process-Memo gemounteter Level, Schlüssel inkl.
-   Mount-Version, Invalidierung bei VFS-Reload; Level-Wechsel
-   leert das Memo nicht mehr (`invalidate_caches(exclude=…)`).
-   Warm: 0,57 s → ~0 ms.
-2. **CFORM-Payload wurde nie gecacht** (111 MB, >1 s Rebuild pro
-   Request). Fix: LRU-Cache mit 256-MB-Byte-Budget, Schlüssel =
-   Datei-Identität (Pfad/mtime/Größe).
-3. **Geometrie-Cache**: „max 4 Einträge, dann alles leeren“ konnte
-   ~1 GB pinnen und warf warme Level weg. Fix: 512-MB-Byte-Budget
-   + LRU; übergroße Payloads werden uncached serviert + geloggt.
-4. **Atlas-Cap war still**: Promzone hat **575 Texturen, nur 256
-   passen in den 16×16-Atlas; 319 Texturen (398.100 Indizes,
-   ≈132.700 Tris) fehlen samt Geometrie** in der Ansicht. Jetzt
-   ehrlich: Server-Log, `MEM_LEVEL_GEOM_TEX_STATS`,
-   `X-Studio-Geom-Textures`-Header und Toast+Console-Warnung im UI.
-   Der Cap selbst bleibt (größerer Atlas = eigenes Paket).
+1. **`resolve_level_dir` rescanned every call** (~0.57 s):
+   mount fast path required a `terrain/` directory that
+   addon levels like Promzone lack (`terrain_*.dds` files).
+   Every geom/CFORM/texture/AI request paid the rescan.
+   Fix: in-process memo of mounted levels, key incl.
+   mount version, invalidation on VFS reload; level change
+   no longer clears memo (`invalidate_caches(exclude=…)`).
+   Warm: 0.57 s → ~0 ms.
+2. **CFORM payload never cached** (111 MB, >1 s rebuild per
+   request). Fix: LRU cache with 256 MB byte budget, key =
+   file identity (path/mtime/size).
+3. **Geometry cache**: “max 4 entries then clear all” could
+   pin ~1 GB and evicted warm levels. Fix: 512 MB byte budget
+   + LRU; oversized payloads served uncached + logged.
+4. **Atlas cap was silent**: Promzone has **575 textures, only 256
+   fit in 16×16 atlas; 319 textures (398,100 indices,
+   ≈132,700 tris) missing including geometry** in view. Now
+   honest: server log, `MEM_LEVEL_GEOM_TEX_STATS`,
+   `X-Studio-Geom-Textures` header and toast+console warning in UI.
+   Cap itself remains (larger atlas = separate package).
 
-Nicht gemacht, als Plan dokumentiert:
+Not done, documented as plan:
 
-- **Draw Calls**: 1 Mesh mit 256 Material-Gruppen = 256 Draw Calls
-  + 256 einzelne 128-px-Canvas-Texturen. Das `aTile`-Attribut
-  (8 B/Vertex, 34,5 MB der Payload) wird bereits gesendet, aber
-  nicht genutzt: ein Atlas-Shader mit `aTile` ergäbe 1 Draw Call
-  und 1 Textur. Shader-Risiko → eigenes Paket mit Sichtprüfung.
-- **Payload-Reduktion**: Normalen (51,8 MB) als Snorm8, `aTile`
-  als Uint16-Paar, Index-Kompression oder binäres Streaming würden
-  das Format ändern (Magic-Versionierung nötig).
-- **`level_change`-Invalidierung** leert weiterhin Geometrie-/
-  Textur-/CFORM-Caches (B17-Schutz): Rückwechsel auf ein Level
-  baut neu (~5–12 s kalt). Die Caches sind level-gekeyt; sie vom
-  Level-Wechsel auszunehmen braucht vorher ein Audit aller
-  Textur-Cache-Schlüssel.
-- Transitions/Parsed-Spawn-Summaries bauen pro Request neu
-  (~60 ms warm) — Response-Cache mit Datei-Identität wäre der
-  nächste kleine Schritt.
+- **Draw calls**: 1 mesh with 256 material groups = 256 draw calls
+  + 256 individual 128 px canvas textures. The `aTile` attribute
+  (8 B/vertex, 34.5 MB of payload) is already sent but
+  unused: one atlas shader with `aTile` would yield 1 draw call
+  and 1 texture. Shader risk → separate package with visual check.
+- **Payload reduction**: normals (51.8 MB) as Snorm8, `aTile`
+  as Uint16 pair, index compression or binary streaming would
+  change format (magic versioning needed).
+- **`level_change` invalidation** still clears geometry/
+  texture/CFORM caches (B17 protection): switching back to a level
+  rebuilds (~5–12 s cold). Caches are level-keyed; excluding them from
+  level change needs audit of all texture cache keys first.
+- Transitions/parsed spawn summaries rebuild per request
+  (~60 ms warm) — response cache with file identity would be
+  next small step.
 
-### Export-Härtung (MO2, Basis-Projekt `prom_station_base`)
+### Export hardening (MO2, base project `prom_station_base`)
 
-- Gated Export in Testordner außerhalb des Repos
-  (`~/workspace/your_files/promzone-base-mo2-test/`, mit
-  `--all-spawn` read-only): **ok, 17 Dateien, 84 KB**, Gate-Fehler
-  keine; Warnungen ehrlich (GVIDs 5396/5397/5402/5403 nicht gegen
-  gebündelten Graphen verifizierbar, Smart-Terrain-GVID 0 →
-  Parser-GVIDs). Graph-Validierung 22 Knoten/30 Kanten, 0 Fehler;
-  Referenz-Gate 5/5 Checks. Ergebnis byte-identisch zum
-  Paket-C-Export (`promzone-base-export/`).
-- MO2-Zip daraus (`promzone-station-base-mo2-test.zip`, 13.719 B,
-  18 Einträge): `gamedata/` im Zip-Root + `meta.ini`, `testzip`
-  ok, keine Spieldaten-Binaries (.ogf/.dds/.db0/.spawn/.geom).
-- Schreibziel-Gate ehrlich: `/etc/…`, `/` und `$HOME` werden mit
-  Begründung verweigert.
-- Nicht getestet: Import in echtes MO2 / Engine (Nils' Installation).
+- Gated export to test folder outside repo
+  (`~/workspace/your_files/promzone-base-mo2-test/`, with
+  `--all-spawn` read-only): **ok, 17 files, 84 KB**, gate errors
+  none; warnings honest (GVIDs 5396/5397/5402/5403 not verifiable against
+  bundled graph, smart terrain GVID 0 →
+  parser GVIDs). Graph validation 22 nodes/30 edges, 0 errors;
+  reference gate 5/5 checks. Result byte-identical to
+  Package C export (`promzone-base-export/`).
+- MO2 zip from that (`promzone-station-base-mo2-test.zip`, 13,719 B,
+  18 entries): `gamedata/` at zip root + `meta.ini`, `testzip`
+  ok, no game data binaries (.ogf/.dds/.db0/.spawn/.geom).
+- Write target gate honest: `/etc/…`, `/` and `$HOME` refused with
+  reason.
+- Not tested: import into real MO2 / engine (Nils’ installation).
 
 ### Tests
 
-`tests/test_level_geometry_cache.py`: 17 neue Tests (Byte-Budget/
-LRU, Oversized, Datei-Identität, Ensured-Memo inkl. Miss bei
-fehlenden Dateien, selektive Invalidierung, Atlas-Cap-Ehrlichkeit,
-Start ohne 404). Gesamtsuite: 359 → **376 grün** (1 env-gated Skip).
-Ein Parallel-Stress-Test flakte einmal unter Browser-Last, einzeln
-und im Wiederholungslauf grün.
+`tests/test_level_geometry_cache.py`: 17 new tests (byte budget/
+LRU, oversized, file identity, ensured memo incl. miss on
+missing files, selective invalidation, atlas cap honesty,
+start without 404). Full suite: 359 → **376 green** (1 env-gated skip).
+One parallel stress test flaked once under browser load, green
+alone and on rerun.
 
-### Offene Punkte / nächster Schritt
+### Open points / next step
 
-N-01 (stale Placed Objects erst nach erstem Place sichtbar),
-Atlas-Cap 256 (319 Promzone-Texturen fehlen), Payload 348 MB pro
-Level, Draw-Call-/Shader-Paket, `level_change`-Cache-Audit,
-Playtest an Nils' Installation (Basis-Texturen, FPS auf 5600G,
-MO2-Import, Engine). Nächster Schritt: N-01 fixen (Placed Objects
-beim Level-Laden vom Backend laden) oder Atlas/Draw-Call-Paket —
-Fundament ist nach Paket D ehrlich vermessen.
+N-01 (stale placed objects visible only after first place),
+atlas cap 256 (319 Promzone textures missing), payload 348 MB per
+level, draw call/shader package, `level_change` cache audit,
+playtest on Nils’ installation (base textures, FPS on 5600G,
+MO2 import, engine). Next step: fix N-01 (load placed objects
+on level load from backend) or atlas/draw-call package —
+foundation is honestly measured after Package D.
 
-## Paket E: N-01-Fix + Mehrseiten-Atlas/aTile-Shader (20.12.2026, Nacht)
+## Package E: N-01 fix + multi-page atlas/aTile shader (20 Dec 2026, night)
 
-### N-01: Placed Objects beim Level-Laden
+### N-01: placed objects on level load
 
-Ursache: Der Init-Fetch der Placement-Liste lief mit dem Default-Level
-(`l01_escape`), und `loadLevel3DInner` hat die Liste für das geladene
-Level nie neu geholt — Backend-Objekte (z. B. das alte QA-Medkit auf
-Promzone) erschienen erst nach dem ersten Place, weil dessen Response
-die echte Liste mitbringt. Fix: Level-Load ruft
-`refreshPlacedObjectsForLevel(levelName)`; die Refresh-Funktion hat
-jetzt einen Stale-Guard (späte Response eines verlassenen Levels
-überschreibt die aktuelle Liste nicht) und räumt eine Selection weg,
-die es im neuen Level nicht gibt; Init nutzt denselben Pfad.
-Live verifiziert (Headless): Liste zeigt direkt nach Promzone-Load
-„Placed Objects (1)“ mit `medkit_31d23b23`, ohne Place.
+Cause: Init fetch of placement list used default level
+(`l01_escape`), and `loadLevel3DInner` never refetched the list for loaded
+level — backend objects (e.g. old QA medkit on
+Promzone) appeared only after first place because that response
+brought the real list. Fix: level load calls
+`refreshPlacedObjectsForLevel(levelName)`; refresh has
+stale guard (late response from abandoned level does not
+overwrite current list) and clears selection absent in new level; init uses same path.
+Live verified (headless): list shows right after Promzone load
+“Placed Objects (1)” with `medkit_31d23b23`, without place.
 
-### Atlas: Optionen und Entscheidung
+### Atlas: options and decision
 
-Ausgangslage (Paket D): Promzone 575 Texturen, 256 im 16×16-Atlas
-(2048², 128-px-Tiles), 319 Texturen mit 398.100 Indizes
-(≈132.700 Tris) fehlten samt Geometrie; Frontend schnitt den Atlas
-in 256 Canvas-Texturen/Material-Gruppen = 256 Draw Calls.
+Starting point (Package D): Promzone 575 textures, 256 in 16×16 atlas
+(2048², 128 px tiles), 319 textures with 398,100 indices
+(≈132,700 tris) missing including geometry; frontend split atlas
+into 256 canvas textures/material groups = 256 draw calls.
 
-Abgewogen: (a) 32×32-Grid mit 64-px-Tiles in 2048² — vollständig,
-aber halbe Tile-Auflösung = sichtbarer Qualitätsverlust, verworfen.
-(b) Ein 4096²-Atlas (32×32×128 px) — gleiche Tile-Qualität, aber
-89 MB GPU-Textur, `aTile`-Grid im C-Extractor hart auf 16×16/8 Bit
-verdrahtet (C-Änderung + DLL-Rebuild nötig), schwächere GPU-
-Kompatibilität. (c) Texture-Array — three r128 hat kein
-`DataArrayTexture`. (d) **Gewählt: Mehrseiten-Atlas** — jede Seite
-ist der bisherige 2048²-Atlas (256 Texturen), Level mit mehr
-Texturen bekommen mehr Seiten (`?page=N`, Cap 8 Seiten = 2.048
-Texturen; darüber wird weiter ehrlich gedroppt/gemeldet). Der
-C-Extractor bleibt unverändert: Er bekommt den seitenlokalen
-Tile-Index und emittiert seitenlokales `aTile`. Frontend: ein
-`MeshLambertMaterial` pro Seite (Promzone: 3) statt pro Textur,
-Shader per `onBeforeCompile`: `fract(uv)` im Tile,
-`textureGrad` mit Ableitungen der ungefalteten UV (keine
-Naht-Explosion), Gradient auf ~LOD 5 geklemmt gegen
-Nachbar-Tile-Bleeding, Halb-Texel-Inset. Alpha-Flag der Gruppen
-auf dieselbe Heuristik vereinheitlicht, die im Atlas RGBA vs. RGB
-entscheidet — damit ist ein `alphaTest 0.35` pro Seite exakt
-(opake Tiles haben Alpha 255, Cutout-Tiles behalten ihre Maske).
-Picking (`faceIndex` → Gruppen-Meta) unverändert; Gruppen-Meta
-trägt jetzt zusätzlich `page`.
+Weighed: (a) 32×32 grid with 64 px tiles in 2048² — complete,
+but half tile resolution = visible quality loss, rejected.
+(b) One 4096² atlas (32×32×128 px) — same tile quality but
+89 MB GPU texture, `aTile` grid in C extractor hardwired to 16×16/8 bit
+(C change + DLL rebuild needed), weaker GPU
+compatibility. (c) Texture array — three r128 has no
+`DataArrayTexture`. (d) **Chosen: multi-page atlas** — each page
+is the previous 2048² atlas (256 textures), levels with more
+textures get more pages (`?page=N`, cap 8 pages = 2,048
+textures; above that still honestly dropped/reported). C
+extractor unchanged: it gets page-local
+tile index and emits page-local `aTile`. Frontend: one
+`MeshLambertMaterial` per page (Promzone: 3) instead of per texture,
+shader via `onBeforeCompile`: `fract(uv)` in tile,
+`textureGrad` with derivatives of unfolded UV (no
+seam explosion), gradient clamped to ~LOD 5 against
+neighbor tile bleeding, half-texel inset. Alpha flag of groups
+unified on same heuristic that picks RGBA vs RGB in atlas —
+so `alphaTest 0.35` per page is exact
+(opaque tiles alpha 255, cutout tiles keep mask).
+Picking (`faceIndex` → group meta) unchanged; group meta
+now also carries `page`.
 
-### Zahlen vorher/nachher (Promzone, diese VM)
+### Numbers before/after (Promzone, this VM)
 
-| Größe | vorher | nachher |
+| Size | before | after |
 |---|---:|---:|
-| Texturen gehalten | 256/575 | **575/575** (3 Seiten) |
-| Fehlende Tris | ≈132.700 | **0** |
-| Geometrie-Payload | 230.059.740 B | 239.462.848 B (+4,1 %) |
-| Verts / Indizes | 4.316.032 / 14.229.843 | 4.507.812 / 14.627.943 |
-| Atlas-PNG gesamt | 2.508.927 B (1 Seite) | 5.598.072 B (2,51+2,48+0,61 MB) |
-| Draw Calls (Browser, Overview) | 261 | **8** |
-| GPU-Texturen (`renderer.info`) | 257 | **4** |
-| Gerenderte Tris (Overview) | 4.900.022 | 5.032.722 (+132.700) |
-| Geometrie-Build kalt (in-process) | 2,68 s | ≈3,8 s |
-| Server-RSS (Messprozess) | ≈1.041 MB | ≈1.069 MB |
+| Textures kept | 256/575 | **575/575** (3 pages) |
+| Missing tris | ≈132,700 | **0** |
+| Geometry payload | 230,059,740 B | 239,462,848 B (+4.1%) |
+| Verts / indices | 4,316,032 / 14,229,843 | 4,507,812 / 14,627,943 |
+| Atlas PNG total | 2,508,927 B (1 page) | 5,598,072 B (2.51+2.48+0.61 MB) |
+| Draw calls (browser, overview) | 261 | **8** |
+| GPU textures (`renderer.info`) | 257 | **4** |
+| Rendered tris (overview) | 4,900,022 | 5,032,722 (+132,700) |
+| Geometry build cold (in-process) | 2.68 s | ≈3.8 s |
+| Server RSS (measurement process) | ≈1,041 MB | ≈1,069 MB |
 
-Alle fünf New-Levels-Level jetzt vollständig (0 gedroppt):
-grimwood 181 Texturen/1 Seite, poselok_ug 678/3, bunker_a1 105/1,
-collaider 469/2, promzona 575/3. Ehrliche Kosten: Payload +9,4 MB,
-Atlas-Transfer +3,1 MB, GPU-Texturspeicher geschätzt ~67 MB
-(3 Seiten mit Mips) statt ~44 MB (Atlas + 256 Tiles), kalter
-Geometrie-Build ~1,1 s langsamer (mehr Buckets/Gruppen-JSON),
-Atlas-Kaltbuild pro Seite ~0,3–4 s (danach Disk-Cache `v10`).
-Browser-Ladezeit Headless (SwiftShader, Einzelwerte, rauschig):
-12,5–19,4 s vorher, 24,8 s nachher — nicht als Regression
-behauptet, aber auch kein Ladezeit-Gewinn; der Gewinn ist
-Vollständigkeit + Draw Calls/Texturen. `aTile` (8 B/Vertex) wird
-jetzt genutzt statt nur mitgeschickt.
+All five New Levels levels now complete (0 dropped):
+grimwood 181 textures/1 page, poselok_ug 678/3, bunker_a1 105/1,
+collaider 469/2, promzona 575/3. Honest cost: payload +9.4 MB,
+atlas transfer +3.1 MB, GPU texture memory est. ~67 MB
+(3 pages with mips) vs ~44 MB (atlas + 256 tiles), cold
+geometry build ~1.1 s slower (more buckets/group JSON),
+atlas cold build per page ~0.3–4 s (then disk cache `v10`).
+Browser load time headless (SwiftShader, single values, noisy):
+12.5–19.4 s before, 24.8 s after — not claimed as regression
+but no load-time win either; win is
+completeness + draw calls/textures. `aTile` (8 B/vertex) now
+used instead of only shipped.
 
-### Sichtprüfung
+### Visual check
 
 Screenshots: `~/workspace/your_files/playtest-2026-12-20/paket-e/`
-(before/after × overview/station/rookie, gleiche Kameras, Server
-nur 127.0.0.1, danach beendet; 0 Page-Errors, 0 Responses ≥400).
-Nachher sichtbar mehr Bäume/Strukturen (u. a. Radar-Bereich in der
-Overview, Baumgruppen am Bahnhof und im Rookie-Bereich), Bahnhof
-und Foliage ohne Löcher, keine erkennbare Bleeding-Verfärbung;
-Canvas-Pixel-Diff 6,4–8,3 % (neue Geometrie + LOD-Klemmung).
-Vorhandene Weiß-Rechtecke im Rookie-Bild waren schon vorher da
-(kein Paket-E-Artefakt). SwiftShader ≠ Nils' 5600G: FPS und
-Bleeding/Shimmering auf echter GPU bleiben Playtest-Punkte.
+(before/after × overview/station/rookie, same cameras, server
+only 127.0.0.1, stopped afterward; 0 page errors, 0 responses ≥400).
+After: visibly more trees/structures (incl. radar area in
+overview, tree groups at station and rookie area), station
+and foliage without holes, no obvious bleeding discoloration;
+canvas pixel diff 6.4–8.3% (new geometry + LOD clamp).
+Existing white rectangles in rookie image were already there
+(not Package E artifact). SwiftShader ≠ Nils’ 5600G: FPS and
+bleeding/shimmering on real GPU remain playtest items.
 
 ### Tests
 
-`tests/test_paket_e_atlas.py`: 9 neue Tests (N-01-Verdrahtung +
-Backend-List-Verhalten, Page-Konstanten, seitenlokaler Tile-Index,
-Atlas-Seiten-Slicing/-Grenzen, Server-`?page=`/Header, Shader-
-Verdrahtung, kein Canvas-Slicing mehr); Paket-D-Cap-Test auf
-Seiten-Semantik aktualisiert. Gesamtsuite: 376 → **385 grün**
-(1 env-gated Skip).
+`tests/test_paket_e_atlas.py`: 9 new tests (N-01 wiring +
+backend list behavior, page constants, page-local tile index,
+atlas page slicing/limits, server `?page=`/header, shader
+wiring, no canvas slicing); Package D cap test updated for
+page semantics. Full suite: 376 → **385 green**
+(1 env-gated skip).
 
-### Offene Punkte / nächster Schritt
+### Open points / next step
 
-Payload bleibt der Ladezeit-Treiber (~348 MB pro Level-Wechsel
-sind jetzt eher ~360 MB): Normalen als Snorm8, `aTile` als
-Uint16-Paar oder Index-Kompression brauchen Format-Versionierung.
-LOD-Klemmung kann auf echter GPU aus der Distanz shimmern —
-ggf. Wert (aktuell ~5) am Playtest feinjustieren. Nächster Schritt:
-Playtest an Nils' Installation (FPS/Bild auf 5600G, Basis-Texturen
-mit ggf. >2.048 Texturen pro Level prüfen) oder Payload-Format-
-Paket.
+Payload remains load-time driver (~348 MB per level change
+now rather ~360 MB): normals as Snorm8, `aTile` as
+Uint16 pair or index compression need format versioning.
+LOD clamp may shimmer on real GPU from distance —
+possibly tune value (currently ~5) on playtest. Next step:
+playtest on Nils’ installation (FPS/image on 5600G, base textures
+with possibly >2,048 textures per level) or payload format
+package.
 
-## Paket F: Payload-Format GEO3/CFR2 + Ladezeit (20.12.2026, Nacht)
+## Package F: Payload format GEO3/CFR2 + load time (20 Dec 2026, night)
 
-### Messung vorher (Promzone, New Levels 0.53, diese VM)
+### Measurement before (Promzone, New Levels 0.53, this VM)
 
-Geometrie GEO2 **239.462.848 B** (4.507.812 Verts, 14.627.943
-Indizes, 575 Gruppen, 7.515 Draws): Positionen Float32×3 54,1 MB,
-Normalen Float32×3 54,1 MB, UVs Float32×2 36,1 MB, `aTile`
-Float32×2 36,1 MB, Indizes Uint32 58,5 MB, Gruppen-JSON 0,64 MB.
-CFORM CFRM **111.345.164 B** (2.148.734 Verts, 3.735.968 Faces):
-Positionen 25,8 MB, Farben Float32×3 25,8 MB, Indizes 44,8 MB,
-Materialien/Sektoren je Uint16 14,9 MB. Zusammen 350,8 MB, mit
-Atlas (5,6 MB), Splat (3,7 MB) und AI (0,67 MB) ≈ 360 MB pro
-Level-Wechsel. Verschwendung, ehrlich vermessen: keine
-unreferenzierten Vertices (beide Payloads 100 % referenziert);
-Normalen sind Einheitsvektoren, `aTile` nur die 16 Werte 0–15,
-CFORM-Farben liegen in 0,10–0,94, UVs sind quellseitig SHORT2
-(Bereich −32…33), und jeder Draw besitzt höchstens 12.308 Vertices
-(alle fünf New-Levels-Level ≤ 12.308) — globale Uint32-Indizes sind
-dafür überdimensioniert. zlib-1 würde GEO2 auf 82,1 MB drücken,
-kostet aber ~2,9 s CPU pro Build und spart weder GPU-Upload noch
-Browser-Speicher; deshalb Format-Quantisierung statt Transport-
-Kompression.
+Geometry GEO2 **239,462,848 B** (4,507,812 verts, 14,627,943
+indices, 575 groups, 7,515 draws): positions Float32×3 54.1 MB,
+normals Float32×3 54.1 MB, UVs Float32×2 36.1 MB, `aTile`
+Float32×2 36.1 MB, indices Uint32 58.5 MB, group JSON 0.64 MB.
+CFORM CFRM **111,345,164 B** (2,148,734 verts, 3,735,968 faces):
+positions 25.8 MB, colors Float32×3 25.8 MB, indices 44.8 MB,
+materials/sectors each Uint16 14.9 MB. Together 350.8 MB, with
+atlas (5.6 MB), splat (3.7 MB) and AI (0.67 MB) ≈ 360 MB per
+level change. Waste, honestly measured: no
+unreferenced vertices (both payloads 100% referenced);
+normals are unit vectors, `aTile` only 16 values 0–15,
+CFORM colors in 0.10–0.94, UVs are SHORT2 at source
+(range −32…33), and each draw has at most 12,308 vertices
+(all five New Levels levels ≤ 12,308) — global Uint32 indices are
+oversized for that. zlib-1 would squeeze GEO2 to 82.1 MB,
+but costs ~2.9 s CPU per build and saves neither GPU upload nor
+browser memory; therefore format quantization instead of transport
+compression.
 
-### Neues Format (Versionierung + Rückwärtskompatibilität)
+### New format (versioning + backward compatibility)
 
-**GEO3** (Magic `0x334F4547`, 20-B-Header mit Flags): Positionen
-Float32×3 (Picking-Präzision bleibt), UVs Int16×2 Skala 512
-(Fehler ≤ 1/1024 ≈ 0,125 px im 128-px-Tile, Shader reskaliert),
-Normalen Int8×3 normalisiert (Fehler ≤ 1/254), `aTile` Uint8×2
-(exakt), Indizes pro Draw lokal Uint16 (Flag Bit 0; Frontend
-expandiert über die Draw-Metadaten) mit Uint32-Fallback, wenn ein
-Draw > 65.536 Vertices besitzt oder der Extraktor Indizes verworfen
-hat (Metadaten-Ranges dann nicht exakt). **CFR2** (Magic
-`0x32524643`, gleicher 60-B-Header): Farben Uint8×3 normalisiert
-(Fehler ≤ 1/510), Rest unverändert. Gepackt wird in C
+**GEO3** (magic `0x334F4547`, 20 B header with flags): positions
+Float32×3 (picking precision kept), UVs Int16×2 scale 512
+(error ≤ 1/1024 ≈ 0.125 px in 128 px tile, shader rescales),
+normals Int8×3 normalized (error ≤ 1/254), `aTile` Uint8×2
+(exact), indices per draw local Uint16 (flag bit 0; frontend
+expands via draw metadata) with Uint32 fallback when a
+draw has > 65,536 vertices or extractor discarded indices
+(metadata ranges then not exact). **CFR2** (magic
+`0x32524643`, same 60 B header): colors Uint8×3 normalized
+(error ≤ 1/510), rest unchanged. Packed in C
 (`pack_f32_s8/u8/s16`, `pack_indices_local_u16` in `fast_cform.c`,
-neue Symbole; `.so` neu gebaut) — reines Python bräuchte für ~50 Mio.
-Werte viele Sekunden und das Backend ist stdlib-only. Eine alte
-`fast_cform.dll`/`.so` ohne die Symbole serviert weiter GEO2/CFRM;
-`frontend/payload_decode.js` dekodiert beide Generationen per Magic,
-validiert jede Länge gegen den Header (Caps wie im Backend) und
-wirft bei kaputten Payloads eine klare Fehlermeldung statt Müll zu
-rendern (Geom-Fehler → ehrlicher Toast + CFORM-Gebäude-Fallback,
-CFORM-Fehler → Ladefehler wie bisher). Hinweis: `fast_cform.dll`
-(Windows) ist noch nicht neu gebaut — dort greift der Legacy-
-Fallback, bis jemand die DLL mit den neuen Symbolen kompiliert.
+new symbols; `.so` rebuilt) — pure Python would need many seconds for ~50M
+values and backend is stdlib-only. Old
+`fast_cform.dll`/`.so` without symbols still serves GEO2/CFRM;
+`frontend/payload_decode.js` decodes both generations by magic,
+validates every length against header (caps like backend) and
+throws clear error on broken payloads instead of rendering garbage
+(geom error → honest toast + CFORM building fallback,
+CFORM error → load error as before). Note: `fast_cform.dll`
+(Windows) not rebuilt yet — legacy
+fallback until someone compiles DLL with new symbols.
 
-### Zahlen vorher/nachher (Promzone)
+### Numbers before/after (Promzone)
 
-| Größe | vorher | nachher |
+| Size | before | after |
 |---|---:|---:|
-| Geometrie-Payload | 239,5 MB | **124,6 MB** (−48 %) |
-| CFORM-Payload | 111,3 MB | **92,0 MB** (−17 %) |
-| Geom + CFORM | 350,8 MB | **216,6 MB** (−38 %) |
-| inkl. Atlas/Splat/AI | ≈ 360 MB | **≈ 227 MB** |
-| Build kalt (Geom+CFORM, in-process) | 2,5–2,7 s | 2,3–2,7 s (gleich) |
-| Peak-RSS Messprozess | 1.069 MB | **910 MB** |
-| Draw Calls / Tris (Browser) | 8 / 5.032.722 | 8 / 5.032.722 |
+| Geometry payload | 239.5 MB | **124.6 MB** (−48%) |
+| CFORM payload | 111.3 MB | **92.0 MB** (−17%) |
+| Geom + CFORM | 350.8 MB | **216.6 MB** (−38%) |
+| incl. atlas/splat/AI | ≈ 360 MB | **≈ 227 MB** |
+| Build cold (geom+CFORM, in-process) | 2.5–2.7 s | 2.3–2.7 s (same) |
+| Peak RSS measurement process | 1,069 MB | **910 MB** |
+| Draw calls / tris (browser) | 8 / 5,032,722 | 8 / 5,032,722 |
 
-Alle fünf Level: Geometrie grimwood 107,8→56,2 MB, poselok_ug
-317,7→165,1 MB, bunker_a1 12,9→6,8 MB, collaider 87,4→45,6 MB;
-CFORM 37,9→30,8 / 149,5→123,6 / 5,6→4,6 / 38,2→31,5 MB. Die
-Cache-Budgets (512/256 MB) fassen jetzt entsprechend mehr warme
-Level. Browser-Ladezeit Headless (SwiftShader, Einzelwerte, rauschig):
-15,7 s vorher, 21,9 s nachher — kein Ladezeit-Gewinn behauptet,
-SwiftShader-Software-Rendering dominiert und schwankt stark
-(Paket E maß 12,5–24,8 s für dasselbe Level). Die eigentliche
-Decode-Arbeit ist klein: Geom 86 ms inkl. Expansion von 14,6 Mio.
-lokalen Indizes, CFORM 31 ms (`window.__payloadDecodeMs`); gespart
-werden 134 MB Transfer + GPU-Upload pro Level-Wechsel, was sich auf
-echter GPU/Hardware zeigen muss.
+All five levels: geometry grimwood 107.8→56.2 MB, poselok_ug
+317.7→165.1 MB, bunker_a1 12.9→6.8 MB, collaider 87.4→45.6 MB;
+CFORM 37.9→30.8 / 149.5→123.6 / 5.6→4.6 / 38.2→31.5 MB. Cache
+budgets (512/256 MB) now hold correspondingly more warm
+levels. Browser load time headless (SwiftShader, single values, noisy):
+15.7 s before, 21.9 s after — no load-time win claimed,
+SwiftShader software rendering dominates and swings heavily
+(Package E measured 12.5–24.8 s for same level). Actual
+decode work is small: geom 86 ms incl. expansion of 14.6M
+local indices, CFORM 31 ms (`window.__payloadDecodeMs`); saved
+are 134 MB transfer + GPU upload per level change, to be shown on
+real GPU/hardware.
 
-### Sichtprüfung
+### Visual check
 
 Screenshots: `~/workspace/your_files/playtest-2026-12-20/paket-f/`
-(before/after × overview/station/rookie, gleiche Kameras wie
-Paket E, Server nur 127.0.0.1, danach beendet; 0 Page-Errors,
-0 Responses ≥ 400). Payload-Größen im Browser bestätigt
-(Geom 124.558.538 B, CFORM 92.006.560 B). Canvas-Pixel-Diff: Mittel |Δ| 0,03–0,07, nur 0,05–0,08 % der
-Pixel > 8 (Overview/Station/Rookie) — die Quantisierung ist im
-Bild nicht sichtbar; Bahnhof/Foliage/Texturen unverändert, keine
-Löcher, keine Farbverschiebung.
+(before/after × overview/station/rookie, same cameras as
+Package E, server only 127.0.0.1, stopped afterward; 0 page errors,
+0 responses ≥ 400). Payload sizes confirmed in browser
+(geom 124,558,538 B, CFORM 92,006,560 B). Canvas pixel diff: mean |Δ| 0.03–0.07, only 0.05–0.08% of
+pixels > 8 (overview/station/rookie) — quantization not visible;
+station/foliage/textures unchanged, no holes, no
+color shift.
 
 ### Tests
 
 `tests/test_paket_f_payload.py` + `tests/payload_decode_node_test.js`:
-12 neue Tests — GEO3/CFR2-Header/Flags/Größen, lokale Indizes,
-Uint32-Fallbacks (großer Draw, verworfene Indizes), Clamp/NaN der
-Packer, Legacy-Layouts ohne Packer, Python-Encode → Node-Decode
-Roundtrip beider Generationen mit Fehlerbudgets (Normalen 1/254,
-UV 1/1024, Farben 1/510, `aTile`/Indizes exakt), kaputte Payloads
-(falsche Magic, absurde Counts, falsche Kategorie-Summe, Trunkierung)
-werden vom Frontend-Decoder verworfen, Verdrahtung in `index.html`.
-Gesamtsuite: 385 → **397 grün** (1 env-gated Skip).
+12 new tests — GEO3/CFR2 header/flags/sizes, local indices,
+Uint32 fallbacks (large draw, discarded indices), clamp/NaN of
+packers, legacy layouts without packers, Python encode → Node decode
+roundtrip both generations with error budgets (normals 1/254,
+UV 1/1024, colors 1/510, `aTile`/indices exact), broken payloads
+(wrong magic, absurd counts, wrong category sum, truncation)
+rejected by frontend decoder, wiring in `index.html`.
+Full suite: 385 → **397 green** (1 env-gated skip).
 
-### Offene Punkte / nächster Schritt
+### Open points / next step
 
-Positionen bleiben Float32 (Geom 54,1 MB + CFORM 25,8 MB):
-Int16-Quantisierung gegen die BBox gäbe ~1,8 cm Schrittweite und
-−40 MB, berührt aber Picking/Terrain-Snap — eigenes Paket mit
-Playtest. CFORM-Indizes (44,8 MB) bräuchten Delta-/Varint-Kodierung
-mit Decode-Kosten im Browser. Gruppen-JSON (0,64 MB, 85 B/Draw)
-ist dagegen vernachlässigbar. `fast_cform.dll` für Windows neu
-bauen, damit auch dort GEO3/CFR2 serviert wird. Nächster Schritt:
-Playtest an Nils' Installation (Ladezeit/FPS auf 5600G, Bild) oder
-Positions-Quantisierung.
+Positions remain Float32 (geom 54.1 MB + CFORM 25.8 MB):
+Int16 quantization against BBox would give ~1.8 cm step and
+−40 MB, but affects picking/terrain snap — separate package with
+playtest. CFORM indices (44.8 MB) would need delta/varint encoding
+with decode cost in browser. Group JSON (0.64 MB, 85 B/draw)
+is negligible. Rebuild `fast_cform.dll` for Windows so
+GEO3/CFR2 is served there too. Next step:
+playtest on Nils’ installation (load time/FPS on 5600G, image) or
+position quantization.
+## Package G: Quest blueprint logic + editor capabilities (20 Dec 2026, night)
 
-## Paket G: Quest-Blueprint-Logik + Editor-Fähigkeiten (20.12.2026, Nacht)
+### Current state (honestly measured)
 
-### Ist-Stand (ehrlich vermessen)
+Quest graph today: node cards with exactly one IN and one
+OUT pin (no typed event/condition/action pins like UE5),
+drag or two-click wiring, auto-layout (tree/flow), 24 px grid
+snap, undo/redo via the one Studio history. Connecting writes
+`+<id>_done` in `on_complete` of source node and `{+<id>_done}` in
+`cond_0` of target node. Inspector: templates, guided builder
+(archetype/giver/smart terrain/item/reward with datalists),
+quest item via XYZ or 3D pick, manual
+target/condlist/on-complete fields. Compilation: LTX block +
+string tables (EN/RU) on save, export as MO2 zip; no
+Lua quest code, no info portion producer check.
 
-Quest-Graph heute: Knoten-Karten mit genau einem IN- und einem
-OUT-Pin (keine typisierten Event/Condition/Action-Pins wie UE5),
-Drag- oder 2-Klick-Verkabelung, Auto-Layout (Tree/Flow), 24px-Grid-
-Snap, Undo/Redo über die eine Studio-History. Verbinden schreibt
-`+<id>_done` in `on_complete` des Quellknotens und `{+<id>_done}` in
-`cond_0` des Zielknotens. Inspector: Templates, geführter Builder
-(Archetyp/Giver/Smart-Terrain/Item/Belohnung mit Datalists),
-Quest-Item per XYZ oder 3D-Pick platzieren, manuelle
-Target/Condlist/On-Complete-Felder. Kompilierung: LTX-Block +
-String-Tabellen (EN/RU) beim Speichern, Export als MO2-Zip; kein
-Lua-Quest-Code, keine Info-Portion-Produzenten-Prüfung.
+Validator (`validate_quest_or_dialog_graph`) could until now:
+dangling edges, dialog orphans from `phr_0`, softlock cycles without
+terminal, unbalanced `{}`/`%%` — but only in fields
+`target_functor/cond_0/on_complete/precondition/action`, while
+campaign nodes use `target/cond` (half the graph unchecked).
+Crucially: it ran only from debug console/selftest
+(`quest.validate`), never live in the graph — errors invisible when
+wiring. No reference check against placed
+objects/NPCs/places, no simulation (the “quest runtime simulator”
+is only a state string per quest ID in console).
 
-Validator (`validate_quest_or_dialog_graph`) konnte bisher:
-dangling Edges, Dialog-Orphans ab `phr_0`, Softlock-Zyklen ohne
-Terminal, unausgeglichene `{}`/`%%` — aber nur in den Feldern
-`target_functor/cond_0/on_complete/precondition/action`, während
-Kampagnen-Knoten `target/cond` heißen (halber Graph ungeprüft).
-Entscheidend: Er lief nur aus Debug-Konsole/Selftest
-(`quest.validate`), nie live im Graphen — Fehler waren beim
-Verkabeln unsichtbar. Keine Referenzprüfung gegen platzierte
-Objekte/NPCs/Orte, keine Simulation (der „Quest Runtime Simulator"
-ist nur ein Zustands-String pro Quest-ID in der Konsole).
+3D editor today (screenshot `04-editor-tab-overview.png`):
+TransformControls gizmo (move/rotate/scale, axis lock, grid/
+angle snap 0.5 m/15°, normal/vertex AI snap, ground snap),
+layer menu (terrain/buildings/water/trees/bushes/fake walls/AI/
+spawns/logic zones/patrols/wireframe), level and spawn search/
+filter, spawn list + inspector attributes (name/section/visual/
+position/rotation/GVID/LVID), quick spawn presets, multi-select,
+clone, undo/redo, zone 3D director for trigger/waypoints. Missing
+vs Eden: own layers/groups for placed objects,
+search/filter over placed objects (spawns only), trigger/
+zone attributes in inspector, quest binding from 3D tab.
 
-3D-Editor heute (Screenshot `04-editor-tab-overview.png`):
-TransformControls-Gizmo (Move/Rotate/Scale, Achsen-Lock, Grid-/
-Winkel-Snap 0.5m/15°, Normal-/Vertex-AI-Snap, Ground-Snap),
-Layer-Menü (Terrain/Buildings/Water/Trees/Bushes/Fake-Walls/AI/
-Spawns/Logic-Zones/Patrols/Wireframe), Level- und Spawn-Suche/
-Filter, Spawn-Liste + Inspector-Attribute (Name/Section/Visual/
-Position/Rotation/GVID/LVID), Quick-Spawn-Presets, Multi-Select,
-Clone, Undo/Redo, Zone-3D-Director für Trigger/Waypoints. Fehlend
-gegenüber Eden: eigene Layer/Gruppen für platzierte Objekte,
-Suche/Filter über platzierte Objekte (nur Spawns), Trigger-/
-Zonen-Attribute im Inspector, Quest-Bindung aus dem 3D-Tab heraus.
-
-### Umgesetzter Schritt: Live-Validierung + Objekt-Bindung + Simulation
+### Implemented step: live validation + object binding + simulation
 
 Backend (`backend/v010_core_service.py`):
-- `extract_quest_references`: Welt-Referenzen aus Condlist-Funktoren
+- `extract_quest_references`: world references from condlist functors
   (`actor_has_item`, `talking_to_actor`, `dist_to_smart_terrain_le`,
-  `squad_exist`, `create_squad` inkl. Ziel-Smart, `actor_on_level`,
-  `remove_item` …), plainen Target-Tokens (`{=…} giver, smart`) und
-  den geführten Feldern (`target_smart/giver_id/item_section`).
-- Validator neu: doppelte/fehlende Knoten-IDs, Self-Loop-Warnung,
-  isolierte Knoten (Custom = WARN, Basis-Side-Task = INFO, damit
-  Vanilla-Kampagnen nicht mit Warnungen geflutet werden),
-  Condlist-Syntax in allen Feld-Schreibweisen inkl. `()`.
-- Bindungs-Integrität: `bound_object_id`/`bound_ref` eines Knotens
-  wird gegen das mitgesendete Register (`placed_objects` +
-  `spawn_refs` + `known_refs`) geprüft; gelöschtes Objekt =
-  `MISSING_BOUND_REFERENCE` (ERROR). Funktor-Referenzen werden mit
-  `resolved`-Flag berichtet und nur bei `refs_complete` zu Fehlern —
-  ein Teilregister (nur platzierte Objekte + aktuelles Level) darf
-  keine Basis-NPCs als fehlend melden.
-- Simulations-Vorschau im Ergebnis: deterministische Spielreihenfolge
-  (Kahn ab Wurzeln, Deklarationsreihenfolge als Tiebreak), Wurzeln,
-  Terminals, Zyklus-Knoten werden angehängt und markiert statt
-  verworfen; pro Schritt die Referenzen des Knotens.
+  `squad_exist`, `create_squad` incl. target smart, `actor_on_level`,
+  `remove_item` …), plain target tokens (`{=…} giver, smart`) and
+  guided fields (`target_smart/giver_id/item_section`).
+- Validator new: duplicate/missing node IDs, self-loop warning,
+  isolated nodes (custom = WARN, base side task = INFO so
+  vanilla campaigns are not flooded with warnings),
+  condlist syntax in all field spellings incl. `()`.
+- Binding integrity: `bound_object_id`/`bound_ref` of a node
+  checked against sent register (`placed_objects` +
+  `spawn_refs` + `known_refs`); deleted object =
+  `MISSING_BOUND_REFERENCE` (ERROR). Functor references reported with
+  `resolved` flag and only become errors when `refs_complete` —
+  partial register (only placed objects + current level) must not
+  report missing base NPCs.
+- Simulation preview in result: deterministic play order
+  (Kahn from roots, declaration order as tiebreak), roots,
+  terminals, cycle nodes appended and marked instead of
+  dropped; per step the node’s references.
 
-Frontend (`frontend/studio_pro_tabs.js`, Tab-Layout unverändert):
-- Validation-Badge in der Quest-Toolbar + aufklappbares Panel:
-  Fehler/Warnungen sofort sichtbar, Klick auf einen Eintrag
-  selektiert den Knoten, darunter die Simulations-Reihenfolge.
-  Re-Validierung debounced (500 ms) nach jeder Graph-Änderung
-  (Verbinden/Trennen, neuer Knoten, Inspector-Tippen in geführten
-  und manuellen Feldern), signaturgeschützt gegen Render-Schleifen.
-  Fehler-/Warn-Knoten bekommen rote/amber Umrandung + Markierung.
-- Inspector: „Bind to Placed Object / NPC / Place"-Picker
-  (platzierte Objekte + Level-Spawns). Bindung füllt je nach Typ
-  Giver/Smart-Terrain/Item, regeneriert Target/Condlist, zeigt
-  „🔗 Bound: …" auf der Knoten-Karte, ist undo-bar und wird beim
-  Speichern mit persistiert (`bound_object_id/bound_ref` + geführte
-  Felder; Backend speichert Payload-Keys, leere Werte löschen).
-- Ehrliche Grenze: Spawn-Bindung referenziert den Spawn-Namen des
-  aktuellen Levels; Levelwechsel kann sie als fehlend flaggen —
-  das ist gewollt sichtbar statt still falsch, aber ein
-  levelübergreifendes Register (all.spawn) wäre sauberer.
+Frontend (`frontend/studio_pro_tabs.js`, tab layout unchanged):
+- Validation badge in quest toolbar + expandable panel:
+  errors/warnings visible immediately, click entry
+  selects node, simulation order below.
+  Re-validation debounced (500 ms) after every graph change
+  (connect/disconnect, new node, inspector typing in guided
+  and manual fields), signature-guarded against render loops.
+  Error/warn nodes get red/amber border + marking.
+- Inspector: “Bind to Placed Object / NPC / Place” picker
+  (placed objects + level spawns). Binding fills by type
+  giver/smart terrain/item, regenerates target/condlist, shows
+  “🔗 Bound: …” on node card, undoable and persisted on save
+  (`bound_object_id/bound_ref` + guided
+  fields; backend saves payload keys, empty values delete).
+- Honest limit: spawn binding references spawn name of
+  current level; level change may flag as missing —
+  intentionally visible instead of silently wrong, but a
+  cross-level register (all.spawn) would be cleaner.
 
-### Sichtprüfung
+### Visual check
 
 Screenshots: `~/workspace/your_files/playtest-2026-12-20/paket-g/`
-(Headless Chromium/SwiftShader, Server nur 127.0.0.1:8791, danach
-beendet; 0 Page-Errors, 0 Responses ≥ 400). Ohne Basis-Installation
-keine Kampagnen — zwei Custom-Knoten lokal angelegt (nicht
-gespeichert), verbunden, an ein im Browser geseedetes platziertes
-Objekt `prom_trader` gebunden (keine Persistenz, nur Sichtprüfung):
-`01` Validation OK + Bound-Chip + Simulations-Reihenfolge,
-`02` kaputte Condlist → sofort 1 Error, roter Knoten, Panel-Eintrag,
-`03` gebundenes Objekt entfernt → `MISSING_BOUND_REFERENCE`,
-`04` 3D-Editor-Tab (Gizmo/Layer/Snap/Suche/Inspector) unverändert.
+(headless Chromium/SwiftShader, server only 127.0.0.1:8791, stopped
+afterward; 0 page errors, 0 responses ≥ 400). Without base installation
+no campaigns — two custom nodes created locally (not
+saved), connected, bound to browser-seeded placed object
+`prom_trader` (no persistence, visual check only):
+`01` validation OK + bound chip + simulation order,
+`02` broken condlist → immediately 1 error, red node, panel entry,
+`03` bound object removed → `MISSING_BOUND_REFERENCE`,
+`04` 3D editor tab (gizmo/layer/snap/search/inspector) unchanged.
 
 ### Tests
 
-`tests/test_paket_g_quest_blueprint.py`: 14 neue Tests —
-Referenz-Extraktion (Funktoren, plain Targets, `create_squad`,
-geführte Felder), doppelte/fehlende IDs, Self-Loop, isolierte
-Custom- vs. Basis-Knoten, `target/cond`-Syntaxprüfung,
-Bindung vorhanden/gelöscht, Funktor-Referenzen nur bei
-`refs_complete`, Simulations-Reihenfolge/Zyklus, kaputte Payloads,
-Frontend-Verdrahtung. Gesamtsuite: 397 → **411 grün**
-(1 env-gated Skip; Flakes in dieser Nacht: ein Parallel-
-Stress-Test einmal ConnectionReset, ein Gesamtlauf Segfault im
-nativen Teil — Wiederholungsläufe jeweils komplett grün).
+`tests/test_paket_g_quest_blueprint.py`: 14 new tests —
+reference extraction (functors, plain targets, `create_squad`,
+guided fields), duplicate/missing IDs, self-loop, isolated
+custom vs base nodes, `target/cond` syntax check,
+binding present/deleted, functor references only when
+`refs_complete`, simulation order/cycle, broken payloads,
+frontend wiring. Full suite: 397 → **411 green**
+(1 env-gated skip; flakes this night: one parallel
+stress test once ConnectionReset, one full run segfault in
+native part — reruns all green).
 
-### Offene Punkte / nächster Schritt
+### Open points / next step
 
-Typisierte Pins (Event/Condition/Action getrennt, Verbindung nur
-zwischen kompatiblen Typen) sind der eigentliche UE5-Schritt —
-braucht ein Knoten-Schema mit Pin-Definitionen und Migration der
-bestehenden IN/OUT-Kanten. Danach: Info-Portion-Produzenten-Check
-(`{+info}` ohne Produzent), levelübergreifendes Referenzregister
-aus all.spawn (dann `refs_complete` ehrlich setzbar), Suche/Filter/
-Gruppen für platzierte Objekte im 3D-Tab, Bindung auch aus dem
-3D-Inspector heraus („Quest an dieses Objekt binden"). Simulation
-ist bisher Reihenfolge+Referenzen, kein Durchspielen mit
-Info-Portion-Zustand.
+Typed pins (event/condition/action separate, connection only
+between compatible types) is the real UE5 step —
+needs node schema with pin definitions and migration of
+existing IN/OUT edges. Then: info portion producer check
+(`{+info}` without producer), cross-level reference register
+from all.spawn (then `refs_complete` honestly settable), search/filter/
+groups for placed objects in 3D tab, binding from
+3D inspector (“bind quest to this object”). Simulation
+is still order+references, no playthrough with
+info portion state.
 
-## Paket H: Typisierte Quest-Pins + Referenzregister (20.12.2026, Nacht)
+## Package H: Typed quest pins + reference register (20 Dec 2026, night)
 
-### Schema v2 (UE5-Schritt, rückwärtskompatibel)
+### Schema v2 (UE5 step, backward compatible)
 
-Neues Modul `backend/quest_pin_schema.py`: drei Pin-Typen für die
-drei Signalarten, die X-Ray-Questlogik wirklich hat — **Event**
-(amber, Info-Portion: `+<id>_done` / `{+<id>_done}`, exakt das, was
-die alte IN/OUT-Verkabelung immer kompiliert hat), **Condition**
-(grün, Condlist-Gate `{=functor(...)}`) und **Action** (lila,
-Effekt: `%=give_task(...)%`). Jeder Knoten exponiert 6 Pins
-(`event/condition/action` × in/out) mit `active`-Flag aus den
-Feldern; Dialog-Phrasen zeigen in der UI nur Event-Pins, weil
-Dialog-XML keine Condlist/On-Complete-Felder zum Kompilieren hat.
-Kompatibilität: nur gleicher Typ verbindet sich (eine Info-Portion
-ist kein Prädikat, ein Effekt kein Boolean).
+New module `backend/quest_pin_schema.py`: three pin types for the
+three signal kinds X-Ray quest logic actually has — **Event**
+(amber, info portion: `+<id>_done` / `{+<id>_done}`, exactly what
+old IN/OUT wiring always compiled), **Condition**
+(green, condlist gate `{=functor(...)}`) and **Action** (purple,
+effect: `%=give_task(...)%`). Each node exposes 6 pins
+(`event/condition/action` × in/out) with `active` flag from
+fields; dialog phrases show only event pins in UI because
+dialog XML has no condlist/on-complete fields to compile.
+Compatibility: only same type connects (one info portion
+is not a predicate, an effect is not a boolean).
 
-Migration (`migrate_edge`/`migrate_graph`, verlustfrei, Input wird
-nicht mutiert, alle Original-Keys bleiben): untypisierte Legacy-
-Kanten → Event, `label: give_task` → Action, `story_flow`/`next`
-→ Event, alte Pin-Namen `IN`/`OUT` → `event_in`/`event_out`,
-halb-typisierte Kanten werden aus der vorhandenen Seite ergänzt,
-unbekannte Labels bleiben erhalten und werden im Migrationsbericht
-geflaggt (Fallback Event statt Datenverlust). Kampagnen- und
-Dialog-Graphen (`quest_logic_service`) werden jetzt als Schema v2
-ausgeliefert; der Validator migriert vor jeder Prüfung, sodass
-Basis-Kampagnen, Custom-Quests und die Promzone-Basis (22 Knoten,
-30 Kanten) unverändert laden/validieren. Validator-Ergebnis trägt
+Migration (`migrate_edge`/`migrate_graph`, lossless, input not
+mutated, all original keys kept): untyped legacy
+edges → event, `label: give_task` → action, `story_flow`/`next`
+→ event, old pin names `IN`/`OUT` → `event_in`/`event_out`,
+half-typed edges supplemented from existing side,
+unknown labels kept and flagged in migration report
+(fallback event instead of data loss). Campaign and
+dialog graphs (`quest_logic_service`) now served as schema v2;
+validator migrates before every check so
+base campaigns, custom quests, and Promzone base (22 nodes,
+30 edges) load/validate unchanged. Validator result carries
 `pin_schema`, `pin_migration`, `migrated_edges`, `node_pins`.
 
-Validator neu: `INCOMPATIBLE_PIN_CONNECTION`, `UNKNOWN_PIN`,
+Validator new: `INCOMPATIBLE_PIN_CONNECTION`, `UNKNOWN_PIN`,
 `PIN_DIRECTION_MISMATCH`, `PIN_TYPE_MISMATCH` (ERROR),
-`DUPLICATE_TYPED_EDGE` (WARN; Event+Action parallel zwischen
-denselben Knoten ist erlaubt). Dazu Info-Portion-Produzenten-Check
-(`INFO_WITHOUT_PRODUCER`): `{+info}` ohne Produzent im Graphen ist
-WARN bei Custom-Knoten, INFO bei Basis-Knoten (deren Infos
-legitim aus Dialogen/Skripten außerhalb des Graphen kommen);
-Produzenten/Konsumenten stehen in `info_portions`.
+`DUPLICATE_TYPED_EDGE` (WARN; event+action parallel between
+same nodes allowed). Plus info portion producer check
+(`INFO_WITHOUT_PRODUCER`): `{+info}` without producer in graph is
+WARN on custom nodes, INFO on base nodes (their infos
+legitimately come from dialogs/scripts outside graph);
+producers/consumers in `info_portions`.
 
-### UI (Tab-Layout unverändert)
+### UI (tab layout unchanged)
 
-Knotenkarten tragen Ev/Co/Ac-Chips links (IN) und rechts (OUT) in
-Typfarbe (Event-Chips behalten die Legacy-Klassen
-`bp-pin-hit-in/out` für QA/Selftest). Kanten sind typfarbig,
-parallele typisierte Kanten bekommen einen Y-Offset pro Typ,
-damit sie sich nicht übermalen. Inkompatible Verbindungen werden
-**verhindert**, nicht nur gewarnt: beim Draggen leuchten nur
-gleich-typige Gegen-Pins, inkompatible dimmen, die Live-Linie wird
-rot über einem falschen Pin, und Drop/2-Klick auf einen falschen
-Pin bricht mit Toast ab („Incompatible pins: Action output cannot
-connect to Condition input …“). Kompilierung pro Typ: Event wie
-bisher (Info-Tokens), Action schreibt `%=give_task(<ziel>)%` in
-`on_complete`, Condition kopiert die `{...}`-Gruppen der Quelle in
-die Ziel-Condlist — ohne Quell-Condition wird die Verbindung
-ehrlich verweigert statt eine Fake-Linie zu zeichnen. Inspector:
-Pin-Typ-Auswahl beim Linken, typisierte Unlink-Pills,
-Rechtsklick auf einen Chip trennt nur diesen Typ. Ehrliche Grenze:
-Disconnect entfernt weiterhin nur die Kante, nicht die kompilierten
-Tokens in Condlist/On-Complete (Altverhalten, jetzt für alle drei
-Typen gleich) — Token-Rücknahme ist ein eigener Schritt.
+Node cards carry Ev/Co/Ac chips left (IN) and right (OUT) in
+type color (event chips keep legacy classes
+`bp-pin-hit-in/out` for QA/selftest). Edges are type-colored,
+parallel typed edges get Y-offset per type
+so they do not overpaint. Incompatible connections are
+**prevented**, not only warned: while dragging only
+same-type counterpart pins light up, incompatible dim, live line turns
+red over wrong pin, drop/two-click on wrong
+pin aborts with toast (“Incompatible pins: Action output cannot
+connect to Condition input …”). Compilation per type: event as
+before (info tokens), action writes `%=give_task(<target>)%` in
+`on_complete`, condition copies `{...}` groups from source into
+target condlist — without source condition connection is
+honestly refused instead of drawing fake line. Inspector:
+pin type choice when linking, typed unlink pills,
+right-click chip disconnects only that type. Honest limit:
+disconnect still removes only edge, not compiled
+tokens in condlist/on-complete (old behavior, now same for all three
+types) — token rollback is a separate step.
 
-### Levelübergreifendes Referenzregister aus all.spawn
+### Cross-level reference register from all.spawn
 
-`spawn_data_service.reference_registry()`: alle Entity-Namen/
-Sections, Smart-Terrain-Namen, Game-Graph-Level, Patrol-Namen und
-Story-IDs über **alle** Level (New-Levels-Testdaten: 21.623
-Entities, 18.724 Namen, 554 Smart Terrains, 39 Level, 16.633
-Patrols, Parse ~0,8 s, gecacht). `validate_graph` reichert die
-Payload serverseitig an (Caller-Registry/`use_spawn_registry:false`
-gewinnt immer); `GET /api/all_spawn/reference_registry` liefert die
-Zusammenfassung. Damit lösen sich Bindungen an Spawns anderer
-Level auf, statt als gelöscht zu gelten.
+`spawn_data_service.reference_registry()`: all entity names/
+sections, smart terrain names, game graph levels, patrol names and
+story IDs across **all** levels (New Levels test data: 21,623
+entities, 18,724 names, 554 smart terrains, 39 levels, 16,633
+patrols, parse ~0.8 s, cached). `validate_graph` enriches
+payload server-side (caller registry/`use_spawn_registry:false`
+always wins); `GET /api/all_spawn/reference_registry` returns
+summary. Thus bindings to spawns on other
+levels resolve instead of counting as deleted.
 
-Entscheidende Ehrlichkeits-Korrektur: `refs_complete` ist jetzt
-**pro Referenz-Art** (`refs_complete_kinds`). all.spawn beweist
-nur `smart_terrain` und `level` — NPC-Character-IDs
-(`esc_2_12_stalker_wolf` steht nachweislich nicht in all.spawn),
-Item- und Squad-Sections leben in Configs/Simulation. Ein
-fehlendes Smart Terrain ist daher ein echter
-`MISSING_REFERENCE`-ERROR, eine fehlende NPC-ID bleibt
-„unresolved, kein Fehler“. Vollständigkeit gilt nur bei sauberem
-Parse: Parser-Warnungen (GUID-/Level-Count-Mismatch, unbekannte
-Chunks, fehlender Graph) oder Entities ohne aufgelöstes Level
-stufen das Register auf unvollständig herunter, mit Gründen in
-`incomplete_reasons`. Das Validation-Panel zeigt Register-Status
-und Migrationszeile. Nebenbefund gefixt: parallele
-`validate_graph`-Requests parsten die 115-MB-all.spawn jeweils
-gleichzeitig und liefen in Timeouts — Cold-Parses sind jetzt per
-Lock serialisiert (Parallel-Stress-Test wieder grün).
+Crucial honesty fix: `refs_complete` is now
+**per reference kind** (`refs_complete_kinds`). all.spawn proves
+only `smart_terrain` and `level` — NPC character IDs
+(`esc_2_12_stalker_wolf` provably not in all.spawn),
+item and squad sections live in configs/simulation. Missing smart terrain is therefore a real
+`MISSING_REFERENCE` ERROR, missing NPC ID stays
+“unresolved, not error”. Completeness applies only on clean
+parse: parser warnings (GUID/level count mismatch, unknown
+chunks, missing graph) or entities without resolved level
+downgrade register to incomplete, with reasons in
+`incomplete_reasons`. Validation panel shows register status
+and migration line. Side fix: parallel
+`validate_graph` requests parsed 115 MB all.spawn simultaneously
+and hit timeouts — cold parses now serialized per
+lock (parallel stress test green again).
 
-### Sichtprüfung
+### Visual check
 
 Screenshots: `~/workspace/your_files/playtest-2026-12-20/paket-h/`
-(Headless Chromium/SwiftShader, Server nur 127.0.0.1:8792, danach
-beendet; 0 Page-Errors, 0 Responses ≥ 400). Drei Custom-Knoten
-lokal angelegt (nicht gespeichert): `01` Ev/Co/Ac-Chips, Event-
-(amber) + Action-Wire (lila), Validation OK, Register-Zeile
-(21.623 Entities/39 Level, komplett nur für smart_terrain+level),
-`02` Action-OUT → Condition-IN per 2-Klick verhindert (roter
-Toast, keine Kante entstanden), `03` Condition-Wire (grün,
-parallel zu Event/Action mit Offset) plus fehlendes Smart Terrain
-→ sofort `MISSING_REFERENCE`-ERROR am Knoten.
+(headless Chromium/SwiftShader, server only 127.0.0.1:8792, stopped
+afterward; 0 page errors, 0 responses ≥ 400). Three custom nodes
+created locally (not saved): `01` Ev/Co/Ac chips, event
+(amber) + action wire (purple), validation OK, register line
+(21,623 entities/39 levels, complete only for smart_terrain+level),
+`02` action OUT → condition IN prevented by two-click (red
+toast, no edge created), `03` condition wire (green,
+parallel to event/action with offset) plus missing smart terrain
+→ immediately `MISSING_REFERENCE` ERROR on node.
 
 ### Tests
 
-`tests/test_paket_h_typed_pins.py`: 22 neue Tests — Schema/
-Kompatibilitätsmatrix, aktive Pins, Migration (Legacy/Labels/
-unbekanntes Label/typisiert/halb-typisiert/keine Mutation),
-Promzone-Graph (22 Knoten) validiert weiter, Kampagnen-/Dialog-
-Labels, inkompatible/unbekannte/falsche Pins, parallele typisierte
-Kanten + Duplikat-Warnung, Info-Produzenten (Custom WARN vs. Basis
-INFO), Register-Vollständigkeit pro Art (fehlendes Smart = ERROR,
-fehlende NPC-ID ≠ ERROR), Downgrade bei Warnungen/unaufgelösten
-Entities, ehrliches „unavailable“, Caller-Registry gewinnt,
-Cross-Level-Bindung, Frontend-Verdrahtung. Gesamtsuite:
-411 → **433 grün** (1 env-gated Skip). Flakes in diesem Paket:
-zwei Gesamtläufe Segfault im nativen Paket-F-Teil (Einzeltest
-grün, Wiederholungslauf komplett grün), ein Parallel-Timeout vor
-dem Parse-Lock-Fix.
+`tests/test_paket_h_typed_pins.py`: 22 new tests — schema/
+compatibility matrix, active pins, migration (legacy/labels/
+unknown label/typed/half-typed/no mutation),
+Promzone graph (22 nodes) still validates, campaign/dialog
+labels, incompatible/unknown/wrong pins, parallel typed
+edges + duplicate warning, info producers (custom WARN vs base
+INFO), register completeness per kind (missing smart = ERROR,
+missing NPC ID ≠ ERROR), downgrade on warnings/unresolved
+entities, honest “unavailable”, caller registry wins,
+cross-level binding, frontend wiring. Full suite:
+411 → **433 green** (1 env-gated skip). Flakes in this package:
+two full runs segfault in native Package F part (single test
+green, rerun all green), one parallel timeout before
+parse lock fix.
 
-### Offene Punkte / nächster Schritt
+### Open points / next step
 
-Disconnect nimmt kompilierte Tokens nicht zurück (s. o.). Pins sind
-abgeleitet, nicht als eigene Knoten-Definitionen persistiert —
-echte Condition-/Action-Knoten als eigene Knotenarten (statt
-Pins an Quest-Knoten) wären der nächste UE5-Schritt, brauchen aber
-ein Compile-Modell für eigenständige Logik-Knoten. Register
-beweist NPC/Item/Squad erst mit Config-Index (Character-/Item-/
-Squad-Sections aus den LTX-Configs) — dann können diese Arten in
-`refs_complete_kinds` aufgenommen werden. Suche/Gruppen für
-platzierte Objekte und Bindung aus dem 3D-Inspector bleiben offen
-(Paket G). Simulation ist weiterhin Reihenfolge+Referenzen, kein
-Durchspielen mit Info-Portion-Zustand (Produzenten-Daten dafür
-liegen jetzt in `info_portions` bereit).
+Disconnect does not roll back compiled tokens (see above). Pins are
+derived, not persisted as own node definitions —
+real condition/action nodes as own node types (instead of
+pins on quest nodes) would be next UE5 step but needs
+compile model for standalone logic nodes. Register
+proves NPC/item/squad only with config index (character/item/
+squad sections from LTX configs) — then those kinds can join
+`refs_complete_kinds`. Search/groups for
+placed objects and binding from 3D inspector remain open
+(Package G). Simulation is still order+references, no
+playthrough with info portion state (producer data now
+in `info_portions`).
 
-## Paket I: Editor-Suche/Gruppen + 3D-Bindung + Simulations-Durchspielen (20.12.2026, Nacht)
+## Package I: Editor search/groups + 3D binding + simulation playthrough (20 Dec 2026, night)
 
-### Suche/Filter + Gruppen für platzierte Objekte
+### Search/filter + groups for placed objects
 
-3D-Tab (Placement-Bar rechts, Tab-Layout unverändert): Multi-Token-
-Suche über Name/ID/Section/Typ (Category)/Gruppe/Mesh/Story-ID/
-Level, Gruppen-Filter-Dropdown mit Zählern (inkl. „Ungrouped"),
-Liste nach Gruppen mit `optgroup`-Überschriften und
-„(gefiltert von gesamt)"-Zähler. „Hide non-matching in 3D" ist der
-Layer-Filter: Nicht-Treffer werden im Viewport ausgeblendet (nicht
-gelöscht). Gruppen sind persistierbar: neues Feld `group` am
-platzierten Objekt (Backend `handle_placement_action`, Place +
-Update, validiert: String, max. 64 Zeichen, Ablehnung ohne Mutation/
-Undo-Verbrauch; Autosave/Projekt-State trägt es mit). „Set Group"
-weist dem selektierten Objekt die Gruppe zu (undo-bar über die
-Placed-History), neue Platzierungen übernehmen den Feldwert.
-Spawn-Suche links jetzt ebenfalls Multi-Token (Name/Section/Visual/
-Story-ID/Source). Ehrliche Grenze: Gruppen sind ein flaches Label
-pro Objekt, keine verschachtelten Layer mit eigener Sichtbarkeit/
-Sperre; der Layer-Filter ist sitzungsbezogen, nicht persistiert.
+3D tab (placement bar right, tab layout unchanged): multi-token
+search over name/ID/section/type (category)/group/mesh/story ID/
+level, group filter dropdown with counters (incl. “Ungrouped”),
+list grouped with `optgroup` headers and
+“(filtered of total)” counter. “Hide non-matching in 3D” is the
+layer filter: non-matches hidden in viewport (not
+deleted). Groups persistable: new `group` field on
+placed object (backend `handle_placement_action`, place +
+update, validated: string, max 64 chars, rejection without mutation/
+undo consumption; autosave/project state carries it). “Set Group”
+assigns group to selected object (undoable via
+placed history), new placements take field value.
+Spawn search left now also multi-token (name/section/visual/
+story ID/source). Honest limit: groups are flat label
+per object, no nested layers with own visibility/
+lock; layer filter is session-scoped, not persisted.
 
-### Quest-Bindung aus dem 3D-Inspector
+### Quest binding from 3D inspector
 
-„Quest Binding"-Box in der Placement-Bar: zeigt für das selektierte
-platzierte Objekt (oder den selektierten Level-Spawn) die gebundenen
-Quest-Knoten (Klick öffnet den Knoten im Quest-Tab) und bindet einen
-gewählten Knoten direkt an die Auswahl. Ein Bindungs-Kern
-(`applyQuestBinding`) für Quest-Inspector-Picker und 3D-Box: setzt
-`bound_object_id/bound_ref` und füllt je nach Typ
-Giver/Smart-Terrain/Item, undo-bar, Live-Validierung läuft sofort.
-Ehrliche Grenze: Target/Condlist regeneriert der geführte Builder
-im Quest-Inspector — der Toast sagt das ausdrücklich („open the
-quest inspector to regenerate target/condlist, then Save"), statt
-eine bereits passende Condlist zu behaupten. Ohne geladenen Graphen
-sagt die Box das, statt leer zu wirken.
+“Quest Binding” box in placement bar: for selected
+placed object (or selected level spawn) shows bound
+quest nodes (click opens node in quest tab) and binds chosen
+node directly to selection. Shared binding core
+(`applyQuestBinding`) for quest inspector picker and 3D box: sets
+`bound_object_id/bound_ref` and fills by type
+giver/smart terrain/item, undoable, live validation runs immediately.
+Honest limit: target/condlist regenerated by guided builder
+in quest inspector — toast says explicitly (“open the
+quest inspector to regenerate target/condlist, then Save”),
+instead of claiming matching condlist. Without loaded graph
+box says so instead of looking empty.
 
-### Simulations-Durchspielen mit Info-Portion-Zustand
+### Simulation playthrough with info portion state
 
-Validator (`validate_quest_or_dialog_graph`) spielt den Graphen
-jetzt durch: Fixpunkt über die Deklarationsreihenfolge, ein Knoten
-feuert, wenn alle `{+info}`-Gates von bereits gefeuerten Knoten
-gewährt wurden und kein `{-info}`-Gate verletzt ist; Feuern gewährt
-die eigenen `+info`-Portionen. `{-info}`-Knoten werden pro Runde
-vorrangig geplant (sie dürfen legitim vor dem Produzenten laufen,
-sonst meldete die Reihenfolge eine falsche Blockade). Ergebnis in
-`simulation.playthrough`: Schrittfolge mit Waits/Grants, blockierte
-Knoten mit `waiting_for`, Produzenten (`waiting_producers`) bzw.
-`blocked_external` für Infos ohne Produzenten im Graphen. Externe
-Infos blockieren strikt; `simulation_assume_external` (Checkbox im
-Panel) zählt sie als gewährt und wird als Annahme beschriftet
-(„assumed, not proven"), nie stillschweigend. Panel zeigt
-▶-Schritte/⛔/🌐-Blockaden klickbar, Badge zählt „Sim: N blocked".
-Nebenbefund gefixt: `info_portion_flow` übersah Consumer hinter dem
-ersten in einer Gruppe (`{+a_done +b_done}` — nur die erste Info
-trägt das `{`); jetzt wird gruppenweise geparst, inkl. `{-info}`.
-Grenzen: eine mögliche Reihenfolge, keine Interleavings; Action-
-Wires (`give_task`) und Functor-Conditions (`{=actor_has_item}`)
-werden nicht simuliert — nur Info-Portion-Zustand.
+Validator (`validate_quest_or_dialog_graph`) now plays graph
+through: fixpoint over declaration order, a node
+fires when all `{+info}` gates from already fired nodes
+are granted and no `{-info}` gate violated; firing grants
+own `+info` portions. `{-info}` nodes planned preferentially each round
+(they may legitimately run before producer,
+otherwise order reported false blockage). Result in
+`simulation.playthrough`: step sequence with waits/grants, blocked
+nodes with `waiting_for`, producers (`waiting_producers`) or
+`blocked_external` for infos without producers in graph. External
+infos block strictly; `simulation_assume_external` (checkbox in
+panel) counts them as granted and is labeled as assumption
+(“assumed, not proven”), never silently. Panel shows
+▶ steps/⛔/🌐 blocks clickable, badge counts “Sim: N blocked”.
+Side fix: `info_portion_flow` missed consumers after
+first in a group (`{+a_done +b_done}` — only first info
+had `{`); now parsed group-wise, incl. `{-info}`.
+Limits: one possible order, no interleavings; action
+wires (`give_task`) and functor conditions (`{=actor_has_item}`)
+not simulated — info portion state only.
 
-### Disconnect nimmt kompilierte Tokens zurück
+### Disconnect rolls back compiled tokens
 
-Neues reines Modul `frontend/studio_quest_wire.js` (Node-getestet
-wie `studio_history.js`): Connect kompiliert wie bisher, zeichnet
-aber Provenienz auf der Kante auf (`edge.compiled`: welche Tokens
-die Wire *hinzugefügt* hat). Disconnect (Wire-Klick, Unlink-Pill,
-Rechtsklick auf Pin-Chip) entfernt Kante + genau diese Tokens in
-einem Undo-Schritt: Event `+<id>_done`/`{+<id>_done}`, Action
-`%=give_task(<id>)%`, Condition die kopierten `{...}`-Gruppen;
-leere Condlist fällt auf `complete` zurück, `next/prev_quest_id`
-wird geräumt. Geteilte Tokens überleben, solange eine andere Wire
-sie braucht, und die Provenienz wandert auf die verbleibende Wire
-(sonst wäre das Token beim letzten Disconnect nie rücknehmbar —
-Node-Test fand das). Handgetippte Tokens, in größere Gruppen
-gemergte Gates und Legacy-Kanten ohne Provenienz bleiben
-unangetastet; der Toast sagt, was zurückgenommen wurde bzw. dass
-es eine Legacy-Wire war. Reconnect einer bestehenden Wire merged
-die Provenienz (von Hand gelöschte Tokens werden wieder
-rücknehmbar).
+New pure module `frontend/studio_quest_wire.js` (Node-tested
+like `studio_history.js`): connect compiles as before but records
+provenance on edge (`edge.compiled`: which tokens the wire *added*).
+Disconnect (wire click, unlink pill,
+right-click pin chip) removes edge + exactly those tokens in
+one undo step: event `+<id>_done`/`{+<id>_done}`, action
+`%=give_task(<id>)%`, condition copied `{...}` groups;
+empty condlist falls back to `complete`, `next/prev_quest_id`
+cleared. Shared tokens survive while another wire
+needs them, provenance moves to remaining wire
+(otherwise token never retractable on last disconnect —
+Node test found that). Hand-typed tokens merged into larger groups
+and legacy edges without provenance stay
+untouched; toast says what was retracted or that
+it was legacy wire. Reconnecting existing wire merges
+provenance (hand-deleted tokens retractable again).
 
-### Sichtprüfung
+### Visual check
 
 Screenshots: `~/workspace/your_files/playtest-2026-12-20/paket-i/`
-(Headless Chromium/SwiftShader, Server nur 127.0.0.1:8793, danach
-beendet; 0 Page-Errors, 0 Responses ≥ 400; Objekte/Knoten nur im
-Browser geseedet, nichts persistiert): `01` Suche „prom npc" →
-1 von 3, Gruppenfeld „Promzone Base", Bindungs-Box; `02`
-Simulation: 2 feuern (mit Grants), `custom_quest_3` 🌐 blockiert
-auf externem `+promzone_gate_open`, Assume-Checkbox; `03` nach
-Disconnect Toast „retracted compiled token(s):
-{+custom_quest_1_done}" (`+custom_quest_1_done` blieb korrekt
-stehen, weil der geführte Builder es schon vor der Wire geschrieben
-hatte — keine Provenienz, kein Eingriff), Simulation zeigt Knoten
-2 jetzt ohne Wait; `04` Bindung aus dem 3D-Inspector:
-`prom_trader` 🔗 `custom_quest_1`, Toast mit ehrlichem
-Regenerier-Hinweis.
+(headless Chromium/SwiftShader, server only 127.0.0.1:8793, stopped
+afterward; 0 page errors, 0 responses ≥ 400; objects/nodes only
+browser-seeded, nothing persisted): `01` search “prom npc” →
+1 of 3, group field “Promzone Base”, binding box; `02`
+simulation: 2 fire (with grants), `custom_quest_3` 🌐 blocked
+on external `+promzone_gate_open`, assume checkbox; `03` after
+disconnect toast “retracted compiled token(s):
+{+custom_quest_1_done}" (`+custom_quest_1_done` correctly
+stayed because guided builder wrote it before wire —
+no provenance, no change), simulation shows node
+2 now without wait; `04` binding from 3D inspector:
+`prom_trader` 🔗 `custom_quest_1`, toast with honest
+regenerate hint.
 
 ### Tests
 
-`tests/test_paket_i_editor_sim.py` (18 Tests) +
-`tests/quest_wire_node_test.js` (12 Node-Checks): Simulations-
-Kette/Grants, externes Blocken strikt vs. Assume-Annahme,
-Info-Zyklus mit Produzenten, `{-info}` vor Produzent und blockiert
-bei angenommener externer Info, Self-Wait, Multi-Info-Gruppen,
-Legacy-Simulations-Keys unverändert, Gruppen-Persistenz
-(Place/Update/List/Ungrouped) und Ablehnung ohne Mutation,
-Frontend-Verdrahtung; Node: Compile-Provenienz, Retract aller drei
-Pin-Typen, geteilte Tokens + Provenienz-Transfer, handgetippte/
-Legacy-/gemergte Tokens unangetastet, Suche/Gruppen/Bound-Lookup.
-Gesamtsuite: 433 → **451 grün** (1 env-gated Skip).
+`tests/test_paket_i_editor_sim.py` (18 tests) +
+`tests/quest_wire_node_test.js` (12 Node checks): simulation
+chain/grants, external block strict vs assume,
+info cycle with producers, `{-info}` before producer and blocked
+with assumed external info, self-wait, multi-info groups,
+legacy simulation keys unchanged, group persistence
+(place/update/list/ungrouped) and rejection without mutation,
+frontend wiring; Node: compile provenance, retract all three
+pin types, shared tokens + provenance transfer, hand-typed/
+legacy/merged tokens untouched, search/groups/bound lookup.
+Full suite: 433 → **451 green** (1 env-gated skip).
 
-### Offene Punkte / nächster Schritt
+### Open points / next step
 
-Gruppen sind flach und der Layer-Filter sitzungsbezogen (keine
-persistierte Sichtbarkeit/Sperre pro Gruppe, keine Multi-Select-
-Gruppenzuweisung). Bindung aus 3D regeneriert die Condlist erst im
-Quest-Inspector. Simulation kennt keine `give_task`-Startbedingungen
-und keine Functor-Wahrheiten; externe Infos bleiben Annahme oder
-Blockade, bis ein Dialog-/Skript-Produzenten-Index existiert.
-Legacy-Wires ohne Provenienz behalten ihre Tokens beim Disconnect
-(bewusst). Nächster Schritt: Playtest an Nils' Installation
-(Gruppen/Bindung/Simulation im echten Projekt) oder Config-Index
-für NPC/Item/Squad-Referenzen (Paket H).
+Groups are flat and layer filter session-scoped (no
+persisted visibility/lock per group, no multi-select
+group assign). Binding from 3D does not regenerate condlist until
+quest inspector. Simulation knows no `give_task` start conditions
+and no functor truths; external infos remain assumption or
+blockade until dialog/script producer index exists.
+Legacy wires without provenance keep tokens on disconnect
+(deliberate). Next step: playtest on Nils’ installation
+(groups/binding/simulation in real project) or config index
+for NPC/item/squad references (Package H).
 
-## Paket J: Config-Index für NPC/Item/Squad + Basis-Quest-Feinschliff (20.12.2026, Nacht)
+## Package J: Config index for NPC/item/squad + base quest polish (20 Dec 2026, night)
 
-### Config-Index (`backend/config_index_service.py`, neu)
+### Config index (`backend/config_index_service.py`, new)
 
-Indexiert die gemounteten Daten in Spiel-Priorität: aktives
-Studio-Projekt (`gamedata/configs/**`, was der Export packt) >
-lose `<anomaly_path>/gamedata/configs/**` > gepackte `.db0`-VFS
-(`configs/**`); höhere Priorität schattet denselben Relativpfad.
-Dazu `scripts/*.script` für `give_task(...)`-Ziele. Arten: LTX-
-`section` (alle), `npc` (Character-Sections mit
-`character_profile`/`community`+`spec_rank`/Vererbung auf
-`stalker`-Wurzeln + `specific_character`-IDs), `profile`
-(`character_profile`-Werte + `npc_profile`-Character-IDs), `item`
-(`items/`-/`weapons/`-Pfade, `inv_name`, `kind = i_*`, Item-
-Wurzeln), `squad` (`squad_descr`/`:online_offline_group`/
+Indexes mounted data in game priority: active
+Studio project (`gamedata/configs/**`, what export packs) >
+loose `<anomaly_path>/gamedata/configs/**` > packed `.db0` VFS
+(`configs/**`); higher priority shadows same relative path.
+Plus `scripts/*.script` for `give_task(...)` targets. Kinds: LTX
+`section` (all), `npc` (character sections with
+`character_profile`/`community`+`spec_rank`/inheritance from
+`stalker` roots + `specific_character` IDs), `profile`
+(`character_profile` values + `npc_profile` character IDs), `item`
+(`items/`/`weapons/` paths, `inv_name`, `kind = i_*`, item
+roots), `squad` (`squad_descr`/`:online_offline_group`/
 `npc`+`target_smart`), `task` (`misc/task/tm_*.ltx`), `dialog`
-(`<dialog id>`), `string` (String-Tabellen), plus Info-Portion-
-Produzenten/Konsumenten (`%+info%`, bare `+info` im tm-Stil,
-`<give_info>` / `{+info}`, `<has_info>`) und Simulations-Squad-
-Referenzen (`simulation`/`mod_simulation_*`, aber nicht
-`simulation_objects*` — deren Faction-Keys sind keine Squads;
-`default_base`-Eltern machen ein Smart Terrain nicht zum Item).
-DLTX-`![...]`-Header sind keine Section-Definitionen, XML-/
-LTX-Kommentare werden nicht indexiert. Caps: 20.000 Dateien,
-8 MB/Datei, 256 MB gesamt, 500.000 IDs/Art; übersprungene Dateien
-stufen die Vollständigkeit herunter statt still zu truncieren.
-Cache pro Mount/VFS-Generation, Hot-Reload leert ihn.
-`GET /api/config_index` liefert die Zusammenfassung.
+(`<dialog id>`), `string` (string tables), plus info portion
+producers/consumers (`%+info%`, bare `+info` in tm style,
+`<give_info>` / `{+info}`, `<has_info>`) and simulation squad
+references (`simulation`/`mod_simulation_*`, but not
+`simulation_objects*` — their faction keys are not squads;
+`default_base` parents do not make smart terrain an item).
+DLTX `![...]` headers are not section definitions, XML/
+LTX comments not indexed. Caps: 20,000 files,
+8 MB/file, 256 MB total, 500,000 IDs/kind; skipped files
+downgrade completeness instead of silent truncation.
+Cache per mount/VFS generation, hot reload clears it.
+`GET /api/config_index` returns summary.
 
-Ehrliche Vollständigkeit pro Art: Eine Art ist nur `complete`,
-wenn der Mount die Core-Vanilla-Anker trägt (`system.ltx` +
-`game.ltx` plus art-spezifische Anker, z. B.
-`gameplay/character_desc_general.xml` für `npc`,
-`items/items.ltx` für `item`,
-`misc/squad_descr/squad_descr.ltx` für `squad`,
-`misc/task/tm_general.ltx` für `task`) und keine Datei
-übersprungen wurde. Der New-Levels-Test-Mount ist ein Addon-Baum
-(keine Core-Anker) und beweist daher weiterhin **nichts**
-vollständig — fehlende Vanilla-Referenzen bleiben „unresolved,
-kein Fehler", keine Vanilla-Flut. Erst eine echte
-Anomaly-Installation erweitert `refs_complete_kinds` um
-`npc/item/squad/task/dialog/string/profile/section` (synthetisch
-getestet).
+Honest completeness per kind: a kind is `complete` only
+if mount carries core vanilla anchors (`system.ltx` +
+`game.ltx` plus kind-specific anchors, e.g.
+`gameplay/character_desc_general.xml` for `npc`,
+`items/items.ltx` for `item`,
+`misc/squad_descr/squad_descr.ltx` for `squad`,
+`misc/task/tm_general.ltx` for `task`) and no file
+was skipped. New Levels test mount is addon tree
+(no core anchors) and therefore still proves **nothing**
+complete — missing vanilla references stay “unresolved,
+not error”, no vanilla flood. Only real
+Anomaly installation extends `refs_complete_kinds` with
+`npc/item/squad/task/dialog/string/profile/section` (synthetically
+tested).
 
-Gemessen (New Levels 0.53, lose): 198 Config-/Script-Dateien in
-~72 ms, 0 übersprungen; 277 Sections, 33 NPC, 33 Profile,
-19 Items, 33 Squads, 12 Tasks, 144 Dialoge, 649 Strings,
-90 Info-Produzenten, 165 Konsumenten, 6 `give_task`-Ziele
-(`redemption_task_1..6`, alle als Task-Sections vorhanden).
-Die `.db0`-Archive der Testdaten enthalten nur Level/Texturen —
-0 Config-Dateien aus der VFS (der VFS-Pfad ist synthetisch
-getestet, am echten Voll-Install ungetestet). 12 von 21
-Simulations-Squad-Referenzen sind Vanilla-Squads und im Addon
-korrekt unaufgelöst; alle `actor_dialog`-Referenzen lösen auf.
-Mit aktivem Default-Projekt: 206 Dateien (198 lose + 8 Projekt).
+Measured (New Levels 0.53, loose): 198 config/script files in
+~72 ms, 0 skipped; 277 sections, 33 NPC, 33 profiles,
+19 items, 33 squads, 12 tasks, 144 dialogs, 649 strings,
+90 info producers, 165 consumers, 6 `give_task` targets
+(`redemption_task_1..6`, all present as task sections).
+New Levels `.db0` archives contain only level/textures —
+0 config files from VFS (VFS path synthetically
+tested, untested on real full install). 12 of 21
+simulation squad references are vanilla squads and correctly
+unresolved in addon;
+all `actor_dialog` references resolve.
+With active default project: 206 files (198 loose + 8 project).
 
-### Validator nutzt den Index
+### Validator uses index
 
-`combined_reference_registry()` merged all.spawn-Register
-(`smart_terrain`/`level` komplett) mit dem Config-Index;
-`enrich_validation_payload` hängt beides an `validate_graph`
-(Caller-Registry/Opt-out gewinnen weiter). Auflösung ist jetzt
-**pro Art** statt flach: Ein Item-Name löst keine
-`talking_to_actor(...)`-NPC-Referenz mehr auf und umgekehrt
-(`target` bleibt bewusst breit, `bound_object` darf jede Art
-treffen, platzierte Objekte/Spawn-Refs bleiben generisch).
-`give_task(x)` ist eine `task`-Referenz (Graph-Knoten-IDs lösen
-ebenfalls auf). Fund dabei: tm-`target_functor`-Werte wie
-`general_fetch_task` sind Funktionsnamen, keine Welt-Referenzen
-— sie werden nicht mehr als `target` gemeldet. Externe Infos mit
-Produzent im Config-Index sind jetzt `INFO_EXTERNAL_PRODUCER`
-(INFO) statt `INFO_WITHOUT_PRODUCER`-WARN. Panel zeigt
-Config-Index-Zähler + ehrlichen Addon-Hinweis.
+`combined_reference_registry()` merges all.spawn register
+(`smart_terrain`/`level` complete) with config index;
+`enrich_validation_payload` attaches both to `validate_graph`
+(caller registry/opt-out still win). Resolution is now
+**per kind** not flat: an item name no longer resolves a
+`talking_to_actor(...)` NPC reference and vice versa
+(`target` stays deliberately broad, `bound_object` may hit any kind,
+placed objects/spawn refs stay generic).
+`give_task(x)` is a `task` reference (graph node IDs also
+resolve). Finding: tm `target_functor` values like
+`general_fetch_task` are function names, not world references
+— no longer reported as `target`. External infos with
+producer in config index are now `INFO_EXTERNAL_PRODUCER`
+(INFO) instead of `INFO_WITHOUT_PRODUCER` WARN. Panel shows
+config index counters + honest addon hint.
 
-### Promzone-Basis gegen den Index validiert
+### Promzone base validated against index
 
-`promzone_base_service.validate_against_config_index()`: eigene
-IDs werden aus den gerenderten Basis-Dateien indexiert und müssen
-dort auflösen (Fehler = Definitions-Bug, blockiert den Export);
-externe Referenzen lösen gegen das kombinierte Register auf,
-unaufgelöste sind Warnungen, solange ihre Art nicht komplett
-bewiesen ist (dann Fehler). Ergebnis: 92 Referenzen, 66 eigene
-(8 NPC-Sections, 2 Profile, 5 Tasks, 4 Dialoge, 34 Strings),
-10 externe aufgelöst (u. a. `prom_9`, `dm_init_trader`,
+`promzone_base_service.validate_against_config_index()`: own
+IDs indexed from rendered base files and must
+resolve there (error = definition bug, blocks export);
+external references resolve against combined register,
+unresolved are warnings while their kind is not completely
+proven (then error). Result: 92 references, 66 own
+(8 NPC sections, 2 profiles, 5 tasks, 4 dialogs, 34 strings),
+10 external resolved (incl. `prom_9`, `dm_init_trader`,
 `dm_ordered_task_dialog`, `buy_route`, `actor_break_dialog`,
-`campfire`, `inventory_box`, `box_wood_01`), 16 unaufgelöst =
-11 eindeutige Vanilla-Referenzen (`sim_default_stalker_*`-Eltern,
+`campfire`, `inventory_box`, `box_wood_01`), 16 unresolved =
+11 unique vanilla references (`sim_default_stalker_*` parents,
 `itm_sleepbag`, `itm_gunsmith_toolkit`,
 `stalker_sim_squad_novice`, `stalker_terrain`, `wpn_fort`,
-`ammo_9x18_fmj`) — alle im gebündelten Vanilla-LTX-Index als
-echte Sections gegengeprüft (Gegenprobe, kein Mount-Beweis),
-kein Definitionsfehler, nichts zu fixen. Export-Gate enthält die
-Prüfung jetzt; erneuter gated Export nach
+`ammo_9x18_fmj`) — all cross-checked in bundled vanilla LTX index as
+real sections (counterproof, not mount proof),
+no definition bug, nothing to fix. Export gate includes
+check now; repeat gated export to
 `~/workspace/your_files/playtest-2026-12-20/paket-j/export/`
-(17 Dateien, Gate OK, byte-identisch zum Paket-C-Export,
-Graph 22 Knoten/30 Kanten ohne Fehler/Warnungen).
+(17 files, gate OK, byte-identical to Package C export,
+graph 22 nodes/30 edges without errors/warnings).
 
-### Simulation: give_task-Startbedingungen + Functor-Ehrlichkeit
+### Simulation: give_task start conditions + functor honesty
 
-Ein Knoten, dessen Task per `give_task(...)` in
-`on_complete`/`action`/`on_init` oder Action-Wire gestartet wird,
-feuert erst, wenn mindestens ein Geber gefeuert hat (OR bei
-mehreren Gebern; im Spiel existiert der Task vorher nicht).
-Blockierte Ziele zeigen `waiting_task_givers`. `give_task`-Ziele
-außerhalb des Graphen stehen in `external_task_starts` mit
-`resolved`-Flag gegen das Register. Functor-Gates
-`{=actor_has_item(...)}` werden pro Knoten gelistet
-(`functor_gates`, `functor_truth: not_evaluated`) und ein
-Durchspielen, das sie ignorieren musste, ist nie
-`proven_complete` — die UI sagt „complete on info-portions only"
-plus ⚙-Hinweis. Grenze bleibt: Functor-Wahrheiten, Interleavings
-und Dialog-/Skript-Produzenten außerhalb der gemounteten Configs
-werden nicht simuliert; externe Infos blockieren strikt oder sind
-beschriftete Annahme (jetzt mit „granted by mounted
-config/dialog"-Label, wenn der Index einen Produzenten kennt).
+A node whose task is started via `give_task(...)` in
+`on_complete`/`action`/`on_init` or action wire
+fires only after at least one giver fired (OR with
+multiple givers; in-game task does not exist before).
+Blocked targets show `waiting_task_givers`. `give_task` targets
+outside graph in `external_task_starts` with
+`resolved` flag against register. Functor gates
+`{=actor_has_item(...)}` listed per node
+(`functor_gates`, `functor_truth: not_evaluated`) and a
+playthrough that had to ignore them is never
+`proven_complete` — UI says “complete on info-portions only”
+plus ⚙ hint. Limit remains: functor truths, interleavings
+and dialog/script producers outside mounted configs
+not simulated; external infos block strictly or are
+labeled assumption (now with “granted by mounted
+config/dialog” label when index knows producer).
 
-### Sichtprüfung
+### Visual check
 
 Screenshot: `~/workspace/your_files/playtest-2026-12-20/paket-j/`
-(`01-config-index-validation.png`, Headless Chromium, Server nur
-127.0.0.1:8794, danach beendet; Knoten nur per API geseedet,
-nichts persistiert): Register-Zeile „complete for level +
+(`01-config-index-validation.png`, headless Chromium, server only
+127.0.0.1:8794, stopped afterward; nodes only API-seeded,
+nothing persisted): register line “complete for level +
 smart_terrain. Config index: 206 files, 33 NPC / 21 item /
 33 squad / 12 task / 144 dialog / 652 string ids (addon/partial
-mount …)", Simulation mit ⚙ Functor-Gates, externer Info mit
-Config-Produzent und `custom_quest_2 blocked waiting for
-give_task from custom_quest_1`; Item-/NPC-/Smart-Referenzen
-lösen über den Index auf. 0 Responses ≥ 400; 1 Page-Error aus
-`three.min.js`/`initMap3D` (WebGL headless, vorbestehend, nicht
-aus diesem Paket).
+mount …)”, simulation with ⚙ functor gates, external info with
+config producer and `custom_quest_2 blocked waiting for
+give_task from custom_quest_1`; item/NPC/smart references
+resolve via index. 0 responses ≥ 400; 1 page error from
+`three.min.js`/`initMap3D` (WebGL headless, pre-existing, not
+from this package).
 
 ### Tests
 
-`tests/test_paket_j_config_index.py`: 20 neue Tests —
-Klassifikation aller Arten (inkl. DLTX-Header,
-`simulation_objects`-Falle, Kommentare), Addon beweist nichts /
-Voll-Mount beweist Config-Arten / Skip stuft herunter,
-Per-Art-Auflösung (Item ≠ NPC), `give_task` als Task-Referenz,
-Simulation (Geber-Reihenfolge, blockierter Geber, Action-Wire,
-externe Task-Starts, Functor-Gates/`proven_complete`, externer
-Produzent), kombiniertes Register (Config-only ohne all.spawn,
-Complete-Erweiterung), Promzone (eigene Referenzen lösen,
-Vanilla-Warnungen, komplette Art macht Fehler), Frontend-
-Verdrahtung. Paket-H-Test „unavailable" an die neue Semantik
-angepasst (nichts verfügbar = all.spawn **und** Configs weg).
-Gesamtsuite: 451 → **471 grün** (1 env-gated Skip; ein Lauf mit
-einem nicht reproduzierbaren Error, zwei Wiederholungsläufe
-komplett grün).
+`tests/test_paket_j_config_index.py`: 20 new tests —
+classification of all kinds (incl. DLTX header,
+`simulation_objects` trap, comments), addon proves nothing /
+full mount proves config kinds / skip downgrades,
+per-kind resolution (item ≠ NPC), `give_task` as task reference,
+simulation (giver order, blocked giver, action wire,
+external task starts, functor gates/`proven_complete`, external
+producer), combined register (config-only without all.spawn,
+complete extension), Promzone (own references resolve,
+vanilla warnings, complete kind makes error), frontend
+wiring. Package H test “unavailable” updated to new semantics
+(nothing available = all.spawn **and** configs gone).
+Full suite: 451 → **471 green** (1 env-gated skip; one run with
+one non-reproducible error, two reruns
+all green).
 
-### Offene Punkte / nächster Schritt
+### Open points / next step
 
-Vollständigkeits-Beweis für `npc/item/squad/...` braucht Nils'
-echte Anomaly-Installation (Anker-Heuristik dann gegenprüfen,
-inkl. VFS-Config-Pfad und Build-Zeit bei Voll-Mount). Der Index
-kennt keine Mesh-/Visual-Dateien, keine Faction-/Fetch-
-Kategorien und keine Script-Funktionen; `target`-Referenzen
-bleiben bewusst breit. Gruppen weiter flach, Simulation ohne
-Functor-Wahrheiten. Nächster Schritt: Playtest an Nils'
-Installation (Config-Index-Vollständigkeit + Basis im Spiel)
-oder echte Condition-/Action-Knoten als eigene Knotenarten.
+Completeness proof for `npc/item/squad/...` needs Nils’
+real Anomaly installation (anchor heuristic then cross-check,
+incl. VFS config path and build time on full mount). Index
+knows no mesh/visual files, no faction/fetch
+categories and no script functions; `target` references
+stay deliberately broad. Groups still flat, simulation without
+functor truths. Next step: playtest on Nils’
+installation (config index completeness + base in game)
+or real condition/action nodes as own node types.
+### Promzone base validated against the index
 
-## Paket K: Echte Condition-/Action-Knoten + Gesamt-QA-Regression (20.12.2026, Nacht)
+`promzone_base_service.validate_against_config_index()`: own
+IDs are indexed from the rendered base files and must resolve
+there (error = definition bug, blocks export); external
+references resolve against the combined registry, unresolved ones
+are warnings until their kind is fully proven (then error).
+Result: 92 references, 66 own
+(8 NPC sections, 2 profiles, 5 tasks, 4 dialogs, 34 strings),
+10 external resolved (including `prom_9`, `dm_init_trader`,
+`dm_ordered_task_dialog`, `buy_route`, `actor_break_dialog`,
+`campfire`, `inventory_box`, `box_wood_01`), 16 unresolved =
+11 distinct vanilla references (`sim_default_stalker_*` parents,
+`itm_sleepbag`, `itm_gunsmith_toolkit`,
+`stalker_sim_squad_novice`, `stalker_terrain`, `wpn_fort`,
+`ammo_9x18_fmj`) — all cross-checked in the bundled vanilla LTX
+index as real sections (counter-check, not mount proof),
+no definition error, nothing to fix. Export gate now includes the
+check; repeat gated export to
+`~/workspace/your_files/playtest-2026-12-20/paket-j/export/`
+(17 files, gate OK, byte-identical to Package C export,
+graph 22 nodes/30 edges with no errors/warnings).
 
-### Knotenarten (`node_kind`, `backend/quest_pin_schema.py`)
+### Simulation: give_task start conditions + functor honesty
 
-Condition und Action sind jetzt eigene, persistierte Knotenarten
-im Quest-Graph statt nur abgeleiteter Pins an Quest-Knoten:
-`node_kind: "condition"` mit `condition_expr` (Condlist-Gate,
-`{=actor_has_item(medkit)}`, `{+info}`, `{-info}`, auch bare
-`=functor(args)`/`+info` wird kanonisiert) und
-`node_kind: "action"` mit `action_expr` (Effektliste,
-`%=give_task(x)%`, `+info`, bare `give_task(x)` wird zu
-`%=give_task(x)%` kanonisiert). Fehlendes `node_kind` bedeutet
-weiterhin Quest/Task, `phr_*` bleibt Dialog-Phrase — bestehende
-Graphen (Kampagnen, Basis mit 22 Knoten/30 Kanten) sind unverändert
-gültig (Basis validiert weiter 0 Fehler/0 Warnungen). Grammatik
-wird ehrlich geprüft: Effekte in einer Condition, Condlist-Gruppen
-in einer Action, bare Wörter und leere Ausdrücke sind Fehler
+A node whose task is started via `give_task(...)` in
+`on_complete`/`action`/`on_init` or an action wire only fires
+once at least one giver has fired (OR across multiple givers; in
+game the task does not exist before that).
+Blocked targets show `waiting_task_givers`. `give_task` targets
+outside the graph are listed in `external_task_starts` with a
+`resolved` flag against the registry. Functor gates
+`{=actor_has_item(...)}` are listed per node
+(`functor_gates`, `functor_truth: not_evaluated`) and any
+playthrough that had to ignore them is never
+`proven_complete` — the UI says “complete on info-portions only"
+plus a ⚙ hint. Boundary remains: functor truths, interleavings,
+and dialog/script producers outside mounted configs are not
+simulated; external infos block strictly or are labeled
+assumptions (now with a “granted by mounted
+config/dialog" label when the index knows a producer).
+
+### Visual verification
+
+Screenshot: `~/workspace/your_files/playtest-2026-12-20/paket-j/`
+(`01-config-index-validation.png`, headless Chromium, server only
+127.0.0.1:8794, then stopped; nodes seeded via API only,
+nothing persisted): registry line “complete for level +
+smart_terrain. Config index: 206 files, 33 NPC / 21 item /
+33 squad / 12 task / 144 dialog / 652 string ids (addon/partial
+mount …)", simulation with ⚙ functor gates, external info with
+config producer and `custom_quest_2 blocked waiting for
+give_task from custom_quest_1`; item/NPC/smart references
+resolve via the index. 0 responses ≥ 400; 1 page error from
+`three.min.js`/`initMap3D` (WebGL headless, pre-existing, not
+from this package).
+
+### Tests
+
+`tests/test_paket_j_config_index.py`: 20 new tests —
+classification of all kinds (including DLTX headers,
+`simulation_objects` trap, comments), addon proves nothing /
+full mount proves config kinds / skip downgrades,
+per-kind resolution (item ≠ NPC), `give_task` as task reference,
+simulation (giver order, blocked giver, action wire,
+external task starts, functor gates/`proven_complete`, external
+producer), combined registry (config-only without all.spawn,
+complete extension), Promzone (own references resolve,
+vanilla warnings, complete kind makes error), frontend
+wiring. Package H test “unavailable" adapted to new semantics
+(nothing available = all.spawn **and** configs gone).
+Full suite: 451 → **471 green** (1 env-gated skip; one run with
+a non-reproducible error, two rerun passes fully green).
+
+### Open items / next step
+
+Completeness proof for `npc/item/squad/...` needs Nils'
+real Anomaly installation (anchor heuristic then cross-check,
+including VFS config path and build time on full mount). The index
+does not know mesh/visual files, faction/fetch
+categories, or script functions; `target` references
+remain deliberately broad. Groups still flat, simulation without
+functor truths. Next step: playtest on Nils'
+installation (config-index completeness + base in-game)
+or real Condition/Action nodes as their own node kinds.
+
+## Package K: Real Condition/Action nodes + full QA regression (20 Dec 2026, night)
+
+### Node kinds (`node_kind`, `backend/quest_pin_schema.py`)
+
+Condition and Action are now their own persisted node kinds
+in the quest graph instead of only derived pins on quest nodes:
+`node_kind: "condition"` with `condition_expr` (condlist gate,
+`{=actor_has_item(medkit)}`, `{+info}`, `{-info}`; bare
+`=functor(args)`/`+info` is canonicalized) and
+`node_kind: "action"` with `action_expr` (effect list,
+`%=give_task(x)%`, `+info`; bare `give_task(x)` becomes
+`%=give_task(x)%` canonicalized). Missing `node_kind` still means
+quest/task, `phr_*` remains dialog phrase — existing
+graphs (campaigns, base with 22 nodes/30 edges) remain
+valid unchanged (base still validates 0 errors/0 warnings). Grammar
+is checked honestly: effects in a condition, condlist groups
+in an action, bare words and empty expressions are errors
 (`CONDITION_EXPR_EMPTY/INVALID`, `ACTION_EXPR_EMPTY/INVALID`),
-unbekannte Art ist `UNKNOWN_NODE_KIND`. Pins pro Art: Quest alle
-sechs (unverändert), Condition Event in/out + Condition OUT,
-Action Event in/out + Action in/out, Dialog nur Event; Wires auf
-Pins, die eine Art nicht hat, sind `PIN_NOT_ON_NODE_KIND` und
-werden in der UI gar nicht erst angeboten/verdrahtet. Anlegen über
-„+ Condition"/„+ Action" in der Quest-Toolbar (gleiche
-kollisionsfreie Platzierung und Undo-Snapshot wie „+ New Node"),
-Karten mit CONDITION-/ACTION-Badge, Ausdruck als Karten-Body,
-eigener Inspector (Ausdruck editieren mit Live-Status,
-Compile-Ziele, Wires, Linken, Speichern).
+unknown kind is `UNKNOWN_NODE_KIND`. Pins per kind: quest all
+six (unchanged), condition event in/out + condition OUT,
+action event in/out + action in/out, dialog event only; wires on
+pins a kind does not have are `PIN_NOT_ON_NODE_KIND` and
+are not offered/wired in the UI. Create via
+“+ Condition"/“+ Action" in the quest toolbar (same
+collision-free placement and undo snapshot as “+ New Node"),
+cards with CONDITION/ACTION badge, expression as card body,
+dedicated inspector (edit expression with live status,
+compile targets, wires, linking, save).
 
-### Kompilierung (kein Fake-Task)
+### Compilation (no fake task)
 
-Kind-Knoten sind Autor-Knoten und werden **nie** zu LTX-Task-
-Sections (kein PDA-Fake-Quest, kein `+<kind>_done`, das niemand
-grantet). `desired_kind_compiles` (Backend, einzige Wahrheit) und
-`syncKindCompiles` (`frontend/studio_quest_wire.js`, Mirror)
-rechnen aus der Verdrahtung die Tokens, die in Nachbar-Quest-
-Feldern stehen müssen, und gleichen sie per Provenienz
-(`compiled_into` auf den Quellknoten) ab — reihenfolgeunabhängig,
-Disconnect/Expr-Edit retractiert exakt die eigenen Tokens,
-handgetippte identische Tokens bleiben stehen:
+Kind nodes are author nodes and are **never** turned into LTX task
+sections (no PDA fake quest, no `+<kind>_done` that nobody
+grants). `desired_kind_compiles` (backend, single source of truth) and
+`syncKindCompiles` (`frontend/studio_quest_wire.js`, mirror)
+derive from wiring the tokens that must appear in neighbor quest
+fields and reconcile them via provenance
+(`compiled_into` on the source node) — order-independent,
+disconnect/expr edit retracts exactly its own tokens,
+hand-typed identical tokens stay:
 
-- Event-Kette Quest A → [Condition/Action-Kette] → Quest B:
-  B.`cond_0` wartet `{+A_done}` plus alle Condition-Gruppen der
-  Kette; Action-Effekte gehen in A.`on_complete` (laufen bei
-  A-Abschluss), ohne Quest-Vorgänger in B.`on_init`; A grantet
-  `+A_done` wie bei jedem Quest-Event-Wire.
-- Condition OUT → Quest Condition IN: Gruppe(n) in Quest-`cond_0`.
-- Quest Action OUT → Action IN: Effekte in Quest-`on_complete`;
-  Action OUT → Quest Action IN: Effekte in Quest-`on_init`.
-- Terminale Action (Quest-Vorgänger, kein Event-Out) compiliert
-  in dessen `on_complete`.
-- Der Guided-Builder-Rebuild einer Quest re-synct danach, damit
-  compilierte Kind-Tokens nicht still verschwinden. Fehlt ein
-  gewünschtes Token im Quest-Feld (Hand-Edit), meldet der
-  Validator `KIND_NODE_COMPILE_STALE` als Fehler statt so zu tun,
-  als bedeute der Wire noch etwas. Kind-Knoten, die nichts gaten/
-  nirgends laufen, warnen (`CONDITION_NODE_NO_CONSUMER`,
-  `ACTION_NODE_NO_TARGET`); Bindung an platzierte Objekte gehört
-  auf Quest-Knoten (`KIND_NODE_BOUND_OBJECT`, 3D-Bindung lehnt
-  Kind-Knoten ab, Einzel-Export ebenso).
+- Event chain quest A → [condition/action chain] → quest B:
+  B.`cond_0` waits for `{+A_done}` plus all condition groups of the
+  chain; action effects go into A.`on_complete` (run on
+  A completion), without quest predecessor in B.`on_init`; A grants
+  `+A_done` like any quest event wire.
+- Condition OUT → quest condition IN: group(s) in quest `cond_0`.
+- Quest action OUT → action IN: effects in quest `on_complete`;
+  action OUT → quest action IN: effects in quest `on_init`.
+- Terminal action (quest predecessor, no event out) compiles
+  into its `on_complete`.
+- Guided-builder rebuild of a quest re-syncs afterward so
+  compiled kind tokens do not silently disappear. If a desired
+  token is missing from the quest field (hand edit), the
+  validator reports `KIND_NODE_COMPILE_STALE` as an error instead of
+  pretending the wire still means something. Kind nodes that gate
+  nothing / run nowhere warn (`CONDITION_NODE_NO_CONSUMER`,
+  `ACTION_NODE_NO_TARGET`); binding to placed objects belongs
+  on quest nodes (`KIND_NODE_BOUND_OBJECT`, 3D binding rejects
+  kind nodes, single-object export likewise).
 
-Validator/Simulation kennen die Arten: Referenzen aus
-`condition_expr`/`action_expr` (Item/NPC/Task pro Art wie Paket J),
-Info-Flow (Condition konsumiert, Action produziert), Functor-Gates
-aus der Condition (Simulation bleibt „complete on info-portions
-only", nie `proven_complete`), `give_task` aus `action_expr` als
-Startbedingung, Event-Fluss durch Kind-Ketten als Knoten-
-Abhängigkeit (`waiting_for_nodes` bei Blockade). Ergebnis trägt
-`node_kinds`-Zählung + `kind_compiles`; das Panel zeigt beides.
-Persistenz: Speichern eines Kind-Knotens legt `node_kind` +
-kanonisierten Ausdruck in `quests_custom_overrides.json` ab,
-verwirft ein mitgeschicktes `compiled_ltx` mit Warnung und
-entfernt eine alte Task-Section beim Umwandeln einer Quest;
-Export überspringt Kind-Einträge ohne Warnung (ihre Tokens stehen
-in den Quest-Feldern) und das Export-Gate validiert
-Kind-Ausdrücke aus Quest-Edits mit. Undo/Redo läuft über den
-bestehenden Graph-Snapshot (Knoten inkl. `compiled_into` und
-Quest-Felder gemeinsam); Expr-Edit pusht beim Fokus einen
-Snapshot. Grenze ehrlich: Der Graph als Ganzes wird weiterhin
-nicht als Datei persistiert (wie bei Custom-Quests bisher) —
-Kind-Knoten überleben Save im Overrides-Store, ihre compilierten
-Tokens in den gespeicherten Quest-Feldern; ein Reload, der
-Kind-Knoten aus dem Store wieder in den Graphen setzt, fehlt noch
-(nächster Schritt, zusammen mit Graph-Persistenz allgemein).
+Validator/simulation know the kinds: references from
+`condition_expr`/`action_expr` (item/NPC/task per kind like Package J),
+info flow (condition consumes, action produces), functor gates
+from the condition (simulation stays “complete on info-portions
+only", never `proven_complete`), `give_task` from `action_expr` as
+start condition, event flow through kind chains as node
+dependency (`waiting_for_nodes` when blocked). Result carries
+`node_kinds` counts + `kind_compiles`; the panel shows both.
+Persistence: saving a kind node stores `node_kind` +
+canonical expression in `quests_custom_overrides.json`,
+discards a sent `compiled_ltx` with warning and
+removes an old task section when converting a quest;
+export skips kind entries without warning (their tokens live
+in quest fields) and the export gate validates
+kind expressions from quest edits too. Undo/redo uses the
+existing graph snapshot (nodes incl. `compiled_into` and
+quest fields together); expr edit pushes a snapshot on
+focus. Honest boundary: the graph as a whole is still not
+persisted as a file (as with custom quests before) —
+kind nodes survive save in the overrides store, their compiled
+tokens in saved quest fields; reload that
+puts kind nodes from the store back into the graph is still
+missing (next step, together with graph persistence in general).
 
-### Gesamt-QA-Regression (Stichprobe aus qa-bericht-2026-12-20)
+### Full QA regression (sample from qa-bericht-2026-12-20)
 
-Headless Chromium (Playwright, SwiftShader), Server nur
-127.0.0.1:8795, danach beendet; Knoten nur im Browser, nichts
-gespeichert; platziertes Testobjekt per Undo zurückgenommen.
+Headless Chromium (Playwright, SwiftShader), server only
+127.0.0.1:8795, then stopped; nodes only in browser, nothing
+saved; placed test object removed via undo.
 Screenshots + `qa-results*.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-k/`.
 
-- Kind-Kette im Browser: Quest/Condition/Action/Quest per Buttons
-  angelegt (`custom_quest_1`, `custom_condition_2`,
-  `custom_action_3`, `custom_quest_4`), Event-Kette verdrahtet →
-  A.`on_complete` enthält `+custom_quest_1_done` +
-  `%=reward_random_money(1000:2000)%`, B.`cond_0` enthält
-  `{=actor_has_item(medkit)} {+custom_quest_1_done}`; Validierung
-  OK (0/0), Simulation feuert alle vier in Reihenfolge,
-  Functor-Gates als nicht evaluiert markiert (`01`, `02`).
-  Undo entfernt Wire+Tokens, Redo stellt beides her; Expr-Edit
-  auf `{+gate_open}` re-synct B.`cond_0` (`03`); Disconnect
-  retractiert `{+custom_quest_1_done}`/`{+gate_open}`.
-  API über Browser-Session: `validate_graph` Kette OK
-  (2 quest/1 condition/1 action, 5 Compile-Tokens, Simulation
-  a→c→x→b, nicht proven), stale Variante nur
-  `KIND_NODE_COMPILE_STALE`. Direkte API ohne Session-Token
-  ehrlich 401.
-- QA-11/B-08 Default-Platzieren: **PASS** — Preset „Inspector
-  (right)" (leer), „Place on Terrain" platziert `quest_case_01`
-  auf promzona (Placed 1→2), Undo zurück auf 1 (`06`). Kein
-  Clone-Toast.
-- QA-08 Promzone-Laden: **PASS** — promzona lädt, 3736,0k Tris
-  (Terrain 156,1k, Props 4876,0k), Geometrie sichtbar (`04`).
-- QA-09 Textur/Wireframe: **TEILWEISE** — Wireframe-Toggle greift
-  sichtbar (`05`); Textur-Atlas/Splat liefern in dieser Umgebung
-  404, weil die optionale Pillow-Abhängigkeit hier nicht
-  installiert ist (Terrain flach grün statt texturiert). Kein
-  Code-Fund, Umgebungsgrenze; an Nils' Installation bzw. mit
-  Pillow erneut prüfen.
-- QA-04 Dialog-Save: **PASS (invalid)** — `POST /api/quests/save`
-  mit leerem Payload → 400 `BAD_REQUEST` mit klarer Meldung.
-  Gültiger Save wurde nicht erneut persistiert (würde Repo-Store
-  anfassen); gültige Saves decken die Unit-Tests ab.
-- QA-16 Export-Gate: **PASS** — Promzone-Basis erneut gated
-  exportiert nach `paket-k/export/` (17 Dateien, Gate OK, Graph
-  22/30 ohne Fehler/Warnungen, Config-Referenzen wie Paket J:
-  92 gesamt, 66 eigene, 10 extern gelöst, 16 Vanilla-
-  unaufgelöst als Warnung); byte-identisch zum Paket-J-Export bis
-  auf ein Header-Zeichen im Spawn-Script (Encoding beim Lesen,
-  kein Inhaltsunterschied). Leeres Spawn-Lua wird vom Gate weiter
-  ehrlich blockiert (nichts geschrieben). Fund am Rande:
-  `/api/export_db0` mit nicht existierendem Projekt legt das
-  Projekt an und exportiert leer statt zu blockieren
-  (bestehendes Verhalten, QA-Artefakt wieder entfernt) — als
-  offener Punkt notiert, nicht in diesem Paket geändert.
-- Konsole/Netzwerk: 0 Page-Errors; Responses ≥400 nur erwartete
-  Textur-404 (Pillow) plus der absichtliche 400-Save-Test.
-  Overview im Addon-Mount ehrlich 0 Quests/0 Dialoge (keine
-  Basis-Configs in den Testdaten).
+- Kind chain in browser: quest/condition/action/quest via buttons
+  created (`custom_quest_1`, `custom_condition_2`,
+  `custom_action_3`, `custom_quest_4`), event chain wired →
+  A.`on_complete` contains `+custom_quest_1_done` +
+  `%=reward_random_money(1000:2000)%`, B.`cond_0` contains
+  `{=actor_has_item(medkit)} {+custom_quest_1_done}`; validation
+  OK (0/0), simulation fires all four in order,
+  functor gates marked not evaluated (`01`, `02`).
+  Undo removes wire+tokens, redo restores both; expr edit
+  to `{+gate_open}` re-syncs B.`cond_0` (`03`); disconnect
+  retracts `{+custom_quest_1_done}`/`{+gate_open}`.
+  API via browser session: `validate_graph` chain OK
+  (2 quest/1 condition/1 action, 5 compile tokens, simulation
+  a→c→x→b, not proven), stale variant only
+  `KIND_NODE_COMPILE_STALE`. Direct API without session token
+  honestly 401.
+- QA-11/B-08 default place: **PASS** — preset “Inspector
+  (right)" (empty), “Place on Terrain" places `quest_case_01`
+  on promzona (placed 1→2), undo back to 1 (`06`). No
+  clone toast.
+- QA-08 Promzone load: **PASS** — promzona loads, 3736.0k tris
+  (terrain 156.1k, props 4876.0k), geometry visible (`04`).
+- QA-09 texture/wireframe: **PARTIAL** — wireframe toggle works
+  visibly (`05`); texture atlas/splat return 404 in this environment
+  because optional Pillow dependency is not
+  installed here (terrain flat green instead of textured). No
+  code finding, environment limit; re-check on Nils' installation or with
+  Pillow.
+- QA-04 dialog save: **PASS (invalid)** — `POST /api/quests/save`
+  with empty payload → 400 `BAD_REQUEST` with clear message.
+  Valid save was not persisted again (would touch repo store
+  ); valid saves are covered by unit tests.
+- QA-16 export gate: **PASS** — Promzone base gated
+  export again to `paket-k/export/` (17 files, gate OK, graph
+  22/30 with no errors/warnings, config references like Package J:
+  92 total, 66 own, 10 external resolved, 16 vanilla
+  unresolved as warning); byte-identical to Package J export except
+  one header character in spawn script (encoding on read,
+  no content difference). Empty spawn Lua still
+  honestly blocked by gate (nothing written). Side finding:
+  `/api/export_db0` with nonexistent project creates the
+  project and exports empty instead of blocking
+  (existing behavior, QA artifact removed again) — noted as
+  open item, not changed in this package.
+- Console/network: 0 page errors; responses ≥400 only expected
+  texture 404 (Pillow) plus intentional 400 save test.
+  Overview on addon mount honestly 0 quests/0 dialogs (no
+  base configs in test data).
 
 ### Tests
 
-`tests/test_paket_k_kind_nodes.py` (28 Tests): Schema/Pins pro
-Art, Expr-Grammatik, Desired-Compiles (Kette, Provider-Wires,
-terminal, ohne Vorgänger, Legacy leer), Validator (saubere Kette,
-stale, leer/ungültig, Pin-nicht-an-Art, Dead-End-Warnungen,
-Referenzen, Promzone 22/30 unverändert), Simulation
-(Reihenfolge, blockierte Kette + Assume, Info-Gate/Produzent),
-Persistenz (Save ohne Task-Section + Kanonisierung, ungültig
-abgelehnt, Umwandeln entfernt alte LTX, Quest-Save unverändert),
-Export-Gate, Frontend-Verdrahtung. Node-Suite
-`tests/quest_wire_node_test.js` um 8 Kind-Checks erweitert
-(20 gesamt): Pins, Normalisierung, Compile-through, Retract,
-Provider-Wires, Hand-Token-Schutz, Expr-Edit-Resync,
-compileWire-Ablehnung für Kind-Knoten.
-Gesamtsuite: 471 → **499 grün** (1 env-gated Skip).
+`tests/test_paket_k_kind_nodes.py` (28 tests): schema/pins per
+kind, expr grammar, desired compiles (chain, provider wires,
+terminal, no predecessor, legacy empty), validator (clean chain,
+stale, empty/invalid, pin-not-on-kind, dead-end warnings,
+references, Promzone 22/30 unchanged), simulation
+(order, blocked chain + assume, info gate/producer),
+persistence (save without task section + canonicalization, invalid
+rejected, convert removes old LTX, quest save unchanged),
+export gate, frontend wiring. Node suite
+`tests/quest_wire_node_test.js` extended with 8 kind checks
+(20 total): pins, normalization, compile-through, retract,
+provider wires, hand-token protection, expr-edit resync,
+compileWire rejection for kind nodes.
+Full suite: 471 → **499 green** (1 env-gated skip).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Graph-Persistenz als Ganzes fehlt weiter (Kind-Knoten aus dem
-Overrides-Store beim Laden wieder in den Graphen setzen, Wires
-inkl. Provenienz) — das ist der nächste ehrliche Schritt, bevor
-Kind-Knoten in echten Kampagnen dauerhaft leben. Condition-Ketten
-über Condition-IN gibt es bewusst nicht (Condition hat keinen
-Condition-IN-Pin; mehrere Gates = mehrere Gruppen im Ausdruck
-oder Event-Kette). Gruppen weiter flach, Index-Vollständigkeit
-braucht echte Installation, Textur-Atlas hier ohne Pillow nicht
-prüfbar, `/api/export_db0` legt unbekannte Projekte still an.
-Nächster Schritt: Playtest an Nils' Installation (Kind-Knoten +
-Basis + Texturen) oder Graph-Persistenz.
+Whole-graph persistence still missing (kind nodes from the
+overrides store back into the graph on load, wires
+incl. provenance) — that is the next honest step before
+kind nodes live permanently in real campaigns. Condition chains
+via condition IN are deliberately unsupported (condition has no
+condition IN pin; multiple gates = multiple groups in the expression
+or event chain). Groups still flat, index completeness
+needs real installation, texture atlas not verifiable here without Pillow,
+`/api/export_db0` still silently creates unknown projects.
+Next step: playtest on Nils' installation (kind nodes +
+base + textures) or graph persistence.
 
-## Paket L: Graph-Persistenz als Ganzes + Export-Projekt-Gate (20.12.2026, Nacht)
+## Package L: Whole-graph persistence + export project gate (20 Dec 2026, night)
 
-### Persistenz-Design (`backend/graph_persistence.py`, neu)
+### Persistence design (`backend/graph_persistence.py`, new)
 
-Der Graph als Ganzes wird jetzt projektbezogen persistiert statt
-nur im Browser zu leben: `projects/<projekt>/autosave/
-state_latest.json` trägt zusätzlich `graphs` mit Einträgen pro
-`"<kind>:<graph_id>"` — `quest:<Kampagnen-Datei>`, `quest:custom`
-(keine Kampagne gemountet/geladen) oder `dialog:<Dialog-ID>`.
-Ein Eintrag (Schema v1) enthält alle Knoten inkl. `node_kind`,
-`condition_expr`/`action_expr`, Positionen, Feldern und
-`compiled_into`-Provenienz, alle typisierten Wires inkl.
-Edge-`compiled`-Provenienz, Layout-Modus, Auswahl, Projekt und
-Zeitstempel. Abgeleitete Node-`pins` werden nicht gespeichert
-(werden beim Laden neu berechnet), Legacy-Wires migrieren beim
-Speichern verlustfrei auf typisierte Pins (Paket H). API:
-`GET /api/quests/graph?kind=&graph_id=` (liest von Platte, nicht
-nur aus dem Speicher) und `POST /api/quests/graph` (projekt-
-generations-geschützt wie andere Mutationen). Geschrieben wird
-über den bestehenden Autosave-Pfad, jetzt atomar **mit**
-`state_latest.bak`-Backup des vorherigen Stands. Rückwärts-
-kompatibel: Zustände vor Paket L haben kein `graphs` und laden
-unverändert (`found: false`); Kampagnen-/Dialog-Graphen aus den
-gemounteten Configs werden nur durch einen persistierten Eintrag
-derselben Identität im selben Projekt ersetzt, der Basis-Graph
-(22 Knoten/30 Kanten) und Kampagnen sind unverändert gültig.
+The graph as a whole is now persisted per project instead of
+living only in the browser: `projects/<project>/autosave/
+state_latest.json` also carries `graphs` with entries per
+`"<kind>:<graph_id>"` — `quest:<campaign file>`, `quest:custom`
+(no campaign mounted/loaded) or `dialog:<dialog id>`.
+One entry (schema v1) contains all nodes incl. `node_kind`,
+`condition_expr`/`action_expr`, positions, fields and
+`compiled_into` provenance, all typed wires incl.
+edge `compiled` provenance, layout mode, selection, project and
+timestamp. Derived node `pins` are not stored
+(recomputed on load), legacy wires migrate losslessly to typed pins on
+save (Package H). API:
+`GET /api/quests/graph?kind=&graph_id=` (reads from disk, not
+only from memory) and `POST /api/quests/graph` (project-
+generation-guarded like other mutations). Written via
+the existing autosave path, now atomically **with**
+`state_latest.bak` backup of the previous state. Backward-
+compatible: states before Package L have no `graphs` and load
+unchanged (`found: false`); campaign/dialog graphs from
+mounted configs are replaced only by a persisted entry of the
+same identity in the same project; base graph
+(22 nodes/30 edges) and campaigns remain valid unchanged.
 
-Frontend (`studio_pro_tabs.js`): Identität + Baseline-Logik —
-Persistenz wird erst nach Laden/Restore scharf geschaltet, damit
-das Öffnen einer Kampagne/eines Dialogs den gespeicherten Graphen
-nie mit dem frischen überschreibt; danach speichert jede Änderung
-(Render, Drag-Ende, Inspector-Edit, Undo/Redo-Restore) debounced
-(500 ms) und signatur-geprüft, serialisiert gegen Überholer,
-`sendBeacon` beim Tab-Schließen, Flush vor Graph-/Projektwechsel.
-Projektwechsel verwirft den Canvas-Graphen des alten Projekts
-(kein Persistieren ins neue), die QA-Harness persistiert nie.
-Node-Rename zieht Wires + Provenienz mit (vorher dangling) und
-lehnt doppelte IDs ab. Restore zeigt einen Toast mit Knotenarten/
-Wires/Speicherzeit; ohne Kampagnen (Addon-Mount) kommt der
-`quest:custom`-Graph nach Reload zurück statt leerer Canvas.
+Frontend (`studio_pro_tabs.js`): identity + baseline logic —
+persistence arms only after load/restore so
+opening a campaign/dialog never overwrites the saved graph with
+the fresh one; afterward every change
+(render, drag end, inspector edit, undo/redo restore) debounced
+(500 ms) and signature-checked, serialized against stale writers,
+`sendBeacon` on tab close, flush before graph/project switch.
+Project switch discards the old project's canvas graph
+(no persist into the new one), QA harness never persists.
+Node rename moves wires + provenance with it (previously dangling) and
+rejects duplicate IDs. Restore shows a toast with node kinds/
+wires/save time; without campaigns (addon mount) the
+`quest:custom` graph returns after reload instead of empty canvas.
 
-Korruption ist ehrlich statt still: strukturell kaputte Einträge
-(doppelte/fehlende Node-IDs, dangling Wires, unbekannte
-`node_kind`/Pins, inkompatible Pin-Paare, nicht-finite
-Positionen, kaputte `compiled_into`-Provenienz, Übergröße,
-Schema-/Identitäts-Mismatch, kaputtes State-JSON) liefern
-`CORRUPT_GRAPH_STATE` (409) mit allen Problemen; die Datei bleibt
-unangetastet, die UI meldet es und fällt auf den frischen Graphen
-zurück — erst ein echter Edit ersetzt den Eintrag, dann mit
-Warnung und `.bak`-Backup. Ungültige Payloads werden mit
-`INVALID_GRAPH` (400) abgelehnt, nichts wird geschrieben.
-Semantische Autor-Fehler (ungültige Condition-/Action-Expr,
-Self-Loop) sind keine Korruption: sie round-trippen wörtlich und
-der Validator flaggt sie weiter. Undo/Redo unbeschädigt:
-Graph-History wie bisher, Restores persistieren den
-wiederhergestellten Stand; Backend-Snapshots enthalten `graphs`.
+Corruption is honest instead of silent: structurally broken entries
+(duplicate/missing node IDs, dangling wires, unknown
+`node_kind`/pins, incompatible pin pairs, non-finite
+positions, broken `compiled_into` provenance, oversize,
+schema/identity mismatch, broken state JSON) return
+`CORRUPT_GRAPH_STATE` (409) with all problems; the file stays
+untouched, the UI reports it and falls back to the fresh graph
+— only a real edit replaces the entry, then with
+warning and `.bak` backup. Invalid payloads rejected with
+`INVALID_GRAPH` (400), nothing written.
+Semantic author errors (invalid condition/action expr,
+self-loop) are not corruption: they round-trip verbatim and
+the validator still flags them. Undo/redo intact:
+graph history as before, restores persist the
+restored state; backend snapshots include `graphs`.
 
-### Export-Projekt-Gate (`/api/export_db0`)
+### Export project gate (`/api/export_db0`)
 
-Unbekannte Projekte werden nicht mehr still angelegt und leer
-exportiert (Fund aus Paket K): kein `project.anomaly`-Manifest
-und nicht das aktive Projekt → `PROJECT_NOT_FOUND` (404) mit
-Grund und nächstem Schritt, kein Verzeichnis, kein Archiv;
-`force=true` überstimmt Validierung, nicht dieses Gate.
-Traversal-Namen sanitisieren auf unbekannte Projekte und werden
-ebenso verweigert. Bestehende Nicht-Aktiv-Projekte exportieren
-weiter ihren eigenen Autosave-Stand; das aktive Projekt darf vor
-dem ersten Manifest-Save exportieren (First-Run-Default,
-Manifest materialisiert beim Export). Frontend-Toast zeigt jetzt
-die Fehlerursache (`error`) statt generischem „Export failed".
+Unknown projects are no longer silently created and exported empty
+(finding from Package K): no `project.anomaly` manifest
+and not the active project → `PROJECT_NOT_FOUND` (404) with
+reason and next step, no directory, no archive;
+`force=true` overrides validation, not this gate.
+Traversal names sanitize on unknown projects and are
+denied likewise. Existing non-active projects export
+their own autosave state; the active project may export before
+first manifest save (first-run default,
+manifest materializes on export). Frontend toast now shows
+the error cause (`error`) instead of generic “Export failed".
 
-### Sichtprüfung (Reload-Beweis)
+### Visual verification (reload proof)
 
-Headless Chromium (Playwright, SwiftShader), isolierte Studio-
-Kopie in `/tmp` (Repo-Zustand unberührt), Testdaten-Mount
-`new-levels-053` (0 Kampagnen/Dialoge), Server nur
-127.0.0.1:8796, danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated studio
+copy in `/tmp` (repo state untouched), test data mount
+`new-levels-053` (0 campaigns/dialogs), server only
+127.0.0.1:8796, then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-l/`.
 
-- Graph gebaut (`custom_quest_1 → custom_condition_2 →
-  custom_action_3 → custom_quest_4`, Event-Kette), debounced
-  gespeichert (`dirty: false`), API-Summary 2 quest/1 condition/
-  1 action, 3 Wires (`01`).
-- **Reload:** Graph identisch wieder da — Knoten (Arten,
-  Positionen, `cond_0`/`on_complete`-Tokens, `compiled_into`)
-  und Wires byte-gleich zum Stand vor Reload, 4 DOM-Karten,
-  Sidebar mit Kind-Labels, Condition-Inspector mit Provenienz,
-  Validierung OK (0/0), Simulation feuert alle vier (`02`).
-- Edit nach Restore (Disconnect Action→Quest) persistiert
-  ebenfalls: nach zweitem Reload 2 Wires, compilierte Tokens
+- Graph built (`custom_quest_1 → custom_condition_2 →
+  custom_action_3 → custom_quest_4`, event chain), debounced
+  saved (`dirty: false`), API summary 2 quest/1 condition/
+  1 action, 3 wires (`01`).
+- **Reload:** graph identically back — nodes (kinds,
+  positions, `cond_0`/`on_complete` tokens, `compiled_into`)
+  and wires byte-equal to pre-reload state, 4 DOM cards,
+  sidebar with kind labels, condition inspector with provenance,
+  validation OK (0/0), simulation fires all four (`02`).
+- Edit after restore (disconnect action→quest) persists
+  too: after second reload 2 wires, compiled tokens
   retracted (`03`).
-- Export-Gate über Browser-Session: unbekanntes Projekt →
-  404 `PROJECT_NOT_FOUND` mit Grund, kein Verzeichnis angelegt.
-  Direkte API ohne Session-Token ehrlich 401.
-- 0 Page-Errors; Responses ≥400 nur Textur-404 (Pillow in der
-  QA-Umgebung, wie Paket K, kein Code-Fund).
+- Export gate via browser session: unknown project →
+  404 `PROJECT_NOT_FOUND` with reason, no directory created.
+  Direct API without session token honestly 401.
+- 0 page errors; responses ≥400 only texture 404 (Pillow in
+  QA environment, like Package K, no code finding).
 
 ### Tests
 
-`tests/test_paket_l_graph_persistence.py` (17 Tests): Kind-Ketten-
-Roundtrip (Arten/Positionen/typisierte Wires/Provenienz, Pins
-gestrippt, Validator sauber), Reload nach simuliertem Neustart +
-`.bak`-Backup, Dialog-Graph + Legacy-Wire-Migration, ungültige
-Expr als WIP-Roundtrip, Promzone-Basis 22 Knoten unverändert
-(0 Fehler/0 Warnungen), Pre-Paket-L-Zustand, Korruption ehrlich
-+ Datei unangetastet (Eintrag + JSON), Save-über-korrupt mit
-Warnung/Backup, ungültige Payloads (dangling/doppelt/unbekannte
-Art/Pin-Paar/NaN/Provenienz) schreiben nichts, Autosave-Payload-
-Gate, Projekt-Isolation + Mismatch, Export-Gate (unbekannt,
-`force`, Traversal, bestehendes Fremdprojekt mit eigenem Stand,
-aktives Projekt ohne Manifest), Frontend-Verdrahtung.
-`tests/test_export_security.py` an das neue Gate angepasst
-(Traversal-Projekt verweigert + nichts angelegt, aktiver Export
-mit bösem Archivnamen weiter contained). Gesamtsuite:
-499 → **516 grün** (1 env-gated Skip).
+`tests/test_paket_l_graph_persistence.py` (17 tests): kind chain
+roundtrip (kinds/positions/typed wires/provenance, pins
+stripped, validator clean), reload after simulated restart +
+`.bak` backup, dialog graph + legacy wire migration, invalid
+expr as WIP roundtrip, Promzone base 22 nodes unchanged
+(0 errors/0 warnings), pre-Package L state, corruption honest
++ file untouched (entry + JSON), save-over-corrupt with
+warning/backup, invalid payloads (dangling/duplicate/unknown
+kind/pin pair/NaN/provenance) write nothing, autosave payload
+gate, project isolation + mismatch, export gate (unknown,
+`force`, traversal, existing foreign project with own state,
+active project without manifest), frontend wiring.
+`tests/test_export_security.py` adapted to new gate
+(traversal project denied + nothing created, active export
+with malicious archive name still contained). Full suite:
+499 → **516 green** (1 env-gated skip).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Kein UI zum Zurücksetzen eines persistierten Kampagnen-Graphen
-auf den frischen Config-Stand (Eintrag in `state_latest.json`
-entfernen geht, `.bak` liegt daneben); ein `quest:custom`-Graph
-wird nur ohne Kampagnen automatisch wiederhergestellt (mit
-gemounteter Basis lädt die erste Kampagne, Custom-Graph bleibt
-gespeichert, aber ohne Auswahl-UI unerreichbar). Gruppen weiter
-flach, Index-Vollständigkeit + Texturen brauchen Nils' echte
-Installation. Nächster Schritt: Playtest an Nils' Installation
-(Graph-Persistenz in echter Kampagne + Basis + Texturen) oder
-Graph-Reset/Custom-Auswahl-UI.
+No UI to reset a persisted campaign graph
+to fresh config state (removing entry in `state_latest.json`
+works, `.bak` beside it); a `quest:custom` graph
+is auto-restored only without campaigns (with
+mounted base the first campaign loads, custom graph stays
+saved but unreachable without selection UI). Groups still
+flat, index completeness + textures need Nils' real
+installation. Next step: playtest on Nils' installation
+(graph persistence in real campaign + base + textures) or
+graph reset/custom selection UI.
 
-## Paket M: Graph-Reset/Custom-Auswahl + Release-Readiness v0.2.0-alpha (20.12.2026, Nacht)
+## Package M: Graph reset/custom selection + release readiness v0.2.0-alpha (20 Dec 2026, night)
 
-### Graph-Reset + Custom-Auswahl (offene Punkte aus Paket L)
+### Graph reset + custom selection (open items from Package L)
 
-**Reset Graph…** (Quest-Toolbar) setzt einen persistierten Graphen
-ehrlich auf den frischen Config-Stand zurück, statt Hand-Editieren
-von `state_latest.json` zu verlangen. Ablauf: ausstehende Edits
-werden zuerst geflusht (sie gehören zum Reset und ins Backup), das
-Backend meldet den Ist-Stand (gespeichert mit Knoten/Wires/Zeit,
-korrupt mit Problemen, oder keiner), und genau das steht in der
-Bestätigung — inkl. ehrlicher Grenze, dass nur dieser eine Graph
-entfernt wird und individuell gespeicherte Quest-/Dialog-Edits
-(Overrides-Store) unberührt bleiben. Erst `confirm: true` an
-`POST /api/quests/graph/reset` (projekt-generations-geschützt wie
-andere Mutationen) entfernt den Eintrag der aktiven Identität
-(`quest:<Kampagne>`, `quest:custom`, `dialog:<ID>`) im aktiven
-Projekt. Sicherheitsnetz doppelt: vorheriger Autosave-Stand bleibt
-als `state_latest.bak`, Backend-Undo-Snapshot wird gepusht, und
-Ctrl+Z direkt nach dem Reset stellt die Canvas wieder her und
-persistiert sie erneut (Graph-History-Eintrag). Vor dem Entfernen
-wird die Persistenz entwaffnet, damit kein debounced Save die alte
-Canvas über den Reset resurrectet; geladen wird danach frisch aus
-den Configs (Kampagne/Dialog) bzw. leer (Custom hat keinen
-Config-Stand). Korrupte Einträge sind der Recovery-Fall: Reset
-entfernt sie mit Warnung statt zu blockieren, die Korrupt-Meldung
-beim Laden zeigt jetzt auf den Reset-Button. Ein Eintrag, der nur
-auf Platte existiert (State-Datei nach Prozessstart geändert), wird
-ebenfalls gefunden; eine als Ganzes unlesbare State-Datei wird
-ehrlich verweigert und unberührt gelassen (`.bak` hält den
-Vorstand). Kein gespeicherter Graph = ehrliches No-op
-(`reset: false`, nichts geschrieben), die UI lädt nur frisch.
-Ohne Bestätigung (`CONFIRM_REQUIRED`), mit ungültiger Identität
-oder fremdem Projekt wird nichts angefasst.
+**Reset Graph…** (quest toolbar) honestly resets a persisted graph
+to fresh config state instead of requiring hand-editing
+`state_latest.json`. Flow: pending edits
+flushed first (they belong to reset and backup), backend reports
+actual state (saved with nodes/wires/time,
+corrupt with problems, or none), and exactly that appears in the
+confirmation — incl. honest limit that only this one graph
+is removed and individually saved quest/dialog edits
+(overrides store) stay untouched. Only then `confirm: true` to
+`POST /api/quests/graph/reset` (project-generation-guarded like
+other mutations) removes the entry for the active identity
+(`quest:<campaign>`, `quest:custom`, `dialog:<ID>`) in the active
+project. Safety net doubled: previous autosave state remains
+as `state_latest.bak`, backend undo snapshot pushed, and
+Ctrl+Z right after reset restores the canvas and
+persists again (graph history entry). Before removal
+persistence is disarmed so no debounced save resurrects the old
+canvas over the reset; afterward load fresh from
+configs (campaign/dialog) or empty (custom has no
+config state). Corrupt entries are the recovery case: reset
+removes them with warning instead of blocking, corrupt message on
+load now points at the reset button. An entry only
+on disk (state file changed after process start) is
+found too; a wholly unreadable state file is
+honestly refused and left untouched (`.bak` holds the
+prior state). No saved graph = honest no-op
+(`reset: false`, nothing written), UI only loads fresh.
+Without confirmation (`CONFIRM_REQUIRED`), invalid identity
+or foreign project — nothing touched.
 
-**Custom-Graph-Auswahl:** `quest:custom` ist jetzt ein echter
-Eintrag („Custom graph (your own nodes, no campaign)“) in der
-Kampagnen-Auswahl — mit gemounteter Basis war er gespeichert, aber
-unerreichbar, weil nur Kampagnen gelistet waren und die erste
-auto-lud. Auswahl lädt/restored den Custom-Graphen (oder leere
-Canvas), Kampagnenwechsel flusht vorher wie bisher, die Auswahl
-zeigt immer die geladene Identität. Ohne Kampagnen steht der
-Custom-Eintrag aktiv daneben statt deaktivierter Leer-Auswahl,
-plus deaktiviertem Hinweis, warum keine Kampagnen da sind; leerer
-Custom-Graph hat einen eigenen Leerzustand statt „No campaign
+**Custom graph selection:** `quest:custom` is now a real
+entry (“Custom graph (your own nodes, no campaign)“) in the
+campaign selector — with mounted base it was saved but
+unreachable because only campaigns were listed and the first
+auto-loaded. Selection loads/restores the custom graph (or empty
+canvas), campaign switch flushes first as before, selector
+always shows loaded identity. Without campaigns the
+custom entry sits active beside disabled
+hint why no campaigns exist; empty
+custom graph has its own empty state instead of “No campaign
 loaded“.
 
-### Sichtprüfung
+### Visual verification
 
-Headless Chromium (Playwright, SwiftShader), isolierte
-Studio-Kopie in `/tmp` (Repo-Zustand unberührt), Testdaten-Mount
-`new-levels-053` (0 Kampagnen/Dialoge), Server nur
-127.0.0.1:8797, danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated
+studio copy in `/tmp` (repo state untouched), test data mount
+`new-levels-053` (0 campaigns/dialogs), server only
+127.0.0.1:8797, then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-m/`.
 
-- Auswahl zeigt Custom aktiv + deaktivierten Keine-Kampagnen-
-  Hinweis, ehrlicher Leerzustand, Reset-Button in der Toolbar
-  (`01`). Quest+Condition gebaut, debounced gespeichert
-  (API-Summary 1 quest/1 condition, `dirty: false`, `02`), nach
-  Reload identisch restored, Auswahl weiter `custom` (`03`).
-- Reset-Modal nennt Ist-Stand (2 Knoten, 0 Wires, Speicherzeit,
-  Projekt), Umfang und Sicherheitsnetz (`04`); Cancel lässt alles
-  unberührt. Confirm → Canvas leer, API `found: false`, `.bak`
-  enthält den entfernten Graphen (`05`). Ctrl+Z stellt beide
-  Knoten wieder her und re-persistiert (API `found: true`, `06`).
-  Zweiter Reset + Reload bleibt leer — kein Resurrect (`07`).
-  Handbook mit korrigierten Tab-Labels (`08`).
-- 0 Page-Errors, 0 Responses ≥400. Grenze ehrlich: ohne
-  Basis-Configs ist hier nur der Custom-Pfad im Browser prüfbar;
-  Kampagnen-/Dialog-Reset ist unit-getestet und braucht den
-  Playtest an Nils' Installation (siehe Blocker).
+- Selector shows custom active + disabled no-campaigns
+  hint, honest empty state, reset button in toolbar
+  (`01`). Quest+condition built, debounced saved
+  (API summary 1 quest/1 condition, `dirty: false`, `02`), after
+  reload identically restored, selection still `custom` (`03`).
+- Reset modal names actual state (2 nodes, 0 wires, save time,
+  project), scope and safety net (`04`); cancel leaves everything
+  untouched. Confirm → empty canvas, API `found: false`, `.bak`
+  contains removed graph (`05`). Ctrl+Z restores both
+  nodes and re-persists (API `found: true`, `06`).
+  Second reset + reload stays empty — no resurrect (`07`).
+  Handbook with corrected tab labels (`08`).
+- 0 page errors, 0 responses ≥400. Honest limit: without
+  base configs only the custom path is browser-verifiable here;
+  campaign/dialog reset is unit-tested and needs
+  playtest on Nils' installation (see blockers).
 
 ### Tests
 
-`tests/test_paket_m_graph_reset.py` (12 Tests): Confirm-Pflicht
-(fehlend/false/String, nichts entfernt, kein Undo verbraucht),
-Reset entfernt nur das Ziel (Custom-Graph + `quest_edits` bleiben,
-`.bak` mit entferntem Graphen, Backend-Undo stellt wieder her),
-No-op ohne Eintrag (keine Datei erfunden), korrupter Eintrag als
-Recovery (Warnung, danach sauber `found: false`), Disk-only-
-Eintrag, korrupte State-Datei verweigert + unberührt, ungültige
-Identität/Projekt-Guard, Custom+Kampagne koexistieren, Dialog-
-Reset, Frontend-Verdrahtung (Button/Modal/Endpoint/`confirm: true`,
-Custom-Option, Persistenz-Entwaffnung vor POST + Fresh- statt
-Restore-Laden). Gesamtsuite: 516 → **528 grün** (1 env-gated Skip).
+`tests/test_paket_m_graph_reset.py` (12 tests): confirm required
+(missing/false/string, nothing removed, no undo consumed),
+reset removes only target (custom graph + `quest_edits` remain,
+`.bak` with removed graph, backend undo restores),
+no-op without entry (no file invented), corrupt entry as
+recovery (warning, then clean `found: false`), disk-only
+entry, corrupt state file refused + untouched, invalid
+identity/project guard, custom+campaign coexist, dialog
+reset, frontend wiring (button/modal/endpoint/`confirm: true`,
+custom option, persistence disarm before POST + fresh instead of
+restore load). Full suite: 516 → **528 green** (1 env-gated skip).
 
-### Release-Readiness-Audit v0.2.0-alpha
+### Release readiness audit v0.2.0-alpha
 
-Geprüft gegen Ist-Stand (95 Commits seit Tag `v0.1.1-alpha`, kein
-Push/Tag in diesem Paket, Versions-Strings bewusst **nicht**
-gebumpet — das ist Release-Zeit, sonst zeigen README-Downloads auf
-nicht existierende Assets):
+Checked against actual state (95 commits since tag `v0.1.1-alpha`, no
+push/tag in this package, version strings deliberately **not**
+bumped — that is release time, otherwise README downloads point at
+nonexistent assets):
 
-- **README/INSTALL/Handbook:** Sichtbare Tab-Leiste ist
+- **README/INSTALL/handbook:** visible tab bar is
   1 Story/Quest, 2 3D World, 3 OGF, 4 db0 Export, 5 Handbook
-  (Segment-Nav benennt interne IDs um — interne Nummerierung in
-  Doku wäre falsch). README nennt jetzt diese Labels, trennt
-  ehrlich „Download = v0.1.1-alpha“ von „Unreleased-Entwicklung“
-  und kennzeichnet Particle/Shader/LTX-Panels als Previews mit
-  teils fehlenden Backends. Handbook: falsche Tab-Verweise,
-  unbelegte „120 Maps“/„< 2 ms“ und F5-Verwechslung (Play Here
-  vs. Play-in-Engine) korrigiert, Reset/Custom dokumentiert.
-  INSTALL war bereits ehrlich (zeigt auf README).
-- **CHANGELOG:** hatte keinen Unreleased-Stand; neue Sektion
-  `[Unreleased]` fasst Sicherheit, Graph (Pins/Kind-Knoten/
-  Validierung/Simulation/Index/Persistenz/Reset/Custom), Export-
-  Gate, Shared History, Promzone-Showcase und Offline-Vendor
-  zusammen, ohne Release zu behaupten.
-- **Version-Strings:** konsistent `v0.1.1-alpha` (UI, Backend,
-  `sdk_version`, Builder, Release-Gate, pyproject `0.1.1a0`);
-  einziger Ausreißer `launch_anomaly_studio.sh` (`v0.1.0-alpha`)
-  korrigiert. Bump-Liste für v0.2.0-alpha steht unten.
-- **CI:** Linux/Windows × Python 3.10–3.12, Compile, Pillow für
-  Textur-Tests, Frontend-Syntax inkl. Inline-Script, schmale Ruff
-  — solide. Neu: statisches Release-Gate in CI. Es war lokal
-  **rot** (Emoji/Symbole im Frontend gegen die eigene Gate-Regel);
-  durch Text-Marker ersetzt, Gate jetzt grün (132 getrackte
-  Dateien). Kein Release-Workflow: Archivbau bleibt manuell.
-- **LICENSE/NOTICE/CREDITS:** MIT vorhanden und konsistent,
-  NOTICE mit Fan-Tool-/Nicht-Affiliation, Credits für Three.js
-  (vendored, MIT-Text + Hashes), lupa, PyGObject, Pillow. Keine
-  Spieldaten im Repo (Gate prüft Asset-Endungen/Symlinks).
-- **Release-Builder:** packt nur Git-getrackte Dateien +
-  Launcher/Runtime, saubere Default-Settings, deterministisch.
-  Verify-Pflichtlisten kannten neue Module nicht; ergänzt um
+  (segment nav renames internal IDs — internal numbering in
+  docs would be wrong). README now names these labels, separates
+  honestly “download = v0.1.1-alpha“ from “unreleased development“
+  and marks particle/shader/LTX panels as previews with
+  partly missing backends. Handbook: wrong tab references,
+  unverified “120 maps“/“< 2 ms“ and F5 confusion (Play Here
+  vs. play-in-engine) corrected, reset/custom documented.
+  INSTALL was already honest (points to README).
+- **CHANGELOG:** had no unreleased state; new section
+  `[Unreleased]` summarizes security, graph (pins/kind nodes/
+  validation/simulation/index/persistence/reset/custom), export
+  gate, shared history, Promzone showcase and offline vendor
+  without claiming a release.
+- **Version strings:** consistent `v0.1.1-alpha` at audit time (UI, backend,
+  `sdk_version`, builder, release gate, pyproject `0.1.1a0`);
+  lone outlier `launch_anomaly_studio.sh` (`v0.1.0-alpha`)
+  corrected. Bump list for v0.2.0-alpha is below.
+- **CI:** Linux/Windows × Python 3.10–3.12, compile, Pillow for
+  texture tests, frontend syntax incl. inline script, narrow Ruff
+  — solid. New: static release gate in CI. It was locally
+  **red** (emoji/symbols in frontend against own gate rule);
+  replaced with text markers, gate now green (132 tracked
+  files). No release workflow: archive build stays manual.
+- **LICENSE/NOTICE/CREDITS:** MIT present and consistent,
+  NOTICE with fan-tool/non-affiliation, credits for Three.js
+  (vendored, MIT text + hashes), lupa, PyGObject, Pillow. No
+  game data in repo (gate checks asset extensions/symlinks).
+- **Release builder:** packs only git-tracked files +
+  launcher/runtime, clean default settings, deterministic.
+  Verify required lists did not know new modules; extended with
   `graph_persistence`, `quest_pin_schema`, `config_index_service`,
-  `studio_quest_wire.js`, `payload_decode.js`, Vendor-LICENSE,
-  `LICENSE`, `NOTICE` (sonst wäre ein nicht startfähiges Archiv
-  „verifiziert“ durchgegangen).
+  `studio_quest_wire.js`, `payload_decode.js`, vendor LICENSE,
+  `LICENSE`, `NOTICE` (otherwise a non-startable archive would have
+  “verified“ passed).
 
-### Offene Blocker für v0.2.0-alpha (ehrlich, Go/No-Go)
+### Open blockers for v0.2.0-alpha (honest, go/no-go)
 
-**No-Go für Tag/Release heute; Go für Release-Vorbereitung nach
-Playtest.** Code, Tests und Doku sind bereit, aber:
+**No-go for tag/release that day; go for release prep after
+playtest.** Code, tests and docs are ready, but:
 
-1. **Playtest an Nils' echter Anomaly-Installation** (hier nur
-   Addon-Testdaten, 0 Kampagnen/Dialoge): Kampagnen-Graph
-   persistieren + Reset auf frischen Config-Stand, Dialog-Reset,
-   Custom neben echter Kampagne, Texturen mit Pillow,
-   Index-Vollständigkeit gegen echte Configs, Promzone-Basis
-   in-game, Export in MO2/Spiel installieren und laden.
-2. **Versions-Bump an allen Stellen** (UI-Titel/Badge/Handbook,
-   Backend-Strings + `sdk_version`, `cli/build_releases.py`
-   VERSION + Asset-Namen, Release-Gate-Assert, pyproject
-   `0.2.0a0`, README-Titel/Download-Links, DISCLAIMER, CHANGELOG
-   Unreleased → `[v0.2.0-alpha]` mit Datum).
-3. **Archive bauen + verifizieren:** Windows braucht
-   `AnomalyStudio.exe` + `tools/win_runtime/` (gitignored, nur auf
-   Nils' Maschine), Linux den gcc-Launcher; danach
-   `cli/build_releases.py` (inkl. Verify) und
-   `cli/release_gate_check.py --full-qa` gegen eine isolierte
-   Instanz. Hier nicht baubar/prüfbar.
-4. **CI auf GitHub grün** (Branch pushen/PR): lokal nur
-   Python 3.12/Linux verifiziert, Windows-/3.10/3.11-Matrix nicht.
-5. **Scope-Entscheidung für Release-Notes:** Particle-/Shader-/
-   Landscape-Previews (`FEATURE_UNAVAILABLE`) entweder verstecken
-   oder — wie jetzt in README — ehrlich als Preview kennzeichnen.
+1. **Playtest on Nils' real Anomaly installation** (here only
+   addon test data, 0 campaigns/dialogs): campaign graph
+   persist + reset to fresh config state, dialog reset,
+   custom beside real campaign, textures with Pillow,
+   index completeness against real configs, Promzone base
+   in-game, export install/load in MO2/game.
+2. **Version bump everywhere** (UI title/badge/handbook,
+   backend strings + `sdk_version`, `cli/build_releases.py`
+   VERSION + asset names, release-gate assert, pyproject
+   `0.2.0a0`, README title/download links, DISCLAIMER, CHANGELOG
+   unreleased → `[v0.2.0-alpha]` with date).
+3. **Build + verify archives:** Windows needs
+   `AnomalyStudio.exe` + `tools/win_runtime/` (gitignored, only on
+   Nils' machine), Linux the gcc launcher; then
+   `cli/build_releases.py` (incl. verify) and
+   `cli/release_gate_check.py --full-qa` against an isolated
+   instance. Not buildable/verifiable here.
+4. **GitHub CI green** (push branch/PR): locally only
+   Python 3.12/Linux verified, Windows/3.10/3.11 matrix not.
+5. **Scope decision for release notes:** particle/shader/
+   landscape previews (`FEATURE_UNAVAILABLE`) either hide
+   or — as now in README — honestly mark as preview.
 
-Nicht blocker für eine Alpha: flache Gruppen, Functor-Gates nur
-markiert statt evaluiert, RU experimentell. Nächster Schritt:
-Playtest an Nils' Installation (Blocker 1), danach Bump + Build
-(Blocker 2–4) in einem Release-Paket.
+Not blockers for an alpha: flat groups, functor gates only
+marked not evaluated, RU experimental. Next step:
+playtest on Nils' installation (blocker 1), then bump + build
+(blockers 2–4) in one release package.
 
-## Paket N: Gruppen-Tiefe + Preview-Scope + Robustheit (20.12.2026, Nacht)
+## Package N: Group depth + preview scope + robustness (20 Dec 2026, night)
 
-### Gruppen: Multi-Select + persistierte Sichtbarkeit/Sperre
+### Groups: multi-select + persisted visibility/lock
 
-Gruppen waren flach (nur `group`-String pro Objekt, Einzel-
-Zuweisung, Sichtbarkeit nur als flüchtiger Layer-Filter). Jetzt:
+Groups were flat (only `group` string per object, single
+assignment, visibility only as volatile layer filter). Now:
 
-- **Multi-Select-Zuweisung:** Die Placed-Objects-Liste ist eine
-  echte Mehrfachauswahl (Ctrl/Cmd- bzw. Shift-Klick, Primär-
-  auswahl = zuletzt hinzugefügtes Objekt für den Inspektor).
-  `Set Group (N)` ruft die neue Backend-Op `group_assign`:
-  atomar (alle IDs existieren, gleiches Level, keine gesperrte
-  Quell-/Zielgruppe — sonst wird die ganze Zuweisung mit Grund
-  verweigert und nichts geändert), ein Undo-Schritt, Cap 1.000
-  IDs. Move/Rotate/Delete/Inspektor/Gizmo verweigern ehrlich bei
-  Mehrfachauswahl statt still nur das Primärobjekt zu treffen.
-- **Persistierte Sichtbarkeit/Sperre pro Level+Gruppe:**
-  `placed_group_state` im Projekt-Autosave
-  (`{level: {group: {visible, locked}}}`, nur Nicht-Defaults
-  gespeichert, auch „ungrouped“ kann Zustand tragen). Neue Op
-  `group_state` (nur Gruppen mit Objekten auf dem Level, bool-
-  validiert, Caps 256 Level × 512 Gruppen, undo-fähig). UI:
-  Gruppe im Gruppenfilter wählen, dann „Hide group in 3D“ /
-  „Lock group“; ohne Gruppenwahl sind die Checkboxen deaktiviert
-  und der Grund steht daneben. Versteckte Gruppen verlassen den
-  3D-Viewport (bleiben in Liste + Export, `[hidden]`/`[locked]`-
-  Marker in Liste/Filter/Optgroup, graue Ringe bei Lock, kein
-  Gizmo bei Lock/Multi).
-- **Lock wird im Backend erzwungen**, nicht nur in der UI:
-  Move/Rotate/Update (inkl. Umbenennen + Reassign), Delete,
-  Clear (mit Anzahl + Gruppennamen), Place in gesperrte Gruppe
-  und `group_assign` aus/in gesperrte Gruppen antworten
-  `GROUP_LOCKED` ohne Mutation und ohne Undo-Verbrauch;
-  Entsperren geht immer, No-op-Updates bleiben ehrlich ok.
-  Überall steht dabei: Editor-only, Objekte exportieren weiter.
-  Promzone-Rebuild (Clear + Place) propagiert einen Lock-Fehler
-  ehrlich statt halb zu bauen.
-- **State-Hygiene:** Gruppen-State wird beim Laden eintragsweise
-  sanitisiert (kaputte Einträge fallen auf Defaults, kein
-  Quarantäne des ganzen Autosaves), leere Gruppen werden
-  geprunt (kein Auferstehen alter Flags bei Namenswiederver-
-  wendung), Pre-Paket-N-States laden unverändert, fehlende
-  State-Keys leaken nicht mehr vom Vorprojekt (Objekte/Edits/
-  Graphen/Gruppen-State resetten auf leer). Autosave-Payloads
-  validieren Gruppen-State strikt und cappen `placed_objects`
-  (10.000) sowie `graphs` (512 Einträge).
+- **Multi-select assignment:** the placed-objects list is a
+  real multi-selection (Ctrl/Cmd or Shift click, primary
+  selection = last added object for inspector).
+  `Set Group (N)` calls new backend op `group_assign`:
+  atomic (all IDs exist, same level, no locked
+  source/target group — otherwise whole assignment refused with reason
+  and nothing changed), one undo step, cap 1,000
+  IDs. Move/rotate/delete/inspector/gizmo honestly refuse on
+  multi-select instead of silently hitting only the primary object.
+- **Persisted visibility/lock per level+group:**
+  `placed_group_state` in project autosave
+  (`{level: {group: {visible, locked}}}`, only non-defaults
+  stored, “ungrouped“ can carry state too). New op
+  `group_state` (only groups with objects on the level, bool-
+  validated, caps 256 levels × 512 groups, undo-capable). UI:
+  pick group in group filter, then “Hide group in 3D“ /
+  “Lock group“; without group choice checkboxes disabled
+  and reason shown beside. Hidden groups leave the
+  3D viewport (stay in list + export, `[hidden]`/`[locked]`
+  markers in list/filter/optgroup, gray rings when locked, no
+  gizmo on lock/multi).
+- **Lock enforced in backend**, not only UI:
+  move/rotate/update (incl. rename + reassign), delete,
+  clear (with count + group names), place into locked group
+  and `group_assign` from/into locked groups respond
+  `GROUP_LOCKED` without mutation and without undo consumption;
+  unlock always works, no-op updates stay honestly ok.
+  Everywhere labeled: editor-only, objects still export.
+  Promzone rebuild (clear + place) propagates lock error
+  honestly instead of half-building.
+- **State hygiene:** group state sanitized entry-wise on load
+  (broken entries fall back to defaults, no
+  quarantine of whole autosave), empty groups
+  pruned (no resurrection of old flags on name reuse),
+  pre-Package N states load unchanged, missing
+  state keys no longer leak from previous project (objects/edits/
+  graphs/group state reset to empty). Autosave payloads
+  validate group state strictly and cap `placed_objects`
+  (10,000) and `graphs` (512 entries).
 
-Grenzen ehrlich: Gruppen bleiben flach (keine Hierarchie, kein
-Gruppen-Transform/Multi-Move), Lock schützt nicht vor Undo/Redo
-oder Hand-Editieren der State-Datei, und die Autosave-Payload
-kann Objekte weiterhin als Ganzes ersetzen (State-Sync, kein
-Editor-Pfad).
+Honest limits: groups stay flat (no hierarchy, no
+group transform/multi-move), lock does not protect against undo/redo
+or hand-editing the state file, and autosave payload
+can still replace objects wholesale (state sync, not an
+editor path).
 
-### Preview-Panels: Inventar + Scope-Empfehlung für v0.2
+### Preview panels: inventory + scope recommendation for v0.2
 
-Inventar aller Preview-/503-Flächen (UI + Backend-Routen):
+Inventory of all preview/503 surfaces (UI + backend routes):
 
-| Fläche | Backend | Stand nach Paket N |
+| Surface | Backend | State after Package N |
 |---|---|---|
-| Tab 1 Quest/Dialog, Tab 2 3D/Eden/Zone Director, Tab 3 OGF, Tab 4 Export, Tab 5 Handbook | vorhanden | echt, sichtbar (Core) |
-| AI-Nodes-Layer (Z) | `level.ai` lesen | echt, jetzt als „view only“ beschriftet |
-| Smart-Terrain/Waypoints, Spawn-Katalog (Map-Buttons) | vorhanden | echt (Listen/Counts) |
-| LTX-Editor (Lab, versteckt) | lesen/speichern echt | hartcodierte „1.148“-Zahl entfernt, echte Trefferzahl + Leerzustand; Export-Weg der gespeicherten Dateien braucht Playtest |
-| Particle-Tab (Lab, versteckt) | kein Katalog im Repo (`particles_index.json` fehlt), Save = lokale JSON-Notiz | „2D approximation“, erfundene „37 Kategorien/2.370 Effekte“ + „Live WebGL“ entfernt, Leerzustand ohne Katalog, Save als „local only, kein In-Game-Effekt“ beschriftet, Canvas ohne Effekt leer |
-| Shader/PPE/SDK07-Tab (Lab, versteckt) | Overview nur mit Index-Datei (fehlt im Repo), Inspect/Validate/Compile 503 | Preview-Badge + Warnhinweis, erfundene Counts (397/325) entfernt, Controls bei 503 deaktiviert, Validator-Button deaktiviert |
-| Landscape-Drawer + 5-Layer-Patcher | 503 (`landscape`, `level_5layer_patcher`) | war schon ehrlich deaktiviert, bleibt |
-| xrAI-NavMesh-Builder, ActorEditor-OGF-Patch, DDS/THM-Pipeline, PPE/.xr-Compiler | 503 | waren schon deaktiviert, bleiben |
-| „Bake Static 3D Prop + CFORM“ | 503 (`static_prop_placer`) | **Fund:** war aktiv und versprach Backen; jetzt deaktiviert + beschriftet wie die anderen |
-| Nur Backend-503, keine UI | `hom_snd_env`, `all_spawn_compiler` (Inspect ist echt), `alao_lua_optimizer`, NavMesh-Edit/Verify | ehrliche 503-Antworten, keine Fake-Erfolge |
-| Service-nicht-geladen-503 | Smart-Terrain/Item-Cloner/Grass/Typechecker/Presets (Module im Repo) | nur bei Import-Fehler, ehrlich |
+| Tab 1 quest/dialog, tab 2 3D/Eden/zone director, tab 3 OGF, tab 4 export, tab 5 handbook | present | real, visible (core) |
+| AI nodes layer (Z) | read `level.ai` | real, now labeled “view only“ |
+| Smart terrain/waypoints, spawn catalog (map buttons) | present | real (lists/counts) |
+| LTX editor (lab, hidden) | real read/save | hardcoded “1,148“ count removed, real hit count + empty state; export path for saved files needs playtest |
+| Particle tab (lab, hidden) | no catalog in repo (`particles_index.json` missing), save = local JSON note | “2D approximation“, fabricated “37 categories/2,370 effects“ + “live WebGL“ removed, empty state without catalog, save labeled “local only, no in-game effect“, canvas empty without effect |
+| Shader/PPE/SDK07 tab (lab, hidden) | overview only with index file (missing in repo), inspect/validate/compile 503 | preview badge + warning, fabricated counts (397/325) removed, controls disabled at 503, validator button disabled |
+| Landscape drawer + 5-layer patcher | 503 (`landscape`, `level_5layer_patcher`) | was already honestly disabled, stays |
+| xrAI navmesh builder, ActorEditor OGF patch, DDS/THM pipeline, PPE/.xr compiler | 503 | were already disabled, stay |
+| “Bake static 3D prop + CFORM“ | 503 (`static_prop_placer`) | **finding:** was active and promised baking; now disabled + labeled like the others |
+| Backend 503 only, no UI | `hom_snd_env`, `all_spawn_compiler` (inspect is real), `alao_lua_optimizer`, navmesh edit/verify | honest 503 responses, no fake success |
+| Service-not-loaded 503 | smart terrain/item cloner/grass/typechecker/presets (modules in repo) | only on import error, honest |
 
-**Empfehlung v0.2 (Entscheidung Nils, nichts gelöscht):**
-Drin/sichtbar: Core-Tabs 1–5 wie jetzt. LTX-Editor im Lab
-versteckt lassen, bis der Export-Weg im Playtest bewiesen ist.
-Raus aus der sichtbaren UI (Code behalten): Particle- und
-SDK07-Tabs, Landscape-Drawer und alle deaktivierten 503-Buttons
-— sie sind ehrlich beschriftet, kosten aber Vertrauen und
-Support-Fragen; als versteckte Lab-Flächen schaden sie nicht.
-Damit ist Blocker 5 aus Paket M entscheidungsreif: Scope =
-Core + ehrlich verstecktes Lab.
+**v0.2 recommendation (Nils' decision, nothing deleted):**
+In/visible: core tabs 1–5 as now. Keep LTX editor in lab
+hidden until export path proven in playtest.
+Out of visible UI (keep code): particle and
+SDK07 tabs, landscape drawer and all disabled 503 buttons
+— honestly labeled but cost trust and
+support questions; as hidden lab surfaces they do not harm.
+Thus blocker 5 from Package M is decision-ready: scope =
+core + honestly hidden lab.
 
-### Robustheit: Fuzz/Stress auf neue APIs
+### Robustness: fuzz/stress on new APIs
 
-- **Graph-Validierung war quadratisch:** Ein Eintrag mit 2.000
-  Knoten × 200 `compiled_into`-Records auf fehlende Knoten hing
-  > 10 s (Rescan aller Knoten pro Record + unbegrenzte
-  Problemliste). Jetzt O(1)-Set-Lookups, Cap 512 Records/Knoten,
-  Token-/Label-Caps, Problemliste bei 100 gedeckelt (mit
-  Weglass-Vermerk): derselbe Fuzz läuft in ~0,13 s.
-  `selected_id` als Liste crashte mit unhashable TypeError;
-  falsche Typen (Kind/Label/Graph-ID mit Whitespace) werden
-  jetzt als Probleme gemeldet statt zu crashen.
-- **Config-Index:** Referenz-Sets (Info/Dialog/Squad/Give-Task),
-  Sektionstabelle, Parents pro Sektion und die Skipped-Liste
-  waren unbegrenzt. Jetzt Caps (500k Sektionen/Refs, 64 Parents,
-  1.000 gespeicherte Skipped-Namen bei exakter Zählung); jeder
-  Cap-Treffer steht in `cap_reasons` und stuft die
-  Vollständigkeit ehrlich herab. Nicht-Text-Einträge und kaputte
-  VFS-Einträge (Größe kein Int, negative Größe, Nicht-Bytes)
-  werden übersprungen statt zu crashen.
-- **Persistenz/Gruppen:** siehe State-Hygiene oben; dazu
-  Fuzz-Payloads für Graph-Reset/Save (falsche Typen, String-
-  Confirm, Überlängen) und `group_assign`/`group_state`
-  (fehlende/fremde IDs, Über-Cap, Nicht-Bool) — alles ehrliche
-  Fehler ohne Mutation.
+- **Graph validation was quadratic:** one entry with 2,000
+  nodes × 200 `compiled_into` records hanging on missing nodes took
+  > 10 s (rescan all nodes per record + unlimited
+  problem list). Now O(1) set lookups, cap 512 records/node,
+  token/label caps, problem list capped at 100 (with
+  omission note): same fuzz runs in ~0.13 s.
+  `selected_id` as list crashed with unhashable TypeError;
+  wrong types (kind/label/graph ID with whitespace) are
+  now reported as problems instead of crashing.
+- **Config index:** reference sets (info/dialog/squad/give-task),
+  section table, parents per section and skipped list
+  were unbounded. Now caps (500k sections/refs, 64 parents,
+  1,000 stored skipped names at exact count); every
+  cap hit appears in `cap_reasons` and downgrades
+  completeness honestly. Non-text entries and broken
+  VFS entries (size not int, negative size, non-bytes)
+  skipped instead of crashing.
+- **Persistence/groups:** see state hygiene above; plus
+  fuzz payloads for graph reset/save (wrong types, string
+  confirm, overlength) and `group_assign`/`group_state`
+  (missing/foreign IDs, over cap, non-bool) — all honest
+  errors without mutation.
 
-### Sichtprüfung
+### Visual verification
 
-Headless Chromium (Playwright, SwiftShader), isolierte Studio-
-Kopie in `/tmp` (Repo-Zustand unberührt), Testdaten-Mount
-`new-levels-053`, Server nur 127.0.0.1:8798, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated studio
+copy in `/tmp` (repo state untouched), test data mount
+`new-levels-053`, server only 127.0.0.1:8798, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-n/`.
 
-- 3 Objekte platziert, 2 per Listen-Multi-Select gewählt
-  („Set Group (2)“, Auswahl-Label ehrlich), Gruppe `Base`
-  zugewiesen (`01`).
-- Filter `Base` → Hide: 3D-Kinder 3 → 1, Liste zeigt
-  `[hidden]`; Lock: Move/Delete verweigert mit Toast, Positionen
-  unverändert, Konsole loggt „editor-only, still exported“ (`02`).
-- **Reload:** Gruppen-State restored (`Base (2) [hidden]
-  [locked]` im Filter, weiter 1 3D-Kind) (`03`); Unlock/Unhide
-  über die Checkboxen → State leer, 3 3D-Kinder.
-- Particle-Tab: „no catalog in this build“, Save „local only“,
-  Preview-Notiz (`04`). SDK07: Preview-Badge, alle Controls
-  deaktiviert, ehrlicher 503-Text (`05`). Landscape-Drawer
-  deaktiviert mit Grund (`06`); Static-Prop/NavMesh/5-Layer-
-  Buttons deaktiviert (API-Check im QA-Ergebnis).
-- 0 Page-Errors; Responses ≥400 nur Textur-404 (Pillow fehlt in
-  der QA-Umgebung, wie Paket K/L) und der erwartete SDK07-503.
+- 3 objects placed, 2 selected via list multi-select
+  (“Set Group (2)“, selection label honest), group `Base`
+  assigned (`01`).
+- Filter `Base` → hide: 3D children 3 → 1, list shows
+  `[hidden]`; lock: move/delete refused with toast, positions
+  unchanged, console logs “editor-only, still exported“ (`02`).
+- **Reload:** group state restored (`Base (2) [hidden]
+  [locked]` in filter, still 1 3D child) (`03`); unlock/unhide
+  via checkboxes → state empty, 3 3D children.
+- Particle tab: “no catalog in this build“, save “local only“,
+  preview note (`04`). SDK07: preview badge, all controls
+  disabled, honest 503 text (`05`). Landscape drawer
+  disabled with reason (`06`); static-prop/navmesh/5-layer
+  buttons disabled (API check in QA result).
+- 0 page errors; responses ≥400 only texture 404 (Pillow missing in
+  QA environment, like packages K/L) and expected SDK07 503.
 
 ### Tests
 
-`tests/test_paket_n_groups_preview_robust.py` (17 Tests):
-Multi-Assign atomar + Undo/Redo + No-op, Batch-Verweigerung
-(fehlend/fremdes Level/leer/falscher Typ/Über-Cap) ohne
-Mutation, Hide/Lock persistiert + Reload + Level-Unabhängigkeit
-+ Default-Entfernung, Lock verweigert Move/Rotate/Update/
-Delete/Clear/Place/Assign ohne Mutation/Undo, Gruppen-State-
-Validierung + Pruning + Ungrouped, korrupter Gruppen-State wird
-sanitisiert/geprunt, Autosave-Payload-Gate, Preview-Wiring
-(keine Fake-Claims, deaktivierte 503-Buttons), Graph-Fuzz
-(unhashable/falsche Typen, compiled_into-Explosion gebunden,
-Reset/Save-Fuzz), Config-Index-Fuzz (Nicht-Text, Cap-Herab-
-stufung, Skipped-Zählung, VFS-Guards), Node-Suite inkl. neuer
-Gruppen-State-Helfer. Gesamtsuite: 528 → **545 grün**
-(1 env-gated Skip).
+`tests/test_paket_n_groups_preview_robust.py` (17 tests):
+multi-assign atomic + undo/redo + no-op, batch refusal
+(missing/foreign level/empty/wrong type/over cap) without
+mutation, hide/lock persisted + reload + level independence
++ default removal, lock refuses move/rotate/update/
+delete/clear/place/assign without mutation/undo, group state
+validation + pruning + ungrouped, corrupt group state
+sanitized/pruned, autosave payload gate, preview wiring
+(no fake claims, disabled 503 buttons), graph fuzz
+(unhashable/wrong types, compiled_into explosion bounded,
+reset/save fuzz), config index fuzz (non-text, cap downgrade,
+skipped count, VFS guards), node suite incl. new
+group state helpers. Full suite: 528 → **545 green**
+(1 env-gated skip).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Gruppen-Hierarchie und Multi-Move/Transform bewusst nicht
-gebaut (flach bleibt, aber jetzt mit Tiefe bei Auswahl/
-Sichtbarkeit/Sperre). Preview-Scope ist entscheidungsreif,
-aber die Entscheidung (Lab versteckt lassen vs. 503-Buttons aus
-der UI nehmen) liegt bei Nils. Index-Vollständigkeit, LTX-
-Export-Weg und Texturen brauchen weiter die echte Installation.
-Nächster Schritt unverändert: Playtest an Nils' Installation
-(Blocker 1 aus Paket M), danach Release-Paket (Bump + Build).
+Group hierarchy and multi-move/transform deliberately not
+built (flat stays, but now depth on selection/
+visibility/lock). Preview scope is decision-ready,
+but the decision (keep lab hidden vs. remove 503 buttons from
+UI) is Nils'. Index completeness, LTX
+export path and textures still need real installation.
+Next step unchanged: playtest on Nils' installation
+(blocker 1 from Package M), then release package (bump + build).
 
-## Paket O: Positions-Quantisierung + Ladezeit + Doku-Konsistenz (20.12.2026, Nacht)
+## Package O: Position quantization + load time + doc consistency (20 Dec 2026, night)
 
-### Entscheidung: Block-Quantisierung statt globalem Int16-Raster
+### Decision: block quantization instead of global int16 grid
 
-Offen aus Paket F: Positionen Float32 (Geom 54,1 MB + CFORM
-25,8 MB Promzone), Int16 gegen die Level-BBox = −40 MB bei
-~1,8 cm Schrittweite. Vermessen auf allen fünf New-Levels-Leveln
-(echte Payloads, Simulation vor dem Bau):
+Open from Package F: positions Float32 (geom 54.1 MB + CFORM
+25.8 MB Promzone), int16 against level BBox = −40 MB at
+~1.8 cm step. Measured on all five New Levels levels
+(real payloads, simulation before build):
 
-- **Globales Uint16-Raster verworfen:** Schrittweite 16,5–20,8 mm
-  (poselok_ug am größten), Fehler bis ~10 mm/Achse. Picking,
-  Terrain-Snap und Platzierung lesen genau diese Oberflächen —
-  1 cm Versatz ist für einen Editor mit 0,5-m-Grid-Snap zwar
-  unsichtbar, aber als Fundament unnötig ungenau.
-- **Per-Draw (Geom) verworfen:** mittlere Schrittweite 0,34 mm,
-  aber map-überspannende Foliage-Draws bis 16,4 mm; CFORM hat
-  gar keine Partition (Sektoren sind in allen fünf Leveln  durchgehend 0).
-- **Große feste Blöcke verworfen:** Vertex-Reihenfolge ist nach
-  Textur gruppiert, nicht räumlich — Blöcke ab 1.024 Verts sind
-  kaum besser als global.
-- **24-Bit global verworfen:** Fehler 0,04 mm, aber nur −20 MB
-  (Promzone) bei höherer Decode-Arbeit.
-- **Gebaut: Uint16 pro 64-Vertex-Block** gegen Block-Origin/
-  Scale (24-B-Parameter-Tabelle pro Block). Blöcke, deren
-  Schrittweite 2 mm überschreiten würde (Ausdehnung > 131 m)
-  oder die eine nicht-endliche Koordinate enthalten, werden roh
-  als Float32 gespeichert (Scale-Marker −1,−1,−1) — die
-  Fehlergrenze gilt damit für **jeden** Vertex: **≤ 1 mm/Achse**
-  (Simulation: max. 0,88–1,00 mm auf allen fünf Leveln, Roh-
-  Blöcke 0–9,9 % der Verts). Dekodiert wird im Frontend zurück
-  nach Float32; Picking/Snap/Platzierung sehen dieselben
-  Oberflächen wie vorher, versetzt um höchstens 1 mm.
+- **Global uint16 grid rejected:** step 16.5–20.8 mm
+  (poselok_ug largest), error up to ~10 mm/axis. Picking,
+  terrain snap and placement read exactly these surfaces —
+  1 cm offset is invisible for an editor with 0.5 m grid snap but
+  unnecessarily imprecise as a foundation.
+- **Per-draw (geom) rejected:** mean step 0.34 mm,
+  but map-spanning foliage draws up to 16.4 mm; CFORM has
+  no partition (sectors are 0 throughout on all five levels).
+- **Large fixed blocks rejected:** vertex order is grouped by
+  texture, not spatially — blocks from 1,024 verts are
+  barely better than global.
+- **24-bit global rejected:** error 0.04 mm, but only −20 MB
+  (Promzone) at higher decode cost.
+- **Built: uint16 per 64-vertex block** against block origin/
+  scale (24-byte parameter table per block). Blocks whose
+  step would exceed 2 mm (extent > 131 m)
+  or contain a non-finite coordinate are stored raw
+  as Float32 (scale marker −1,−1,−1) — the error bound holds for **every** vertex: **≤ 1 mm/axis**
+  (simulation: max. 0.88–1.00 mm on all five levels, raw
+  blocks 0–9.9% of verts). Decoded in frontend back
+  to Float32; picking/snap/placement see the same
+  surfaces as before, shifted by at most 1 mm.
 
-### Format GEO4/CFR3 + Fallbacks
+### Format GEO4/CFR3 + fallbacks
 
-**GEO4** (Magic `0x344F4547`, Flag Bit 1) = GEO3-Layout mit
-Positions-Parameter-Tabelle + Blockdaten statt Float32-
-Positionen; **CFR3** (Magic `0x33524643`) analog nach dem
-60-B-Header. Neuer C-Packer `pack_positions_u16_blocks` in
-`fast_cform.c` (`.so` neu gebaut und committet wie in Paket F).
-Generationen: GEO4/CFR3 (beide Packer-Sätze), GEO3/CFR2 (nur
-Paket-F-Packer, z. B. alte `fast_cform.dll` — Windows-DLL ist
-weiter nicht neu gebaut), GEO2/CFRM (keine Packer).
-`payload_decode.js` dekodiert alle drei Generationen per Magic,
-validiert Block-Tabelle (Origin endlich, Scale 0–0,1 m oder
-Roh-Marker) und alle Längen vor dem ersten Typed-Array-View;
-korrupte Tabellen/fehlendes Flag/Trunkierung werfen wie bisher
-einen klaren Fehler statt Müll zu rendern.
+**GEO4** (magic `0x344F4547`, flag bit 1) = GEO3 layout with
+position parameter table + block data instead of Float32
+positions; **CFR3** (magic `0x33524643`) analogously after
+60-byte header. New C packer `pack_positions_u16_blocks` in
+`fast_cform.c` (`.so` rebuilt and committed like Package F).
+Generations: GEO4/CFR3 (both packer sets), GEO3/CFR2 (only
+Package F packers, e.g. old `fast_cform.dll` — Windows DLL still
+not rebuilt), GEO2/CFRM (no packers).
+`payload_decode.js` decodes all three generations by magic,
+validates block table (finite origin, scale 0–0.1 m or
+raw marker) and all lengths before first TypedArray view;
+corrupt tables/missing flag/truncation throw clear errors as before
+instead of rendering garbage.
 
-| Größe (Promzone) | GEO3/CFR2 | GEO4/CFR3 |
+| Size (Promzone) | GEO3/CFR2 | GEO4/CFR3 |
 |---|---:|---:|
-| Geometrie-Payload | 124.558.538 B | **100.607.762 B** (−19 %) |
-| CFORM-Payload | 92.006.560 B | **80.879.932 B** (−12 %) |
-| Geom + CFORM | 216,6 MB | **181,5 MB** (−16 %) |
-| Geom + CFORM, alle 5 Level | 680,7 MB | **569,2 MB** (−111,5 MB) |
-| CFORM-Cache alle 5 Level | 282 MB (> 256-MB-Budget, Thrash) | **248 MB (passt)** |
-| Decode im Browser (SwiftShader) | Geom 86 ms / CFORM 31 ms (Paket F) | Geom 162 ms / CFORM 27 ms |
+| Geometry payload | 124,558,538 B | **100,607,762 B** (−19%) |
+| CFORM payload | 92,006,560 B | **80,879,932 B** (−12%) |
+| Geom + CFORM | 216.6 MB | **181.5 MB** (−16%) |
+| Geom + CFORM, all 5 levels | 680.7 MB | **569.2 MB** (−111.5 MB) |
+| CFORM cache all 5 levels | 282 MB (> 256 MB budget, thrash) | **248 MB (fits)** |
+| Decode in browser (SwiftShader) | geom 86 ms / CFORM 31 ms (Package F) | geom 162 ms / CFORM 27 ms |
 
-Ehrlich: Die Positions-Dekodierung kostet im Browser ~70 ms
-extra (4,5 Mio. Verts Promzone); gespart werden 35 MB Transfer
-+ Cache-RAM pro Level-Wechsel und das Cache-Thrashing beim
-Touren durch alle fünf Level. GPU-Upload bleibt Float32.
+Honestly: position decode costs ~70 ms extra in browser
+(4.5M verts Promzone); saved are 35 MB transfer
++ cache RAM per level switch and cache thrashing when
+touring all five levels. GPU upload stays Float32.
 
-CFORM-Indizes (44,8 MB Promzone) bleiben Uint32: Delta/Varint
-wäre gemessen ~13,7 MB, kostet aber Decode + Index-Validierung
-im Browser — als nächster Kandidat dokumentiert, nicht gebaut.
+CFORM indices (44.8 MB Promzone) stay uint32: delta/varint
+would measure ~13.7 MB but costs decode + index validation
+in browser — documented as next candidate, not built.
 
-### Ladezeit kalt/warm, alle fünf Level (diese VM, isolierte Kopie)
+### Cold/warm load time, all five levels (this VM, isolated copy)
 
-Methode: sequenzielle Requests wie das Frontend (CFORM, Geom,
-AI, Spawns, Splat, Atlas-Seiten), Server nur 127.0.0.1.
-Kalt = frischer Server + geleerter Mount-/Textur-Cache,
-warm = gleicher Server danach. Frontend lädt CFORM/Geom/AI/
-Spawns parallel, Atlas/Splat asynchron danach — die Summen
-sind also Obergrenzen, keine gefühlte Ladezeit.
+Method: sequential requests like frontend (CFORM, geom,
+AI, spawns, splat, atlas pages), server only 127.0.0.1.
+Cold = fresh server + cleared mount/texture cache,
+warm = same server afterward. Frontend loads CFORM/geom/AI/
+spawns in parallel, atlas/splat async after — totals
+are upper bounds, not perceived load time.
 
-| Level | Bytes vorher → nachher | kalt vorher → nachher | warm vorher → nachher |
+| Level | Bytes before → after | cold before → after | warm before → after |
 |---|---:|---:|---:|
-| bunker_a1 | 11,7 → 9,6 MB | 1,76 → 1,70 s | 0,20 → 0,12 s |
-| collaider | 87,4 → 73,4 MB | 17,95 → 18,21 s | 0,50 → 0,17 s |
-| grimwood | 94,7 → 79,1 MB | 7,11 → 5,79 s | 0,28 → 0,19 s |
-| poselok_ug | 301,7 → 257,0 MB | 20,83 → 20,54 s | 1,27 → 0,43 s |
-| promzona | 227,0 → 192,0 MB | 14,36 → 12,36 s | 1,08 → 0,25 s |
+| bunker_a1 | 11.7 → 9.6 MB | 1.76 → 1.70 s | 0.20 → 0.12 s |
+| collaider | 87.4 → 73.4 MB | 17.95 → 18.21 s | 0.50 → 0.17 s |
+| grimwood | 94.7 → 79.1 MB | 7.11 → 5.79 s | 0.28 → 0.19 s |
+| poselok_ug | 301.7 → 257.0 MB | 20.83 → 20.54 s | 1.27 → 0.43 s |
+| promzona | 227.0 → 192.0 MB | 14.36 → 12.36 s | 1.08 → 0.25 s |
 
-Engpässe ehrlich benannt: **Kalt** dominieren Erst-
-Materialisierung der Texturen/Level-Dateien aus den `.db0`
-(collaider-Atlas 2 Seiten ≈ 16 s, weil dort die Texturen
-wirklich im Paket liegen; promzona-Atlas ≈ 4,4 s, viele
-Basis-Texturen fehlen), Splat-Build 1,7–1,9 s, CFORM-Build
-inkl. Mount (poselok_ug ≈ 6 s, promzona ≈ 4,6–6,6 s,
-Messrauschen), erster Spawn-Parse ≈ 0,9 s. Die Quantisierung
-ändert kalt nichts Wesentliches. **Warm** war der Engpass
-Transfer + Cache-Eviction (CFORM aller fünf Level passte
-nicht ins 256-MB-Budget → Rebuilds 0,63–0,95 s); nachher
-0,12–0,43 s sequenziell serverseitig, dazu Browser-Decode
-(s. o.) und GPU-Upload.
+Bottlenecks named honestly: **cold** dominated by first
+materialization of textures/level files from `.db0`
+(collaider atlas 2 pages ≈ 16 s because textures
+really live in that package; promzona atlas ≈ 4.4 s, many
+base textures missing), splat build 1.7–1.9 s, CFORM build
+incl. mount (poselok_ug ≈ 6 s, promzona ≈ 4.6–6.6 s,
+measurement noise), first spawn parse ≈ 0.9 s. Quantization
+changes cold little materially. **Warm** bottleneck was
+transfer + cache eviction (CFORM of all five levels did not fit
+256 MB budget → rebuilds 0.63–0.95 s); afterward
+0.12–0.43 s sequential server-side, plus browser decode
+(see above) and GPU upload.
 
-**Fund + Fix (Ladezeit):** Addon-only-Installationen ohne
-`db/configs` (genau der New-Levels-Test-Mount) bekamen nie
-einen Mount-Versions-Marker — `ensure_core_configs_mounted`
-kehrte vorher zurück. `_mount_is_current()` blieb für immer
-False, also extrahierte und byte-verglich **jeder**
-`ensure_vfs_file`-/`ensure_vfs_level`-Zugriff bereits
-materialisierte Dateien erneut (Atlas-Wiederhol-Build
-collaider Seite 0: 4,7 s im Profil, davon 2,4 s Re-Extract
-von 207 Texturen). Jetzt wird der Marker auch ohne Core-
-Archive geschrieben (`core_archives: false`, damit ein
-veraltetes `system.ltx` einer Vorinstallation nicht als
-gemountete Core-Configs zählt); Wiederhol-Build danach
-1,70 s + 1,07 s für beide collaider-Seiten. Auf Nils'
-Vollinstallation (mit `db/configs`) ändert sich nichts.
-Verworfen: PNG-`compress_level` senken spart ~0,1 s pro
-Atlas/Splat bei +15 % Dateigröße — lohnt nicht.
+**Finding + fix (load time):** addon-only installs without
+`db/configs` (exactly the New Levels test mount) never got
+a mount version marker — `ensure_core_configs_mounted`
+returned early before. `_mount_is_current()` stayed
+false forever, so **every**
+`ensure_vfs_file`/`ensure_vfs_level` access re-extracted and byte-compared already
+materialized files (atlas repeat build
+collaider page 0: 4.7 s in profile, 2.4 s re-extract
+of 207 textures). Marker is now written even without core
+archives (`core_archives: false` so stale `system.ltx` from a prior install does not count as
+mounted core configs); repeat build afterward
+1.70 s + 1.07 s for both collaider pages. On Nils'
+full install (with `db/configs`) nothing changes.
+Rejected: lowering PNG `compress_level` saves ~0.1 s per
+atlas/splat at +15% file size — not worth it.
 
-### Doku-Konsistenz
+### Doc consistency
 
-Geprüft: `docs/AUDIT.md`, README, Handbook (Tab 5),
-CHANGELOG, INSTALL, `docs/promzone-base.md`, Server-Docstring,
-UI-Header. Gefunden + korrigiert:
+Checked: `docs/AUDIT.md`, README, handbook (tab 5),
+CHANGELOG, INSTALL, `docs/promzone-base.md`, server docstring,
+UI header. Found + fixed:
 
-- **Hartcodierte Fake-Counts in der UI:** „Levels (34)“ (mit
-  Addon-Leveln sind es 39) und „OGF 3D Models (12,186)“ standen
-  fest im Header und wurden nie aktualisiert — Zahlen entfernt
-  (EN/RU), die Listen selbst zeigen die echten Einträge.
-- **Handbook:** „all 103 loadscreen strings (ls_tip_1 to
-  ls_tip_100)“ widersprach sich selbst und hängt an den
-  gemounteten Configs — jetzt ohne erfundene Zahl, mit Verweis
-  aufs echte Badge. Gleicher Fix in der Tips-Panel-Beschreibung.
-- **CHANGELOG:** Unreleased-Sektion kannte die ganze
-  Performance-Arbeit (Paket D/E/F) nicht — neue Sektion
-  „Performance & level loading“ inkl. GEO4/CFR3 und
-  Fehlergrenze. README-Unreleased-Absatz entsprechend ergänzt.
-- **Server-Docstring:** veraltete Zählungen (34 Level, 4.093
-  Spawns, 1.148 LTX, 12.186 OGF) durch installationsabhängige
-  Formulierung ersetzt.
-- AUDIT-Kopf: Stand-Zeile nennt jetzt die Fortsetzung in den
-  Paketen A–O auf `refactor/phase1-6-hardening` (historische
-  Abschnitte unverändert). INSTALL/DISCLAIMER/promzone-base
-  waren konsistent (v0.1.1-Download vs. Unreleased getrennt).
+- **Hardcoded fake counts in UI:** “Levels (34)“ (with
+  addon levels it's 39) and “OGF 3D Models (12,186)“ fixed in
+  header and never updated — counts removed
+  (EN/RU), lists show real entries.
+- **Handbook:** “all 103 loadscreen strings (ls_tip_1 to
+  ls_tip_100)“ contradicted itself and depends on
+  mounted configs — now without fabricated count, pointing to
+  real badge. Same fix in tips panel description.
+- **CHANGELOG:** unreleased section did not know
+  performance work (packages D/E/F) — new section
+  “Performance & level loading“ incl. GEO4/CFR3 and
+  error bound. README unreleased paragraph updated likewise.
+- **Server docstring:** stale counts (34 levels, 4,093
+  spawns, 1,148 LTX, 12,186 OGF) replaced with installation-dependent
+  wording.
+- AUDIT header: status line now names continuation in
+  packages A–O on `refactor/phase1-6-hardening` (historical
+  sections unchanged). INSTALL/DISCLAIMER/promzone-base
+  were consistent (v0.1.1 download vs. unreleased separated).
 
-### Sichtprüfung
+### Visual verification
 
-Headless Chromium (Playwright, SwiftShader), isolierte
-Studio-Kopie außerhalb des Repos, Testdaten-Mount
-`new-levels-053`, Server nur 127.0.0.1:8799, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated
+studio copy outside repo, test data mount
+`new-levels-053`, server only 127.0.0.1:8799, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-o/`.
 
-- Promzona lädt mit GEO4/CFR3 (`geomPosPacked/cformPosPacked:
-  true`, Roh-Blöcke 3.661/2.500 wie simuliert, Bytes exakt wie
-  in der Messung), 3.736,0k Tris, Overview + Bahnhof texturiert
-  (`01`/`02`): keine Löcher, keine Risse, keine Farbverschiebung
-  gegenüber Paket F. „Levels“-Header ohne Fake-Zahl.
-- Objekt am Bahnhof platziert (y=30 eingegeben → auf
-  CFORM-Oberfläche y=−13,587 gesetzt), Snap-to-Ground danach
-  stabil bei −13,587 (`03`, Lauf 1), Cleanup gelöscht.
-- 0 Page-Errors. Responses ≥400 nur Atlas/Splat-404 des
-  ersten Laufs (Server-Python ohne Pillow, wie Paket K/L/N);
-  zweiter Lauf mit Pillow texturiert. Grenze ehrlich:
-  SwiftShader-Software-Rendering, keine FPS-Aussage für die
-  5600G-APU; Basis-Texturen fehlen im Test-Mount weiterhin.
+- Promzone loads with GEO4/CFR3 (`geomPosPacked/cformPosPacked:
+  true`, raw blocks 3,661/2,500 as simulated, bytes exactly as
+  measured), 3,736.0k tris, overview + station textured
+  (`01`/`02`): no holes, no cracks, no color shift
+  vs. Package F. “Levels“ header without fake count.
+- Object at station placed (y=30 entered → on
+  CFORM surface y=−13.587 set), snap-to-ground afterward
+  stable at −13.587 (`03`, run 1), cleanup deleted.
+- 0 page errors. Responses ≥400 only atlas/splat 404 on
+  first run (server Python without Pillow, like packages K/L/N);
+  second run with Pillow textured. Honest limit:
+  SwiftShader software rendering, no FPS claim for
+  5600G APU; base textures still missing in test mount.
 
 ### Tests
 
-`tests/test_paket_o_positions.py` (10 Tests): Block-Packer
-(Roh-Marker für breite/NaN-Blöcke, 1-mm-Grenze per
-Python-Decode, flacher Block, Einzel-Vertex, Packer-fehlt →
-None, Fehlerbudget-Konstanten), GEO4/CFR3-Header/Flags/Größen,
-Fallback-Generationen GEO3/CFR2 + GEO2/CFRM, Python-Encode →
-Node-Decode-Roundtrip inkl. NaN-Exaktheit und korrupter
-Block-Tabelle/Flag/Trunkierung (`payload_decode_node_test.js`
-erweitert), Frontend-Verdrahtung, Addon-Mount-Marker
-(Extrakt-Zähler: zweiter Zugriff ist Fast-Path).
-`tests/fast_cform_test.c`: NULL/NaN/Kapazität-Guards des neuen
-Packers unter ASan/UBSan. Paket-F-Tests pinnen jetzt explizit
-die GEO3/CFR2-Generation. Gesamtsuite: 545 → **555 grün**
-(1 env-gated Skip; zwei Last-Flakes unter parallelem
-SwiftShader — Parallel-Stress-Connection-Reset und
-Parser-Cap-Timing 6,2 s > 5 s — einzeln und im
-Wiederholungslauf grün, Muster wie Paket D).
+`tests/test_paket_o_positions.py` (10 tests): block packer
+(raw marker for wide/NaN blocks, 1 mm bound via
+Python decode, flat block, single vertex, packer missing →
+None, error budget constants), GEO4/CFR3 header/flags/sizes,
+fallback generations GEO3/CFR2 + GEO2/CFRM, Python encode →
+node decode roundtrip incl. NaN exactness and corrupt
+block table/flag/truncation (`payload_decode_node_test.js`
+extended), frontend wiring, addon mount marker
+(extract counter: second access is fast path).
+`tests/fast_cform_test.c`: NULL/NaN/capacity guards of new
+packer under ASan/UBSan. Package F tests now pin
+GEO3/CFR2 generation explicitly. Full suite: 545 → **555 green**
+(1 env-gated skip; two load flakes under parallel
+SwiftShader — parallel stress connection reset and
+parser cap timing 6.2 s > 5 s — single and rerun
+green, pattern like Package D).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-`fast_cform.dll` (Windows) neu bauen, damit auch dort
-GEO4/CFR3 statt GEO3/CFR2 serviert wird (Release-Paket).
-CFORM-Index-Varint (−31 MB Promzone gemessen) als nächster
-Payload-Kandidat mit Decode-/Validierungs-Kosten ehrlich
-abwägen. Kalt-Ladezeit bleibt Mount-/Atlas-IO; ein
-Textur-Materialisierungs-Fortschritt im UI wäre ehrlicher als
-jede weitere Format-Kompression. Nächster Schritt unverändert:
-Playtest an Nils' Installation (Blocker 1 aus Paket M —
-dort auch Ladezeit/FPS auf der 5600G und Bild mit
-Basis-Texturen), danach Release-Paket (Bump + Build + DLL).
+`fast_cform.dll` (Windows) rebuild so GEO4/CFR3 instead of GEO3/CFR2 is served there too (release package).
+CFORM index varint (−31 MB Promzone measured) as next
+payload candidate with decode/validation cost weighed
+honestly. Cold load time stays mount/atlas I/O; honest
+texture materialization progress in UI would beat
+further format compression. Next step unchanged:
+playtest on Nils' installation (blocker 1 from Package M —
+there also load time/FPS on 5600G and picture with
+base textures), then release package (bump + build + DLL).
 
-## Paket P: CFORM-Index-Varint (CFR4) + Kaltstart + Gesamt-Regression (20.12.2026, Nacht)
+## Package P: CFORM index varint (CFR4) + cold start + full regression (20 Dec 2026, night)
 
-### Entscheidung: Tri-Delta-Varint gebaut (verlustfrei)
+### Decision: tri-delta varint built (lossless)
 
-Offen aus Paket O: CFORM-Indizes 44,8 MB (Promzone, Uint32),
-Varint-Schätzung ~13,7 MB. Vor dem Bau auf allen fünf
-New-Levels-Leveln vermessen (echte CFR3-Payloads) und die
-JS-Decode-Kosten in Node auf dem echten Promzone-Indexstrom
-gebencht (Best-of-5, inkl. Bereichsvalidierung jedes Index):
+Open from Package O: CFORM indices 44.8 MB (Promzone, uint32),
+varint estimate ~13.7 MB. Before build measured on all five
+New Levels levels (real CFR3 payloads) and
+JS decode cost benchmarked in Node on real Promzone index stream
+(best-of-5, incl. range validation per index):
 
-| Schema | Promzone-Indizes | Decode (Node) |
+| Schema | Promzone indices | Decode (Node) |
 |---|---:|---:|
-| Uint32 roh (CFR3) | 44,83 MB | View, ~0 ms (Kopie 20–23 ms) |
-| Stream-Delta zigzag/LEB128 | 13,67 MB | ~127 ms |
-| **Tri-Delta (gebaut)** | **13,48 MB** | **~104 ms** |
-| Block-lokal Uint16 (512 Tris) | 23,76 MB | — (verworfen) |
-| zlib-6 auf Rohindizes (Referenz) | 13,96 MB | — (kein HTTP-gzip im Server) |
+| Uint32 raw (CFR3) | 44.83 MB | view, ~0 ms (copy 20–23 ms) |
+| Stream delta zigzag/LEB128 | 13.67 MB | ~127 ms |
+| **Tri-delta (built)** | **13.48 MB** | **~104 ms** |
+| Block-local uint16 (512 tris) | 23.76 MB | — (rejected) |
+| zlib-6 on raw indices (reference) | 13.96 MB | — (no HTTP gzip on server) |
 
-Tri-Delta: pro Kategorie (Prädiktor-Reset an jeder der 6
-Kategoriegrenzen) `d0 = i0 − prev_i0`, `d1 = i1 − i0`,
-`d2 = i2 − i0`, zigzag + unsigned LEB128. Verlustfrei — der
-Decoder stellt die exakten Uint32-Indizes wieder her (am echten
-Promzone-Strom bytegenau verifiziert), Sichtprüfung/Picking/Snap
-sehen also dieselben Oberflächen; der Preis ist ~104 ms Decode
-statt Zero-Copy-View, der Gewinn 31,4 MB weniger Payload und
-Cache-RAM pro Level.
+Tri-delta: per category (predictor reset at each of 6
+category boundaries) `d0 = i0 − prev_i0`, `d1 = i1 − i0`,
+`d2 = i2 − i0`, zigzag + unsigned LEB128. Lossless — decoder
+restores exact uint32 indices (verified byte-exact on real
+Promzone stream), so visual verification/picking/snap
+see the same surfaces; price is ~104 ms decode
+vs. zero-copy view, gain 31.4 MB less payload and
+cache RAM per level.
 
-**CFR4** (Magic `0x34524643`) = CFR3-Layout, aber statt
-Uint32-Indizes: Uint32-Sektionslänge + Varint-Strom + Padding
-auf 2-Byte-Grenze vor Materialien/Sektoren. Neuer C-Packer
-`pack_indices_delta_varint` in `fast_cform.c` (`.so` neu gebaut
-und committet wie Paket F/O; Windows-DLL weiter nicht neu
-gebaut). Generationen: CFR4 (alle Packer), CFR3 (kein
-Varint-Packer, z. B. alte DLL), CFR2, CFRM — `payload_decode.js`
-dekodiert alle per Magic, validiert Sektionslänge
-(3–15 B/Index), Varint-Länge (≤ 5 B), jeden Index in
-`[0, verts)` und exaktes Stromende; Korruption wirft einen
-klaren Fehler statt Müll zu rendern. Lehnt der Packer ab
-(Index ≥ Verts, Kategorie-Summe ≠ Faces), serviert der Encoder
-ehrlich CFR3 mit Warnung statt eines Streams, den der Decoder
-ablehnen würde.
+**CFR4** (magic `0x34524643`) = CFR3 layout but instead of
+uint32 indices: uint32 section length + varint stream + padding
+to 2-byte boundary before materials/sectors. New C packer
+`pack_indices_delta_varint` in `fast_cform.c` (`.so` rebuilt
+and committed like packages F/O; Windows DLL still not rebuilt).
+Generations: CFR4 (all packers), CFR3 (no
+varint packer, e.g. old DLL), CFR2, CFRM — `payload_decode.js`
+decodes all by magic, validates section length
+(3–15 B/index), varint length (≤ 5 B), every index in
+`[0, verts)` and exact stream end; corruption throws clear
+error instead of rendering garbage. If packer rejects
+(index ≥ verts, category sum ≠ faces), encoder
+honestly serves CFR3 with warning instead of a stream the decoder
+would reject.
 
-| CFORM-Payload | CFR3 | CFR4 |
+| CFORM payload | CFR3 | CFR4 |
 |---|---:|---:|
-| promzona | 80,88 MB | **49,52 MB** (−39 %) |
-| poselok_ug | ~109,1 MB | **66,75 MB** |
-| collaider | ~27,3 MB | **16,45 MB** |
-| grimwood | ~26,6 MB | **16,37 MB** |
-| bunker_a1 | ~4,0 MB | **2,39 MB** |
-| alle 5 (Cache-Fußabdruck) | ~248 MB | **~151 MB** |
+| promzona | 80.88 MB | **49.52 MB** (−39%) |
+| poselok_ug | ~109.1 MB | **66.75 MB** |
+| collaider | ~27.3 MB | **16.45 MB** |
+| grimwood | ~26.6 MB | **16.37 MB** |
+| bunker_a1 | ~4.0 MB | **2.39 MB** |
+| all 5 (cache footprint) | ~248 MB | **~151 MB** |
 
-Geom+CFORM Promzone damit 181,5 → ~150,1 MB (vor Paket F:
-350,8 MB). Voller CFR4-Decode in Node (Positionen + Varint):
+Geom+CFORM Promzone thus 181.5 → ~150.1 MB (before Package F:
+350.8 MB). Full CFR4 decode in Node (positions + varint):
 ~124 ms.
 
-### Kaltstart: Atlas/Splat/Materialisierung vermessen + gefixt
+### Cold start: atlas/splat/materialization measured + fixed
 
-Methode wie Paket O (isolierte Kopie, frische Caches, Requests
-wie das Frontend parallel: CFORM/Geom/AI/Spawns, danach
-Splat+Atlas-Seiten parallel; Server nur 127.0.0.1):
+Method like Package O (isolated copy, fresh caches, requests
+like frontend parallel: CFORM/geom/AI/spawns, then
+splat+atlas pages parallel; server only 127.0.0.1):
 
-| Kalt | vorher | nachher |
+| Cold | before | after |
 |---|---:|---:|
-| collaider Texturen (Splat+2 Atlas-Seiten) | 13,93 s | **7,46 s** |
-| promzona Texturen (Splat+3 Atlas-Seiten) | 5,38 s | **3,28 s** |
-| promzona Splat allein | 1,83 s | 1,08–1,13 s |
-| Atlas-Seite materialisiert, kein Disk-Cache | 1,85–1,95 s | 1,0–1,25 s |
-| Splat-Build materialisiert | 1,99 s | 0,96 s |
-| Warm (gleicher Server) | 0,2–0,3 s Main | unverändert |
+| collaider textures (splat+2 atlas pages) | 13.93 s | **7.46 s** |
+| promzona textures (splat+3 atlas pages) | 5.38 s | **3.28 s** |
+| promzona splat alone | 1.83 s | 1.08–1.13 s |
+| atlas page materialized, no disk cache | 1.85–1.95 s | 1.0–1.25 s |
+| splat build materialized | 1.99 s | 0.96 s |
+| warm (same server) | 0.2–0.3 s main | unchanged |
 
-Vier Ursachen, vier Fixes:
+Four causes, four fixes:
 
-1. **Materialisierung war global serialisiert.** Der
-   `_MOUNT_LOCK` hielt auch die Archiv-Extraktion
-   *verschiedener* Dateien — der eigentliche Kalt-Engpass
-   (parallele Tile-Vorbereitung allein änderte collaider kalt
-   gar nichts: 13,9 → 14,0 s). Extraktion ist thread-sicher
-   (eigene File-Handles/Puffer), also serialisiert
-   `_materialize_entry` jetzt pro Ziel über 64 gestreifte
-   Locks: gleiche Datei = gleicher Stripe (kein
-   Doppel-Extract/Backup-Rennen, per Test gezählt),
-   verschiedene Dateien extrahieren parallel. Mount-Repair und
-   Batch-Mounts (Core-Configs/ganzes Level) bleiben unter dem
-   globalen Lock; Lock-Ordnung Mount → Stripe, nie umgekehrt.
-2. **Atlas-Tiles sequenziell.** Vorbereitung (Resolve +
-   Materialisieren + DDS-Decode + Resize) jetzt parallel mit
-   hartem Cap `min(4, CPUs)`, globalem Semaphor über parallele
-   Seiten-Requests hinweg; Paste bleibt sequenziell in
-   Tile-Reihenfolge — Atlas-PNGs byteidentisch zum sequenziellen
-   Bau (Größen/Hash geprüft). Ein Tile-Fehler lässt jetzt nur
-   sein Tile grau statt die ganze Seite zu killen.
-3. **`resolve_dds_path` verwarf die Ensure-Rückgaben** und
-   leitete jeden Kandidaten neu über `_contained()`/
-   `Path.resolve()` her (~0,47 s einer 1,9-s-Atlas-Seite im
-   Profil). Fast-Path über die bereits materialisierten Ziele
-   in gleicher Prioritätsordnung — nur für Kleinschreib-Namen,
-   damit eine Original-Case-Loose-Datei weiter gewinnt;
-   Miss fällt unverändert in den vollen Scan.
-4. **Splat-PNG mit Default-`compress_level=6`** war 1,08 s der
-   1,99 s Splat-Build (2048², profiliert; Paket O hatte nur
-   Atlas/Splat pauschal ~0,1 s geschätzt). Jetzt Level 2 wie
-   der Atlas: 0,25 s Encode, +18 % Bytes (3,69 → 4,35 MB),
-   einmalig kalt, danach Disk-Cache, Pixel identisch.
+1. **Materialization was globally serialized.** The
+   `_MOUNT_LOCK` also held archive extraction of
+   *different* files — the real cold bottleneck
+   (parallel tile prep alone changed collaider cold
+   not at all: 13.9 → 14.0 s). Extraction is thread-safe
+   (own file handles/buffers), so
+   `_materialize_entry` now serializes per target over 64 striped
+   locks: same file = same stripe (no
+   double extract/backup race, counted in test),
+   different files extract in parallel. Mount repair and
+   batch mounts (core configs/whole level) stay under
+   global lock; lock order mount → stripe, never reversed.
+2. **Atlas tiles sequential.** Prep (resolve +
+   materialize + DDS decode + resize) now parallel with
+   hard cap `min(4, CPUs)`, global semaphore across parallel
+   page requests; paste stays sequential in
+   tile order — atlas PNGs byte-identical to sequential
+   build (sizes/hash checked). One tile error now only
+   grays its tile instead of killing the whole page.
+3. **`resolve_dds_path` discarded ensure returns** and
+   re-derived every candidate via `_contained()`/
+   `Path.resolve()` (~0.47 s of a 1.9 s atlas page in
+   profile). Fast path over already materialized targets
+   in same priority order — lowercase names only so
+   original-case loose file still wins;
+   miss falls through to full scan unchanged.
+4. **Splat PNG with default `compress_level=6`** was 1.08 s of
+   1.99 s splat build (2048², profiled; Package O only
+   estimated atlas/splat ~0.1 s). Now level 2 like
+   atlas: 0.25 s encode, +18% bytes (3.69 → 4.35 MB),
+   once cold, then disk cache, pixels identical.
 
-Frontend: Splat-Fetch/-Build startet jetzt parallel zu den
-Haupt-Payloads statt nach CFORM-Decode+Normalen+UV-Loop;
-Geom-Decode + Atlas-Seiten-Loads starten vor Winding-Fix/
-`computeVertexNormals`/UV-Loop statt erst in der
-Kategorie-Schleife — die Server-Build-Latenz überlappt jetzt
-die Main-Thread-Arbeit statt sich seriell anzuhängen.
-**Ehrliche Fortschrittsanzeige:** Die Meta-Zeile nennt Phase
-(Level-Daten → Meshes bauen), verstrichene Sekunden und die
-Zahl ausstehender Texturen („loading textures (N pending,
-Xs)…“ an der finalen Meta), bis die letzte Atlas-/Splat-
-Textur da ist oder ehrlich fehlschlug; kein Fake-Prozentwert
-mehr („Loading 100 % …“ entfernt). Timer stoppt im Erfolgs-
-und Fehlerpfad.
+Frontend: splat fetch/build now starts parallel to main
+payloads instead of after CFORM decode+normals+UV loop;
+geom decode + atlas page loads start before winding fix/
+`computeVertexNormals`/UV loop instead of only in
+category loop — server build latency now overlaps
+main-thread work instead of serial append.
+**Honest progress:** meta line names phase
+(level data → build meshes), elapsed seconds and count of
+pending textures (“loading textures (N pending,
+Xs)…“ on final meta) until last atlas/splat
+texture arrives or honestly failed; no fake percent
+(“Loading 100% …“ removed). Timer stops on success
+and error paths.
 
-Ehrlich bleibt: Kalt dominiert weiter die Erst-Materialisierung
-aus den `.db0` (collaider-Atlas-Seite kalt ~7,5 s); Main-Wall
-kalt (Level-Dateien + Payload-Builds) schwankt messbedingt
-(promzona 5,6–7,4 s) und wurde nicht angefasst.
+Still honest: cold still dominated by first materialization
+from `.db0` (collaider atlas page cold ~7.5 s); main-wall
+cold (level files + payload builds) varies with measurement
+(promzona 5.6–7.4 s) and was not touched.
 
-### Gesamt-Regression (Stichprobe)
+### Full regression (sample)
 
-Volle Suite: **570 grün** (1 env-gated Skip), vorher 555.
-Stichprobe explizit: QA-Fälle (`test_qa_fixes_20261220`),
-Basis-Export-Gate (`test_promzone_base` + `test_export_security`),
-Graph-Persistenz/-Reset (Paket L/M), Gruppen (Paket N),
-typisierte Pins (Paket H), Quest-Blueprint (Paket G):
-119 Tests grün.
+Full suite: **570 green** (1 env-gated skip), was 555.
+Sample explicit: QA cases (`test_qa_fixes_20261220`),
+base export gate (`test_promzone_base` + `test_export_security`),
+graph persistence/reset (packages L/M), groups (Package N),
+typed pins (Package H), quest blueprint (Package G):
+119 tests green.
 
-### Sichtprüfung
+### Visual verification
 
-Headless Chromium (Playwright, SwiftShader), isolierte
-Studio-Kopie außerhalb des Repos, Testdaten-Mount
-`new-levels-053`, Server nur 127.0.0.1, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated
+studio copy outside repo, test data mount
+`new-levels-053`, server only 127.0.0.1, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-p/`.
 
-- collaider kalt: Fortschritts-Meta sichtbar („Loading
+- collaider cold: progress meta visible (“Loading
   collaider: level data (CFORM, geometry, AI, spawns) (0.5s,
-  1 texture(s) pending)…“, `01`), danach texturiert mit
-  finaler Meta ohne Pending-Note (`02`).
-- promzona CFR4: Overview texturiert, keine Löcher/Risse/
-  Farbverschiebung gegenüber Paket O (`03`); Objekt am Bahnhof
-  platziert → Konsole „Placed … at (-154.0, -13.587, 22.0)“ —
-  exakt die Paket-O-Snap-Höhe, Picking/Snap auf den
-  Varint-Indizes also identisch (`04`).
-- Ehrliche Grenzen: Ein erster QA-Lauf mit Python ohne Pillow
-  (Atlas 404, grau) wurde verworfen; Platzieren/Snap brauchte
-  pausierte Render-Schleife, sonst hungerte SwiftShader die
-  Evaluates aus; das abschließende Cleanup-Delete lief in ein
-  SwiftShader-Timeout und ist **nicht** bestätigt (nur
-  Scratch-Kopie betroffen, Repo unberührt). Keine FPS-Aussage
-  für die 5600G-APU.
+  1 texture(s) pending)…“, `01`), then textured with
+  final meta without pending note (`02`).
+- promzona CFR4: overview textured, no holes/cracks/
+  color shift vs. Package O (`03`); object at station
+  placed → console “Placed … at (-154.0, -13.587, 22.0)“ —
+  exactly Package O snap height, picking/snap on
+  varint indices identical (`04`).
+- Honest limits: first QA run with Python without Pillow
+  (atlas 404, gray) discarded; place/snap needed
+  paused render loop or SwiftShader starved
+  evaluates; final cleanup delete hit
+  SwiftShader timeout and is **not** confirmed (only
+  scratch copy affected, repo untouched). No FPS claim
+  for 5600G APU.
 
 ### Tests
 
-`tests/test_paket_p_cform_varint_coldstart.py` (15 Tests):
-Varint-Roundtrip exakt inkl. Kategorie-Reset (Python-
-Referenzdecoder), Ablehnung bei Index ≥ Verts/falscher
-Kategorie-Summe/0-Faces, Packer-fehlt → None, CFR4-Magic +
-kleiner als CFR3, Fallback-Generationen CFR3/CFR2/CFRM,
-Out-of-Range → CFR3-Fallback, Python-Encode → Node-Decode-
-Roundtrip inkl. Korruption (absurde Sektionslänge, Trailing-
-Byte, Out-of-Range-Delta, 6-Byte-Varint, Trunkierung;
-`payload_decode_node_test.js` erweitert), Frontend-Wiring
-(Index-Stats, Splat-Prefetch vor Haupt-Fetch, Atlas-Start vor
-`computeVertexNormals`, Pending-Anzeige, kein Fake-100 %),
-Atlas-Worker-Cap, parallele Tiles in Reihenfolge (dominante
-Farbe pro Slot, Missing-Tile grau), Resolve-Fast-Path ohne
-Kandidaten-Scan, Mixed-Case behält Voll-Scan,
-Parallel-Materialisierung (24 Dateien × 2 gleichzeitig =
-24 Extracts, Inhalte exakt), Splat-PNG-Level.
-`tests/fast_cform_test.c`: NULL/Zero/Kategorie-Summe/OOB/
-Kapazität-Guards + Zigzag-Bytes des neuen Packers unter
-ASan/UBSan. Paket-O-Tests pinnen jetzt explizit die
-CFR3-Generation. Gesamtsuite: 555 → **570 grün**
-(1 env-gated Skip).
+`tests/test_paket_p_cform_varint_coldstart.py` (15 tests):
+varint roundtrip exact incl. category reset (Python
+reference decoder), rejection at index ≥ verts/wrong
+category sum/0 faces, packer missing → None, CFR4 magic +
+smaller than CFR3, fallback generations CFR3/CFR2/CFRM,
+out-of-range → CFR3 fallback, Python encode → node decode
+roundtrip incl. corruption (absurd section length, trailing
+byte, out-of-range delta, 6-byte varint, truncation;
+`payload_decode_node_test.js` extended), frontend wiring
+(index stats, splat prefetch before main fetch, atlas start before
+`computeVertexNormals`, pending display, no fake 100%),
+atlas worker cap, parallel tiles in order (dominant
+color per slot, missing tile gray), resolve fast path without
+candidate scan, mixed case keeps full scan,
+parallel materialization (24 files × 2 simultaneous =
+24 extracts, contents exact), splat PNG level.
+`tests/fast_cform_test.c`: NULL/zero/category sum/OOB/
+capacity guards + zigzag bytes of new packer under
+ASan/UBSan. Package O tests now pin
+CFR3 generation explicitly. Full suite: 555 → **570 green**
+(1 env-gated skip).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-`fast_cform.dll` (Windows) neu bauen, damit auch dort
-GEO4/CFR4 statt GEO3/CFR2 serviert wird (Release-Paket) —
-die Fallbacks sind getestet, aber Windows bekommt die
-Ersparnis erst mit neuer DLL. Kaltstart-Rest: Batch-Mounts
-(Core-Configs/ganzes Level) laufen weiter seriell unter dem
-Mount-Lock; Geom-Payload (100,6 MB Promzone) ist jetzt der
-größte Einzelposten. Nächster Schritt unverändert: Playtest
-an Nils' Installation (Blocker 1 aus Paket M — dort auch
-Ladezeit/FPS auf der 5600G und Bild mit Basis-Texturen),
-danach Release-Paket (Bump + Build + DLL).
+`fast_cform.dll` (Windows) rebuild so GEO4/CFR4 instead of GEO3/CFR2 is served there too (release package) —
+fallbacks tested but Windows gets savings only with new DLL. Cold-start remainder: batch mounts
+(core configs/whole level) still serial under
+mount lock; geom payload (100.6 MB Promzone) is now the
+largest single item. Next step unchanged: playtest
+on Nils' installation (blocker 1 from Package M — there also
+load time/FPS on 5600G and picture with base textures),
+then release package (bump + build + DLL).
 
-## Paket Q: Geom-Payload (GEO5) + Batch-Mounts + Abschluss-Checkpoint (20.12.2026, Nacht)
+## Package Q: Geom payload (GEO5) + batch mounts + final checkpoint (20 Dec 2026, night)
 
-### Geom-Payload vermessen und verlustfrei reduziert (GEO5)
+### Geom payload measured and reduced losslessly (GEO5)
 
-Offen aus Paket P: Geom-Payload 100,6 MB (Promzone) größter
-Einzelposten. Vor dem Bau alle fünf New-Levels-Level vermessen
-(echte GEO4-Payloads, isolierte Kopie): Promzone 4.507.812
-Verts, 14.627.943 Indizes, 7.515 Draws; Sektionen Positionen
-30,1 MB (Tabelle 1,7 + Daten 28,5), Indizes lokal Uint16
-29,3 MB, UV 18,0 MB, Normalen 13,5 MB, aTile 9,0 MB, Gruppen-
-JSON 0,6 MB.
+Open from Package P: geom payload 100.6 MB (Promzone) largest
+single item. Before build all five New Levels levels measured
+(real GEO4 payloads, isolated copy): Promzone 4,507,812
+verts, 14,627,943 indices, 7,515 draws; sections positions
+30.1 MB (table 1.7 + data 28.5), indices local uint16
+29.3 MB, UV 18.0 MB, normals 13.5 MB, aTile 9.0 MB, groups
+JSON 0.6 MB.
 
-Zwei verlustfreie Kandidaten gebaut, Rest verworfen:
+Two lossless candidates built, rest rejected:
 
-- **aTile-Sektion gestrichen.** aTile ist pro Draw konstant (der
-  Extraktor leitet es nur aus dem Tile-Index ab) und auf allen
-  fünf Leveln byteidentisch zu dem, was `groupsMeta` impliziert
-  (`tile_idx & 255` → Spalte, 15−Zeile). Der Encoder verifiziert
-  diese Identität bytegenau, bevor er die Sektion streicht;
-  weicht sie ab (oder fehlt `tile_idx`), bleibt es GEO4. Der
-  Decoder baut aTile aus der Meta exakt wieder auf.
-- **Indizes Delta/Varint pro Draw** (Paket-P-Packer wieder-
-  verwendet, Kategorien = Draws, Prädiktor-Reset pro Draw,
-  globale Indizes): Promzone 29,3 → 16,9 MB. Kein neues
-  C-Symbol, also keine neue DLL-Anforderung. Der lokale-
-  Uint16-Packer läuft vorher als Validator (jeder Index in
-  seiner Draw-Range, Draw ≤ 65.536 Verts) — der Varint-Packer
-  kennt nur Face-Counts und könnte das nicht prüfen; ohne
-  diesen Beweis würde der Decoder die Payload zu Recht
-  ablehnen. GEO5 nur, wenn es die Payload auch wirklich
-  verkleinert, sonst GEO4.
+- **aTile section stripped.** aTile is constant per draw (extractor
+  derives it only from tile index) and on all
+  five levels byte-identical to what `groupsMeta` implies
+  (`tile_idx & 255` → column, 15−row). Encoder verifies
+  this identity byte-exact before stripping;
+  if it diverges (or `tile_idx` missing), stays GEO4. Decoder
+  rebuilds aTile from meta exactly.
+- **Indices delta/varint per draw** (Package P packer reused,
+  categories = draws, predictor reset per draw,
+  global indices): Promzone 29.3 → 16.9 MB. No new
+  C symbol, so no new DLL requirement. Local
+  uint16 packer runs first as validator (every index in
+  its draw range, draw ≤ 65,536 verts) — varint packer
+  only knows face counts and could not check that; without
+  this proof decoder would rightly
+  reject payload. GEO5 only if payload actually
+  shrinks, else GEO4.
 
-**GEO5** (Magic `0x354F4547`, Flags Positionen+Varint) = GEO4
-ohne aTile-Sektion, Indizes als Uint32-Sektionslänge +
-Varint-Strom. Generationen: GEO5 (alle Packer + verifiziertes
-aTile), GEO4 (kein Varint-Packer / aTile weicht ab / kein
-Schrumpfen), GEO3, GEO2 — Decoder per Magic, strikte
-Flag-Sets pro Generation, Sektionslänge (1–5 B/Index),
-Varint-Länge (≤ 5 B), jeder Index in seiner Draw-Range,
-exaktes Stromende; Korruption wirft statt Müll zu rendern.
+**GEO5** (magic `0x354F4547`, flags positions+varint) = GEO4
+without aTile section, indices as uint32 section length +
+varint stream. Generations: GEO5 (all packers + verified
+aTile), GEO4 (no varint packer / aTile diverges / no
+shrink), GEO3, GEO2 — decoder by magic, strict
+flag sets per generation, section length (1–5 B/index),
+varint length (≤ 5 B), every index in its draw range,
+exact stream end; corruption throws instead of rendering garbage.
 
-| Geom-Payload | GEO4 | GEO5 |
+| Geom payload | GEO4 | GEO5 |
 |---|---:|---:|
-| promzona | 100,61 MB | **79,25 MB** (−21 %) |
-| poselok_ug | 134,96 MB | **105,80 MB** |
-| collaider | 35,69 MB | **28,44 MB** |
-| grimwood | 44,79 MB | **35,57 MB** |
-| bunker_a1 | 5,27 MB | **4,24 MB** |
-| alle 5 | 321,3 MB | **253,3 MB** (−68 MB) |
+| promzona | 100.61 MB | **79.25 MB** (−21%) |
+| poselok_ug | 134.96 MB | **105.80 MB** |
+| collaider | 35.69 MB | **28.44 MB** |
+| grimwood | 44.79 MB | **35.57 MB** |
+| bunker_a1 | 5.27 MB | **4.24 MB** |
+| all 5 | 321.3 MB | **253.3 MB** (−68 MB) |
 
-Geom+CFORM Promzone damit ~150,1 → ~128,8 MB (vor Paket F:
-350,8 MB). Preis ehrlich: Node-Decode der echten Promzone-
-Payload Best-of-5 152 ms statt 109 ms GEO4 (+43 ms; der
-Varint-Strom allein ~127 ms inkl. Range-Validierung, GEO4
-expandiert dafür 14,6 Mio. lokale Indizes). Dekodierte
-Indizes, aTile, Positionen, UVs und Normalen GEO5 vs. GEO4
-byte-/wertidentisch verifiziert — Sichtprüfung, Picking und
-Snap sehen dieselben Oberflächen.
+Geom+CFORM Promzone thus ~150.1 → ~128.8 MB (before Package F:
+350.8 MB). Honest price: Node decode of real Promzone
+payload best-of-5 152 ms vs. 109 ms GEO4 (+43 ms; varint
+stream alone ~127 ms incl. range validation, GEO4
+expands 14.6M local indices). Decoded
+indices, aTile, positions, UVs and normals GEO5 vs. GEO4
+byte/value verified identical — visual verification, picking and
+snap see the same surfaces.
 
-Verworfen mit Messung: Oktaeder-Normalen (−4,5 MB, aber
-Winkelfehler + Shader-Änderung für den kleinsten Gewinn);
-zlib-Sektionen (UV 18,0 → 4,8 MB, Normalen 13,5 → 4,5 MB,
-Indizes 29,3 → 9,7 MB Referenzwerte — deutlich kleiner, aber
-der Decoder ist synchron und `DecompressionStream` würde ihn
-asynchron machen; das ist ein größerer Eingriff als ein
-Checkpoint-Paket tragen sollte, Kandidat für nach v0.2);
-Draw-Merge (Gruppen mergen bereits pro Textur/Seite, Draws
-tragen Picking-Meta, JSON nur 0,6 MB); UV/Normalen feiner
-quantisieren (ändert Bild ohne Not, Gewinn klein gegen GEO5).
+Rejected with measurement: octahedron normals (−4.5 MB, but
+angle error + shader change for smallest gain);
+zlib sections (UV 18.0 → 4.8 MB, normals 13.5 → 4.5 MB,
+indices 29.3 → 9.7 MB reference — much smaller, but
+decoder is synchronous and `DecompressionStream` would make it
+async; bigger change than a
+checkpoint package should carry, candidate after v0.2);
+draw merge (groups already merge per texture/page, draws
+carry picking meta, JSON only 0.6 MB); finer UV/normal
+quantization (changes image without need, small gain vs. GEO5).
 
-**Fund zur Windows-DLL (korrigiert Paket O/P):** Die
-eingecheckte `fast_cform.dll` (v0.1.0) exportiert nur
-`build_cform_multilayer`, `extract_level_geom_draws` und
-`find_nearest_ai_node` — keine Packer. Windows serviert damit
-aktuell GEO2/CFRM, nicht GEO3/CFR2, wie in Paket O/P
-formuliert. Die Fallbacks sind getestet; die gesamte
-Payload-Ersparnis (GEO5/CFR4) kommt auf Windows erst mit neu
-gebauter DLL (Blocker 2 in der Release-Checkliste).
+**Windows DLL finding (corrected packages O/P):** checked-in
+`fast_cform.dll` (v0.1.0) exports only
+`build_cform_multilayer`, `extract_level_geom_draws` and
+`find_nearest_ai_node` — no packers. Windows therefore
+serves GEO2/CFRM currently, not GEO3/CFR2 as packages O/P
+stated. Fallbacks tested; full
+payload savings (GEO5/CFR4) on Windows only with newly
+built DLL (blocker 2 in release checklist).
 
-### Batch-Mounts parallelisiert
+### Batch mounts parallelized
 
-Core-Configs- und Level-Mount extrahierten strikt seriell
-unter dem Mount-Lock. Jetzt läuft die Extraktion/Kopie
-innerhalb des Batchs parallel (`_MountBatch` in
-`db0_vfs.py`): Worker-Cap `min(4, CPUs)`, globales Semaphor
-über parallele Batch-Mounts hinweg. Planung bleibt seriell
-unter dem Mount-Lock — Budget-Buchhaltung (gezählt werden
-weiter tatsächlich geschriebene Bytes, Chunk für Chunk mit
-128 Jobs, damit die historische Budget-Semantik und die
-Archiv-Override-Reihenfolge über Chunk-Grenzen erhalten
-bleiben), Mount-Repair, Ziel-Dedupe (ohne Refresh gewinnt das
-erste Archiv, mit Refresh das letzte, wie seriell), Marker-/
-Memo-Semantik unverändert. Gepackte Level-Dateien sind vor
-der Loose-Phase auf Platte (gepackt gewinnt wie bisher).
-Fehler ehrlich: pro Datei geloggt, erster Fehler nach dem
-Chunk propagiert, kein Erfolgs-Marker/Memo bei Fehlschlag,
-bereits geschriebene Dateien bleiben (wie beim seriellen
-Abbruch).
+Core configs and level mount extracted strictly serial
+under mount lock. Extraction/copy within the batch now parallel (`_MountBatch` in
+`db0_vfs.py`): worker cap `min(4, CPUs)`, global semaphore
+across parallel batch mounts. Planning stays serial
+under mount lock — budget accounting (still counts
+bytes actually written, chunk by chunk with
+128 jobs so historical budget semantics and
+archive override order across chunk boundaries preserved),
+mount repair, target dedupe (without refresh first archive wins,
+with refresh last, as serial), marker/
+memo semantics unchanged. Packed level files on disk before
+loose phase (packed wins as before).
+Errors honest: per file logged, first error after
+chunk propagates, no success marker/memo on failure,
+already written files remain (as on serial
+abort).
 
-Gemessen kalt (isolierte Kopie, Testdaten-Mount, inkl.
-VFS-Index beim ersten Level): promzona Level-Mount
-4,36 → 3,08 s, poselok_ug 5,9 → 4,33 s, collaider
-1,1 → 1,09 s (wenige Dateien, IO-gebunden); gemountete Bäume
-byteidentisch zum seriellen Stand. Core-Mount ist hier nicht
-messbar (Testdaten ohne `db/configs`), aber per Integrationstest
-mit gepacktem Fake-Archiv abgedeckt; auf Nils' Installation
-mit tausenden Config-Dateien ist der Gewinn zu erwarten und
-im Playtest zu notieren.
+Measured cold (isolated copy, test data mount, incl.
+VFS index on first level): promzona level mount
+4.36 → 3.08 s, poselok_ug 5.9 → 4.33 s, collaider
+1.1 → 1.09 s (few files, IO-bound); mounted trees
+byte-identical to serial state. Core mount not
+measurable here (test data without `db/configs`) but covered by integration test
+with packed fake archive; on Nils' installation
+with thousands of config files gain expected and
+to note in playtest.
 
-### Abschluss-Checkpoint-Vorbereitung
+### Final checkpoint prep
 
-- **Release-Checkliste neu:** `docs/RELEASE_CHECKLIST.md` —
-  offene Blocker (Playtest an Nils' Installation,
-  DLL-Neubau inkl. Export-Liste, Versions-Bump mit
-  Dateiliste, Archive + Gate, CI-Matrix), konkrete
-  Playtest-Schritte, Bump-/Build-/Veröffentlichungs-
-  Checklisten. Stand ehrlich **No-Go für Tag/Release** bis
-  Blocker abgehakt; Scope-Blocker aus Paket M ist seit
-  Paket N erledigt.
-- **Doku-Konsistenz final:** CHANGELOG-Unreleased um GEO5 +
-  Batch-Mounts ergänzt (Geom+CFORM ~129 MB), README-
-  Unreleased-Absatz auf Delta/Varint-Indizes allgemein
-  korrigiert, AUDIT-Kopf nennt Pakete A–Q. Versions-Strings
-  weiter konsistent `v0.1.1-alpha` / `0.1.1a0` (Bump ist
-  Release-Zeit, Liste in der Checkliste). Statisches
-  Release-Gate grün (136 getrackte Dateien vor diesem Paket;
-  mit Checkliste + Tests entsprechend mehr).
+- **New release checklist:** `docs/RELEASE_CHECKLIST.md` —
+  open blockers (playtest on Nils' installation,
+  DLL rebuild incl. export list, version bump with
+  file list, archives + gate, CI matrix), concrete
+  playtest steps, bump/build/publish
+  checklists. Status honestly **no-go for tag/release** until
+  blockers cleared; scope blocker from Package M done since
+  Package N.
+- **Final doc consistency:** CHANGELOG unreleased extended with GEO5 +
+  batch mounts (geom+CFORM ~129 MB), README
+  unreleased paragraph corrected to delta/varint indices in general,
+  AUDIT header names packages A–Q. Version strings
+  still `v0.2.0-alpha` / `0.2.0a0` on the experimental branch (bump list
+  in checklist). Static
+  release gate green (136 tracked files before this package;
+  with checklist + tests correspondingly more).
 
-### Sichtprüfung
+### Visual verification
 
-Headless Chromium (Playwright, SwiftShader), isolierte
-Studio-Kopie außerhalb des Repos, Testdaten-Mount
-`new-levels-053`, Server nur 127.0.0.1, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated
+studio copy outside repo, test data mount
+`new-levels-053`, server only 127.0.0.1, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-q/`.
 
-- Promzona lädt mit GEO5 (`geomBytes: 79247169`,
+- Promzone loads with GEO5 (`geomBytes: 79247169`,
   `geomIndexPacked/geomTileFromMeta: true`,
-  `geomIndexBytes: 16910913`, Decode 194 ms im Browser),
-  Overview texturiert (`01`): keine Löcher, keine Risse,
-  keine Farbverschiebung gegenüber Paket P — das aus der
-  Meta rekonstruierte aTile sitzt richtig.
-- Objekt am Bahnhof platziert → Konsole „Placed … at
-  (-154.0, -13.587, 22.0)“ (`02`), exakt die Paket-O/P-
-  Snap-Höhe; Cleanup gelöscht (3 → 2, die 2 waren Altlast
-  eines hängenden Laufs in der Scratch-Kopie).
-- 0 Page-Errors; einzige Response ≥400 `/api/qa_hold` 404
-  (QA-Probe). Ehrliche Grenzen: zwei frühere Läufe hingen
-  unter SwiftShader (Screenshot-Timeout bzw. Place-Evaluate
-  ohne pausierte Render-Schleife) und wurden verworfen; der
-  Kamera-Move für den Bahnhof-Shot griff nicht, `02` ist die
-  Overview mit Placed-Konsolenzeile. Keine FPS-Aussage für
-  die 5600G-APU; Basis-Texturen fehlen im Test-Mount weiter.
+  `geomIndexBytes: 16910913`, decode 194 ms in browser),
+  overview textured (`01`): no holes, no cracks,
+  no color shift vs. Package P — aTile reconstructed from
+  meta sits correctly.
+- Object at station placed → console “Placed … at
+  (-154.0, -13.587, 22.0)“ (`02`), exactly Package O/P
+  snap height; cleanup deleted (3 → 2, the 2 were leftover
+  from hung run in scratch copy).
+- 0 page errors; only response ≥400 `/api/qa_hold` 404
+  (QA probe). Honest limits: two earlier runs hung
+  under SwiftShader (screenshot timeout or place evaluate
+  without paused render loop) and were discarded; camera
+  move for station shot did not apply, `02` is overview with placed console line. No FPS claim for
+  5600G APU; base textures still missing in test mount.
 
 ### Tests
 
-`tests/test_paket_q_geom_batch_checkpoint.py` (21 Tests):
-GEO5-Header/Flags/Größe gegen GEO4, Fallbacks (aTile-
-Mismatch, fehlendes `tile_idx` behält Uint16, kein Varint-
-Packer → GEO4, kein Positions-Packer → GEO3, inakte Draws
-→ GEO4-Uint32, Cross-Draw-Index → GEO4, kein Schrumpfen →
-GEO4), Varint-Packer mit Draw-Kategorien (Roundtrip +
-Summen-Ablehnung), Python-Encode → Node-Decode-Roundtrip
-inkl. Korruption (absurde Sektionslänge, Trailing-Byte,
-Out-of-Draw-Delta, 6-Byte-Varint, falsche Flags,
-umbenanntes `tile_idx`, Trunkierung;
-`payload_decode_node_test.js` erweitert), Frontend-Wiring;
-Batch-Worker-Cap + echte Parallelität, Fehler-Ehrlichkeit
-(andere Jobs laufen, Fehler propagiert, geschriebene Bytes
-gezählt), Dedupe first/last-wins, Budget-Semantik
-(geplant vs. geschrieben), Core-Mount-Integration
-(Inhalte + Marker, Fehler → kein Marker), Level-Mount
-(gepackt gewinnt vor loose, Fehler → kein Ensured-Memo),
-Doku-Konsistenz (Checkliste/CHANGELOG/AUDIT). Paket-O-Tests
-pinnen jetzt explizit die GEO4-Generation. Gesamtsuite:
-570 → **591 grün** (1 env-gated Skip).
+`tests/test_paket_q_geom_batch_checkpoint.py` (21 tests):
+GEO5 header/flags/size vs. GEO4, fallbacks (aTile
+mismatch, missing `tile_idx` keeps uint16, no varint
+packer → GEO4, no position packer → GEO3, inactive draws
+→ GEO4 uint32, cross-draw index → GEO4, no shrink →
+GEO4), varint packer with draw categories (roundtrip +
+sum rejection), Python encode → node decode roundtrip
+incl. corruption (absurd section length, trailing byte,
+out-of-draw delta, 6-byte varint, wrong flags,
+renamed `tile_idx`, truncation;
+`payload_decode_node_test.js` extended), frontend wiring;
+batch worker cap + real parallelism, error honesty
+(other jobs run, error propagates, bytes written
+counted), dedupe first/last wins, budget semantics
+(planned vs. written), core mount integration
+(contents + marker, error → no marker), level mount
+(packed wins before loose, error → no ensured memo),
+doc consistency (checklist/CHANGELOG/AUDIT). Package O tests
+now pin GEO4 generation explicitly. Full suite:
+570 → **591 green** (1 env-gated skip).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert der Playtest an Nils' Installation (Blocker 1,
-Schritte in `docs/RELEASE_CHECKLIST.md` — dort auch
-Ladezeit/FPS auf der 5600G, Bild mit Basis-Texturen und
-Core-Mount-Zeit), danach Release-Paket (DLL-Neubau, Bump,
-Archive, CI). Payload-Restkandidat nach v0.2: zlib-Sektionen
-mit asynchronem Decoder. Kaltstart-Rest bleibt die
-Erst-Materialisierung aus den `.db0`.
+Still playtest on Nils' installation (blocker 1,
+steps in `docs/RELEASE_CHECKLIST.md` — there also
+load time/FPS on 5600G, picture with base textures and
+core mount time), then release package (DLL rebuild, bump,
+archives, CI). Payload remainder after v0.2: zlib sections
+with async decoder. Cold-start remainder stays first
+materialization from `.db0`.
 
-## Paket R: zlib verworfen (Messung) + DLL-Build-Vorbereitung + Security-Audit (20.12.2026, Nacht)
+## Package R: zlib rejected (measurement) + DLL build prep + security audit (20 Dec 2026, night)
 
-### zlib-Payload-Sektionen: gemessen und verworfen
+### zlib payload sections: measured and rejected
 
-Offen aus Paket Q: zlib-Sektionen wären deutlich kleiner, aber
-der Decoder ist synchron; `DecompressionStream` würde ihn
-asynchron machen. Paket R hat das end-to-end an den echten
-Promzone-Payloads gemessen (GEO5 79,2 MB + CFR4 49,5 MB =
-128,8 MB), statt zu schätzen:
+Open from Package Q: zlib sections would be much smaller but
+decoder is synchronous; `DecompressionStream` would make it
+async. Package R measured end-to-end on real
+Promzone payloads (GEO5 79.2 MB + CFR4 49.5 MB =
+128.8 MB) instead of estimating:
 
-- Größe: zlib Level 1 → 59,2 MB (45,9 %/46,1 %), Level 6 →
-  55,9 MB. Server-Kompression kalt +2,1 s (Level 1, beide
-  Payloads; Level 6 +3,7 s), Python-Dekompression 0,61 s.
-- Browser (Headless Chromium, Loopback, beide Payloads parallel,
-  `fetch` + `arrayBuffer`, Median aus 5): Identity **219 ms**,
-  HTTP-gzip Level 1 **494 ms**, manuelles
-  `DecompressionStream('deflate')` **612 ms**. Einzeln: Geom
+- Size: zlib level 1 → 59.2 MB (45.9%/46.1%), level 6 →
+  55.9 MB. Server compression cold +2.1 s (level 1, both
+  payloads; level 6 +3.7 s), Python decompression 0.61 s.
+- Browser (headless Chromium, loopback, both payloads parallel,
+  `fetch` + `arrayBuffer`, median of 5): identity **219 ms**,
+  HTTP-gzip level 1 **494 ms**, manual
+  `DecompressionStream('deflate')` **612 ms**. Individually: geom
   136/330/407 ms, CFORM 93/202/234 ms.
 
-Entscheidung: **kein GEO6/CFR5, kein asynchroner Decoder.**
-Der Studio-Server bindet nur 127.0.0.1 (nativ zero-socket), es
-gibt keine Netzstrecke, auf der Kompression Zeit zurückgewinnen
-könnte — Dekompression kostet auf Loopback mehr als der
-gesparte Transfer, und sektionweises zlib müsste dieselben
-Bytes mit mehr Stream-Overhead dekomprimieren, kann die
-Whole-Payload-Zahlen also nicht schlagen. Format bleibt
-GEO5/CFR4 mit Legacy-Fallbacks GEO2/CFRM (alte DLL); Tests
-pinnen, dass kein `DecompressionStream`/`Content-Encoding`
-still einzieht und der Server loopback-only bleibt.
-Reproduzierbar: `tools/bench_payload_compression.py`
-(Größe/Server-Kosten; Browser-Zahlen oben). Wiederaufnahme nur,
-falls Payloads je über ein echtes Netz serviert werden.
+Decision: **no GEO6/CFR5, no async decoder.**
+Studio server binds only 127.0.0.1 (native zero-socket), there is
+no network path where compression could win back time —
+decompression on loopback costs more than
+saved transfer, and per-section zlib would decompress the same
+bytes with more stream overhead and cannot beat
+whole-payload numbers. Format stays
+GEO5/CFR4 with legacy fallbacks GEO2/CFRM (old DLL); tests
+pin that no `DecompressionStream`/`Content-Encoding`
+silently applies and server stays loopback-only.
+Reproducible: `tools/bench_payload_compression.py`
+(size/server cost; browser numbers above). Revisit only if
+payloads are ever served over a real network.
 
-### DLL-Build-Vorbereitung
+### DLL build preparation
 
-Neu: `tools/build_fast_cform.py` — der dokumentierte Build-Pfad
-für Blocker 2 der Release-Checkliste. Baut
-`backend/fast_cform.dll` (MSVC `/LD` aus x64 Native Tools oder
-MinGW `x86_64-w64-mingw32-gcc`, auch Cross von Linux) bzw.
-`libfast_cform.so`, pinnt die Exporte per generierter `.def`
-auf exakt die neun Einstiegspunkte (3 Originale + 6 Packer;
-die alte MinGW-DLL exportierte die ganze CRT mit, 51 Exporte),
-baut in eine Temp-Datei und ersetzt das Ziel erst nach
-bestandener Verifikation. Verifikation ist pure Python
-(PE-Export-Tabelle inkl. x86-64-Machine-Check, ELF-`.dynsym`),
-läuft also auch unter Windows ohne objdump und für eine
-cross-gebaute DLL, die hier nicht ladbar ist; `--verify`
-prüft vorhandene Libraries, `--dry-run` zeigt den Befehl.
+New: `tools/build_fast_cform.py` — documented build path
+for blocker 2 of release checklist. Builds
+`backend/fast_cform.dll` (MSVC `/LD` from x64 Native Tools or
+MinGW `x86_64-w64-mingw32-gcc`, also cross from Linux) or
+`libfast_cform.so`, pins exports via generated `.def`
+to exactly nine entry points (3 originals + 6 packers;
+old MinGW DLL exported whole CRT, 51 exports),
+builds to temp file and replaces target only after
+passing verification. Verification is pure Python
+(PE export table incl. x86-64 machine check, ELF `.dynsym`),
+runs on Windows without objdump and for a
+cross-built DLL not loadable here; `--verify`
+checks existing libraries, `--dry-run` shows command.
 
-Ehrlich geprüft auf dieser Maschine: **keine Windows-Toolchain
-vorhanden** (kein MinGW/MSVC; Clang vorhanden, aber ohne
-Windows-Headers — `stdlib.h` fehlt), die DLL wurde hier also
-**nicht** neu gebaut und das Skript sagt das mit Exit 2 statt
-einen Build zu faken. Verifiziert: `--verify` an der
-eingecheckten DLL fällt korrekt durch (PE x64, 51 Exporte, alle
-6 Packer fehlen), an der `.so` besteht er (9/9); ein echter
-Linux-Build über das Skript in ein Scratch-Ziel verifiziert
-9/9 Exporte und lädt per ctypes. Offen bleibt: Bau auf
-Windows/MinGW + Smoke-Test (Level laden, Payload-Stats
-GEO5/CFR4), dann DLL einchecken — Schritte in
-`docs/RELEASE_CHECKLIST.md` (Blocker 2 aktualisiert).
+Honestly checked on this machine: **no Windows toolchain
+present** (no MinGW/MSVC; Clang present but without
+Windows headers — `stdlib.h` missing), DLL was **not**
+rebuilt here and script reports that with exit 2 instead of
+faking a build. Verified: `--verify` on checked-in
+DLL fails correctly (PE x64, 51 exports, all
+6 packers missing), on `.so` passes (9/9); real
+Linux build via script to scratch target verifies
+9/9 exports and loads via ctypes. Still open: build on
+Windows/MinGW + smoke test (load level, payload stats
+GEO5/CFR4), then commit DLL — steps in
+`docs/RELEASE_CHECKLIST.md` (blocker 2 updated).
 
-### Security-Audit der neuen APIs (Graph, Config-Index, Gruppen, Export)
+### Security audit of new APIs (graph, config index, groups, export)
 
-Geprüft: Auth (alle `/api`-Routen Token + Host-Allowlist;
-POST zusätzlich Origin + JSON-Content-Type; QA-Endpunkte
-gated), Traversal (`safe_join`/`sanitize_component` auf
-Export-/Download-/Projektpfaden, Symlink-Containment),
-Caps, Injection (Lua/XML/LTX-Escaping in Export-Bundle und
-Quest-Export, Identifier-Validierung), ehrliche Fehler
-(Status-Codes, kein Fake-Erfolg). Gruppen-APIs
-(`group_assign`/`group_state`/Autosave) waren bereits
-vollständig gecappt (Objekte, IDs, Gruppen, Namenslänge,
-Lock-Semantik atomar). Vier Funde gefixt, alle mit Tests:
+Checked: auth (all `/api` routes token + host allowlist;
+POST additionally origin + JSON content-type; QA endpoints
+gated), traversal (`safe_join`/`sanitize_component` on
+export/download/project paths, symlink containment),
+caps, injection (Lua/XML/LTX escaping in export bundle and
+quest export, identifier validation), honest errors
+(status codes, no fake success). Group APIs
+(`group_assign`/`group_state`/autosave) were already
+fully capped (objects, IDs, groups, name length,
+lock semantics atomic). Four findings fixed, all with tests:
 
-1. **Graph-Anzahl unbegrenzt über die Graph-API.** Der
-   Autosave-Payload cappt `graphs` auf 512, aber
-   `save_graph_payload` nicht — beliebig viele `graph_id`s
-   konnten den Autosave-State (wird bei jedem Save komplett
-   neu geschrieben) unbegrenzt wachsen lassen. Jetzt ein
-   gemeinsames `MAX_GRAPHS_PER_PROJECT = 512` für beide
-   Schreibpfade; Update eines vorhandenen Graphen bleibt am
-   Cap erlaubt, neuer Graph darüber → 400 `GRAPH_LIMIT`,
-   nichts geschrieben.
-2. **Tief verschachtelte Graph-Felder → 500.** Node-/Edge-
-   Felder werden verbatim persistiert; tausende
-   Verschachtelungsebenen sprengten das Rekursionslimit in
-   `json.dumps`/`deepcopy`. Iterativer Tiefen-/Container-
-   Walk in `validate_graph_entry` (Tiefe ≤ 32, ≤ 250.000
-   Container) → sauberer 400 `INVALID_GRAPH`.
-3. **Config-Index-IDs ohne Längen-Cap.** Ein präparierter
-   Config-Eintrag wurde zur Multi-MB-Index-ID (Sektionsname,
-   Dialog-/String-IDs, Referenz-Sets). Jetzt
-   `MAX_ID_CHARS = 256`; Übersprungenes landet ehrlich in
-   `cap_reasons` und degradiert die Completeness statt
-   still zu verschwinden.
-4. **Export-`mod_name` unbegrenzt → 500.** Wurde zum
-   >255-Byte-Dateinamen (`tm_<mod>.ltx`, ZIP-Name, MO2-Ordner)
-   und uncaught `OSError`. Jetzt ehrliche Ablehnung über
-   128 Zeichen (`INVALID_MOD_NAME` db0 / `INVALID_EXPORT_FIELD`
-   ZIP, dort auch `author`/`description` ≤ 4096) statt stiller
-   Kürzung. Browser-QA fand zusätzlich: ZIP-Export antwortete
-   HTTP 200 mit `ok:false` und das Frontend schwieg bei
-   Fehlschlag — jetzt ehrlicher Status (400) + Fehler-Toast.
+1. **Unlimited graph count via graph API.** Autosave
+   payload caps `graphs` at 512 but
+   `save_graph_payload` did not — arbitrary many `graph_id`s
+   could grow autosave state (rewritten entirely on each save)
+   without bound. Now shared
+   `MAX_GRAPHS_PER_PROJECT = 512` for both
+   write paths; updating existing graph still allowed at
+   cap, new graph over → 400 `GRAPH_LIMIT`,
+   nothing written.
+2. **Deeply nested graph fields → 500.** Node/edge
+   fields persisted verbatim; thousands of
+   nesting levels blew recursion limit in
+   `json.dumps`/`deepcopy`. Iterative depth/container
+   walk in `validate_graph_entry` (depth ≤ 32, ≤ 250,000
+   containers) → clean 400 `INVALID_GRAPH`.
+3. **Config index IDs without length cap.** Crafted
+   config entry became multi-MB index ID (section name,
+   dialog/string IDs, reference sets). Now
+   `MAX_ID_CHARS = 256`; skipped entries land honestly in
+   `cap_reasons` and degrade completeness instead of
+   silently disappearing.
+4. **Export `mod_name` unlimited → 500.** Became
+   >255-byte filename (`tm_<mod>.ltx`, ZIP name, MO2 folder)
+   and uncaught `OSError`. Now honest rejection over
+   128 characters (`INVALID_MOD_NAME` db0 / `INVALID_EXPORT_FIELD`
+   ZIP, there also `author`/`description` ≤ 4096) instead of silent
+   truncation. Browser QA also found: ZIP export responded
+   HTTP 200 with `ok:false` and frontend stayed silent on
+   failure — now honest status (400) + error toast.
 
-### Sichtprüfung
+### Visual verification
 
-Headless Chromium (Playwright, SwiftShader), isolierte
-Studio-Kopie außerhalb des Repos, Testdaten-Mount
-`new-levels-053`, Server nur 127.0.0.1, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated
+studio copy outside repo, test data mount
+`new-levels-053`, server only 127.0.0.1, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-r/`.
 
-- Promzone lädt unverändert GEO5/CFR4 (`geomBytes: 79247169`,
-  `cformBytes: 49524154`, Decode 181/269 ms im Browser),
-  Overview texturiert (`01`), keine Löcher/Risse gegenüber
-  Paket Q; Meta identisch (3736.0k Tris, 975 Spawns).
-- Security-Proben live: `/api/config_index` und
-  `/api/quests/graph` ohne Token → 401; mit Session:
-  Export `mod_name` 300 Zeichen → 400 `INVALID_MOD_NAME`
-  (db0) bzw. 400 `INVALID_EXPORT_FIELD` (ZIP), tief
-  verschachtelter Graph → 400 `INVALID_GRAPH`,
-  Config-Index 200 (206 Dateien, ehrliche Counts).
-  0 Page-Errors; einzige Responses ≥400 sind die drei
-  absichtlichen 400-Proben.
-- Ehrliche Grenzen: zwei QA-Läufe hingen unter SwiftShader
-  (Tab-Klick/Screenshot ohne pausierte Render-Schleife) und
-  wurden verworfen; keine FPS-Aussage für die 5600G-APU;
-  Basis-Texturen fehlen im Test-Mount weiter.
+- Promzone loads unchanged GEO5/CFR4 (`geomBytes: 79247169`,
+  `cformBytes: 49524154`, decode 181/269 ms in browser),
+  overview textured (`01`), no holes/cracks vs.
+  Package Q; meta identical (3736.0k tris, 975 spawns).
+- Security probes live: `/api/config_index` and
+  `/api/quests/graph` without token → 401; with session:
+  export `mod_name` 300 chars → 400 `INVALID_MOD_NAME`
+  (db0) or 400 `INVALID_EXPORT_FIELD` (ZIP), deeply
+  nested graph → 400 `INVALID_GRAPH`,
+  config index 200 (206 files, honest counts).
+  0 page errors; only responses ≥400 are three
+  intentional 400 probes.
+- Honest limits: two QA runs hung under SwiftShader
+  (tab click/screenshot without paused render loop) and
+  were discarded; no FPS claim for 5600G APU;
+  base textures still missing in test mount.
 
 ### Tests
 
-`tests/test_paket_r_zlib_dll_security.py` (19 Tests):
-Graph-Cap (neu darüber abgelehnt, Update erlaubt),
-Tiefen-Cap (Validierung + API 400, nichts gespeichert),
-Normalgraph bleibt valide, Config-Index-Übersize-Sektion/IDs
-übersprungen mit Cap-Grund + degradierter Completeness,
-Export-Feld-Caps db0/ZIP, ZIP-Export-HTTP-Status + Toast
-(Quell-Pin), DLL-Exportliste == C-Definitionen ==
-ctypes-Bindings, eingecheckte DLL fällt ehrlich durch
-(6 Packer fehlen), `.so` besteht, Garbage/trunkierte PE wird
-abgelehnt, `.def`-Pinning, Build-Befehle MinGW/MSVC/Linux,
-fehlende Toolchain → Exit 2 ohne Build, Checklisten-Doku,
-zlib-Mess-Tool Roundtrip/Ratio + Verdict beide Richtungen,
-kein zlib-Format/kein `Content-Encoding` im Bestand,
-Loopback-only-Pin. Gesamtsuite: 591 → **610 grün**
-(1 env-gated Skip; ein Lauf hatte einen Flaky-Timeout im
-Parallel-Fuzz-Test, Wiederholung + Einzeltest grün).
-Ruff (CI-Scope + tools) sauber.
+`tests/test_paket_r_zlib_dll_security.py` (19 tests):
+graph cap (new over rejected, update allowed),
+depth cap (validation + API 400, nothing saved),
+normal graph stays valid, config index oversize section/IDs
+skipped with cap reason + degraded completeness,
+export field caps db0/ZIP, ZIP export HTTP status + toast
+(source pin), DLL export list == C definitions ==
+ctypes bindings, checked-in DLL fails honestly
+(6 packers missing), `.so` passes, garbage/truncated PE
+rejected, `.def` pinning, build commands MinGW/MSVC/Linux,
+missing toolchain → exit 2 without build, checklist doc,
+zlib bench tool roundtrip/ratio + verdict both directions,
+no zlib format/no `Content-Encoding` in tree,
+loopback-only pin. Full suite: 591 → **610 green**
+(1 env-gated skip; one run had flaky timeout in
+parallel fuzz test, rerun + single test green).
+Ruff (CI scope + tools) clean.
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Playtest an Nils' Installation (Blocker 1) und
-DLL-Neubau auf Windows/MinGW mit dem neuen Skript inkl.
-Smoke-Test (Blocker 2, jetzt ausführbar dokumentiert),
-danach Release-Paket (Bump, Archive, CI). zlib ist bis zu
-einem echten Netz-Transport erledigt/verworfen, kein
-offener Payload-Kandidat mehr vor v0.2.
+Still playtest on Nils' installation (blocker 1) and
+DLL rebuild on Windows/MinGW with new script incl.
+smoke test (blocker 2, now documented executable),
+then release package (bump, archives, CI). zlib done/rejected until
+real network transport, no
+open payload candidate before v0.2.
 
-## Paket S: Gesamt-QA-Endabnahme QA-01–QA-18 + Promzone-Endabnahme + Backup-Update-Vorbereitung (20.12.2026, Nacht)
+## Package S: Full QA sign-off QA-01–QA-18 + Promzone sign-off + backup update prep (20 Dec 2026, night)
 
-Methode: alle Testfälle QA-01 bis QA-18 aus dem QA-Bericht
-(`qa-bericht-2026-12-20.md`) erneut geprüft, Headless Chromium
-(Playwright, SwiftShader) + API, isolierte Studio-Kopie außerhalb
-des Repos, Testdaten-Mount `new-levels-053`, Server nur 127.0.0.1,
-danach beendet. Screenshots + `qa-results-merged.json`:
+Method: all test cases QA-01 through QA-18 from QA report
+(`qa-bericht-2026-12-20.md`) re-checked, headless Chromium
+(Playwright, SwiftShader) + API, isolated studio copy outside
+repo, test data mount `new-levels-053`, server only 127.0.0.1,
+then stopped. Screenshots + `qa-results-merged.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-s/`.
-Ehrliche Lauf-Grenzen: drei Läufe hingen unter SwiftShader
-(Wireframe-Screenshot 3,7 Mio. Tris, Kamera-Drag bei laufender
-Render-Schleife) und wurden verworfen; die Endabnahme lief in
-Teilen (QA-01–08, QA-09 + Fix-Retest, QA-10–18 mit Render-Pause
-wie Paket Q, QA-10 zusätzlich mit echter Maus). Keine FPS-Aussage
-für die 5600G-APU, Basis-Texturen fehlen im Test-Mount weiter.
+Honest run limits: three runs hung under SwiftShader
+(wireframe screenshot 3.7M tris, camera drag with render loop running) and were discarded; sign-off ran in
+parts (QA-01–08, QA-09 + fix retest, QA-10–18 with render pause
+like Package Q, QA-10 additionally with real mouse). No FPS claim
+for 5600G APU, base textures still missing in test mount.
 
-### Endabnahme-Tabelle
+### Sign-off table
 
-| ID | Ergebnis | Beleg (Kurz) |
+| ID | Result | Evidence (short) |
 |---|---|---|
-| QA-01 Start/Smoke | PASS | UI lädt, Map-Tab aktiv, Start-Level `bunker_a1` (verfügbar statt blind `l01_escape`, B-01), 183,1k Tris/96 Spawns, kein Fehler-Toast, 0 Page-Errors (`01`) |
-| QA-02 Tabs | PASS | Alle 8 Tabs rendern (Original-QA hatte 5; Particles/SDK07 ehrlich als Preview/nicht im Build gekennzeichnet) (`02`) |
-| QA-03 Quest-Logik | PASS | Dialogs-Subtab: ehrlich „0 Quests \| 0 Dialogs \| 1 Tips“, „No dialogs found.“ mit Erklärung, Campaign-Select mit Custom-Graph + „No campaigns — base-game configs not mounted“ (B-03); + New Node 1→2 Knoten, Inspector zeigt Felder, Validation OK/2 Warnungen; Pre-Flight-Typecheck API 0/7 ehrlich FAIL ohne Export-Gamedata (`03`–`03c`) |
-| QA-04 Dialog-Save | PASS | Ungültig: 400 `BAD_REQUEST` mit klarer Meldung; gültig: 200, Strings gespeichert |
-| QA-05 Asset/OGF | PASS nach Fix S-01 | Viewer-Leerzustand ehrlich (B-05), aber Liste leer ohne Erklärung + Fehler-Toast beim Tab-Öffnen → gefixt, Retest `05b`: Leerzustand-Text, kein Toast, API `total: 0` im Addon-Mount |
-| QA-06 Export + Spawn-Check | PASS nach Fix S-02 | Spawn-Check ehrlich 2 PASS/2 WARN/1 FAIL auf `bunker_a1` (HTTP 400), 3/2/0 auf Promzone; Pack-Log blieb auf „Ready…“ → gefixt, Retest `06c` zeigt alle Check-Zeilen im Log |
-| QA-07 Settings | PASS | „Valid (6 packed .db0 archives detected)“, kein `[MO2]_tex_cache` in der Import-Liste (B-06); angeboten wird nur der echte mod-förmige Ordner `projects` im Scratch-Input (`07`) |
-| QA-08 Promzone laden | PASS | Suche + Klick lädt Promzone: 3736,0k Tris, 893.360 AI, 975 Spawns, 4 Transitions, GEO5 79.247.169 B / CFR4 49.524.154 B, Decode 197/147 ms (`08`, `08b`) |
-| QA-09 Textur/Grass/Wireframe | PASS | Grass-Label OFF→ON („3D Grass (level.details): ON“, B-07), Texturen sichtbar (`09`); Wireframe-Flag schaltet synchron an/aus, Screenshot timeoutet unter SwiftShader (Headless-Grenze, kein Produktfehler belegt) |
-| QA-10 Kamera | PASS | Echte Maus: Drag-Orbit (0,153,240)→(−153,231,8,52,6), Wheel-Zoom →(−126,1,236,2,−5,4) (`10`) |
-| QA-11 Platzieren Default | PASS | B-08 bleibt behoben: Preset „Inspector (right)“, Quest Box platziert (−153,5/−22,374/23), Liste sofort „Placed Objects (1)“, Inspector aktuell (`11`) |
-| QA-12 Medkit platzieren | PASS | Medkit sofort in Liste (2) + Inspector, schon nach 600 ms (B-09) (`12`) |
-| QA-13 Move/Rotate/Snap | PASS | Move →(−151,5/−22,374/25), Rotate 45°/Scale 1,15, Snap Y −22,368; Inspector folgt jedem Schritt (B-10) (`13`) |
-| QA-14 Undo/Redo | PASS | Undo nimmt genau den Snap-Schritt zurück, Redo stellt ihn wieder her; Console-Log-API: je genau 1× „Undo applied“/„Redo applied“ (B-11) (`14`) |
-| QA-15 Save | PASS | „975 Spawns saved for promzona!“; API: 1 Spawn speichern → Reload 1, leere Liste → count 0, Reload leer (B01-Regression) |
-| QA-16 Export-Gate | PASS | `POST /api/export_db0` ehrlich blockiert: 400 `EXPORT_VALIDATION_FAILED`, Warnungen mit Gründen (u. a. fehlendes Medkit-Mesh im Mount), kein Archiv geschrieben (Exports-Ordner leer) |
-| QA-17 Layout 1024×700 | PASS | Kein Horizontal-Overflow (scrollWidth 1024), Canvas 599×274, Toolbar wrappt ohne Überlagerung (B-12) (`17`); bedienbar, nicht komfortabel |
-| QA-18 Konsole/Netzwerk | PASS | 0 Page-Errors in allen Läufen; Responses ≥400 nur erwartete Proben: QA-Hold 404, SDK07-Overview 503 (ehrlich „not in this build“), absichtliche 400er (QA-04/06/16) |
+| QA-01 start/smoke | PASS | UI loads, map tab active, start level `bunker_a1` (available instead of blind `l01_escape`, B-01), 183.1k tris/96 spawns, no error toast, 0 page errors (`01`) |
+| QA-02 tabs | PASS | All 8 tabs render (original QA had 5; particles/SDK07 honestly marked preview/not in build) (`02`) |
+| QA-03 quest logic | PASS | Dialogs subtab: honestly “0 Quests \| 0 Dialogs \| 1 Tips“, “No dialogs found.“ with explanation, campaign select with custom graph + “No campaigns — base-game configs not mounted“ (B-03); + new node 1→2 nodes, inspector shows fields, validation OK/2 warnings; pre-flight typecheck API 0/7 honestly FAIL without export gamedata (`03`–`03c`) |
+| QA-04 dialog save | PASS | Invalid: 400 `BAD_REQUEST` with clear message; valid: 200, strings saved |
+| QA-05 asset/OGF | PASS after fix S-01 | Viewer empty state honest (B-05), but list empty without explanation + error toast on tab open → fixed, retest `05b`: empty-state text, no toast, API `total: 0` on addon mount |
+| QA-06 export + spawn check | PASS after fix S-02 | Spawn check honestly 2 PASS/2 WARN/1 FAIL on `bunker_a1` (HTTP 400), 3/2/0 on Promzone; pack log stayed on “Ready…“ → fixed, retest `06c` shows all check lines in log |
+| QA-07 settings | PASS | “Valid (6 packed .db0 archives detected)“, no `[MO2]_tex_cache` in import list (B-06); only real mod-shaped folder `projects` offered in scratch input (`07`) |
+| QA-08 Promzone load | PASS | Search + click loads Promzone: 3736.0k tris, 893,360 AI, 975 spawns, 4 transitions, GEO5 79,247,169 B / CFR4 49,524,154 B, decode 197/147 ms (`08`, `08b`) |
+| QA-09 texture/grass/wireframe | PASS | Grass label OFF→ON (“3D Grass (level.details): ON“, B-07), textures visible (`09`); wireframe flag toggles synchronously on/off, screenshot times out under SwiftShader (headless limit, not proven product bug) |
+| QA-10 camera | PASS | Real mouse: drag orbit (0,153,240)→(−153,231,8,52,6), wheel zoom →(−126,1,236,2,−5,4) (`10`) |
+| QA-11 place default | PASS | B-08 stays fixed: preset “Inspector (right)“, quest box placed (−153.5/−22.374/23), list immediately “Placed Objects (1)“, inspector current (`11`) |
+| QA-12 medkit place | PASS | Medkit immediately in list (2) + inspector, already after 600 ms (B-09) (`12`) |
+| QA-13 move/rotate/snap | PASS | Move →(−151.5/−22.374/25), rotate 45°/scale 1.15, snap Y −22.368; inspector follows every step (B-10) (`13`) |
+| QA-14 undo/redo | PASS | Undo takes exactly snap step back, redo restores it; console log API: exactly 1× “Undo applied“/“Redo applied“ (B-11) (`14`) |
+| QA-15 save | PASS | “975 Spawns saved for promzona!“; API: save 1 spawn → reload 1, empty list → count 0, reload empty (B01 regression) |
+| QA-16 export gate | PASS | `POST /api/export_db0` honestly blocks: 400 `EXPORT_VALIDATION_FAILED`, warnings with reasons (incl. missing medkit mesh in mount), no archive written (exports folder empty) |
+| QA-17 layout 1024×700 | PASS | No horizontal overflow (scrollWidth 1024), canvas 599×274, toolbar wraps without overlap (B-12) (`17`); usable, not comfortable |
+| QA-18 console/network | PASS | 0 page errors in all runs; responses ≥400 only expected probes: QA-hold 404, SDK07 overview 503 (honestly “not in this build“), intentional 400s (QA-04/06/16) |
 
-Neue Funde, beide klein und in Paket S gefixt (mit Tests):
-**S-01 (QA-05, niedrig):** OGF-Liste ohne Leerzustand-Erklärung
-und Fehler-Toast für das Default-Modell beim bloßen Tab-Öffnen
-(B-05-Rest) — jetzt stiller Default-Load + ehrlicher
-Listen-Leerzustand, Suche läuft beim Tab-Wiederöffnen erneut.
-**S-02 (QA-06, niedrig):** Spawn & Load Check schrieb sein
-Ergebnis nicht ins Pack-Tab-Log — jetzt stehen Summary +
-Check-Zeilen (`code`/`msg_en`) auch dort. Keine weiteren neuen
-Bugs; B-01 bis B-12 bleiben behoben (B-04 war kein Paket-A-Punkt).
+New findings, both small and fixed in Package S (with tests):
+**S-01 (QA-05, low):** OGF list without empty-state explanation
+and error toast for default model on mere tab open
+(B-05 remainder) — now silent default load + honest
+list empty state, search reruns on tab reopen.
+**S-02 (QA-06, low):** spawn & load check did not write its
+result to pack tab log — now summary +
+check lines (`code`/`msg_en`) there too. No further new
+bugs; B-01 through B-12 remain fixed (B-04 was not a Package A item).
 
-### Promzone-Basis Endabnahme
+### Promzone base sign-off
 
-Reproduzierbar in der isolierten Kopie gebaut
+Built reproducibly in isolated copy
 (`tools/build_promzone_base.py --all-spawn <New-Levels>/gamedata/spawns/all.spawn --zip …`,
-Export + Zip außerhalb des Repos): Standort-Analyse bestätigt
-prom_9 (−154,1/−28,5/22,1, GVID 5401, 759 Level-Entities,
-32 im 90-m-Radius, 3 Campfires, 5 Animpoints); 15 Platzierungen
-(7 Objekte, 8 NPCs: Händler, Mechaniker, 3 Camp-Stalker,
-2 Wachen, Patrouille) über die Placement-API, Spawn-Lua mit
-15 stabilen story_ids; Definition 4 wiederholbare Quests +
-1 Mainquest, Quest-/Dialog-Graph 22 Knoten/30 Kanten/0 Fehler
-(Softlock-Validator), 4 verifizierte Dialoge, Smart-Design
-3 Jobs/4 Chains. Export-Gate bestanden: 17 Dateien nur
-`gamedata/`-Text, Referenz-Gate 5/5 Checks, Config-Referenzen
-92 (66 eigene + 10 externe aufgelöst; Rest ehrliche Warnungen
-für Basis-Sections, die im Addon-Mount nicht beweisbar sind,
-plus GVID-Warnung 5396/5397/5402/5403 gegen all.spawn geprüft
-und Smart-Terrain-GVID 0). Neu in Paket S: **MO2-Zip** als
-reproduzierbarer Schritt (`write_mo2_zip`, `--zip` im Build-Tool,
-nur nach bestandenem Gate): 18 Einträge (`meta.ini` +
-17 `gamedata/`-Dateien), 13.844 B, sha256
-`0b455fe9…53bbc`, CRC ok, Rebuild mit gleichem Dateinamen
-byteidentisch; Game-Data-Endungen (`.ogf`/`.spawn`/`.db0`/…)
-werden ehrlich abgelehnt statt verpackt. Weiter offen und
-unverändert: kein In-Engine-Test (DLTX-Registrierung, tm-Scan,
-Simulation-Merge, `beh`-Routinen, Händler-Inventar,
-Mechaniker-Reparatur-Dialog) — Playtest an Nils' Installation.
+export + zip outside repo): location analysis confirms
+prom_9 (−154.1/−28.5/22.1, GVID 5401, 759 level entities,
+32 in 90 m radius, 3 campfires, 5 animpoints); 15 placements
+(7 objects, 8 NPCs: trader, mechanic, 3 camp stalkers,
+2 guards, patrol) via placement API, spawn Lua with
+15 stable story_ids; definition 4 repeatable quests +
+1 main quest, quest/dialog graph 22 nodes/30 edges/0 errors
+(softlock validator), 4 verified dialogs, smart design
+3 jobs/4 chains. Export gate passed: 17 files only
+`gamedata/` text, reference gate 5/5 checks, config references
+92 (66 own + 10 external resolved; rest honest warnings
+for base sections not provable in addon mount,
+plus GVID warning 5396/5397/5402/5403 checked against all.spawn and
+smart-terrain GVID 0). New in Package S: **MO2 zip** as
+reproducible step (`write_mo2_zip`, `--zip` in build tool,
+only after passed gate): 18 entries (`meta.ini` +
+17 `gamedata/` files), 13,844 B, sha256
+`0b455fe9…53bbc`, CRC ok, rebuild with same filename
+byte-identical; game data extensions (`.ogf`/`.spawn`/`.db0`/…)
+honestly rejected instead of packed. Still open and
+unchanged: no in-engine test (DLTX registration, tm scan,
+simulation merge, `beh` routines, trader inventory,
+mechanic repair dialog) — playtest on Nils' installation.
 
-### Backup-Update-Vorbereitung
+### Backup update preparation
 
-Das Nacht-Backup `~/workspace/backups/anomaly-studio-20261220-012654/`
-ist der Stand von 01:26 Uhr (vor Paketen B–S) und damit veraltet.
-Vorbereitung für das Abschluss-Backup (Schritte in
-`docs/RELEASE_CHECKLIST.md`): neues Verzeichnis mit Zeitstempel
-(altes nicht überschreiben), Git-Bundle aller lokalen Branches,
-Doku (AUDIT, QA-Bericht, Nachtplan, Release-Checkliste),
-`SHA256SUMS`, Bundle-Verifikation + Restore-Probe in ein
-Wegwerf-Ziel, keine Spieldaten/Testdaten. Auszuführen nach dem
-letzten Commit der Nacht, damit der HEAD des Bundles der
-Endstand ist; kein Push/Tag.
+Night backup `~/workspace/backups/anomaly-studio-20261220-012654/`
+is state from 01:26 (before packages B–S) and thus outdated.
+Prep for final backup (steps in
+`docs/RELEASE_CHECKLIST.md`): new directory with timestamp
+(do not overwrite old), git bundle of all local branches,
+docs (AUDIT, QA report, night plan, release checklist),
+`SHA256SUMS`, bundle verification + restore probe to disposable
+target, no game data/test data. Run after
+last commit of the night so bundle HEAD is
+final state; no push/tag.
 
 ### Tests
 
-`tests/test_paket_s_qa.py` (6 Tests): OGF-Leerzustand +
-stiller Default-Load + Re-Search beim Tab-Wiederöffnen,
-Spawn-Check-Pack-Log mit echten Backend-Feldern, MO2-Zip
-Layout/meta.ini/Determinismus und Ablehnung von Game-Data/
-fehlendem Baum (nichts geschrieben). Gesamtsuite:
-610 → **616 grün** (1 env-gated Skip).
+`tests/test_paket_s_qa.py` (6 tests): OGF empty state +
+silent default load + re-search on tab reopen,
+spawn check pack log with real backend fields, MO2 zip
+layout/meta.ini/determinism and rejection of game data/
+missing tree (nothing written). Full suite:
+610 → **616 green** (1 env-gated skip).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, inkl.
-Promzone-Basis + MO2-Zip in-game, FPS auf der 5600G-APU) und
-Blocker 2 (DLL-Neubau Windows/MinGW), danach Release-Paket
-(Bump, Archive, CI) — siehe `docs/RELEASE_CHECKLIST.md`
-(Stand Paket S). Go/No-Go: **GO für Alpha-Vorbereitung**,
-weiterhin **No-Go für Tag/Release**, bis die Blocker abgehakt
-sind. Nächster Schritt: Abschluss-Backup nach Checkliste,
-dann Nils' Playtest.
+Still blockers 1 (playtest on Nils' installation, incl.
+Promzone base + MO2 zip in-game, FPS on 5600G APU) and
+2 (DLL rebuild Windows/MinGW), then release package
+(bump, archives, CI) — see `docs/RELEASE_CHECKLIST.md`
+(Package S status). Go/no-go: **GO for alpha preparation**,
+still **no-go for tag/release** until blockers cleared.
+Next step: final backup per checklist,
+then Nils' playtest.
 
-## Paket T: Playtest-Paket + Linux-Archiv + CI-Simulation (20.12.2026, Nacht)
+## Package T: Playtest package + Linux archive + CI simulation (20 Dec 2026, night)
 
-### Playtest-Paket für Nils
+### Playtest package for Nils
 
-Neu: `docs/PLAYTEST.md` — Schritt-für-Schritt für Nobara + echte
-Installation (Backup/MO2-Profil-Kopie/Test-Save, Voraussetzungen
-Python ≥ 3.10 + Pillow inkl. venv-Weg, Start aus Archiv `--web` oder
-Repo, Pfade über „Paths & Settings“ → „Save & Validate All Paths“,
-Basis-Level + Promzone mit Textur-Check, Platzieren/Snap/Undo,
-FPS-Tabelle, Kaltstart per Cache-Umbenennen, Promzone-Basis als
-MO2-Zip bauen/importieren/Quests in-game, Fehler-Melde-Vorlage mit
-Log-Pfaden, Ergebnis-Tabelle). Ehrlich gekennzeichnet: Basis war
-noch nie in der Engine, Versionsanzeige bleibt bis zum Release
-`v0.1.1-alpha`, Start-Tab ist der Quest-Builder (Browser-Fund,
-Anleitung korrigiert). Die Anleitung ist Pflichtdatei im
-Release-Gate und in beiden Archiven.
+New: `docs/PLAYTEST.md` — step-by-step for Nobara + real
+installation (backup/MO2 profile copy/test save, requirements
+Python ≥ 3.10 + Pillow incl. venv path, start from archive `--web` or
+repo, paths via “Paths & Settings“ → “Save & Validate All Paths“,
+base level + Promzone with texture check, place/snap/undo,
+FPS table, cold start by renaming cache, Promzone base as
+MO2 zip build/import/in-game quests, error report template with
+log paths, results table). Honestly marked: base never
+tested in engine, version display targets **`v0.2.0-alpha`** on the experimental branch (until published release), start tab is quest builder (browser finding,
+guide corrected). Guide is required file in
+release gate and both archives.
 
-**FPS-Anzeige im Editor** (Voraussetzung für den FPS-Schritt, es gab
-keine): Overlay unten rechts im Map-Tab, echte Frame-Zählung über
-500-ms-Fenster (`FPS: N (X ms)`, `window.__editorFps`), Vsync-Deckel
-im Tooltip benannt. Browser-Fund + Fix: Zählung läuft nur, solange
-der Map-Tab rendert — sonst wäre der Wert auf anderen Tabs
-aufgeblasen (`__editorFps` ist dort `null`, QA-belegt).
+**FPS display in editor** (required for FPS step, there was
+none): overlay bottom-right on map tab, real frame count over
+500 ms window (`FPS: N (X ms)`, `window.__editorFps`), vsync cap
+named in tooltip. Browser finding + fix: count runs only while
+map tab renders — otherwise value inflated on other tabs
+(`__editorFps` is `null` there, QA proven).
 
-### Härtung: Archiv-Build + CI-Matrix lokal
+### Hardening: archive build + CI matrix locally
 
-Größtes ohne echte Installation lösbares Risiko aus der
-Release-Checkliste (Blocker 4/5): Das Linux-Archiv ließ sich gar
-nicht bauen, solange Windows-Launcher + Embedded-Runtime fehlten
-(`build_archives` verlangte beides), und die Verifikation fake-te
-einen GTK-Self-Test mit geratenem `DISPLAY=:0`. Jetzt:
+Largest risk solvable without real installation from
+release checklist (blockers 4/5): Linux archive could not
+be built while Windows launcher + embedded runtime were missing
+(`build_archives` required both), and verification faked
+GTK self-test with guessed `DISPLAY=:0`. Now:
 
 - `cli/build_releases.py --linux-only|--windows-only|--verify-only
-  --out-dir <pfad> --no-smoke`; beide Archive weiterhin atomar
-  (Temp + Rename, bei Fehler kein halbfertiges Archiv), Windows-Build
-  verweigert ohne Runtime ehrlich.
-- Verifikation pro Archiv: Pflichtdateien inkl. `docs/PLAYTEST.md`,
-  saubere Default-Settings, keine Local-Settings/`spawns_parsed`,
-  **keine Game-Asset-Endungen** (`.db0/.dds/.ogf/.spawn/…`, neu),
-  OPSEC-Scan, Launcher `+x`, plus ehrlicher Smoke-Test: entpackten
-  Server auf `127.0.0.1` (freier Port) starten und UI fetchen;
-  nativer GTK-Self-Test nur bei echtem `DISPLAY`/`WAYLAND_DISPLAY`,
-  sonst als übersprungen ausgewiesen statt gefakt.
-- CI-Matrix lokal simuliert, soweit hier möglich (nur Python
-  3.12/Linux installiert): `compileall`, statisches Release-Gate,
-  Node-Syntaxcheck aller `frontend/*.js` + Inline-Skript, Ruff
-  exakt in CI-Version 0.17.8 (`backend cli tests tools` sauber),
-  Pillow vorhanden (Textur-Tests laufen statt zu skippen). Für die
-  3.10/3.11-Legs neu als Test gepinnt: alle Python-Quellen parsen
-  mit der 3.10-Grammatik (`ast.parse(feature_version=(3,10))`).
-  Ehrliche Grenze: echte 3.10/3.11-Interpreter und Windows laufen
-  erst in der GitHub-CI (Blocker 5 bleibt).
+  --out-dir <path> --no-smoke`; both archives still atomic
+  (temp + rename, no half archive on error), Windows build
+  refuses without runtime honestly.
+- Verification per archive: required files incl. `docs/PLAYTEST.md`,
+  clean default settings, no local settings/`spawns_parsed`,
+  **no game asset extensions** (`.db0/.dds/.ogf/.spawn/…`, new),
+  OPSEC scan, launcher `+x`, plus honest smoke test: start unpacked
+  server on `127.0.0.1` (free port) and fetch UI;
+  native GTK self-test only with real `DISPLAY`/`WAYLAND_DISPLAY`,
+  else reported skipped instead of faked.
+- CI matrix simulated locally as far as possible here (only Python
+  3.12/Linux installed): `compileall`, static release gate,
+  node syntax check all `frontend/*.js` + inline script, Ruff
+  exactly CI version 0.17.8 (`backend cli tests tools` clean),
+  Pillow present (texture tests run instead of skip). For
+  3.10/3.11 legs newly pinned as test: all Python sources parse
+  with 3.10 grammar (`ast.parse(feature_version=(3,10))`).
+  Honest limit: real 3.10/3.11 interpreters and Windows run
+  only in GitHub CI (blocker 5 remains).
 
-### Linux-Archiv gebaut und verifiziert
+### Linux archive built and verified
 
-`Anomaly_Studio_v0.1.1-alpha_Linux_x86_64.tar.gz` außerhalb des
-Repos (`~/workspace/your_files/playtest-2026-12-20/paket-t/`),
-1,53 MB, 144 Dateien / 9,65 MiB entpackt, deterministisch (Rebuild
-byteidentisch, SHA256 im Paket-T-Bericht), 0 Game-Assets, 0
-Symlinks, keine Local-Settings. Ehrlicher Inhalt: Allowlist = alle
-getrackten Dateien, also auch `tests/` (48 Dateien), `.github/` und
-die `.bat` — harmlos und für Nils zum Testlauf nützlich, aber eben
-kein schlankes Endnutzer-Paket; Index-JSONs sind die größten Posten.
-Versionsname bleibt `v0.1.1-alpha` bis zum Bump (Blocker 3).
+`Anomaly_Studio_v0.2.0-alpha_Linux_x86_64.tar.gz` outside
+repo (`~/workspace/your_files/playtest-2026-12-20/paket-t/`),
+1.53 MB, 144 files / 9.65 MiB unpacked, deterministic (rebuild
+byte-identical, SHA256 in Package T report), 0 game assets, 0
+symlinks, no local settings. Honest contents: allowlist = all
+tracked files, so also `tests/` (48 files), `.github/` and
+`.bat` — harmless and useful for Nils' test run, but not
+a slim end-user package; index JSONs are largest items.
+Archive name matches **`v0.2.0-alpha`** target (blocker 3 bump on experimental branch).
 
-### Sichtprüfung (aus dem entpackten Archiv)
+### Visual verification (from unpacked archive)
 
-Headless Chromium (Playwright, SwiftShader), Archiv nach außerhalb
-des Repos entpackt, Testdaten-Mount `new-levels-053`, Server nur
-127.0.0.1:8799, danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), archive unpacked outside
+repo, test data mount `new-levels-053`, server only
+127.0.0.1:8799, then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-t/`.
 
-- Start im Quest-Tab (`01`), Map-Tab mit FPS-Overlay (`02`,
-  `bunker_a1` 183,1k Tris/96 Spawns), Promzone texturiert (`03`,
-  3736,0k Tris, 893.360 AI, 975 Spawns, 4 Transitions — exakt die
-  Paket-S-Werte), 0 Page-Errors, 0 Responses ≥ 400 im finalen Lauf.
-- Ehrliche Lauf-Funde: Promzone-CFORM 404, weil die `/tmp`-tmpfs
-  (512 MB) durch Materialisierungs-Caches voll lief (`Errno 28` im
-  Server-Log; Anleitung nennt jetzt Plattenplatz als Voraussetzung);
-  Textur-404s in einem Lauf, weil der QA-Server mit einer Python-
-  Umgebung ohne Pillow lief; SwiftShader-FPS (0–4) ist keine Aussage
-  für die 5600G-APU — dafür ist Teil 5 der Anleitung da.
+- Start in quest tab (`01`), map tab with FPS overlay (`02`,
+  `bunker_a1` 183.1k tris/96 spawns), Promzone textured (`03`,
+  3736.0k tris, 893,360 AI, 975 spawns, 4 transitions — exactly
+  Package S values), 0 page errors, 0 responses ≥ 400 on final run.
+- Honest run findings: Promzone CFORM 404 because `/tmp` tmpfs
+  (512 MB) filled from materialization caches (`Errno 28` in
+  server log; guide now names disk space as requirement);
+  texture 404s in one run because QA server used Python
+  environment without Pillow; SwiftShader FPS (0–4) is no claim
+  for 5600G APU — section 5 of guide covers that.
 
 ### Tests
 
-`tests/test_paket_t_playtest_archive.py` (9 Tests): Linux-Build ohne
-Windows-Runtime (Inhalt, keine Untracked/Game-Daten, keine
-Temp-Reste), Windows-Verweigerung, Game-Asset-Ablehnung in der
-Verifikation, PLAYTEST-Pflicht in beiden Archiven + Gate,
-CLI-Flag-Konflikt, Anleitungs-Inhalte/Ehrlichkeit, FPS-Wiring,
-Python-3.10-Grammatik aller Quellen. Gesamtsuite: 616 → **625 grün**
-(1 env-gated Skip). Ruff 0.17.8 + Release-Gate + Node-Checks sauber.
+`tests/test_paket_t_playtest_archive.py` (9 tests): Linux build without
+Windows runtime (contents, no untracked/game data, no
+temp leftovers), Windows refusal, game asset rejection in
+verification, PLAYTEST required in both archives + gate,
+CLI flag conflict, guide contents/honesty, FPS wiring,
+Python 3.10 grammar on all sources. Full suite: 616 → **625 green**
+(1 env-gated skip). Ruff 0.17.8 + release gate + node checks clean.
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation — jetzt mit
-`docs/PLAYTEST.md` + Linux-Archiv ausführbar vorbereitet), Blocker 2
-(DLL-Neubau Windows/MinGW), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Blocker 4 ist für Linux erledigt (Archiv gebaut +
-verifiziert + Smoke), Windows-Archiv braucht weiter Nils' Maschine.
-Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup, dann Nils'
-Playtest nach `docs/PLAYTEST.md`.
+Still blocker 1 (playtest on Nils' installation — now with
+`docs/PLAYTEST.md` + Linux archive prepared runnable), blocker 2
+(DLL rebuild Windows/MinGW), blocker 3 (version bump, largely done on experimental), blocker 5
+(GitHub CI). Blocker 4 done for Linux (archive built +
+verified + smoke), Windows archive still needs Nils' machine.
+Go/no-go unchanged: **GO for alpha preparation, no-go for
+tag/release.** Next step: final backup, then Nils'
+playtest per `docs/PLAYTEST.md`.
 
-## Paket U: LTX-Export-Weg + schlankes Archiv + Native-Guard (20.12.2026, Nacht)
+## Package U: LTX export path + slim archive + native guard (20 Dec 2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Aus `docs/AUDIT.md`/`docs/RELEASE_CHECKLIST.md` ohne Nils' echte
-Installation lösbar, nach Schaden × Sicherheit sortiert:
-(1) **LTX-Editor-Export-Weg** — stiller Datenverlust (siehe unten),
-(2) **schlankes Endnutzer-Archiv** — expliziter Paket-T-Rest,
-(3) ein beim Testlauf gefundener **Native-Segfault** (siehe unten).
-Bewusst vertagt: Gruppen-Hierarchie/Multi-Move (flache Gruppen sind
-laut Checkliste kein Alpha-Blocker; Multi-Move braucht ein
-Gizmo-/Undo-Konzept und Browser-QA am echten Bild), Dialog-Editor-
-Tiefe und Spawn-Katalog (ohne Basis-Configs nicht ehrlich
-validierbar), Performance-Rest (Payload erledigt, zlib verworfen,
-FPS nur auf Nils' APU messbar).
+From `docs/AUDIT.md`/`docs/RELEASE_CHECKLIST.md` solvable without Nils' real
+installation, sorted by harm × safety:
+(1) **LTX editor export path** — silent data loss (see below),
+(2) **slim end-user archive** — explicit Package T remainder,
+(3) **native segfault** found during test run (see below).
+Deliberately deferred: group hierarchy/multi-move (flat groups are
+not an alpha blocker per checklist; multi-move needs
+gizmo/undo concept and browser QA on real picture), dialog editor
+depth and spawn catalog (not honestly
+validatable without base configs), performance remainder (payload done, zlib rejected,
+FPS measurable only on Nils' APU).
 
-### LTX-Editor: Save erreichte den Export nie (GEFIXT)
+### LTX editor: save never reached export (FIXED)
 
-`POST /api/save_ltx` schrieb nur in den VFS-Mount-Cache
-(`.studio_cache/vfs_mount/configs/<rel>`). Das Export-Bundle
-(Spawn-Overrides + Quest-Items) kannte diese Dateien nicht: Wer
-eine LTX editierte und exportierte, bekam ein Archiv **ohne** die
-Änderung, ohne Warnung; ein Mount-Refresh verschob den Edit
-zusätzlich in ein Backup-Verzeichnis. Das war der in Paket N
-offene „Export-Weg der gespeicherten Dateien“.
+`POST /api/save_ltx` wrote only to VFS mount cache
+(`.studio_cache/vfs_mount/configs/<rel>`). Export bundle
+(spawn overrides + quest items) did not know these files: editing
+LTX then exporting yielded an archive **without** the
+change, without warning; mount refresh also moved the edit
+into a backup directory. That was the open “export path for saved files“ from Package N.
 
-Jetzt: Der dauerhafte Speicher ist ein Projekt-Override
+Now: durable storage is a project override
 `projects/<id>/ltx_overrides/configs/<rel>.ltx`
 (`backend/export_bundle.py`: `save/load/collect_ltx_overrides`),
-die Mount-Kopie bleibt für Editor/Config-Index. Das Bundle kopiert
-Overrides in beide Exportwege (.db0 und MO2-Zip) als
-`gamedata/configs/<rel>`; Report-Felder `ltx_override_count/files`
-stehen in der Export-Validierung. Kollision mit einer generierten
-Datei gleichen Pfads: der explizite Edit gewinnt mit lauter
-Warnung `LTX_OVERRIDE_OVERWRITES_GENERATED` (nie still, Re-Bundle
-idempotent). Caps: 16 MiB/Datei, 512 Dateien, 64 MiB gesamt —
-Überschreitung ist ein Export-Fehler, keine stille Trunkierung.
-`GET /api/ltx/<rel>` bevorzugt den Projekt-Override und nennt die
-Quelle (`source: project_override|mounted`); neu
-`GET /api/ltx_overrides` listet die Overrides des aktiven
-Projekts. Save-Response nennt Projekt + Export-Pfad, die UI zeigt
-eine bleibende ehrliche Quittung („Saved to project … — exports
-as gamedata/configs/…“, vorher 3,5-s-Toast ohne Zielangabe).
-Grenze ehrlich: Es gibt noch keine UI zum Auflisten/Löschen von
-Overrides (API-Liste existiert); ein Override bleibt, bis die
-Datei im Projektordner entfernt wird. LTX-Tab bleibt im Lab, bis
-der Playtest den Weg an echten Configs bestätigt.
+mount copy remains for editor/config index. Bundle copies
+overrides into both export paths (.db0 and MO2 zip) as
+`gamedata/configs/<rel>`; report fields `ltx_override_count/files`
+in export validation. Collision with generated file at same path: explicit edit wins with loud
+warning `LTX_OVERRIDE_OVERWRITES_GENERATED` (never silent, re-bundle
+idempotent). Caps: 16 MiB/file, 512 files, 64 MiB total —
+exceeding is export error, no silent truncation.
+`GET /api/ltx/<rel>` prefers project override and names
+source (`source: project_override|mounted`); new
+`GET /api/ltx_overrides` lists active project
+overrides. Save response names project + export path, UI shows
+persistent honest receipt (“Saved to project … — exportsas gamedata/configs/…", previously a 3.5 s toast with no destination).
+Honest limit: There is still no UI to list/delete overrides (API list
+exists); an override remains until the file is removed from the project
+folder. The LTX tab stays in the lab until playtest confirms the path
+against real configs.
 
-### Schlankes Endnutzer-Archiv (Paket-T-Rest erledigt)
+### Lean end-user archive (Package T remainder done)
 
-`cli/build_releases.py` packt keine Dev-Dateien mehr:
+`cli/build_releases.py` no longer packs dev files:
 `tests/`, `.github/`, `docs/AUDIT.md`, `docs/RELEASE_CHECKLIST.md`,
-Builder/Gate selbst, Bench-/DLL-Build-Tools und die jeweils andere
-Plattform (Linux: keine `.bat`/`fast_cform.dll`; Windows: keine
-`.sh`/`.so`). Bewusst drin: `docs/PLAYTEST.md`,
-`docs/promzone-base.md`, `tools/build_promzone_base.py`
-(Playtest-Schritt), `cli/anomaly_db_tool.py`, Launcher-Quellen
-(Herkunft der Binaries). Die Archiv-Verifikation lehnt Dev-Dateien
-jetzt aktiv ab. README/PLAYTEST sagen ehrlich, dass AUDIT/Tests/
-Checkliste nur im Source-Repo liegen. Gemessen (Linux):
-1,60 MB / 166 Einträge (Paket T) → **1,32 MB / 106 Einträge**,
-deterministischer Rebuild byteidentisch (SHA256 im Paket-U-
-Bericht), Verifikation inkl. entpacktem Server-Smoke PASS,
-0 Game-Assets/Dev-Dateien.
+the builder/gate itself, bench/DLL build tools, and the other platform
+(Linux: no `.bat`/`fast_cform.dll`; Windows: no `.sh`/`.so`). Kept on
+purpose: `docs/PLAYTEST.md`, `docs/promzone-base.md`,
+`tools/build_promzone_base.py` (playtest step), `cli/anomaly_db_tool.py`,
+launcher sources (origin of binaries). Archive verification now actively
+rejects dev files. README/PLAYTEST state honestly that AUDIT/tests/
+checklist live only in the source repo. Measured (Linux):
+1.60 MB / 166 entries (Package T) → **1.32 MB / 106 entries**,
+deterministic rebuild byte-identical (SHA256 in package U report),
+verification including unpacked server smoke PASS,
+0 game assets/dev files.
 
-### Fund beim Testlauf: Native-Packer-Segfault (GEFIXT)
+### Finding during test run: native packer segfault (FIXED)
 
-Die volle Suite segfaultete in `test_geom3_u32_index_fallbacks`:
-Die Fixture behauptete `vert_count=70000` über 7-Vertex-Puffern,
-und die nativen Packer vertrauen dem Count — Out-of-Bounds-Read
-in C, vorher nur per Heap-Layout „grün“. Alle Packer-Wrapper
+The full suite segfaulted in `test_geom3_u32_index_fallbacks`:
+The fixture claimed `vert_count=70000` over 7-vertex buffers,
+and the native packers trust the count — out-of-bounds read
+in C, previously “green” only via heap layout. All packer wrappers
 (`pack_floats`, `pack_positions_blocks`,
-`pack_indices_local_u16`, `pack_indices_varint`) verweigern jetzt
-Counts, die der ctypes-Puffer nicht deckt, und beide Encoder
-(`encode_geom_payload`, `encode_cform_payload`) werfen ehrlich
-`ValueError` statt eine Legacy-Payload mit lügendem Header zu
-bauen. Die Fixture nutzt jetzt echte 70.000-Vertex-Puffer.
-Produktions-Caller (Puffer ≥ Count) sind unverändert.
+`pack_indices_local_u16`, `pack_indices_varint`) now reject
+counts the ctypes buffer cannot cover, and both encoders
+(`encode_geom_payload`, `encode_cform_payload`) honestly throw
+`ValueError` instead of building a legacy payload with a lying header.
+The fixture now uses real 70,000-vertex buffers.
+Production callers (buffer ≥ count) are unchanged.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Studio-
-Kopie außerhalb des Repos, Testdaten-Mount `new-levels-053`,
-Server nur 127.0.0.1:8797, danach beendet. Screenshots +
+Headless Chromium (Playwright, SwiftShader), isolated studio
+copy outside the repo, test data mount `new-levels-053`,
+server only 127.0.0.1:8797, then stopped. Screenshots +
 `qa-results.json`: `~/workspace/your_files/playtest-2026-12-20/paket-u/`
-(inkl. schlankem Linux-Archiv).
+(including lean Linux archive).
 
-- LTX-Save per API + Reload: Status „Project override (project
+- LTX save via API + reload: status “Project override (project
   'default') — exports as gamedata/configs/paket_u_qa/
-  test_override.ltx“ (`02`); Edit im Editor + echter Save-Button:
-  „Saved to project 'default' (23 Bytes) — exports as …“ (`03`).
-- `GET /api/ltx_overrides`: 1 Datei mit Export-Pfad.
-- `.db0`-Export (force, isolierte Kopie): `ltx_override_count: 1`,
-  Datei steht im verifizierten TOC
+  test_override.ltx" (`02`); edit in editor + real Save button:
+  “Saved to project 'default' (23 Bytes) — exports as …" (`03`).
+- `GET /api/ltx_overrides`: 1 file with export path.
+- `.db0` export (force, isolated copy): `ltx_override_count: 1`,
+  file present in verified TOC
   (`configs/paket_u_qa/test_override.ltx`).
-- 0 Page-Errors, 0 Responses ≥ 400. Ehrlich: LTX-Liste leer
-  („LTX CONFIGS (0)“, kein Core-Mount in der Kopie) — der
-  Override-Weg ist belegt, echte Basis-Configs bleiben Playtest.
+- 0 page errors, 0 responses ≥ 400. Honest: LTX list empty
+  (“LTX CONFIGS (0)", no core mount in the copy) — override path
+  is proven; real base configs remain playtest.
 
 ### Tests
 
-`tests/test_paket_u_ltx_archive.py` (11 Tests): LTX-Roundtrip
-Save/Load/Collect/Bundle + Projekt-Isolation, Kollision mit
-Warnung + Idempotenz, Traversal/Nicht-LTX/Oversize-Ablehnung,
-Cap-Fehler statt Trunkierung, Server-/Frontend-Wiring,
-Packer-Guards + Encoder-`ValueError`, schlankes Linux-Archiv
-(keine Dev-Dateien, Playtest/Promzone-Tool bleiben), Windows-
-Ausschlüsse, Verifikation lehnt Dev-Dateien ab, README-Ehrlichkeit.
-Gesamtsuite: 625 → **636 grün** (1 env-gated Skip), Node-Checks
-sauber, Release-Gate PASS. Ruff hier nicht installiert (CI prüft).
+`tests/test_paket_u_ltx_archive.py` (11 tests): LTX roundtrip
+save/load/collect/bundle + project isolation, collision with
+warning + idempotence, traversal/non-LTX/oversize rejection,
+cap error instead of truncation, server/frontend wiring,
+packer guards + encoder `ValueError`, lean Linux archive
+(no dev files, playtest/promzone tool kept), Windows
+exclusions, verification rejects dev files, README honesty.
+Full suite: 625 → **636 green** (1 env-gated skip), Node checks
+clean, release gate PASS. Ruff not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, inkl.
-LTX-Override an echten Configs), Blocker 2 (DLL-Neubau), Blocker 3
-(Versions-Bump), Blocker 5 (GitHub-CI); Windows-Archiv braucht
-weiter Nils' Maschine (wird dann ebenfalls schlank). Neu offen,
-klein: Override-Liste/-Löschen in der UI. Go/No-Go unverändert:
-**GO für Alpha-Vorbereitung, No-Go für Tag/Release.**
+Unchanged Blocker 1 (playtest on Nils' installation, including
+LTX override on real configs), Blocker 2 (DLL rebuild), Blocker 3
+(v0.2.0-alpha version bump, pending), Blocker 5 (GitHub CI); Windows
+archive still needs Nils' machine (will be lean as well). Newly open,
+small: override list/delete in the UI. Go/No-Go unchanged:
+**GO for alpha prep, No-Go for tag/release.**
 
-## Paket V: LTX-Override-UI (Liste/Löschen/Undo) + .bak-Härtung (20.12.2026, Nacht)
+## Package V: LTX override UI (list/delete/undo) + .bak hardening (20.12.2026, night)
 
-### LTX-Overrides verwalten statt Ordner-Handarbeit
+### Manage LTX overrides instead of folder hand work
 
-Paket U ließ als offenen Kleinpunkt: Overrides waren per
-`GET /api/ltx_overrides` listbar, aber in der UI weder sichtbar
-noch entfernbar — wer einen Edit zurücknehmen wollte, musste
-Dateien im Projektordner von Hand löschen. Jetzt im LTX-Tab
-(Sidebar unten, Tab-Layout unverändert):
+Package U left as a small open item: overrides were listable via
+`GET /api/ltx_overrides`, but neither visible nor removable in the UI —
+anyone wanting to undo an edit had to delete files in the project folder
+by hand. Now in the LTX tab
+(bottom sidebar, tab layout unchanged):
 
-- **Liste** „Project Overrides (N) — <Projekt>“ mit Pfad, Bytes,
-  Export-Pfad und Delete-Button pro Eintrag; Klick öffnet die
-  Datei im Editor. Refresh beim Tab-Öffnen, nach Save/Delete/Undo
-  und per Button, damit ein Projektwechsel keine stale Liste (mit
-  stale Delete-Buttons) stehen lässt. Export-blockierende Fehler
-  aus der API werden in der Liste gezeigt statt versteckt.
-- **Löschen ist Soft-Delete**: `POST /api/ltx_overrides/delete`
-  verschiebt Override + `.bak` nach
+- **List** “Project Overrides (N) — <project>” with path, bytes,
+  export path and Delete button per entry; click opens the
+  file in the editor. Refresh on tab open, after save/delete/undo
+  and via button, so a project switch does not leave a stale list (with
+  stale delete buttons). Export-blocking errors
+  from the API are shown in the list instead of hidden.
+- **Delete is soft-delete**: `POST /api/ltx_overrides/delete`
+  moves override + `.bak` to
   `projects/<id>/ltx_overrides_trash/<token>/configs/<rel>`
-  (nichts wird unlinkt) und gibt den Token als Undo-Handle zurück.
-  `POST /api/ltx_overrides/restore` (Undo-Button in der
-  Statuszeile) verschiebt zurück und **verweigert ehrlich (409)**,
-  wenn inzwischen ein neuerer Override gleichen Pfads gespeichert
-  wurde — Undo überschreibt nie still. Fehlender Override → 404
-  `LTX_OVERRIDE_NOT_FOUND`, kaputter Token/Traversal → 400.
-  Beide Routen stehen im Projekt-Generations-Guard.
-- **Ehrliche Bestätigung** vor dem Löschen: Export-Wirkung,
-  Trash statt Erase, Cache-Verhalten und (falls die Datei offen
-  ist) Editor-Reload inkl. Verlust ungespeicherter Änderungen.
-- **Mount-Cache-Kohärenz**: Beim ersten Save eines Pfads
-  snapshottet der Server den Pre-Edit-Inhalt des Mount-Caches nach
-  `projects/<id>/ltx_override_originals/configs/<rel>` (erster
-  Snapshot gewinnt, außerhalb des Export-Baums). Löschen stellt
-  den Cache exakt auf dieses Original zurück, Undo schreibt den
-  Override-Inhalt wieder in den Cache. Legacy-Overrides aus Paket
-  U ohne Snapshot werden als „no pre-edit snapshot (legacy)“
-  markiert; die Delete-Antwort sagt dann ehrlich, dass der Cache
-  den Edit bis zum nächsten Remount weiter zeigt, statt ein
-  Verschwinden vorzutäuschen.
-- **Fund im eigenen Test**: `safe_join` löst Symlinks auf, die im
-  Base-Verzeichnis bleiben — ein handgesetztes `link.ltx -> x.ltx`
-  hätte Delete/Restore auf `x.ltx` wirken lassen. Neuer
-  `_ltx_file_path`-Helper verweigert jede Symlink-Komponente unter
-  dem Base-Verzeichnis (auch in `load_ltx_override/original`).
+  (nothing is unlinked) and returns the token as an undo handle.
+  `POST /api/ltx_overrides/restore` (Undo button in the
+  status bar) moves back and **honestly refuses (409)**,
+  if a newer override at the same path was saved in the meantime —
+  undo never silently overwrites. Missing override → 404
+  `LTX_OVERRIDE_NOT_FOUND`, broken token/traversal → 400.
+  Both routes are behind the project generation guard.
+- **Honest confirmation** before delete: export impact,
+  trash instead of erase, cache behavior and (if the file is open)
+  editor reload including loss of unsaved edits.
+- **Mount cache coherence**: On first save of a path
+  the server snapshots pre-edit mount-cache content to
+  `projects/<id>/ltx_override_originals/configs/<rel>` (first
+  snapshot wins, outside the export tree). Delete restores
+  the cache exactly to that original, undo writes override
+  content back into the cache. Legacy overrides from Package
+  U without snapshot are marked “no pre-edit snapshot (legacy)”; the delete
+  response then honestly says the cache keeps showing the edit until the
+  next remount, instead of pretending it vanished.
+- **Finding in our own test**: `safe_join` resolves symlinks that stay
+  in the base directory — a hand-set `link.ltx -> x.ltx`
+  would have made delete/restore act on `x.ltx`. New
+  `_ltx_file_path` helper refuses any symlink component under
+  the base directory (also in `load_ltx_override/original`).
 
-### Härtung: .bak-Namenskollision (Audit-Kleinigkeit 15)
+### Hardening: .bak name collision (audit minor item 15)
 
-`atomic_io.backup_path_for` ersetzte das Suffix: `state.json` und
-`state.txt` teilten sich `state.bak` und überschrieben gegenseitig
-ihr Backup. Jetzt wird `.bak` angehängt (`state.json.bak`);
-einzige Ausnahme bleiben Spiel-Archive (`mod.db0` → `mod.bak`),
-weil `mod.db0.bak` weiter auf das `*.db*`-Glob des Spiels passen
-würde. Sichtbare Folge: Autosave-Backup heißt jetzt
-`state_latest.json.bak` (Backend-Meldungen, Frontend-Hinweise und
-Tests angepasst; ein altes `state_latest.bak` bleibt liegen und
-wird nicht gelöscht). Bewusst nicht angefasst: die übrigen
-offenen Audit-Punkte brauchen Konzept/Migration (Cache-
-Invalidierung, globale Stores, Projekt-Lock) oder Nils' Maschine
-(Playtest, DLL, CI) — siehe Release-Checkliste.
+`atomic_io.backup_path_for` replaced the suffix: `state.json` and
+`state.txt` shared `state.bak` and overwrote each other's
+backups. Now `.bak` is appended (`state.json.bak`);
+the only exception remains game archives (`mod.db0` → `mod.bak`),
+because `mod.db0.bak` would still match the game's `*.db*` glob.
+Visible effect: autosave backup is now
+`state_latest.json.bak` (backend messages, frontend hints and
+tests adjusted; an old `state_latest.bak` is left in place and
+not deleted). Deliberately untouched: the other open audit items need
+concept/migration (cache invalidation, global stores, project lock) or Nils' machine
+(playtest, DLL, CI) — see release checklist.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Studio-
-Kopie außerhalb des Repos, eine echte Testdaten-LTX
-(`environment/ambients/bunker_a1.ltx` aus `new-levels-053`) in den
-Mount-Cache der Kopie gelegt (kein Core-Mount), Server nur
-127.0.0.1:8796, danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated studio
+copy outside the repo, one real test-data LTX
+(`environment/ambients/bunker_a1.ltx` from `new-levels-053`) placed in the
+copy's mount cache (no core mount), server only
+127.0.0.1:8796, then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-v/`.
 
-- Leerzustand mit ehrlichem Hinweis (`01`), Edit + echter
-  Save-Button → Override gelistet mit Export-Pfad (`02`),
-  Delete über echten Button inkl. Bestätigungsdialog (Wortlaut im
-  `qa-results.json`) → Liste leer, Editor zeigt wieder das
-  Original ohne Edit, Undo-Button sichtbar (`03`), Undo → Override
-  zurück, Editor zeigt Edit mit Quelle „Project override“ (`04`).
-- API: `has_original: true` nach Save; Delete eines fehlenden
-  Overrides → ehrlicher 404. 0 Page-Errors, 0 unerwartete
-  Responses ≥ 400. Ehrlich: LTX-Liste weiter leer (kein
-  Core-Mount in der Kopie) — echte Basis-Configs bleiben Playtest.
-  Ein erster QA-Lauf scheiterte ehrlich daran (Datei nicht im
-  Mount, Save blockiert) und ist im Paket-V-Bericht vermerkt.
+- Empty state with honest hint (`01`), edit + real
+  Save button → override listed with export path (`02`),
+  delete via real button including confirmation dialog (wording in
+  `qa-results.json`) → list empty, editor shows original
+  again without edit, Undo button visible (`03`), undo → override
+  back, editor shows edit with source “Project override" (`04`).
+- API: `has_original: true` after save; delete of missing
+  override → honest 404. 0 page errors, 0 unexpected
+  responses ≥ 400. Honest: LTX list still empty (no
+  core mount in the copy) — real base configs remain playtest.
+  One first QA run failed honestly (file not in
+  mount, save blocked) and is noted in the Package V report.
 
 ### Tests
 
-`tests/test_paket_v_ltx_overrides_ui.py` (7 Tests): Soft-Delete +
-Undo-Roundtrip inkl. Snapshot-„erster gewinnt“, ehrliche
-404/400-Fälle, Undo-Konflikt ohne Clobber, Projekt-Isolation +
-Symlink-Verweigerung, Server-/Frontend-Wiring, .bak-Kollision
-und .db0-Glob-Ausnahme. Gesamtsuite: 636 → **643 grün**
-(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js` +
-Inline-Skripte) sauber, Release-Gate PASS.
+`tests/test_paket_v_ltx_overrides_ui.py` (7 tests): soft-delete +
+undo roundtrip including snapshot “first wins", honest
+404/400 cases, undo conflict without clobber, project isolation +
+symlink refusal, server/frontend wiring, .bak collision
+and .db0 glob exception. Full suite: 636 → **643 green**
+(1 env-gated skip), Node syntax checks (all `frontend/*.js` +
+inline scripts) clean, release gate PASS.
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Override-Liste/-Löschen an echten Configs), Blocker 2
-(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5 (GitHub-CI).
-Klein offen: Trash-/Originals-Ordner wachsen ohne Rotation
-(bewusst: nichts löschen ohne Nils' Entscheidung); Diff-Ansicht
-Override vs. Original fehlt weiter. Go/No-Go unverändert:
-**GO für Alpha-Vorbereitung, No-Go für Tag/Release.**
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including override list/delete on real configs), Blocker 2
+(DLL rebuild), Blocker 3 (v0.2.0-alpha version bump, pending), Blocker 5 (GitHub CI).
+Small open: trash/originals folders grow without rotation
+(by design: nothing deleted without Nils' decision); diff view
+override vs. original still missing. Go/No-Go unchanged:
+**GO for alpha prep, No-Go for tag/release.**
 
-## Paket W: LTX-Diff-Ansicht + Storage-Sichtbarkeit (20.12.2026, Nacht)
+## Package W: LTX diff view + storage visibility (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Paket V ließ genau zwei Kleinpunkte offen: die fehlende
-Diff-Ansicht Override vs. Original und die ohne Rotation
-wachsenden Trash-/Originals-Ordner. Beides ist ohne Nils' echte
-Installation lösbar und wurde hier angegangen. Die übrigen
-offenen Punkte brauchen weiter Nils' Maschine (Playtest, DLL,
-CI) oder eine Konzeptentscheidung (Rotation = Löschen, das
-bleibt Nils' Entscheidung; Gruppen-Hierarchie/Multi-Move,
-zlib-Decoder, Atlas-/Payload-Reste). Bewusst nicht angefasst.
+Package V left exactly two small items open: the missing
+diff view override vs. original and trash/originals folders growing without rotation.
+Both are solvable without Nils' real
+installation and were tackled here. The other open items still need Nils' machine (playtest, DLL,
+CI) or a concept decision (rotation = deletion, which
+remains Nils' decision; group hierarchy/multi-move,
+zlib decoder, atlas/payload remainders). Deliberately untouched.
 
-### Diff-Ansicht Override vs. Original
+### Diff view override vs. original
 
 - **Backend:** `ltx_override_diff` in `backend/export_bundle.py`
-  + `GET /api/ltx_overrides/diff?path=<rel>`: Unified Diff
-  (3 Kontextzeilen, cp1251 wie der Editor-Ladepfad) des
-  Projekt-Overrides gegen den Pre-Edit-Snapshot aus Paket V,
-  mit exakten `added_lines`/`removed_lines`, Byte-/Zeilen-
-  zählern und `identical`-Flag.
-- **Ehrlich bei Legacy:** Overrides ohne Snapshot (vor Paket V
-  gespeichert) liefern `diff_available: false` mit Begründung
-  statt eines Diffs gegen den Mount-Cache — der Cache kann den
-  Edit bereits enthalten, ein Diff dagegen würde über die
-  Änderung lügen. Fehlender Override → 404
-  `LTX_OVERRIDE_NOT_FOUND`, fehlender/kaputter Pfad → 400.
-- **Caps statt Render-Bombe:** Anzeige max. 2.000 Diff-Zeilen
-  (Counts bleiben exakt, Trunkierung wird ausgewiesen);
-  Eingaben über 50.000 Zeilen oder mit NUL-Bytes (kein
-  Klartext-LTX) werden mit Begründung verweigert statt
-  pathologisch verglichen. Identischer Override sagt ehrlich
-  „keine Unterschiede“ statt leerem Panel.
-- **UI:** Diff-Button pro Override in der Liste (Tooltip nennt
-  bei Legacy die fehlende Snapshot-Lage), Diff-Panel unter dem
-  Editor im LTX-Tab (Tab-Layout unverändert), +/-/Hunk-Färbung,
-  Zeilen per `textContent` gerendert (Dateiinhalt wird nie als
-  HTML geparst), Race-Token gegen stale Antworten, Panel wird
-  bei Save/Delete/Undo geschlossen statt einen stale Diff
-  stehen zu lassen. Fund in der eigenen Sichtprüfung: die
-  Legacy-Begründung lief als `pre`-Text horizontal aus dem
-  Panel — Fließtext bricht jetzt um, Diff-Zeilen bleiben `pre`.
+  + `GET /api/ltx_overrides/diff?path=<rel>`: unified diff
+  (3 context lines, cp1251 like the editor load path) of the
+  project override against the pre-edit snapshot from Package V,
+  with exact `added_lines`/`removed_lines`, byte/line
+  counters and `identical` flag.
+- **Honest for legacy:** Overrides without snapshot (saved before Package V)
+  return `diff_available: false` with reason
+  instead of a diff against the mount cache — the cache may already contain
+  the edit; a diff against it would lie about the
+  change. Missing override → 404
+  `LTX_OVERRIDE_NOT_FOUND`, missing/broken path → 400.
+- **Caps instead of render bomb:** Display max. 2,000 diff lines
+  (counts stay exact, truncation is reported);
+  inputs over 50,000 lines or with NUL bytes (not plain-text LTX) are refused with reason instead of
+  pathological comparison. Identical override honestly says
+  “no differences" instead of an empty panel.
+- **UI:** Diff button per override in the list (tooltip names
+  missing snapshot case for legacy), diff panel under the
+  editor in the LTX tab (tab layout unchanged), +/-/hunk coloring,
+  lines rendered via `textContent` (file content is never parsed as
+  HTML), race token against stale responses, panel closes
+  on save/delete/undo instead of leaving a stale diff
+  visible. Finding in our own visual check: the
+  legacy reason ran as `pre` text horizontally out of the
+  panel — prose now wraps, diff lines stay `pre`.
 
-### Härtung: Trash-/Originals-Wachstum sichtbar
+### Hardening: trash/originals growth visible
 
-Rotation hieße Löschen und bleibt Nils' Entscheidung — aber
-unsichtbares Wachstum war der eigentliche Mangel. 
-`GET /api/ltx_overrides` liefert jetzt `storage` (Dateien/Bytes
-für Trash und Pre-Edit-Snapshots, Scan ohne Symlink-Folgen,
-auf 10.000 Dateien gecappt und ehrlich als gecappt markiert),
-die Override-Sidebar zeigt die Zeile dauerhaft inkl. „nothing
-is auto-deleted; no rotation yet“.
+Rotation would mean deletion and remains Nils' decision — but
+invisible growth was the real gap.
+`GET /api/ltx_overrides` now returns `storage` (files/bytes
+for trash and pre-edit snapshots, scan without following symlinks,
+capped at 10,000 files and honestly marked as capped),
+the override sidebar shows the line permanently including “nothing
+is auto-deleted; no rotation yet".
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Studio-
-Kopie aus `git archive HEAD` außerhalb des Repos, eine echte
-Testdaten-LTX (`environment/ambients/bunker_a1.ltx` aus
-`new-levels-053`) in den Mount-Cache der Kopie gelegt (kein
-Core-Mount), Server nur 127.0.0.1:8795, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated studio
+copy from `git archive HEAD` outside the repo, one real
+test-data LTX (`environment/ambients/bunker_a1.ltx` from
+`new-levels-053`) placed in the copy's mount cache (no
+core mount), server only 127.0.0.1:8795, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-w/`.
 
-- Leerzustand mit Storage-Zeile 0/0 (`01`), Edit + echter
-  Save-Button → Override gelistet, Snapshots 1 Datei/74 Bytes
-  (`02`), echter Diff-Button → Panel „+4 / -1 line(s) vs.
-  pre-edit original“ mit gefärbtem Unified Diff (`03`),
-  Legacy-Override (Save ohne Mount-Datei, also ohne Snapshot)
-  → „Diff unavailable“ mit ehrlicher Begründung statt Fake-Diff
+- Empty state with storage line 0/0 (`01`), edit + real
+  Save button → override listed, snapshots 1 file/74 bytes
+  (`02`), real Diff button → panel “+4 / -1 line(s) vs.
+  pre-edit original" with colored unified diff (`03`),
+  legacy override (save without mount file, thus without snapshot)
+  → “Diff unavailable" with honest reason instead of fake diff
   (`04`).
-- API: Diff 200 mit exakten Counts, Legacy 200
-  `diff_available: false`, fehlender Override ehrlicher 404,
-  fehlender Pfad-Parameter 400 (die einzigen zwei Responses
-  ≥ 400, beide absichtliche Proben). 0 Page-Errors. Ehrlich:
-  erster QA-Lauf scheiterte am First-Launch-Setup-Wizard der
-  frischen Archiv-Kopie (Modal blockierte den Save-Button);
-  zweiter Lauf schloss ihn per echtem Close-Button. LTX-Liste
-  weiter leer (kein Core-Mount) — echte Basis-Configs bleiben
-  Playtest.
+- API: diff 200 with exact counts, legacy 200
+  `diff_available: false`, missing override honest 404,
+  missing path parameter 400 (the only two responses
+  ≥ 400, both intentional probes). 0 page errors. Honest:
+  first QA run failed on first-launch setup wizard of the
+  fresh archive copy (modal blocked Save button);
+  second run closed it via real Close button. LTX list
+  still empty (no core mount) — real base configs remain
+  playtest.
 
 ### Tests
 
-`tests/test_paket_w_ltx_diff.py` (10 Tests): Diff gegen
-Snapshot inkl. Counts, identischer Override, Legacy ohne
-Fake-Diff, ehrliche 404/400-Fälle, Binär-/Riesen-Eingabe-
-Verweigerung, Anzeige-Trunkierung mit exakten Counts,
-Projekt-Isolation, Storage-Zähler + Symlink-Verweigerung,
-Server-/Frontend-Wiring. Gesamtsuite: 643 → **653 grün**
-(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js` +
-Inline-Skripte) sauber, Release-Gate PASS (146 getrackte
-Dateien). Ruff hier nicht installiert (CI prüft).
+`tests/test_paket_w_ltx_diff.py` (10 tests): diff against
+snapshot including counts, identical override, legacy without
+fake diff, honest 404/400 cases, binary/huge input
+refusal, display truncation with exact counts,
+project isolation, storage counters + symlink refusal,
+server/frontend wiring. Full suite: 643 → **653 green**
+(1 env-gated skip), Node syntax checks (all `frontend/*.js` +
+inline scripts) clean, release gate PASS (146 tracked
+files). Ruff not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Diff-Ansicht an echten Configs), Blocker 2 (DLL-Neubau),
-Blocker 3 (Versions-Bump), Blocker 5 (GitHub-CI). Klein offen:
-Trash-/Originals-Rotation bleibt Nils' Entscheidung (Wachstum
-ist jetzt sichtbar, gelöscht wird weiter nichts automatisch).
-Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup aktualisieren
-(Checkliste unten), dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including diff view on real configs), Blocker 2 (DLL rebuild),
+Blocker 3 (v0.2.0-alpha version bump, pending), Blocker 5 (GitHub CI). Small open:
+trash/originals rotation remains Nils' decision (growth
+is visible now, nothing is auto-deleted).
+Go/No-Go unchanged: **GO for alpha prep, No-Go for
+tag/release.** Next step: update final backup
+(checklist below), then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket X: Gruppen-Multi-Move + Cache-/Guard-Lücken (20.12.2026, Nacht)
+## Package X: Group multi-move + cache/guard gaps (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Kandidaten waren Gruppen-Multi-Move, Dialog-Editor-Tiefe,
-Spawn-Katalog, Cache-Invalidierung und Projekt-Lock. Prüfung
-zuerst: Cache-Registry (B17) und Projekt-Generations-Guard
-existieren seit Phase 1.6 — aber mit echten Restlücken (unten).
-Dialog-Tiefe und Spawn-Katalog bleiben ohne Nils' Basis-Configs
-nicht ehrlich validierbar (0 Kampagnen/Dialoge in den Testdaten)
-und wurden bewusst nicht angefasst. Größtes lösbares Feature:
-Multi-Move — Multi-Select + Set Group gab es seit Paket N,
-Verschieben ging nur einzeln.
+Candidates were group multi-move, dialog editor depth,
+spawn catalog, cache invalidation and project lock. Review
+first: cache registry (B17) and project generation guard
+exist since Phase 1.6 — but with real remaining gaps (below).
+Dialog depth and spawn catalog remain not honestly validatable without Nils' base configs
+(0 campaigns/dialogs in test data)
+and were deliberately untouched. Largest solvable feature:
+multi-move — multi-select + Set Group existed since Package N,
+move worked only one object at a time.
 
-### Gruppen-Multi-Move (`group_move`)
+### Group multi-move (`group_move`)
 
-- **Backend:** neue Placement-Op `group_move` (ids + dx/dy/dz in
-  Metern, Cap ±10.000 m/Achse, max. 1.000 IDs): atomar wie
-  `group_assign` — jede ID wird vor Mutation/Undo validiert
-  (existiert, gleiches Level, numerische Position, keine
-  gesperrte Gruppe), sonst verweigert der ganze Move ohne
-  Teilverschiebung. Ein Undo-Schritt für alle, Null-Delta ist
-  ehrlicher No-op ohne Undo-Verbrauch (auch bei Lock),
-  LVID/GVID-Rebind pro Objekt außerhalb des State-Locks mit
-  ehrlichem `ai_rebound`-Zähler statt stiller Annahme.
-  Rotation/Scale bleiben Einzelobjekt (kein Pivot-Konzept —
-  ehrlich so beschriftet, keine Gruppen-Hierarchie).
-- **UI:** ΔX/ΔY/ΔZ-Zeile + „Move Selected (N)“ im bestehenden
-  Placement-Panel (Tab-Layout unverändert), Auswahl-Label und
-  Hilfe-Texte angepasst („Set Group and Move Selected apply to
-  all; rotate/delete need a single selection“). Kein
-  optimistisches lokales Verschieben: bei Verweigerung zeigt
-  der Viewport die unverschobene Wahrheit. Fund in der
-  Sichtprüfung: Number-Inputs schnitten Werte durch die
-  Spinner ab — jetzt Text+`inputmode=decimal`, Parsing bleibt
-  strikt numerisch.
+- **Backend:** new placement op `group_move` (ids + dx/dy/dz in
+  meters, cap ±10,000 m/axis, max. 1,000 IDs): atomic like
+  `group_assign` — every ID is validated before mutation/undo
+  (exists, same level, numeric position, no
+  locked group), otherwise the whole move is refused without
+  partial move. One undo step for all, zero delta is
+  honest no-op without undo consumption (even when locked),
+  LVID/GVID rebind per object outside the state lock with
+  honest `ai_rebound` counter instead of silent assumption.
+  Rotation/scale remain single-object (no pivot concept —
+  labeled honestly, no group hierarchy).
+- **UI:** ΔX/ΔY/ΔZ row + “Move Selected (N)" in the existing
+  placement panel (tab layout unchanged), selection label and
+  help text updated (“Set Group and Move Selected apply to
+  all; rotate/delete need a single selection"). No
+  optimistic local move: on refusal the
+  viewport shows the unmoved truth. Finding in
+  visual check: number inputs clipped values via the
+  spinner — now text+`inputmode=decimal`, parsing stays
+  strictly numeric.
 
-### Cache-Invalidierung: zwei Registry-Lücken + blinder Index
+### Cache invalidation: two registry gaps + blind index
 
-- `config_index` und `spawn_data` waren **nicht** in der
-  zentralen Cache-Registry (B17): nur Hot-Reload leerte den
-  Config-Index, ein Projektwechsel auf ein Projekt ohne
-  `gamedata/` (gleicher Cache-Key) servierte den alten Index
-  bis zum Neustart. Beide sind jetzt registriert;
-  Levelwechsel nimmt sie aus (nicht level-scoped, sonst
-  Config-Rescan/all.spawn-Reparse pro Levelwechsel),
-  Projekt-/Pfadwechsel und Hot-Reload droppen sie.
-- **Größerer Fund:** Der Config-Index las LTX-Editor-Overrides
-  gar nicht (nur project/gamedata > loose > VFS; der
-  Mount-Cache wird vom Index ebenfalls nicht gelesen, anders
-  als ein Server-Kommentar behauptete). Referenz-Validierung
-  urteilte also über den Pre-Edit-Stand, obwohl der Override
-  im Export gewinnt. Jetzt: Overrides zuerst (Origin
-  `project_override`, spiegelt die Export-Priorität), und
-  LTX-Save/Delete/Restore leeren den Index. Grenze ehrlich:
-  Hand-Edits im Override-Ordner sieht der Index erst nach
-  Hot-Reload/Projektwechsel (kein Datei-Watcher).
+- `config_index` and `spawn_data` were **not** in the
+  central cache registry (B17): only hot-reload cleared the
+  config index; a project switch to a project without
+  `gamedata/` (same cache key) served the old index
+  until restart. Both are now registered;
+  level switch clears them (not level-scoped, otherwise
+  config rescan/`all.spawn` reparse per level switch),
+  project/path switch and hot-reload drop them.
+- **Larger finding:** The config index did not read LTX editor overrides
+  at all (only project/gamedata > loose > VFS; the
+  mount cache is also not read by the index, contrary
+  to what a server comment claimed). Reference validation
+  thus judged the pre-edit state although the override
+  wins in export. Now: overrides first (origin
+  `project_override`, mirrors export priority), and
+  LTX save/delete/restore clear the index. Honest limit:
+  hand-edits in the override folder are invisible to the index until
+  hot-reload/project switch (no file watcher).
 
-### Projekt-Lock: Guard-Lücken geschlossen
+### Project lock: guard gaps closed
 
-Der Generations-Guard kannte zwei projekt-schreibende Routen
-nicht: `/api/settings/import_mod` (importiert ins aktive
-Projekt) und `/api/export_db0` (exportiert das aktive Projekt).
-Ein vor einem Projektwechsel komponierter Request hätte ins
-neue Projekt importiert bzw. es exportiert. Beide stehen jetzt
-im Guard (Payloads ohne Projekt-/Generations-Felder passieren
-weiter, rückwärtskompatibel). Kein neues Locking-Modell —
-der Guard bleibt das Konzept, nur vollständig.
+The generation guard did not know two project-writing routes:
+`/api/settings/import_mod` (imports into the active
+project) and `/api/export_db0` (exports the active project).
+A request composed before a project switch could have imported into
+the new project or exported it. Both are now in the
+guard (payloads without project/generation fields still pass,
+backwards compatible). No new locking model —
+the guard remains the concept, only complete.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-aus `git archive HEAD` außerhalb des Repos, kein Mount
-(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8794,
-danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+from `git archive HEAD` outside the repo, no mount
+(level geom/texture 404 honest), server only 127.0.0.1:8794,
+then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-x/`.
 
-- 3 Objekte per API platziert, Reload, alle 3 in der echten
-  Liste multi-selektiert („Move Selected (3)“, Label ehrlich,
-  `01`), Δ (10, 1.5, -2) eingetragen, echter Button-Klick →
-  Positionen exakt (10/12/14, 1.5, -2), Toast „Moved 3
-  object(s) … AI ids rebound for 0“ (kein AI-Graph ohne Mount,
-  ehrlich 0) (`02`).
-- Gruppe per API gesperrt, Move erneut geklickt → 400,
-  Positionen unverändert (`03`).
-- LTX-Override per API gespeichert → `GET /api/config_index`:
-  `origins: {project_override: 1}`, Quelle nennt die neue
-  Priorität. 0 Page-Errors; Responses ≥400 nur die
-  Mount-404s + der absichtliche Lock-400. Ehrlich: erster
-  QA-Lauf scheiterte, weil der Start-Tab nicht Map ist
-  (Panel unsichtbar) — zweiter Lauf mit `switchTab('map')`.
+- 3 objects placed via API, reload, all 3 in the real
+  list multi-selected (“Move Selected (3)", label honest,
+  `01`), Δ (10, 1.5, -2) entered, real button click →
+  positions exact (10/12/14, 1.5, -2), toast “Moved 3
+  object(s) … AI ids rebound for 0" (no AI graph without mount,
+  honest 0) (`02`).
+- Group locked via API, move clicked again → 400,
+  positions unchanged (`03`).
+- LTX override saved via API → `GET /api/config_index`:
+  `origins: {project_override: 1}`, source names the new
+  priority. 0 page errors; responses ≥400 only the
+  mount 404s + intentional lock 400. Honest: first
+  QA run failed because the start tab was not Map
+  (panel invisible) — second run with `switchTab('map')`.
 
 ### Tests
 
-`tests/test_paket_x_multimove_cache_guard.py` (10 Tests):
-Multi-Move atomar + ein Undo + Redo, Null-Delta-No-op,
-10 Verweigerungs-Fälle ohne Mutation/Undo (fehlend, falsches
-Level, leer/falscher Typ, NaN/Inf/Bool, Delta-/ID-Cap),
-Lock verweigert ganz, korrupte Position verweigert,
-AI-Rebind ehrlich gezählt (0 bei Fehler, 2 bei Erfolg),
-Override schattet Projekt im Index, Registry enthält und
-leert beide Caches, Frontend-/Server-Wiring inkl. Guard.
-Gesamtsuite: 653 → **663 grün** (1 env-gated Skip),
-Node-Syntaxchecks sauber. Ruff hier nicht installiert
-(CI prüft).
+`tests/test_paket_x_multimove_cache_guard.py` (10 tests):
+multi-move atomic + one undo + redo, zero-delta no-op,
+10 refusal cases without mutation/undo (missing, wrong
+level, empty/wrong type, NaN/Inf/bool, delta/ID cap),
+lock refuses entirely, corrupt position refused,
+AI rebind counted honestly (0 on error, 2 on success),
+override shadows project in index, registry contains and
+clears both caches, frontend/server wiring including guard.
+Full suite: 653 → **663 green** (1 env-gated skip),
+Node syntax checks clean. Ruff not installed here
+(CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Multi-Move + LTX-Override im Config-Index), Blocker 2
-(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie/
-Rotation um Pivot, Dialog-Editor-Tiefe + Spawn-Katalog
-(brauchen Basis-Configs), Trash-/Originals-Rotation (Nils'
-Entscheidung), globale Stores (Migration). Go/No-Go
-unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup
-aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including multi-move + LTX override in config index), Blocker 2
+(DLL rebuild), Blocker 3 (v0.2.0-alpha version bump, pending), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy/
+rotation about pivot, dialog editor depth + spawn catalog
+(need base configs), trash/originals rotation (Nils'
+decision), global stores (migration). Go/No-Go
+unchanged: **GO for alpha prep, No-Go for
+tag/release.** Next step: update final backup,
+then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket Y: Gruppen-Multi-Delete/-Duplicate (20.12.2026, Nacht)
+## Package Y: Group multi-delete/duplicate (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Dialog-Editor-Tiefe und Spawn-Katalog bleiben ohne Basis-
-Configs nicht ehrlich validierbar, Trash-Rotation ist Nils'
-Lösch-Entscheidung, Gruppen-Hierarchie/Pivot-Rotation ist ein
-Konzeptthema. Größte lösbare Lücke nach Paket X (Multi-Move):
-Multi-Select konnte gruppieren und verschieben, aber weder
-löschen noch duplizieren — für den Promzone-Basis-Bau hieß das
-weiter Einzelarbeit pro Objekt. Genau das wurde geschlossen.
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; v0.2.0-alpha version bump deferred until release).
+Dialog editor depth and spawn catalog remain not honestly validatable without base
+configs, trash rotation is Nils'
+delete decision, group hierarchy/pivot rotation is a
+concept topic. Largest solvable gap after Package X (multi-move):
+multi-select could group and move, but neither
+delete nor duplicate — for promzone base construction that meant
+still one-object-at-a-time work. Exactly that was closed.
 
-### Multi-Delete + Multi-Duplicate (`group_delete`/`group_duplicate`)
+### Multi-delete + multi-duplicate (`group_delete`/`group_duplicate`)
 
-- **Backend:** zwei neue Placement-Ops, atomar wie
-  `group_move`: jede ID wird vor Mutation/Undo validiert
-  (existiert, gleiches Level, keine gesperrte Gruppe; beim
-  Duplizieren zusätzlich numerische Position, Δ-Cap
-  ±10.000 m/Achse wie Multi-Move, Placed-Objects-Cap für die
-  ganze Kopie statt Teilkopie), sonst verweigert die ganze Op
-  ohne Teiländerung und ohne Undo-Verbrauch. Ein Undo-Schritt
-  für alle, Redo stellt den Endstand wieder her. Gemeinsame
-  Validierungs-Helper (`_placement_ids/_targets/_locked`)
-  statt dritter Kopie der ID-Prüfung.
-- **Identität der Kopien:** frische UUID-ID und eindeutiger
-  Name (`<name>_copy_<uid8>`), alle übrigen Felder (Gruppe,
-  Rotation, Scale, Mesh, Section) werden kopiert — aber
-  **`story_id` wird auf Kopien geleert** und als
-  `story_ids_cleared` gezählt/angezeigt: sie muss eindeutig
-  bleiben, eine Kopie mit gleicher Story-ID hätte im Export
-  zwei Objekte mit einer Identität erzeugt. Originale bleiben
-  unverändert.
-- **UI:** „Duplicate Selected (N)“ / „Delete Selected (N)“
-  unter der Move-Δ-Zeile im bestehenden Placement-Panel
-  (Tab-Layout unverändert). Duplizieren nutzt die Δ-Felder als
-  Kopier-Offset (0/0/0 = Kopie an gleicher Stelle); die Kopien
-  werden die neue Auswahl, damit Move Selected sie direkt
-  verschieben kann. Löschen fragt vorher mit Namen (max. 10 +
-  Restzähler) und Undo-Hinweis. Kein optimistisches lokales
-  Ändern: bei Verweigerung zeigt die Liste die unveränderte
-  Wahrheit. Auswahl-Label/Tooltips ehrlich angepasst
-  („Set Group, Move, Duplicate and Delete Selected apply to
-  all; rotate/scale need a single selection“).
+- **Backend:** two new placement ops, atomic like
+  `group_move`: every ID validated before mutation/undo
+  (exists, same level, no locked group; for
+  duplicate additionally numeric position, Δ cap
+  ±10,000 m/axis like multi-move, placed-objects cap for the
+  whole copy instead of partial copy), otherwise the whole op
+  is refused without partial change and without undo consumption. One undo step
+  for all, redo restores end state. Shared
+  validation helpers (`_placement_ids/_targets/_locked`)
+  instead of a third copy of ID checks.
+- **Copy identity:** fresh UUID id and unique
+  name (`<name>_copy_<uid8>`), all other fields (group,
+  rotation, scale, mesh, section) are copied — but
+  **`story_id` is cleared on copies** and counted as
+  `story_ids_cleared` and shown: it must stay unique,
+  a copy with the same story ID would produce two objects with one identity in export.
+  Originals unchanged.
+- **UI:** “Duplicate Selected (N)" / “Delete Selected (N)"
+  under the move-Δ row in the existing placement panel
+  (tab layout unchanged). Duplicate uses the Δ fields as
+  copy offset (0/0/0 = copy at same place); copies become
+  the new selection so Move Selected can move them
+  immediately. Delete asks first with names (max. 10 +
+  remainder count) and undo hint. No optimistic local
+  change: on refusal the list shows unchanged
+  truth. Selection label/tooltips updated honestly
+  (“Set Group, Move, Duplicate and Delete Selected apply to
+  all; rotate/scale need a single selection").
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-aus `git archive HEAD` außerhalb des Repos, kein Mount
-(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8793,
-danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+from `git archive HEAD` outside the repo, no mount
+(level geom/texture 404 honest), server only 127.0.0.1:8793,
+then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-y/`.
 
-- 3 Objekte per API platziert (Gruppe „Base“, eines mit
-  `story_id`), Reload, alle 3 in der echten Liste
-  multi-selektiert („Duplicate/Delete Selected (3)“, Label
-  ehrlich, `01`), ΔX=10 eingetragen, echter Duplicate-Button
-  → 6 Objekte, Kopien exakt bei x=10/12/14 mit
-  `_copy_`-Namen, `story_id` der Kopie leer (Original
-  behält sie), Kopien sind die Auswahl, Toast nennt die
-  geleerte Story-ID (`02`).
-- Echter Delete-Button → Bestätigungsdialog mit den drei
-  Kopienamen (Wortlaut im `qa-results.json`) → nur die 3
-  Originale bleiben, Auswahl leer (`03`). Gruppe per API
-  gesperrt, Delete erneut geklickt → 400, alle 3 Objekte
-  unverändert (`04`).
-- 0 Page-Errors; Responses ≥400 nur die Mount-404s + der
-  absichtliche Lock-400. Ehrlich: erster QA-Lauf scheiterte
-  am First-Launch-Setup-Wizard, der nach dem Reload wieder
-  erschien und den Duplicate-Button blockierte; zweiter Lauf
-  schloss ihn per echtem Close-Button.
+- 3 objects placed via API (group “Base", one with
+  `story_id`), reload, all 3 in the real list
+  multi-selected (“Duplicate/Delete Selected (3)", label
+  honest, `01`), ΔX=10 entered, real Duplicate button
+  → 6 objects, copies exactly at x=10/12/14 with
+  `_copy_` names, copy's `story_id` empty (original
+  keeps it), copies are the selection, toast names
+  cleared story ID (`02`).
+- Real Delete button → confirmation dialog with the three
+  copy names (wording in `qa-results.json`) → only the 3
+  originals remain, selection empty (`03`). Group locked via API,
+  delete clicked again → 400, all 3 objects
+  unchanged (`04`).
+- 0 page errors; responses ≥400 only mount 404s + intentional
+  lock 400. Honest: first QA run failed
+  on first-launch setup wizard that reappeared after reload
+  and blocked the Duplicate button; second run
+  closed it via real Close button.
 
 ### Tests
 
-`tests/test_paket_y_multidelete_duplicate.py` (7 Tests):
-Multi-Delete atomar + ein Undo + Redo, 9 Delete- und 9
-Duplicate-Verweigerungsfälle ohne Mutation/Undo (fehlend,
-falsches Level, leer/falscher Typ, ID-Cap, Lock, korrupte
-Position, NaN/Bool/Δ-Cap), Duplicate-Offset + frische
-Identität + `story_id`-Leerung + Original unverändert,
-Null-Offset-Kopie, Placed-Cap verweigert die ganze Kopie,
-Frontend-Wiring. Gesamtsuite: 663 → **670 grün**
-(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js`)
-sauber. Ruff hier nicht installiert (CI prüft).
+`tests/test_paket_y_multidelete_duplicate.py` (7 tests):
+multi-delete atomic + one undo + redo, 9 delete and 9
+duplicate refusal cases without mutation/undo (missing,
+wrong level, empty/wrong type, ID cap, lock, corrupt
+position, NaN/bool/Δ cap), duplicate offset + fresh
+identity + `story_id` clearing + original unchanged,
+null-offset copy, placed cap refuses whole copy,
+frontend wiring. Full suite: 663 → **670 green**
+(1 env-gated skip), Node syntax checks (all `frontend/*.js`)
+clean. Ruff not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Multi-Delete/-Duplicate), Blocker 2 (DLL-Neubau),
-Blocker 3 (Versions-Bump), Blocker 5 (GitHub-CI). Weiter
-offen, bewusst: Gruppen-Hierarchie/Rotation um Pivot,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
-Trash-/Originals-Rotation (Nils' Entscheidung), globale
-Stores (Migration). Go/No-Go unverändert: **GO für
-Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
-Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including multi-delete/duplicate), Blocker 2 (DLL rebuild),
+Blocker 3 (v0.2.0-alpha version bump, pending), Blocker 5 (GitHub CI). Still
+open, by design: group hierarchy/pivot rotation,
+dialog editor depth + spawn catalog (need base configs),
+trash/originals rotation (Nils' decision), global
+stores (migration). Go/No-Go unchanged: **GO for
+alpha prep, No-Go for tag/release.** Next step:
+update final backup, then Nils' playtest per
 `docs/PLAYTEST.md`.
 
-## Paket Z: Pivot-Rotation für Multi-Select + Härtungsreste (20.12.2026, Nacht)
+## Package Z: Pivot rotation for multi-select + hardening remainders (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Dialog-Editor-Tiefe und Spawn-Katalog bleiben ohne Basis-
-Configs nicht ehrlich validierbar, Trash-Rotation ist Nils'
-Lösch-Entscheidung, Gruppen-Hierarchie ein Konzeptthema.
-Größte lösbare Lücke nach Paket Y (Multi-Delete/-Duplicate):
-Multi-Select konnte gruppieren, verschieben, kopieren und
-löschen, aber eine gebaute Basis (z. B. Promzone-Bahnhof)
-nicht als Ganzes drehen. Genau das wurde geschlossen.
-Bewusst **nicht** gebaut: Multi-Scale um den Pivot — `scale`
-ist nicht Teil des Lua-Spawn-Exports, eine Auswahl-Skalierung
-würde eine In-Game-Wirkung versprechen, die es nicht gibt.
-Scale bleibt Einzelobjekt und ist so beschriftet.
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; v0.2.0-alpha version bump deferred until release).
+Dialog editor depth and spawn catalog remain not honestly validatable without base
+configs, trash rotation is Nils'
+delete decision, group hierarchy is a concept topic.
+Largest solvable gap after Package Y (multi-delete/duplicate):
+multi-select could group, move, copy and
+delete, but could not rotate a built base (e.g. promzone station)
+as a whole. Exactly that was closed.
+Deliberately **not** built: multi-scale about pivot — `scale`
+is not part of Lua spawn export; selection scaling would
+promise an in-game effect that does not exist.
+Scale remains single-object and is labeled accordingly.
 
-### Pivot-Rotation (`group_rotate`)
+### Pivot rotation (`group_rotate`)
 
-- **Backend:** neue Placement-Op `group_rotate` (ids +
-  `angle_deg`, Cap ±3.600°, normalisiert auf (−180, 180]):
-  jedes Objekt rotiert um das Auswahlzentrum (Mittelwert
-  X/Z der dedupten Auswahl, Höhe unverändert), der eigene
-  Yaw (`rot_y`) dreht um denselben Winkel mit und wird auf
-  (−180, 180] normalisiert. Atomar wie `group_move`: jede ID
-  wird vor Mutation/Undo validiert (existiert, gleiches
-  Level, numerische Position **und** numerischer Yaw, keine
-  gesperrte Gruppe), sonst verweigert die ganze Rotation
-  ohne Teiländerung und ohne Undo-Verbrauch. Ein
-  Undo-Schritt für alle, Redo stellt den Endstand wieder
-  her. Volle Drehung bzw. ein Winkel, der keinen gerundeten
-  Wert ändert, ist ehrlicher No-op ohne Undo-Verbrauch
-  (auch bei Lock, wie das Null-Delta bei `group_move`).
-  LVID/GVID-Rebind nur für Objekte, deren Position sich
-  wirklich bewegt hat (Einzelobjekt rotiert auf der Stelle,
-  kein Rebind-Aufruf), außerhalb des State-Locks, mit
-  ehrlichem `ai_rebound`-Zähler. Antwort nennt Pivot und
-  normalisierten Winkel.
-- **Vorzeichen-Konvention (geprüft, nicht geraten):** Der
-  Viewport rendert `rotation.y = rot_y` Grad bei Position
-  `(x, y, z)` (Three.js), also gilt für den Offset
+- **Backend:** new placement op `group_rotate` (ids +
+  `angle_deg`, cap ±3,600°, normalized to (−180, 180]):
+  each object rotates about the selection center (mean
+  X/Z of deduped selection, height unchanged), own
+  yaw (`rot_y`) turns by the same angle and is normalized to
+  (−180, 180]. Atomic like `group_move`: every ID
+  validated before mutation/undo (exists, same
+  level, numeric position **and** numeric yaw, no
+  locked group), otherwise the whole rotation
+  is refused without partial change and without undo consumption. One
+  undo step for all, redo restores end state.
+  Full turn or an angle that changes no rounded
+  value is honest no-op without undo consumption
+  (even when locked, like zero delta for `group_move`).
+  LVID/GVID rebind only for objects whose position actually
+  moved (single object rotates in place,
+  no rebind call), outside state lock, with
+  honest `ai_rebound` counter. Response names pivot and
+  normalized angle.
+- **Sign convention (verified, not guessed):** The
+  viewport renders `rotation.y = rot_y` degrees at position
+  `(x, y, z)` (Three.js), so for offset
   `dx' = dx·cos + dz·sin`, `dz' = −dx·sin + dz·cos`
-  (+90°: `(dx, dz) → (dz, −dx)`). Der Export schreibt
-  `yaw_rad = radians(rot_y)` — dieselbe Größe, die der
-  Viewport zeigt. Ob die Engine das Yaw-Vorzeichen gleich
-  interpretiert, ist eine Alt-Frage aller Rotation im
-  Studio und bleibt Playtest-Sache (Blocker 1); Paket Z
-  führt keine neue Divergenz zwischen Anzeige und Export
-  ein.
-- **UI:** „Rotate Δ°“-Zeile + „Rotate Selected (N)“ zwischen
-  Move-Δ- und Duplicate/Delete-Zeile im bestehenden
-  Placement-Panel (Tab-Layout unverändert), Default 45°.
-  Kein optimistisches lokales Rotieren: bei Verweigerung
-  zeigt der Viewport die unrotierte Wahrheit. Toast nennt
-  Winkel, Auswahlzentrum und AI-Rebind-Zähler.
+  (+90°: `(dx, dz) → (dz, −dx)`). Export writes
+  `yaw_rad = radians(rot_y)` — the same magnitude the
+  viewport shows. Whether the engine interprets yaw sign the same
+  is a longstanding question for all rotation in the
+  studio and remains playtest matter (Blocker 1); Package Z
+  introduces no new divergence between display and export.
+- **UI:** “Rotate Δ°" row + “Rotate Selected (N)" between
+  move-Δ and duplicate/delete rows in the existing
+  placement panel (tab layout unchanged), default 45°.
+  No optimistic local rotate: on refusal
+  the viewport shows unrotated truth. Toast names
+  angle, selection center and AI rebind count.
 
-### Härtungsreste (klein, aber echt)
+### Hardening remainders (small but real)
 
-- **Veraltete Ehrlichkeits-Texte:** Auswahl-Label,
-  Listen-Tooltip, Single-Selection-Guard und Handbuch
-  behaupteten noch „rotate/delete need a single selection“
-  bzw. „multi-select applies to Set Group and Move Selected
-  only“ — seit Paket Y falsch. Alle Texte nennen jetzt
-  Set Group/Move/Rotate/Duplicate/Delete; nur Scale braucht
-  eine Einzelauswahl.
-- **Leeres Δ-Feld ist keine stille 0:** Move/Duplicate
-  parsten mit `Number("") === 0`; ein geleertes Feld
-  bewegte/kopierte um ein nie getipptes Delta. Jetzt
-  gemeinsamer strikter Parser (`placedDeltaValues`), leeres
-  Feld = ehrlicher Fehler-Toast; gleiches Verhalten beim
-  Rotationswinkel.
-- **`group_move` nutzt die gemeinsamen Validierungs-Helper**
-  (`_placement_ids/_targets/_locked` aus Paket Y) statt der
-  zweiten Kopie der ID-/Lock-Prüfung, die von
-  Delete/Duplicate/Rotate hätte wegdriften können.
-  Meldungen und Reihenfolge (Null-Delta-No-op vor Lock)
-  unverändert, Paket-X-Tests decken es ab.
+- **Stale honesty text:** Selection label,
+  list tooltip, single-selection guard and handbook
+  still claimed “rotate/delete need a single selection"
+  or “multi-select applies to Set Group and Move Selected
+  only" — wrong since Package Y. All text now names
+  Set Group/Move/Rotate/Duplicate/Delete; only scale needs
+  single selection.
+- **Empty Δ field is not silent 0:** Move/duplicate
+  parsed with `Number("") === 0`; an emptied field
+  moved/copied by a never-typed delta. Now
+  shared strict parser (`placedDeltaValues`), empty
+  field = honest error toast; same behavior for
+  rotation angle.
+- **`group_move` uses shared validation helpers**
+  (`_placement_ids/_targets/_locked` from Package Y) instead of a
+  second copy of ID/lock checks that
+  delete/duplicate/rotate could have drifted from.
+  Messages and order (zero-delta no-op before lock)
+  unchanged, Package X tests cover it.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-aus `git archive HEAD` außerhalb des Repos, kein Mount
-(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8792,
-danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+from `git archive HEAD` outside the repo, no mount
+(level geom/texture 404 honest), server only 127.0.0.1:8792,
+then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-z/`.
 
-- 3 Objekte per API platziert ((0,2,0) rot 0, (4,2,0) rot 10,
-  (2,2,4) rot −20, Gruppe „Base“), Reload, alle 3 in der
-  echten Liste multi-selektiert („Rotate Selected (3)“,
-  Label ehrlich inkl. Rotate, `01`), Winkel 90 eingetragen,
-  echter Button-Klick → Positionen exakt (0.667, 3.333),
-  (0.667, −0.667), (4.667, 1.333) um Pivot (2, 1.333),
-  Yaws 90/100/70, Höhe unverändert, Toast nennt Pivot und
-  „AI ids rebound for 0“ (kein AI-Graph ohne Mount, ehrlich
+- 3 objects placed via API ((0,2,0) rot 0, (4,2,0) rot 10,
+  (2,2,4) rot −20, group “Base"), reload, all 3 in the
+  real list multi-selected (“Rotate Selected (3)",
+  label honest including Rotate, `01`), angle 90 entered,
+  real button click → positions exact (0.667, 3.333),
+  (0.667, −0.667), (4.667, 1.333) about pivot (2, 1.333),
+  yaws 90/100/70, height unchanged, toast names pivot and
+  “AI ids rebound for 0" (no AI graph without mount, honest
   0) (`02`).
-- Gruppe per API gesperrt, Rotate erneut geklickt → 400,
-  Positionen/Yaws unverändert (`03`). Winkel-Feld geleert,
-  Rotate geklickt → ehrlicher Toast „angle must be a number
-  (degrees, empty is not 0)“, keine Änderung (`04`).
-- 0 Page-Errors; Responses ≥400 nur die Mount-404s + der
-  absichtliche Lock-400.
+- Group locked via API, rotate clicked again → 400,
+  positions/yaws unchanged (`03`). Angle field cleared,
+  rotate clicked → honest toast “angle must be a number
+  (degrees, empty is not 0)", no change (`04`).
+- 0 page errors; responses ≥400 only mount 404s + intentional
+  lock 400.
 
 ### Tests
 
-`tests/test_paket_z_pivot_rotate.py` (8 Tests): 90°-Rotation
-um das Zentrum inkl. ID-Dedupe (kein doppeltes Pivot-
-Gewicht), Yaw-Normalisierung, ein Undo + Redo; Schwerpunkt-
-und Abstandserhaltung bei 37°; Winkel-Normalisierung
-(270°→−90°, ±180°-Halbdrehung) + Einzelobjekt auf der
-Stelle; volle Drehung/Winz-Winkel als No-op ohne Undo
-(auch gesperrt); 12 Verweigerungsfälle ohne Mutation/Undo
-(fehlend, falsches Level, leer/falscher Typ, ID-Cap, Lock,
-NaN/Inf/Bool/Winkel-Cap); korrupte Position/Yaw verweigert;
-AI-Rebind ehrlich gezählt (2 bei Erfolg, 0 bei Fehler, kein
-Aufruf beim Einzelobjekt); Frontend-/Handbuch-Wiring inkl.
-Abwesenheit der veralteten Texte. Gesamtsuite: 670 →
-**678 grün** (1 env-gated Skip), Node-Syntaxchecks (alle
-`frontend/*.js`) sauber. Ruff hier nicht installiert
-(CI prüft).
+`tests/test_paket_z_pivot_rotate.py` (8 tests): 90° rotation
+about center including ID dedupe (no double pivot
+weight), yaw normalization, one undo + redo; centroid-
+ and distance preservation at 37°; angle normalization
+(270°→−90°, ±180° half-turn) + single object in place;
+full turn/tiny angle as no-op without undo
+(even when locked); 12 refusal cases without mutation/undo
+(missing, wrong level, empty/wrong type, ID cap, lock,
+NaN/Inf/bool/angle cap); corrupt position/yaw refused;
+AI rebind counted honestly (2 on success, 0 on error, no
+call for single object); frontend/handbook wiring including
+absence of stale text. Full suite: 670 →
+**678 green** (1 env-gated skip), Node syntax checks (all
+`frontend/*.js`) clean. Ruff not installed here
+(CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Pivot-Rotation und der Yaw-Vorzeichen-Frage in der
-Engine), Blocker 2 (DLL-Neubau), Blocker 3 (Versions-Bump),
-Blocker 5 (GitHub-CI). Weiter offen, bewusst:
-Gruppen-Hierarchie, Multi-Scale (erst sinnvoll, wenn
-`scale` in den Export kommt), Dialog-Editor-Tiefe +
-Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
-Rotation (Nils' Entscheidung), globale Stores (Migration).
-Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup
-aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including pivot rotation and yaw sign question in the
+engine), Blocker 2 (DLL rebuild), Blocker 3 (v0.2.0-alpha version bump, pending),
+Blocker 5 (GitHub CI). Still open, by design:
+group hierarchy, multi-scale (only sensible when
+`scale` enters export), dialog editor depth +
+spawn catalog (need base configs), trash/originals
+rotation (Nils' decision), global stores (migration).
+Go/No-Go unchanged: **GO for alpha prep, No-Go for
+tag/release.** Next step: update final backup,
+then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket AA: Scale-Ehrlichkeit statt Fake-Export + Härtung (20.12.2026, Nacht)
+## Package AA: Scale honesty instead of fake export + hardening (20.12.2026, night)
 
-### Prüfung: Kann `scale` ehrlich in Export/Lua landen? Nein.
+### Review: can `scale` honestly land in export/Lua? No.
 
-Geprüft, nicht geraten:
+Verified, not guessed:
 
-- Der Engine-Spawn-Record trägt nur Position + Angle
+- The engine spawn record carries only position + angle
   (`backend/spawn_parser.py`: `position`, `angle`, LVID/GVID,
-  Section/Name — kein Scale-Feld in `all.spawn`/`level.spawn`).
-- Das Lua-Spawn-Muster ist vollständig
+  section/name — no scale field in `all.spawn`/`level.spawn`).
+- The Lua spawn pattern is complete
   `alife_create(section, pos, lvid, gvid)` + `se_obj.angle`
-  (Placed-Objekte und Spawn-Overrides). Ein Scale-Parameter
-  oder Setter existiert darin nicht.
-- In den Addon-Testdaten (`~/workspace/testdata/new-levels-053/`,
-  nur gelesen, nichts committet: 167 LTX, 6 Scripts) und im
-  ganzen Repo: **0 Treffer** für `set_scale`, `visual_scale`
-  oder `scale_factor`. Es gibt also kein belegtes Engine-Muster,
-  auf das ein Export ehrlich aufsetzen könnte.
-- Ein erfundenes Lua-Feld `scale = …` in der Spawn-Tabelle wäre
-  ein Fake (die Engine liest es nie), ein skaliertes OGF-Klon-
-  Verfahren wäre ein eigenes, unvalidiertes Großprojekt.
-  **Entscheidung: kein Scale-Export, kein Multi-Scale.** Scale
-  bleibt Einzelobjekt-Editor-Faktor — aber der stille Verlust
-  wird geschlossen (unten).
+  (placed objects and spawn overrides). No scale parameter
+  or setter exists therein.
+- In addon test data (`~/workspace/testdata/new-levels-053/`,
+  read only, nothing committed: 167 LTX, 6 scripts) and in the
+  whole repo: **0 hits** for `set_scale`, `visual_scale`
+  or `scale_factor`. There is no proven engine pattern
+  an export could honestly build on.
+- An invented Lua field `scale = …` in the spawn table would be
+  fake (the engine never reads it), a scaled OGF clone
+  procedure would be its own unvalidated large project.
+  **Decision: no scale export, no multi-scale.** Scale
+  remains single-object editor factor — but silent loss
+  is closed (below).
 
-### Stiller Verlust geschlossen
+### Silent loss closed
 
-Vorher: Scale wurde persistiert, im Viewport gezeigt und per
-Rotate/Scale-Button/Gizmo geändert, fiel im Export aber
-kommentarlos weg — und die `lua_gen`-Warnungen wurden im
-Export-Gate gar nicht übernommen. Jetzt:
+Before: scale was persisted, shown in viewport and changed via
+rotate/scale button/gizmo, but dropped in export
+without comment — and `lua_gen` warnings were not adopted in the
+export gate at all. Now:
 
-- **Lua-Generierung** (`project_service.generate_lua_spawn_script`):
-  jedes Objekt mit `scale != 1` (inkl. ungültigem Legacy-Scale
-  wie `"huge"`/Bool/NaN) wird namentlich in `warnings` genannt
-  (max. 10 + Restzähler), als `scale_not_exported_count`/
-  `scale_not_exported` (Cap 50) strukturiert zurückgegeben und
-  als `-- WARNING:`-Kommentar in den Script-Header geschrieben.
-  Die Spawn-Tabelle enthält weiterhin **kein** Scale-Feld.
-  `simulate_lua_spawn_script` reicht Warnungen durch (auch im
-  Lupa-missing-Pfad).
-- **Export-Gate** (`export_project_to_db0`): `lua_gen`-Warnungen
-  landen jetzt in den Gate-Warnungen, Scale als
-  `PLACED_SCALE_NOT_EXPORTABLE`, Rest als `PLACED_LUA_WARNING`.
-  Export bleibt möglich (Warnung, kein Blocker), meldet aber
-  ehrlich, dass skalierte Objekte in-game mit Scale 1 spawnen.
-- **UI-Warnung:** gelbe Warnbox im Placement-Panel mit exakter
-  Zahl („Warning: N placed object(s) here have editor scale
-  != 1 … they spawn at scale 1 in-game (export warns too)“),
-  aktualisiert bei jedem Listen-Render; Auswahl-Label,
-  Rotate/Scale-Button-Tooltip, Scale-Gizmo-Tooltip, Handbuch
-  und Toast nach Rotate/Scale („Scale is now X (editor-only
-  …)“) sagen dasselbe. Lua-Placer-Simulation und
-  „Generate Lua“ zeigen die Backend-Warnungen im Badge/Toast.
-- **Scale-Bounds:** `place`/`update`/`rotate_scale` verweigern
-  Scale außerhalb 0,05–20 vor Mutation/Undo (0/negativ/riesig
-  wurde vorher still persistiert und machte Objekte unsichtbar
-  bzw. viewport-sprengend). Rotation wendet sich bei
-  verweigertem Scale nicht halb an. Legacy-Scale außerhalb der
-  Bounds in alten States bleibt lesbar und wird von der
-  Export-Warnung genannt statt weggeworfen.
+- **Lua generation** (`project_service.generate_lua_spawn_script`):
+  every object with `scale != 1` (including invalid legacy scale
+  like `"huge"`/bool/NaN) is named in `warnings`
+  (max. 10 + remainder count), returned structurally as `scale_not_exported_count`/
+  `scale_not_exported` (cap 50) and written as `-- WARNING:` comment in the script header.
+  The spawn table still contains **no** scale field.
+  `simulate_lua_spawn_script` passes warnings through (also on
+  lupa-missing path).
+- **Export gate** (`export_project_to_db0`): `lua_gen` warnings
+  now land in gate warnings, scale as
+  `PLACED_SCALE_NOT_EXPORTABLE`, rest as `PLACED_LUA_WARNING`.
+  Export remains possible (warning, not blocker), but reports
+  honestly that scaled objects spawn in-game at scale 1.
+- **UI warning:** yellow warning box in placement panel with exact
+  count (“Warning: N placed object(s) here have editor scale
+  != 1 … they spawn at scale 1 in-game (export warns too)"),
+  updated on every list render; selection label,
+  rotate/scale button tooltip, scale gizmo tooltip, handbook
+  and toast after rotate/scale (“Scale is now X (editor-only
+  …)") say the same. Lua placer simulation and
+  “Generate Lua" show backend warnings in badge/toast.
+- **Scale bounds:** `place`/`update`/`rotate_scale` refuse
+  scale outside 0.05–20 before mutation/undo (0/negative/huge
+  was previously silently persisted and made objects invisible
+  or viewport-breaking). Rotation does not apply half-way when
+  scale is refused. Legacy scale outside
+  bounds in old states stays readable and is named by the
+  export warning instead of discarded.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-aus `git archive HEAD` außerhalb des Repos, kein Mount
-(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8791,
-danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+from `git archive HEAD` outside the repo, no mount
+(level geom/texture 404 honest), server only 127.0.0.1:8791,
+then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-aa/`.
-Ehrlich: erster QA-Lauf scheiterte am Session-Token (401 bei
-API-Calls ohne Cookie); zweiter Lauf über Browser-Fetch.
+Honest: first QA run failed on session token (401 on
+API calls without cookie); second run via browser fetch.
 
-- 2 Objekte per API platziert (`paket_aa_big` Scale 2,
-  `paket_aa_normal` Scale 1), Place mit Scale 0 → 400 mit
-  ehrlicher Meldung, Lua-Generierung →
-  `scale_not_exported_count: 1`, Warnung nennt `paket_aa_big
-  (scale 2.0)`, Header-WARNING im Script, kein `scale =` in
-  der Spawn-Tabelle.
-- Reload, Map-Tab: gelbe Warnbox sichtbar mit exakter Zahl
-  (`01`), skaliertes Objekt in der echten Liste selektiert,
-  echter Rotate/Scale-Klick → Scale 2,3, Rot 45°, Toast
-  „Scale is now 2.3 (editor-only … spawns at scale 1
-  in-game)“, Warnbox bleibt (`02`).
-- 0 Page-Errors; Responses ≥400 nur die Mount-404s + der
-  absichtliche Scale-400.
+- 2 objects placed via API (`paket_aa_big` scale 2,
+  `paket_aa_normal` scale 1), place with scale 0 → 400 with
+  honest message, Lua generation →
+  `scale_not_exported_count: 1`, warning names `paket_aa_big
+  (scale 2.0)`, HEADER-WARNING in script, no `scale =` in
+  spawn table.
+- Reload, Map tab: yellow warning box visible with exact count
+  (`01`), scaled object selected in real list,
+  real rotate/scale click → scale 2.3, rot 45°, toast
+  “Scale is now 2.3 (editor-only … spawns at scale 1
+  in-game)", warning box remains (`02`).
+- 0 page errors; responses ≥400 only mount 404s + intentional
+  scale 400.
 
 ### Tests
 
-`tests/test_paket_aa_scale_honesty.py` (7 Tests): Bounds bei
-Place (0/negativ/0,01/20,5/1000 verweigert ohne Undo,
-0,05/1/1,15/20 ok), Update atomar (verweigerter Scale dreht
-nicht halb, ein Undo stellt Scale wieder her), Lua nennt
-skalierte + ungültige Objekte und erfindet kein Scale-Feld,
-Scale 1 bleibt still, .db0-Export (Subprozess, isolierte
-Root) trägt `PLACED_SCALE_NOT_EXPORTABLE` mit Namen,
-Frontend-/Handbuch-Wiring inkl. Abwesenheit einer
-`group_scale`-Op. Gesamtsuite: 678 → **685 grün**
-(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js`)
-sauber. Ruff hier nicht installiert (CI prüft).
+`tests/test_paket_aa_scale_honesty.py` (7 tests): bounds on
+place (0/negative/0.01/20.5/1000 refused without undo,
+0.05/1/1.15/20 ok), update atomic (refused scale does not rotate
+half-way, one undo restores scale), Lua names
+scaled + invalid objects and does not invent scale field,
+scale 1 stays silent, .db0 export (subprocess, isolated
+root) carries `PLACED_SCALE_NOT_EXPORTABLE` with names,
+frontend/handbook wiring including absence of
+`group_scale` op. Full suite: 678 → **685 green**
+(1 env-gated skip), Node syntax checks (all `frontend/*.js`)
+clean. Ruff not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Scale-Warnung: skaliertes Objekt exportieren und
-in-game Scale 1 + Export-Warnung prüfen), Blocker 2
-(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Scale-Export/Multi-Scale bleiben bewusst
-ungebaut, bis ein belegtes Engine-Muster existiert (z. B.
-aus Nils' Basis-Configs/Scripts) — dann wäre es ein eigenes
-Paket mit In-Game-Validierung. Weiter offen, bewusst:
-Gruppen-Hierarchie, Dialog-Editor-Tiefe + Spawn-Katalog
-(brauchen Basis-Configs), Trash-/Originals-Rotation (Nils'
-Entscheidung), globale Stores (Migration). Go/No-Go
-unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup
-aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including scale warning: export scaled object and verify
+in-game scale 1 + export warning), Blocker 2
+(DLL rebuild), Blocker 3 (v0.2.0-alpha version bump, pending), Blocker 5
+(GitHub CI). Scale export/multi-scale remain deliberately
+unbuilt until a proven engine pattern exists (e.g.
+from Nils' base configs/scripts) — then it would be its own
+package with in-game validation. Still open, by design:
+group hierarchy, dialog editor depth + spawn catalog
+(need base configs), trash/originals rotation (Nils'
+decision), global stores (migration). Go/No-Go
+unchanged: **GO for alpha prep, No-Go for
+tag/release.** Next step: update final backup,
+then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket AB: Echter AI-Node-Snap statt 0,7-m-Raster-Fake (20.12.2026, Nacht)
+## Package AB: Real AI node snap instead of 0.7 m grid fake (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie ist ein Konzeptthema, Dialog-Editor-Tiefe +
-Spawn-Katalog brauchen Basis-Configs, Trash-Rotation ist Nils'
-Lösch-Entscheidung, globale Stores eine Migration. Größter
-lösbarer Ehrlichkeits-Fund aus der Audit-Usability-Tabelle
-(P1 „echter AI-Snap“): Die Checkbox „Vertex/AI-Snap“ versprach
-„snaps to the nearest AI NavMesh node or CFORM vertex while
-dragging“, tat aber nur X/Z auf ein 0,7-m-Raster runden — für
-platzierte Objekte und Spawns sogar mit zwei verschiedenen
-Formeln (`round(sx*0.7)/0.7` vs. `round(sx/0.7)*0.7`), ganz
-ohne AI-Daten. Die Nearest-Node-API existierte bereits und
-liefert `node_pos`/`distance`/`level_vertex_id`.
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; v0.2.0-alpha version bump deferred until release).
+Group hierarchy is a concept topic, dialog editor depth +
+spawn catalog need base configs, trash rotation is Nils'
+delete decision, global stores a migration. Largest
+solvable honesty finding from the audit usability table
+(P1 “real AI snap"): The “Vertex/AI-Snap" checkbox promised
+“snaps to the nearest AI NavMesh node or CFORM vertex while
+dragging", but only rounded X/Z to a 0.7 m grid — for
+placed objects and spawns even with two different
+formulas (`round(sx*0.7)/0.7` vs. `round(sx/0.7)*0.7`), entirely
+without AI data. The nearest-node API already existed and
+returns `node_pos`/`distance`/`level_vertex_id`.
 
-### Umgesetzt
+### Implemented
 
-- **Echter AI-Node-Snap:** Checkbox heißt jetzt „AI-Node Snap
-  (G)“. Mit **Ground (G)** bewegt sich die Auswahl (platziertes
-  Objekt oder Level-Spawn) exakt auf den nächsten echten
-  `level.ai`-Node (X/Z = `node_pos`, Höhe = Ground-Raycast,
-  ohne Ground-Hit ehrlich die Navmesh-Höhe mit Ansage im
-  Toast). Der AI-Node schlägt das Grid (Grid-Rundung würde das
-  Objekt wieder vom Node schieben). Toast nennt Node-ID und
-  Distanz. Beim Gizmo-Draggen snappt die Checkbox weiter nur
-  die Höhe auf den Boden — so steht es jetzt auch im Tooltip
-  und Handbuch, statt „while dragging“ zu versprechen.
-- **Ehrliche Verweigerungen statt Fake:** kein gemountetes
-  `level.ai` (404), nächster Node > 10 m entfernt (Off-
-  Navmesh, Snap wäre ein Teleport), kaputte API-Antwort oder
-  Auswahl-/Level-Wechsel während des Fetch → Fehler-Toast,
-  **nichts bewegt sich** (Fetch läuft vor jeder Mutation).
-  Statische Visuals: Ansage „gilt für platzierte
-  Objekte/Spawns, nicht statische Visuals — nur Ground-Snap“
-  statt stillem Raster unter AI-Label. Kein Ground-Hit ohne
-  AI-Snap ist jetzt ebenfalls ein ehrlicher Toast statt
-  stillem Nichtstun.
-- **Backend-Funde beim Verdrahten:** Der Python-Fallback-
-  Scanner in `ai_graph.find_nearest_ai_node` (Maschinen ohne
-  native Lib) las `rec_size`-25-Records (`level.ai` v13)
-  falsch: XZ auf 3 Bytes trunkiert, Y ein Byte zu früh —
-  falsche Nodes/Höhen. Jetzt gleiches Layout wie C-Scanner
-  und Point-Cloud. Außerdem fehlte im Fallback die
-  `game_vertex_id`, die der Native-Pfad liefert; Placement-
-  Rebinds behielten dort still eine stale GVID. Kein lesbarer
-  Record ergibt einen Fehler statt erfundenem Node 0.
-- **QA-Fund:** Nach dem Snap zeigte das Listen-Label weiter
-  die alten Koordinaten; die Liste wird jetzt neu gerendert.
+- **Real AI node snap:** Checkbox is now “AI-Node Snap
+  (G)". With **Ground (G)** the selection (placed
+  object or level spawn) moves exactly onto the nearest real
+  `level.ai` node (X/Z = `node_pos`, height = ground raycast,
+  without ground hit honestly navmesh height with note in
+  toast). The AI node beats the grid (grid rounding would push the
+  object off the node again). Toast names node ID and
+  distance. During gizmo drag the checkbox still only snaps
+  height to ground — as stated now in tooltip
+  and handbook, instead of promising “while dragging".
+- **Honest refusals instead of fake:** no mounted
+  `level.ai` (404), nearest node > 10 m away (off-
+  navmesh, snap would be a teleport), broken API response or
+  selection/level change during fetch → error toast,
+  **nothing moves** (fetch runs before every mutation).
+  Static visuals: notice “applies to placed
+  objects/spawns, not static visuals — ground snap only"
+  instead of silent grid under AI label. No ground hit without
+  AI snap is now also an honest toast instead of
+  silent no-op.
+- **Backend findings when wiring:** The Python fallback
+  scanner in `ai_graph.find_nearest_ai_node` (machines without
+  native lib) read `rec_size`-25 records (`level.ai` v13)
+  wrongly: XZ truncated to 3 bytes, Y one byte too early —
+  wrong nodes/heights. Now same layout as C scanner
+  and point cloud. Also missing in fallback:
+  `game_vertex_id`, which the native path provides; placement
+  rebinds silently kept a stale GVID there. No readable
+  record yields an error instead of invented node 0.
+- **QA finding:** After snap the list label still showed
+  old coordinates; the list is now re-rendered.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-außerhalb des Repos mit synthetischem `level.ai` (v13, 2
-Nodes) als Mount-Ersatz — **keine** echten Spieldaten, kein
-Testdaten-Commit. Server nur 127.0.0.1:8790, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated copy
+outside the repo with synthetic `level.ai` (v13, 2
+nodes) as mount substitute — **no** real game data, no
+testdata commit. Server only 127.0.0.1:8790, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-ab/`.
-Ehrlich: zwei QA-Anläufe scheiterten an QA-Fehlern (Map-Tab
-nicht aktiv, falscher Placement-Endpunkt in der QA), der
-dritte lief sauber.
+Honest: two QA attempts failed on QA errors (Map tab
+not active, wrong placement endpoint in QA), third
+run clean.
 
-- Objekt per API bei (2.2, 5, 2.8) platziert, in der echten
-  Liste selektiert, „AI-Node Snap (G)“ angehakt (`01`), echter
-  Ground-(G)-Klick → Objekt exakt auf Node 0 bei (2, 3.098, 3),
-  LVID 0, Toast „Snapped … onto AI node 0 (0.28m away)“,
-  Listen-Label zeigt die neuen Koordinaten (`02`).
-- Objekt per API auf (100, 5, 100) bewegt (off-navmesh),
-  Reload, selektiert, Ground (G) → roter Toast „nearest AI
+- Object placed via API at (2.2, 5, 2.8), selected in real
+  list, “AI-Node Snap (G)" checked (`01`), real
+  Ground (G) click → object exactly on node 0 at (2, 3.098, 3),
+  LVID 0, toast “Snapped … onto AI node 0 (0.28m away)",
+  list label shows new coordinates (`02`).
+- Object moved via API to (100, 5, 100) (off-navmesh),
+  reload, selected, Ground (G) → red toast “nearest AI
   node is 130.1m away (limit 10m) -- selection is off the
-  navmesh, nothing moved“, Position unverändert (`03`).
-- 0 Page-Errors; Responses ≥400 nur die ehrlichen
-  Textur-404s ohne Mount (Terrain-Splat/Atlas).
+  navmesh, nothing moved", position unchanged (`03`).
+- 0 page errors; responses ≥400 only honest
+  texture 404s without mount (terrain splat/atlas).
 
 ### Tests
 
-`tests/test_paket_ab_ai_snap.py` (8 Tests): synthetisches
-`level.ai` v13/rec25 (Node-Position + Y, der alte Fallback
-hätte Y=0 geliefert) und rec23, GVID im Fallback wie nativ,
-fehlendes `level.ai` = Fehler statt Node 0, Native-vs.-
-Python-Übereinstimmung (ID/Position/Distanz) für beide
-Record-Größen, Frontend-Wiring inkl. Abwesenheit der
-0,7-m-Formeln und des alten Labels, Handbuch-Eintrag.
-Gesamtsuite: 685 → **693 grün** (1 env-gated Skip),
-Node-Syntaxchecks (alle `frontend/*.js` + Inline-Skript)
-sauber. Ruff hier nicht installiert (CI prüft).
+`tests/test_paket_ab_ai_snap.py` (8 tests): synthetic
+`level.ai` v13/rec25 (node position + Y, old fallback
+would have delivered Y=0) and rec23, GVID in fallback like native,
+missing `level.ai` = error instead of node 0, native vs.
+Python agreement (ID/position/distance) for both
+record sizes, frontend wiring including absence of
+0.7 m formulas and old label, handbook entry.
+Full suite: 685 → **693 green** (1 env-gated skip),
+Node syntax checks (all `frontend/*.js` + inline script)
+clean. Ruff not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. AI-Node-Snap an einem echten Level: Node-Distanz/Toast
-plausibel, NPC auf Node spawnt sauber), Blocker 2
-(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
-Trash-/Originals-Rotation (Nils' Entscheidung), globale
-Stores (Migration), Hover-Highlight und Align/Distribute für
-Multi-Select (nächste lösbare Editor-Kandidaten). Go/No-Go
-unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup
-aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including AI node snap on a real level: node distance/toast
+plausible, NPC spawns cleanly on node), Blocker 2
+(DLL rebuild), Blocker 3 (v0.2.0-alpha version bump, pending), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy,
+dialog editor depth + spawn catalog (need base configs),
+trash/originals rotation (Nils' decision), global
+stores (migration), hover highlight and align/distribute for
+multi-select (next solvable editor candidates). Go/No-Go
+unchanged: **GO for alpha prep, No-Go for
+tag/release.** Next step: update final backup,
+then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket AC: Align/Distribute + Hover-Highlight + Härtung (20.12.2026, Nacht)
+## Package AC: Align/distribute + hover highlight + hardening (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie ist ein Konzeptthema, Dialog-Editor-Tiefe +
-Spawn-Katalog brauchen Basis-Configs, Trash-Rotation ist Nils'
-Lösch-Entscheidung, globale Stores eine Migration. Größte
-lösbare Editor-Kandidaten aus Paket AB: Align/Distribute für
-Multi-Select und Hover-Highlight. Beide gebaut, plus zwei
-Härtungsfunde aus derselben Ecke (unten).
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; v0.2.0-alpha version bump deferred until release).
+Group hierarchy is a concept topic, dialog editor depth +
+spawn catalog need base configs, trash rotation is Nils'
+delete decision, global stores a migration. Largest
+solvable editor candidates from Package AB: align/distribute for
+multi-select and hover highlight. Both built, plus two
+hardening findings from the same area (below).
 
-### Umgesetzt
+### Implemented
 
-- **Align/Distribute (Backend `group_align`/`group_distribute`,
-  atomar wie Move/Rotate):** Align (≥ 2 Objekte) setzt die
-  Achsen-Koordinate (X/Y/Z) aller Selektierten auf Minimum,
-  Mittelwert oder Maximum der Auswahl; Distribute (≥ 3) verteilt
-  gleichmäßig zwischen den aktuellen Extremen (Endpunkte
-  bleiben, Reihenfolge entlang der Achse bleibt, Ties per ID
-  deterministisch). Ehrlich: ausgerichtet wird der
-  **Objekt-Ursprung**, nicht die Mesh-Kante — das Backend hat
-  keine Mesh-Bounding-Boxes, also verspricht die UI auch keine
-  Kanten-Ausrichtung („object origin“ in Tooltip/Toast/
-  Handbuch). Alle IDs werden vor Mutation/Undo validiert
-  (existiert, gleiches Level, numerische Position, nicht in
-  gesperrter Gruppe); ein Undo-Schritt; bereits
-  ausgerichtet/gleichmäßig bzw. Spanne 0 ist ein ehrlicher
-  No-op ohne Undo-Verbrauch (auch gesperrt, wie Rotates volle
-  Drehung); `changed_count` zählt nur wirklich Bewegte;
-  AI-IDs werden nur für Bewegte neu gebunden und ehrlich
-  gezählt. Zu wenige Objekte, falsche Achse/Modus, fehlende/
-  fremde/gesperrte Objekte und korrupte Positionen verweigern
-  ganz, ohne Mutation.
-- **UI:** Achsen- (X/Y/Z) und Modus-Auswahl (Min/Centre/Max)
-  plus „Align Selected (N)“/„Distribute Selected (N)“ im
-  Placement-Panel, ehrliche Toasts („Aligned 4 of 4 object(s)
-  to X=5 (mean, object origin)“, „step 3.333m, endpoints
-  stayed“, No-op- und Mindestanzahl-Ansagen), Auswahl-Label,
-  Listen-Tooltip und Handbuch aktualisiert. Kein optimistisches
-  lokales Verschieben: bei Verweigerung zeigt der Viewport die
-  unbewegte Wahrheit.
-- **Hover-Highlight:** `onMapPointerMove` raycastete platzierte
-  Objekte schon immer, löste aber nur Spawn-/Patrol-Hits auf —
-  platzierte Objekte hatten weder Tooltip noch Cursor noch
-  Highlight und verdeckten den Spawn dahinter (nur `hits[0]`
-  wurde geprüft). Jetzt gewinnt der erste auflösbare Hit
-  (nächster zuerst); platzierte Objekte und Spawns zeigen
-  Tooltip (Name/Section/Gruppe/Position bzw. Auswahl-Status)
-  plus bernsteinfarbenen Hover-Ring (getrennt vom grünen
-  Auswahl-Ring, ohne Pick-IDs, kann sich nicht selbst
-  selektieren); Patrol-Linien sind jetzt wirklich in den
-  Raycast-Targets (ihr Tooltip war toter Code). Hover wird
-  zentral gelöscht (`clearStudioHover`): kein Hit,
-  Pointer-Leave, Place-/Quest-Pick-Modus und Gizmo-Drag (dort
-  würde der Ring dem gezogenen Objekt hinterherjagen).
-  `window.studioHover` macht den Zustand prüfbar.
-- **Härtungsfunde:** (1) Nicht-primäre Multi-Selektierte sahen
-  im 3D unselektiert aus (nur Primary grün) — jetzt violette
-  Ringe/Käfige, Primary bleibt grün mit Gizmo. (2) `F` (Focus)
-  zerstörte die Multi-Selektion (Reset auf `[primary]`) und
-  flog nur zum Primary — jetzt bleibt die Selektion bestehen
-  und die Kamera rahmt die ganze Auswahl (Distanz wächst mit
-  der Spanne, gedeckelt).
+- **Align/distribute (backend `group_align`/`group_distribute`,
+  atomic like move/rotate):** Align (≥ 2 objects) sets the
+  axis coordinate (X/Y/Z) of all selected to minimum,
+  mean or maximum of the selection; distribute (≥ 3) spaces evenly
+  between current extremes (endpoints
+  stay, order along axis preserved, ties per ID
+  deterministic). Honest: alignment uses **object origin**,
+  not mesh edge — the backend has
+  no mesh bounding boxes, so the UI does not promise
+  edge alignment (“object origin" in tooltip/toast/
+  handbook). All IDs validated before mutation/undo
+  (exists, same level, numeric position, not in
+  locked group); one undo step; already
+  aligned/even or span 0 is honest
+  no-op without undo consumption (even when locked, like rotate's full
+  turn); `changed_count` counts only actually moved;
+  AI IDs rebound only for moved objects and counted
+  honestly. Too few objects, wrong axis/mode, missing/
+  foreign/locked objects and corrupt positions refuse
+  entirely, without mutation.
+- **UI:** Axis (X/Y/Z) and mode (Min/Centre/Max)
+  plus “Align Selected (N)"/“Distribute Selected (N)" in the
+  placement panel, honest toasts (“Aligned 4 of 4 object(s)
+  to X=5 (mean, object origin)", “step 3.333m, endpoints
+  stayed", no-op and minimum-count messages), selection label,
+  list tooltip and handbook updated. No optimistic
+  local move: on refusal the viewport shows
+  unmoved truth.
+- **Hover highlight:** `onMapPointerMove` raycast placed
+  objects all along, but only handled spawn/patrol hits —
+  placed objects had neither tooltip nor cursor nor
+  highlight and covered the spawn behind (only `hits[0]`
+  was checked). Now the first resolvable hit
+  wins (nearest first); placed objects and spawns show
+  tooltip (name/section/group/position or selection status)
+  plus amber hover ring (separate from green
+  selection ring, no pick IDs, cannot select itself);
+  patrol lines are now really in the
+  raycast targets (their tooltip was dead code). Hover is
+  cleared centrally (`clearStudioHover`): no hit,
+  pointer leave, place/quest pick mode and gizmo drag (there
+  the ring would chase the dragged object).
+  `window.studioHover` makes state inspectable.
+- **Hardening findings:** (1) Non-primary multi-selected looked
+  unselected in 3D (only primary green) — now purple
+  rings/cages, primary stays green with gizmo. (2) `F` (focus)
+  destroyed multi-selection (reset to `[primary]`) and
+  flew only to primary — now selection stays
+  and camera frames the whole selection (distance grows with
+  span, capped).
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-aus `git archive HEAD` außerhalb des Repos, kein Mount
-(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8792,
-danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+from `git archive HEAD` outside the repo, no mount
+(level geom/texture 404 honest), server only 127.0.0.1:8792,
+then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-ac/`.
-Ehrlich: erster QA-Lauf scheiterte an `networkidle` (Polling
-erreicht das nie), zweiter Lauf sauber; in der Konsole steht
-ein vorbestehender `QA_AUTO_ERROR` aus dem `qa_auto`-Pfad
-(`studio_pro_tabs.js`), 0 Page-Errors.
+Honest: first QA run failed on `networkidle` (polling
+never reaches it), second run clean; console shows
+a pre-existing `QA_AUTO_ERROR` from the `qa_auto` path
+(`studio_pro_tabs.js`), 0 page errors.
 
-- 4 Objekte per API platziert (X 0/1/9/10), echte
-  Multi-Selektion in der Liste, Label + Buttons zeigen
-  „Align/Distribute Selected (4)“, violette + grüne Ringe
-  (`01`). Echter Align-Klick (X, Centre) → alle X=5, Undo
-  stellt 0/1/9/10 wieder her (`02`). Echter Distribute-Klick
-  → 0 / 3,333 / 6,667 / 10, Toast „Distributed 2 of 4 …
-  step 3.333m, endpoints stayed“ (`03`).
-- Maus auf die projizierte Position von `paket_ac_b`: Tooltip
-  „paket_ac_b / Section: quest_case_01 / Pos: 3.333, 2, 0 /
-  In multi-selection“, bernsteinfarbener Ring sichtbar,
-  `studioHover = {kind: "placed", id: …}` (`04`); Maus weg →
-  Hover `null`.
-- Responses ≥400 nur Mount-/QA-404s ohne Spieldaten.
+- 4 objects placed via API (X 0/1/9/10), real
+  multi-selection in list, label + buttons show
+  “Align/Distribute Selected (4)", purple + green rings
+  (`01`). Real Align click (X, Centre) → all X=5, undo
+  restores 0/1/9/10 (`02`). Real Distribute click
+  → 0 / 3.333 / 6.667 / 10, toast “Distributed 2 of 4 …
+  step 3.333m, endpoints stayed" (`03`).
+- Mouse on projected position of `paket_ac_b`: tooltip
+  “paket_ac_b / Section: quest_case_01 / Pos: 3.333, 2, 0 /
+  In multi-selection", amber ring visible,
+  `studioHover = {kind: "placed", id: …}` (`04`); mouse away →
+  hover `null`.
+- Responses ≥400 only mount/QA 404s without game data.
 
 ### Tests
 
-`tests/test_paket_ac_align_distribute_hover.py` (11 Tests):
-Align-Mean inkl. ID-Dedupe (kein doppeltes Mean-Gewicht),
-ein Undo + Redo, andere Achsen unberührt; Min/Max/Y-Achse
-mit ehrlichem `changed_count`/`moved_ids`; No-op auch
-gesperrt; 11 Verweigerungsfälle ohne Mutation/Undo (zu
-wenig, fehlend, falsches Level, Lock, Dedupe < 2, ID-Cap,
-falsche/fehlende Achse, falscher Modus); korrupte Position;
-Distribute gleichmäßig mit Endpunkten/Reihenfolge, Z-Achse +
-Ties, No-ops (Spanne 0, schon gleichmäßig) und
-Verweigerungen; AI-Rebind nur für Bewegte (1 von 3) und 0
-beim No-op; Frontend-/Handbuch-Wiring inkl. Hover- und
-F-`keepMulti`. Gesamtsuite: 693 → **704 grün**
-(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js`
-+ Inline-Skripte) sauber. Ruff hier nicht installiert
-(CI prüft).
+`tests/test_paket_ac_align_distribute_hover.py` (11 tests):
+align mean including ID dedupe (no double mean weight),
+one undo + redo, other axes untouched; min/max/Y axis
+with honest `changed_count`/`moved_ids`; no-op even when
+locked; 11 refusal cases without mutation/undo (too
+few, missing, wrong level, lock, dedupe < 2, ID cap,
+wrong/missing axis, wrong mode); corrupt position;
+distribute evenly with endpoints/order, Z axis +
+ties, no-ops (span 0, already even) and
+refusals; AI rebind only for moved (1 of 3) and 0
+on no-op; frontend/handbook wiring including hover and
+F `keepMulti`. Full suite: 693 → **704 green**
+(1 env-gated skip), Node syntax checks (all `frontend/*.js` +
+inline scripts) clean. Ruff not installed here
+(CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Align/Distribute an einer echten Basis, Hover-Ring/
-Tooltip und F-Rahmung der Multi-Selektion), Blocker 2
-(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
-Trash-/Originals-Rotation (Nils' Entscheidung), globale
-Stores (Migration), Mesh-Kanten-Align (bräuchte
-Bounding-Boxes im Backend). Go/No-Go unverändert: **GO für
-Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster
-Schritt: Abschluss-Backup aktualisieren, dann Nils' Playtest
-nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including align/distribute on a real base, hover ring/
+tooltip and F framing of multi-selection), Blocker 2
+(DLL rebuild), Blocker 3 (v0.2.0-alpha version bump, pending), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy,
+dialog editor depth + spawn catalog (need base configs),
+trash/originals rotation (Nils' decision), global
+stores (migration), mesh-edge align (would need
+bounding boxes in backend). Go/No-Go unchanged: **GO for
+alpha prep, No-Go for tag/release.** Next
+step: update final backup, then Nils' playtest
+per `docs/PLAYTEST.md`.
 
-## Paket AD: Array-Platzierung + Duplicate-AI-Rebind + ehrliche Trunkierung + dynamische Near-Plane (20.12.2026, Nacht)
+## Package AD: Array placement + duplicate AI rebind + honest truncation + dynamic near plane (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie ist ein Konzeptthema, Dialog-Editor-Tiefe +
-Spawn-Katalog brauchen Basis-Configs, Trash-Rotation ist Nils'
-Lösch-Entscheidung, globale Stores eine Migration,
-Mesh-Kanten-Align bräuchte Bounding-Boxes im Backend.
-Größter lösbarer Editor-Kandidat aus der Audit-Usability-
-Tabelle („Platzieren: kein Array/Copy-Paste“): Array-
-Platzierung für Reihen (Zaunpfosten, Lampen, Kisten) statt
-N Duplicate+Move-Runden. Beim Verdrahten kam ein echter Bug
-ans Licht (Duplicate-AI-IDs, unten); dazu zwei stille
-Trunkierungen und die fixe 1-m-Near-Plane aus derselben
-Tabelle („Near-Plane 1 m clippt Nahinspektion“).
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; v0.2.0-alpha version bump deferred until release).
+Group hierarchy is a concept topic, dialog editor depth +
+spawn catalog need base configs, trash rotation is Nils'
+delete decision, global stores a migration,
+mesh-edge align would need bounding boxes in backend.
+Largest solvable editor candidate from the audit usability
+table (“placement: no array/copy-paste"): array
+placement for rows (fence posts, lamps, crates) instead of
+N duplicate+move rounds. While wiring a real bug
+surfaced (duplicate AI IDs, below); plus two silent
+truncations and the fixed 1 m near plane from the same
+table (“near plane 1 m clips close inspection").
 
-### Umgesetzt
+### Implemented
 
-- **Array (Backend `group_array`, atomar wie Move/Rotate/
-  Align):** N zusätzliche Kopien (1–100) pro selektiertem
-  Objekt, jede einen Move-Δ-Schritt weiter; Kopien behalten
-  Gruppe/Rotation/Scale, frische IDs/Namen (`_array<i>_`),
-  `story_id` geleert und gezählt, Kopien werden die
-  Auswahl, ein Undo-Schritt. Alle IDs/Positionen/Lock/
-  Count/Schritt werden vor Mutation/Undo validiert;
-  Count muss eine echte ganze Zahl sein (kein `"3"`, kein
-  2,5, kein Bool), Schritt 0/0/0 wird verweigert (Kopien
-  würden auf den Originalen stapeln), Gesamtspanne pro
-  Achse ≤ 10.000 m (Tippfehler-Schutz wie `group_move`),
-  Placed-Object-Limit verweigert das ganze Array.
-- **Duplicate-Bug gefixt:** Duplicate-Kopien erbten LVID/GVID
-  der Quelle, auch bei 50 m Offset — der Lua-Export
-  (`alife_create(section, pos, lvid, gvid)`) spawnte sie mit
-  AI-IDs der Quellposition. Duplicate und Array binden die
-  AI-IDs jetzt pro Kopie an deren Position neu
-  (`_rebind_placed_ai`, Callback nie unter dem State-Lock)
-  und melden `ai_rebound` ehrlich in API, Toast und Log;
-  ohne `level.ai` bleiben die geerbten IDs und die Zahl
-  sagt 0 statt Erfolg zu behaupten.
-- **UI:** „Array copies“-Feld + „Array Selected (N)“ im
-  Placement-Panel (Schritt = Move-Δ-Felder), ehrliche
-  Toasts/Verweigerungen (leere Felder sind keine stille 0),
-  Auswahl-Label, Listen-Tooltip und Handbuch aktualisiert.
-  Kein optimistisches lokales Kopieren.
-- **Ehrliche Trunkierung:** Die Spawn-Liste renderte still
-  nur die ersten 350 Einträge (Promzone: 975 Spawns, Liste
-  endete kommentarlos bei 350) und Patrouillen still nur
-  400 Linien. Jetzt Fußnote „Showing first 350 of N spawns
-  — filter … all spawns are in the 3D view“, ehrlicher
-  Leerzustand („No spawns match“) und Meta-Zeile
-  „Patrols shown 400/N“, wenn gekappt.
-- **Dynamische Near-Plane:** fixe 1 m Near-Plane clippte
-  Nahinspektion; fixe 0,05 m würde über ein ganzes Level
-  z-fighten. Near folgt jetzt der Orbit-Distanz
-  (`clamp(dist/200, 0,05, 1,0)`, Update nur bei >20 %
-  Abweichung): Übersicht ~1 m wie bisher, nah 0,05 m.
+- **Array (backend `group_array`, atomic like move/rotate/
+  align):** N additional copies (1–100) per selected
+  object, each one move-Δ step further; copies keep
+  group/rotation/scale, fresh IDs/names (`_array<i>_`),
+  `story_id` cleared and counted, copies become the
+  selection, one undo step. All IDs/positions/lock/
+  count/step validated before mutation/undo;
+  count must be a real integer (no `"3"`, no
+  2.5, no bool), step 0/0/0 refused (copies
+  would stack on originals), total span per
+  axis ≤ 10,000 m (typo protection like `group_move`),
+  placed-object limit refuses the whole array.
+- **Duplicate bug fixed:** Duplicate copies inherited LVID/GVID
+  of the source, even at 50 m offset — Lua export
+  (`alife_create(section, pos, lvid, gvid)`) spawned them with
+  AI IDs of the source position. Duplicate and array now rebind
+  AI IDs per copy at its position
+  (`_rebind_placed_ai`, callback never under state lock)
+  and report `ai_rebound` honestly in API, toast and log;
+  without `level.ai` inherited IDs remain and the count
+  says 0 instead of claiming success.
+- **UI:** “Array copies" field + “Array Selected (N)" in the
+  placement panel (step = move-Δ fields), honest
+  toasts/refusals (empty fields are not silent 0),
+  selection label, list tooltip and handbook updated.
+  No optimistic local copy.
+- **Honest truncation:** The spawn list silently rendered
+  only the first 350 entries (promzone: 975 spawns, list
+  ended without comment at 350) and patrols silently only
+  400 lines. Now footnote “Showing first 350 of N spawns
+  — filter … all spawns are in the 3D view", honest
+  empty state (“No spawns match") and meta line
+  “Patrols shown 400/N" when capped.
+- **Dynamic near plane:** fixed 1 m near plane clipped
+  close inspection; fixed 0.05 m would z-fight over a whole level.
+  Near now follows orbit distance
+  (`clamp(dist/200, 0.05, 1.0)`, update only when >20%
+  deviation): overview ~1 m as before, close 0.05 m.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien außerhalb des Repos, kein Mount
-(Level-Geom/Textur-404 ehrlich), Server nur 127.0.0.1:8793,
-danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files outside the repo, no mount
+(level geom/texture 404 honest), server only 127.0.0.1:8793,
+then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-ad/`.
-Ehrlich: erster QA-Lauf scheiterte am First-Launch-Setup-
-Modal (blockierte die Felder) und am falschen Tab-Klick;
-zweiter Lauf sauber, dritter nur für einen ehrlichen
-Trunkierungs-Screenshot.
+Honest: first QA run failed on first-launch setup
+modal (blocked fields) and wrong tab click;
+second run clean, third only for an honest
+truncation screenshot.
 
-- 2 Objekte per API platziert (`paket_ad_post` x=0,
-  `paket_ad_lamp` x=10, Gruppe „Paket AD“, mit story_id),
-  echte Multi-Selektion, Label + „Array Selected (2)“
-  (`01`). Schritt Δ=(2,0,1), Copies=3, echter Array-Klick →
-  6 Kopien exakt bei x/z 2/1, 4/2, 6/3 und 12/1, 14/2,
-  16/3, story_ids geleert (6), Kopien selektiert, Toast +
-  Log nennen `ai_rebound 0` ehrlich (kein Mount) (`02`).
-- Schritt auf 0/0/0, echter Klick → rote Verweigerung
-  „copies would stack on the originals“, Objektzahl bleibt
+- 2 objects placed via API (`paket_ad_post` x=0,
+  `paket_ad_lamp` x=10, group “Package AD", with story_id),
+  real multi-selection, label + “Array Selected (2)"
+  (`01`). Step Δ=(2,0,1), Copies=3, real Array click →
+  6 copies exactly at x/z 2/1, 4/2, 6/3 and 12/1, 14/2,
+  16/3, story_ids cleared (6), copies selected, toast +
+  log name `ai_rebound 0` honestly (no mount) (`02`).
+- Step set to 0/0/0, real click → red refusal
+  “copies would stack on the originals", object count stays
   8 (`03`).
-- Spawn-Liste mit 400 synthetischen Einträgen: 350 Items +
-  Fußnote „Showing first 350 of 400 spawns“ sichtbar
-  (`04`, DOM + Screenshot).
-- Near-Plane gemessen: Übersicht 1,0 → Kamera 3 m vor
-  Ziel 0,05 → Übersicht wieder 1,0.
-- 0 Page-Errors; Responses ≥400 nur die Mount-404s ohne
-  Spieldaten (Geom/CFORM/AI/Terrain-Splat).
+- Spawn list with 400 synthetic entries: 350 items +
+  footnote “Showing first 350 of 400 spawns" visible
+  (`04`, DOM + screenshot).
+- Near plane measured: overview 1.0 → camera 3 m before
+  target 0.05 → overview again 1.0.
+- 0 page errors; responses ≥400 only mount 404s without
+  game data (geom/CFORM/AI/terrain splat).
 
 ### Tests
 
-`tests/test_paket_ad_array_honesty.py` (7 Tests): Array
-2 Quellen × 3 Schritte (Positionen, Gruppe/Rotation
-erhalten, story_id geleert+gezählt, ein Undo/Redo),
-AI-Rebind pro Kopie + ehrliche 0 bei Callback-Fehler,
-Duplicate-Rebind-Regression (50-m-Kopie bekommt frische
-LVID/GVID statt geerbter), 13 Verweigerungsfälle ohne
-Mutation/Undo (Count 0/101/2,5/"3"/Bool/fehlend, Null-
-Schritt, Spanne, Lock, fehlend, falsches Level), Placed-
-Limit + korrupte Position, Frontend-/Handbuch-Wiring inkl.
-Trunkierungs- und Near-Plane-Tokens. Gesamtsuite:
-704 → **711 grün** (1 env-gated Skip), Node-Syntaxchecks
-(alle `frontend/*.js` + Inline-Skripte) sauber. Ruff hier
-nicht installiert (CI prüft).
+`tests/test_paket_ad_array_honesty.py` (7 tests): array
+2 sources × 3 steps (positions, group/rotation
+preserved, story_id cleared+counted, one undo/redo),
+AI rebind per copy + honest 0 on callback error,
+duplicate rebind regression (50 m copy gets fresh
+LVID/GVID instead of inherited), 13 refusal cases without
+mutation/undo (count 0/101/2.5/"3"/bool/missing, null
+step, span, lock, missing, wrong level), placed
+limit + corrupt position, frontend/handbook wiring including
+truncation and near-plane tokens. Full suite:
+704 → **711 green** (1 env-gated skip), Node syntax checks
+(all `frontend/*.js` + inline scripts) clean. Ruff here
+not installed (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Array-Reihe an einer echten Basis, Duplicate/Array-
-AI-Rebind mit gemountetem `level.ai`, Spawn-Listen-Fußnote
-an Promzone mit 975 Spawns, Nahinspektion ohne Clipping/
-Z-Fighting), Blocker 2 (DLL-Neubau), Blocker 3
-(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen,
-bewusst: Gruppen-Hierarchie, Dialog-Editor-Tiefe +
-Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
-Rotation (Nils' Entscheidung), globale Stores (Migration),
-Mesh-Kanten-Align (bräuchte Bounding-Boxes im Backend),
-Drag aus der Liste / Copy-Paste über Levels (Array deckt
-den Reihen-Fall; Level-übergreifendes Paste wäre ein
-eigenes Konzept mit GVID/LVID-Frage). Go/No-Go unverändert:
-**GO für Alpha-Vorbereitung, No-Go für Tag/Release.**
-Nächster Schritt: Abschluss-Backup aktualisieren, dann
-Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including array row on a real base, duplicate/array
+AI rebind with mounted `level.ai`, spawn list footnote
+on promzone with 975 spawns, close inspection without clipping/
+z-fighting), Blocker 2 (DLL rebuild), Blocker 3
+(v0.2.0-alpha version bump, pending), Blocker 5 (GitHub CI). Still open,
+by design: group hierarchy, dialog editor depth +
+spawn catalog (need base configs), trash/originals
+rotation (Nils' decision), global stores (migration),
+mesh-edge align (would need bounding boxes in backend),
+drag from list / copy-paste across levels (array covers
+the row case; cross-level paste would be its own
+concept with GVID/LVID question). Go/No-Go unchanged:
+**GO for alpha prep, No-Go for tag/release.**
+Next step: update final backup, then
+Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket AE: Copy/Paste (auch level-übergreifend) + Select All + letzte stille Trunkierungen (20.12.2026, Nacht)
+## Package AE: Copy/paste (including cross-level) + Select All + last silent truncations (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie ist ein Konzeptthema, Dialog-Editor-Tiefe +
-Spawn-Katalog brauchen Basis-Configs, Trash-Rotation ist Nils'
-Lösch-Entscheidung, globale Stores eine Migration,
-Mesh-Kanten-Align bräuchte Bounding-Boxes im Backend.
-Größter lösbarer Editor-Kandidat: die zweite Hälfte der
-Audit-Usability-Zeile „Platzieren: kein Array/Copy-Paste“ —
-Paket AD schloss Array, Copy/Paste blieb offen, inklusive der
-dort ausdrücklich offenen GVID/LVID-Frage beim
-level-übergreifenden Paste. Genau die wird hier ehrlich
-beantwortet statt umgangen. Dazu Select All (fehlte komplett)
-und die letzten stillen Trunkierungen aus derselben Ecke.
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; v0.2.0-alpha version bump deferred until release).
+Group hierarchy is a concept topic, dialog editor depth +
+spawn catalog need base configs, trash rotation is Nils'
+delete decision, global stores a migration,
+mesh-edge align would need bounding boxes in backend.
+Largest solvable editor candidate: the second half of the
+audit usability line “placement: no array/copy-paste" —
+Package AD closed array, copy/paste remained open, including the
+explicitly open GVID/LVID question for cross-level
+paste. That is answered honestly here
+instead of worked around. Plus Select All (completely missing)
+and the last silent truncations from the same area.
 
-### Umgesetzt
+### Implemented
 
-- **Copy/Paste (Backend `group_paste`, atomar wie Move/Rotate/
-  Align/Array):** Das Frontend hält einen Clipboard-Snapshot
-  der Selektion (`window.studioPlacedClipboard`), der den
-  Level-Wechsel überlebt; Paste fügt ihn ins aktuelle Level
-  ein, Offset = Move-Δ-Felder. Jede Clipboard-Zeile wird vor
-  Mutation/Undo strikt validiert (Section nicht leer,
-  String-Caps, Positionen/Yaw/Scale echte endliche Zahlen —
-  kein `"1"`, kein Bool, kein NaN/Inf; Scale-Bounds
-  0,05–20; max. 1.000 Objekte; Offset ±10.000 m;
-  Placed-Limit und gesperrte Zielgruppe verweigern das ganze
-  Paste). Frische IDs/Namen (`_paste_…`), Gruppe/Rotation/
-  Scale/Mesh/Kategorie bleiben, ein Undo-Schritt, die
-  eingefügten Objekte werden die Auswahl.
-- **GVID/LVID ehrlich gelöst:** Clipboard-AI-IDs werden
-  **nie gelesen** (sie gehören zur Quellposition/dem
-  Quell-Level). Eingefügte Objekte starten bei LVID/GVID 0
-  und werden an der Paste-Position neu gebunden
-  (`_rebind_placed_ai`, Callback nie unter dem State-Lock);
-  `ai_ids_missing` meldet exakt, wie viele ohne frische IDs
-  blieben (kein `level.ai` gemountet) — API, Toast (Warnung
-  statt Erfolgs-Grün) und Log sagen das, statt Export-IDs zu
-  behaupten, die es nicht gibt. `story_id` wird nie
-  eingefügt, sondern geleert und gezählt. `cross_level`/
-  `source_level` machen den Level-Wechsel im Toast sichtbar.
-- **UI:** „Copy Selected (N)“/„Paste (N)“/„Select All“ im
-  Placement-Panel (Tab-Layout unverändert), Ctrl+C/Ctrl+V/
-  Ctrl+A im Map-Tab (Textfelder behalten natives
-  Copy/Paste, eine echte Text-Selektion behält natives
-  Ctrl+C; Ctrl+V greift nur bei gefülltem Clipboard).
-  Auswahl-Label, Listen-Tooltip, Single-Selection-Guard,
-  Shortcut-Zeile und Handbuch aktualisiert. Kein
-  optimistisches lokales Einfügen.
-- **Select All:** selektiert die Objekte, die Suche/
-  Gruppenfilter auf dem Level zeigen, und der Toast nennt
-  gefiltert-vs-gesamt („Selected 2 of 5 … filter active“)
-  statt eine gefilterte Auswahl als ganzes Level zu
-  verkaufen; Leerzustand ehrlich.
-- **Letzte stille Trunkierungen:** Partikel-Liste renderte
-  still nur 300, SDK-0.7-Liste still nur 250 Einträge —
-  jetzt Fußnote mit exakten Zahlen plus ehrlicher
-  Leerzustand. Schwerer: die Graph-Validierung schickte
-  still nur die ersten 2.000 Spawns ans Backend, eine
-  Referenz auf Spawn 2.001+ sah unaufgelöst aus; jetzt gehen
-  alle Spawns des Levels mit (nur Name/Section/Story-ID).
+- **Copy/paste (backend `group_paste`, atomic like move/rotate/
+  align/array):** The frontend holds a clipboard snapshot
+  of the selection (`window.studioPlacedClipboard`), surviving
+  level switch; paste inserts it into the current level,
+  offset = move-Δ fields. Every clipboard row is strictly validated before
+  mutation/undo (section not empty,
+  string caps, positions/yaw/scale real finite numbers —
+  no `"1"`, no bool, no NaN/Inf; scale bounds
+  0.05–20; max. 1,000 objects; offset ±10,000 m;
+  placed limit and locked target group refuse the whole
+  paste). Fresh IDs/names (`_paste_…`), group/rotation/
+  scale/mesh/category kept, one undo step, pasted
+  objects become the selection.
+- **GVID/LVID solved honestly:** Clipboard AI IDs are
+  **never read** (they belong to source position/
+  source level). Pasted objects start at LVID/GVID 0
+  and are rebound at paste position
+  (`_rebind_placed_ai`, callback never under state lock);
+  `ai_ids_missing` reports exactly how many stayed without fresh IDs
+  (no `level.ai` mounted) — API, toast (warning
+  instead of success green) and log say that, instead of claiming export IDs
+  that do not exist. `story_id` is never
+  pasted, only cleared and counted. `cross_level`/
+  `source_level` make level switch visible in toast.
+- **UI:** “Copy Selected (N)"/“Paste (N)"/“Select All" in the
+  placement panel (tab layout unchanged), Ctrl+C/Ctrl+V/
+  Ctrl+A on Map tab (text fields keep native
+  copy/paste, a real text selection keeps native
+  Ctrl+C; Ctrl+V only when clipboard filled).
+  Selection label, list tooltip, single-selection guard,
+  shortcut line and handbook updated. No
+  optimistic local paste.
+- **Select All:** selects objects the search/
+  group filter shows on the level, and toast names
+  filtered vs. total (“Selected 2 of 5 … filter active")
+  instead of selling a filtered selection as the whole level;
+  honest empty state.
+- **Last silent truncations:** Particle list silently rendered
+  only 300, SDK 0.7 list silently only 250 entries —
+  now footnote with exact numbers plus honest
+  empty state. Worse: graph validation silently sent
+  only the first 2,000 spawns to the backend; a
+  reference to spawn 2,001+ looked unresolved; now all
+  spawns on the level go (name/section/story-id only).
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-aus `git archive HEAD` außerhalb des Repos, kein Mount,
-Server nur 127.0.0.1:8794, danach beendet. Screenshots +
+Headless Chromium (Playwright, SwiftShader), isolated copy
+from `git archive HEAD` outside the repo, no mount,
+server only 127.0.0.1:8794, then stopped. Screenshots +
 `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-ae/`.
 
-- 2 Objekte per API platziert (`paket_ae_a` mit story_id,
-  `paket_ae_b`, Gruppe „Paket AE“), echter Select-All-Klick
-  → beide selektiert, Label nennt Copy, „Copy Selected (2)“
-  (`01`). Echter Copy-Klick → Clipboard 2 Objekte,
-  „Paste (2)“. Move Δ = 3/0/4, echter Paste-Klick → Kopien
-  exakt bei (3,2,4) und (9,2,4), story_id geleert,
-  LVID/GVID 0/0, Kopien selektiert, Toast ehrlich „AI ids
+- 2 objects placed via API (`paket_ae_a` with story_id,
+  `paket_ae_b`, group “Package AE"), real Select All click
+  → both selected, label names Copy, “Copy Selected (2)"
+  (`01`). Real Copy click → clipboard 2 objects,
+  “Paste (2)". Move Δ = 3/0/4, real Paste click → copies
+  exactly at (3,2,4) and (9,2,4), story_id cleared,
+  LVID/GVID 0/0, copies selected, toast honest “AI ids
   rebound for 0, 2 without fresh AI ids (no level.ai
-  mounted …); story_id cleared on 1“ (`02`). Ctrl+V per
-  Tastatur → 6 Objekte (`03`).
-- 0 Page-Errors, 0 Responses ≥ 400 (kein Level geladen,
-  also keine Mount-404s in diesem Lauf).
+  mounted …); story_id cleared on 1" (`02`). Ctrl+V via
+  keyboard → 6 objects (`03`).
+- 0 page errors, 0 responses ≥ 400 (no level loaded,
+  so no mount 404s in this run).
 
 ### Tests
 
-`tests/test_paket_ae_copy_paste.py` (8 Tests): Paste mit
-Offset/frischen IDs/story_id-Leerung/AI-ehrlich-0, ein Undo
-+ Redo; Cross-Level-Paste bindet AI-IDs neu und ignoriert
-Clipboard-IDs (111/222 → 777/888 vom Callback);
-gesperrte Zielgruppe verweigert ganz ohne Mutation/Undo;
-16 Verweigerungsfälle (leer/kein List/Cap/Section leer+Typ/
-Name-/Gruppen-Cap/String-/Bool-/NaN-/Inf-Position/
-Scale-Bounds/String-Yaw/fehlendes X) plus Offset- und
-Source-Level-Fehler, alle ohne Mutation/Undo; Placed-Limit;
-Defaults für optionale Felder; Frontend-/Handbuch-Wiring
-inkl. Abwesenheit der 2.000er-Slice und der neuen
-Trunkierungs-Fußnoten. Gesamtsuite: 711 → **719 grün**
-(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js`)
-sauber. Ruff hier nicht installiert (CI prüft).
+`tests/test_paket_ae_copy_paste.py` (8 tests): paste with
+offset/fresh IDs/story_id clearing/AI-honest-0, one undo
++ redo; cross-level paste rebinds AI IDs and ignores
+clipboard IDs (111/222 → 777/888 from callback);
+locked target group refuses entirely without mutation/undo;
+16 refusal cases (empty/no list/cap/empty section+type/
+name/group cap/string/bool/NaN/Inf position/
+scale bounds/string yaw/missing X) plus offset and
+source-level errors, all without mutation/undo; placed limit;
+defaults for optional fields; frontend/handbook wiring
+including absence of 2,000 slice and new
+truncation footnotes. Full suite: 711 → **719 green**
+(1 env-gated skip), Node syntax checks (all `frontend/*.js`)
+clean. Ruff not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Copy/Paste einer Basis in ein anderes Level mit
-gemountetem `level.ai`: Toast muss volle AI-Rebind-Zahl
-melden und die Objekte in-game am Paste-Ort spawnen),
-Blocker 2 (DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen
-Basis-Configs), Trash-/Originals-Rotation (Nils'
-Entscheidung), globale Stores (Migration), Mesh-Kanten-Align
-(bräuchte Bounding-Boxes im Backend), Drag aus der Liste
-(Copy/Paste deckt den Transfer-Fall; Drag wäre reine
-Bedienungs-Variante), Clipboard-Persistenz über
-Browser-Neustart (bewusst in-memory; ein persistentes
-Clipboard bräuchte ein eigenes Konzept mit
-Projekt-/Level-Bezug). Go/No-Go unverändert: **GO für
-Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster
-Schritt: Abschluss-Backup aktualisieren, dann Nils'
-Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including copy/paste of a base into another level with
+mounted `level.ai`: toast must report full AI rebind count
+and objects must spawn in-game at paste location),
+Blocker 2 (DLL rebuild), Blocker 3 (v0.2.0-alpha version bump, pending), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy,
+dialog editor depth + spawn catalog (need
+base configs), trash/originals rotation (Nils'
+decision), global stores (migration), mesh-edge align
+(would need bounding boxes in backend), drag from list
+(copy/paste covers transfer; drag would be pure
+UX variant), clipboard persistence over
+browser restart (deliberately in-memory; persistent
+clipboard would need its own concept with
+project/level binding). Go/No-Go unchanged: **GO for
+alpha prep, No-Go for tag/release.** Next
+step: update final backup, then Nils'
+playtest per `docs/PLAYTEST.md`.
 
-## Paket AF: History-Panel mit Jump + Eden-RMB-WASD-Fly (20.12.2026, Nacht)
+## Package AF: History panel with jump + Eden RMB-WASD fly (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Die Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie ist ein Konzeptthema, Dialog-Editor-Tiefe +
-Spawn-Katalog brauchen Basis-Configs, Trash-Rotation ist Nils'
-Lösch-Entscheidung, globale Stores eine Migration,
-Mesh-Kanten-Align bräuchte Bounding-Boxes im Backend. Die
-größten lösbaren Punkte aus der Audit-Usability-Tabelle waren
-zwei P1-Zeilen: „kein History-Panel“ (die eine History existierte
-seit Phase 1.6, war aber unsichtbar — man musste blind Ctrl+Z
-drücken) und „kein WASD-Fly“ (nur Pfeiltasten; Audit forderte
-ausdrücklich „WASD-Fly mit RMB-Hold wie Eden“).
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; v0.2.0-alpha version bump deferred until release).
+Group hierarchy is a concept topic, dialog editor depth +
+spawn catalog need base configs, trash rotation is Nils'
+delete decision, global stores a migration,
+mesh-edge align would need bounding boxes in backend. The
+largest solvable items from the audit usability table were
+two P1 lines: “no history panel" (history existed
+since Phase 1.6, but was invisible — you had to blind Ctrl+Z
+press) and “no WASD fly" (only arrow keys; audit explicitly demanded
+“WASD fly with RMB hold like Eden").
 
-### Umgesetzt
+### Implemented
 
-- **History-Panel** (rechter Inspector im Map-Tab, einklappbar,
-  Tab-Layout unverändert): listet die eine History mit Kind
-  (placed/spawn/graph/visual) + Label, Undo neueste zuerst,
-  Redo nächste zuerst, Summary nennt Counts + nächsten Undo.
-  Klick auf einen Eintrag springt dorthin (Undo/Redo aller
-  Schritte bis einschließlich dieses Eintrags). Rendering nur
-  per `textContent` (Labels enthalten Nutzer-Objektnamen, kein
-  `innerHTML` im History-Modul), max. 30 Zeilen pro Richtung
-  mit ehrlicher Fußnote („Ctrl+Z/Y reaches all of them“),
-  ehrlicher Leerzustand, Buttons während laufendem Undo
-  deaktiviert.
-- **Jump im History-Kern** (`jump(direction, steps)` in
-  `studio_history.js`, DOM-frei und per Node echt getestet):
-  Schritte laufen strikt nacheinander über denselben
-  `applyDirection`-Pfad wie Ctrl+Z/Y (gleiche Reihenfolge,
-  Busy-Guard, Ablehnung pro Eintrag). Die erste Verweigerung
-  stoppt den Jump — spätere Einträge werden nicht übersprungen —
-  und Toast/Ergebnis nennen ehrlich `applied/requested` statt
-  Fake-Erfolg. Falsche Richtung/Schrittzahl (0, negativ, 1,5,
-  String) wird ohne Mutation abgelehnt.
-- **Eden-RMB-Fly:** Rechte Maustaste auf dem Map-Canvas halten
-  = Mouse-Look (Yaw/Pitch, Pitch auf ±89° geklemmt, kein
-  Kamera-Flip), WASD fliegt, Q/E sinken/steigen, Shift schnell
-  (gleiche Geschwindigkeiten wie Pfeiltasten). Nur während des
-  Holds: ohne RMB behalten W/E/S/Q ihre Gizmo-/Director-
-  Bedeutung. Loslassen oder Fenster-Blur löscht die Fly-Tasten
-  (kein Drift durch hängende Taste), Kontextmenü unterdrückt,
-  Play-Mode unberührt. Ehrlicher Tradeoff: RMB ist jetzt Fly
-  statt OrbitControls-Pan; Pan bleibt per Ctrl/Cmd+LMB-Drag —
-  HUD, Handbuch und Shortcut-Fenster sagen das ausdrücklich
-  (vorher stand dort „right-click pan“).
+- **History panel** (right inspector on Map tab, collapsible,
+  tab layout unchanged): lists the one history with kind
+  (placed/spawn/graph/visual) + label, undo newest first,
+  redo next first, summary names counts + next undo.
+  Click on an entry jumps there (undo/redo all
+  steps through that entry inclusive). Rendering only
+  via `textContent` (labels contain user object names, no
+  `innerHTML` in history module), max. 30 lines per direction
+  with honest footnote (“Ctrl+Z/Y reaches all of them"),
+  honest empty state, buttons disabled during running undo.
+- **Jump in history core** (`jump(direction, steps)` in
+  `studio_history.js`, DOM-free and really tested under Node):
+  steps run strictly sequentially over the same
+  `applyDirection` path as Ctrl+Z/Y (same order,
+  busy guard, per-entry refusal). First refusal
+  stops the jump — later entries are not skipped —
+  and toast/result honestly name `applied/requested` instead of
+  fake success. Wrong direction/step count (0, negative, 1.5,
+  string) rejected without mutation.
+- **Eden RMB fly:** Right mouse button held on Map canvas
+  = mouse look (yaw/pitch, pitch clamped ±89°, no
+  camera flip), WASD flies, Q/E down/up, Shift fast
+  (same speeds as arrow keys). Only while held: without RMB
+  W/E/S/Q keep gizmo/director
+  meaning. Release or window blur clears fly keys
+  (no drift from stuck key), context menu suppressed,
+  play mode untouched. Honest tradeoff: RMB is now fly
+  instead of OrbitControls pan; pan remains via Ctrl/Cmd+LMB drag —
+  HUD, handbook and shortcut window say so explicitly
+  (previously said “right-click pan").
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-aus `git archive HEAD` außerhalb des Repos, kein Mount
-(Level-404 ehrlich), Server nur 127.0.0.1:8795, danach
-beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+from `git archive HEAD` outside the repo, no mount
+(level 404 honest), server only 127.0.0.1:8795, then
+stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-af/`.
-Ehrlich: zwei QA-Läufe scheiterten an Testfehlern (falscher
-Start-Tab bzw. First-Launch-Settings-Modal blockierte den
-Klick), dritter Lauf sauber.
+Honest: two QA runs failed on test errors (wrong
+start tab or first-launch settings modal blocked
+click), third run clean.
 
-- 3 Objekte über die echte UI-Funktion platziert, History-Panel
-  zeigt „3 undo / 0 redo“ + 3 `placed`-Zeilen neueste zuerst
-  (`01`). Echter Klick auf die älteste Zeile → Jump-Undo
-  3 Schritte, 0 Objekte, Toast „Undo: 3 steps“, Panel zeigt
-  0/3 mit Redo-Zeilen in Next-first-Reihenfolge (`02`).
-  Klick auf die letzte Redo-Zeile → Jump-Redo 3 Schritte,
-  3 Objekte zurück, Toast „Redo: 3 steps“ (`03`).
-- RMB auf dem Canvas gehalten (`studioRmbFlyActive() === true`),
-  Maus bewegt + W 0,9 s gehalten → Kamera exakt 28,8 m bewegt
-  (Position + Ziel gemessen), nach Loslassen `false` (`04`).
-  Danach E → Gizmo „rotate“, W ohne RMB → Gizmo „translate“
-  und Kamera bewegt sich 0,0 m (W ist kein Fly ohne Hold).
-- 0 Page-Errors; Responses ≥400 nur die 4 Mount-404s ohne
-  Spieldaten (CFORM/Geom/AI/Terrain-Splat).
+- 3 objects placed via real UI function, history panel
+  shows “3 undo / 0 redo" + 3 `placed` lines newest first
+  (`01`). Real click on oldest line → jump undo
+  3 steps, 0 objects, toast “Undo: 3 steps", panel shows
+  0/3 with redo lines in next-first order (`02`).
+  Click on last redo line → jump redo 3 steps,
+  3 objects back, toast “Redo: 3 steps" (`03`).
+- RMB held on canvas (`studioRmbFlyActive() === true`),
+  mouse moved + W held 0.9 s → camera moved exactly 28.8 m
+  (position + target measured), after release `false` (`04`).
+  Then E → gizmo “rotate", W without RMB → gizmo “translate" and
+  camera moved 0.0 m (W is not fly without hold).
+- 0 page errors; responses ≥400 only the 4 mount 404s without
+  game data (CFORM/geom/AI/terrain splat).
 
 ### Tests
 
-`tests/history_node_test.js` um 3 echte Node-Checks erweitert
-(Jump Undo/Redo in Reihenfolge inkl. Label/Counts; Jump stoppt
-an erster Verweigerung, überspringt nichts, meldet partial
-1/3; falsche Richtung/Schrittzahlen ohne Mutation, Jump über
-das Stack-Ende ehrlich partial). Neu
-`tests/test_paket_af_history_fly.py` (10 Tests): Panel-Element,
-textContent-only-Rendering, ehrliche Cap-Fußnote, Jump-Toast,
-RMB=Fly statt Pan + Pan auf Ctrl+LMB, WASD nur während Hold,
-Release/Blur löscht Tasten, Pitch-Klemme/Kontextmenü,
-HUD-/Handbuch-Ehrlichkeit. Gesamtsuite: 719 → **729 grün**
-(1 env-gated Skip), Node-Syntaxchecks (alle `frontend/*.js`)
-sauber. Ruff hier nicht installiert (CI prüft).
+`tests/history_node_test.js` extended by 3 real Node checks
+(jump undo/redo in order including label/counts; jump stops
+at first refusal, skips nothing, reports partial
+1/3; wrong direction/step counts without mutation, jump past
+stack end honestly partial). New
+`tests/test_paket_af_history_fly.py` (10 tests): panel element,
+textContent-only rendering, honest cap footnote, jump toast,
+RMB=fly instead of pan + pan on Ctrl+LMB, WASD only while held,
+release/blur clears keys, pitch clamp/context menu,
+HUD/handbook honesty. Full suite: 719 → **729 green**
+(1 env-gated skip), Node syntax checks (all `frontend/*.js`)
+clean. Ruff not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. History-Panel-Jump an einer echten Basis und
-RMB-WASD-Fly-Gefühl: Look-Sensitivität 0,0035 rad/px und
-Pan-Wechsel auf Ctrl+LMB sind Nils' Abnahme), Blocker 2
-(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
-Trash-/Originals-Rotation (Nils' Entscheidung), globale
-Stores (Migration), Mesh-Kanten-Align (bräuchte
-Bounding-Boxes im Backend), Drag aus der Liste,
-Clipboard-Persistenz, Plain-Texturmodus für alle Klassen,
-History-Persistenz über Browser-Neustart (Panel zeigt die
-In-Memory-History; platzierte Objekte werden nach Reload aus
-dem Backend geseedet wie bisher). Go/No-Go unverändert:
-**GO für Alpha-Vorbereitung, No-Go für Tag/Release.**
-Nächster Schritt: Abschluss-Backup aktualisieren, dann Nils'
-Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including history panel jump on a real base and
+RMB-WASD fly feel: look sensitivity 0.0035 rad/px and
+pan change to Ctrl+LMB are Nils' acceptance), Blocker 2
+(DLL rebuild), Blocker 3 (v0.2.0-alpha version bump, pending), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy,
+dialog editor depth + spawn catalog (need base configs),
+trash/originals rotation (Nils' decision), global
+stores (migration), mesh-edge align (would need
+bounding boxes in backend), drag from list,
+clipboard persistence, plain texture mode for all classes,
+history persistence over browser restart (panel shows
+in-memory history; placed objects still seeded from
+backend after reload as before). Go/No-Go unchanged:
+**GO for alpha prep, No-Go for tag/release.**
+Next step: update final backup, then Nils'
+playtest per `docs/PLAYTEST.md`.
 
-## Paket AG: Plain-Texturmodus + Gizmo World/Local + Clipboard-Persistenz (20.12.2026, Nacht)
+## Package AG: Plain texture mode + gizmo world/local + clipboard persistence (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie/Global-Stores sind Konzept/Migration,
-Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
-Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
-bräuchte Bounding-Boxes im Backend, History-Persistenz ein
-eigenes Restore-Konzept, Drag aus der Liste ein größerer
-Interaktions-Umbau. Die größten hier lösbaren Reste waren:
-(1) P1 „echte Texturmodi (Plain/Textur/Wireframe für alle
-Klassen)“ — Wireframe gab es, Plain fehlte komplett;
-(2) Audit-Tabelle „kein Local/World-Toggle“ am Gizmo;
-(3) offener AF-Punkt „Clipboard-Persistenz“ (Clipboard starb
-beim Browser-Neustart).
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; v0.2.0-alpha version bump deferred until release).
+Group hierarchy/global stores are concept/migration,
+dialog depth + spawn catalog need base configs,
+trash rotation is Nils' delete decision, mesh-edge align
+would need bounding boxes in backend, history persistence its own
+restore concept, drag from list a larger
+interaction overhaul. The largest solvable remainders here were:
+(1) P1 “real texture modes (plain/texture/wireframe for all
+classes)" — wireframe existed, plain was completely missing;
+(2) audit table “no local/world toggle" on gizmo;
+(3) open AF item “clipboard persistence" (clipboard died
+on browser restart).
 
-### Umgesetzt
+### Implemented
 
-- **Plain-Modus** (Layers-Menü, „Plain (no textures)“):
-  versteckt Texturen an Level-Geometrie (CFORM-Klassen inkl.
-  Atlas-Seiten und Terrain-Splat), Spawn-OGFs und platzierten
-  Objekten. Pro Material werden `map`/`color`/`vertexColors`
-  gestasht und beim Ausschalten exakt wiederhergestellt
-  (WeakMap, kein Leak über Level-Wechsel). Weiß-getintete
-  Textur-Materialien fallen auf das Fallback-Grau `0xb8c2cc`
-  zurück statt auszubrennen, andere Tints bleiben; Terrain
-  zeigt in Plain wieder seine Vertex-Farben. Materialien ohne
-  Map (Marker, Ringe, Cages, Fallbacks) werden nie angefasst —
-  Selektionsfarben können nicht versehentlich plattgemacht
-  werden; Tooltip/Handbuch nennen diese Grenze (Ghost bleibt
-  texturiert). Spät eintreffende Materialien (Atlas-Seiten,
-  Splat, Spawn-/Placed-OGFs) laufen erneut durch
-  `toggleMapLayers()` und joinen den aktuellen Modus statt
-  texturiert aufzuploppen — das fixt nebenbei, dass spät
-  geladene Placed-OGFs auch Wireframe ignorierten.
-- **Gizmo World/Local** (Toolbar-Select): World = Kartenachsen,
-  Local = Achsen des selektierten (gedrehten) Objekts, per
-  `TransformControls.setSpace`. Wahl wird im Browser gemerkt
-  (`localStorage`), korrupte Werte fallen ehrlich auf World
-  zurück. Scale bleibt in TransformControls immer lokal —
-  Select-Tooltip und Handbuch sagen es, statt Local für Scale
-  zu versprechen.
-- **Clipboard-Persistenz:** Copy speichert das Placed-Clipboard
-  zusätzlich in `localStorage` (nur dieser Browser, nichts
-  verlässt die Maschine), `story_id` wird nie persistiert.
-  Restore nur bei bestandener Validierung mit denselben
-  Caps wie das Backend (≤1000 Objekte, String-Caps, endliche
-  Zahlen, Scale 0,05–20, Section nicht leer) — korrupt/
-  übergroß wird ignoriert, nie halb restored. Storage
-  blockiert/voll: Copy geht weiter für die Session, der Toast
-  sagt ehrlich, dass es nicht persistiert wurde.
+- **Plain mode** (layers menu, “Plain (no textures)"):
+  hides textures on level geometry (CFORM classes including
+  atlas pages and terrain splat), spawn OGFs and placed
+  objects. Per material `map`/`color`/`vertexColors`
+  are stashed and restored exactly when turned off
+  (WeakMap, no leak across level switch). White-tinted
+  texture materials fall back to fallback gray `0xb8c2cc`
+  instead of blowing out, other tints stay; terrain
+  shows vertex colors again in plain. Materials without
+  map (markers, rings, cages, fallbacks) are never touched —
+  selection colors cannot be accidentally flattened;
+  tooltip/handbook name this limit (ghost stays
+  textured). Late-arriving materials (atlas pages,
+  splat, spawn/placed OGFs) run through
+  `toggleMapLayers()` again and join current mode instead of
+  popping in textured — also fixes late-loaded placed OGFs ignoring wireframe.
+- **Gizmo world/local** (toolbar select): world = map axes,
+  local = axes of selected (rotated) object, via
+  `TransformControls.setSpace`. Choice remembered in browser
+  (`localStorage`), corrupt values honestly fall back to world.
+  Scale stays always local in TransformControls —
+  select tooltip and handbook say so, instead of promising local for scale.
+- **Clipboard persistence:** Copy also saves placed clipboard
+  to `localStorage` (this browser only, nothing
+  leaves the machine), `story_id` is never persisted.
+  Restore only after passing validation with same
+  caps as backend (≤1000 objects, string caps, finite
+  numbers, scale 0.05–20, section not empty) — corrupt/
+  oversized ignored, never half restored. Storage
+  blocked/full: copy still works for session, toast
+  says honestly it was not persisted.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-des Arbeitsbaums außerhalb des Repos, kein Mount (Level-404
-ehrlich), Server nur 127.0.0.1:8796, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of working tree outside the repo, no mount (level 404
+honest), server only 127.0.0.1:8796, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-ag/`.
-Ehrlich: erster QA-Lauf scheiterte am Start-Tab (Handbuch statt
-Map, wie bei AF), zweiter Lauf sauber. Ohne Mount gibt es keine
-echte Level-Textur, deshalb wurde eine synthetische texturierte
-Box als CFORM-Mesh eingehängt — geprüft ist damit der echte
-Material-Stash/Restore-Pfad in der Seite, nicht die Optik an
-echten Atlas-Texturen (das bleibt Nils' Playtest).
+Honest: first QA run failed on start tab (handbook instead of
+Map, like AF), second run clean. Without mount there is no
+real level texture, so a synthetic textured
+box was hung as CFORM mesh — what is verified is the real
+material stash/restore path in the page, not optics on
+real atlas textures (that remains Nils' playtest).
 
-- Texturierte Box (`01`) → Plain per echter Checkbox an: Box
-  grau, `map === null`, Farbe `b8c2cc` (`02`) → Plain aus:
-  exakt dieselbe Textur zurück (`map === tex`), Farbe wieder
-  weiß (`03`).
-- Gizmo-Select auf Local: `transformControl.space === 'local'`,
-  in `localStorage` gespeichert (`04`).
-- 2 Objekte platziert, Select All + Copy (427 Byte Storage,
-  keine `story_id` darin), Seite neu geladen: Clipboard
-  restored (2 Objekte, Quelle `l01_escape`), Gizmo weiter
-  Local (Select + Control), Paste mit Δ10/0/0 → 4 Objekte,
-  Toast ehrlich „AI ids rebound for 0, 2 without fresh AI ids
-  (no level.ai mounted …)“ (`05`).
-- 0 Page-Errors; Responses ≥400 nur die Mount-404s ohne
-  Spieldaten (CFORM/Geom/AI/Terrain-Splat, je 2× wegen Reload).
+- Textured box (`01`) → plain via real checkbox on: box
+  gray, `map === null`, color `b8c2cc` (`02`) → plain off:
+  exact same texture back (`map === tex`), color white
+  again (`03`).
+- Gizmo select to Local: `transformControl.space === 'local'`,
+  stored in `localStorage` (`04`).
+- 2 objects placed, Select All + Copy (427 byte storage,
+  no `story_id` therein), page reloaded: clipboard
+  restored (2 objects, source `l01_escape`), gizmo still
+  Local (select + control), Paste with Δ10/0/0 → 4 objects,
+  toast honest “AI ids rebound for 0, 2 without fresh AI ids
+  (no level.ai mounted …)" (`05`).
+- 0 page errors; responses ≥400 only mount 404s without
+  game data (CFORM/geom/AI/terrain splat, 2× each due to reload).
 
 ### Tests
 
-Neu `tests/test_paket_ag_plain_gizmo_clipboard.py` (7 Tests):
-die drei Logik-Kerne werden aus den ausgelieferten Frontend-
-Dateien extrahiert und echt unter Node ausgeführt (Plain-
-Stash/Restore inkl. Tint-/Marker-Schutz und Idempotenz;
-Gizmo local/world/korrupter Wert; Clipboard-Restore gültig
-inkl. `story_id`-Drop sowie 10 korrupte/übergroße Fälle, die
-alle `null` liefern), dazu Wiring-/Handbuch-Pins.
-`test_wireframe_state_reapplied_after_atlas` prüft jetzt die
-ganze `toggleMapLayers`-Funktion statt eines 1200-Zeichen-
-Fensters (Funktion ist durch Plain gewachsen).
-Gesamtsuite: 729 → **736 grün** (1 env-gated Skip),
-Node-Syntaxchecks aller `frontend/*.js` sauber. Ruff hier
-nicht installiert (CI prüft).
-Ehrlicher Umgebungs-Fund: der erste Suite-Lauf hatte 1 Error
-(`No space left on device` im Streaming-Pack-Test), weil das
-512-MB-`/tmp`-tmpfs mit alten Paket-Scratch-Kopien voll war
-(3,1 MB frei). Nichts Fremdes gelöscht; Suite mit
-`TMPDIR` im Workspace erneut gefahren → grün. Alte
-`/tmp/paket-*`-Scratch-Kopien bei Gelegenheit aufräumen
-(Entscheidung/Aktion außerhalb dieses Pakets).
+New `tests/test_paket_ag_plain_gizmo_clipboard.py` (7 tests):
+the three logic cores are extracted from shipped frontend
+files and run under Node (plain
+stash/restore including tint/marker protection and idempotence;
+gizmo local/world/corrupt value; clipboard restore valid
+including `story_id` drop plus 10 corrupt/oversized cases, all
+returning `null`), plus wiring/handbook pins.
+`test_wireframe_state_reapplied_after_atlas` now checks the
+whole `toggleMapLayers` function instead of a 1200-character
+window (function grew due to plain).
+Full suite: 729 → **736 green** (1 env-gated skip),
+Node syntax checks of all `frontend/*.js` clean. Ruff here
+not installed (CI checks).
+Honest environment finding: first suite run had 1 error
+(`No space left on device` in streaming pack test), because
+512 MB `/tmp` tmpfs was full of old package scratch copies
+(3.1 MB free). Nothing foreign deleted; suite rerun with
+`TMPDIR` in workspace → green. Old
+`/tmp/paket-*` scratch copies can be cleaned when convenient
+(decision/action outside this package).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Plain-Modus an echter Atlas-/Splat-Textur, Gizmo-Local-
-Gefühl an gedrehten Objekten und Clipboard nach echtem
-Browser-Neustart), Blocker 2 (DLL-Neubau), Blocker 3
-(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen, bewusst:
-Gruppen-Hierarchie, Dialog-Editor-Tiefe + Spawn-Katalog
-(brauchen Basis-Configs), Trash-/Originals-Rotation (Nils'
-Entscheidung), globale Stores (Migration), Mesh-Kanten-Align
-(Bounding-Boxes im Backend), Drag aus der Liste,
-History-Persistenz über Browser-Neustart (eigenes
-Restore-Konzept). Go/No-Go unverändert: **GO für
-Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
-Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including plain mode on real atlas/splat texture, gizmo local
+feel on rotated objects and clipboard after real
+browser restart), Blocker 2 (DLL rebuild), Blocker 3
+(v0.2.0-alpha version bump, pending), Blocker 5 (GitHub CI). Still open, by design:
+group hierarchy, dialog editor depth + spawn catalog
+(need base configs), trash/originals rotation (Nils'
+decision), global stores (migration), mesh-edge align
+(bounding boxes in backend), drag from list,
+history persistence over browser restart (its own
+restore concept). Go/No-Go unchanged: **GO for
+alpha prep, No-Go for tag/release.** Next step:
+update final backup, then Nils' playtest per
 `docs/PLAYTEST.md`.
 
-## Paket AH: Per-Objekt-Hide/Solo + Level-Load-Abbrechen + Cloner-Panel (20.12.2026, Nacht)
+## Package AH: Per-object hide/solo + cancel level load + cloner panel (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie/Global-Stores sind Konzept/Migration,
-Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
-Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
-bräuchte Bounding-Boxes im Backend, History-Persistenz ein
-eigenes Restore-Konzept, Drag aus der Liste ein größerer
-Interaktions-Umbau. Die größten hier lösbaren Reste waren zwei
-P1-Zeilen der Audit-Tabellen plus eine P2-Zeile:
-(1) „Lade-Pipeline mit Progress/Abbrechen“ — Progress gibt es
-seit Paket P, Abbrechen fehlte komplett (ein Kaltstart-Load
-lief bis zum Ende oder Fehler, egal was man tat);
-(2) „Quest-Item-Flow ohne Prompts“ — der Cloner waren drei
-gestapelte `window.prompt()`-Dialoge ohne Vorschau, was
-geschrieben wird; (3) Layer-Zeile „keine Per-Objekt-Hide/Solo“
-— verstecken ging nur pro Gruppe.
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; v0.2.0-alpha version bump deferred until release).
+Group hierarchy/global stores are concept/migration,
+dialog depth + spawn catalog need base configs,
+trash rotation is Nils' delete decision, mesh-edge align
+would need bounding boxes in backend, history persistence its own
+restore concept, drag from list a larger
+interaction overhaul. The largest solvable remainders here were two
+P1 lines from the audit tables plus one P2 line:
+(1) “load pipeline with progress/cancel" — progress exists
+since Package P, cancel was completely missing (a cold-start load
+ran to end or error no matter what you did);
+(2) “quest item flow without prompts" — the cloner was three
+stacked `window.prompt()` dialogs without preview of what
+would be written; (3) layer line “no per-object hide/solo" —
+hide worked only per group.
 
-### Umgesetzt
+### Implemented
 
-- **Per-Objekt-Hide/Solo/Show-All** (Backend-Op
-  `object_visibility`, Modi hide/show/solo/show_all, atomar wie
-  die anderen Gruppen-Ops): `hidden=true` steht am Objekt
-  (fehlend = sichtbar), persistiert im Autosave, ein
-  Undo-Schritt stellt die Sichtbarkeit des ganzen Levels
-  wieder her. Editor-only wie Gruppen-Hide: versteckte Objekte
-  bleiben in der Liste (Suffix `[hidden]`, exakte Zähler-Zeile
-  im Panel) und in jedem Export. Sichtbarkeit ist eine
-  Ansichtseinstellung, gesperrte Gruppen verweigern sie nicht
-  (Gruppen-Hide kann eine gesperrte Gruppe schon verstecken).
-  Alle IDs werden vor Mutation/Undo validiert (existiert,
-  gleiches Level, Modus gültig); No-op ohne Undo-Verbrauch mit
-  ehrlichem `changed_count 0`; Solo berührt andere Level nie.
-  Kopien starten sichtbar (Duplicate/Array poppen `hidden`,
-  Paste/Copy-Snapshot führen das Feld gar nicht) — eine gerade
-  gemachte Kopie darf nicht unsichtbar sein, weil die Quelle
-  versteckt war. Lade-Sanitize: nur `hidden=true` überlebt,
-  Junk degradiert zu sichtbar statt ein unauffindbares Objekt
-  zu verstecken; Autosave-Payload mit Nicht-Bool wird
-  abgelehnt. UI: **Hide Selected / Solo Selected / Show All**
-  im Placement-Panel mit Selektions-Zählern, kein
-  optimistisches Verstecken (Viewport ändert sich erst nach
-  Backend-Bestätigung), Toast nennt changed/hidden exakt.
-- **Level-Load-Abbrechen:** **Cancel load**-Button an der
-  Level-Meta-Zeile, nur während eines Loads sichtbar.
-  `AbortController` stoppt die vier Level-Daten-Fetches
-  (CFORM/Geom/AI/Spawns inkl. Body-Download); ein Abbruch
-  mitten im Body wird als Abbruch gemeldet, nicht als kaputte
-  Spawn-Liste. Ehrliche Grenze in Tooltip/Handbuch: schon
-  gestartete Textur-Builds (TextureLoader hat kein Abort)
-  können serverseitig zu Ende laufen und werden per
-  Load-Token verworfen; der Viewport wurde fürs neue Level
-  schon geleert, Save bleibt gesperrt, bis ein Level
-  erfolgreich lädt — Meta-Zeile und Toast sagen genau das,
-  statt ein halb geladenes Level zu behaupten.
-- **Cloner-Panel statt Prompts:** Template-Select, Section-ID,
-  Anzeigename, Live-Vorschau der exakt geschriebenen Section
-  und String-ID (`inv_name = st_<section>_name`, Sanitizing
-  wird angesagt), leere Section wird verweigert statt still
-  durch einen Backend-Default ersetzt, Ergebnis-Zeile nennt
-  Section/Template/`inv_name` und sagt ehrlich, wenn ein
-  vorhandenes Custom-Item ersetzt wurde (`replaced`).
-  **Bug-Fund dabei:** der alte Prompt-Flow schickte den
-  Anzeigenamen als `inv_name` — der landete wörtlich in der
-  LTX (`inv_name = Quest-Item (foo)`) und als XML-String-ID,
-  wo eine String-ID hingehört. Das Panel schickt nur noch
-  `name_en`; der Backend-Default `st_<section>_name` greift.
-  In `studio_segment_nav.js` gibt es kein `window.prompt`
-  mehr (die anderen Prompt-Stellen — Kamera-Bookmark,
-  Mod-Archivname in `studio_pro_tabs.js` — bleiben bewusst
-  offen, kleinerer Nutzen).
+- **Per-object hide/solo/show-all** (backend op
+  `object_visibility`, modes hide/show/solo/show_all, atomic like
+  other group ops): `hidden=true` on the object
+  (missing = visible), persisted in autosave, one
+  undo step restores visibility for the whole level.
+  Editor-only like group hide: hidden objects stay
+  in the list (suffix `[hidden]`, exact counter line
+  in panel) and in every export. Visibility is a
+  view setting, locked groups do not refuse it
+  (group hide can already hide a locked group).
+  All IDs validated before mutation/undo (exists,
+  same level, valid mode); no-op without undo consumption with
+  honest `changed_count 0`; solo never touches other levels.
+  Copies start visible (duplicate/array drop `hidden`,
+  paste/copy snapshot does not carry the field) — a fresh
+  copy must not be invisible because the source
+  was hidden. Load sanitize: only `hidden=true` survives,
+  junk degrades to visible instead of hiding an unfound object;
+  autosave payload with non-bool refused.
+  UI: **Hide Selected / Solo Selected / Show All**
+  in placement panel with selection counters, no
+  optimistic hiding (viewport changes only after
+  backend confirmation), toast names changed/hidden exactly.
+- **Cancel level load:** **Cancel load** button on the
+  level meta line, visible only during a load.
+  `AbortController` stops the four level data fetches
+  (CFORM/geom/AI/spawns including body download); abort
+  mid-body is reported as abort, not as broken
+  spawn list. Honest limit in tooltip/handbook: already
+  started texture builds (TextureLoader has no abort)
+  may still finish server-side and are discarded via
+  load token; viewport was already cleared for the new level,
+  Save stays blocked until a level
+  loads successfully — meta line and toast say exactly that,
+  instead of claiming a half-loaded level.
+- **Cloner panel instead of prompts:** template select, section ID,
+  display name, live preview of the exact section
+  and string ID written (`inv_name = st_<section>_name`, sanitizing
+  announced), empty section refused instead of silently
+  replaced by backend default, result line names
+  section/template/`inv_name` and says honestly when an
+  existing custom item was replaced (`replaced`).
+  **Bug found:** old prompt flow sent display
+  name as `inv_name` — it landed verbatim in
+  LTX (`inv_name = Quest-Item (foo)`) and as XML string ID
+  where a string ID belongs. Panel now sends only
+  `name_en`; backend default `st_<section>_name` applies.
+  No `window.prompt` left in `studio_segment_nav.js`
+  (other prompt sites — camera bookmark,
+  mod archive name in `studio_pro_tabs.js` — remain deliberately
+  open, smaller benefit).
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien außerhalb des Repos, kein Mount
-(Level-404 ehrlich), Server nur 127.0.0.1:8797, danach
-beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files outside the repo, no mount
+(level 404 honest), server only 127.0.0.1:8797, then
+stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-ah/`.
-Ehrlich: QA-Lauf 1 scheiterte am Cancel-Teil, weil der
-Playwright-Route-Hold den CFORM-Fetch nicht hielt (Load
-scheiterte vorher ehrlich mit 404, Button war schon weg);
-Lauf 2 hielt den Fetch per In-Page-Stub (nie auflösend,
-Reject bei Abort wie ein langsamer Request) und lief sauber;
-in Lauf 2 war Solo noch ein No-op (das selektierte Objekt war
-schon das einzig Sichtbare), deshalb Lauf 3 mit Solo auf ein
-verstecktes Objekt — erst der beweist den Übergang.
+Honest: QA run 1 failed on cancel part because
+Playwright route hold did not hold CFORM fetch (load
+failed earlier with honest 404, button already gone);
+run 2 held fetch via in-page stub (never resolving,
+reject on abort like slow request) and ran clean;
+in run 2 solo was still no-op (selected object was
+already the only visible one), so run 3 with solo on a
+hidden object — only that proves the transition.
 
-- 3 Objekte per API platziert, a+b in der echten Liste
-  selektiert, echter Hide-Klick → a+b `[hidden]` in der Liste,
-  Zähler-Zeile „2 placed object(s) hidden…“, nur 1 Objekt in
-  3D, Toast exakt (`01`). Solo auf das versteckte a → a
-  sichtbar, b+c versteckt, 1 in 3D (`02`). Show All → 0
-  versteckt, 3 in 3D, Zähler-Zeile weg (`03`).
-- Item Cloner per echtem Button: Panel mit Template-Select,
-  Section „My QA Case!“ → Vorschau „Will write [my_qa_case] …
-  inv_name = st_my_qa_case_name (section ID was sanitized…)“
-  (`04`), Clone → Status nennt Section + `inv_name` (`05`),
-  zweiter Clone → „Replaced the existing custom item with
-  this section ID.“
-- Load mit gehaltenem CFORM-Fetch: Cancel-Button sichtbar
-  (`06`), echter Klick → Meta „Level load cancelled
-  (l01_escape) — viewport cleared, Save is blocked…“, Toast,
-  `__levelLoading === false`, Button weg (`07`).
-- 0 Page-Errors; Responses ≥400 nur die Mount-404s ohne
-  Spieldaten (CFORM/Geom/AI/Terrain-Splat).
+- 3 objects placed via API, a+b selected in real list,
+  real Hide click → a+b `[hidden]` in list,
+  counter line “2 placed object(s) hidden…", only 1 object in
+  3D, toast exact (`01`). Solo on hidden a → a
+  visible, b+c hidden, 1 in 3D (`02`). Show All → 0
+  hidden, 3 in 3D, counter line gone (`03`).
+- Item cloner via real button: panel with template select,
+  section “My QA Case!" → preview “Will write [my_qa_case] …
+  inv_name = st_my_qa_case_name (section ID was sanitized…)"
+  (`04`), clone → status names section + `inv_name` (`05`),
+  second clone → “Replaced the existing custom item with
+  this section ID."
+- Load with held CFORM fetch: Cancel button visible
+  (`06`), real click → meta “Level load cancelled
+  (l01_escape) — viewport cleared, Save is blocked…", toast,
+  `__levelLoading === false`, button gone (`07`).
+- 0 page errors; responses ≥400 only mount 404s without
+  game data (CFORM/geom/AI/terrain splat).
 
 ### Tests
 
-Neu `tests/test_paket_ah_visibility_cancel_cloner.py`
-(10 Tests): Hide/Show/Solo/Show-All inkl. No-op ohne Undo,
-Solo lässt andere Level in Ruhe, ein Undo stellt die
-Sichtbarkeit wieder her; 6 Verweigerungen ohne Mutation/Undo
-(Modus falsch/fehlend, leere IDs, fehlend, falsches Level,
-Nicht-String-ID); Duplicate-Kopie startet sichtbar;
-Lade-Sanitize (nur `true` überlebt) + Payload-Ablehnung;
-Quest-Wire-Logik echt unter Node (Per-Objekt- + Gruppen-Hide,
-Junk-Wert bleibt sichtbar); Cloner-Validierung echt unter
-Node (Sanitize wie Backend, `inv_name`-Ableitung, leere
-Section/fehlendes Template verweigert) inkl. Abwesenheit von
-`window.prompt(` und des alten `inv_name`-Payloads;
-Wiring-Pins für Buttons/Cancel (alle vier Fetches tragen das
-Signal) und Handbuch. Gesamtsuite: 736 → **746 grün**
-(1 env-gated Skip), Node-Syntaxchecks aller `frontend/*.js`
-sauber. Ruff hier nicht installiert (CI prüft). Suite mit
-`TMPDIR` im Workspace gefahren (`/tmp`-tmpfs weiter voll,
-siehe Paket AG; nichts Fremdes gelöscht).
+New `tests/test_paket_ah_visibility_cancel_cloner.py`
+(10 tests): hide/show/solo/show-all including no-op without undo,
+solo leaves other levels alone, one undo restores
+visibility; 6 refusals without mutation/undo
+(wrong/missing mode, empty IDs, missing, wrong level,
+non-string ID); duplicate copy starts visible;
+load sanitize (only `true` survives) + payload refusal;
+quest wire logic under Node (per-object + group hide,
+junk value stays visible); cloner validation under
+Node (sanitize like backend, `inv_name` derivation, empty
+section/missing template refused) including absence of
+`window.prompt(` and old `inv_name` payload;
+wiring pins for buttons/cancel (all four fetches carry
+signal) and handbook. Full suite: 736 → **746 green**
+(1 env-gated skip), Node syntax checks of all `frontend/*.js`
+clean. Ruff not installed here (CI checks). Suite run with
+`TMPDIR` in workspace (`/tmp` tmpfs still full,
+see Package AG; nothing foreign deleted).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Hide/Solo an einer echten Basis, Cancel bei einem
-echten Kaltstart-Load mit Atlas-Build und Cloner-Panel mit
-echtem Template — in-game prüfen, ob das geklonte Item mit
-`st_<section>_name` seinen Namen zeigt), Blocker 2
-(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
-Trash-/Originals-Rotation (Nils' Entscheidung), globale
-Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
-Backend), Drag aus der Liste, History-Persistenz über
-Browser-Neustart (eigenes Restore-Konzept), restliche
-`prompt()`-Stellen (Kamera-Bookmark, Mod-Archivname).
-Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup
-aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+including hide/solo on a real base, cancel on a
+real cold-start load with atlas build and cloner panel with
+real template — verify in-game cloned item shows
+name with `st_<section>_name`), Blocker 2
+(DLL rebuild), Blocker 3 (v0.2.0-alpha version bump, pending), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy,
+dialog editor depth + spawn catalog (need base configs),
+trash/originals rotation (Nils' decision), global
+stores (migration), mesh-edge align (bounding boxes in
+backend), drag from list, history persistence over
+browser restart (its own restore concept), remaining
+`prompt()` sites (camera bookmark, mod archive name).
+Go/No-Go unchanged: **GO for alpha prep, No-Go for
+tag/release.** Next step: update final backup,
+then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket AI: Letzte prompt()-Flows weg — Mod-Archiv-Panel + Kamera-Bookmarks (20.12.2026, Nacht)
+## Package AI: Last prompt() flows gone — mod archive panel + camera bookmarks (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
-Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
-Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
-bräuchte Bounding-Boxes im Backend, History-Persistenz ein
-eigenes Restore-Konzept, Drag aus der Liste ein größerer
-Interaktions-Umbau. Der größte hier lösbare Rest war das Paar,
-das Paket AH ausdrücklich offen ließ: die letzten zwei
-`window.prompt()`-Flows (Kamera-Bookmark, Mod-Archivname).
-Beim Prüfen kamen echte Härtungslücken dazu statt nur
-Dialog-Kosmetik: Version/Autor waren hartcodiert, der exakte
-Zip-Dateiname (inkl. Sanitizing) war nirgends sichtbar, ein
-Doppelklick rannte zwei Exporte auf dieselbe Datei, ein
-Netzwerkfehler war eine unbehandelte Rejection ohne jede
-Rückmeldung, Backend-Warnungen wurden im Erfolgs-Toast
-verschwiegen, Bookmarks ließen sich nie löschen (die Liste
-wuchs nur), doppelte Namen stapelten sich ununterscheidbar,
-und ein `localStorage`-Fehler warf erst nach dem
-In-Memory-Push (Bookmark schien gespeichert, war es nicht).
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; v0.2.0-alpha version bump deferred until release).
+Group hierarchy/global stores are concept/migration,
+dialog depth + spawn catalog need base configs,
+trash rotation is Nils' delete decision, mesh-edge align
+would need bounding boxes in backend, history persistence its own
+restore concept, drag from list a larger
+interaction overhaul. The largest solvable remainder was the pair
+Package AH explicitly left open: the last two
+`window.prompt()` flows (camera bookmark, mod archive name).
+While reviewing, real hardening gaps surfaced instead of just
+dialog cosmetics: version/author were hardcoded, exact
+zip filename (including sanitizing) was nowhere visible, double-click
+ran two exports to the same file, network error was unhandled rejection without any
+feedback, backend warnings were hidden in success toast,
+bookmarks could never be deleted (list
+only grew), duplicate names stacked indistinguishably,
+and a `localStorage` error threw only after
+in-memory push (bookmark seemed saved, was not).
 
-### Umgesetzt
+### Implemented
 
-- **Mod-Archiv-Panel statt Prompt:** **Export All Custom
-  (.zip)** öffnet ein Panel (Name/Version/Autor editierbar,
-  vorher hartcodiert `1.0.0`/`EternalPain`), Live-Vorschau des
-  exakt geschriebenen `exports/<safe>_v<version>.zip`
-  (Sanitizing wird angesagt; die JS-Kerne spiegeln
-  `build_moddb_addon_zip` + `sanitize_component` exakt und
-  werden im Test gegen die Backend-Implementierung geprüft),
-  leerer/zu langer Name wird vor jedem Request verweigert
-  statt still durch einen Backend-Default ersetzt, leerer
-  Autor/Version werden als Backend-Default angesagt.
-  Export-Button ist während des Laufs deaktiviert
-  (Doppelklick-Race), Netzwerk-/JSON-Fehler landen in der
-  Statuszeile („Nothing was downloaded“), Ergebniszeile nennt
-  Datei/Größe/Dateizahl und zeigt Backend-Warnungen
-  (vorher verschwiegen). Gleicher Dateiname ersetzt das alte
-  Archiv — steht im Panel.
-- **Bug-Fund dabei:** Der Single-Quest-Export
-  (`exportSingleQuestMo2Zip`) gab bei `ok:false` still
-  zurück und warf bei Netzwerk-/JSON-Fehlern unbehandelt —
-  ein fehlgeschlagener Export sah exakt aus wie ein
-  erfolgreicher, der nur noch nicht heruntergeladen hatte.
-  Jetzt ehrlicher Fehler-Toast + Inspector-Zeile, Warnungen
-  werden auch dort gezeigt. Version/Autor bleiben dort
-  bewusst abgeleitet/hartcodiert (Name kommt aus der
-  Quest-ID), nur die Fehler-Ehrlichkeit ist gefixt.
-- **Kamera-Bookmarks ohne Prompt:** Namensfeld in der
-  Map-Toolbar (Enter speichert, „View N“ vorbefüllt),
-  **Save view**/**Delete view** (Löschen ging vorher gar
-  nicht), doppelte Namen werden case-insensitiv verweigert
-  statt überschrieben/gestapelt, Cap 100 Bookmarks / 80
-  Zeichen pro Name, Lade-Sanitize verwirft Junk/Duplikate
-  und kappt die Liste, `localStorage`-Fehler wird ehrlich
-  gemeldet („kept for this session only … gone after a
-  reload“ bzw. beim Löschen „may reappear“).
-- Im gesamten Frontend gibt es jetzt kein `prompt(` mehr
-  (Test pinnt das; die zwei `confirm()` für destruktive
-  Aktionen — Multi-Delete, LTX-Override-Delete — bleiben
-  bewusst). Handbuch um beide Flows ergänzt.
+- **Mod archive panel instead of prompt:** **Export All Custom
+  (.zip)** opens a panel (name/version/author editable,
+  previously hardcoded `1.0.0`/`EternalPain`), live preview of
+  exact written `exports/<safe>_v<version>.zip`
+  (sanitizing announced; JS cores mirror
+  `build_moddb_addon_zip` + `sanitize_component` exactly and
+  are tested against backend implementation),
+  empty/too long name refused before every request instead of silently
+  replaced by backend default, empty
+  author/version announced as backend defaults.
+  Export button disabled during run
+  (double-click race), network/JSON errors land in
+  status line (“Nothing was downloaded"), result line names
+  file/size/file count and shows backend warnings
+  (previously hidden). Same filename replaces old
+  archive — stated in panel.
+- **Bug found:** Single-quest export
+  (`exportSingleQuestMo2Zip`) on `ok:false` returned silently
+  and threw unhandled on network/JSON errors —
+  a failed export looked exactly like a
+  successful one that had not downloaded yet.
+  Now honest error toast + inspector line, warnings
+  shown there too. Version/author remain derived/hardcoded there
+  (name comes from quest ID); only error honesty is fixed.
+- **Camera bookmarks without prompt:** name field in
+  map toolbar (Enter saves, “View N" prefilled),
+  **Save view**/**Delete view** (delete did not exist
+  before), duplicate names refused case-insensitively instead of overwritten/stacked, cap 100 bookmarks / 80
+  chars per name, load sanitize discards junk/duplicates
+  and caps list, `localStorage` error reported honestly
+  (“kept for this session only … gone after a
+  reload" or on delete “may reappear").
+- No `prompt(` left in the whole frontend
+  (test pins it; the two `confirm()` for destructive
+  actions — multi-delete, LTX override delete — remain
+  deliberately). Handbook extended for both flows.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien außerhalb des Repos, kein Mount
-(Level-404 ehrlich), Server nur 127.0.0.1:8798, danach
-beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files outside the repo, no mount
+(level 404 honest), server only 127.0.0.1:8798, then
+stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-ai/`.
-Ehrlich: QA-Lauf 1 scheiterte, weil das
-Erststart-Settings-Modal (kein Mount in der isolierten
-Kopie) den Klick abfing; Lauf 2 schloss es über seinen
-echten Close-Button und lief sauber.
+Honest: QA run 1 failed because
+first-launch settings modal (no mount in isolated
+copy) intercepted click; run 2 closed via real
+Close button and ran clean.
 
-- Echter Klick auf **Export All Custom (.zip)** → Panel,
-  Name „My QA Mod!“ + Version „2.0 beta“ → Vorschau „Will
+- Real click on **Export All Custom (.zip)** → panel,
+  name “My QA Mod!" + version “2.0 beta" → preview “Will
   write exports/My_QA_Mod_v2.0_beta.zip (name/version
-  sanitized to this form)“ (`01`). Export → Download
-  `My_QA_Mod_v2.0_beta.zip`, Status „Created … (6110 bytes,
+  sanitized to this form)" (`01`). Export → download
+  `My_QA_Mod_v2.0_beta.zip`, status “Created … (6110 bytes,
   11 included file(s)). Warnings: Quest item mesh(es) not
-  copied …“ — die Warnungen (fehlendes OGF ohne Mount)
-  zeigt das Panel jetzt, der alte Toast verschwieg sie
-  (`02`). Leerer Name → Vorschau + Status verweigern
-  ehrlich, kein Request (`03`).
-- Single-Quest-Export mit per Route abgebrochenem
-  Export-Request → `{ok:false, error:"Failed to fetch"}` +
-  Fehler-Toast statt Stille (`04`).
-- Map-Tab: „QA Bahnhof“ ins Feld, echter **Save view**-Klick
-  → Kamera-Pos (1), Toast, localStorage enthält Position/
-  Target (`05`). Gleicher Name in anderer Schreibweise →
-  verweigert, weiter 1 Eintrag (`06`). Eintrag wählen
-  (Sprung), **Delete view** → Kamera-Pos (0),
+  copied …" — the warnings (missing OGF without mount)
+  the panel shows now, the old toast hid them  (`02`). Empty name → preview and status refuse
+  honestly, no request (`03`).
+- Single-quest export with export request aborted via route → `{ok:false, error:"Failed to fetch"}` +
+  error toast instead of silence (`04`).
+- Map tab: “QA Bahnhof” in the field, real **Save view** click
+  → camera pos (1), toast, localStorage contains position/
+  target (`05`). Same name in different casing →
+  refused, still 1 entry (`06`). Select entry
+  (jump), **Delete view** → camera pos (0),
   localStorage `[]` (`07`).
-- 0 Page-Errors; Responses ≥400 nur die Mount-404s ohne
-  Spieldaten (CFORM/Geom/AI/Terrain-Splat).
+- 0 page errors; responses ≥400 only the mount 404s without
+  game data (CFORM/Geom/AI/Terrain-Splat).
 
 ### Tests
 
-Neu `tests/test_paket_ai_prompt_panels.py` (11 Tests): kein
-`prompt(`-Aufruf mehr im gesamten Frontend; Mod-Archiv-Kern
-echt unter Node, Vorschau-Dateiname gegen die
-Backend-Sanitizer (`sanitize_component` importiert,
-`safe_name`-Regex gespiegelt) für 6 Fälle inkl.
-Pfad-/Sonderzeichen; Sanitized-Flag, Leer-/Überlängen-
-Verweigerungen, Default-Ansage; Bookmark-Validierung
-(Trim/Whitespace-Kollaps, leer, Duplikat case-insensitiv,
-80-Zeichen, 100-Cap) und Lade-Sanitize (Junk/Duplikate/
-NaN/Überlänge verworfen, Cap) echt unter Node;
-Wiring-Pins für Panel/Buttons/Disabled/Warnungen,
-Single-Quest-Fehler-Ehrlichkeit und Handbuch. Gesamtsuite:
-746 → **757 grün** (1 env-gated Skip), Node-Syntaxchecks
-aller `frontend/*.js` sauber. Ruff hier nicht installiert
-(CI prüft). Suite mit `TMPDIR` im Workspace gefahren.
+New `tests/test_paket_ai_prompt_panels.py` (11 tests): no
+`prompt(` calls left anywhere in the frontend; mod archive core
+real under Node, preview filename checked against the
+backend sanitizers (`sanitize_component` imported,
+`safe_name` regex mirrored) for 6 cases incl.
+path/special characters; sanitized flag, empty/overlength
+refusals, default messaging; bookmark validation
+(trim/whitespace collapse, empty, duplicate case-insensitive,
+80 characters, 100 cap) and load sanitize (junk/duplicates/
+NaN/overlength discarded, cap) real under Node;
+wiring pins for panel/buttons/disabled/warnings,
+single-quest error honesty and handbook. Full suite:
+746 → **757 green** (1 env-gated skip), Node syntax checks
+for all `frontend/*.js` clean. Ruff not installed here
+(CI checks). Suite run with `TMPDIR` in the workspace.
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Mod-Archiv-Panel mit echtem Export/Warnungen und
-Bookmark Save/Delete an einer echten Basis), Blocker 2
-(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
-Trash-/Originals-Rotation (Nils' Entscheidung), globale
-Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
-Backend), Drag aus der Liste, History-Persistenz über
-Browser-Neustart (eigenes Restore-Konzept),
-Single-Quest-Export-Version/Autor editierbar machen
-(braucht Panel-Wiederverwendung mit Quest-Kontext).
-Go/No-Go unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup
-aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+incl. mod archive panel with real export/warnings and
+bookmark save/delete on a real base), Blocker 2
+(DLL rebuild), Blocker 3 (version bump), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy,
+dialog editor depth + spawn catalog (need base configs),
+trash/originals rotation (Nils' decision), global
+stores (migration), mesh edge align (bounding boxes in the
+backend), drag from the list, history persistence across
+browser restart (separate restore concept),
+make single-quest export version/author editable
+(needs panel reuse with quest context).
+Go/no-go unchanged: **GO for alpha preparation, no-go for
+tag/release.** Next step: update final backup,
+then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket AJ — Single-Quest-Export Panel (2026-12-20)
+## Package AJ — Single-Quest Export Panel (2026-12-20)
 
-Single-Quest-Export nutzt jetzt dasselbe Mod-Archiv-Panel wie
-Export-All: Name, Version und Autor editierbar, Live-Vorschau des
-exakten Zip-Dateinamens inkl. Sanitizing-Ansage, Validierung vor
-Request, Doppelklick-Schutz, Warnungen sichtbar. Vorher hartcodiert
-`1.0.0`/`EternalPain`. QA-Automation (`qa_auto`) behält den
-direkten Pfad mit den alten Defaults. 4 neue Tests, Suite 761 grün.
-Offen unverändert: Blocker 1 Playtest, 2 DLL, 3 Versions-Bump, 5 CI.
+Single-quest export now uses the same mod archive panel as
+export-all: name, version and author editable, live preview of the
+exact zip filename incl. sanitizing notice, validation before
+request, double-click guard, warnings visible. Previously hardcoded
+`1.0.0`/`EternalPain`. QA automation (`qa_auto`) keeps the
+direct path with the old defaults. 4 new tests, suite 761 green.
+Open unchanged: Blocker 1 playtest, 2 DLL, 3 version bump, 5 CI.
 
-## Paket AK: Ehrliche Fehler statt Fake-Erfolg (20.12.2026, Nacht)
+## Package AK: Honest Errors Instead of Fake Success (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
-Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
-Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
-bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
-größerer Interaktions-Umbau, History-Persistenz ein eigenes
-Restore-Konzept. Beim Scan nach den größten hier lösbaren
-Resten kamen echte Fehler statt Kosmetik heraus — vier
-Fake-Erfolg-/Stille-Tod-Pfade plus ein Test-/Cache-Bug:
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; version bump only at release).
+Group hierarchy/global stores are concept/migration,
+dialog depth + spawn catalog need base configs,
+trash rotation is Nils' delete decision, mesh edge align
+would need bounding boxes in the backend, drag from the list is a
+larger interaction rework, history persistence is its own
+restore concept. Scanning for the largest solvable
+remnants here turned up real errors instead of cosmetics — four
+fake-success/silent-death paths plus a test/cache bug:
 
-### Umgesetzt
+### Implemented
 
-- **Graph-Autosave starb still für immer:** Ein Netzwerk-Throw
-  in `persistGraphNow` rejectete die Save-Chain selbst; der
-  Debounce-Caller schluckt Rejections, also lief danach kein
-  Autosave mehr, ohne jede Meldung. Jetzt wird der Throw
-  gefangen, einmal pro Graph-Zustand ehrlich getoastet
-  („Graph not saved … autosave will retry on the next edit“),
-  die Signatur bleibt dirty (nächster Edit/Flush retryt) und
-  die Chain bleibt am Leben. Restore eines gespeicherten
-  Graphen meldet einen Netzwerkfehler jetzt per Toast statt
-  nur in der Konsole (frischer Graph ohne Hinweis, dass ein
-  gespeicherter nicht geladen werden konnte).
-- **Validation-Badge log „OK“:** Scheiterte die Live-
-  Validierung (Netzwerk/JSON/HTTP), blieb das alte
-  „Validation: OK“ stehen und die vorab gesetzte Signatur
-  blockierte jeden Retry desselben Graphen. Jetzt:
-  Badge „Validation: unavailable“, Panel sagt „The graph was
-  not checked — this is not an OK result“, Signatur wird
-  gelöscht (Retry beim nächsten Edit/Schedule), Caller
-  bekommen ehrlich `{ok:false}` statt eines stale Resultats.
-- **Copy-Buttons behaupteten „Copied“:** Launch-Command
-  (Play-in-Engine), Quest-Snippets, Console-Log und Lua-Script
-  toasteten Erfolg unabhängig vom Clipboard-Ergebnis (fehlende
-  API oder Reject = stiller Fake-Erfolg, teils unbehandelte
-  Rejection). Neuer Shared-Helper `studioCopyText` in
-  `studio_utils.js`: Erfolg erst nach erfolgreichem Write,
-  leerer Text wird verweigert (würde das Clipboard des Users
-  leeren), Fehler landen im Toast mit manueller Alternative.
-- **Letzte native `confirm()`-Dialoge weg:** Multi-Delete und
-  LTX-Override-Delete fragen jetzt im In-App-Dialog
-  (`studioConfirm`, Shared-Utils): Titel/Message nur per
-  `textContent` (Objekt-/Dateinamen werden nie als HTML
-  geparst), Cancel ist fokussiert, Esc/Backdrop = Cancel,
-  Fokus kehrt zum Auslöser zurück, parallele Aufrufe queuen
-  statt zu stapeln, ohne DOM wird nie auto-bestätigt. Im
-  Frontend gibt es jetzt weder `prompt(` noch
+- **Graph autosave died silently forever:** A network throw
+  in `persistGraphNow` rejected the save chain itself; the
+  debounce caller swallows rejections, so after that no
+  autosave ran anymore, without any message. Now the throw is
+  caught, toasted honestly once per graph state
+  (“Graph not saved … autosave will retry on the next edit”),
+  the signature stays dirty (next edit/flush retries) and
+  the chain stays alive. Restoring a saved
+  graph now reports a network error via toast instead of
+  only in the console (fresh graph with no hint that a
+  saved one could not be loaded).
+- **Validation badge said “OK”:** If live
+  validation failed (network/JSON/HTTP), the old
+  “Validation: OK” stayed and the pre-set signature
+  blocked every retry of the same graph. Now:
+  badge “Validation: unavailable”, panel says “The graph was
+  not checked — this is not an OK result”, signature is
+  cleared (retry on next edit/schedule), callers
+  get honest `{ok:false}` instead of a stale result.
+- **Copy buttons claimed “Copied”:** Launch command
+  (play-in-engine), quest snippets, console log and Lua script
+  toasted success regardless of clipboard outcome (missing
+  API or reject = silent fake success, partly unhandled
+  rejection). New shared helper `studioCopyText` in
+  `studio_utils.js`: success only after successful write,
+  empty text is refused (would clear the user's
+  clipboard), errors land in toast with manual alternative.
+- **Last native `confirm()` dialogs gone:** Multi-delete and
+  LTX override delete now ask in the in-app dialog
+  (`studioConfirm`, shared utils): title/message only via
+  `textContent` (object/file names are never parsed as HTML),
+  Cancel is focused, Esc/backdrop = Cancel,
+  focus returns to trigger, parallel calls queue
+  instead of stacking, without DOM never auto-confirmed. The
+  frontend now has neither `prompt(` nor
   `window.confirm(`/`window.alert(`.
-- **Cache-Registry + AJ-Test-Isolation (Fund beim Suite-Lauf):**
-  Die volle Suite (`unittest discover`) war rot
-  (`test_invalidation_clears_real_module_caches`), isoliert
-  grün. Ursache: Der AJ-Test importierte
-  `backend.quest_logic_service` — eine zweite Modulinstanz,
-  deren Cache-Invalidator die Registrierung der ersten
-  Instanz ersetzte (`register_cache_invalidator` = replace),
-  sodass deren `STRING_CACHE` nie mehr invalidiert wurde.
-  Außerdem schrieb der AJ-Test echt ins Repo
+- **Cache registry + AJ test isolation (found during suite run):**
+  The full suite (`unittest discover`) was red
+  (`test_invalidation_clears_real_module_caches`), isolated
+  green. Cause: The AJ test imported
+  `backend.quest_logic_service` — a second module instance
+  whose cache invalidator replaced the first instance's
+  registration (`register_cache_invalidator` = replace),
+  so the first instance's `STRING_CACHE` was never invalidated again.
+  Also the AJ test wrote into the real repo
   (`qa_aj_quest` in `index/quests_custom_overrides.json`,
-  Zip in `exports/`). Fixes: Registry behält jetzt alle
-  distinkten Invalidatoren pro Name (doppelt leeren ist
-  harmlos, einen auslassen nicht); AJ-Test importiert das
-  Top-Level-Modul wie alle anderen Suiten und schreibt nur
-  noch in ein Temp-Verzeichnis.
+  zip in `exports/`). Fixes: Registry now keeps all
+  distinct invalidators per name (double-clear is
+  harmless, skipping one is not); AJ test imports the
+  top-level module like all other suites and writes only
+  into a temp directory.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien außerhalb des Repos, kein Mount
-(Level-404 ehrlich), Server nur 127.0.0.1:8799, danach
-beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files outside the repo, no mount
+(level 404 honest), server only 127.0.0.1:8799, then
+stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-ak/`.
-Ehrlich: erster QA-Lauf prüfte den Lua-Copy-Button, der ohne
-geöffnetes Projekt-Panel nicht im DOM ist (Klick ins Leere,
-kein Fake-Pass — Ergebnis war `false`/`null`); zweiter Lauf
-nutzte den echten Console-Copy-Button und lief sauber.
+Honest: first QA run tested the Lua copy button, which without
+an open project panel is not in the DOM (click into void,
+no fake pass — result was `false`/`null`); second run
+used the real console copy button and ran clean.
 
-- Validate-Request per Route abgebrochen →
-  `{ok:false, error:"Failed to fetch"}`, Badge
-  „Validation: unavailable“, Panel ehrlich (`01`); Route
-  wieder frei → Retry liefert `error_count 0`, Badge
-  „Validation: OK“ (`02`).
-- Confirm-Dialog mit HTML im Titel/Message: wörtlich als Text
-  gerendert, kein `<img>` injiziert, kein `onerror` gefeuert,
-  Cancel fokussiert (`03`), Esc → `false`, Overlay weg.
-- Echter Delete-Selected-Flow (2 Objekte selektiert): Dialog
-  nennt Zahl + Namen (HTML im Namen als Text, `04`), Cancel →
-  `{ok:false, cancelled:true}`, beide Objekte bleiben.
-- Clipboard-Write rejectet („denied by QA“) → Toast
-  „Copy failed (denied by QA) …“, kein „copied“-Fake (`05`);
-  Write ok → Log-Inhalt wirklich übergeben + Erfolgs-Toast
+- Validate request aborted via route →
+  `{ok:false, error:"Failed to fetch"}`, badge
+  “Validation: unavailable”, panel honest (`01`); route
+  free again → retry delivers `error_count 0`, badge
+  “Validation: OK” (`02`).
+- Confirm dialog with HTML in title/message: rendered literally as text,
+  no `<img>` injected, no `onerror` fired,
+  Cancel focused (`03`), Esc → `false`, overlay gone.
+- Real delete-selected flow (2 objects selected): dialog
+  names count + names (HTML in name as text, `04`), Cancel →
+  `{ok:false, cancelled:true}`, both objects remain.
+- Clipboard write rejected (“denied by QA”) → toast
+  “Copy failed (denied by QA) …”, no “copied” fake (`05`);
+  write ok → log content really passed + success toast
   (`06`).
-- 0 Page-Errors; Responses ≥400 nur die Mount-404s ohne
-  Spieldaten (CFORM/Geom/AI/Terrain-Splat).
+- 0 page errors; responses ≥400 only the mount 404s without
+  game data (CFORM/Geom/AI/Terrain-Splat).
 
 ### Tests
 
-Neu `tests/test_paket_ak_honest_failures.py` (10 Tests):
-Copy-Kern echt unter Node (leer/null/keine API/Reject/ok,
-Confirm ohne DOM = `false`); kein `window.confirm(`/`alert(`
-mehr im Frontend, Confirm-Kern text-only + Cancel-Fokus +
-Esc; Autosave-Kern aus der ausgelieferten Datei extrahiert
-und echt unter Node (Fetch-Throw → ehrlich `ok:false`, dirty,
-Retry desselben Graphen speichert, späterer Edit speichert
-weiter, genau ein Fehler-Toast); Validierungs-Kern echt unter
-Node (Throw + HTTP 500 → Badge unavailable, Panel ehrlich,
-Signatur frei, danach OK); Registry behält beide
-Invalidatoren. Gesamtsuite: 761 → **771 grün**
-(1 env-gated Skip, `unittest discover`, `TMPDIR` im
-Workspace; vorher war discover durch den AJ-/Registry-Bug
-rot), Node-Syntaxchecks aller `frontend/*.js` sauber, kein
-Index-/Exports-Dreck im Arbeitsbaum nach der Suite. Ruff
-hier nicht installiert (CI prüft).
+New `tests/test_paket_ak_honest_failures.py` (10 tests):
+copy core real under Node (empty/null/no API/reject/ok,
+confirm without DOM = `false`); no `window.confirm(`/`alert(`
+left in frontend, confirm core text-only + Cancel focus +
+Esc; autosave core extracted from shipped file and
+real under Node (fetch throw → honest `ok:false`, dirty,
+retry of same graph saves, later edit still saves,
+exactly one error toast); validation core real under
+Node (throw + HTTP 500 → badge unavailable, panel honest,
+signature free, then OK); registry keeps both
+invalidators. Full suite: 761 → **771 green**
+(1 env-gated skip, `unittest discover`, `TMPDIR` in
+workspace; discover was red before due to AJ/registry bug),
+Node syntax checks for all `frontend/*.js` clean, no
+index/exports junk in working tree after suite. Ruff
+not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Delete-Selected-/LTX-Delete-Dialoggefühl, Copy-Buttons
-und — falls das Backend mal weg ist — Autosave-/Validation-
-Fehlermeldungen), Blocker 2 (DLL-Neubau), Blocker 3
-(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen,
-bewusst: Gruppen-Hierarchie, Dialog-Editor-Tiefe +
-Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
-Rotation (Nils' Entscheidung), globale Stores (Migration),
-Mesh-Kanten-Align (Bounding-Boxes im Backend), Drag aus der
-Liste, History-Persistenz über Browser-Neustart (eigenes
-Restore-Konzept). Go/No-Go unverändert: **GO für
-Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
-Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+Unchanged Blocker 1 (playtest on Nils' installation, now
+incl. delete-selected/LTX-delete dialog feel, copy buttons
+and — if the backend goes away — autosave/validation
+error messages), Blocker 2 (DLL rebuild), Blocker 3
+(version bump), Blocker 5 (GitHub CI). Still open,
+by design: group hierarchy, dialog editor depth +
+spawn catalog (need base configs), trash/originals
+rotation (Nils' decision), global stores (migration),
+mesh edge align (bounding boxes in backend), drag from the
+list, history persistence across browser restart (own
+restore concept). Go/no-go unchanged: **GO for
+alpha preparation, no-go for tag/release.** Next step:
+update final backup, then Nils' playtest per
 `docs/PLAYTEST.md`.
 
-## Paket AL: Ehrliche Loads/Saves, keine erfundenen AI-IDs (20.12.2026, Nacht)
+## Package AL: Honest Loads/Saves, No Invented AI IDs (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
-Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
-Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
-bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
-größerer Interaktions-Umbau, History-Persistenz ein eigenes
-Restore-Konzept. Der Scan nach den größten hier lösbaren
-Resten fand nach Paket AK die nächste Schicht derselben
-Fehlerklasse — stille Tode und ein Fake:
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; version bump only at release).
+Group hierarchy/global stores are concept/migration,
+dialog depth + spawn catalog need base configs,
+trash rotation is Nils' delete decision, mesh edge align
+would need bounding boxes in the backend, drag from the list is a
+larger interaction rework, history persistence is its own
+restore concept. Scan for the largest solvable
+remnants after Package AK found the next layer of the same
+error class — silent deaths and one fake:
 
-### Umgesetzt
+### Implemented
 
-- **Graph-Load behandelte `ok:false` als leeren Graphen:**
-  `loadFreshCampaignGraph`/`loadFreshDialogGraph` prüften
-  weder HTTP-Status noch `ok` — eine nicht gefundene
-  Kampagne/ein nicht gefundener Dialog wurde eine leere
-  Canvas, die als Persistenz-Baseline scharf geschaltet
-  wurde: Ein Reset behauptete Erfolg, und der nächste Edit
-  hätte den leeren Graphen über den echten gespeichert.
-  Jetzt wirft der Load (über das vorhandene
-  `studioFetchJson` + Nodes/Edges-Formprüfung), bevor
-  History/Canvas angefasst werden. Kampagnen-Load war bei
-  Netzwerkfehler nur Konsole: alter Graph unter neuem Namen,
-  Autosave entschärft, Edits speicherten still nie. Dialog-
-  Klick war eine unbehandelte Rejection. Beide stellen jetzt
-  die vorherige Identität/Baseline wieder her (Select
-  inklusive) und toasten „previous graph kept, nothing was
-  overwritten“.
-- **Stille Saves:** Quest-Template-Save, Quest-Item-Spawn,
-  Quest-Node-Save (nur nacktes „Error“ ohne Grund),
-  Loadscreen-Tip-Save, Partikel-Preset und Zone-Director-
-  Save waren bei `ok:false` still und bei Netzwerkfehler
-  unbehandelte Rejections. Alle laufen jetzt über
-  `studioFetchJson`, die Statuszeile/der Toast nennt den
-  Backend-Grund („Template NOT saved: …“ usw.), nichts wird
-  als gespeichert behauptet. Dabei fiel der letzte native
-  `alert()`-Fallback im Frontend (Eden-Save-Erfolg).
-- **Eden erfand AI-IDs:** Scheiterte die Nearest-AI-Node-
-  Abfrage (kein `level.ai` gemountet), bekam die neue
-  Director-Entity LVID/GVID **1** — ein echter Node irgendwo
-  anders auf der Karte. Jetzt 0/0 (Placement-Konvention
-  „keine AI-IDs“) plus Toast. Der Eden-Level-Sync schluckte
-  Fehler still: Entities des vorherigen Levels blieben als
-  vermeintlich aktuelle stehen und `lastCheckedLevel`
-  blockierte jeden Retry. Jetzt Formprüfung, Toast und
-  Retry beim nächsten Sync.
-- **Landscape/SDK07:** Die vier Landscape-Schritte ließen
-  bei Netzwerk-Throw „Loading…“ stehen (unbehandelte
-  Rejection), Compile ohne Höhen tat gar nichts, der
-  Heightmap-FileReader hatte kein `onerror`. Alles meldet
-  jetzt in der Statuszeile. Ehrlich dazu: Die Landscape-
-  Controls sind als Preview deaktiviert (Paket N), die
-  Handler sind aktuell unerreichbar — gehärtet für den Fall,
-  dass das Backend kommt. SDK07 rendete nach Netzwerkfehler
-  auf `null`-Daten weiter; jetzt ehrlicher Text + Retry
-  durch erneutes Öffnen. Handbuch um die neuen
-  Ehrlichkeits-Garantien ergänzt.
+- **Graph load treated `ok:false` as empty graph:**
+  `loadFreshCampaignGraph`/`loadFreshDialogGraph` checked
+  neither HTTP status nor `ok` — a missing
+  campaign/missing dialog became an empty
+  canvas, armed as persistence baseline:
+  a reset claimed success, and the next edit
+  would have overwritten the real saved graph with the empty one.
+  Now the load throws (via existing
+  `studioFetchJson` + nodes/edges shape check) before
+  history/canvas are touched. Campaign load on
+  network error was console only: old graph under new name,
+  autosave disarmed, edits never saved silently. Dialog
+  click was an unhandled rejection. Both now restore
+  previous identity/baseline (select
+  included) and toast “previous graph kept, nothing was
+  overwritten”.
+- **Silent saves:** Quest template save, quest item spawn,
+  quest node save (only bare “Error” without reason),
+  loadscreen tip save, particle preset and zone director
+  save were silent on `ok:false` and unhandled rejections on network error.
+  All now go through
+  `studioFetchJson`, status line/toast names the
+  backend reason (“Template NOT saved: …” etc.), nothing is
+  claimed as saved. Along the way the last native
+  `alert()` fallback in the frontend (Eden save success).
+- **Eden invented AI IDs:** If nearest-AI-node
+  query failed (no `level.ai` mounted), the new
+  director entity got LVID/GVID **1** — a real node somewhere
+  else on the map. Now 0/0 (placement convention
+  “no AI IDs”) plus toast. Eden level sync swallowed
+  errors silently: entities from the previous level stayed as
+  supposedly current and `lastCheckedLevel`
+  blocked every retry. Now shape check, toast and
+  retry on next sync.
+- **Landscape/SDK07:** The four landscape steps left
+  “Loading…” on network throw (unhandled
+  rejection), compile without height did nothing, the
+  heightmap FileReader had no `onerror`. Everything now reports
+  in the status line. Honest note: landscape
+  controls are disabled as preview (Package N), handlers are
+  currently unreachable — hardened for when
+  the backend arrives. SDK07 kept rendering after network error
+  on `null` data; now honest text + retry
+  by reopening. Handbook extended with the new
+  honesty guarantees.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien (`git archive`) außerhalb des Repos,
-kein Mount, Server nur 127.0.0.1:8801, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files (`git archive`) outside the repo,
+no mount, server only 127.0.0.1:8801, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-al/`.
 
-- Kampagnen-Select auf eine injizierte nicht existierende
-  Kampagne gewechselt (echter Change-Event, echtes Backend
-  antwortet 404/`ok:false`) → Toast „Campaign
+- Campaign select switched to an injected nonexistent
+  campaign (real change event, real backend
+  responds 404/`ok:false`) → toast “Campaign
   'qa_missing_campaign.ltx' could not be loaded (Campaign
-  not found …) -- previous graph kept“, Identität bleibt
-  `quest:custom`, Persistenz `ready:true`, Select springt
-  auf „Custom graph“ zurück (`01`).
-- **Compile & Save Campaign** mit per Route abgebrochenem
-  `/api/eden/save` → Toast „was NOT saved: Failed to fetch“
-  statt Stille (`02`).
-- Landscape-Compile-Button ist ehrlich `disabled`
-  (Preview) — der neue Leer-Compile-Text ist damit im
-  Browser nicht erreichbar und nur per Test-Pin belegt.
-- SDK07-Tab mit abgebrochenem Overview-Request → „SDK 0.7
+  not found …) -- previous graph kept”, identity stays
+  `quest:custom`, persistence `ready:true`, select jumps
+  back to “Custom graph” (`01`).
+- **Compile & Save Campaign** with `/api/eden/save` aborted via route → toast “was NOT saved: Failed to fetch”
+  instead of silence (`02`).
+- Landscape compile button is honestly `disabled`
+  (preview) — the new empty-compile text is thus not
+  reachable in the browser and only proven via test pin.
+- SDK07 tab with aborted overview request → “SDK 0.7
   preview index could not be loaded (Failed to fetch).
-  Nothing is shown; reopen the tab to retry.“ (`03`).
-- 0 Page-Errors; Responses ≥400 nur die ehrliche
-  Kampagnen-404 plus die Mount-404s ohne Spieldaten
+  Nothing is shown; reopen the tab to retry.” (`03`).
+- 0 page errors; responses ≥400 only the honest
+  campaign 404 plus mount 404s without game data
   (CFORM/Geom/AI/Terrain-Splat).
 
 ### Tests
 
-Neu `tests/test_paket_al_honest_saves_loads.py` (9 Tests):
-Graph-Load-Kerne aus der ausgelieferten Datei extrahiert
-und echt unter Node mit dem echten `studioFetchJson`
-(`ok:false`-Body, Netzwerk-Throw und malformierte Antwort
-werfen alle, Canvas/Layout/History/Baseline bleiben
-unberührt); Wiring-Pins für Identitäts-Restore, alle
-Save-Fehlermeldungen, kein `|| alert)` mehr im Frontend,
-keine erfundenen AI-IDs, Eden-Sync-Retry, Landscape-/SDK07-
-Texte und Handbuch. Gesamtsuite: 771 → **780 grün**
-(1 env-gated Skip, `unittest discover`, `TMPDIR` im
-Workspace), Node-Syntaxchecks aller `frontend/*.js` sauber.
-Ruff hier nicht installiert (CI prüft).
+New `tests/test_paket_al_honest_saves_loads.py` (9 tests):
+graph-load cores extracted from shipped file and
+real under Node with real `studioFetchJson`
+(`ok:false` body, network throw and malformed response
+all throw, canvas/layout/history/baseline untouched);
+wiring pins for identity restore, all
+save error messages, no `|| alert)` left in frontend,
+no invented AI IDs, Eden sync retry, landscape/SDK07
+texts and handbook. Full suite: 771 → **780 green**
+(1 env-gated skip, `unittest discover`, `TMPDIR` in
+workspace), Node syntax checks for all `frontend/*.js` clean.
+Ruff not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Kampagnen-Wechsel bei gestopptem Backend — alter Graph
-bleibt, Toast ehrlich —, Director-Entity ohne `level.ai`
-mit LVID/GVID 0 und Save-Fehlermeldungen), Blocker 2
-(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
-Trash-/Originals-Rotation (Nils' Entscheidung), globale
-Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
-Backend), Drag aus der Liste, History-Persistenz über
-Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
-unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup
-aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+incl. campaign switch with backend stopped — old graph
+stays, toast honest —, director entity without `level.ai`
+with LVID/GVID 0 and save error messages), Blocker 2
+(DLL rebuild), Blocker 3 (version bump), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy,
+dialog editor depth + spawn catalog (need base configs),
+trash/originals rotation (Nils' decision), global
+stores (migration), mesh edge align (bounding boxes in
+backend), drag from the list, history persistence across
+browser restart (own restore concept). Go/no-go
+unchanged: **GO for alpha preparation, no-go for
+tag/release.** Next step: update final backup,
+then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket AM: Ehrliche Overview-/Listen-/Check-/Export-/Settings-Fehler (20.12.2026, Nacht)
+## Package AM: Honest Overview/List/Check/Export/Settings Errors (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
-Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
-Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
-bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
-größerer Interaktions-Umbau, History-Persistenz ein eigenes
-Restore-Konzept. Der Scan nach den größten hier lösbaren
-Resten fand nach Paket AL die nächste Schicht derselben
-Fehlerklasse — Backend-Fehler, die als Leerstand, Null-Count
-oder PASS verkleidet waren:
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; version bump only at release).
+Group hierarchy/global stores are concept/migration,
+dialog depth + spawn catalog need base configs,
+trash rotation is Nils' delete decision, mesh edge align
+would need bounding boxes in the backend, drag from the list is a
+larger interaction rework, history persistence is its own
+restore concept. Scan after Package AL found the next layer of the same
+error class — backend errors disguised as empty state, null counts
+or PASS:
 
-### Umgesetzt
+### Implemented
 
-- **Level-Overview log „keine Installation“:** Scheiterte
-  `/api/overview` (Netzwerk/`ok:false`), war das nur Konsole,
-  und die UI sagte danach „No levels found — set the Anomaly
-  path in Settings“. Jetzt Toast + Meta-Zeile nennen den
-  Backend-Fehler („do not change paths for this“); der
-  Leerstand-Text erscheint nur bei wirklich leer geladener
-  Overview. OGF-/LTX-Listen-Suche genauso: `ok:false`/Netzwerk
-  war „no models/files in the mounted data“ bzw. eine
-  unbehandelte Rejection beim Start; jetzt ehrliche
-  Fehlerzeile mit Grund, LTX-Header nennt bei Trunkierung
-  exakt „N of M shown“ (Backend lieferte `total`/`truncated`
-  schon, die UI riet 250).
-- **Fake-PASS:** Spawn & Load Check toastete bei `ok:false`
-  „complete: undefined PASS, undefined WARN, undefined FAIL“
-  als Erfolg (`fail_count` undefined ist nicht > 0) und ließ
-  das Pack-Log auf „Ready…“ stehen. Lua-Placer-Simulation
-  schrieb „PASS: undefined/undefined“ ins Badge, bevor der
-  ok-Check lief. Lua-Regeneration war bei `ok:false` still
-  und bei Netzwerkfehler eine unbehandelte Rejection — die
-  alte Vorschau sah frisch generiert aus. Alle drei nennen
-  jetzt den Grund, Badge/Log sagen ausdrücklich „not a PASS“/
-  „NOT regenerated“.
-- **DB0-Export hing/stumm:** Der Pack-Tab-Export ließ bei
-  Netzwerkfehler „Compiling & packing…“ für immer stehen
-  (unbehandelte Rejection, liest sich als „arbeitet noch“),
-  der Topbar-/Projekt-Export tat sichtbar gar nichts. Beide
-  melden jetzt „export failed … Nothing was packed“ in
-  Log/Toast.
-- **Settings-Pfade still:** Ordner-Picker öffnete bei
-  `list_dirs`-Fehler einfach nicht (oder zeigte den vorigen
-  Ordner als aktuell) — jetzt Fehlerpanel mit Retry/Close;
-  nativer Browse-Dialog fiel stumm aus — jetzt Toast +
-  In-App-Picker als Fallback; Importable-Mods-Fehler sah aus
-  wie „keine Mods, erst Pfad speichern“ — jetzt steht der
-  Fehler in der Option; Sprach-Save war still (UI umgeschaltet,
-  Backend alt, nächster Start revertierte) — jetzt Toast;
-  Projekt-Badge behielt bei Backend-Fehler den alten
-  Projektnamen als vermeintlich aktuell — jetzt „Project: ?
-  (backend error)“ mit Tooltip. Dazu: Der Picker kappte
-  Unterordner still bei 250 — Backend meldet jetzt
-  `total_subdirs`/`truncated`, UI zeigt die Fußnote mit
-  exakten Zahlen.
-- **Quest-/Partikel-Loads:** Quest-Overview `ok:false`
-  renderte „0 Quests | 0 Dialogs | 0 Tips“ wie eine
-  ungemountete Basis; Quest-Presets scheiterten still (leere
-  Template-/NPC-/Item-Dropdowns wie „existiert nicht“);
-  Partikel-Katalog las einen `ok:false`-Body (z. B. korrupte
-  `particles_index.json` → Backend 500) als „no catalog in
-  this build“. Alles nennt jetzt den Backend-Grund und
-  retryt beim erneuten Öffnen. Handbuch-Ehrlichkeits-Absatz
-  entsprechend erweitert.
+- **Level overview said “no installation”:** If
+  `/api/overview` failed (network/`ok:false`), it was console only,
+  and the UI then said “No levels found — set the Anomaly
+  path in Settings”. Now toast + meta line name the
+  backend error (“do not change paths for this”); the
+  empty-state text appears only with a truly empty loaded
+  overview. OGF/LTX list search likewise: `ok:false`/network
+  was “no models/files in the mounted data” or an
+  unhandled rejection on start; now honest
+  error line with reason, LTX header names truncation
+  exactly “N of M shown” (backend already delivered `total`/`truncated`,
+  the UI guessed 250).
+- **Fake PASS:** Spawn & Load Check toasted on `ok:false`
+  “complete: undefined PASS, undefined WARN, undefined FAIL”
+  as success (`fail_count` undefined is not > 0) and left
+  the pack log on “Ready…”. Lua placer simulation
+  wrote “PASS: undefined/undefined” into the badge before the
+  ok check ran. Lua regeneration was silent on `ok:false` and
+  an unhandled rejection on network error — the
+  old preview looked freshly generated. All three now name
+  the reason, badge/log explicitly say “not a PASS”/
+  “NOT regenerated”.
+- **DB0 export hung/silent:** Pack-tab export left
+  “Compiling & packing…” forever on network error
+  (unhandled rejection, reads as “still working”),
+  top bar/project export did nothing visible. Both now report
+  “export failed … Nothing was packed” in
+  log/toast.
+- **Settings paths silent:** Folder picker did not open on
+  `list_dirs` error (or showed the previous
+  folder as current) — now error panel with Retry/Close;
+  native browse dialog failed silently — now toast +
+  in-app picker as fallback; importable-mods error looked like
+  “no mods, save path first” — now the error is in the option; language save was silent (UI switched,
+  backend old, next start reverted) — now toast;
+  project badge kept the old
+  project name as supposedly current on backend error — now “Project: ?
+  (backend error)” with tooltip. Plus: picker silently capped
+  subfolders at 250 — backend now reports
+  `total_subdirs`/`truncated`, UI shows footnote with
+  exact numbers.
+- **Quest/particle loads:** Quest overview `ok:false`
+  rendered “0 Quests | 0 Dialogs | 0 Tips” like an
+  unmounted base; quest presets failed silently (empty
+  template/NPC/item dropdowns like “does not exist”);
+  particle catalog read an `ok:false` body (e.g. corrupt
+  `particles_index.json` → backend 500) as “no catalog in
+  this build”. Everything now names the backend reason and
+  retries on reopen. Handbook honesty section
+  extended accordingly.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien plus Paket-AM-Änderungen außerhalb des
-Repos, kein Mount, Server nur 127.0.0.1:8803, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files plus Package AM changes outside the
+repo, no mount, server only 127.0.0.1:8803, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-am/`.
-Hinweis: `/tmp` war voll (512M tmpfs), die QA-Kopie lag im
-Workspace-Scratch.
+Note: `/tmp` was full (512M tmpfs), QA copy lived in
+workspace scratch.
 
-- `/api/overview` per Route abgebrochen → Toast „Level
+- `/api/overview` aborted via route → toast “Level
   overview could not be loaded (Failed to fetch) — no levels
   are shown; this is a backend error, not an empty
-  installation“, Meta „…do not change paths for this“ (`01`,
-  Settings-First-Run-Modal liegt darüber, Toast sichtbar).
-- Spawn-Check abgebrochen → Pack-Log „Spawn & Load Check
-  failed: Failed to fetch. No result — this is not a PASS.“
-  (`02`); DB0-Export abgebrochen → „ERROR: .db0 export failed
-  (Failed to fetch). Nothing was packed.“ statt stehendem
-  „Compiling…“ (`03`).
-- Partikel abgebrochen → Titel „catalog failed to load“,
-  Liste nennt den Grund (`04`).
-- `list_dirs` abgebrochen → Fehlerpanel „Folder list could
-  not be loaded … No folder was selected“ mit Retry/Close
-  (`05`); `/api/projects` abgebrochen → Badge „Project: ?
-  (backend error)“.
-- 0 Page-Errors, 0 Responses ≥400 (alle Fehler per
-  Route-Abort injiziert).
+  installation”, meta “…do not change paths for this” (`01`,
+  settings first-run modal on top, toast visible).
+- Spawn check aborted → pack log “Spawn & Load Check
+  failed: Failed to fetch. No result — this is not a PASS.”
+  (`02`); DB0 export aborted → “ERROR: .db0 export failed
+  (Failed to fetch). Nothing was packed.” instead of stuck
+  “Compiling…” (`03`).
+- Particles aborted → title “catalog failed to load”,
+  list names reason (`04`).
+- `list_dirs` aborted → error panel “Folder list could
+  not be loaded … No folder was selected” with Retry/Close
+  (`05`); `/api/projects` aborted → badge “Project: ?
+  (backend error)”.
+- 0 page errors, 0 responses ≥400 (all errors injected via
+  route abort).
 
 ### Tests
 
-Neu `tests/test_paket_am_honest_loads_actions.py` (8 Tests):
-OGF-/LTX-Suche und DB0-Export aus der ausgelieferten
-`index.html` extrahiert und echt unter Node (`ok:false`-Body,
-Netzwerk-Throw und echter Leerstand/Trunkierung/SUCCESS als
-Gegenprobe); Backend-`list_filesystem_dirs` meldet Cap
-(260 Ordner → 250 + `total_subdirs` 260 + `truncated`);
-Wiring-Pins für Overview-Text, Fake-PASS-Reihenfolge
-(ok-Check vor PASS-Zeile), alle Settings-Texte, Quest-/
-Partikel-Loads und Handbuch. Gesamtsuite: 780 → **788 grün**
-(1 env-gated Skip, `unittest discover`, `TMPDIR` im
-Workspace), Node-Syntaxchecks aller `frontend/*.js` sauber.
-Ruff hier nicht installiert (CI prüft).
+New `tests/test_paket_am_honest_loads_actions.py` (8 tests):
+OGF/LTX search and DB0 export extracted from shipped
+`index.html` and real under Node (`ok:false` body,
+network throw and real empty state/truncation/SUCCESS as
+control); backend `list_filesystem_dirs` reports cap
+(260 folders → 250 + `total_subdirs` 260 + `truncated`);
+wiring pins for overview text, fake-PASS order
+(ok check before PASS line), all settings texts, quest/
+particle loads and handbook. Full suite: 780 → **788 green**
+(1 env-gated skip, `unittest discover`, `TMPDIR` in
+workspace), Node syntax checks for all `frontend/*.js` clean.
+Ruff not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Overview-/Listen-/Check-/Export-/Settings-Fehlerbilder
-bei gestopptem Backend), Blocker 2 (DLL-Neubau), Blocker 3
-(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen,
-bewusst: Gruppen-Hierarchie, Dialog-Editor-Tiefe +
-Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
-Rotation (Nils' Entscheidung), globale Stores (Migration),
-Mesh-Kanten-Align (Bounding-Boxes im Backend), Drag aus der
-Liste, History-Persistenz über Browser-Neustart (eigenes
-Restore-Konzept). Go/No-Go unverändert: **GO für
-Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
-Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+Unchanged Blocker 1 (playtest on Nils' installation, now
+incl. overview/list/check/export/settings error pictures
+with backend stopped), Blocker 2 (DLL rebuild), Blocker 3
+(version bump), Blocker 5 (GitHub CI). Still open,
+by design: group hierarchy, dialog editor depth +
+spawn catalog (need base configs), trash/originals
+rotation (Nils' decision), global stores (migration),
+mesh edge align (bounding boxes in backend), drag from the
+list, history persistence across browser restart (own
+restore concept). Go/no-go unchanged: **GO for
+alpha preparation, no-go for tag/release.** Next step:
+update final backup, then Nils' playtest per
 `docs/PLAYTEST.md`.
 
-## Paket AN: Ehrlicher Stale-/Silent-State (20.12.2026, Nacht)
+## Package AN: Honest Stale/Silent State (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
-Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
-Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
-bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
-größerer Interaktions-Umbau, History-Persistenz ein eigenes
-Restore-Konzept. Der Scan nach den größten hier lösbaren
-Resten fand nach Paket AM die nächste Schicht derselben
-Fehlerklasse — stale Zustand, der als aktuell durchgeht, und
-stille Tode ohne Fake-Erfolg im engeren Sinn:
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; version bump only at release).
+Group hierarchy/global stores are concept/migration,
+dialog depth + spawn catalog need base configs,
+trash rotation is Nils' delete decision, mesh edge align
+would need bounding boxes in the backend, drag from the list is a
+larger interaction rework, history persistence is its own
+restore concept. Scan after Package AM found the next layer of the same
+error class — stale state passing as current, and
+silent deaths without fake success in the narrow sense:
 
-### Umgesetzt
+### Implemented
 
-- **First-Run-Wizard log „nicht konfiguriert“:** Der
-  Startup-Settings-Check las einen `ok:false`-Body als
-  „`first_run_completed` fehlt“ und öffnete den Setup-Wizard,
-  als wäre nichts eingerichtet; Netzwerkfehler waren still
-  (`.catch(() => {})`). Jetzt öffnet der Wizard nur bei
-  gültiger Settings-Payload, sonst Toast „setup state
-  unknown, wizard not opened“.
-- **Custom-OGF-Import starb still:** Datei-Read, Netzwerk-
-  oder Non-JSON-Fehler waren unbehandelte Rejections — der
-  Klick tat sichtbar nichts, der Button blieb aktiv. Jetzt
-  try/catch/finally: Button während des Imports deaktiviert,
-  Toast „nothing was imported“ mit Grund, `r.ok` wird
-  geprüft statt nur `d.ok`.
-- **SDK07-Inspect ließ altes Item stehen:** Netzwerkfehler
-  war eine unbehandelte Rejection, der vorherige Inhalt blieb
-  als vermeintlich angeklicktes Item stehen. Jetzt Ladezeile
-  plus „inspect unavailable … click it again to retry“.
-- **Console-Logs stale/still:** Polling schwieg bei totem
-  Backend (alte Logs lasen sich als aktuell), `appendStudioLog`
-  prüfte `ok` nie und schluckte Fehler — Einträge verschwanden
-  still. Jetzt Toast einmal pro Ausfall („shown logs may be
-  stale; polling continues“), Recovery-Toast, und nicht
-  aufgezeichnete Einträge werden benannt (Rückgabe `false`).
-- **Play-HUD zeigte stale AI-Node:** Scheiterte die
-  Nearest-AI-Abfrage oder gab es keinen Node, blieben alte
-  ID/Distanz im HUD; langsame alte Responses konnten neuere
-  überschreiben. Jetzt `r.ok`/`error`-Prüfung, HUD löscht auf
-  „—“/0 und ein Sequenz-Guard verwirft alte Responses.
-- **Atlas-/Splat-Texturfehler nur in der Browser-Konsole:**
-  Fehlgeschlagene Level-Texturen ließen Geometrie plain/grau
-  ohne jedes Signal an den User. Jetzt ein Toast pro Load
-  (erster Fehler, weitere nur Konsole — kein Spam bei vielen
-  Atlas-Seiten).
-- **Undo-History-Seed still:** Scheiterte `/api/undo_state`,
-  deckte Ctrl+Z nur neue Edits ab, ohne Hinweis. Jetzt Toast
-  mit Grund. Handbuch-Ehrlichkeits-Absatz entsprechend
-  erweitert.
+- **First-run wizard said “not configured”:** The
+  startup settings check read an `ok:false` body as
+  “`first_run_completed` missing” and opened the setup wizard
+  as if nothing was set up; network errors were silent
+  (`.catch(() => {})`). Now the wizard opens only with
+  valid settings payload, else toast “setup state
+  unknown, wizard not opened”.
+- **Custom OGF import died silently:** File read, network
+  or non-JSON errors were unhandled rejections — the
+  click did nothing visible, button stayed active. Now
+  try/catch/finally: button disabled during import,
+  toast “nothing was imported” with reason, `r.ok` is
+  checked instead of only `d.ok`.
+- **SDK07 inspect left old item:** Network error was an
+  unhandled rejection, previous content stayed as
+  supposedly clicked item. Now loading line
+  plus “inspect unavailable … click it again to retry”.
+- **Console logs stale/silent:** Polling was silent with dead
+  backend (old logs read as current), `appendStudioLog`
+  never checked `ok` and swallowed errors — entries vanished
+  silently. Now toast once per outage (“shown logs may be
+  stale; polling continues”), recovery toast, and entries not
+  recorded are named (return `false`).
+- **Play HUD showed stale AI node:** If nearest-AI
+  query failed or there was no node, old
+  ID/distance stayed in the HUD; slow old responses could overwrite newer
+  ones. Now `r.ok`/`error` check, HUD clears to
+  “—”/0 and a sequence guard discards old responses.
+- **Atlas/splat texture errors only in browser console:**
+  Failed level textures left geometry plain/gray
+  without any signal to the user. Now one toast per load
+  (first error, further ones console only — no spam with many
+  atlas pages).
+- **Undo history seed silent:** If `/api/undo_state`
+  failed, Ctrl+Z only covered new edits, without hint. Now toast
+  with reason. Handbook honesty section extended
+  accordingly.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien (`git archive`) außerhalb des Repos,
-kein Mount, Server nur 127.0.0.1:8805, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files (`git archive`) outside the repo,
+no mount, server only 127.0.0.1:8805, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-an/`.
-Ehrlich: Im ersten Lauf überschrieb der Settings-Toast den
-Console-Outage-Toast (ein Toast-Slot) — zweiter Lauf nur für
-den Poll-Ausfall belegt ihn (`02`).
+Honest: In the first run the settings toast overwrote the
+console outage toast (one toast slot) — second run only for
+poll outage proves it (`02`).
 
-- `/api/settings` + Console-Routen per Route abgebrochen →
-  Toast „Settings could not be loaded (Failed to fetch) --
-  setup state unknown, wizard not opened“, Wizard bleibt zu
-  (`01`); Poll-Ausfall nach dem Laden → „Console logs
-  unavailable … may be stale“ (`02`).
-- `appendStudioLog` bei abgebrochener Route → Rückgabe
-  `false`, Toast „Console log entry was NOT recorded“ (`02b`).
-- SDK07-Inspect abgebrochen (injiziertes File-Item, echter
-  Handler) → „SDK07 inspect unavailable: Failed to fetch.
-  Nothing is shown for qa/test.ppe; click it again to retry.“
+- `/api/settings` + console routes aborted via route →
+  toast “Settings could not be loaded (Failed to fetch) --
+  setup state unknown, wizard not opened”, wizard stays closed
+  (`01`); poll outage after load → “Console logs
+  unavailable … may be stale” (`02`).
+- `appendStudioLog` with aborted route → return
+  `false`, toast “Console log entry was NOT recorded” (`02b`).
+- SDK07 inspect aborted (injected file item, real
+  handler) → “SDK07 inspect unavailable: Failed to fetch.
+  Nothing is shown for qa/test.ppe; click it again to retry.”
   (`03`).
-- Custom-OGF-Import (Dummy-Datei, Route abgebrochen) →
-  Toast „nothing was imported“, Button danach wieder aktiv
+- Custom OGF import (dummy file, route aborted) →
+  toast “nothing was imported”, button active again after
   (`04`).
-- 0 Page-Errors; Responses ≥400 nur die ehrliche SDK07-
-  Preview-503 ohne Index (2×).
+- 0 page errors; responses ≥400 only the honest SDK07
+  preview 503 without index (2×).
 
 ### Tests
 
-Neu `tests/test_paket_an_honest_stale_state.py` (7 Tests):
-Play-AI-Node-Kern aus der ausgelieferten Datei extrahiert und
-echt unter Node (Error-Body löscht stale Node, Erfolg setzt,
-kein Node löscht, langsame alte Response überschreibt neuere
-nicht); Console-Poll-/Append-Kern echt unter Node (Ausfall
-toastet genau einmal, Append `false` + „NOT recorded“,
-Recovery-Toast, Append danach `true`); Wiring-Pins für
-Wizard-Gate, OGF-Import-Button/Toast, SDK07-Inspect-Text,
-Seed-/Textur-Toasts (inkl. Ein-Toast-Gate) und Handbuch.
-Gesamtsuite: 788 → **795 grün** (1 env-gated Skip,
-`unittest discover`, `TMPDIR` im Workspace), Node-Syntaxchecks
-aller `frontend/*.js` sauber. Ruff hier nicht installiert
-(CI prüft).
+New `tests/test_paket_an_honest_stale_state.py` (7 tests):
+play-AI-node core extracted from shipped file and
+real under Node (error body clears stale node, success sets,
+no node clears, slow old response does not overwrite newer);
+console poll/append core real under Node (outage
+toasts exactly once, append `false` + “NOT recorded”,
+recovery toast, append then `true`); wiring pins for
+wizard gate, OGF import button/toast, SDK07 inspect text,
+seed/texture toasts (incl. one-toast gate) and handbook.
+Full suite: 788 → **795 green** (1 env-gated skip,
+`unittest discover`, `TMPDIR` in workspace), Node syntax checks
+for all `frontend/*.js` clean. Ruff not installed here
+(CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Stale-State-Fehlerbilder bei gestopptem Backend),
-Blocker 2 (DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
-Trash-/Originals-Rotation (Nils' Entscheidung), globale
-Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
-Backend), Drag aus der Liste, History-Persistenz über
-Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
-unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup
-aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+incl. stale-state error pictures with backend stopped),
+Blocker 2 (DLL rebuild), Blocker 3 (version bump), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy,
+dialog editor depth + spawn catalog (need base configs),
+trash/originals rotation (Nils' decision), global
+stores (migration), mesh edge align (bounding boxes in
+backend), drag from the list, history persistence across
+browser restart (own restore concept). Go/no-go
+unchanged: **GO for alpha preparation, no-go for
+tag/release.** Next step: update final backup,
+then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket AO: Ehrliche Placed-/Pick-/Grass-/Modell-Fehler (20.12.2026, Nacht)
+## Package AO: Honest Placed/Pick/Grass/Model Errors (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
-Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
-Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
-bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
-größerer Interaktions-Umbau, History-Persistenz ein eigenes
-Restore-Konzept. Der Scan der verbliebenen rohen Fetch-Stellen
-fand nach Paket AN die nächste Schicht derselben Fehlerklasse —
-stale/divergierter Zustand und stille Tode bei Placed Objects,
-Quest-Pick, Grass-Toggle und Spawn-Modellen:
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; version bump only at release).
+Group hierarchy/global stores are concept/migration,
+dialog depth + spawn catalog need base configs,
+trash rotation is Nils' delete decision, mesh edge align
+would need bounding boxes in the backend, drag from the list is a
+larger interaction rework, history persistence is its own
+restore concept. Scan of remaining raw fetch sites
+after Package AN found the next layer of the same error class —
+stale/divergent state and silent deaths for placed objects,
+quest pick, grass toggle and spawn models:
+### Implemented
 
-### Umgesetzt
+- **Placed-objects refresh silent:** `refreshPlacedObjectsForLevel`
+  swallowed network errors (`.catch(() => {})`) and ignored
+  `ok:false` bodies — previous level's objects stayed as
+  supposedly current. Now shape check
+  (`ok` + `objects` array), toast “shown objects may be stale;
+  reload the level to retry”, return `true`/`false`; an
+  error for an already left level does not toast over
+  the current one (stale guard applies on error path too).
+- **Gizmo commit diverged:** `syncStudioObjectGizmoLive`
+  mutates the local object before backend confirmation; on
+  network/non-JSON error the commit died as unhandled
+  rejection — viewport/list showed new position, the
+  backend the old. Now pre-drag snapshot, rollback +
+  re-render + inspector sync + toast “restored to its previous
+  position”.
+- **Delete/quest-pick silent deaths:** Placed-object delete and
+  quest 3D pick were unhandled rejections on network error
+  (click did nothing visible or banner still said
+  “click terrain”). Both now name the reason;
+  pick stays active, next terrain click retries
+  (as in the existing `ok:false` path), nothing claimed as
+  placed.
+- **Grass toggle reverted silently:** Missing `level.details`
+  or backend, toggle only went back via `console.warn`
+  to OFF. Now toast with reason (“toggle is OFF again;
+  click it to retry”, incl. map-not-initialized case and
+  HTTP status on non-JSON).
+- **Spawn models/textures console only:** Failed
+  spawn 3D models vanished silently (batch counter already
+  moved on, no retry in that load), model textures showed
+  gray checker placeholder silently. Now one toast
+  per level resp. per session instead of spam per model/texture.
+- **Wire/QA logs bypassed honest append:** Blueprint
+  connect/disconnect and the QA harness wrote via silent
+  raw fetch into console logs, bypassing Package AN's
+  `appendStudioLog`. All four sites now go through it;
+  a lost entry is named. Old audit pin
+  (`msg_en:` in `studio_pro_tabs.js`) updated to the new
+  routing truth. Handbook honesty section extended
+  accordingly.
 
-- **Placed-Objects-Refresh still:** `refreshPlacedObjectsForLevel`
-  schluckte Netzwerkfehler (`.catch(() => {})`) und ignorierte
-  `ok:false`-Bodies — die Objekte des vorherigen Levels blieben
-  als vermeintlich aktuelle stehen. Jetzt Formprüfung
-  (`ok` + `objects`-Array), Toast „shown objects may be stale;
-  reload the level to retry“, Rückgabe `true`/`false`; ein
-  Fehler für ein bereits verlassenes Level toastet nicht über
-  das aktuelle (Stale-Guard gilt auch im Fehlerpfad).
-- **Gizmo-Commit divergierte:** `syncStudioObjectGizmoLive`
-  mutiert das lokale Objekt vor der Backend-Bestätigung; bei
-  Netzwerk-/Non-JSON-Fehler starb der Commit als unbehandelte
-  Rejection — Viewport/Liste zeigten die neue Position, das
-  Backend die alte. Jetzt Pre-Drag-Snapshot, Rollback +
-  Re-Render + Inspector-Sync + Toast „restored to its previous
-  position“.
-- **Delete/Quest-Pick stille Tode:** Placed-Object-Delete und
-  Quest-3D-Pick waren bei Netzwerkfehler unbehandelte
-  Rejections (Klick tat sichtbar nichts bzw. Banner sagte
-  weiter „click terrain“). Beide nennen jetzt den Grund;
-  der Pick bleibt aktiv, der nächste Terrain-Klick retryt
-  (wie im bisherigen `ok:false`-Pfad), nichts wird als
-  platziert behauptet.
-- **Grass-Toggle revertierte stumm:** Fehlte `level.details`
-  oder das Backend, ging der Toggle nur per `console.warn`
-  wieder auf OFF. Jetzt Toast mit Grund („toggle is OFF again;
-  click it to retry“, inkl. Map-nicht-initialisiert-Fall und
-  HTTP-Status bei Non-JSON).
-- **Spawn-Modelle/Texturen nur Konsole:** Fehlgeschlagene
-  Spawn-3D-Modelle verschwanden still (Batch-Zähler schon
-  weiter, kein Retry in diesem Load), Modell-Texturen zeigten
-  stumm den grauen Checker-Placeholder. Jetzt je ein Toast
-  pro Level bzw. pro Session statt Spam pro Modell/Textur.
-- **Wire-/QA-Logs umgingen den ehrlichen Append:** Blueprint-
-  Connect/Disconnect und die QA-Harness schrieben per stillem
-  Raw-Fetch in die Console-Logs, vorbei an Paket ANs
-  `appendStudioLog`. Alle vier Stellen laufen jetzt darüber;
-  ein verlorener Eintrag wird benannt. Der alte Audit-Pin
-  (`msg_en:` in `studio_pro_tabs.js`) wurde auf die neue
-  Routing-Wahrheit aktualisiert. Handbuch-Ehrlichkeits-Absatz
-  entsprechend erweitert.
+### Visual inspection
 
-### Sichtprüfung
-
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien (`git archive`) plus Paket-AO-Änderungen
-außerhalb des Repos, kein Mount, Server nur 127.0.0.1:8807,
-danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files (`git archive`) plus Package AO changes
+outside the repo, no mount, server only 127.0.0.1:8807,
+then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-ao/`.
 
-- `/api/placement/action` per Route abgebrochen, Refresh →
-  Rückgabe `false`, Toast „Placed objects … may be stale“ (`01`).
-- Injiziertes Placed Object, Delete bei abgebrochener Route →
-  „Delete failed“-Toast, Objekt bleibt (Anzahl 1) (`02`);
-  Gizmo-Commit (Fake-Group auf 99/99/99) → Rückgabe
-  `[false, x=1]`, Toast „Transform failed: Failed to fetch --
-  object restored to its previous position“ (`03`, im
-  Screenshot sichtbar).
-- Quest-3D-Pick bei abgebrochener Route → Banner „Pick failed:
+- `/api/placement/action` aborted via route, refresh →
+  return `false`, toast “Placed objects … may be stale” (`01`).
+- Injected placed object, delete with aborted route →
+  “Delete failed” toast, object remains (count 1) (`02`);
+  gizmo commit (fake group to 99/99/99) → return
+  `[false, x=1]`, toast “Transform failed: Failed to fetch --
+  object restored to its previous position” (`03`, visible
+  in screenshot).
+- Quest 3D pick with aborted route → banner “Pick failed:
   Failed to fetch — nothing was placed; click terrain to
-  retry“, Pick bleibt aktiv (`04`).
-- Grass-Toggle bei abgebrochenem `level_details` → Toggle
-  wieder `false`, „Not enabled“-Toast (`05`).
-- 0 Page-Errors, 0 Responses ≥400 (alle Fehler per
-  Route-Abort injiziert).
+  retry”, pick stays active (`04`).
+- Grass toggle with aborted `level_details` → toggle
+  `false` again, “Not enabled” toast (`05`).
+- 0 page errors, 0 responses ≥400 (all errors via
+  route abort).
 
 ### Tests
 
-Neu `tests/test_paket_ao_honest_placed_pick_grass.py` (6 Tests):
-Refresh-/Delete-/Gizmo-Kerne aus der ausgelieferten Datei
-extrahiert und echt unter Node (Netzwerk-Throw und `ok:false`/
-Non-JSON-500 → Rollback auf x=1/rot=10, Objekt bleibt, Liste
-unberührt + Stale-Toast, Erfolg ersetzt Liste, Stale-Level-
-Fehler toastet nicht); Wiring-Pins für Quest-Pick-Banner/Retry,
-kein Raw-Append-Fetch mehr in `studio_pro_tabs.js`,
-Grass-Revert-Texte, Ein-Toast-Gates für Spawn-Modelle/Texturen
-und Handbuch. Gesamtsuite: 795 → **801 grün** (1 env-gated
-Skip, `unittest discover`, `TMPDIR` im Workspace),
-Node-Syntaxchecks aller `frontend/*.js` sauber. Ruff hier
-nicht installiert (CI prüft).
+New `tests/test_paket_ao_honest_placed_pick_grass.py` (6 tests):
+refresh/delete/gizmo cores extracted from shipped file and
+real under Node (network throw and `ok:false`/
+non-JSON 500 → rollback to x=1/rot=10, object remains, list
+untouched + stale toast, success replaces list, stale-level
+error does not toast); wiring pins for quest-pick banner/retry,
+no raw-append fetch left in `studio_pro_tabs.js`,
+grass revert texts, one-toast gates for spawn models/textures
+and handbook. Full suite: 795 → **801 green** (1 env-gated
+skip, `unittest discover`, `TMPDIR` in workspace),
+Node syntax checks for all `frontend/*.js` clean. Ruff
+not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Placed-Refresh-/Gizmo-Rollback-/Delete-/Quest-Pick-/
-Grass-Fehlerbildern bei gestopptem Backend), Blocker 2
-(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
-Trash-/Originals-Rotation (Nils' Entscheidung), globale
-Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
-Backend), Drag aus der Liste, History-Persistenz über
-Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
-unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup
-aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+incl. placed refresh/gizmo rollback/delete/quest pick/
+grass error pictures with backend stopped), Blocker 2
+(DLL rebuild), Blocker 3 (version bump), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy,
+dialog editor depth + spawn catalog (need base configs),
+trash/originals rotation (Nils' decision), global
+stores (migration), mesh edge align (bounding boxes in
+backend), drag from the list, history persistence across
+browser restart (own restore concept). Go/no-go
+unchanged: **GO for alpha preparation, no-go for
+tag/release.** Next step: update final backup,
+then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket AP: Ehrliche Teil-Loads, Preset-Warnung, Storage, Caps (20.12.2026, Nacht)
+## Package AP: Honest Partial Loads, Preset Warning, Storage, Caps (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
-Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
-Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
-bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
-größerer Interaktions-Umbau, History-Persistenz ein eigenes
-Restore-Konzept. Der Scan der verbliebenen `catch(() => null)`-/
-`except: pass`- und Cap-Stellen fand nach Paket AO die nächste
-Schicht derselben Fehlerklasse — Teilfehler, die als fehlende
-Daten/Leerstand durchgingen, und stille Caps:
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; version bump only at release).
+Group hierarchy/global stores are concept/migration,
+dialog depth + spawn catalog need base configs,
+trash rotation is Nils' delete decision, mesh edge align
+would need bounding boxes in the backend, drag from the list is a
+larger interaction rework, history persistence is its own
+restore concept. Scan of remaining `catch(() => null)`/
+`except: pass` and cap sites after Package AO found the next
+layer of the same error class — partial failures passing as missing
+data/empty state, and silent caps:
 
-### Umgesetzt
+### Implemented
 
-- **Level-Teil-Loads logen „keine Daten“:** `level.geom`- und
-  `level.ai`-Fetches waren `.catch(() => null)` — ein totes
-  Backend las sich exakt wie ein Level ohne diese Dateien
-  (plain Gebäude, „0 AI“, kein Grund; gesampelte AI-Punkte
-  ungezählt). Jetzt klassifiziert der Load ehrlich: HTTP 404 =
-  wirklich fehlend (nur Meta-Notiz „no level.geom (plain CFORM
-  buildings)“ / „no level.ai (AI overlay empty)“), Netzwerk/
-  5xx/leere-trunkierte/invalide Antwort = Meta-Notiz + Toast
-  „Level partially loaded: … Reload the level to retry“;
-  korrupte Geom-Payload steht jetzt auch in der Meta-Zeile
-  statt nur im transienten Toast; AI-Sampling wird gezählt
-  („AI points sampled 25,000/893,360“). Reiner Helper
-  `describeLevelPartialLoad` (Node-getestet); Cancel-Signal
-  bleibt auf allen vier Fetches (AH-Pin auf die neue
-  `_optionalFetch`-Wahrheit aktualisiert).
-- **Korrupte Partikel-Presets verschwanden still:** Der
-  Backend-Handler schluckte ein kaputtes/nicht-objektiges
-  `particles_custom.json` per `except: pass` — gespeicherte
-  Preview-Presets waren einfach weg, der Katalog sah plain
-  aus. Neuer Helper `_particles_catalog_payload`: Katalog
-  lädt weiter, Payload trägt `custom_overrides_warning`
-  (Grund + „preset file was not changed“), UI toastet und
-  zeigt die Warnung in der Liste. Speichern verweigerte das
-  Überschreiben schon vorher.
-- **Meta-Autosave hing am Browser-Backup:** Das
-  `localStorage`-Backup wurde vor dem Backend-Fetch
-  geschrieben — warf es (voll/blockiert), landete der Fehler
-  im Autosave-Catch, Badge „error“, und es wurde nirgends
-  gespeichert. Jetzt läuft der Backend-Save immer, der
-  Backup-Fehler toastet einmal pro Session („saved to the
-  backend, but the browser backup could not be written“).
-  Autosave-Toggle starb bei werfendem `setItem` (Zustand
-  geflippt, kein Toast, nichts persistiert) — jetzt
-  „session only“-Toast; das Init-`getItem` ist ebenfalls
-  abgesichert.
-- **Stille Caps benannt:** Quest-Bind-Dropdown kappte
-  Level-Spawns still bei 400 — ein gebundener Spawn dahinter
-  verschwand aus dem Select (sah „not bound“ aus). Jetzt
-  Cap-Notiz („Showing first 400 of N …“) und der gebundene
-  Spawn bleibt als Extra-Option wählbar. Typecheck-Toast
-  kappte Fehlerzeilen still bei 5 — jetzt „… +N more
-  error(s)“. Handbuch-Ehrlichkeits-Absatz erweitert.
+- **Level partial loads said “no data”:** `level.geom` and
+  `level.ai` fetches were `.catch(() => null)` — a dead
+  backend looked exactly like a level without those files
+  (plain buildings, “0 AI”, no reason; sampled AI points
+  uncounted). Now the load classifies honestly: HTTP 404 =
+  truly missing (only meta note “no level.geom (plain CFORM
+  buildings)” / “no level.ai (AI overlay empty)”), network/
+  5xx/empty/truncated/invalid response = meta note + toast
+  “Level partially loaded: … Reload the level to retry”;
+  corrupt geom payload now also in meta line
+  instead of only transient toast; AI sampling is counted
+  (“AI points sampled 25,000/893,360”). Pure helper
+  `describeLevelPartialLoad` (Node-tested); cancel signal
+  remains on all four fetches (AH pin updated to new
+  `_optionalFetch` truth).
+- **Corrupt particle presets vanished silently:** The
+  backend handler swallowed a broken/non-object
+  `particles_custom.json` via `except: pass` — saved
+  preview presets were simply gone, catalog looked plain.
+  New helper `_particles_catalog_payload`: catalog
+  still loads, payload carries `custom_overrides_warning`
+  (reason + “preset file was not changed”), UI toasts and
+  shows warning in list. Save already refused overwrite before.
+- **Meta autosave hung on browser backup:** The
+  `localStorage` backup was written before the backend fetch
+  — if it threw (full/blocked), the error landed in the
+  autosave catch, badge “error”, and nothing was saved anywhere.
+  Now backend save always runs, backup error toasts once per session (“saved to the
+  backend, but the browser backup could not be written”).
+  Autosave toggle died on throwing `setItem` (state
+  flipped, no toast, nothing persisted) — now
+  “session only” toast; init `getItem` is also
+  guarded.
+- **Silent caps named:** Quest bind dropdown silently capped
+  level spawns at 400 — a bound spawn behind it
+  vanished from the select (looked “not bound”). Now
+  cap note (“Showing first 400 of N …”) and bound
+  spawn stays as extra selectable option. Typecheck toast
+  silently capped error lines at 5 — now “… +N more
+  error(s)”. Handbook honesty section extended.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien (`git archive`) plus Paket-AP-Änderungen
-außerhalb des Repos, kein Mount, Server nur 127.0.0.1:8809,
-danach beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files (`git archive`) plus Package AP changes
+outside the repo, no mount, server only 127.0.0.1:8809,
+then stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-ap/`.
-Ehrlich: Ohne Mount lädt hier kein echtes Level (CFORM fehlt),
-der Teil-Load-Helper + Toast wurden im echten Page-Kontext
-ausgeführt, nicht über einen echten Level-Load.
+Honest: Without mount no real level loads here (CFORM missing),
+partial-load helper + toast were executed in real page context,
+not via a real level load.
 
-- Helper: missing → nur Meta-Notizen, kein Toast; error →
-  Toast „Level partially loaded: level.geom unavailable:
+- Helper: missing → meta notes only, no toast; error →
+  toast “Level partially loaded: level.geom unavailable:
   Failed to fetch …; level.ai unavailable: HTTP 500 …
-  Reload the level to retry“ (`01`); sampled →
-  „AI points sampled 25,000/893,360“.
-- Korruptes `particles_custom.json` in der QA-Kopie →
-  Warnung in Liste + Toast, Katalog (`qa_fire`) lädt (`02`).
-- `Storage.setItem` für den Backup-Key werfend gemacht →
-  `runStudioAutosaveNow()` gibt `true` zurück (Backend-Save
-  lief), Toast nennt den Backup-Fehler (`03`).
-- 0 Page-Errors, 0 Responses ≥400.
+  Reload the level to retry” (`01`); sampled →
+  “AI points sampled 25,000/893,360”.
+- Corrupt `particles_custom.json` in QA copy →
+  warning in list + toast, catalog (`qa_fire`) loads (`02`).
+- `Storage.setItem` for backup key made throwing →
+  `runStudioAutosaveNow()` returns `true` (backend save
+  ran), toast names backup error (`03`).
+- 0 page errors, 0 responses ≥400.
 
 ### Tests
 
-Neu `tests/test_paket_ap_honest_partial_loads.py` (11 Tests):
-Teil-Load-Helper und Autosave-Kerne aus der ausgelieferten
-Datei extrahiert und echt unter Node (missing ohne Toast,
-error mit Toast, Sampling-Count; Backup-Throw blockiert den
-Backend-Save nicht, Toast genau einmal, Toggle session-only);
-Particles-Helper gegen echtes Backend in Temp-Dirs (korrupt/
-nicht-objektig → Warnung + Katalog, valide Overrides mergen
-ohne Warnung); Wiring-Pins für 404-Klassifikation, Bind-Cap/
-Extra-Option, Typecheck-Cap und Handbuch. Gesamtsuite:
-801 → **812 grün** (1 env-gated Skip, `unittest discover`,
-`TMPDIR` im Workspace), Node-Syntaxchecks aller
-`frontend/*.js` sauber. Ruff hier nicht installiert (CI prüft).
+New `tests/test_paket_ap_honest_partial_loads.py` (11 tests):
+partial-load helper and autosave cores extracted from shipped
+file and real under Node (missing without toast,
+error with toast, sampling count; backup throw does not block
+backend save, toast exactly once, toggle session-only);
+particles helper against real backend in temp dirs (corrupt/
+non-object → warning + catalog, valid overrides merge
+without warning); wiring pins for 404 classification, bind cap/
+extra option, typecheck cap and handbook. Full suite:
+801 → **812 green** (1 env-gated skip, `unittest discover`,
+`TMPDIR` in workspace), Node syntax checks for all
+`frontend/*.js` clean. Ruff not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. Teil-Load-Meta/Toast an einem Level ohne
-`level.geom`/`level.ai` und bei gestopptem Backend),
-Blocker 2 (DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
-Trash-/Originals-Rotation (Nils' Entscheidung), globale
-Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
-Backend), Drag aus der Liste, History-Persistenz über
-Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
-unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup
-aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+incl. partial-load meta/toast on a level without
+`level.geom`/`level.ai` and with backend stopped),
+Blocker 2 (DLL rebuild), Blocker 3 (version bump), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy,
+dialog editor depth + spawn catalog (need base configs),
+trash/originals rotation (Nils' decision), global
+stores (migration), mesh edge align (bounding boxes in
+backend), drag from the list, history persistence across
+browser restart (own restore concept). Go/no-go
+unchanged: **GO for alpha preparation, no-go for
+tag/release.** Next step: update final backup,
+then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket AQ: Storage-feste Prefs, gezählter OGF-Cap, geloggte Stille (20.12.2026, Nacht)
+## Package AQ: Storage-Safe Prefs, Counted OGF Cap, Logged Silence (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
-Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
-Trash-Rotation ist Nils' Lösch-Entscheidung. Der Scan der
-verbliebenen ungeschützten `localStorage`-Zugriffe und
-`except: pass`-Stellen fand nach Paket AP die nächste Schicht:
-Storage, das die UI töten kann, und Backend-Fehler ohne jede
-Spur.
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; version bump only at release).
+Group hierarchy/global stores are concept/migration,
+dialog depth + spawn catalog need base configs,
+trash rotation is Nils' delete decision. Scan of
+remaining unguarded `localStorage` accesses and
+`except: pass` sites after Package AP found the next layer:
+storage that can kill the UI, and backend errors without any
+trace.
 
-### Umgesetzt
+### Implemented
 
-- **Blockiertes/volles Browser-Storage konnte die UI töten:**
-  `localStorage` wirft in blockierten/privaten Kontexten und
-  bei voller Quota. Ungeschützt waren die Sprach-Init im
-  Inline-Skript (`index.html`) und auf Top-Level in
-  `studio_v010_alpha.js` (ein Throw bricht das ganze Skript
-  ab), Inspector-Breite (lesen + Drag-Schreiben), Sprach-Save
-  und alle Play-in-Engine-Prefs (Launch-Modus/MO2-Profil/-Pfad,
-  Modal-Init + Change-Handler + Launch-Buttons + Fallback-
-  Reads). Neuer gemeinsamer Helfer `studioStorageGet/Set` in
-  `studio_utils.js` (lädt vor allem anderen): Fallback/`false`
-  statt Throw, genau ein Toast pro Session („preferences apply
-  to this session only“); fällt der erste Fehler vor dem
-  Toast-System an (Sprach-Init), wird der Toast kurz nach-
-  gereicht statt verloren. Bereits ehrlich abgesicherte
-  Stellen (Autosave AP, Bookmarks AI, Clipboard AG, Gizmo AG)
-  bleiben unverändert. Handbuch-Ehrlichkeits-Absatz erweitert.
-- **OGF-Texturliste kappte still bei 30:** Payload trägt jetzt
-  `textures_total`/`textures_truncated`, ein Modell mit mehr
-  Submesh-Texturen sieht nicht mehr komplett aus.
-- **Korrupte Spawn-Summary zählte still 0:** Nicht-Listen- und
-  unlesbare `*_spawns.json` in `_load_spawns_summary` loggen
-  jetzt eine Warnung mit Dateiname statt still als Level mit
-  0 Spawns durchzugehen.
-- **`except: pass` → Log an sechs Stellen:** VFS-Textur-Lookup,
-  Textur-Disk-Cache-Schreiben, Textur-Dekodierung (fehlende/
-  plain Textur ohne Grund), Terrain-Mask-Ensure (Splat ohne
-  Maske), Atlas-Disk-Cache-Schreiben (Sekunden-Rebuild bei
-  jedem Kaltload), Quest-Item-Template-Liste im Export-Gate
-  (Vanilla-Visuals blockierten als „fehlend“), Config-Index-
-  Clear im Hot-Reload (Erfolgsmeldung bei stale Index) und
-  `ensure_vfs_file` im OGF-Loader („Modell fehlt“ statt
-  VFS-Fehler). Verhalten sonst unverändert, nur die Spur ist
-  jetzt da.
+- **Blocked/full browser storage could kill the UI:**
+  `localStorage` throws in blocked/private contexts and
+  when quota is full. Unguarded were language init in
+  inline script (`index.html`) and at top level in
+  `studio_v010_alpha.js` (one throw aborts the whole script),
+  inspector width (read + drag write), language save
+  and all play-in-engine prefs (launch mode/MO2 profile/path,
+  modal init + change handlers + launch buttons + fallback
+  reads). New shared helpers `studioStorageGet/Set` in
+  `studio_utils.js` (loads before most else): fallback/`false`
+  instead of throw, exactly one toast per session (“preferences apply
+  to this session only”); if the first error happens before the
+  toast system (language init), toast is delivered shortly after
+  instead of lost. Already honestly guarded
+  sites (autosave AP, bookmarks AI, clipboard AG, gizmo AG)
+  unchanged. Handbook honesty section extended.
+- **OGF texture list silently capped at 30:** Payload now carries
+  `textures_total`/`textures_truncated`, a model with more
+  submesh textures no longer looks complete.
+- **Corrupt spawn summary silently counted 0:** Non-list and
+  unreadable `*_spawns.json` in `_load_spawns_summary` now
+  log a warning with filename instead of silently passing as level with
+  0 spawns.
+- **`except: pass` → log at six sites:** VFS texture lookup,
+  texture disk cache write, texture decode (missing/
+  plain texture without reason), terrain mask ensure (splat without
+  mask), atlas disk cache write (seconds rebuild on
+  every cold load), quest item template list in export gate
+  (vanilla visuals blocked as “missing”), config index
+  clear on hot reload (success message with stale index) and
+  `ensure_vfs_file` in OGF loader (“model missing” instead of
+  VFS error). Behavior otherwise unchanged, only the trace is
+  there now.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien (`git archive`) außerhalb des Repos,
-kein Mount, Server nur 127.0.0.1:8810, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files (`git archive`) outside the repo,
+no mount, server only 127.0.0.1:8810, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-aq/`.
-Ehrlich: `/tmp` war voll (Altlasten früherer Pakete, nichts
-gelöscht), Scratch lag deshalb im Workspace.
+Honest: `/tmp` was full (leftovers from earlier packages, nothing
+deleted), scratch therefore in workspace.
 
-- Normal: Helper-Roundtrip `set/get = true/"1"`, Sprache `en`
+- Normal: helper roundtrip `set/get = true/"1"`, language `en`
   (`01`).
-- Storage wirft ab dem ersten Zugriff (`localStorage`-Getter
-  per Init-Skript ersetzt): UI lädt komplett (Wizard ohne
-  Mount ist erwartet), Sprache fällt auf `en` zurück,
-  Helper liefert Fallback/`false`, Session-only-Toast unten
-  rechts sichtbar (`02`).
-- 0 Page-Errors, 0 Responses ≥400 in beiden Läufen.
+- Storage throws from first access (`localStorage` getter
+  replaced via init script): UI loads completely (wizard without
+  mount expected), language falls back to `en`,
+  helper delivers fallback/`false`, session-only toast bottom
+  right visible (`02`).
+- 0 page errors, 0 responses ≥400 in both runs.
 
 ### Tests
 
-Neu `tests/test_paket_aq_storage_honest_logs.py` (5 Tests):
-Storage-Helfer echt unter Node aus der ausgelieferten Datei
-(Roundtrip, werfendes Storage → Fallback/`false`, genau ein
-Toast), Wiring-Pins für alle umgestellten Stellen (Play-Mode
-ohne direkten `localStorage.`-Zugriff), OGF-Cap-Zähler,
-korrupte/nicht-listenförmige Spawn-Summary gegen echtes
-Backend in Temp-Dir (Log-Warnungen + ehrliche Zählung),
-Log-Pins der ehemaligen `except: pass`-Stellen. Gesamtsuite:
-812 → **817 grün** (1 env-gated Skip, `unittest discover`,
-`TMPDIR` im Workspace), Node-Syntaxchecks aller
-`frontend/*.js` sauber. Ruff hier nicht installiert (CI prüft).
+New `tests/test_paket_aq_storage_honest_logs.py` (5 tests):
+storage helper real under Node from shipped file
+(roundtrip, throwing storage → fallback/`false`, exactly one
+toast), wiring pins for all switched sites (play mode
+without direct `localStorage.` access), OGF cap counters,
+corrupt/non-list spawn summary against real
+backend in temp dir (log warnings + honest counting),
+log pins of former `except: pass` sites. Full suite:
+812 → **817 green** (1 env-gated skip, `unittest discover`,
+`TMPDIR` in workspace), Node syntax checks for all
+`frontend/*.js` clean. Ruff not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. blockiertem Browser-Storage: UI muss laden, Toast
-„session only“), Blocker 2 (DLL-Neubau), Blocker 3
-(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen,
-bewusst: Gruppen-Hierarchie, Dialog-Editor-Tiefe +
-Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
-Rotation (Nils' Entscheidung), globale Stores (Migration),
-Mesh-Kanten-Align (Bounding-Boxes im Backend), Drag aus der
-Liste, History-Persistenz über Browser-Neustart (eigenes
-Restore-Konzept). Go/No-Go unverändert: **GO für
-Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
-Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+Unchanged Blocker 1 (playtest on Nils' installation, now
+incl. blocked browser storage: UI must load, toast
+“session only”), Blocker 2 (DLL rebuild), Blocker 3
+(version bump), Blocker 5 (GitHub CI). Still open,
+by design: group hierarchy, dialog editor depth +
+spawn catalog (need base configs), trash/originals
+rotation (Nils' decision), global stores (migration),
+mesh edge align (bounding boxes in backend), drag from the
+list, history persistence across browser restart (own
+restore concept). Go/no-go unchanged: **GO for
+alpha preparation, no-go for tag/release.** Next step:
+update final backup, then Nils' playtest per
 `docs/PLAYTEST.md`.
 
-## Paket AR: Ehrlicher MO2-PIE-Sync, Modell-/Pointer-Lock-Fehler (20.12.2026, Nacht)
+## Package AR: Honest MO2 PIE Sync, Model/Pointer-Lock Errors (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release).
-Gruppen-Hierarchie/globale Stores sind Konzept/Migration,
-Dialog-Tiefe + Spawn-Katalog brauchen Basis-Configs,
-Trash-Rotation ist Nils' Lösch-Entscheidung, Mesh-Kanten-Align
-bräuchte Bounding-Boxes im Backend, Drag aus der Liste ein
-größerer Interaktions-Umbau, History-Persistenz ein eigenes
-Restore-Konzept. Der Scan der verbliebenen `except: pass`- und
-leeren Catch-Stellen fand nach Paket AQ die nächste Schicht —
-und die größte war ein Fake-Erfolg mit Spielwirkung:
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; version bump only at release).
+Group hierarchy/global stores are concept/migration,
+dialog depth + spawn catalog need base configs,
+trash rotation is Nils' delete decision, mesh edge align
+would need bounding boxes in the backend, drag from the list is a
+larger interaction rework, history persistence is its own
+restore concept. Scan of remaining `except: pass` and
+empty catch sites after Package AQ found the next layer —
+and the largest was fake success with in-game impact:
 
-### Umgesetzt
+### Implemented
 
-- **Play-in-Engine log „synchronized“:** Der MO2-Live-Mod-Sync
-  in `backend/play_in_engine.py` (Teleport-LTX/Lua/meta.ini
-  schreiben + `+ZZZ_Anomaly_Studio_Live_PIE` in die
-  `modlist.txt`) endete in `except Exception: pass`; fehlte die
-  `modlist.txt`, wurde der Mod still nicht aktiviert. Payload
-  und UI behaupteten trotzdem „Teleport hook synchronized“ —
-  das Spiel wäre mit veraltetem/fehlendem Teleport-Hook
-  gestartet. Jetzt trägt die Payload `mo2_synced`/
-  `mo2_sync_error` (inkl. „modlist.txt not found … mod is not
-  enabled“), der Fehler wird geloggt, die Modal-Meta sagt
-  „teleport hook NOT synchronized“ + Toast, und ein Launch bei
-  fehlgeschlagenem Sync wird verweigert („Not launched …
-  launching would use a stale teleport hook“) statt falsch zu
-  teleportieren.
-- **Placed-/Ghost-Modelle blieben stumm Platzhalter:**
-  Fehlgeschlagene OGFs platzierter Objekte ließen nur den
-  Wireframe-Käfig stehen, der Placement-Ghost nur Ring/Pfeil
-  (Spawn-Modelle toasten seit Paket AO). Jetzt ein Toast pro
-  Level (Placed) bzw. pro Mesh (Ghost, Name genannt); ein
-  Throw beim Modellbau ist ebenfalls gefangen statt
-  unbehandelte Rejection.
-- **Pointer-Lock-Fehler geschluckt:** Play-Mode schluckte
-  Sync-Throw und (Chrome) Promise-Rejection von
-  `requestPointerLock` — kein Mouse-Look, keine Erklärung.
-  Neuer Helper `requestStudioPointerLock`: ein Toast pro
-  Session („hold and drag the mouse to look around“), der
-  Drag-Look-Fallback bleibt.
-- **Gizmo-Space umging den Storage-Helfer:** World/Local-Pref
-  in `index.html` nutzte noch rohes `localStorage` mit stillem
-  Session-only-Fallback (in AQ übersehen). Jetzt über
-  `studioStorageGet/Set` inkl. Session-only-Toast; der alte
-  AG-Test wurde auf die neue Routing-Wahrheit aktualisiert.
-  Handbuch-Ehrlichkeits-Absatz erweitert.
+- **Play-in-engine said “synchronized”:** MO2 live-mod sync
+  in `backend/play_in_engine.py` (write teleport LTX/Lua/meta.ini
+  + `+ZZZ_Anomaly_Studio_Live_PIE` into
+  `modlist.txt`) ended in `except Exception: pass`; missing
+  `modlist.txt`, mod was silently not enabled. Payload
+  and UI still claimed “Teleport hook synchronized” —
+  the game would start with stale/missing teleport hook.
+  Now payload carries `mo2_synced`/
+  `mo2_sync_error` (incl. “modlist.txt not found … mod is not
+  enabled”), error is logged, modal meta says
+  “teleport hook NOT synchronized” + toast, and launch on
+  failed sync is refused (“Not launched …
+  launching would use a stale teleport hook”) instead of wrong
+  teleport.
+- **Placed/ghost models stayed silent placeholders:**
+  Failed OGFs of placed objects left only the
+  wireframe cage, placement ghost only ring/arrow
+  (spawn models toast since Package AO). Now one toast per
+  level (placed) resp. per mesh (ghost, name named); a
+  throw during model build is also caught instead of
+  unhandled rejection.
+- **Pointer-lock errors swallowed:** Play mode swallowed
+  sync throw and (Chrome) promise rejection from
+  `requestPointerLock` — no mouse look, no explanation.
+  New helper `requestStudioPointerLock`: one toast per
+  session (“hold and drag the mouse to look around”), the
+  drag-look fallback remains.
+- **Gizmo space bypassed storage helper:** World/local pref
+  in `index.html` still used raw `localStorage` with silent
+  session-only fallback (overlooked in AQ). Now via
+  `studioStorageGet/Set` incl. session-only toast; old
+  AG test updated to new routing truth.
+  Handbook honesty section extended.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien (`git archive`) außerhalb des Repos,
-kein Mount (First-Run-Wizard erwartet), Fake-MO2 im Scratch,
-Server nur 127.0.0.1:8811, danach beendet. Screenshots +
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files (`git archive`) outside the repo,
+no mount (first-run wizard expected), fake MO2 in scratch,
+server only 127.0.0.1:8811, then stopped. Screenshots +
 `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-ar/`.
-Ehrlich: Das PIE-Modal lag hinter dem Wizard; Meta-Text per
-DOM geprüft, Toasts in den Screenshots sichtbar.
+Honest: PIE modal was behind wizard; meta text checked via
+DOM, toasts visible in screenshots.
 
-- Fake-MO2 ohne `modlist.txt`, echte `triggerPlayInEngine` →
-  `mo2_synced=false`, Meta „MO2 live-mod sync failed …
-  teleport hook NOT synchronized“, Toast sichtbar (`02`).
-- `modlist.txt` angelegt, erneut → `mo2_synced=true`, Meta
-  „Teleport hook synchronized“, `+ZZZ_Anomaly_Studio_Live_PIE`
-  steht in der modlist (`03`).
-- Pointer-Lock-Rejection + Sync-Throw → genau ein Toast mit
-  Drag-Fallback (`04`); injiziertes Placed Object bei
-  abgebrochener OGF-Route → Käfig-Toast, Gate pro Level (`05`).
-- Gizmo `local` persistiert (Storage + Select); blockiertes
-  Storage → UI lädt, Gizmo fällt auf `world`, Session-only-
-  Toast (`06`).
-- 0 Page-Errors, 0 Responses ≥400 in beiden Läufen.
+- Fake MO2 without `modlist.txt`, real `triggerPlayInEngine` →
+  `mo2_synced=false`, meta “MO2 live-mod sync failed …
+  teleport hook NOT synchronized”, toast visible (`02`).
+- `modlist.txt` created, again → `mo2_synced=true`, meta
+  “Teleport hook synchronized”, `+ZZZ_Anomaly_Studio_Live_PIE`
+  in modlist (`03`).
+- Pointer-lock rejection + sync throw → exactly one toast with
+  drag fallback (`04`); injected placed object with
+  aborted OGF route → cage toast, gate per level (`05`).
+- Gizmo `local` persists (storage + select); blocked
+  storage → UI loads, gizmo falls back to `world`, session-only
+  toast (`06`).
+- 0 page errors, 0 responses ≥400 in both runs.
 
 ### Tests
 
-Neu `tests/test_paket_ar_honest_pie_models.py` (5 Tests):
-MO2-Sync gegen echtes Backend in Temp-Dirs (Erfolg inkl.
-modlist-Eintrag + Live-Dateien, fehlende modlist benannt,
-Schreibfehler geloggt + Launch verweigert), Pointer-Lock-
-Helper echt unter Node (Rejection + Sync-Throw → genau ein
-Toast), Wiring-Pins für Modal-Meta, Placed-/Ghost-Toasts,
-Gizmo-Storage-Routing und Handbuch. Gesamtsuite: 817 →
-**822 grün** (1 env-gated Skip, `unittest discover`,
-`TMPDIR` im Workspace), Node-Syntaxchecks aller
-`frontend/*.js` sauber. Ruff hier nicht installiert
-(CI prüft).
+New `tests/test_paket_ar_honest_pie_models.py` (5 tests):
+MO2 sync against real backend in temp dirs (success incl.
+modlist entry + live files, missing modlist named,
+write error logged + launch refused), pointer-lock
+helper real under Node (rejection + sync throw → exactly one
+toast), wiring pins for modal meta, placed/ghost toasts,
+gizmo storage routing and handbook. Full suite: 817 →
+**822 green** (1 env-gated skip, `unittest discover`,
+`TMPDIR` in workspace), Node syntax checks for all
+`frontend/*.js` clean. Ruff not installed here
+(CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. PIE gegen echtes MO2: Sync-Erfolg, fehlende
-`modlist.txt`/schreibgeschützter MO2-Ordner → benannter
-Fehler + Launch-Verweigerung; Placed-/Ghost-Modellfehler;
-Pointer-Lock-Verweigerung im Play-Mode), Blocker 2
-(DLL-Neubau), Blocker 3 (Versions-Bump), Blocker 5
-(GitHub-CI). Weiter offen, bewusst: Gruppen-Hierarchie,
-Dialog-Editor-Tiefe + Spawn-Katalog (brauchen Basis-Configs),
-Trash-/Originals-Rotation (Nils' Entscheidung), globale
-Stores (Migration), Mesh-Kanten-Align (Bounding-Boxes im
-Backend), Drag aus der Liste, History-Persistenz über
-Browser-Neustart (eigenes Restore-Konzept). Go/No-Go
-unverändert: **GO für Alpha-Vorbereitung, No-Go für
-Tag/Release.** Nächster Schritt: Abschluss-Backup
-aktualisieren, dann Nils' Playtest nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+incl. PIE against real MO2: sync success, missing
+`modlist.txt`/read-only MO2 folder → named
+error + launch refusal; placed/ghost model errors;
+pointer-lock denial in play mode), Blocker 2
+(DLL rebuild), Blocker 3 (version bump), Blocker 5
+(GitHub CI). Still open, by design: group hierarchy,
+dialog editor depth + spawn catalog (need base configs),
+trash/originals rotation (Nils' decision), global
+stores (migration), mesh edge align (bounding boxes in
+backend), drag from the list, history persistence across
+browser restart (own restore concept). Go/no-go
+unchanged: **GO for alpha preparation, no-go for
+tag/release.** Next step: update final backup,
+then Nils' playtest per `docs/PLAYTEST.md`.
 
-## Paket AS: Korrupte Index-/Meta-Dateien ehrlich (20.12.2026, Nacht)
+## Package AS: Corrupt Index/Meta Files Honest (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release). Der
-Scan nach der nächsten Schicht stiller Fehler fand diesmal
-korrupte Index-/Meta-Dateien, die still degradierten — die
-größte mit Export-Wirkung: eine korrupte Legacy-Spawn-Claim-
-Datei zählte als „unclaimed“ und landete im Export des aktiven
-Projekts, auch wenn sie einem anderen Projekt gehörte.
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; version bump only at release). Scan
+for the next layer of silent errors found this time
+corrupt index/meta files that degraded silently — the
+largest with export impact: a corrupt legacy spawn claim
+file counted as “unclaimed” and landed in the active
+project's export even when it belonged to another project.
 
-### Umgesetzt
+### Implemented
 
-- **Korrupte Spawn-Claim-Datei ≠ unclaimed:**
-  `collect_spawn_overrides` (`backend/export_bundle.py`) fing
-  jeden Meta-Lesefehler als `claim = None` und nahm die
-  Legacy-Datei per Migrations-Annahme in den Export des aktiven
-  Projekts auf. Jetzt: korrupte/nicht-objektförmige Meta →
-  Warnung `SPAWN_OVERRIDE_LEGACY_META_CORRUPT`, Datei
-  ausgeschlossen (Besitzer unbekannt); fehlende Meta behält die
-  dokumentierte Legacy-Annahme samt Warnung; Claim eines
-  anderen Projekts bleibt still ausgeschlossen.
-- **Korrupter GVID-Index = still GVID 0:**
-  `lookup_exact_game_vertex_id` (`backend/ai_graph.py`) schluckte
-  jeden Lesefehler als leeren Cache — jede Platzierung bekam
-  GVID 0, ununterscheidbar von „Level ohne Game-Vertices“;
-  fehlerhafte Einträge crashen den Lookup. Jetzt Log-Warnung,
-  Payload trägt `gvid_index_status`
+- **Corrupt spawn claim file ≠ unclaimed:**
+  `collect_spawn_overrides` (`backend/export_bundle.py`) caught
+  every meta read error as `claim = None` and took the
+  legacy file into the active project's export via migration assumption.
+  Now: corrupt/non-object meta →
+  warning `SPAWN_OVERRIDE_LEGACY_META_CORRUPT`, file
+  excluded (owner unknown); missing meta keeps documented legacy assumption with warning; another project's claim stays silently excluded.
+- **Corrupt GVID index = silent GVID 0:**
+  `lookup_exact_game_vertex_id` (`backend/ai_graph.py`) swallowed
+  every read error as empty cache — every placement got
+  GVID 0, indistinguishable from “level without game vertices”;
+  bad entries crashed lookup. Now log warning,
+  payload carries `gvid_index_status`
   (`ok`/`missing`/`corrupt: …`/`ok (N malformed entries
-  skipped)`) und bei GVID 0 `gvid_unavailable_reason`;
-  fehlerhafte Einträge werden gezählt übersprungen statt zu
-  crashen.
-- **Export-Gate validierte still gegen falsches Level:** War
-  das aktive Level nicht lesbar, fiel
-  `backend/quest_logic_service.py` kommentarlos auf
-  `l01_escape` zurück — GVID-Fehler konnten als Pass durchgehen
-  (oder umgekehrt). Jetzt Log-Warnung + Export-Warnung „export
-  validation ran against l01_escape“.
-- **Stille Caps/Counts:** Spawns-Summary
-  (`backend/studio_context.py`) droppte `*_spawns.json` über
-  dem 512er-Cap kommentarlos — jetzt Log + `truncated_files`
-  in der Summary. Projekt-Summary
-  (`backend/project_service.py`): korruptes Autosave las sich
-  als „0 Objekte/0 Quests“ (nur Debug-Log) — jetzt
-  `stats_warning` in der Payload + gelbe Warnzeile in der
-  Projektliste; Snapshot-Liste nennt ihren 15er-Cap
+  skipped)`) and at GVID 0 `gvid_unavailable_reason`;
+  bad entries are counted skipped instead of
+  crashing.
+- **Export gate validated silently against wrong level:** If
+  active level was unreadable,
+  `backend/quest_logic_service.py` fell back without comment to
+  `l01_escape` — GVID errors could pass as pass
+  (or vice versa). Now log warning + export warning “export
+  validation ran against l01_escape”.
+- **Silent caps/counts:** Spawns summary
+  (`backend/studio_context.py`) dropped `*_spawns.json` above
+  512 cap silently — now log + `truncated_files`
+  in summary. Project summary
+  (`backend/project_service.py`): corrupt autosave read as
+  “0 objects/0 quests” (debug log only) — now
+  `stats_warning` in payload + yellow warning line in project
+  list; snapshot list names its 15 cap
   (`snapshots_returned`/`snapshots_truncated`).
-- **Korrupter VFS-Mount-Marker** (`backend/db0_vfs.py`) erzwang
-  still einen vollen Remount — jetzt Log-Warnung, einmal pro
-  Marker-Version (Cache-Schlüssel mtime+size), kein Spam.
-- **Frontend:** Play-Mode-Audio-Fehler (kein AudioContext,
-  Konstruktor-Throw, `resume()`-Rejection, Beep-/Click-Throw)
-  waren leere Catches — Geiger/Taschenlampen-Klick blieben
-  stumm ohne Erklärung. Jetzt ein Toast pro Session
-  („Play-mode sound unavailable …“). Tab-Switch-Handler-Fehler
-  (`studio_pro_tabs.js` leerer Catch, `studio_segment_nav.js`
-  nur Konsole) toasten einmal, dass die Fallback-Navigation
-  benutzt wurde. Handbuch-Ehrlichkeits-Absatz erweitert.
+- **Corrupt VFS mount marker** (`backend/db0_vfs.py`) forced
+  full remount silently — now log warning, once per
+  marker version (cache key mtime+size), no spam.
+- **Frontend:** Play-mode audio errors (no AudioContext,
+  constructor throw, `resume()` rejection, beep/click throw)
+  were empty catches — Geiger/flashlight click stayed
+  silent without explanation. Now one toast per session
+  (“Play-mode sound unavailable …”). Tab-switch handler errors
+  (`studio_pro_tabs.js` empty catch, `studio_segment_nav.js`
+  console only) toast once that fallback navigation
+  was used. Handbook honesty section extended.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien (`git archive`) außerhalb des Repos,
-kein Mount (First-Run-Wizard erwartet), korrupte Fixtures nur
-im Scratch (GVID-Index, Legacy-Claim-Meta, Projekt-Autosave,
-17 Snapshots), Server nur 127.0.0.1:8812, danach beendet.
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files (`git archive`) outside the repo,
+no mount (first-run wizard expected), corrupt fixtures only
+in scratch (GVID index, legacy claim meta, project autosave,
+17 snapshots), server only 127.0.0.1:8812, then stopped.
 Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-as/`.
 
-- Korrupter GVID-Index → `gvid_index_status: "corrupt:
-  JSONDecodeError …"` + `gvid_unavailable_reason` statt plain 0.
-- Korrupte Claim-Meta → `levels: {}`, Warnung
-  `SPAWN_OVERRIDE_LEGACY_META_CORRUPT` (kein Unclaimed-Import).
-- `/api/projects` im Browser: `projqa` mit `stats_warning`
-  („autosave unreadable … counts … not the real project
-  size“), `snapshots_returned: 15`, `snapshots_truncated: true`.
-- Audio-Helper zweimal → ein Toast, im Screenshot sichtbar
-  (`02`); Handbuch-Text vorhanden (`03`).
-- 0 Page-Errors, 0 Responses ≥400. Ehrlich: Tab-Fallback-Toast
-  und Projekt-Warnzeile sind per Test-Pin/Node geprüft, nicht
-  im Screenshot (Wizard verdeckt die Projektliste).
+- Corrupt GVID index → `gvid_index_status: "corrupt:
+  JSONDecodeError …"` + `gvid_unavailable_reason` instead of plain 0.
+- Corrupt claim meta → `levels: {}`, warning
+  `SPAWN_OVERRIDE_LEGACY_META_CORRUPT` (no unclaimed import).
+- `/api/projects` in browser: `projqa` with `stats_warning`
+  (“autosave unreadable … counts … not the real project
+  size”), `snapshots_returned: 15`, `snapshots_truncated: true`.
+- Audio helper twice → one toast, visible in screenshot
+  (`02`); handbook text present (`03`).
+- 0 page errors, 0 responses ≥400. Honest: tab fallback toast
+  and project warning line checked via test pin/Node, not
+  in screenshot (wizard covers project list).
 
 ### Tests
 
-Neu `tests/test_paket_as_corrupt_indexes.py` (10 Tests):
-GVID-Index korrupt/fehlend/fehlerhafte Einträge gegen echtes
-Backend in Temp-Dirs, Legacy-Claim korrupt/fehlend/fremd,
-Summary-512er-Cap mit 513 Dateien, Mount-Marker-Log einmal,
-Projekt-Autosave/Snapshot-Cap, Audio-Helper echt unter Node
-(zwei Aufrufe → ein Toast), Wiring-Pins. Gesamtsuite:
-822 → **832 grün** (1 env-gated Skip, `unittest discover`,
-`TMPDIR` im Workspace, da `/tmp` voll war — nichts gelöscht),
-Node-Syntaxchecks aller `frontend/*.js` sauber. Ruff hier
-nicht installiert (CI prüft).
+New `tests/test_paket_as_corrupt_indexes.py` (10 tests):
+GVID index corrupt/missing/bad entries against real
+backend in temp dirs, legacy claim corrupt/missing/foreign,
+summary 512 cap with 513 files, mount marker log once,
+project autosave/snapshot cap, audio helper real under Node
+(two calls → one toast), wiring pins. Full suite:
+822 → **832 green** (1 env-gated skip, `unittest discover`,
+`TMPDIR` in workspace, `/tmp` was full — nothing deleted),
+Node syntax checks for all `frontend/*.js` clean. Ruff
+not installed here (CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. korrupter Index-/Claim-/Autosave-Dateien an echter
-Installation), Blocker 2 (DLL-Neubau), Blocker 3
-(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen,
-bewusst: Gruppen-Hierarchie, Dialog-Editor-Tiefe +
-Spawn-Katalog (brauchen Basis-Configs), Trash-/Originals-
-Rotation (Nils' Entscheidung), globale Stores (Migration),
-Mesh-Kanten-Align (Bounding-Boxes im Backend), Drag aus der
-Liste, History-Persistenz über Browser-Neustart (eigenes
-Restore-Konzept). Go/No-Go unverändert: **GO für
-Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster
-Schritt: Abschluss-Backup aktualisieren, dann Nils' Playtest
-nach `docs/PLAYTEST.md`.
+Unchanged Blocker 1 (playtest on Nils' installation, now
+incl. corrupt index/claim/autosave files on real
+installation), Blocker 2 (DLL rebuild), Blocker 3
+(version bump), Blocker 5 (GitHub CI). Still open,
+by design: group hierarchy, dialog editor depth +
+spawn catalog (need base configs), trash/originals
+rotation (Nils' decision), global stores (migration),
+mesh edge align (bounding boxes in backend), drag from the
+list, history persistence across browser restart (own
+restore concept). Go/no-go unchanged: **GO for
+alpha preparation, no-go for tag/release.** Next
+step: update final backup, then Nils' playtest
+per `docs/PLAYTEST.md`.
 
-## Paket AT: Korrupte Stores ehrlich, kein Überschreiben (20.12.2026, Nacht)
+## Package AT: Corrupt Stores Honest, No Overwrite (20.12.2026, night)
 
-### Priorisierung (ehrlich)
+### Prioritization (honest)
 
-Release-Blocker brauchen weiter Nils' Maschine (Playtest,
-Windows-DLL, GitHub-CI; Versions-Bump erst zum Release). Der
-Scan nach der nächsten Schicht stiller Fehler fand die
-Datenverlust-Klasse hinter Paket AS: korrupte Store-Dateien, die
-als leer/Defaults gelesen und beim nächsten Save überschrieben
-wurden — plus einen echten Cross-Project-Leak auf dem Lesepfad.
+Release blockers still need Nils' machine (playtest,
+Windows DLL, GitHub CI; version bump only at release). Scan
+for the next layer of silent errors found the
+data-loss class behind Package AS: corrupt store files read as
+empty/defaults and overwritten on next save —
+plus a real cross-project leak on the read path.
 
-### Umgesetzt
+### Implemented
 
-- **Korrupte Spawn-Claim-Datei leakte auf dem Lesepfad:** Paket
-  AS schloss sie nur aus dem Export aus; `GET /api/level_spawns`
-  (`backend/server.py`) zählte sie weiter als „unclaimed“ und
-  servierte den Legacy-Cache dem aktiven Projekt. Jetzt:
-  `_legacy_spawn_claim` liefert `(claim, corrupt_reason)`, nur
-  fehlende Meta (oder Meta ohne Claim) behält die Legacy-Annahme,
-  korrupt/nicht-objektförmig schließt aus + Log +
-  `legacy_spawn_claim_warning`/`warning` in der Payload (Meta-
-  Zeile zeigt die Warnung jetzt auch auf dem Parsed-Pfad), und
-  der Claim-Meta-Stat ist Teil des Response-Cache-Keys (Reparatur
-  invalidiert). **QA-Fund dabei:** Ohne `index/spawns_parsed`
-  fällt `SPAWNS_PARSED_DIR` auf den Cache-Ordner zurück — der
-  „Base“-Kandidat war dann dieselbe Legacy-Datei und umging die
-  Claim-Prüfung komplett (auch bei gültigem Fremd-Claim). Der
-  Base-Kandidat wird jetzt nur angehängt, wenn er nicht dieselbe
-  Datei ist.
-- **Korrupter Custom-Quest-Template-Store:** las sich als „keine
-  eigenen Templates“ (nur Log), der nächste Save überschrieb ihn
-  mit nur dem neuen Template. Jetzt `custom_templates_warning`
-  in der Payload + Toast beim Preset-Load, Nicht-Listen-Form ist
-  ebenfalls korrupt, Save verweigert
-  (`CUSTOM_TEMPLATES_CORRUPT`, Datei unberührt).
-- **Korrupter Custom-Quest-Item-Store:** gleiches Muster —
-  Clone/Delete überschrieben ihn, Bundle schrieb leere LTX.
-  Jetzt `store_warning` in Liste/Clone-Ergebnis, lesbarer Mirror
-  recovered benannt („recovered N item(s) from …“), ohne lesbare
-  Kopie verweigern Clone/Delete/Bundle
-  (`CUSTOM_QUEST_ITEMS_CORRUPT`, Datei unberührt).
-- **Korruptes Projekt-Manifest:** las sich still als Defaults
-  (Fake-Titel/Version/Entry-Points in der Projektliste), der
-  nächste `save_manifest` überschrieb es mit Defaults. Jetzt
-  `manifest_warning` in der Projekt-Summary + Warnzeile in der
-  Projektliste, Nicht-Objekt-Manifest loggt, `save_manifest`
-  verweigert mit benanntem Grund (POST meldet ehrlich 500 statt
-  Fake-Erfolg; Datei unberührt).
-- **Fake-ok-Fallbacks:** Fehlende Services für Custom-Items/
-  Campaign-Templates/Spawn-Katalog antworteten `ok:true` mit
-  leerer Liste — jetzt ehrlich 503 wie beim Item-Template-
-  Endpoint. Handbuch-Ehrlichkeits-Absatz erweitert.
+- **Corrupt spawn claim file leaked on read path:** Package
+  AS only excluded it from export; `GET /api/level_spawns`
+  (`backend/server.py`) still counted it as “unclaimed” and
+  served the legacy cache to the active project. Now:
+  `_legacy_spawn_claim` returns `(claim, corrupt_reason)`, only
+  missing meta (or meta without claim) keeps legacy assumption,
+  corrupt/non-object excludes + log +
+  `legacy_spawn_claim_warning`/`warning` in payload (meta
+  line shows warning now on parsed path too), and
+  claim meta stat is part of response cache key (repair
+  invalidates). **QA finding:** Without `index/spawns_parsed`
+  `SPAWNS_PARSED_DIR` falls back to cache folder — the
+  “base” candidate was then the same legacy file and bypassed
+  claim check completely (even with valid foreign claim). Base
+  candidate is now appended only if it is not the same
+  file.
+- **Corrupt custom quest template store:** read as “no
+  custom templates” (log only), next save overwrote it
+  with only the new template. Now `custom_templates_warning`
+  in payload + toast on preset load, non-list form is
+  also corrupt, save refuses
+  (`CUSTOM_TEMPLATES_CORRUPT`, file untouched).
+- **Corrupt custom quest item store:** same pattern —
+  clone/delete overwrote it, bundle wrote empty LTX.
+  Now `store_warning` in list/clone result, readable mirror
+  recovery named (“recovered N item(s) from …”), without readable
+  copy refuse clone/delete/bundle
+  (`CUSTOM_QUEST_ITEMS_CORRUPT`, file untouched).
+- **Corrupt project manifest:** read silently as defaults
+  (fake title/version/entry points in project list), next
+  `save_manifest` overwrote with defaults. Now
+  `manifest_warning` in project summary + warning line in
+  project list, non-object manifest logs, `save_manifest`
+  refuses with named reason (POST reports honest 500 instead of
+  fake success; file untouched).
+- **Fake-ok fallbacks:** Missing services for custom items/
+  campaign templates/spawn catalog answered `ok:true` with
+  empty list — now honest 503 like item template
+  endpoint. Handbook honesty section extended.
 
-### Sichtprüfung
+### Visual inspection
 
-Headless Chromium (Playwright, SwiftShader), isolierte Kopie
-der getrackten Dateien (`git archive`) außerhalb des Repos,
-kein Mount (First-Run-Wizard erwartet), korrupte Fixtures nur
-im Scratch (Legacy-Claim + Legacy-Spawns, Template-/Item-
-Store, Projekt-Manifest), Server nur 127.0.0.1:8813, danach
-beendet. Screenshots + `qa-results.json`:
+Headless Chromium (Playwright, SwiftShader), isolated copy
+of tracked files (`git archive`) outside the repo,
+no mount (first-run wizard expected), corrupt fixtures only
+in scratch (legacy claim + legacy spawns, template/item
+store, project manifest), server only 127.0.0.1:8813, then
+stopped. Screenshots + `qa-results.json`:
 `~/workspace/your_files/playtest-2026-12-20/paket-at/`.
 
-- Erster QA-Lauf fing den Same-Dir-Bypass: `foreign_spawn`
-  wurde trotz Warnung serviert → gefixt, zweiter Lauf
-  `spawn_names: []` + `legacy_spawn_claim_warning` benannt.
-- Campaign-Templates: 4 Builtins + `custom_templates_warning`,
-  Toast im Screenshot sichtbar (`02`); Custom-Items `count: 0`
-  + `store_warning`, Clone verweigert
-  (`CUSTOM_QUEST_ITEMS_CORRUPT`); `/api/projects`: `projqa` mit
-  `manifest_warning`, andere Projekte `null`.
-- Alle vier korrupten Fixtures nachher byte-identisch
-  (nichts überschrieben), Handbuch-Text vorhanden.
-- 0 Page-Errors, 0 Responses ≥400. Ehrlich: Projekt-Warnzeile
-  ist per Test-Pin geprüft, nicht im Screenshot (Wizard
-  verdeckt die Projektliste); der Toast wurde über denselben
-  `showStudioToast`-Pfad ausgelöst, den der Preset-Load nutzt.
+- First QA run caught same-dir bypass: `foreign_spawn`
+  was served despite warning → fixed, second run
+  `spawn_names: []` + `legacy_spawn_claim_warning` named.
+- Campaign templates: 4 builtins + `custom_templates_warning`,
+  toast visible in screenshot (`02`); custom items `count: 0`
+  + `store_warning`, clone refused
+  (`CUSTOM_QUEST_ITEMS_CORRUPT`); `/api/projects`: `projqa` with
+  `manifest_warning`, other projects `null`.
+- All four corrupt fixtures byte-identical after
+  (nothing overwritten), handbook text present.
+- 0 page errors, 0 responses ≥400. Honest: project warning line
+  checked via test pin, not in screenshot (wizard
+  covers project list); toast fired via same
+  `showStudioToast` path preset load uses.
 
 ### Tests
 
-Neu `tests/test_paket_at_corrupt_stores.py` (14 Tests):
-Claim fehlend/korrupt/nicht-objekt/gültig/ohne Claim gegen
-echtes Backend, Same-Dir-Bypass als Integrationstest über
-`dispatch_inprocess_request` (korrupt + Fremd-Claim servieren
-keine Spawns), Template-/Item-Store korrupt (Warnung, Save/
-Clone/Delete-Verweigerung, Datei unberührt), Mirror-Recovery
-benannt, Manifest korrupt (Summary-Warnung, Save-Verweigerung,
-Datei unberührt) + fehlendes Manifest unverändert, Wiring-Pins
-(Frontend-Warnungen, keine Fake-ok-Fallbacks). Gesamtsuite:
-832 → **846 grün** (1 env-gated Skip, `unittest discover`,
-`TMPDIR` im Workspace), Node-Syntaxchecks aller
-`frontend/*.js` sauber. Ruff hier nicht installiert
-(CI prüft).
+New `tests/test_paket_at_corrupt_stores.py` (14 tests):
+claim missing/corrupt/non-object/valid/without claim against
+real backend, same-dir bypass as integration test via
+`dispatch_inprocess_request` (corrupt + foreign claim serve
+no spawns), template/item store corrupt (warning, save/
+clone/delete refusal, file untouched), mirror recovery
+named, manifest corrupt (summary warning, save refusal,
+file untouched) + missing manifest unchanged, wiring pins
+(frontend warnings, no fake-ok fallbacks). Full suite:
+832 → **846 green** (1 env-gated skip, `unittest discover`,
+`TMPDIR` in workspace), Node syntax checks for all
+`frontend/*.js` clean. Ruff not installed here
+(CI checks).
 
-### Offene Punkte / nächster Schritt
+### Open items / next step
 
-Unverändert Blocker 1 (Playtest an Nils' Installation, jetzt
-inkl. korrupter Claim-/Template-/Item-/Manifest-Dateien an
-echter Installation), Blocker 2 (DLL-Neubau), Blocker 3
-(Versions-Bump), Blocker 5 (GitHub-CI). Weiter offen, bewusst:
-Gruppen-Hierarchie, Dialog-Editor-Tiefe + Spawn-Katalog
-(brauchen Basis-Configs), Trash-/Originals-Rotation (Nils'
-Entscheidung), globale Stores (Migration), Mesh-Kanten-Align
-(Bounding-Boxes im Backend), Drag aus der Liste,
-History-Persistenz über Browser-Neustart (eigenes
-Restore-Konzept). Go/No-Go unverändert: **GO für
-Alpha-Vorbereitung, No-Go für Tag/Release.** Nächster Schritt:
-Abschluss-Backup aktualisieren, dann Nils' Playtest nach
+Unchanged Blocker 1 (playtest on Nils' installation, now
+incl. corrupt claim/template/item/manifest files on
+real installation), Blocker 2 (DLL rebuild), Blocker 3
+(version bump), Blocker 5 (GitHub CI). Still open, by design:
+group hierarchy, dialog editor depth + spawn catalog
+(need base configs), trash/originals rotation (Nils'
+decision), global stores (migration), mesh edge align
+(bounding boxes in backend), drag from the list,
+history persistence across browser restart (own
+restore concept). Go/no-go unchanged: **GO for
+alpha preparation, no-go for tag/release.** Next step:
+update final backup, then Nils' playtest per
 `docs/PLAYTEST.md`.
+## UI Cleanup Black/Yellow (20.12.2026)
 
-## UI-Cleanup Schwarz/Gelb (20.12.2026)
+Nils' requirement: clean up UI, black/yellow like the GitHub page,
+template `frontend/assets/anomaly_studio_banner_yellow_black.png`.
+Tab view, language, features and APIs unchanged.
 
-Nils' Vorgabe: UI aufräumen, schwarz/gelb wie die GitHub-Page,
-Vorlage `frontend/assets/anomaly_studio_banner_yellow_black.png`.
-Tab-Ansicht, Sprache, Funktionen und APIs unverändert.
+- New presentation layer `frontend/studio_cleanup.css`
+  (loaded last): near-black surfaces
+  (`#050505`/`#0a0a0a`/`#111111`), signal yellow `#f7c500` only for
+  active tabs, primary actions, selection, focus and important
+  status; neutral grays for everything else. Blue/green/
+  violet action surfaces in header, 3D toolbar and
+  inspector rolled back to black/yellow/gray.
+- Banner reused: crop of yellow-black banner
+  as brand mark in header, subtle hazard line under header like in the banner.
+- Hierarchy: tabs as one grouped bar, export as sole
+  yellow primary action in header, secondary actions neutral,
+  badges/status toned down, focus rings in yellow,
+  consistent radii/spacing/scrollbars.
+- 3D toolbar now in layout flow instead of over the map
+  (no more clipped third row), scrolls when needed.
+- Console reduced from 185 px to 132 px (collapse and
+  drag unchanged), gives workspace height back.
+- Small windows: at 1024×700 narrower sidebars, tabs in
+  own scrollable row, tech-demo badge hidden,
+  toolbar limited and scrollable; desktop layout unchanged
+  in structure.
+- Verification: Playwright headless, all five tabs plus
+  1024×700 before/after under
+  `~/workspace/your_files/ui-cleanup-2026-12-20/`, 0 page errors.
+  Full suite: **846 tests green** (1 env-gated skip),
+  `node --check` for all `frontend/*.js` clean.
+- Open: some inline colors in rare dialogs/modals
+  still blue/green; duplicate undo/redo (header + inspector)
+  intentionally not removed because both workflows are used.
+  No push, no tag.
 
-- Neue Präsentationsschicht `frontend/studio_cleanup.css`
-  (als letztes Stylesheet geladen): fast schwarze Flächen
-  (`#050505`/`#0a0a0a`/`#111111`), Signalgelb `#f7c500` nur für
-  aktive Tabs, primäre Aktionen, Auswahl, Fokus und wichtige
-  Status; neutrale Grautöne für alles andere. Blaue/grüne/
-  violette Aktionsflächen im Header, in der 3D-Toolbar und im
-  Inspector auf Schwarz/Gelb/Grau zurückgeführt.
-- Banner wiederverwendet: Ausschnitt des gelb-schwarzen Banners
-  als Markenzeichen im Header, dezente Hazard-Linie unter dem
-  Header wie im Banner.
-- Hierarchie: Tabs als eine gruppierte Leiste, Export als einzige
-  gelbe Primäraktion im Header, sekundäre Aktionen neutral,
-  Badges/Status zurückgenommen, Fokus-Ringe in Gelb,
-  konsistente Radien/Abstände/Scrollbars.
-- 3D-Toolbar liegt jetzt im Layoutfluss statt über der Karte
-  (keine abgeschnittene dritte Zeile mehr), scrollt bei Bedarf.
-- Konsole von 185 px auf 132 px reduziert (Einklappen und
-  Ziehen unverändert), gibt der Arbeitsfläche Höhe zurück.
-- Kleine Fenster: bei 1024×700 schmalere Sidebars, Tabs in
-  eigener scrollbarer Zeile, Tech-Demo-Badge ausgeblendet,
-  Toolbar begrenzt und scrollbar; Desktop-Layout unverändert
-  in der Struktur.
-- Verifikation: Playwright-Headless, alle fünf Tabs plus
-  1024×700 vorher/nachher unter
-  `~/workspace/your_files/ui-cleanup-2026-12-20/`, 0 Page-Errors.
-  Volle Suite: **846 Tests grün** (1 env-gated Skip),
-  `node --check` für alle `frontend/*.js` sauber.
-- Offen: einzelne Inline-Farben in seltenen Dialogen/Modals
-  sind noch blau/grün; doppeltes Undo/Redo (Header + Inspector)
-  bewusst nicht entfernt, weil beide Arbeitsweisen genutzt
-  werden. Kein Push, kein Tag.
+## Modular Responsive UI System (20.12.2026)
 
-## Modulares responsives UI-System (20.12.2026)
+Nils' requirement: window and sizes must fit, complete
+adapted modular system for later extensions,
+responsive from 4K to 720p. Tab view, features, language
+and APIs unchanged, black/yellow design.
 
-Nils' Vorgabe: Fenster und Größen müssen passen, komplettes
-adaptiertes modulares System für spätere Erweiterungen,
-responsiv von 4K bis 720p. Tab-Ansicht, Funktionen, Sprache
-und APIs unverändert, Design schwarz/gelb.
+State (Playwright, 3840×2160 down to 640×800, all tabs):
+- At 4K font and panels felt lost (fixed 310/350 px,
+  13 px font on 3840 px width).
+- At 1280×720 only 438 px workspace height remained (header wrap
+  plus console), inspector buttons ran off to the right.
+- At 640 px width sidebars were not full width and the
+  story viewport 2882 px tall; asset tab had overflowing
+  code element at 720p.
 
-Ist-Zustand (Playwright, 3840×2160 bis 640×800, alle Tabs):
-- Bei 4K wirkten Schrift und Panels verloren (fixe 310/350 px,
-  13 px Schrift auf 3840 px Breite).
-- Bei 1280×720 blieben nur 438 px Workspace-Höhe (Header-Umbruch
-  plus Konsole), Inspector-Buttons liefen rechts aus dem Bild.
-- Bei 640 px Breite waren Sidebars nicht volle Breite und der
-  Story-Viewport 2882 px hoch; Asset-Tab hatte ein überlaufendes
-  Code-Element bei 720p.
+Implementation: new layer `frontend/studio_design_system.css`
+(loaded last), docs `docs/UI_DESIGN_SYSTEM.md`.
+- Tokens (`--ds-*`): colors, spacing, radii, shadows,
+  typography, control height, panel widths with min/max.
+- Layout primitives: app shell (100dvh), sidebar/inspector
+  (token width, resizable, inner scroll), viewport fills remainder.
+- Components: buttons, tabs, badges, inputs, lists, toolbars
+  (wrap + scroll), blueprint nodes, dialogs (viewport fit,
+  inner scroll), console height-limited.
+- Breakpoints: ≥2560 (QHD/4K, larger font/panels),
+  1920–2559, 1440–1919 standard, ≤1439 compact,
+  ≤1024 720p class (panels 215/240 px, tabs scrollable row,
+  console ≤30dvh), ≤760 stacked (panels full width,
+  viewport 52dvh).
+- Extension rules in UI docs: new panels inherit sizing,
+  scrolling and breakpoints; colors only via tokens.
 
-Umsetzung: neue Schicht `frontend/studio_design_system.css`
-(als letztes Stylesheet geladen), Doku `docs/UI_DESIGN_SYSTEM.md`.
-- Tokens (`--ds-*`): Farben, Abstände, Radien, Schatten,
-  Typografie, Control-Höhe, Panel-Breiten mit Min/Max.
-- Layout-Primitive: App-Shell (100dvh), Sidebar/Inspector
-  (Token-Breite, ziehbar, Innen-Scroll), Viewport füllt Restplatz.
-- Komponenten: Buttons, Tabs, Badges, Inputs, Listen, Toolbars
-  (umbrechen + scrollen), Blueprint-Knoten, Dialoge (Viewport-Fit,
-  Innen-Scroll), Konsole höhenbegrenzt.
-- Breakpoints: ≥2560 (QHD/4K, größere Schrift/Panels),
-  1920–2559, 1440–1919 Standard, ≤1439 kompakt,
-  ≤1024 720p-Klasse (Panels 215/240 px, Tabs scrollbare Zeile,
-  Konsole ≤30dvh), ≤760 gestapelt (Panels volle Breite,
-  Viewport 52dvh).
-- Erweiterungsregeln in der UI-Doku: neue Panels erben Sizing,
-  Scrollen und Breakpoints; Farben nur über Tokens.
-
-Verifikation: Playwright-Headless alle Tabs bei 3840×2160,
+Verification: Playwright headless all tabs at 3840×2160,
 2560×1440, 1920×1080, 1600×900, 1280×720, 640×800 plus
-Settings-Dialog bei 4K/720p, 0 Page-Errors, kein horizontaler
-Scroll im Hauptlayout (scrollWidth == Viewport-Breite),
-Screenshots `~/workspace/your_files/ui-modular-2026-12-20/`
-(before/after). Volle Suite: **851 Tests grün** (1 env-gated
-Skip, +5 neue Design-System-Tests), `node --check` sauber.
-Kein Push, kein Tag. Offen: einzelne Inline-Farben in seltenen
-JS-Dialogen sind per Token-Regeln überstimmt, aber nicht aus
-dem JS entfernt.
+settings dialog at 4K/720p, 0 page errors, no horizontal
+scroll in main layout (scrollWidth == viewport width),
+screenshots `~/workspace/your_files/ui-modular-2026-12-20/`
+(before/after). Full suite: **851 tests green** (1 env-gated
+skip, +5 new design-system tests), `node --check` clean.
+No push, no tag. Open: some inline colors in rare
+JS dialogs are overridden by token rules but not removed from
+JS.
 
-## UI-Redesign (20.12.2026)
+## UI Redesign (20.12.2026)
 
-Nach Nils' Kritik („sieht noch nicht gut aus“, Design-Vorgabe nicht zu
-streng) wurde zuerst ein Layout-Plan erstellt und dann umgesetzt:
-`frontend/studio_redesign.css`/`studio_redesign.js` als neue, rückrollbare
-Schicht. Ruhiges Graphit, Gelb sparsam, einzeilige Kopfzeile, gruppierte
-Toolbar, Inspector-Abschnitte, Konsole als Statusleiste. Tabs, Funktionen
-und APIs unverändert. Verifikation: Playwright-Screenshots aller Tabs bei
-1920×1080 und 1280×720 (`~/workspace/your_files/ui-redesign-2026-12-20/`),
-0 Page-Errors, volle Suite 851 Tests grün (1 Skip), `node --check` sauber.
-Offen: Quest-Toolbar ist noch nicht in Gruppen gegliedert, einzelne
-Inline-Farben in seltenen Dialogen bleiben überstimmt statt entfernt.
+After Nils' criticism (“still doesn't look good”, design requirement not too
+strict) a layout plan was created first then implemented:
+`frontend/studio_redesign.css`/`studio_redesign.js` as new, rollback-capable
+layer. Calm graphite, yellow sparingly, single-line header, grouped
+toolbar, inspector sections, console as status bar. Tabs, features
+and APIs unchanged. Verification: Playwright screenshots of all tabs at
+1920×1080 and 1280×720 (`~/workspace/your_files/ui-redesign-2026-12-20/`),
+0 page errors, full suite 851 tests green (1 skip), `node --check` clean.
+Open: quest toolbar not yet grouped, some
+inline colors in rare dialogs remain overridden instead of removed.
 
 
-## UI-Farbpalette Graphit/Beton/Oliv/Petrol/Amber (20.12.2026)
+## UI Color Palette Graphite/Concrete/Olive/Petrol/Amber (20.12.2026)
 
-Nils hat die Palette festgelegt: Graphit `#292D30` (Grundflächen),
-Beton `#777873` (Betonoptik/Ränder), Oliv `#51583B` (Zone/Auswahl),
-Petrol `#174B50` (Technik/Info), Amber `#C58A3A` (Primäraktion,
-Fokus, Warnung). Alle Design-Tokens und die Legacy-Inline-Farben in
-HTML/JS/CSS wurden auf diese Anker und daraus abgeleitete Abstufungen
-umgestellt; kein grelles Gelb, kein Blau/Grün/Türkis außerhalb der
-Palette (3D-Gizmo-Achsen ausgenommen). Textkontraste WCAG AA
-(Haupttext 11,1:1, Sekundär 7,0:1, Kleinsttext 5,0:1 auf Graphit).
-Tabs, Funktionen, APIs, EternalPainModding-Icon und Responsive
-4K–720p unverändert. Verifikation: Playwright-Screenshots aller Tabs
-bei 1920×1080 und 1280×720
-(`~/workspace/your_files/ui-palette-2026-12-20/`), 0 Page-Errors,
-volle Suite und `node --check` siehe Commit. Kein Push, kein Tag.
+Nils set the palette: graphite `#292D30` (base surfaces),
+concrete `#777873` (concrete look/edges), olive `#51583B` (zone/selection),
+petrol `#174B50` (tech/info), amber `#C58A3A` (primary action,
+focus, warning). All design tokens and legacy inline colors in
+HTML/JS/CSS switched to these anchors and derived shades;
+no garish yellow, no blue/green/teal outside the
+palette (3D gizmo axes excepted). Text contrast WCAG AA
+(body text 11.1:1, secondary 7.0:1, smallest text 5.0:1 on graphite).
+Tabs, features, APIs, EternalPainModding icon and responsive
+4K–720p unchanged. Verification: Playwright screenshots of all tabs
+at 1920×1080 and 1280×720
+(`~/workspace/your_files/ui-palette-2026-12-20/`), 0 page errors,
+full suite and `node --check` see commit. No push, no tag.
 
-## Quest-Toolbar-Gruppen + UI-Polish (20.12.2026)
+## Quest Toolbar Groups + UI Polish (20.12.2026)
 
-Quest-/Story-Toolbar wie die 3D-Toolbar in Gruppen gegliedert:
-Nodes, Check (Validation/Pre-Flight), Layout (Auto-Layout),
-History (Undo/Redo), Export (Export Quest, Amber-Primäraktion) und
-More-Overflow (Grid Snap, Align to Grid, Export All Custom, Quest
-Logic Guide, Item Cloner, Auto-Start, Reset Graph). Eine ruhige
-Zeile bei 1920×1080 (Labels/Badge unter 2100 px ausgeblendet),
-horizontales Scrollen bei 1280×720 wie die 3D-Toolbar. Aktive
-Zustände Oliv, Status Petrol, Primäraktion/Fokus Amber. Nur
-bestehende Knoten verschoben, keine IDs/Handler/APIs geändert,
-keine Funktion entfernt. Polish: Sub-Tab-Aktivzustand,
-Leerzustände, Disabled-/Pressed-Zustände, Abstände.
-Verifikation: Playwright alle Tabs 1920×1080 + 1280×720 inkl.
-geöffnetem More-Menü, 0 Page-Errors, Screenshots
-`~/workspace/your_files/ui-polish-2026-12-20/`; Tests und
-`node --check` siehe Commit. Kein Push, kein Tag.
-Offen: einzelne Inline-Farben in seltenen Dialogen bleiben
-überstimmt statt aus dem Code entfernt; Quest-Toolbar scrollt bei
-720p horizontal (Export/More dann per Scroll erreichbar).
+Quest/story toolbar grouped like the 3D toolbar:
+Nodes, Check (validation/pre-flight), Layout (auto-layout),
+History (undo/redo), Export (export quest, amber primary) and
+More overflow (grid snap, align to grid, export all custom, quest
+logic guide, item cloner, auto-start, reset graph). One calm
+row at 1920×1080 (labels/badge hidden below 2100 px),
+horizontal scroll at 1280×720 like the 3D toolbar. Active
+states olive, status petrol, primary/focus amber. Only
+existing nodes moved, no IDs/handlers/APIs changed,
+no feature removed. Polish: sub-tab active state,
+empty states, disabled/pressed states, spacing.
+Verification: Playwright all tabs 1920×1080 + 1280×720 incl.
+open More menu, 0 page errors, screenshots
+`~/workspace/your_files/ui-polish-2026-12-20/`; tests and
+`node --check` see commit. No push, no tag.
+Open: some inline colors in rare dialogs remain
+overridden instead of removed from code; quest toolbar scrolls horizontally at
+720p (export/More then reachable via scroll).
 
-## EXE-/Linux-Launcher-Prüfung (20.12.2026)
+## EXE/Linux Launcher Review (20.12.2026)
 
-Geprüft: `launch_anomaly_studio.sh/.bat`, native Launcher-Quellen
+Reviewed: `launch_anomaly_studio.sh/.bat`, native launcher sources
 (`tools/native_launcher_linux64.c`, `tools/native_launcher_win64.c`),
-Release-Builder (`cli/build_releases.py`), `backend/fast_cform.dll`,
+release builder (`cli/build_releases.py`), `backend/fast_cform.dll`,
 `backend/libfast_cform.so`, `backend/native/libxr_unpack.so`.
 
-Befunde:
-- **Keine `AnomalyStudio.exe` und kein `tools/win_runtime/` im Repo**
-  (gitignored, nur auf Nils' Maschine). Ein frischer Klon kann das
-  Windows-Archiv nicht bauen; der Builder meldet das ehrlich.
-  Die EXE selbst konnte hier nicht analysiert oder ausgeführt werden.
-- **`backend/fast_cform.dll` ist veraltet**: PE32+ x86-64, 150 KB,
-  aber 6 Packer-Exporte fehlen (`pack_f32_s8/u8/s16`,
+Findings:
+- **No `AnomalyStudio.exe` and no `tools/win_runtime/` in repo**
+  (gitignored, only on Nils' machine). A fresh clone cannot build
+  the Windows archive; the builder reports that honestly.
+  The EXE itself could not be analyzed or run here.
+- **`backend/fast_cform.dll` is outdated**: PE32+ x86-64, 150 KB,
+  but 6 packer exports missing (`pack_f32_s8/u8/s16`,
   `pack_indices_local_u16`, `pack_positions_u16_blocks`,
   `pack_indices_delta_varint`); `tools/build_fast_cform.py --verify`
-  schlägt fehl. Folge: Windows nutzt langsamere Legacy-Payloads.
-  Vor 0.2 auf Windows neu bauen. Linux-`.so` verifiziert OK.
-- **Linux-Archiv baut und startet**: 3,11 MB, entpackter Server
-  Smoke-Test PASS, nativer Launcher `--web` liefert HTTP 200,
-  Shell-Launcher liefert HTTP 200. GTK-Self-Test ohne Display
-  ehrlich übersprungen.
-- **Linux-Launcher ließ verwaisten Server zurück** und meldete immer
-  Exit 0; `system("xdg-open ...")` ersetzt. Gefixt: Signal-Handler
-  beendet und wartet auf Kind, Exit-Code des Servers wird propagiert.
-- **Shell-Launcher tötete fremde Prozesse** per `fuser -k` auf dem
-  Port und meldete Erfolg auch bei Health-Timeout. Gefixt: Port
-  belegt = ehrlicher Fehler, Timeout/Startabbruch = Exit 1,
-  python3/curl-Prüfung, veraltete Versionsangabe entfernt.
-- **Windows-Launcher-Quelle**: kein Fehlerdialog, Browser öffnete
-  auch bei totem Server, Port wurde zwangsüberschrieben. Gefixt:
-  MessageBox bei Startfehler, Prozess-Lebensprüfung vor Browser,
-  vorhandener Port bleibt. Weiter offen (nur auf Windows prüfbar):
-  ANSI-Pfade (`GetModuleFileNameA`, Unicode-Pfade brechen),
-  fester 1,2-s-Sleep statt Health-Check, Server läuft nach
-  Launcher-Ende als Orphan weiter, keine Signierung.
-- **Batch-Launcher** startete eine fehlende EXE kommentarlos.
-  Gefixt: Existenzprüfung mit Fehlermeldung, CRLF.
-- Native Binaries: `libxr_unpack.so` weiterhin ohne Quelle/Hash-Doku
-  (bekannt); SHA256 am 20.12.2026: fast_cform.dll
+  fails. Consequence: Windows uses slower legacy payloads.
+  Rebuild on Windows before 0.2. Linux `.so` verified OK.
+- **Linux archive builds and starts**: 3.11 MB, unpacked server
+  smoke test PASS, native launcher `--web` returns HTTP 200,
+  shell launcher returns HTTP 200. GTK self-test without display
+  honestly skipped.
+- **Linux launcher left orphan server behind** and always reported
+  exit 0; `system("xdg-open ...")` replaced. Fixed: signal handler
+  terminates and waits on child, server exit code propagated.
+- **Shell launcher killed foreign processes** via `fuser -k` on the
+  port and reported success even on health timeout. Fixed: port
+  in use = honest error, timeout/start abort = exit 1,
+  python3/curl check, stale version string removed.
+- **Windows launcher source**: no error dialog, browser opened
+  even with dead server, port was forcibly overwritten. Fixed:
+  MessageBox on start failure, process alive check before browser,
+  existing port kept. Still open (verifiable only on Windows):
+  ANSI paths (`GetModuleFileNameA`, Unicode paths break),
+  fixed 1.2 s sleep instead of health check, server runs as orphan after
+  launcher exits, no signing.
+- **Batch launcher** started missing EXE silently.
+  Fixed: existence check with error message, CRLF.
+- Native binaries: `libxr_unpack.so` still without source/hash docs
+  (known); SHA256 on 20.12.2026: fast_cform.dll
   `9a5c3ef7…ba8f`, libfast_cform.so `26cee8f9…0df3`,
   libxr_unpack.so `264d911c…eb22`.
 
-Empfehlung Release-Builds: Windows-EXE + Embedded-Runtime in CI
-bauen statt nur auf Nils' Maschine, DLL neu bauen und Export-Verify
-als Gate, Launcher signieren, Health-Check statt Sleep, Unicode-API
-im Windows-Launcher. Kein Push, kein Tag.
+Recommendation release builds: build Windows EXE + embedded runtime in CI
+instead of only on Nils' machine, rebuild DLL and export-verify
+as gate, sign launcher, health check instead of sleep, Unicode API
+in Windows launcher. No push, no tag.
 
-## SDK-Viewer-Fix (20.12.2026, Nils: „die SDK macht's halt korrekt")
+## SDK Viewer Fix (20.12.2026, Nils: “the SDK gets it right”)
 
-Umgesetzt nach `sdk-viewer-analyse-2026-12-20.md` und
+Implemented per `sdk-viewer-analyse-2026-12-20.md` and
 `viewer-regression-011-2026-12-20.md`:
 
-- **P0 Farbe:** Atlas-LUT ×1,38 und Detail-/Gebäude-LUTs entfernt,
-  sRGB-Ausgabe + ACES-Tonemapping, Editor-Lichter reduziert.
-- **P0 Ehrlichkeit:** Fehlende Atlas-Texturen sind Amber/Beton-
-  Schachbrett statt beige Tarnung, gezählt im `X-Studio-Atlas`-
-  Header und per Toast gemeldet. FPS unter 1 heißt `<1 FPS (ms)`.
-- **P0 Plain:** Echter View-Modus mit Kategorie-Farben, keine
-  Neon-Vertexfarben; Terrain-Shader-Material wird getauscht.
-- **P1 Terrain-Shader:** Farbkarte × RGBA-Maske × vier Detail-
-  Texturen im GPU-Shader mit normalisierten Gewichten statt
-  Splat-PNG-Baking (Splat bleibt Fallback ohne Terrain-Set).
-  Detail-Zuordnung ist Fallback-Default; `shaders.xr` wird noch
-  nicht geparst — ehrlich offen.
-- **P1 Alpha-Wahrheit:** `.thm`-Sidecar (Chunk 0x0812,
-  flBinaryAlpha/flHasAlpha, Detail-/Bump-Namen) schlägt die
-  Dateinamen-Heuristik, die nur noch Fallback ohne `.thm` ist.
-- **P1 Atlas:** 256-px-Kacheln (4096-px-Seiten) statt 128 px,
-  Cap-Accounting unverändert ehrlich.
-- **P2 Vegetation/LOD:** Baum-Aus­dünnung per Hartcode-Bereichen
-  und Hash entfernt — alle Bäume. MT_LOD (mtype 6) wird mit
-  Transform aufgenommen statt still verworfen. Distanz-LOD-
-  Stufen und Wind-Shader bleiben offen.
+- **P0 color:** Atlas LUT ×1.38 and detail/building LUTs removed,
+  sRGB output + ACES tonemapping, editor lights reduced.
+- **P0 honesty:** Missing atlas textures are amber/concrete
+  checker instead of beige camouflage, counted in `X-Studio-Atlas`
+  header and reported via toast. FPS below 1 means `<1 FPS (ms)`.
+- **P0 plain:** Real view mode with category colors, no
+  neon vertex colors; terrain shader material is swapped.
+- **P1 terrain shader:** Color map × RGBA mask × four detail
+  textures in GPU shader with normalized weights instead of
+  splat PNG baking (splat remains fallback without terrain set).
+  Detail mapping is fallback default; `shaders.xr` not
+  parsed yet — honestly open.
+- **P1 alpha truth:** `.thm` sidecar (chunk 0x0812,
+  flBinaryAlpha/flHasAlpha, detail/bump names) beats
+  filename heuristic, which is fallback only without `.thm`.
+- **P1 atlas:** 256 px tiles (4096 px pages) instead of 128 px,
+  cap accounting still honest.
+- **P2 vegetation/LOD:** Tree thinning via hardcoded regions
+  and hash removed — all trees. MT_LOD (mtype 6) included with
+  transform instead of silently dropped. Distance LOD
+  stages and wind shader remain open.
 
-Offen / nur mit Nils' echter Installation verifizierbar:
-Farbwirkung mit vollständigen Basis-Texturen, Detail-Texturen
-aus Basis-Anomaly (in New-Levels-Testdaten fehlen sie, Ersatz-
-farben greifen), Tower-/Baum-Texturen, FPS auf der APU.
+Open / verifiable only with Nils' real installation:
+color appearance with full base textures, detail textures
+from base Anomaly (missing in New-Levels test data, substitute
+colors apply), tower/tree textures, FPS on the APU.
 
-## NPC-/Item-Meshes im Viewer (2026-12-20)
+## NPC/Item Meshes in Viewer (2026-12-20)
 
-- Befund: Mesh-Pfade der Promzone-Basis waren korrekt, aber Basis-OGFs
-  fehlen in den New-Levels-Testdaten; Fallback war nur ein blasser
-  Drahtkäfig, die Basis wirkte leer. Lagerfeuer hatte gar keinen Mesh-Pfad
-  und fiel auf eine falsche Standard-Box zurück.
-- Fix: Sichtbare Rollen-Platzhalter (humanoide Silhouette für NPCs,
-  Kiste/Schlafsack/Werkbank/Lagerfeuer für Items) mit Rollen-Label,
-  sofort sichtbar und durch das echte OGF ersetzt, sobald es lädt.
-  Fehlende Meshes behalten Silhouette + Label statt Unsichtbarkeit.
-  Lagerfeuer nutzt jetzt `dynamics/campfires/fireplace_1.ogf`.
-- Verifikation: Screenshots `npc-item-meshes-2026-12-20/`, 878 Tests grün.
-- Offen: Echte Basis-Meshes erst mit Anomaly-Installation/Download
-  verifizierbar; Platzhalter sind Editor-Marker, keine Spiel-Assets.
+- Finding: Promzone base mesh paths were correct, but base OGFs
+  missing in New-Levels test data; fallback was only a pale
+  wire cage, base looked empty. Campfire had no mesh path
+  and fell back to wrong default box.
+- Fix: Visible role placeholders (humanoid silhouette for NPCs,
+  crate/sleeping bag/workbench/campfire for items) with role label,
+  immediately visible and replaced by real OGF once it loads.
+  Missing meshes keep silhouette + label instead of invisibility.
+  Campfire now uses `dynamics/campfires/fireplace_1.ogf`.
+- Verification: screenshots `npc-item-meshes-2026-12-20/`, 878 tests green.
+- Open: Real base meshes verifiable only with Anomaly installation/download;
+  placeholders are editor markers, not game assets.
 
-## Real-Data-Test gegen Anomaly 1.5.3 (2026-12-20)
+## Real-Data Test Against Anomaly 1.5.3 (2026-12-20)
 
-Setup: echte Installation (17 GB entpackt, MD5-verifiziert) plus
-New-Levels-Addon per Symlink-Kombination als `anomaly_path`,
-Server nur 127.0.0.1:8780, Projekt `prom_station_base`.
-Screenshots: `real-data-test-2026-12-20/` (11 Bilder).
+Setup: real installation (17 GB unpacked, MD5-verified) plus
+New-Levels addon via symlink combination as `anomaly_path`,
+server only 127.0.0.1:8780, project `prom_station_base`.
+Screenshots: `real-data-test-2026-12-20/` (11 images).
 
-- **Texturabdeckung:** Promzona Atlas missing=0 (589 Texturen,
-  3 Seiten; vorher 409/604 fehlend ohne Basisdaten). Garbage
-  (l02_garbage) missing=0 (274 Texturen, 2 Seiten). Kein
-  Schachbrett mehr in Level-Atlasen.
-- **Viewer:** Bäume grün texturiert statt grau, Terrain blass-beige
-  statt Neon, Plain klar unterscheidbar. Garbage-Bäume erst weiß,
-  nach Textur-Ladezeit grün (Screenshot zu früh = Ladezustand).
-  Stationsfläche bleibt sehr dunkel/schwarz (echte Textur, kein
-  Checker). Terrain-Details weiterhin Fallback-Defaults
-  (`shaders.xr` ungeparst).
-- **Basis-Meshes:** NPC-OGFs laden echt (stalker_neutral-Varianten
-  1,5–1,8 MB Payload), Figuren sichtbar statt Platzhalter;
-  Item-OGFs (Box, Instrument, Equipment-Case, Sleepbag) liefern
-  200. Campfire zeigt weiterhin Checker-Box in Nahaufnahme —
-  offen prüfen. Platzierte Objekte aus Distanz klein; Ringe
-  sichtbar.
-- **Performance (Headless/SwiftShader, nicht APU):** Serverstart
-  ~45 s (Indexierung 17 GB), Promzona-Geom-Payload 65 MB in
-  12,2 s kalt, Garbage 47 MB in 4,5 s, Atlas-Seiten 2,7–28,6 MB,
-  Level-Load im Browser ~47–49 s, RSS Server bis ~1,8 GB nach
-  zwei Levels. Keine Page-Errors.
-- **Bug gefunden+gefixt:** Test
-  `test_missing_smart_errors_missing_npc_does_not` war nicht von
-  lokalen Settings isoliert — mit echter Installation löste der
-  Config-Index den NPC korrekt auf und der Test fiel. Config-Index
-  im Test gemockt.
-- Offen: FPS/Farben auf Nils' APU, Campfire-Checker, schwarze
-  Stationsfläche, Basis nie in Engine gelaufen.
+- **Texture coverage:** Promzone atlas missing=0 (589 textures,
+  3 pages; before 409/604 missing without base data). Garbage
+  (l02_garbage) missing=0 (274 textures, 2 pages). No
+  checkerboard in level atlases anymore.
+- **Viewer:** Trees green textured instead of gray, terrain pale beige
+  instead of neon, plain clearly distinguishable. Garbage trees white first,
+  green after texture load time (screenshot too early = loading state).
+  Station area stays very dark/black (real texture, not
+  checker). Terrain details still fallback defaults
+  (`shaders.xr` unparsed).
+- **Base meshes:** NPC OGFs load for real (stalker_neutral variants
+  1.5–1.8 MB payload), figures visible instead of placeholders;
+  item OGFs (box, instrument, equipment case, sleepbag) return
+  200. Campfire still shows checker box in close-up —
+  open to verify. Placed objects small from distance; rings
+  visible.
+- **Performance (headless/SwiftShader, not APU):** server start
+  ~45 s (indexing 17 GB), Promzone geom payload 65 MB in
+  12.2 s cold, Garbage 47 MB in 4.5 s, atlas pages 2.7–28.6 MB,
+  level load in browser ~47–49 s, RSS server up to ~1.8 GB after
+  two levels. No page errors.
+- **Bug found+fixed:** Test
+  `test_missing_smart_errors_missing_npc_does_not` was not isolated from
+  local settings — with real installation the
+  config index resolved the NPC correctly and the test failed. Config index
+  mocked in test.
+- Open: FPS/colors on Nils' APU, campfire checker, black
+  station area, base never run in engine.
 
-## Schwarze Stationsfläche + Campfire-Checker (2026-12-20)
+## Black Station Area + Campfire Checker (2026-12-20)
 
-- **Schwarze Fläche = Loch, kein Material:** Pixel exakt
-  Szenen-Hintergrund (0x202326), texturiert und plain identisch.
-  Ursache: Geometrie-Budget. Texturen waren nach Index-Anzahl
-  absteigend sortiert; Baum-/LOD-Meshes (mtype 6/7/11) fraßen den
-  24M-Index-Cap allein (Promzona gesamt 35,4M Indizes), kleine
-  Gebäude-Texturen (roof/floor/walls) fielen komplett raus, Terrain
-  unterm Gebäude ist engine-seitig ausgeschnitten -> Hintergrund.
-  Fix: Statik (mtype 0/2) wird zuerst budgetiert, Vegetation/LOD
-  füllt den Rest; innerhalb der Klasse kleine Texturen zuerst.
-  Cap-verworfene Draws/Indizes werden jetzt in Stats/Header gezählt
-  statt nur geloggt (Atlas missing=0 kaschierte das Loch).
-- **Campfire:** Zwei Bugs. (1) Platziertes Campfire trug im State
-  ein Ecolog-NPC-Mesh: leeres `mesh` wurde per Placement-Default
-  still zu `stalker_ecolog.ogf`. Fix: explizit leeres Mesh bleibt
-  leer (Platzhalter), nur fehlender Key behält NPC-Default. Basis
-  unter kombiniertem Mount neu angewendet, State trägt jetzt
-  `dynamics/campfires/fireplace_1.ogf`. (2) Amber Checker-Box war
-  Level-Geometrie aus stale Atlas-Disk-Cache (Addon-Daten) ohne
-  Mount-Bindung, Stats meldeten trotzdem missing=0. Fix: Atlas-
-  Cache-Key enthält Mount-Version (v13), Missing-Stats als Sidecar
-  auch bei Cache-Hit ehrlich.
-- **Nebenbefund Flora-Alpha:** Einige Flora-.thm ohne Alpha-Flags
-  trotz bimodalem DDS-Cutout renderten als schwarze Karten
-  (Akazie 69 % Schwarzpixel). Flora-Name-Hint schlägt jetzt das
-  fehlende Flag, Bark/Trunk bleiben opak.
-- Tests: `tests/test_station_campfire_fix.py` (7 neu).
+- **Black area = hole, not material:** Pixels exactly
+  scene background (0x202326), textured and plain identical.
+  Cause: geometry budget. Textures were sorted by index count
+  descending; tree/LOD meshes (mtype 6/7/11) ate the
+  24M index cap alone (Promzone total 35.4M indices), small
+  building textures (roof/floor/walls) dropped entirely, terrain
+  under building cut out engine-side → background.
+  Fix: static (mtype 0/2) budgeted first, vegetation/LOD
+  fills remainder; within class small textures first.
+  Cap-discarded draws/indices now counted in stats/header
+  instead of only logged (atlas missing=0 masked the hole).
+- **Campfire:** Two bugs. (1) Placed campfire carried ecolog NPC mesh in state:
+  empty `mesh` silently became
+  `stalker_ecolog.ogf` via placement default.
+  Fix: explicitly empty mesh stays
+  empty (placeholder), only missing key keeps NPC default. Base
+  reapplied under combined mount, state now carries
+  `dynamics/campfires/fireplace_1.ogf`. (2) Amber checker box was
+  level geometry from stale atlas disk cache (addon data) without
+  mount binding, stats still reported missing=0. Fix: atlas
+  cache key includes mount version (v13), missing stats as sidecar
+  honest on cache hit too.
+- **Side finding flora alpha:** Some flora `.thm` without alpha flags
+  despite bimodal DDS cutout rendered as black cards
+  (acacia 69% black pixels). Flora name hint now sets
+  missing flag, bark/trunk stay opaque.
+- Tests: `tests/test_station_campfire_fix.py` (7 new).
   Screenshots: `station-campfire-fix-2026-12-20/`.
-- Offen: Cap verwirft weiterhin Vegetations-Geometrie bei großen
-  Levels (jetzt ehrlich gezählt); FPS/APU und Engine-Lauf der
-  Basis unverifiziert.
+- Open: cap still discards vegetation geometry on large
+  levels (now counted honestly); FPS/APU and engine run of
+  base unverified.
 
-## UI-Overlap + Listen-Navigation (20.12.2026)
+## UI Overlap + List Navigation (20.12.2026)
 
-- **Ursache Header-Overlap:** Iteration-2-Grid (`auto 1fr auto`)
-  überschrieb die ≤1024-px-Wrap-Regeln; die Auto-Spalte rechts
-  behielt Min-Content-Breite und überlappte die scrollende Nav
-  (1024×700: Project/Core/Export/EN/Tabs kollidierten).
-- **Fix:** Grid-Areas, ≤1400 px zwei Zeilen, Project-Ellipsis,
-  Export Amber primär, Icon oben links entfernt. Ultrawide-
-  Breakpoints 21:10 und 3:1 mit Panel-clamps.
-- **Listen:** Spawns (Promzone 975) Default 7 Gruppen eingeklappt
-  + 8 Chips, 0 flache Zeilen; Levels Base/Addon/Unavailable;
-  OGF/LTX Ordner-Gruppen; Quests Tasks/Conditions/Actions;
-  Dialoge ID-Präfix; Tips/Partikel Cap 100 + Show-more.
-  Platzierte Objekte bereits Suche/Gruppen/optgroup.
-- **Verifikation:** Playwright 1024×700, 1280×720, 1920×1080,
-  2560×1440 alle Tabs + 3440×1440, 0 Page-Errors, kein
-  horizontaler Scroll (scrollWidth = Viewport). Headless-
-  Screenshot-Timeouts bei Map-Canvas/5120 dokumentiert, Layout
-  per Rect-Messung geprüft. Screenshots:
+- **Header overlap cause:** Iteration-2 grid (`auto 1fr auto`)
+  overrode ≤1024 px wrap rules; right auto column kept
+  min-content width and overlapped scrolling nav
+  (1024×700: Project/Core/Export/EN/tabs collided).
+- **Fix:** grid areas, ≤1400 px two rows, project ellipsis,
+  export amber primary, icon top left removed. Ultrawide
+  breakpoints 21:10 and 3:1 with panel clamps.
+- **Lists:** Spawns (Promzone 975) default 7 groups collapsed
+  + 8 chips, 0 flat rows; levels Base/Addon/Unavailable;
+  OGF/LTX folder groups; quests tasks/conditions/actions;
+  dialogs ID prefix; tips/particles cap 100 + show-more.
+  Placed objects already search/groups/optgroup.
+- **Verification:** Playwright 1024×700, 1280×720, 1920×1080,
+  2560×1440 all tabs + 3440×1440, 0 page errors, no
+  horizontal scroll (scrollWidth = viewport). Headless
+  screenshot timeouts at map canvas/5120 documented, layout
+  checked via rect measurement. Screenshots:
   `ui-overlap-fix-2026-12-20/`.
-- Gebäude-Verstecken/Etagen (Nils-Frage, nicht gebaut):
-  machbar per Three.js-Clipping-Plane (Y-Schnitt + Slider) bzw.
-  Sichtbarkeit pro Draw-Gruppe (mtype Statik); Dach-only braucht
-  Geometrie-Klassifikation, die es noch nicht gibt.
+- Building hide/floors (Nils question, not built):
+  feasible via Three.js clipping plane (Y cut + slider) or
+  visibility per draw group (mtype static); roof-only needs
+  geometry classification that does not exist yet.
 
-## Tutorial-Shot-Fixes: Ghost-Mesh, F-Framing, Zoom (20.12.2026)
+## Tutorial Shot Fixes: Ghost Mesh, F Framing, Zoom (20.12.2026)
 
-- **Personal Box unsichtbar:** `equipment_box_01_case.ogf` ist ein
-  absichtlich unsichtbares Ghost-Mesh (`glow/glow_ghost`, Alpha 0
-  auf 100 % der Pixel, `models\model_aref`). Editor verwarf mit
-  pauschalem `alphaTest: 0.1` alle Fragmente und entfernte nach
-  "erfolgreichem" Load den Role-Placeholder. Fix: Ghost-Visuals
-  flaggen (`invisibleVisual`), Placeholder behalten, Spawn-Marker
-  nicht verstecken, OGF-Viewer/Ghost zeigen Amber-Wireframe,
-  `alphaTest` nur für aref-Shader. Engine-Mesh/Section unverändert
-  (im Spiel Interaktions-Proxy; sichtbares Prop ggf. zusätzlich).
-- **F-Framing:** Distanz aus gerenderten Objekt-Bounds + FOV statt
-  fix ~20 m; einzelnes NPC/Item rahmt jetzt bei ~4 m, Blickrichtung
-  bleibt, Mindest-Elevation gegen Boden-Level-Shots.
-- **Zoom:** Wheel-Dolly gedämpft (`zoomSpeed 0.9`), min 0.4 m /
-  max 2500 m, dynamische Near-Plane (Paket AD) hält Nahaufnahmen
-  unbeschnitten. Verifiziert: 288.4 m -> 275.4 m pro Wheel-Schritt.
-- **Auswahl:** Cage als saubere Amber-Edges (LineSegments) statt
-  Wireframe-Dreiecken, Ring Amber, Gizmo-Größe 0.85 -> 1.15,
-  OGF-Material ohne Metalness (NPCs weniger dunkel).
-- Tests: `tests/test_tutorial_shot_fixes.py` (5 neu).
-- Tutorial-Screenshots neu aufgenommen (Shot-Plan), PDF erst nach
-  Nils' Abnahme. Offen: NPC-T-Pose (kein Bone-Posing), Basis nie
-  in Engine gelaufen, FPS/APU unverifiziert.
+- **Personal box invisible:** `equipment_box_01_case.ogf` is an
+  intentionally invisible ghost mesh (`glow/glow_ghost`, alpha 0
+  on 100% of pixels, `models\model_aref`). Editor discarded with
+  blanket `alphaTest: 0.1` all fragments and removed role
+  placeholder after “successful” load. Fix: flag ghost visuals
+  (`invisibleVisual`), keep placeholder, do not hide spawn marker,
+  OGF viewer/ghost show amber wireframe,
+  `alphaTest` only for aref shader. Engine mesh/section unchanged
+  (in-game interaction proxy; visible prop possibly separate).
+- **F framing:** Distance from rendered object bounds + FOV instead of
+  fixed ~20 m; single NPC/item now frames at ~4 m, view direction
+  unchanged, minimum elevation against ground-level shots.
+- **Zoom:** Wheel dolly damped (`zoomSpeed 0.9`), min 0.4 m /
+  max 2500 m, dynamic near plane (Package AD) keeps close-ups
+  unclipped. Verified: 288.4 m → 275.4 m per wheel step.
+- **Selection:** Cage as clean amber edges (LineSegments) instead of
+  wireframe triangles, ring amber, gizmo size 0.85 → 1.15,
+  OGF material without metalness (NPCs less dark).
+- Tests: `tests/test_tutorial_shot_fixes.py` (5 new).
+- Tutorial screenshots retaken (shot plan), PDF only after
+  Nils' approval. Open: NPC T-pose (no bone posing), base never
+  run in engine, FPS/APU unverified.
 
-## Merc-Basis + lebendiges Promzone-Ökosystem (20.12.2026)
+## Merc Base + Living Promzone Ecosystem (20.12.2026)
 
-- Standort prom_12 „Gas station" (-17.5,-28.7,-334.5), 381,8 m
-  südlich der Stationsbasis. Kollisionsprüfung gegen New Levels
-  0.53: Redemption nutzt prom_1/5/6/7/8/10/15, prom_12 wird von
-  keiner Quest/Dialog/Script referenziert; 35 eigene
-  `prom_merc_*`-IDs gegen 8.401 externe IDs, 0 Kollisionen.
-  Registrierung additiv DLTX, keine Datei überschrieben.
-- Basis: Commander/Medic/Trader/Wachen/Fighter/Patrouille
-  (Route Tankstelle → Wagon Camp → Mitte → Stations-Außenposten),
-  4 wiederholbare Quests, Dialoge EN/RU, Fraktion killer.
-- Ökosystem Garbage-Dichte (normaler PC, nicht APU-optimiert):
-  Simulations-Squads prom_11 (Bandit vs. Loner, Hangar-Muster),
-  prom_12 (Merc), prom_13/14 (Radar, umkämpft), Roaming-Props
-  killer=1, Mutanten-Lairs unverändert. Respawn per Simulation.
-- Export-Gate grün (88 Referenzen, 0 unaufgelöst), 18 Dateien,
-  MO2-Zip deterministisch. Doku `docs/promzone-merc-base.md`.
-- Offen ehrlich: nie in Engine gelaufen, DLTX-Merge/beh-Langroute/
-  Fraktions-Relationen/Balancing unverifiziert, Playtest ab 25.12.
+- Location prom_12 “Gas station” (-17.5,-28.7,-334.5), 381.8 m
+  south of station base. Collision check against New Levels
+  0.53: Redemption uses prom_1/5/6/7/8/10/15, prom_12 referenced by
+  no quest/dialog/script; 35 own
+  `prom_merc_*` IDs against 8,401 external IDs, 0 collisions.
+  Registration additive DLTX, no file overwritten.
+- Base: commander/medic/trader/guards/fighter/patrol
+  (route gas station → wagon camp → center → station outpost),
+  4 repeatable quests, dialogs EN/RU, faction killer.
+- Ecosystem garbage density (normal PC, not APU-optimized):
+  simulation squads prom_11 (bandit vs loner, hangar pattern),
+  prom_12 (merc), prom_13/14 (radar, contested), roaming props
+  killer=1, mutant lairs unchanged. Respawn via simulation.
+- Export gate green (88 references, 0 unresolved), 18 files,
+  MO2 zip deterministic. Docs `docs/promzone-merc-base.md`.
+- Open honestly: never run in engine, DLTX merge/beh long route/
+  faction relations/balancing unverified, playtest from 25.12.

@@ -111,11 +111,11 @@ class TestPlaytestDoc(unittest.TestCase):
         for needle in ("Nobara", "Paths & Settings",
                        "Save & Validate All Paths", "promzona",
                        "build_promzone_base.py", "prom_station_base_mo2.zip",
-                       "FPS", "Vokzal", "Shpal", "Fehler melden",
-                       "Ergebnis-Tabelle", "127.0.0.1"):
+                       "FPS", "Vokzal", "Shpal", "## 8. Report bugs",
+                       "| Scene | Level | FPS |", "127.0.0.1"):
             self.assertIn(needle, text)
         # Honest limits, no fake success claims.
-        self.assertIn("noch nie in der Engine gelaufen", text)
+        self.assertIn("never run in the engine", text)
 
     def test_gate_requires_playtest_doc(self):
         gate = (ROOT / "cli" / "release_gate_check.py").read_text(encoding="utf-8")

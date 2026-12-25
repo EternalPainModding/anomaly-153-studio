@@ -1,407 +1,128 @@
-# Release-Checkliste v0.2.0-alpha (Stand Paket AT, 20.12.2026)
+# Release checklist v0.2.0-alpha (Package AT baseline, 20 Dec 2026)
 
-Ehrlicher Stand: **No-Go für Tag/Release, bis die Blocker unten
-abgehakt sind.** Code, Tests und Doku sind vorbereitet
-(Branch `refactor/phase1-6-hardening`, kein Push/Tag ohne Nils'
-Abnahme). Diese Liste ist die Arbeitsgrundlage für Nils und den
-Release-Gang; Befunde und Messungen stehen in `docs/AUDIT.md`
-(Pakete A–AT).
+Honest status: **No-go for tag/release until the blockers below are checked off.** Code, tests, and docs are prepared on branch `cursor/v020-alpha-release-prep-ee6c` (no push/tag without Nils’ sign-off). This list is the working basis for Nils and the release pass; findings and measurements are in `docs/AUDIT.md` (Packages A–AT).
 
-## Offene Blocker
+**Current development version:** `v0.2.0-alpha` — `pyproject.toml` `0.2.0a0`, `cli/build_releases.py` `VERSION = "v0.2.0-alpha"`. In-tree version strings were bumped on the prep branch; **CHANGELOG rename, git tag, and published GitHub assets** remain for release time.
 
-1. **Playtest an Nils' echter Anomaly-Installation** (hier lief
-   alles nur gegen Addon-Testdaten ohne Basis-Configs, 0
-   Kampagnen/Dialoge). Konkrete Schritte unten.
-2. **`fast_cform.dll` (Windows) neu bauen.** Die eingecheckte DLL
-   stammt aus v0.1.0 und exportiert nur `build_cform_multilayer`,
-   `extract_level_geom_draws` und `find_nearest_ai_node` — **keine**
-   Packer. Windows serviert damit aktuell die Legacy-Payloads
-   GEO2/CFRM (Promzone-Größenordnung 239 + 111 MB statt GEO5/CFR4
-   79 + 50 MB). Die Fallbacks sind getestet, aber die Ersparnis
-   kommt erst mit neuer DLL. Build-Skript seit Paket R:
-   `python tools/build_fast_cform.py --target windows`
-   (MSVC x64 Native Tools oder MinGW `x86_64-w64-mingw32-gcc`,
-   auch als Cross-Compile von Linux). Das Skript baut in eine
-   Temp-Datei, pinnt die Exporte per generierter `.def` auf
-   exakt die neun Einstiegspunkte (`build_cform_multilayer`,
-   `extract_level_geom_draws`, `find_nearest_ai_node` +
-   `pack_f32_s8`, `pack_f32_u8`, `pack_f32_s16`,
-   `pack_indices_local_u16`, `pack_positions_u16_blocks`,
-   `pack_indices_delta_varint`) und ersetzt die DLL erst nach
-   bestandener Export-/x64-Verifikation (pure Python, kein
-   objdump nötig; `--verify backend/fast_cform.dll` prüft eine
-   vorhandene DLL — die eingecheckte fällt ehrlich durch).
-   Auf der Paket-R-Maschine war keine Windows-Toolchain
-   vorhanden (kein MinGW/MSVC, Clang ohne Windows-Headers), die
-   DLL ist also **noch nicht neu gebaut**; nach dem Bau auf
-   Windows Smoke-Test: Level laden, Payload-Stats müssen
-   GEO5/CFR4 zeigen.
-3. **Versions-Bump** an allen Stellen (Liste unten), erst zum
-   Release-Zeitpunkt, damit README-Downloads nicht auf
-   nicht existierende Assets zeigen.
-4. **Archive bauen + verifizieren:** Linux ist seit Paket T
-   erledigt (`--linux-only`, Archiv gebaut + verifiziert + Smoke,
-   siehe AUDIT Paket T); Windows-EXE/Runtime weiter nur auf Nils'
-   Maschine, danach Release-Gate gegen eine isolierte Instanz.
-5. **CI auf GitHub grün** (Push/PR): lokal ist nur
-   Python 3.12/Linux verifiziert, die Windows-/3.10-/3.11-Matrix
-   nicht.
+## Open blockers
 
-Erledigt seit Paket AT: korrupte Stores ehrlich, kein Überschreiben — korrupte Legacy-Spawn-Claim-Datei leakt auch auf dem Level-Load-Lesepfad nicht mehr ins aktive Projekt (`legacy_spawn_claim_warning`, ausgeschlossen; QA-Fund: Same-Dir-Parsed-Fallback umging die Claim-Prüfung komplett), korrupte Custom-Quest-Template-/Quest-Item-Stores und korruptes Projekt-Manifest werden benannt (`custom_templates_warning`/`store_warning`/`manifest_warning` + UI-Warnung/Toast) und Save/Clone/Delete/Bundle verweigern statt leer/Defaults drüberzuschreiben, Service-missing-Fallbacks sind ehrlich 503 statt Fake-ok-Leerliste. Suite 846 grün.
-Erledigt seit Paket AS: korrupte Index-/Meta-Dateien ehrlich — korrupte Legacy-Spawn-Claim-Datei zählt nicht mehr als „unclaimed“ und landet nicht im Export des aktiven Projekts (Warnung `SPAWN_OVERRIDE_LEGACY_META_CORRUPT`, ausgeschlossen), korrupter GVID-Index meldet `gvid_index_status`/`gvid_unavailable_reason` statt still GVID 0 (fehlerhafte Einträge gezählt übersprungen statt Crash), Export-Gate nennt den `l01_escape`-Fallback bei unlesbarem aktivem Level, Spawns-Summary nennt ihren 512er-Cap (`truncated_files`), korruptes Projekt-Autosave flaggt die Counts (`stats_warning` + Warnzeile) statt 0, Snapshot-15er-Cap benannt, korrupter VFS-Mount-Marker loggt den Remount einmal, Play-Mode-Audio- und Tab-Switch-Fehler toasten einmal statt still. Suite 832 grün.
-Erledigt seit Paket AR: ehrlicher MO2-PIE-Sync — der Live-Mod-Sync schluckt Schreibfehler/fehlende `modlist.txt` nicht mehr per `except: pass`, während die UI „Teleport hook synchronized“ behauptete (Payload `mo2_synced`/`mo2_sync_error`, Meta „NOT synchronized“ + Toast, Launch bei Sync-Fehler verweigert statt stale Teleport-Hook); fehlgeschlagene Placed-/Ghost-Modelle toasten einmal statt still Wireframe-Käfig/Ring zu bleiben; Pointer-Lock-Verweigerung im Play-Mode nennt den Drag-Look-Fallback; Gizmo-World/Local-Pref läuft über den Storage-Helfer (Session-only-Toast statt stillem Vergessen). Suite 822 grün.
-Erledigt seit Paket AQ: Storage-feste Prefs + geloggte Stille — blockiertes/volles Browser-Storage tötet die UI nicht mehr (Sprach-Init, Inspector-Breite, Play-in-Engine-Prefs über gemeinsamen `studioStorageGet/Set`-Helfer, ein „session only“-Toast pro Session, auch wenn der erste Fehler vor dem Toast-System anfällt), OGF-Texturliste nennt ihren 30er-Cap (`textures_total`/`textures_truncated`), korrupte Spawn-Summary-Dateien loggen statt still 0 zu zählen, sechs `except: pass`-Stellen (VFS-Textur-Lookup/-Dekodierung, Textur-/Atlas-Cache-Schreiben, Terrain-Maske, Export-Gate-Templates, Hot-Reload-Config-Clear, OGF-VFS-Ensure) loggen jetzt den Grund. Suite 817 grün.
-Erledigt seit Paket AP: ehrliche Teil-Loads/Caps/Storage — `level.geom`/`level.ai`-Fehler beim Level-Load werden klassifiziert (404 = wirklich fehlend, nur Meta-Notiz; Netzwerk/5xx/invalid = Meta-Notiz + „Level partially loaded“-Toast, AI-Sampling gezählt) statt als „plain/0 AI“ durchzugehen, korrupte Partikel-Preset-Datei wird benannt (`custom_overrides_warning`) statt still zu verschwinden, Meta-Autosave speichert trotz werfendem Browser-Backup ins Backend (Toast einmal, Toggle „session only“), Quest-Bind-Dropdown nennt seinen 400-Spawn-Cap und behält den gebundenen Spawn, Typecheck-Toast zählt Fehlerzeilen über dem 5er-Cap. Suite 812 grün.
-Erledigt seit Paket AO: ehrliche Placed-/Pick-/Grass-/Modell-Fehler — Placed-Objects-Refresh toastet „may be stale“ statt Objekte des vorigen Levels stehen zu lassen, Gizmo-Commit rollt bei Netzwerk-/Non-JSON-Fehler auf die alte Position zurück, Delete/Quest-3D-Pick nennen Netzwerkfehler (Pick bleibt aktiv), Grass-Toggle nennt den Revert-Grund, fehlende Spawn-Modelle/Texturen toasten einmal statt nur Konsole, Wire-/QA-Logs laufen über den ehrlichen Append. Suite 801 grün.
-Erledigt seit Paket AN: ehrlicher Stale-/Silent-State — fehlgeschlagener Startup-Settings-Check öffnet den First-Run-Wizard nicht mehr als wäre nichts konfiguriert (Netzwerkfehler nicht mehr still), Custom-OGF-Import meldet Datei-/Netzwerk-/Non-JSON-Fehler („nothing was imported“, Button während Import deaktiviert) statt unbehandelter Rejection, SDK07-Inspect zeigt Ladezeile + Netzwerkfehler statt altem Item, Console-Poll toastet einmal pro Ausfall („may be stale“) + Recovery und nicht aufgezeichnete Log-Einträge werden benannt, Play-HUD löscht AI-Node bei Fehler/keinem Node statt stale ID (Race-Guard gegen alte Responses), Atlas-/Splat-Texturfehler toasten einmal pro Load statt nur Browser-Konsole, fehlgeschlagenes Undo-History-Seeding wird getoastet. Suite 795 grün.
-Erledigt seit Paket AM: ehrliche Overview-/Listen-/Check-/Export-/Settings-Fehler — Level-Overview-Fehler sagt nicht mehr „keine Level, Pfad setzen“, OGF-/LTX-Listen und Quest-Overview/Presets/Partikel-Katalog verkleiden Backend-Fehler nicht als Leerstand/Null-Counts/„kein Katalog“, Spawn-Check und Lua-Simulation toasten kein „undefined PASS“ mehr, Lua-Regeneration und beide DB0-Exporte melden Fehler statt still/„Compiling…“ stehen zu lassen, Ordner-Picker (inkl. ehrlicher 250er-Fußnote mit exakter Zahl), nativer Browse-Fallback, Importable-Mods-Liste, Sprach-Save und Projekt-Badge („Project: ?“ statt stale Name) sprechen. Suite 788 grün.
-Erledigt seit Paket AL: ehrliche Loads/Saves — ein fehlgeschlagener Kampagnen-/Dialog-Load (`ok:false`/Netzwerk) wird nicht mehr als leerer Graph scharf geschaltet (Reset behauptete Erfolg, nächster Edit hätte leer über echt gespeichert), sondern behält den vorherigen Graphen samt Identität und toastet den Grund; Quest-Template-/Node-/Tip-Saves, Quest-Item-Spawn, Partikel-Preset und Zone-Director-Save melden Fehler mit Backend-Grund statt still zu scheitern (letzter `alert()`-Fallback weg); Director-Entities ohne `level.ai` bekommen LVID/GVID 0 statt erfundener 1, Eden-Level-Sync meldet Fehler und retryt; Landscape-Schritte/SDK07 lassen kein „Loading…“/Null-Render stehen. Suite 780 grün.
-Erledigt seit Paket AK: ehrliche Fehler statt Fake-Erfolg — Graph-Autosave stirbt bei einem Netzwerkfehler nicht mehr still für immer (Toast + Retry beim nächsten Edit), Live-Validierung zeigt bei Backend-Ausfall „Validation: unavailable“ statt eines stale „OK“ und retryt, Copy-Buttons (Launch-Command, Snippets, Console-Log, Lua-Script) behaupten „copied“ erst nach erfolgreichem Clipboard-Write, die letzten nativen `confirm()`-Dialoge (Multi-Delete, LTX-Override-Delete) sind In-App-Dialoge (Cancel fokussiert, Esc = Cancel, Namen als Text). Fund dabei: Cache-Registry behält jetzt alle Invalidatoren (eine doppelt geladene Modulinstanz stahl sonst die Registrierung) und der AJ-Test schreibt nicht mehr ins echte Repo. Suite 771 grün.
-Erledigt seit Paket AJ: Single-Quest-Export nutzt dasselbe Mod-Archiv-Panel wie Export-All (Name/Version/Autor editierbar, Vorschau, Warnungen; vorher hartcodiert).
-Erledigt seit Paket AI: letzte `prompt()`-Flows weg — Mod-Archiv-Panel (Name/Version/Autor editierbar statt hartcodiert, Vorschau des exakten `exports/<name>_v<version>.zip` inkl. Sanitizing-Ansage, leerer Name verweigert, Button während Export deaktiviert, Netzwerkfehler + Backend-Warnungen ehrlich in der Statuszeile; Single-Quest-Export meldet Fehler jetzt statt still zu scheitern) + Kamera-Bookmarks per Namensfeld (Save/Delete view, Duplikate verweigert, Cap 100/80, Storage-Fehler ehrlich gemeldet; Löschen ging vorher gar nicht). Im Frontend kein `prompt(` mehr.
-Erledigt seit Paket AH: Per-Objekt-Hide/Solo/Show-All (Placement-Panel, persistiert, ein Undo-Schritt, versteckte Objekte `[hidden]` in der Liste + Zähler, still exportiert, Kopien starten sichtbar) + Level-Load-Abbrechen (Cancel-Button während des Loads, AbortController auf den vier Daten-Fetches, ehrlicher Abbruch-Zustand mit Save-Sperre; gestartete Textur-Builds werden verworfen statt abgebrochen) + Quest-Item-Cloner als Panel statt drei `prompt()`-Dialogen (Vorschau der exakten Section/String-ID, leere Section verweigert, Replace wird angesagt; Bug-Fund: Anzeigename landete als `inv_name` in LTX/XML, jetzt `st_<section>_name`).
-Erledigt seit Paket AG: Plain-Texturmodus (Layers-Menü,
-Level-Geometrie/Spawn-OGFs/platzierte Objekte ohne Texturen,
-exakter Restore, Marker/Ringe/Ghost ehrlich ausgenommen,
-spät geladene Materialien joinen den Modus) + Gizmo
-World/Local (Toolbar-Select, im Browser gemerkt, Scale
-bleibt immer lokal und wird so beschriftet) + Clipboard-
-Persistenz (Copy überlebt Browser-Neustart per localStorage,
-`story_id` nie gespeichert, Restore nur validiert mit
-Backend-Caps, Storage-Fehler ehrlich im Toast).
-Erledigt seit Paket AF: History-Panel im Map-Inspector (eine
-History sichtbar: Kind + Label, Undo neueste/Redo nächste
-zuerst, Klick springt dorthin, erste Verweigerung stoppt den
-Jump und der Toast nennt applied/requested ehrlich; max. 30
-Zeilen pro Richtung mit Fußnote) + Eden-RMB-Fly (RMB halten =
-Mouse-Look, WASD/QE fliegen, Shift schnell; ohne RMB behalten
-W/E/S/Q ihre Gizmo-Bedeutung; RMB ist jetzt Fly statt Pan,
-Pan bleibt Ctrl/Cmd+LMB — HUD/Handbuch sagen es).
-Erledigt seit Paket AE: Copy/Paste platzierter Objekte
-(Ctrl+C/Ctrl+V + Buttons; Clipboard überlebt den
-Level-Wechsel, Paste ins aktuelle Level mit Move-Δ-Offset,
-atomar, ein Undo-Schritt, gesperrte Zielgruppe verweigert
-ganz; `story_id` geleert, Clipboard-AI-IDs werden nie
-gelesen — LVID/GVID starten bei 0 und werden an der
-Paste-Position neu gebunden, `ai_ids_missing` meldet
-ehrlich, wie viele ohne frische IDs blieben) + Select All
-(Ctrl+A, respektiert Suche/Gruppenfilter und nennt
-gefiltert-vs-gesamt) + letzte stille Trunkierungen
-(Partikel-Liste 300, SDK-0.7-Liste 250 mit Fußnote/
-Leerzustand; Graph-Validierung sah still nur die ersten
-2000 Spawns, jetzt alle).
-Erledigt seit Paket AD: Array-Platzierung (N zusätzliche
-Kopien pro selektiertem Objekt, je einen Move-Δ-Schritt
-weiter, atomar, ein Undo-Schritt, Lock verweigert ganz,
-Null-Schritt/Spanne/Count ehrlich verweigert, story_id auf
-Kopien geleert) + Duplicate-/Array-Kopien binden LVID/GVID
-an ihrer Position neu (vorher erbten sie die AI-IDs der
-Quelle, auch bei großem Offset; Rebind-Zahl ehrlich in
-Toast/Log) + Spawn-Liste (350) und Patrouillen (400)
-trunkieren nicht mehr still (Fußnote/Meta mit exakten
-Zahlen) + dynamische Kamera-Near-Plane (Übersicht ~1 m,
-Nahinspektion 0,05 m statt Clipping).
-Erledigt seit Paket AC: Align/Distribute für Multi-Select
-(Align ≥ 2 auf Min/Mean/Max der Achse, Distribute ≥ 3
-gleichmäßig zwischen den Extremen, Endpunkte bleiben;
-Objekt-Ursprung, keine Mesh-Kanten-Behauptung; atomar, ein
-Undo-Schritt, Lock verweigert ganz, No-op ohne Undo) +
-Hover-Highlight im 3D-Editor (platzierte Objekte/Spawns:
-Tooltip + bernsteinfarbener Ring, erster auflösbarer Hit
-gewinnt, Patrol-Tooltip war toter Code und geht jetzt;
-Hover löscht bei Leave/Place-Modus/Gizmo-Drag) +
-Multi-Selektierte violett statt unsichtbar-selektiert und
-F rahmt die ganze Auswahl statt sie auf den Primary zu
-reduzieren.
-Erledigt seit Paket AB: echter AI-Node-Snap (die alte
-„Vertex/AI-Snap“-Checkbox war ein 0,7-m-Raster-Fake ohne
-AI-Daten; jetzt bewegt Ground (G) die Auswahl auf den
-nächsten echten `level.ai`-Node, max. 10 m, Toast nennt
-Node-ID/Distanz, ohne `level.ai`/off-navmesh ehrliche
-Verweigerung ohne Bewegung; Python-Fallback-Scanner liest
-v13-Records jetzt korrekt und liefert die GVID wie nativ).
-Erledigt seit Paket AA: Scale-Ehrlichkeit (geprüft: Engine-
-Spawn/Lua hat kein Scale-Muster — kein Fake-Export, kein
-Multi-Scale; stattdessen Warnbox im Placement-Panel mit
-exakter Zahl, Lua-Warnung + Script-Header, Export-Gate trägt
-`PLACED_SCALE_NOT_EXPORTABLE`, Scale-Bounds 0,05–20).
-Erledigt seit Paket Z: Pivot-Rotation für Multi-Select
-(„Rotate Selected“ dreht die Auswahl atomar um ihr
-Zentrum, Höhe unverändert, Yaw dreht mit und wird auf
-(−180, 180] normalisiert, ein Undo-Schritt, Lock
-verweigert ganz; Scale bleibt bewusst Einzelobjekt, weil
-`scale` nicht im Lua-Export landet); veraltete
-Multi-Select-Texte korrigiert; leeres Δ-/Winkel-Feld ist
-keine stille 0 mehr; `group_move` nutzt die gemeinsamen
-Validierungs-Helper.
-Erledigt seit Paket Y: Gruppen-Multi-Delete/-Duplicate
-(Multi-Select atomar löschen mit Bestätigung/ein Undo-Schritt
-bzw. mit Move-Δ als Kopier-Offset duplizieren; Kopien frische
-IDs/Namen, `story_id` auf Kopien geleert, Kopien werden die
-Auswahl; Lock verweigert ganz).
-Erledigt seit Paket X: Gruppen-Multi-Move (Multi-Select per
-ΔX/ΔY/ΔZ atomar verschieben, ein Undo-Schritt, Lock verweigert
-ganz); Config-Index liest LTX-Overrides mit höchster Priorität
-und wird bei LTX-Save/Delete/Restore geleert; `config_index`
-und `spawn_data` in der zentralen Cache-Registry;
-Generations-Guard deckt auch `import_mod`/`export_db0`.
-Erledigt seit Paket W: LTX-Diff-Ansicht Override vs.
-Pre-Edit-Snapshot in der UI (Legacy-Overrides ohne Snapshot
-ehrlich als „Diff unavailable“ statt Fake-Diff gegen den
-Mount-Cache; Anzeige-/Eingabe-Caps mit exakten Counts);
-Trash-/Originals-Größen in API + Sidebar sichtbar (Rotation
-bleibt Nils' Entscheidung, nichts wird auto-gelöscht).
-Erledigt seit Paket V: LTX-Override-Liste/-Löschen/-Undo in der
-UI (Soft-Delete in Projekt-Trash, Pre-Edit-Snapshot stellt den
-Mount-Cache exakt zurück, Legacy-Overrides ehrlich markiert);
-`.bak`-Backups hängen das Suffix an statt es zu ersetzen (keine
-Kollision mehr, Autosave-Backup jetzt `state_latest.json.bak`).
-Erledigt seit Paket U: LTX-Editor-Edits sind Projekt-Overrides
-und landen im .db0-/MO2-Export (vorher still nur im Mount-Cache);
-Endnutzer-Archiv schlank (keine tests/.github/AUDIT/Builder,
-Linux 1,32 MB/106 Einträge, Verifikation lehnt Dev-Dateien ab);
-Native-Packer verweigern ungedeckte Counts (Segfault-Fund).
-Erledigt seit Paket T: Playtest-Anleitung `docs/PLAYTEST.md` +
-FPS-Anzeige im Editor + Linux-Archiv-Build/Verify ohne
-Windows-Runtime + CI-Schritte lokal simuliert (Ruff 0.17.8, Gate,
-Node, Python-3.10-Grammatik-Test; echte 3.10/3.11/Windows-Legs
-erst in GitHub-CI). Erledigt seit Paket M: Scope-Entscheidung Preview-Panels
-(Paket N, ehrlich als Preview gekennzeichnet), Geom-Payload
-GEO5 und Batch-Mounts (Paket Q), zlib verworfen + DLL-Build-
-Skript + Security-Audit (Paket R), Gesamt-QA-Endabnahme
-QA-01–QA-18 alle PASS (zwei kleine Funde S-01/S-02 gefixt)
-und Promzone-Basis-Endabnahme inkl. MO2-Zip (Paket S,
-Tabelle in `docs/AUDIT.md`).
+1. **Playtest on Nils’ real Anomaly install** (here everything ran only against add-on test data without base configs, 0 campaigns/dialogs). Concrete steps below.
+2. **Rebuild `fast_cform.dll` (Windows).** The checked-in DLL is from v0.1.0 and exports only `build_cform_multilayer`, `extract_level_geom_draws`, and `find_nearest_ai_node` — **not** the packers. Windows therefore currently serves legacy GEO2/CFRM payloads (Promzone-scale ~239 + 111 MB instead of GEO5/CFR4 79 + 50 MB). Fallbacks are tested, but the size win needs the new DLL. Build script since Package R: `python tools/build_fast_cform.py --target windows` (MSVC x64 Native Tools or MinGW `x86_64-w64-mingw32-gcc`, including cross-compile from Linux). The script builds to a temp file, pins exports via a generated `.def` to exactly nine entry points (`build_cform_multilayer`, `extract_level_geom_draws`, `find_nearest_ai_node` + `pack_f32_s8`, `pack_f32_u8`, `pack_f32_s16`, `pack_indices_local_u16`, `pack_positions_u16_blocks`, `pack_indices_delta_varint`) and replaces the DLL only after export/x64 verification passes (pure Python, no `objdump` needed; `--verify backend/fast_cform.dll` checks an existing DLL — the checked-in one fails honestly). On the Package R machine there was no Windows toolchain (no MinGW/MSVC, Clang without Windows headers), so the DLL is **not rebuilt yet**; after building on Windows smoke-test: load a level, payload stats must show GEO5/CFR4.
+3. **Version bump** at all sites (list below). **Done in-tree on the prep branch** for dev strings; **CHANGELOG section + tag + download assets** stay aligned with the actual GitHub release moment so README downloads do not point at non-existent assets.
+4. **Build + verify archives:** Linux done since Package T (`--linux-only`, archive built + verified + smoke, see AUDIT Package T); Windows EXE/runtime still only on Nils’ machine, then run release gate against an isolated instance.
+5. **GitHub CI green** (push/PR): locally only Python 3.12/Linux verified, not the Windows / 3.10 / 3.11 matrix.
 
-Nicht blocker für eine Alpha: flache Gruppen, Functor-Gates nur
-markiert statt evaluiert, RU experimentell, Kaltstart-Rest
-(Erst-Materialisierung aus den `.db0`), zlib-Payload-Sektionen
-(Decoder ist synchron; siehe AUDIT Paket Q).
+Done since Package AT: honest corrupt stores, no silent overwrite — corrupt legacy spawn-claim file no longer leaks into the active project on the level-load read path either (`legacy_spawn_claim_warning`, excluded; QA finding: same-dir parsed fallback bypassed claim check entirely), corrupt custom quest template / quest-item stores and corrupt project manifest are named (`custom_templates_warning` / `store_warning` / `manifest_warning` + UI warning/toast) and save/clone/delete/bundle refuse instead of overwriting with empty/defaults; service-missing fallbacks are honest 503 instead of fake-ok empty lists. Suite 846 green.
 
-## Playtest an Nils' Installation (Blocker 1)
+Done since Package AS: honest corrupt index/meta files — corrupt legacy spawn-claim file no longer counts as “unclaimed” and does not land in the active project’s export (warning `SPAWN_OVERRIDE_LEGACY_META_CORRUPT`, excluded); corrupt GVID index reports `gvid_index_status` / `gvid_unavailable_reason` instead of silent GVID 0 (bad entries counted and skipped instead of crash); export gate names the `l01_escape` fallback when the active level is unreadable; spawns summary names its 512 cap (`truncated_files`); corrupt project autosave flags counts (`stats_warning` + warning line) instead of 0; snapshot 15-cap named; corrupt VFS mount marker logs remount once; Play Mode audio and tab-switch errors toast once instead of silently. Suite 832 green.
 
-Ausführliche Schritt-für-Schritt-Anleitung: **`docs/PLAYTEST.md`**
-(inkl. FPS-Tabelle, MO2-Zip, Melde-Vorlage, Ergebnis-Tabelle).
-Kurzliste zur Abnahme unten. Vorher: Backup der
-Installation/MO2-Profile, Studio aus dem Branch starten, Server
-nur lokal.
+Done since Package AR: honest MO2 PIE sync — live mod sync no longer swallows write errors / missing `modlist.txt` via `except: pass` while the UI claimed “Teleport hook synchronized” (payload `mo2_synced` / `mo2_sync_error`, meta “NOT synchronized” + toast, launch refused on sync error instead of stale teleport hook); failed placed/ghost models toast once instead of staying on wireframe cage/ring silently; Play Mode pointer-lock denial names the drag-look fallback; gizmo world/local pref goes through the storage helper (session-only toast instead of silent forget). Suite 822 green.
 
-- [ ] Studio startet, Setup erkennt Anomaly-/MO2-Pfad, Level-Liste
-      zeigt Basis- + Addon-Level mit echten Zahlen (keine
-      Fake-Counts).
-- [ ] Ein Basis-Level und Promzone laden: Texturen mit
-      Basis-Texturen sichtbar, keine Löcher/Risse, Ladezeit und
-      FPS auf der Ryzen-5-5600G-APU notieren (hier nur
-      SwiftShader-Software-Rendering, keine FPS-Aussage möglich).
-- [ ] Objekt platzieren, Snap-to-Ground, verschieben, Undo/Redo,
-      löschen; Platzier-Höhe plausibel.
-- [ ] Kampagnen-Graph: öffnen, ändern, Autosave, Reload
-      (Restore), **Reset Graph…** auf frischen Config-Stand,
-      Ctrl+Z stellt wieder her.
-- [ ] Dialog-Graph-Reset und Custom-Graph neben echter Kampagne.
-- [ ] Gruppen: Multi-Assign, Hide/Lock, Persistenz nach Reload;
-      Multi-Move (ΔX/ΔY/ΔZ) mit mehreren Objekten + Undo,
-      Lock verweigert den ganzen Move; Multi-Delete +
-      Multi-Duplicate (Kopien ausgewählt, `story_id` geleert);
-      Pivot-Rotation (Rotate Selected, z. B. 90°) — im Spiel
-      prüfen, ob die Objekte wie im Viewport gedreht stehen
-      (Yaw-Vorzeichen Engine vs. Editor). Scale: Objekt
-      skalieren (Warnbox im Panel), exportieren
-      (Export-Warnung `PLACED_SCALE_NOT_EXPORTABLE`), in-game
-      spawnt es mit Scale 1 (Engine hat kein Scale).
-      AI-Node Snap (G) an echtem Level: Objekt nahe am
-      Navmesh snappt auf den Node (Toast: ID/Distanz),
-      weit off-navmesh ehrliche Verweigerung.
-      Align/Distribute: 4+ Objekte selektieren (violette
-      Ringe, Primary grün), Align X/Centre + Distribute X
-      (Endpunkte bleiben), Undo; Hover über Objekt/Spawn
-      zeigt Tooltip + bernsteinfarbenen Ring; F rahmt die
-      ganze Auswahl, Selektion bleibt bestehen.
-      Array: Objekt selektieren, Move Δ als Schritt (z. B.
-      2/0/0), Array copies 3, **Array Selected** → 3 Kopien
-      in Reihe, Kopien selektiert, Toast nennt AI-Rebind-
-      Zahl; Schritt 0/0/0 verweigert ehrlich. Spawn-Liste
-      an Promzone: Fußnote „Showing first 350 of …“ statt
-      stillem Ende; Kamera ganz nah ans Objekt (kein
-      Clipping) und Übersicht (kein Z-Fighting).
-      Copy/Paste: Ctrl+A (Select All), Ctrl+C, Move Δ als
-      Offset, Ctrl+V → Kopien selektiert, Toast nennt
-      AI-Rebind-Zahl, `story_id` auf Kopien leer; Level
-      wechseln und erneut Ctrl+V → Basis im anderen Level,
-      Toast nennt Quell-Level.
-      Hide/Solo/Cancel/Cloner: 3 Objekte selektieren,
-      **Hide Selected** (Liste zeigt `[hidden]` + Zähler,
-      Export enthält sie weiter), **Solo Selected** auf ein
-      verstecktes Objekt, **Show All**. Kaltstart-Load eines
-      großen Levels mit **Cancel load** abbrechen (Meta sagt
-      Abbruch + Save-Sperre, danach Level normal laden).
-      **Item Cloner** im Quest-Tab: Panel statt Prompts,
-      Vorschau prüfen, klonen, in-game Name des Items prüfen
-      (`st_<section>_name`), erneut klonen → Replace-Ansage.
-      Ehrliche Fehler/Dialoge: **Delete Selected** mit 2+
-      Objekten → In-App-Dialog (Cancel fokussiert, Esc bricht
-      ab, Objekte bleiben), erneut + **Delete** → weg, Ctrl+Z
-      zurück. Console-**Copy**-Button → „copied“ nur bei
-      Erfolg. Backend kurz stoppen, Graph editieren →
-      Autosave-Toast „Graph not saved … retry“, Badge
-      „Validation: unavailable“ (kein stale OK); Backend
-      wieder starten, editieren → speichert/validiert wieder.
-      Ehrliche Fehlerbilder (Paket AM): Backend stoppen,
-      Studio neu laden → Overview-Toast „backend error, not an
-      empty installation“ (kein „Pfad setzen“), Projekt-Badge
-      „Project: ? (backend error)“. Backend starten, dann
-      **Spawn & Load Check** und **Export .db0** bei gestopptem
-      Backend → Log nennt den Fehler („not a PASS“/„Nothing
-      was packed“), kein „undefined PASS“, kein stehendes
-      „Compiling…“. Settings → **Navigator** bei gestopptem
-      Backend → Fehlerpanel mit Retry; Ordner mit >250
-      Unterordnern → Fußnote „Showing first 250 of N“.
-      Ehrlicher Stale-State (Paket AN): Backend stoppen,
-      Studio neu laden → Settings-Toast „wizard not opened“
-      (kein First-Run-Wizard), Console-Toast einmal
-      „may be stale“, nach Start „connection restored“.
-      Custom-OGF-Import + SDK07-Inspect bei gestopptem
-      Backend → ehrliche Fehlermeldung statt Stille/altem
-      Inhalt; Play-HUD-AI-Node „—“ ohne Node/Backend.
-      Ehrliche Placed-/Pick-/Grass-Fehler (Paket AO): Backend
-      stoppen, Level laden → „Placed objects … may be stale“;
-      Gizmo-Drag loslassen → „Transform failed … restored“,
-      Objekt zurück an alter Position; Delete → „Delete
-      failed“, Objekt bleibt; Quest-3D-Pick → Banner „nothing
-      was placed; click terrain to retry“; Grass-Toggle →
-      Toast mit Grund, Toggle OFF; fehlende Spawn-Modelle/
-      Texturen → ein Toast statt nur Konsole.
-      Ehrliche Teil-Loads (Paket AP): Level ohne
-      `level.geom`/`level.ai` laden → Meta-Zeile nennt es
-      („no level.geom …“/„no level.ai …“, AI-Sampling
-      gezählt); Backend während des Loads stoppen →
-      „Level partially loaded“-Toast statt stillem Plain/0-AI.
-      Quest-Node an Spawn >400 binden → Bind-Dropdown nennt
-      den Cap und behält den gebundenen Spawn.
-      Storage-feste Prefs (Paket AQ): Browser-Storage
-      blockieren (privater Modus/Seiten-Einstellung) → Studio
-      lädt komplett, ein Toast „Browser storage unavailable …
-      session only“, Sprache/Inspector-Breite/PIE-Prefs gelten
-      nur für die Session.
-      Ehrlicher PIE-Sync (Paket AR): Play-in-Engine gegen echtes
-      MO2 → „Teleport hook synchronized“ nur bei echtem Sync;
-      `modlist.txt` des Profils umbenennen (nicht löschen) bzw.
-      MO2-Ordner schreibschützen → Meta „NOT synchronized“ +
-      Toast mit Grund, **Launch** verweigert statt stale Hook;
-      danach zurückbenennen → Sync geht wieder. Objekt mit
-      fehlendem Mesh platzieren → Käfig-Toast einmal pro Level;
-      Pointer-Lock im Play-Mode verweigern (Esc + sofort wieder
-      Play) → Toast nennt Drag-Look.
-      Ehrliche Loads/Saves (Paket AL): Backend stoppen,
-      Kampagne wechseln → Toast „could not be loaded …
-      previous graph kept“, alter Graph bleibt und speichert
-      nach Backend-Start weiter. Zone Director: Entity auf
-      Level ohne `level.ai` setzen → Toast, LVID/GVID 0
-      (nicht 1); **Compile & Save Campaign** bei gestopptem
-      Backend → „was NOT saved“-Toast. Quest-Node-**Save**
-      bei gestopptem Backend → Statuszeile nennt den Grund.
-      Mod-Archiv/Bookmarks: **Export All Custom (.zip)** →
-      Panel, Name/Version ändern, Vorschau-Dateiname prüfen,
-      exportieren (Warnungen in der Statuszeile?), Zip in MO2
-      installieren. Kamera-Bookmark: Name eintippen, **Save
-      view**, wegbewegen, Eintrag wählen (Sprung zurück),
-      gleicher Name → Verweigerung, **Delete view**.
-      Plain/Gizmo/Clipboard: Layers-Menü → **Plain (no
-      textures)** an echter Level-Textur (Gebäude/Terrain/
-      Spawns flach, Marker farbig), aus → Texturen exakt
-      zurück. Gizmo-Select **Local** an gedrehtem Objekt
-      (Achsen drehen mit), Browser neu starten → Local und
-      kopiertes Clipboard (Ctrl+C vorher) sind noch da,
-      Ctrl+V pastet. History-Panel (rechter Inspector, aufklappen): Einträge
-      mit Kind/Label, Klick auf älteren Eintrag springt
-      dorthin (Toast nennt Schrittzahl), Redo-Zeile springt
-      zurück. Kamera: RMB halten + Maus = Look, WASD/QE
-      fliegen (Shift schnell), Loslassen stoppt; W ohne RMB
-      bleibt Gizmo-Move; Pan per Ctrl+LMB-Drag.
-- [ ] Config-Index gegen echte Configs (Treffer für bekannte
-      Sections/Items), Quest-Blueprint-Validierung ohne Softlock.
-- [ ] LTX-Tab an echten Basis-Configs: Datei editieren + Save
-      (Override erscheint in der Liste), **Diff**-Button zeigt
-      die Änderung gegen das Pre-Edit-Original, Delete + Undo;
-      Export enthält die Datei als `gamedata/configs/<rel>`.
-- [ ] Promzone-Basis: Export in Testordner/MO2, im Spiel laden,
-      Bahnhof-Basis + Quests in-game prüfen
-      (`docs/promzone-base.md`).
-- [ ] Export-Gate: fehlerhafter Export wird ehrlich abgelehnt,
-      kein Fake-Erfolg.
-- [ ] Kaltstart nach Cache-Löschen (`.studio_cache` umbenennen,
-      nicht löschen): Core-Mount + Level-Mount + Atlas-Zeit
-      notieren, Fortschrittsanzeige ehrlich (Phase/Sekunden/
-      ausstehende Texturen, kein Fake-Prozentwert).
+Done since Package AQ: storage-resilient prefs + logged silence — blocked/full browser storage no longer kills the UI (language init, inspector width, play-in-engine prefs via shared `studioStorageGet/Set` helper, one “session only” toast per session, even when the first error happens before the toast system exists); OGF texture list names its 30 cap (`textures_total` / `textures_truncated`); corrupt spawn summary files log instead of silently counting 0; six `except: pass` sites (VFS texture lookup/decode, texture/atlas cache write, terrain mask, export-gate templates, hot-reload config clear, OGF VFS ensure) now log the reason. Suite 817 green.
 
-## Versions-Bump v0.1.1-alpha → v0.2.0-alpha (Blocker 3)
+Done since Package AP: honest partial loads/caps/storage — `level.geom` / `level.ai` errors on level load are classified (404 = truly missing, meta note only; network/5xx/invalid = meta note + “Level partially loaded” toast, AI sampling counted) instead of proceeding as “plain/0 AI”; corrupt particle preset file is named (`custom_overrides_warning`) instead of vanishing silently; meta autosave still saves to backend when browser backup throws (toast once, “session only” toggle); quest bind dropdown names its 400-spawn cap and keeps the bound spawn; typecheck toast counts error lines above the 5 cap. Suite 812 green.
 
-- [ ] `frontend/index.html`: Titel/Badge/Handbook-Version.
-- [ ] Backend-Strings: `backend/db0_vfs.py` (Docstring +
-      Creator-Zeile), `backend/native_desktop_app.py`,
-      `backend/settings_service.py`, `backend/v010_core_service.py`
-      (Docstring, Generated-by, `sdk_version` `0.1.1-alpha` →
-      `0.2.0-alpha`), `cli/anomaly_db_tool.py`.
-- [ ] `cli/build_releases.py`: `VERSION` (Asset-Namen folgen).
-- [ ] Release-Gate-Assert in `cli/release_gate_check.py` prüfen.
-- [ ] `pyproject.toml`: `0.1.1a0` → `0.2.0a0`.
-- [ ] `README.md`: Titel, Download-Links, Feature-/Status-Abschnitt
-      (Unreleased → Release), `DISCLAIMER.md`, `INSTALL_STANDALONE.md`
-      falls Versionsbezug.
-- [ ] `CHANGELOG.md`: `[Unreleased]` → `[v0.2.0-alpha]` mit Datum.
-- [ ] `launch_anomaly_studio.sh` / `.bat`: Versionsausgabe.
-- [ ] Danach Volltext-Suche `v0.1.1` / `0.1.1a0`: Treffer nur noch
-      in Historie (CHANGELOG-Altsektionen, AUDIT).
+Done since Package AO: honest placed/pick/grass/model errors — placed-objects refresh toasts “may be stale” instead of leaving the previous level’s objects; gizmo commit rolls back to old position on network/non-JSON failure; delete/quest 3D pick name network errors (pick stays active); grass toggle names the revert reason; missing spawn models/textures toast once instead of console only; wire/QA logs use honest append. Suite 801 green.
 
-## Archive + Gate (Blocker 4)
+Done since Package AN: honest stale/silent state — failed startup settings check no longer opens the first-run wizard as if nothing were configured (network errors not silent anymore); custom OGF import reports file/network/non-JSON errors (“nothing was imported”, button disabled during import) instead of unhandled rejection; SDK 0.7 inspect shows loading line + network error instead of stale item; console poll toasts once per outage (“may be stale”) + recovery and unrecorded log entries are named; Play HUD clears AI node on error/no node instead of stale ID (race guard against old responses); atlas/splat texture errors toast once per load instead of browser console only; failed undo-history seeding is toasted. Suite 795 green.
 
-- [ ] `fast_cform.dll` neu (Blocker 2), `libfast_cform.so` aktuell
-      (Paket P/Q, keine neuen C-Symbole in Q).
-- [ ] Windows: `AnomalyStudio.exe` + `tools/win_runtime/`
-      (gitignored, nur lokal) bereitstellen.
-- [x] Linux: `python3 cli/build_releases.py --linux-only
-      --out-dir <außerhalb Repo>` (Paket T, deterministisch,
-      verifiziert inkl. entpacktem Server-Smoke-Test; seit Paket U
-      schlank ohne Dev-Dateien, erneut gebaut + verifiziert).
-- [ ] Windows bzw. beide: `python3 cli/build_releases.py` (baut +
-      verifiziert beide Archive deterministisch aus getrackten
-      Dateien; braucht Windows-Launcher + Embedded-Runtime).
-- [ ] `python3 cli/release_gate_check.py` (statisches Gate, auch
-      in CI) und `--full-qa` nur gegen eine isolierte
-      Wegwerf-Instanz (Mutationen brauchen
-      `ANOMALY_STUDIO_QA_MUTATING=1` + Nicht-Default-Base-URL).
-- [ ] Archive entpacken, Smoke-Test: Start, Level laden, Export.
-- [ ] Keine Spieldaten/Testdaten im Archiv (Gate prüft
-      Asset-Endungen/Symlinks; Builder packt nur Allowlist).
+Done since Package AM: honest overview/list/check/export/settings errors — level overview error no longer says “no levels, set path”; OGF/LTX lists and quest overview/presets/particle catalog do not dress backend errors as empty/null counts/“no catalog”; spawn check and Lua simulation no longer toast “undefined PASS”; Lua regeneration and both DB0 exports report errors instead of silent/“Compiling…”; folder picker (including honest 250 footnote with exact count), native browse fallback, importable-mods list, language save, and project badge (“Project: ?” instead of stale name) speak up. Suite 788 green.
 
-## CI + Veröffentlichung (Blocker 5)
+Done since Package AL: honest loads/saves — failed campaign/dialog load (`ok:false`/network) no longer arms an empty graph (reset claimed success, next edit would have saved empty over real data); instead keeps the previous graph and identity and toasts the reason; quest template/node/tip saves, quest-item spawn, particle preset, and zone-director save report errors with backend reason instead of failing silently (last `alert()` fallback gone); director entities without `level.ai` get LVID/GVID 0 instead of invented 1; Eden level sync reports errors and retries; landscape steps/SDK 0.7 do not leave “Loading…”/null render. Suite 780 green.
 
-- [ ] Branch pushen / PR öffnen, CI-Matrix
-      (Linux/Windows × Python 3.10–3.12) grün.
-- [ ] Tag `v0.2.0-alpha` erst nach Nils' Abnahme, Release-Notes
-      aus CHANGELOG, Archive anhängen, Download-Links prüfen.
-- [ ] Backup des Release-Stands (Git-Bundle + Archive) ablegen.
+Done since Package AK: honest errors instead of fake success — graph autosave no longer dies silently forever on one network error (toast + retry on next edit); live validation shows “Validation: unavailable” on backend outage instead of stale “OK” and retries; copy buttons (launch command, snippets, console log, Lua script) claim “copied” only after successful clipboard write; last native `confirm()` dialogs (multi-delete, LTX override delete) are in-app dialogs (Cancel focused, Esc = cancel, names as text). Finding: cache registry now keeps all invalidators (one doubly loaded module instance had stolen registration) and the AJ test no longer writes to the real repo. Suite 771 green.
 
-## Abschluss-Backup aktualisieren (Paket S, vorbereitet)
+Done since Package AJ: single-quest export uses the same mod archive panel as Export All (name/version/author editable, preview, warnings; previously hardcoded).
 
-Das Nacht-Backup `~/workspace/backups/anomaly-studio-20261220-012654/`
-ist der Stand von 01:26 Uhr (vor Paketen B–S). Nach dem letzten
-Commit der Nacht ein neues Backup daneben legen (altes nicht
-überschreiben, nichts löschen):
+Done since Package AI: last `prompt()` flows gone — mod archive panel (name/version/author editable instead of hardcoded, preview of exact `exports/<name>_v<version>.zip` including sanitizing message, empty name refused, button disabled during export, network errors + backend warnings honest in status line; single-quest export reports errors instead of failing silently) + camera bookmarks via name field (save/delete view, duplicates refused, cap 100/80, storage errors reported honestly; delete did not work before). No `prompt(` left in the frontend.
 
-- [ ] Neues Verzeichnis `~/workspace/backups/anomaly-studio-<Zeitstempel>/`.
-- [ ] Git-Bundle aller lokalen Branches:
-      `git bundle create <backup>/anomaly-studio-all-branches.bundle --all`
-      (kein Push/Tag; `experimental`/`dev`/Cursor werden nur
-      mitgebündelt, nicht übernommen).
-- [ ] Dokumente kopieren: `docs/AUDIT.md`,
-      `docs/RELEASE_CHECKLIST.md`, `docs/promzone-base.md`,
-      QA-Bericht und Nachtplan aus `~/workspace/your_files/`.
-- [ ] Branch-/HEAD-Stand notieren (`git branch -vv`, HEAD-Hash
-      muss der Nacht-Endstand sein) in `branches-head.txt`.
-- [ ] `SHA256SUMS` über alle Backup-Dateien erzeugen.
-- [ ] Verifizieren: `git bundle verify` gegen das Repo und
-      Restore-Probe (`git clone <bundle> <wegwerf-ziel>`,
-      HEAD + Testlauf-Smoke), Original unverändert.
-- [ ] Keine Spieldaten/Testdaten im Backup (nur Bundle + Doku);
-      Größen und Prüfsummen im Abschlussbericht nennen.
+Done since Package AH: per-object hide/solo/show-all (placement panel, persisted, one undo step, hidden objects `[hidden]` in list + counter, still exported silently, copies start visible) + cancel level load (cancel button during load, AbortController on the four data fetches, honest abort state with save lock; started texture builds discarded not aborted) + quest item cloner as panel instead of three `prompt()` dialogs (preview of exact section/string ID, empty section refused, replace announced; bug: display name landed as `inv_name` in LTX/XML, now `st_<section>_name`).
+
+Done since Package AG: plain texture mode (layers menu, level geometry/spawn OGFs/placed objects without textures, exact restore, markers/rings/ghost honestly excluded, late-loaded materials join the mode) + gizmo world/local (toolbar select, remembered in browser, scale always local and labeled so) + clipboard persistence (copy survives browser restart via localStorage, `story_id` never stored, restore only validated with backend caps, storage errors honest in toast).
+
+Done since Package AF: history panel in map inspector (one history visible: kind + label, undo newest/redo next first, click jumps there, first refusal stops jump and toast names applied/requested honestly; max 30 lines per direction with footnote) + Eden RMB fly (hold RMB = mouse-look, WASD/QE fly, Shift fast; without RMB W/E/S/Q keep gizmo meaning; RMB is now fly not pan, pan stays Ctrl/Cmd+LMB — HUD/handbook say so).
+
+Done since Package AE: copy/paste placed objects (Ctrl+C/Ctrl+V + buttons; clipboard survives level change, paste into current level with move-Δ offset, atomic, one undo step, locked target group refused entirely; `story_id` cleared, clipboard AI IDs never read — LVID/GVID start at 0 and rebind at paste position, `ai_ids_missing` reports honestly how many lacked fresh IDs) + select all (Ctrl+A, respects search/group filter and names filtered vs total) + last silent truncations (particle list 300, SDK 0.7 list 250 with footnote/empty state; graph validation silently saw only first 2000 spawns, now all).
+
+Done since Package AD: array placement (N extra copies per selected object, each one move-Δ step further, atomic, one undo step, lock refuses entirely, zero step/span/count refused honestly, `story_id` cleared on copies) + duplicate/array copies rebind LVID/GVID at their position (previously inherited source AI IDs even with large offset; rebind count honest in toast/log) + spawn list (350) and patrols (400) no longer truncate silently (footnote/meta with exact numbers) + dynamic camera near plane (overview ~1 m, close inspection 0.05 m instead of clipping).
+
+Done since Package AC: align/distribute for multi-select (align ≥ 2 on min/mean/max of axis, distribute ≥ 3 evenly between extremes, endpoints stay; object origin, no mesh-edge claim; atomic, one undo step, lock refuses entirely, no-op without undo) + hover highlight in 3D editor (placed objects/spawns: tooltip + amber ring, first resolvable hit wins, patrol tooltip was dead code and works now; hover clears on leave/place mode/gizmo drag) + multi-selected violet instead of invisibly selected and F frames whole selection instead of reducing to primary.
+
+Done since Package AB: real AI node snap (old “vertex/AI snap” checkbox was a 0.7 m grid fake without AI data; now ground (G) moves selection to nearest real `level.ai` node, max 10 m, toast names node ID/distance, without `level.ai`/off-navmesh honest refusal with no movement; Python fallback scanner reads v13 records correctly and returns GVID like native).
+
+Done since Package AA: scale honesty (verified: engine spawn/Lua has no scale pattern — no fake export, no multi-scale; instead warning box in placement panel with exact value, Lua warning + script header, export gate carries `PLACED_SCALE_NOT_EXPORTABLE`, scale bounds 0.05–20).
+
+Done since Package Z: pivot rotation for multi-select (“Rotate Selected” rotates selection atomically around its center, height unchanged, yaw rotates and normalizes to (−180, 180], one undo step, lock refuses entirely; scale stays single-object on purpose because `scale` is not in Lua export); outdated multi-select copy corrected; empty Δ/angle field is no longer silent 0; `group_move` uses shared validation helpers.
+
+Done since Package Y: group multi-delete/duplicate (multi-select delete atomically with confirm/one undo step; duplicate with move-Δ as copy offset; copies fresh IDs/names, `story_id` cleared on copies, copies become selection; lock refuses entirely).
+
+Done since Package X: group multi-move (multi-select move by ΔX/ΔY/ΔZ atomically, one undo step, lock refuses entirely); config index reads LTX overrides at highest priority and clears on LTX save/delete/restore; `config_index` and `spawn_data` in central cache registry; generation guard also covers `import_mod` / `export_db0`.
+
+Done since Package W: LTX diff view override vs pre-edit snapshot in UI (legacy overrides without snapshot honest “Diff unavailable” instead of fake diff against mount cache; display/input caps with exact counts); trash/originals sizes visible in API + sidebar (rotation stays Nils’ decision, nothing auto-deleted).
+
+Done since Package V: LTX override list/delete/undo in UI (soft-delete to project trash, pre-edit snapshot restores mount cache exactly, legacy overrides marked honestly); `.bak` backups append suffix instead of replacing (no more collision, autosave backup now `state_latest.json.bak`).
+
+Done since Package U: LTX editor edits are project overrides and land in .db0 / MO2 export (previously silent mount cache only); end-user archive slim (no tests/.github/AUDIT/builder, Linux 1.32 MB/106 entries, verification rejects dev files); native packers refuse uncovered counts (segfault finding).
+
+Done since Package T: playtest guide `docs/PLAYTEST.md` + FPS display in editor + Linux archive build/verify without Windows runtime + CI steps simulated locally (Ruff 0.17.8, gate, Node, Python 3.10 grammar test; real 3.10/3.11/Windows legs only in GitHub CI). Done since Package M: scope decision preview panels (Package N, honestly labeled preview), geom payload GEO5 and batch mounts (Package Q), zlib rejected + DLL build script + security audit (Package R), full QA sign-off QA-01–QA-18 all PASS (two small findings S-01/S-02 fixed) and Promzone base sign-off including MO2 zip (Package S, table in `docs/AUDIT.md`).
+
+Not blockers for an alpha: flat groups, functor gates marked not evaluated, RU experimental, cold-start remainder (first materialization from `.db0`), zlib payload sections (decoder is synchronous; see AUDIT Package Q).
+
+## Playtest on Nils’ install (blocker 1)
+
+Step-by-step guide: **`docs/PLAYTEST.md`** (FPS table, MO2 zip, report template, results table). Short acceptance list below. First: backup install/MO2 profile, start Studio from the branch, server local only.
+
+- [ ] Studio starts, setup detects Anomaly/MO2 path, level list shows base + add-on levels with real counts (no fake counts).
+- [ ] Load a base level and Promzone: textures visible with base textures, no holes/tears, note load time and FPS on Ryzen 5 5600G APU (here only SwiftShader software rendering, no FPS claim possible).
+- [ ] Place object, snap-to-ground, move, undo/redo, delete; placement height plausible.
+- [ ] Campaign graph: open, edit, autosave, reload (restore), **Reset Graph…** to fresh config state, Ctrl+Z restores.
+- [ ] Dialog graph reset and custom graph beside a real campaign.
+- [ ] Groups: multi-assign, hide/lock, persistence after reload; multi-move (ΔX/ΔY/ΔZ) with several objects + undo, lock refuses whole move; multi-delete + multi-duplicate (copies selected, `story_id` cleared); pivot rotation (Rotate Selected, e.g. 90°) — in-game check objects rotated like viewport (yaw sign engine vs editor). Scale: scale object (warning in panel), export (export warning `PLACED_SCALE_NOT_EXPORTABLE`), in-game spawns at scale 1 (engine has no scale). AI node snap (G) on a real level: object near navmesh snaps to node (toast: ID/distance), far off-navmesh honest refusal. Align/distribute: select 4+ objects (violet rings, primary green), align X/centre + distribute X (endpoints stay), undo; hover over object/spawn shows tooltip + amber ring; F frames whole selection, selection preserved. Array: select object, move Δ as step (e.g. 2/0/0), array copies 3, **Array Selected** → 3 copies in a row, copies selected, toast names AI rebind count; step 0/0/0 refused honestly. Spawn list on Promzone: footnote “Showing first 350 of …” instead of silent end; camera very close (no clipping) and overview (no z-fighting). Copy/paste: Ctrl+A, Ctrl+C, move Δ as offset, Ctrl+V → copies selected, toast names AI rebind, `story_id` empty on copies; change level and Ctrl+V again → paste in other level, toast names source level. Hide/solo/cancel/cloner: select 3 objects, **Hide Selected** (list shows `[hidden]` + counter, export still includes them), **Solo Selected** on a hidden object, **Show All**. Cold-start load of a large level with **Cancel load** (meta says abort + save lock, then load level normally). **Item Cloner** in quest tab: panel not prompts, check preview, clone, in-game item name (`st_<section>_name`), clone again → replace message. Honest errors/dialogs: **Delete Selected** with 2+ objects → in-app dialog (Cancel focused, Esc aborts, objects remain), again + **Delete** → gone, Ctrl+Z back. Console **Copy** → “copied” only on success. Stop backend briefly, edit graph → autosave toast “Graph not saved … retry”, badge “Validation: unavailable” (no stale OK); restart backend, edit → saves/validates again. Honest error surfaces (Package AM): stop backend, reload Studio → overview toast “backend error, not an empty installation” (not “set path”), project badge “Project: ? (backend error)”. Start backend, then **Spawn & Load Check** and **Export .db0** with backend stopped → log names error (“not a PASS”/“Nothing was packed”), no “undefined PASS”, no stuck “Compiling…”. Settings → **Navigator** with backend stopped → error panel with retry; folder with >250 subfolders → footnote “Showing first 250 of N”. Honest stale state (Package AN): stop backend, reload Studio → settings toast “wizard not opened” (no first-run wizard), console toast once “may be stale”, after start “connection restored”. Custom OGF import + SDK 0.7 inspect with backend stopped → honest error not silence/stale content; Play HUD AI node “—” without node/backend. Honest placed/pick/grass errors (Package AO): stop backend, load level → “Placed objects … may be stale”; release gizmo drag → “Transform failed … restored”, object back at old position; delete → “Delete failed”, object remains; quest 3D pick → banner “nothing was placed; click terrain to retry”; grass toggle → toast with reason, toggle OFF; missing spawn models/textures → one toast not console only. Honest partial loads (Package AP): load level without `level.geom`/`level.ai` → meta line names it (“no level.geom …”/“no level.ai …”, AI sampling counted); stop backend during load → “Level partially loaded” toast not silent plain/0-AI. Bind quest node to spawn >400 → bind dropdown names cap and keeps bound spawn. Storage-resilient prefs (Package AQ): block browser storage (private mode/site setting) → Studio loads fully, one toast “Browser storage unavailable … session only”, language/inspector width/PIE prefs session-only. Honest PIE sync (Package AR): play-in-engine against real MO2 → “Teleport hook synchronized” only on real sync; rename profile `modlist.txt` (not delete) or make MO2 folder read-only → meta “NOT synchronized” + toast with reason, **Launch** refused not stale hook; rename back → sync works again. Place object with missing mesh → cage toast once per level; deny pointer lock in Play Mode (Esc + Play again) → toast names drag-look. Honest loads/saves (Package AL): stop backend, switch campaign → toast “could not be loaded … previous graph kept”, old graph remains and saves after backend start. Zone director: entity on level without `level.ai` → toast, LVID/GVID 0 (not 1); **Compile & Save Campaign** with backend stopped → “was NOT saved” toast. Quest node **Save** with backend stopped → status line names reason. Mod archive/bookmarks: **Export All Custom (.zip)** → panel, change name/version, check preview filename, export (warnings in status line?), install zip in MO2. Camera bookmark: type name, **Save view**, move away, pick entry (jump back), same name → refused, **Delete view**. Plain/gizmo/clipboard: layers menu → **Plain (no textures)** on a real level texture (building/terrain/spawns flat, markers colored), off → textures back exactly. Gizmo select **Local** on rotated object (axes rotate with), restart browser → local and copied clipboard (Ctrl+C before) still there, Ctrl+V pastes. History panel (right inspector, expand): entries with kind/label, click older entry jumps there (toast names step count), redo row jumps back. Camera: hold RMB + mouse = look, WASD/QE fly (Shift fast), release stops; W without RMB stays gizmo-move; pan via Ctrl+LMB drag.
+- [ ] Config index against real configs (hits for known sections/items), quest blueprint validation without softlock.
+- [ ] LTX tab on real base configs: edit file + save (override appears in list), **Diff** shows change vs pre-edit original, delete + undo; export contains file as `gamedata/configs/<rel>`.
+- [ ] Promzone base: export to test folder/MO2, load in game, verify station base + quests in-game (`docs/promzone-base.md`).
+- [ ] Export gate: bad export refused honestly, no fake success.
+- [ ] Cold start after cache rename (rename `.studio_cache`, do not delete): note core mount + level mount + atlas time, progress honest (phase/seconds/pending textures, no fake percent).
+
+## Version bump — current `v0.2.0-alpha` (blocker 3)
+
+Prep branch `cursor/v020-alpha-release-prep-ee6c` applied the in-tree bumps below. Remaining items are **release-moment** (CHANGELOG heading, tag, published archives).
+
+- [x] `frontend/index.html`: title; badge/handbook version via `studio_v010_alpha.js` / UI strings (`v0.2.0` / `STUDIO v0.2.0`).
+- [x] Backend strings: `backend/db0_vfs.py` (docstring + creator line), `backend/native_desktop_app.py`, `backend/settings_service.py`, `backend/v010_core_service.py` (docstring, generated-by, `sdk_version` `0.2.0`), `cli/anomaly_db_tool.py`.
+- [x] `cli/build_releases.py`: `VERSION` `v0.2.0-alpha` (asset names follow).
+- [x] Release-gate assert in `cli/release_gate_check.py` (`sdk_version` `0.2.0`, `schema_version` `1.0.0`).
+- [x] `pyproject.toml`: `0.2.0a0`.
+- [x] `README.md`, `DISCLAIMER.md` (dev tree shows `v0.2.0-alpha`; download section still cites published `v0.1.1-alpha` until GitHub release).
+- [ ] `CHANGELOG.md`: `[Unreleased]` → `[v0.2.0-alpha]` with date (at tag time).
+- [ ] `launch_anomaly_studio.sh` / `.bat`: no dedicated version string in scripts today (optional; unchanged on prep branch).
+- [ ] `INSTALL_STANDALONE.md`: no version references (N/A).
+- [ ] After tag: full-text search `v0.1.1` / `0.1.1a0` — hits only in history (`CHANGELOG` older sections, `AUDIT`, README “latest published release” until assets ship).
+
+## Archives + gate (blocker 4)
+
+- [ ] Rebuilt `fast_cform.dll` (blocker 2), `libfast_cform.so` current (Packages P/Q, no new C symbols in Q).
+- [ ] Windows: `AnomalyStudio.exe` + `tools/win_runtime/` (gitignored, local only) ready.
+- [x] Linux: `python3 cli/build_releases.py --linux-only --out-dir <outside repo>` (Package T, deterministic, verified including unpacked server smoke test; since Package U slim without dev files, rebuilt + verified again).
+- [ ] Windows and/or both: `python3 cli/build_releases.py` (builds + verifies both archives deterministically from tracked files; needs Windows launcher + embedded runtime).
+- [ ] `python3 cli/release_gate_check.py` (static gate, also in CI) and `--full-qa` only against an isolated throwaway instance (mutations need `ANOMALY_STUDIO_QA_MUTATING=1` + non-default base URL).
+- [ ] Unpack archives, smoke test: start, load level, export.
+- [ ] No game data/test data in archive (gate checks asset extensions/symlinks; builder packs allowlist only).
+
+## CI + publication (blocker 5)
+
+- [ ] Push branch / open PR, CI matrix (Linux/Windows × Python 3.10–3.12) green.
+- [ ] Tag `v0.2.0-alpha` only after Nils’ sign-off, release notes from CHANGELOG, attach archives, verify download links.
+- [ ] Archive backup of release snapshot (git bundle + archives).
+
+## Final backup refresh (Package S, prepared)
+
+Night backup `~/workspace/backups/anomaly-studio-20261220-012654/` is the 01:26 state (before Packages B–S). After the last commit of the night, place a new backup alongside (do not overwrite old, delete nothing):
+
+- [ ] New directory `~/workspace/backups/anomaly-studio-<timestamp>/`.
+- [ ] Git bundle of all local branches: `git bundle create <backup>/anomaly-studio-all-branches.bundle --all` (no push/tag; `experimental`/`dev`/Cursor branches bundled only, not promoted).
+- [ ] Copy documents: `docs/AUDIT.md`, `docs/RELEASE_CHECKLIST.md`, `docs/promzone-base.md`, QA report and night plan from `~/workspace/your_files/`.
+- [ ] Note branch/HEAD state (`git branch -vv`, HEAD hash must be night end state) in `branches-head.txt`.
+- [ ] Generate `SHA256SUMS` over all backup files.
+- [ ] Verify: `git bundle verify` against repo and restore probe (`git clone <bundle> <throwaway-target>`, HEAD + test-run smoke), original unchanged.
+- [ ] No game data/test data in backup (bundle + docs only); list sizes and checksums in closing report.

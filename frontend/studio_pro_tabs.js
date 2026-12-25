@@ -253,7 +253,7 @@
       <div class="sidebar-right" style="width:360px;">
         <div class="panel-header" id="qInspectorTitle">Quest, Logic & String Inspector</div>
         <div class="inspector-body" id="qInspectorBody" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
-          <div style="color:var(--muted);font-size:12px;">Select a storyline/quest, dialog, or loadscreen tip on the left to edit nodes, transitions, and strings (EN / RU).</div>
+          <div style="color:var(--muted);font-size:12px;">Select a storyline/quest, dialog, or loadscreen tip on the left to edit nodes, transitions, and localized strings.</div>
         </div>
       </div>
 

@@ -1,324 +1,263 @@
-# Playtest-Anleitung für Nils (Nobara + echte Anomaly-Installation)
+# Playtest Guide for Nils (Nobara + Real Anomaly Installation)
 
-Stand: Paket T, 20.12.2026. Branch `refactor/phase1-6-hardening`,
-kein Release, kein Tag. Die Versionsanzeige im Studio sagt noch
-`v0.1.1-alpha` — das ist **kein Fehler**, der Versions-Bump kommt erst
-zum Release.
+As of: Package T, 20.12.2026. Branch `experimental` (release prep on
+`cursor/v020-alpha-release-prep-ee6c`). Studio version display:
+`v0.2.0-alpha`.
 
-**Warum dieser Playtest:** Alles bisher lief nur gegen Addon-Testdaten
-(New Levels 0.53) ohne Basis-Configs und ohne echte Engine. Ob das
-Studio an deiner echten Installation (Basis + deine MO2-Mods) und die
-Promzone-Basis im Spiel wirklich funktionieren, kann nur dieser Test
-zeigen. Ehrlich melden schlägt „läuft schon irgendwie“: Wenn ein
-Schritt anders aussieht als hier beschrieben, ist genau das der Fund.
+**Why this playtest:** Everything so far ran only against add-on test data
+(New Levels 0.53) without base configs and without a real engine. Whether the
+Studio works on your real installation (base + your MO2 mods) and whether the
+Promzone base works in-game can only be shown by this test. Honest reporting
+beats “it kinda works”: if a step looks different from what is described here,
+that is exactly the find.
 
-Zeitbedarf: ca. 45–90 Minuten für alles, Teil 1–5 ca. 20 Minuten.
+Time estimate: about 45–90 minutes for everything; Parts 1–5 about 20 minutes.
 
 ---
 
-## 0. Sicherheit zuerst (5 Minuten, nicht überspringen)
+## 0. Safety first (5 minutes — do not skip)
 
-1. **MO2-Profil kopieren:** In Mod Organizer 2 dein Profil duplizieren
-   (z. B. `Playtest`) und nur in dieser Kopie arbeiten. Dein echtes
-   Profil bleibt unangetastet.
-2. **Test-Savegame:** Für den In-Game-Teil (Teil 7) ein eigenes
-   Savegame bzw. einen neuen Spielstand verwenden, nie deinen
-   Hauptspielstand. Die Basis spawnt NPCs per Lua in den Spielstand;
-   ob das sauber wieder rausgeht, ist ungetestet.
-3. **Nichts löschen:** Wenn du Caches zurücksetzen willst (Teil 6),
-   Ordner **umbenennen** statt löschen, dann kannst du zurück.
-4. Das Studio liest deine `.db0`-Archive nur lesend. Exporte landen in
-   den eingestellten Output-Ordnern bzw. im MO2-`mods/`-Ordner, nicht
-   in deiner Installation — solange du in Teil 3 die Pfade richtig
-   setzt.
+1. **Copy MO2 profile:** In Mod Organizer 2, duplicate your profile
+   (e.g. `Playtest`) and work only in that copy. Your real profile stays
+   untouched.
+2. **Test savegame:** For the in-game part (Part 7), use a dedicated save or a
+   new game — never your main save. The base spawns NPCs via Lua into the
+   savegame; whether that cleans up cleanly is untested.
+3. **Do not delete:** If you want to reset caches (Part 6), **rename** folders
+   instead of deleting so you can roll back.
+4. The Studio reads your `.db0` archives read-only. Exports land in configured
+   output folders or the MO2 `mods/` folder, not in your installation — as
+   long as you set paths correctly in Part 3.
 
-## 1. Voraussetzungen prüfen (Nobara)
+## 1. Check prerequisites (Nobara)
 
-Im Terminal:
+In a terminal:
 
 ```bash
-python3 --version            # muss >= 3.10 sein
+python3 --version            # must be >= 3.10
 python3 -c "import PIL; print(PIL.__version__)"
 ```
 
-- **Pillow ist für Texturen nötig.** Fehlt es, startet das Studio
-  trotzdem, aber Level bleiben grau bzw. Texturen fehlen (das ist dann
-  kein Grafik-Bug, sondern fehlendes Pillow — bitte trotzdem notieren,
-  ob die Fehlermeldung verständlich war). Nachinstallieren z. B. über
-  den Paketmanager oder in einer venv:
+- **Pillow is required for textures.** If it is missing, the Studio still
+  starts, but levels stay gray or textures are missing (that is not a graphics
+  bug but missing Pillow — still note whether the error message was clear).
+  Install afterward e.g. via package manager or in a venv:
 
   ```bash
   python3 -m venv ~/.venvs/anomaly-studio
   ~/.venvs/anomaly-studio/bin/pip install "Pillow>=10"
   ```
 
-  Dann das Studio mit `~/.venvs/anomaly-studio/bin/python` statt
-  `python3` starten (siehe Teil 2).
-- Browser: ein aktueller Chromium/Firefox reicht. Notiere für den
-  Bericht, welchen du benutzt hast.
-- **Freier Plattenplatz:** Das Studio materialisiert Level-/Textur-
-  Daten aus den `.db0` in einen Cache (`.studio_cache`). Plane dafür
-  mehrere GB auf dem Laufwerk des Studio-Ordners ein; ist die Platte
-  voll, schlägt das Level-Laden mit HTTP 404/500 fehl (Log prüfen,
-  Teil 8).
-- Hardware-Referenz für FPS: Ryzen 5 5600G (APU), 32 GB RAM.
+  Then start the Studio with `~/.venvs/anomaly-studio/bin/python` instead of
+  `python3` (see Part 2).
+- Browser: a current Chromium/Firefox is enough. Note which you used for the
+  report.
+- **Free disk space:** The Studio materializes level/texture data from `.db0`
+  into a cache (`.studio_cache`). Plan for several GB on the drive holding the
+  Studio folder; if the disk is full, level load fails with HTTP 404/500 (check
+  log, Part 8).
+- Hardware reference for FPS: Ryzen 5 5600G (APU), 32 GB RAM.
 
-## 2. Studio starten
+## 2. Start the Studio
 
-**Variante A — aus dem Linux-Archiv** (falls du das Archiv hast):
+**Option A — from the Linux archive** (if you have the archive):
 
 ```bash
-tar -xzf Anomaly_Studio_v0.1.1-alpha_Linux_x86_64.tar.gz
+tar -xzf Anomaly_Studio_v0.2.0-alpha_Linux_x86_64.tar.gz
 cd AnomalyStudio
 ./AnomalyStudio --web
 ```
 
-`--web` startet den lokalen Server und öffnet den Browser. Ohne
-`--web` versucht der Launcher das native GTK-Fenster — für den
-Playtest ist `--web` besser, weil du Browser-Konsole und Log hast.
+`--web` starts the local server and opens the browser. Without `--web`, the
+launcher tries the native GTK window — for playtest, `--web` is better because
+you have browser console and log.
 
-**Variante B — aus dem Repo:**
+**Option B — from the repo:**
 
 ```bash
 cd anomaly-153-studio
 python3 backend/server.py --port 8780
 ```
 
-(`./launch_anomaly_studio.sh` geht auch, beendet aber vorher jeden
-Prozess auf Port 8780 und schreibt das Log nach
-`.studio_cache/server.log`.)
+(`./launch_anomaly_studio.sh` also works, but kills any process on port 8780
+first and writes the log to `.studio_cache/server.log`.)
 
-Dann im Browser: <http://127.0.0.1:8780> — der Server bindet nur
-`127.0.0.1`, nichts geht ins Netz.
+Then in the browser: <http://127.0.0.1:8780> — the server binds only
+`127.0.0.1`, nothing goes on the network.
 
-**Erwartet:** UI lädt ohne Fehler-Toast und startet im Tab
-„1. Story, Dialog & Quest Builder“. Für die Level-Liste auf Tab
-„2. 3D World & Eden Placement“ wechseln: links steht eine Level-Liste
-(oder eine ehrliche „keine Level / Pfad in Settings setzen“-Meldung,
-wenn noch kein Pfad gesetzt ist). **Melden, wenn:** weiße Seite,
-Dauer-Spinner, Toast mit Fehler, falsche/fake Zahlen in der
-Level-Liste.
+**Expected:** UI loads without error toast and starts on tab
+“1. Story, Dialog & Quest Builder”. For the level list, switch to tab
+“2. 3D World & Eden Placement”: on the left, a level list (or an honest
+“no levels / set path in Settings” message if no path is set yet). **Report if:**
+white page, endless spinner, toast with error, wrong/fake numbers in the level
+list.
 
-Stoppen: `Strg+C` im Terminal.
+Stop: `Ctrl+C` in the terminal.
 
-## 3. Pfade setzen (echte Installation)
+## 3. Set paths (real installation)
 
-1. Oben auf **Paths & Settings** klicken.
-2. **1. Anomaly-Installation:** Wurzelordner deiner Anomaly 1.5.3
-   (der Ordner, der `db/` und `bin/` enthält). Erwartet:
-   `Valid (N packed .db0 archives detected)` mit deiner echten Zahl.
-3. **2. MO2-Pfad (optional, aber für den Test erwünscht):** dein
-   MO2-Ordner bzw. die Instanz mit `mods/`. Erwartet:
+1. Click **Paths & Settings** at the top.
+2. **1. Anomaly installation:** Root folder of your Anomaly 1.5.3 (the folder
+   that contains `db/` and `bin/`). Expected:
+   `Valid (N packed .db0 archives detected)` with your real count.
+3. **2. MO2 path (optional, but desired for this test):** your MO2 folder or
+   instance with `mods/`. Expected:
    `Valid MO2 directory (N mods found in …)`.
-4. **3./4. Addons-Input / Mods-Output:** Ordner außerhalb deiner
-   Installation, z. B. `~/anomaly-studio-playtest/input` und
-   `.../output`. Werden auf Wunsch angelegt.
-5. **Save & Validate All Paths** klicken.
+4. **3./4. Addons input / Mods output:** folders outside your installation,
+   e.g. `~/anomaly-studio-playtest/input` and `.../output`. Created on demand.
+5. Click **Save & Validate All Paths**.
 
-**Melden, wenn:** Pfad wird abgelehnt, obwohl er stimmt; die
-`.db0`-Zahl ist offensichtlich falsch; MO2-Mods werden nicht gefunden;
-irgendein Ordner wird ohne Rückfrage angelegt oder verändert.
+**Report if:** path is rejected although it is correct; `.db0` count is
+obviously wrong; MO2 mods are not found; any folder is created or changed
+without confirmation.
 
-## 4. Level laden: Basis + Promzone, Texturen prüfen
+## 4. Load levels: base + Promzone, check textures
 
-Tab „2. 3D World & Eden Placement“ öffnen.
+Open tab “2. 3D World & Eden Placement”.
 
-1. Links in der Level-Liste ein **Basis-Level** wählen (z. B.
-   `l01_escape`). Ladezeit mit Stoppuhr notieren (Klick → texturiertes
-   Bild + Meta-Zeile ohne „loading textures … pending“).
-2. **Texturen:** Boden, Gebäude, Bäume texturiert? Löcher/Risse im
-   Mesh? Graue Flächen (fehlende Texturen)? Farbverschiebungen?
-   Screenshot machen (Übersicht + nah an einem Gebäude).
-3. Dasselbe mit **`promzona`** (Suche oben links in der Level-Liste,
-   falls New Levels bei dir aktiv ist). Erwartete Größenordnung aus
-   den Testdaten: ca. 3.736k Tris, 975 Spawns, 4 Transitions — deine
-   Zahlen dürfen abweichen (andere Mods), aber nicht absurd sein.
-   Zum Bahnhof fliegen (Pfeiltasten Kamera, Maus Orbit/Zoom):
-   Bahnhofsgelände um die Gleise/Bürogebäude ansehen, Screenshot.
-4. **Objekt platzieren:** Preset „Item: Medkit“ wählen, `R` (Add),
-   auf den Boden klicken. Erwartet: Objekt erscheint sofort in der
-   Liste „Placed Objects“ und im Inspector, Höhe plausibel auf dem
-   Boden (nicht schwebend/versunken). Dann `G` (Ground Snap),
-   danach Checkbox **AI-Node Snap (G)** an + `G`: Objekt muss
-   auf den nächsten Navmesh-Node springen (Toast nennt Node-ID
-   + Distanz, max. 10 m; weit off-navmesh ehrliche
-   Verweigerung statt Teleport),
-   verschieben, `Strg+Z` / `Strg+Y` (Undo/Redo), Objekt wieder
-   löschen. **Align/Distribute/Hover (Paket AC):** 4 Objekte
-   platzieren, alle in der Liste selektieren (Primary grün,
-   Rest violett), **Align Selected** (Achse X, Centre) →
-   alle gleiche X-Koordinate (Objekt-Ursprung), `Strg+Z`,
-   **Distribute Selected** (X) → gleichmäßige Abstände,
-   Endpunkte bleiben. Maus über ein Objekt/einen Spawn:
-   Tooltip + bernsteinfarbener Ring; `F` rahmt die ganze
-   Auswahl, ohne die Selektion zu verlieren.
-   **Array (Paket AD):** ein Objekt selektieren, Move Δ als
-   Schritt (z. B. 2/0/0), „Array copies“ 3, **Array
-   Selected** → drei Kopien in Reihe, Kopien selektiert,
-   Toast nennt die AI-Rebind-Zahl; Schritt 0/0/0 wird
-   ehrlich verweigert. Spawn-Liste links an Promzone muss
-   unten „Showing first 350 of … spawns“ sagen statt still
-   zu enden; Kamera ganz nah ans Objekt zoomen (kein
-   Clipping) und wieder Übersicht (kein Flackern).
-   **Copy/Paste (Paket AE):** Objekte selektieren (oder
-   `Strg+A` = Select All, respektiert Suche/Gruppenfilter),
-   `Strg+C`, Move Δ als Offset (z. B. 3/0/4), `Strg+V` →
-   Kopien selektiert, Toast nennt AI-Rebind-Zahl;
-   `story_id` ist auf Kopien leer. Dann Level wechseln und
-   erneut `Strg+V`: die Basis landet im anderen Level, Toast
-   nennt das Quell-Level, AI-IDs werden an der Paste-Position
-   neu gebunden (ohne gemountetes `level.ai` warnt der Toast
-   ehrlich statt Fake-IDs).
-   **History + Fly (Paket AF):** rechts im Inspector
-   „History“ aufklappen → Einträge mit Kind/Label; Klick auf
-   einen älteren Eintrag springt dorthin (Toast: Schrittzahl),
-   Klick auf eine Redo-Zeile springt zurück. Kamera: rechte
-   Maustaste halten + Maus bewegen = umsehen, `WASD` fliegen,
-   `Q/E` sinken/steigen, `Shift` schnell; Loslassen stoppt.
-   `W` ohne RMB bleibt Gizmo-Move, Pan geht per
-   `Strg`+Links-Drag. **Melden, wenn:** Look zu schnell/langsam
-   oder Pan-Wechsel stört.
-   **Plain/Gizmo/Clipboard (Paket AG):** Layers-Menü →
-   **Plain (no textures)** an: Gebäude/Terrain/Spawns flach
-   ohne Texturen (Marker bleiben farbig), aus → Texturen
-   exakt zurück, nichts bleibt grau. Toolbar **Gizmo: Local**
-   an einem gedrehten Objekt: Achsen drehen mit dem Objekt
-   (Scale bleibt immer lokal). Objekte kopieren (`Strg+C`),
-   Browser komplett neu starten, Studio öffnen, `Strg+V`:
-   Clipboard und Gizmo-Local sind noch da. **Melden, wenn:**
-   Plain etwas Graues zurücklässt oder das Clipboard nach
-   Neustart leer ist.
-   **Hide/Solo/Cancel/Cloner (Paket AH):** 3 Objekte
-   selektieren, **Hide Selected** → Liste zeigt
-   `[hidden]` + Zähler-Zeile, Objekte sind in 3D weg,
-   Export enthält sie weiter. **Solo Selected** auf ein
-   verstecktes Objekt → nur das ist sichtbar, **Show
-   All** → alles zurück, Undo stellt die Sichtbarkeit
-   wieder her. Großes Level kalt laden und mit **Cancel
-   load** abbrechen → Meta sagt Abbruch + Save-Sperre,
-   danach Level normal laden. **Item Cloner** im
-   Quest-Tab → Panel (keine Prompt-Dialoge), Vorschau
-   der Section/String-ID prüfen, klonen, in-game den
-   Item-Namen prüfen, erneut klonen → Replace-Ansage.
-   **Melden, wenn:** versteckte Objekte im Export fehlen,
-   Cancel einen halb geladenen Zustand hinterlässt oder
-   das geklonte Item in-game keinen/falschen Namen zeigt.
-   **Mod-Archiv/Bookmarks (Paket AI):** Quest-Tab →
-   **Export All Custom (.zip)** → Panel (kein Prompt),
-   Name z. B. „Mein Mod!“ + Version ändern → Vorschau muss
-   den exakten Zip-Dateinamen zeigen (Sanitizing angesagt),
-   exportieren → Download + Statuszeile mit Größe/Dateizahl
-   (Warnungen werden gezeigt, nicht verschwiegen), Zip in
-   MO2 installieren und prüfen. Map-Tab: Bookmark-Namen
-   neben **Kamera-Pos** eintippen, **Save view**, Kamera
-   wegbewegen, Eintrag wählen → Sprung zurück; gleicher
-   Name nochmal → Verweigerung; **Delete view** löscht.
-   **Ehrliche Fehler (Paket AK):** 2+ Objekte selektieren →
-   **Delete Selected** → In-App-Dialog (kein Browser-Dialog,
-   Cancel fokussiert), Esc → Objekte bleiben; erneut +
-   **Delete** → weg, Ctrl+Z → zurück. Console-**Copy** →
-   Erfolgs-Toast nur bei Erfolg. Optional: Backend stoppen,
-   Graph editieren → „Graph not saved … retry“-Toast +
-   Badge „Validation: unavailable“; Backend starten,
-   editieren → speichert und validiert wieder.
-   **Ehrliche Loads/Saves (Paket AL):** Backend stoppen,
-   Kampagne im Select wechseln → Toast „could not be
-   loaded … previous graph kept“, alter Graph bleibt
-   sichtbar; Backend starten, editieren → speichert weiter.
-   Zone Director auf einem Level ohne `level.ai`: Entity
-   setzen → Toast nennt fehlende AI-IDs, LVID/GVID 0
-   (nicht 1). **Compile & Save Campaign** und Quest-Node-
-   **Save** bei gestopptem Backend → Fehlermeldung mit
-   Grund statt Stille.
-   **Ehrliche Fehlerbilder (Paket AM):** Backend stoppen,
-   Studio neu laden → Overview-Toast „backend error, not an
-   empty installation“ (nicht „Pfad setzen“), Projekt-Badge
-   „Project: ? (backend error)“. **Spawn & Load Check** und
-   **Export .db0** bei gestopptem Backend → Log nennt den
-   Fehler („not a PASS“/„Nothing was packed“), kein
-   „undefined PASS“, kein stehendes „Compiling…“. Settings →
-   **Navigator** bei gestopptem Backend → Fehlerpanel mit
-   Retry; Ordner mit >250 Unterordnern → Fußnote „Showing
-   first 250 of N“.
-   **Ehrlicher Stale-State (Paket AN):** Backend stoppen,
-   Studio neu laden → Settings-Toast „setup state unknown,
-   wizard not opened“ (kein First-Run-Wizard), Console-Toast
-   „Console logs unavailable … may be stale“ (einmal, nicht
-   alle 2,5 s), nach Backend-Start „connection restored“.
-   Custom-OGF-Import bei gestopptem Backend → Toast
-   „nothing was imported“, Button danach wieder aktiv.
-   SDK07-Datei anklicken bei gestopptem Backend → „inspect
-   unavailable … click it again to retry“ statt altem Inhalt.
-   Play-Modus: HUD-AI-Node wird „—“, wenn kein Node/Backend
-   da ist (keine alte ID).
-   **Ehrliche Placed-/Pick-/Grass-Fehler (Paket AO):** Backend
-   stoppen, Level laden → Toast „Placed objects … may be stale“.
-   Objekt per Gizmo ziehen + loslassen → Toast „Transform
-   failed … restored to its previous position“, Objekt springt
-   zurück. **Delete** bei gestopptem Backend → „Delete failed“,
-   Objekt bleibt. Quest-3D-Pick bei gestopptem Backend → Banner
-   „Pick failed … nothing was placed; click terrain to retry“.
-   3D-Grass-Toggle ohne `level.details`/Backend → Toast mit
-   Grund, Toggle wieder OFF. Fehlende Spawn-3D-Modelle/Texturen
-   → ein Toast pro Level/Session statt nur Browser-Konsole.
-   **Ehrliche Teil-Loads (Paket AP):** Level ohne
-   `level.geom`/`level.ai` laden → Meta-Zeile nennt es
-   („no level.geom (plain CFORM buildings)“ / „no level.ai
-   (AI overlay empty)“, gesampelte AI-Punkte gezählt), kein
-   Fehler-Toast. Backend während eines Level-Loads stoppen →
-   Toast „Level partially loaded: … Reload the level to
-   retry“ statt stillem Plain/0-AI. Quest-Node an einen Spawn
-   jenseits der ersten 400 binden → Bind-Dropdown nennt den
-   Cap („Showing first 400 of N …“) und der gebundene Spawn
-   bleibt im Dropdown wählbar.
-   **Melden, wenn:** ein Dialog wie ein Browser-`confirm`
-   aussieht, „copied“/„Validation: OK“ behauptet wird,
-   obwohl Backend/Clipboard nicht erreichbar waren, oder
-   Autosave nach einem Ausfall nie wieder speichert.
-   **Melden, wenn:** Vorschau-Dateiname ≠ echte Datei,
-   Warnungen fehlen oder ein Bookmark nach Browser-Neustart
-   weg ist, obwohl der Toast „stored in this browser“ sagte. **Melden, wenn:** Höhe falsch, Liste/Inspector hinkt
-   hinterher, Undo nimmt mehr/weniger als einen Schritt zurück.
+1. In the level list on the left, pick a **base level** (e.g.
+   `l01_escape`). Note load time with a stopwatch (click → textured image +
+   meta line without “loading textures … pending”).
+2. **Textures:** ground, buildings, trees textured? holes/tears in the mesh?
+   gray areas (missing textures)? color shifts? Take screenshots (overview +
+   close on a building).
+3. Same with **`promzona`** (search top left in the level list if New Levels is
+   active for you). Expected order of magnitude from test data: about 3.736k
+   tris, 975 spawns, 4 transitions — your numbers may differ (other mods) but
+   should not be absurd. Fly to the station (arrow keys camera, mouse
+   orbit/zoom): look at station grounds around tracks/office buildings,
+   screenshot.
+4. **Place object:** choose preset “Item: Medkit”, `R` (Add), click on the
+   ground. Expected: object appears immediately in “Placed Objects” list and
+   Inspector, height plausible on ground (not floating/sunk). Then `G` (Ground
+   Snap), then checkbox **AI-Node Snap (G)** on + `G`: object must jump to the
+   nearest navmesh node (toast names node ID + distance, max 10 m; far off-navmesh
+   honest refusal instead of teleport), move, `Ctrl+Z` / `Ctrl+Y` (Undo/Redo),
+   delete object again. **Align/Distribute/Hover (Package AC):** place 4
+   objects, select all in the list (primary green, rest violet), **Align
+   Selected** (axis X, Centre) → all same X coordinate (object origin), `Ctrl+Z`,
+   **Distribute Selected** (X) → even spacing, endpoints stay. Mouse over an
+   object/spawn: tooltip + amber ring; `F` frames the whole selection without
+   losing selection. **Array (Package AD):** select one object, Move Δ as step
+   (e.g. 2/0/0), “Array copies” 3, **Array Selected** → three copies in a row,
+   copies selected, toast names AI-rebind count; step 0/0/0 refused honestly.
+   Spawn list on Promzone must say at bottom “Showing first 350 of … spawns”
+   instead of ending silently; zoom camera very close to object (no clipping)
+   and overview again (no flicker). **Copy/Paste (Package AE):** select objects
+   (or `Ctrl+A` = Select All, respects search/group filter), `Ctrl+C`, Move Δ as
+   offset (e.g. 3/0/4), `Ctrl+V` → copies selected, toast names AI-rebind count;
+   `story_id` is empty on copies. Then switch level and `Ctrl+V` again: paste
+   lands in the other level, toast names source level, AI IDs rebound at paste
+   position (without mounted `level.ai` the toast warns honestly instead of
+   fake IDs). **History + Fly (Package AF):** in the right Inspector expand
+   “History” → entries with kind/label; click an older entry jumps there (toast:
+   step count), click a redo line jumps forward. Camera: hold right mouse +
+   move mouse = look, `WASD` fly, `Q/E` sink/rise, `Shift` fast; release stops.
+   `W` without RMB stays gizmo-move, pan via `Ctrl`+left-drag. **Report if:**
+   look too fast/slow or pan switch bothers you. **Plain/Gizmo/Clipboard
+   (Package AG):** Layers menu → **Plain (no textures)** on: buildings/terrain/spawns
+   flat without textures (markers stay colored), off → textures return exactly,
+   nothing stays gray. Toolbar **Gizmo: Local** on a rotated object: axes rotate
+   with object (scale always local). Copy objects (`Ctrl+C`), restart browser
+   completely, open Studio, `Ctrl+V`: clipboard and Gizmo-Local still there.
+   **Report if:** Plain leaves something gray or clipboard is empty after
+   restart. **Hide/Solo/Cancel/Cloner (Package AH):** select 3 objects, **Hide
+   Selected** → list shows `[hidden]` + counter row, objects gone in 3D, export
+   still includes them. **Solo Selected** on a hidden object → only that visible,
+   **Show All** → everything back, Undo restores visibility. Cold-load a large
+   level and abort with **Cancel load** → meta says aborted + save lock, then
+   load level normally. **Item Cloner** on Quest tab → panel (no prompt
+   dialogs), check preview of section/string ID, clone, check item name in-game,
+   clone again → replace message. **Report if:** hidden objects missing from
+   export, Cancel leaves half-loaded state, or cloned item shows wrong/no name
+   in-game. **Mod archive/Bookmarks (Package AI):** Quest tab → **Export All
+   Custom (.zip)** → panel (no prompt), change name e.g. “My Mod!” + version →
+   preview must show exact zip filename (sanitizing announced), export → download
+   + status line with size/file count (warnings shown, not hidden), install zip
+   in MO2 and verify. Map tab: type bookmark name next to **Kamera-Pos**, **Save
+   view**, move camera away, pick entry → jump back; same name again → refused;
+   **Delete view** removes. **Honest errors (Package AK):** select 2+ objects →
+   **Delete Selected** → in-app dialog (no browser dialog, Cancel focused), Esc
+   → objects stay; again + **Delete** → gone, Ctrl+Z → back. Console **Copy** →
+   success toast only on success. Optional: stop backend, edit graph → “Graph not
+   saved … retry” toast + badge “Validation: unavailable”; start backend, edit →
+   saves and validates again. **Honest loads/saves (Package AL):** stop backend,
+   switch campaign in select → toast “could not be loaded … previous graph kept”,
+   old graph stays visible; start backend, edit → still saves. Zone Director on
+   level without `level.ai`: set entity → toast names missing AI IDs, LVID/GVID 0
+   (not 1). **Compile & Save Campaign** and Quest node **Save** with backend
+   stopped → error with reason instead of silence. **Honest error states (Package
+   AM):** stop backend, reload Studio → overview toast “backend error, not an empty
+   installation” (not “set path”), project badge “Project: ? (backend error)”.
+   **Spawn & Load Check** and **Export .db0** with backend stopped → log names
+   error (“not a PASS”/“Nothing was packed”), no “undefined PASS”, no stuck
+   “Compiling…”. Settings → **Navigator** with backend stopped → error panel with
+   Retry; folder with >250 subfolders → footnote “Showing first 250 of N”.
+   **Honest stale state (Package AN):** stop backend, reload Studio → settings
+   toast “setup state unknown, wizard not opened” (no first-run wizard),
+   console toast “Console logs unavailable … may be stale” (once, not every 2.5
+   s), after backend start “connection restored”. Custom OGF import with backend
+   stopped → toast “nothing was imported”, button active again afterward. Click
+   SDK07 file with backend stopped → “inspect unavailable … click it again to
+   retry” instead of old content. Play mode: HUD AI node shows “—” when no
+   node/backend (no stale ID). **Honest placed/pick/grass errors (Package AO):**
+   stop backend, load level → toast “Placed objects … may be stale”. Drag object
+   with gizmo + release → toast “Transform failed … restored to its previous
+   position”, object jumps back. **Delete** with backend stopped → “Delete
+   failed”, object stays. Quest 3D pick with backend stopped → banner “Pick failed
+   … nothing was placed; click terrain to retry”. 3D grass toggle without
+   `level.details`/backend → toast with reason, toggle back OFF. Missing spawn
+   3D models/textures → one toast per level/session instead of browser console
+   only. **Honest partial loads (Package AP):** load level without
+   `level.geom`/`level.ai` → meta line names it (“no level.geom (plain CFORM
+   buildings)” / “no level.ai (AI overlay empty)”, sampled AI points counted),
+   no error toast. Stop backend during level load → toast “Level partially
+   loaded: … Reload the level to retry” instead of silent plain/0-AI. Bind quest
+   node to spawn beyond first 400 → bind dropdown names cap (“Showing first 400
+   of N …”) and bound spawn stays selectable in dropdown. **Report if:** a dialog
+   looks like browser `confirm`, “copied”/“Validation: OK” claimed when
+   backend/clipboard were unreachable, or autosave never saves again after an
+   outage. **Report if:** preview filename ≠ real file, warnings missing, or
+   bookmark gone after browser restart although toast said “stored in this
+   browser”. **Report if:** height wrong, list/inspector lag behind, Undo takes
+   more/fewer than one step.
 
-## 5. FPS messen (Editor)
+## 5. Measure FPS (editor)
 
-Seit Paket T zeigt der Map-Tab unten rechts eine gemessene
-**FPS-Anzeige** (`FPS: N (X ms)`, zweimal pro Sekunde aktualisiert,
-echte Frame-Zählung, kein Zielwert). Achtung: Sie ist durch die
-Bildwiederholrate deines Monitors gedeckelt (Vsync) — 60 FPS bei
-60-Hz-Monitor heißt „mindestens 60“, nicht „genau 60“.
+Since Package T, the map tab shows measured **FPS display** bottom right
+(`FPS: N (X ms)`, updated twice per second, real frame count, not a target).
+Note: it is capped by monitor refresh (Vsync) — 60 FPS on a 60 Hz monitor means
+“at least 60”, not “exactly 60”.
 
-Notieren (jeweils ca. 10 s Kamera bewegen, dann Wert ablesen):
+Note (each time move camera ~10 s, then read value):
 
-| Szene | Level | FPS | ms | Notiz (Auflösung, Browser) |
+| Scene | Level | FPS | ms | Note (resolution, browser) |
 |---|---|---|---|---|
-| Übersicht von oben | `l01_escape` | | | |
-| Nah am Boden | `l01_escape` | | | |
-| Übersicht von oben | `promzona` | | | |
-| Am Bahnhof | `promzona` | | | |
+| Overview from above | `l01_escape` | | | |
+| Close to ground | `l01_escape` | | | |
+| Overview from above | `promzona` | | | |
+| At station | `promzona` | | | |
 
-**Melden, wenn:** FPS-Anzeige fehlt/steht still, Kamera ruckelt trotz
-hoher FPS, oder FPS bricht beim Drehen stark ein.
+**Report if:** FPS display missing/static, camera stutters despite high FPS, or
+FPS drops sharply when turning.
 
-## 6. Kaltstart (optional, 5 Minuten)
+## 6. Cold start (optional, 5 minutes)
 
-1. Studio stoppen, `.studio_cache` im Studio-Ordner in
-   `.studio_cache.bak` **umbenennen**.
-2. Studio starten, `promzona` laden, Zeit bis zum texturierten Bild
-   notieren. Die Fortschrittsanzeige muss ehrlich Phase + Sekunden +
-   ausstehende Texturen zeigen, kein Fake-Prozentwert.
-3. Danach kannst du den alten Cache-Ordner zurück-umbenennen.
+1. Stop Studio, **rename** `.studio_cache` in the Studio folder to
+   `.studio_cache.bak`.
+2. Start Studio, load `promzona`, note time until textured image. Progress must
+   show honest phase + seconds + pending textures, no fake percent.
+3. Afterward you can rename the old cache folder back.
 
-## 7. Promzone-Basis im Spiel (der eigentliche Abnahmetest)
+## 7. Promzone base in-game (the real acceptance test)
 
-Die Basis (freie Stalker im Bahnhof Yuzhniy, Händler, Mechaniker,
-Quests) ist in `docs/promzone-base.md` beschrieben. Sie ist
-**noch nie in der Engine gelaufen** — DLTX-Registrierung, Task-Scan,
-Simulation und Dialoge sind Muster-übernommen, aber unbewiesen.
-Genau das prüft dieser Teil. Voraussetzung: New Levels ist in deinem
-MO2-Profil aktiv (die Basis ergänzt dessen Smart Terrain `prom_9`).
+The base (free stalkers at Yuzhniy station, trader, mechanic, quests) is
+described in `docs/promzone-base.md`. It has **never run in the engine** — DLTX
+registration, task scan, simulation, and dialogs are pattern-copied but unproven.
+This part checks exactly that. Prerequisite: New Levels is active in your MO2
+profile (the base extends its Smart Terrain `prom_9`).
 
-1. **MO2-Zip bauen** (im Studio-Repo, Ausgabe außerhalb des Repos):
+1. **Build MO2 zip** (in Studio repo, output outside repo):
 
    ```bash
    python3 tools/build_promzone_base.py \
@@ -326,86 +265,75 @@ MO2-Profil aktiv (die Basis ergänzt dessen Smart Terrain `prom_9`).
        --zip ~/anomaly-studio-playtest/prom_station_base_mo2.zip
    ```
 
-   Erwartet: Gate bestanden, Zip mit `meta.ini` + `gamedata/…`
-   (17 Dateien). Bei Gate-Fehler: Ausgabe kopieren und melden, nicht
-   von Hand „reparieren“.
-2. **In MO2 importieren:** Im kopierten `Playtest`-Profil die Zip als
-   Mod installieren (MO2: „Install a new mod from an archive“), oder
-   manuell nach `<MO2>/mods/prom_station_base/` entpacken, sodass
-   `meta.ini` und `gamedata/` direkt in diesem Ordner liegen.
-   Mod aktivieren und in der Ladereihenfolge **nach** New Levels
-   einsortieren.
-3. **Spiel starten** (Test-Savegame, Teil 0), zur Promzone / zum
-   Bahnhof Yuzhniy reisen.
-4. **Prüfen und notieren:**
-   - [ ] Spiel startet ohne Crash, keine roten Fehler beim Laden?
-   - [ ] Am Bahnhof stehen neue NPCs: Händler **Vokzal** (Büro Ost),
-         Mechaniker **Shpal** (Süd-Werkstatt), 3 freie Stalker an den
-         Lagerfeuern, 2 Wachen, 1 Patrouille?
-   - [ ] Neues Lagerfeuer Osthof, Kiste am Büro, 3 Schlafplätze,
-         Werkbank Süd vorhanden und benutzbar?
-   - [ ] Händler-Dialog: Intro („A place at Yuzhniy“) und Handel
-         funktionieren? Mainquest wird angenommen, PDA-Marker zeigt
-         zum Mechaniker, danach zurück zum Händler?
-   - [ ] Wiederholbare Quests beim Händler (Artefakt-Fetch,
-         Mutantenjagd) und Mechaniker (Mutantenteile, Kopfgeld)
-         werden angeboten, lassen sich abschließen, Belohnung kommt?
-   - [ ] Quest abbrechen/fehlschlagen → erneut annehmbar (kein
-         Softlock)?
-   - [ ] Nach Speichern + Laden: NPCs noch da, nicht doppelt?
-   - [ ] FPS im Spiel am Bahnhof (dein übliches Overlay, falls
-         vorhanden; sonst gefühlte Flüssigkeit + Auflösung notieren).
-5. **Danach:** Mod im Playtest-Profil deaktivieren. Dein echtes Profil
-   und dein Hauptspielstand wurden nie angefasst.
+   Expected: gate passed, zip with `meta.ini` + `gamedata/…` (17 files). On gate
+   failure: copy output and report, do not “fix” by hand.
+2. **Import in MO2:** In the copied `Playtest` profile install the zip as a mod
+   (MO2: “Install a new mod from an archive”), or manually extract to
+   `<MO2>/mods/prom_station_base/` so `meta.ini` and `gamedata/` sit directly in
+   that folder. Enable mod and sort **after** New Levels in load order.
+3. **Start game** (test save, Part 0), travel to Promzone / Yuzhniy station.
+4. **Check and note:**
+   - [ ] Game starts without crash, no red errors on load?
+   - [ ] At station, new NPCs: trader **Vokzal** (east office), mechanic **Shpal**
+         (south workshop), 3 free stalkers at campfires, 2 guards, 1 patrol?
+   - [ ] New east-yard campfire, crate at office, 3 sleep spots, south workbench
+         present and usable?
+   - [ ] Trader dialog: intro (“A place at Yuzhniy”) and trade work? Main quest
+         accepted, PDA marker to mechanic, then back to trader?
+   - [ ] Repeatable quests at trader (artifact fetch, mutant hunt) and mechanic
+         (mutant parts, bounty) offered, completable, reward received?
+   - [ ] Abort/fail quest → can accept again (no softlock)?
+   - [ ] After save + load: NPCs still there, not duplicated?
+   - [ ] In-game FPS at station (your usual overlay if any; otherwise note felt
+         smoothness + resolution).
+5. **Afterward:** disable mod in Playtest profile. Real profile and main save were
+   never touched.
 
-**Melden, wenn:** Crash (mit Log, siehe Teil 8), NPCs fehlen/doppelt,
-Dialoge fehlen, Quest hängt, Marker zeigt ins Leere, Händler hat kein
-Inventar, Mechaniker repariert nicht (das ist ein bekannter offener
-Punkt, siehe `docs/promzone-base.md` §5 — trotzdem bestätigen).
+**Report if:** crash (with log, Part 8), NPCs missing/duplicated, dialogs
+missing, quest stuck, marker points to void, trader has no inventory, mechanic
+does not repair (known open item, see `docs/promzone-base.md` §5 — still
+confirm).
 
-## 8. Fehler melden (Vorlage)
+## 8. Report bugs (template)
 
-Pro Fund kurz kopieren und ausfüllen — lieber drei ehrliche Zeilen als
-ein Roman:
+Per find, copy and fill briefly — three honest lines beat a novel:
 
 ```text
-Was: <ein Satz>
-Wo: <Teil/Schritt oben, Level, Tab>
-Erwartet: <…>
-Passiert: <…>
-Reproduzierbar: ja/nein, Schritte: <1. 2. 3.>
-Screenshot: <Dateiname>
-Log-Auszug: <siehe unten>
+What: <one sentence>
+Where: <part/step above, level, tab>
+Expected: <…>
+Happened: <…>
+Reproducible: yes/no, steps: <1. 2. 3.>
+Screenshot: <filename>
+Log excerpt: <see below>
 ```
 
-Logs, die helfen:
+Logs that help:
 
-- **Studio-Server:** Terminal-Ausgabe bzw. `.studio_cache/server.log`
-  (bei Start über `launch_anomaly_studio.sh`), letzte ~50 Zeilen um
-  den Fehler.
-- **Browser-Konsole:** `F12` → Console, rote Einträge kopieren.
-- **Spiel-Crash:** Anomaly-Log aus deinem MO2-Profil
-  (`logs/` bzw. `appdata/logs/xray_*.log` — je nach Setup), letzte
-  Zeilen vor dem Crash.
+- **Studio server:** terminal output or `.studio_cache/server.log` (if started via
+  `launch_anomaly_studio.sh`), last ~50 lines around the error.
+- **Browser console:** `F12` → Console, copy red entries.
+- **Game crash:** Anomaly log from your MO2 profile (`logs/` or
+  `appdata/logs/xray_*.log` — depends on setup), last lines before crash.
 
-Bitte **keine** Spieldateien, keine `.db0`, keine Savegames und keine
-persönlichen Pfade/Usernamen in Logs mitschicken — Pfade ggf. durch
-`~/…` ersetzen.
+Please do **not** attach game files, `.db0`, savegames, or personal
+paths/usernames in logs — replace paths with `~/…` if needed.
 
-## 9. Ergebnis-Tabelle (ausfüllen und zurückgeben)
+## 9. Results table (fill in and return)
 
-| Teil | OK? | Zahlen/Notiz |
+| Part | OK? | Numbers/note |
 |---|---|---|
 | 2 Start | | Browser: |
-| 3 Pfade | | `.db0`-Zahl: , MO2-Mods: |
-| 4 Basis-Level | | Ladezeit: , Tris/Spawns: |
-| 4 Promzone | | Ladezeit: , Tris/Spawns: |
-| 4 Platzieren/Snap/Undo | | |
-| 5 FPS Editor | | Tabelle oben |
-| 6 Kaltstart | | Zeit: |
-| 7 Basis im Spiel | | NPCs/Quests/Crash: |
-| 7 FPS im Spiel | | |
+| 3 Paths | | `.db0` count: , MO2 mods: |
+| 4 Base level | | Load time: , tris/spawns: |
+| 4 Promzone | | Load time: , tris/spawns: |
+| 4 Place/snap/undo | | |
+| 5 FPS editor | | Table above |
+| 6 Cold start | | Time: |
+| 7 Base in-game | | NPCs/quests/crash: |
+| 7 FPS in-game | | |
 
-Offene Punkte, die dieser Playtest **nicht** klären muss (bekannt,
-siehe `docs/RELEASE_CHECKLIST.md` im Source-Repo, nicht im Archiv): Windows-DLL-Neubau, Versions-Bump,
-CI auf GitHub, Mechaniker-Reparatur-Dialog, Balancing der Quests.
+Open items this playtest does **not** have to settle (known, see
+`docs/RELEASE_CHECKLIST.md` in source repo, not in archive): Windows DLL rebuild,
+version bump (done on experimental for display), CI on GitHub, mechanic repair
+dialog, quest balancing.

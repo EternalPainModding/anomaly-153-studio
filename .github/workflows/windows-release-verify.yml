@@ -76,8 +76,8 @@ jobs:
       - name: Assert deterministic archive bytes
         shell: pwsh
         run: |
-          $a = Get-FileHash exports/releases-a/Anomaly_Studio_v0.1.1-alpha_Windows_x86_64.zip -Algorithm SHA256
-          $b = Get-FileHash exports/releases-b/Anomaly_Studio_v0.1.1-alpha_Windows_x86_64.zip -Algorithm SHA256
+          $a = Get-FileHash exports/releases-a/Anomaly_Studio_v0.2.0-alpha_Windows_x86_64.zip -Algorithm SHA256
+          $b = Get-FileHash exports/releases-b/Anomaly_Studio_v0.2.0-alpha_Windows_x86_64.zip -Algorithm SHA256
           if ($a.Hash -ne $b.Hash) {
             Write-Error "Windows release archive is not deterministic: $($a.Hash) vs $($b.Hash)"
             exit 1
@@ -88,7 +88,7 @@ jobs:
         shell: pwsh
         run: |
           $extract = New-Item -ItemType Directory -Force -Path "$env:TEMP/anomaly_win_smoke"
-          Expand-Archive -Path exports/releases-a/Anomaly_Studio_v0.1.1-alpha_Windows_x86_64.zip -DestinationPath $extract -Force
+          Expand-Archive -Path exports/releases-a/Anomaly_Studio_v0.2.0-alpha_Windows_x86_64.zip -DestinationPath $extract -Force
           if (-not (Test-Path "$extract/AnomalyStudio/AnomalyStudio.exe")) { throw "extract missing exe" }
           if (-not (Test-Path "$extract/AnomalyStudio/backend/fast_cform.dll")) { throw "extract missing dll" }
           python cli/build_releases.py --verify-only --windows-only --out-dir exports/releases-a
@@ -108,6 +108,6 @@ jobs:
           retention-days: 14
           if-no-files-found: error
           path: |
-            exports/releases-a/Anomaly_Studio_v0.1.1-alpha_Windows_x86_64.zip
+            exports/releases-a/Anomaly_Studio_v0.2.0-alpha_Windows_x86_64.zip
             backend/fast_cform.dll
             AnomalyStudio.exe

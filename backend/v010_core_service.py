@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Anomaly Studio v0.1.1-alpha — Core Service Module (EN + RU only)
+Anomaly Studio v0.2.0-alpha — Core Service Module (English UI only)
 ================================================================
 Provides:
 1. Console / Log Ring Buffer (`INFO`, `WARN`, `ERROR`, `SPAWN_CHECK`) with EN + RU messages
@@ -390,7 +390,7 @@ def get_sdk_manifest(has_fast_cform: bool = True) -> Dict[str, Any]:
         "sdk_version": "0.2.0",
         "schema_version": "1.0.0",
         "author": "EternalPain",
-        "supported_languages": ["en", "ru"],
+        "supported_languages": ["en"],
         "capabilities": {
             "db0_vfs_direct_read": True,
             "db0_archives_mounted": vfs.total_archives,

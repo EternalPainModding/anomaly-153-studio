@@ -477,6 +477,10 @@ class SdkManifestTests(IsolatedStudioTestCase):
         self.assertNotIn("/api/placement", paths)
         self.assertNotIn("/api/spawn_check", paths)
 
+    def test_manifest_supported_languages_en_only(self):
+        man = v010.get_sdk_manifest()
+        self.assertEqual(man["supported_languages"], ["en"])
+
 
 if __name__ == "__main__":
     unittest.main()
