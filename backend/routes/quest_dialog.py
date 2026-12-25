@@ -27,6 +27,7 @@ from urllib.parse import unquote
 from path_security import sanitize_component
 from studio_context import ROOT, STUDIO_DIR
 import autosave_service
+import export_service
 import v010_core_service
 import spawn_data_service
 
@@ -235,6 +236,12 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path == "/api/quests/export_mod":
+        # M3.5: unified pre-flight gate — same as /api/export_db0 so broken
+        # quest graphs or FAIL/LVL_MISSING spawns never become a MO2 .zip.
+        pre = export_service.run_preflight_check(body)
+        if not pre.get("ok"):
+            handler.send_json(pre, 400)
+            return True
         # Paket R audit: failures used to return HTTP 200 with
         # ok:false; report the honest status like export_db0.
         res = _quest_logic_service().build_moddb_addon_zip(body)

@@ -226,6 +226,8 @@ class TestLinuxReleaseArchive(unittest.TestCase):
     M4.3 at `[~]`.
     """
 
+    @unittest.skipUnless(os.name == "posix",
+                         "Linux archive needs a Linux gcc for the launcher")
     def test_linux_archive_build_required_files_clean_settings_and_web_smoke(self):
         with tempfile.TemporaryDirectory() as td:
             out = pathlib.Path(td)
@@ -298,10 +300,29 @@ class TestLinuxReleaseArchive(unittest.TestCase):
             finally:
                 proc.terminate()
                 try:
-                    proc.wait(timeout=5)
+                    proc.communicate(timeout=5)
                 except subprocess.TimeoutExpired:
                     proc.kill()
-                    proc.wait(timeout=5)
+                    proc.communicate()
+
+
+class TestLinuxFastCformVerify(unittest.TestCase):
+    """M4.3: checked-in Linux ``libfast_cform.so`` must match ``fast_cform.c`` exports.
+
+    ``backend/fast_cform.dll`` is a Windows PE artifact rebuilt on Windows hosts only.
+    """
+
+    @unittest.skipUnless(os.name == "posix",
+                         "libfast_cform.so verify is Linux-only")
+    def test_libfast_cform_so_passes_export_verify(self):
+        lib = ROOT / "backend" / "libfast_cform.so"
+        self.assertTrue(lib.is_file(), f"missing {lib}")
+        spec = importlib.util.spec_from_file_location(
+            "build_fast_cform", ROOT / "tools" / "build_fast_cform.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        report = mod.verify_library(lib)
+        self.assertTrue(report.get("ok"), msg=report.get("missing") or report)
 
 
 class TestCheckExtractedTree(unittest.TestCase):

@@ -5,14 +5,13 @@
  *
  * Owns `ensurePackTabMo2Card()` which mounts the "Mod Organizer 2 (.zip)
  * Export & Pre-Flight Validator" card into `#tab-pack`, wiring the
- * Pre-Flight Check button to `triggerXrayPreFlightTypecheck` and the Export
- * MO2 Mod Package button to the existing export button click.
+ * Pre-Flight Check button to unified `POST /api/preflight` and the Export
+ * MO2 Mod Package button to `buildMo2Zip()` (pre-flight + export_mod).
  *
  * English (EN) only. Loads headless under Node (no DOM access at import time).
  */
 
-import { triggerXrayPreFlightTypecheck } from "./studio_segment_nav_typecheck.js";
-import { triggerQuestItemCloner } from "./studio_segment_nav_cloner.js";
+import { runUnifiedPreFlight } from "./db0_packer_tab.js";
 
 export function ensurePackTabMo2Card() {
   const packTab = document.getElementById('tab-pack');
@@ -38,9 +37,12 @@ export function ensurePackTabMo2Card() {
     </div>
   `;
   body.insertBefore(card, body.firstChild);
-  document.getElementById('btnPackTabRunTypecheck')?.addEventListener('click', triggerXrayPreFlightTypecheck);
-  document.getElementById('btnPackTabItemCloner')?.addEventListener('click', triggerQuestItemCloner);
+  document.getElementById('btnPackTabRunTypecheck')?.addEventListener('click', runUnifiedPreFlight);
   document.getElementById('btnPackTabExportMo2Zip')?.addEventListener('click', () => {
+    if (typeof window.buildMo2Zip === 'function') {
+      window.buildMo2Zip();
+      return;
+    }
     const exportBtn = document.getElementById('btnExportModZip');
     if (exportBtn) exportBtn.click();
   });

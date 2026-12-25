@@ -31,6 +31,7 @@ import quest_logic_service  # noqa: E402
 import server  # noqa: E402
 import routes  # noqa: E402
 import export_bundle  # noqa: E402
+import export_service  # noqa: E402
 
 
 def _call(method, path, body=None):
@@ -118,7 +119,11 @@ class TestExportModRouteIntegration(unittest.TestCase):
         fake = {"ok": True, "zip_filename": "My_Test_Mod_v1.0.0.zip",
                 "download_url": "/api/quests/download_mod/My_Test_Mod_v1.0.0.zip",
                 "size_bytes": 12345, "included_files": ["meta.ini"]}
-        with patch.object(quest_logic_service, "build_moddb_addon_zip",
+        with patch.object(export_service, "run_preflight_check",
+                          return_value={"ok": True, "checks": [],
+                                        "summary": {}, "errors": [],
+                                        "warnings": []}), \
+             patch.object(quest_logic_service, "build_moddb_addon_zip",
                           return_value=fake) as m:
             status, data = _call("POST", "/api/quests/export_mod", {
                 "mod_name": "My_Test_Mod", "version": "1.0.0",
@@ -134,12 +139,39 @@ class TestExportModRouteIntegration(unittest.TestCase):
 
     def test_export_mod_route_maps_failed_export_to_400(self):
         fake = {"ok": False, "error": "Export validation failed"}
-        with patch.object(quest_logic_service, "build_moddb_addon_zip",
+        with patch.object(export_service, "run_preflight_check",
+                          return_value={"ok": True, "checks": [],
+                                        "summary": {}, "errors": [],
+                                        "warnings": []}), \
+             patch.object(quest_logic_service, "build_moddb_addon_zip",
                           return_value=fake):
             status, data = _call("POST", "/api/quests/export_mod", {})
         self.assertEqual(status, 400)
         self.assertFalse(data.get("ok"))
         self.assertEqual(data.get("error"), "Export validation failed")
+
+    def test_export_mod_route_blocked_when_preflight_fails(self):
+        pre = {
+            "ok": False,
+            "checks": [{"domain": "spawns", "ok": False, "error_count": 1,
+                        "warn_count": 0, "errors": [{"code": "LVL_MISSING"}],
+                        "warnings": []}],
+            "summary": {"error_count": 1, "warn_count": 0,
+                        "checks_run": 4, "checks_passed": 3},
+            "errors": [{"code": "LVL_MISSING"}],
+            "warnings": [],
+        }
+        with patch.object(export_service, "run_preflight_check",
+                          return_value=pre) as pre_mock, \
+             patch.object(quest_logic_service, "build_moddb_addon_zip") as zip_mock:
+            status, data = _call("POST", "/api/quests/export_mod", {
+                "mod_name": "Blocked_Mod", "version": "1.0.0",
+            })
+        pre_mock.assert_called_once()
+        zip_mock.assert_not_called()
+        self.assertEqual(status, 400)
+        self.assertFalse(data.get("ok"))
+        self.assertEqual(data["summary"]["error_count"], 1)
 
 
 if __name__ == "__main__":

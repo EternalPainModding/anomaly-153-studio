@@ -132,6 +132,29 @@ export function createStudioModArchivePanel(opts = {}) {
     if (panel) panel.style.display = "none";
   }
 
+  async function runExportPreflightGate(extraPayload) {
+    const project = (win && win.activeStudioProjectId) || extraPayload.project || "default";
+    const level = (win && win.currentLevel) || extraPayload.level || "l01_escape";
+    const preRes = await fetchJson("/api/preflight", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project, level }),
+    });
+    const pre = await (typeof preRes.json === "function"
+      ? preRes.json()
+      : Promise.resolve(preRes || {}));
+    if (!preRes.ok || !pre.ok) {
+      const s = pre.summary || {};
+      const errCount = s.error_count
+        || (Array.isArray(pre.errors) ? pre.errors.length : 0);
+      const detail = (Array.isArray(pre.errors) && pre.errors[0]
+        && (pre.errors[0].message_en || pre.errors[0].code || pre.errors[0].error))
+        || pre.error
+        || `Pre-flight blocked export (${errCount} error(s))`;
+      throw new Error(detail);
+    }
+  }
+
   async function handleExport() {
     if (!els.name || !els.version || !els.author) return;
     const v = validateInput(els.name.value, els.version.value, els.author.value);
@@ -147,8 +170,10 @@ export function createStudioModArchivePanel(opts = {}) {
       return;
     }
     if (els.exportBtn) els.exportBtn.disabled = true;
-    setStatus("Exporting…", "#bdbcb2");
+    setStatus("Running pre-flight check…", "#bdbcb2");
     try {
+      await runExportPreflightGate(payload);
+      setStatus("Exporting…", "#bdbcb2");
       const res = await fetchJson("/api/quests/export_mod", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

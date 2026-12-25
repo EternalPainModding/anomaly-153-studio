@@ -13,7 +13,6 @@ does not require GTK/WebKit or a real display:
 
 No game files, no local Anomaly install, no network ports are touched.
 """
-import ast
 import importlib
 import sys
 import types
@@ -59,20 +58,54 @@ class NativeDesktopHeadlessTests(unittest.TestCase):
         self.assertTrue(req.finished)
 
     def test_run_native_gtk_app_shuts_down_ipc_pool(self):
-        src = (ROOT / "backend" / "native_desktop_app.py").read_text(encoding="utf-8")
-        tree = ast.parse(src)
-        run_fn = next(
-            n for n in tree.body
-            if isinstance(n, ast.FunctionDef) and n.name == "run_native_gtk_app")
-        fn_src = ast.get_source_segment(src, run_fn)
-        self.assertIn("_IPC_POOL.shutdown", fn_src)
-        # shutdown must be in a finally block so it runs even if Gtk.main()
-        # raises.
-        finally_blocks = [n for n in ast.walk(run_fn)
-                          if isinstance(n, ast.Try) and n.finalbody]
-        self.assertTrue(any(
-            "_IPC_POOL.shutdown" in ast.get_source_segment(src, b)
-            for b in finally_blocks))
+        """Execute run_native_gtk_app with mocked Gtk and assert pool shutdown."""
+        import native_desktop_app as nda
+
+        gi_mod = types.ModuleType("gi")
+        gi_mod.require_version = mock.Mock()
+
+        gtk = mock.MagicMock()
+        glib = mock.MagicMock()
+        webkit = mock.MagicMock()
+        gdk = mock.MagicMock()
+
+        sec = mock.Mock()
+        ctx = mock.Mock(get_security_manager=mock.Mock(return_value=sec))
+        webkit.WebContext.get_default.return_value = ctx
+        webkit.Settings = mock.Mock()
+        webkit.WebView.new_with_context.return_value = mock.Mock()
+
+        win = mock.Mock()
+        gtk.Window.return_value = win
+        gtk.Settings.get_default.return_value = None
+
+        rgba = mock.Mock()
+        gdk.RGBA.return_value = rgba
+
+        repository = types.ModuleType("gi.repository")
+        repository.Gtk = gtk
+        repository.GLib = glib
+        repository.WebKit2 = webkit
+        repository.Gdk = gdk
+
+        pool = mock.Mock()
+
+        injected = {
+            "gi": gi_mod,
+            "gi.repository": repository,
+            "gi.repository.Gtk": gtk,
+            "gi.repository.GLib": glib,
+            "gi.repository.WebKit2": webkit,
+            "gi.repository.Gdk": gdk,
+        }
+
+        with mock.patch.object(nda, "_IPC_POOL", pool), \
+             mock.patch.dict(sys.modules, injected, clear=False):
+            exit_code = nda.run_native_gtk_app()
+
+        self.assertEqual(exit_code, 0)
+        gtk.main.assert_called_once()
+        pool.shutdown.assert_called_once_with(wait=True)
 
 
 if __name__ == "__main__":

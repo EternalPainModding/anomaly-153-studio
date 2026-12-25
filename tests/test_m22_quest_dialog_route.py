@@ -301,7 +301,11 @@ class TestQuestDialogRouteModule(unittest.TestCase):
         self.assertEqual(h2.sent[0][2], 200)
 
     def test_post_quests_export_mod_maps_http_status(self):
-        with patch.object(server, "quest_logic_service") as mock_ql:
+        pre_ok = {"ok": True, "checks": [], "summary": {},
+                  "errors": [], "warnings": []}
+        with patch.object(quest_dialog.export_service, "run_preflight_check",
+                          return_value=pre_ok), \
+             patch.object(server, "quest_logic_service") as mock_ql:
             mock_ql.build_moddb_addon_zip.return_value = {
                 "ok": False, "http_status": 409, "code": "PROJECT_EXISTS"}
             h = FakeHandler()
