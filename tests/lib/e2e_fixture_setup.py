@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Prepare hermetic Studio settings + VFS for headless Playwright E2E (M5.1).
 
-Writes config/studio_settings.local.json so the backend uses the committed
-tests/fixtures/e2e_anomaly tree (minimal level.cform + spawns) without a
-real Anomaly installation.
+Writes config/studio_settings.local.json so the backend uses the
+tests/fixtures/e2e_anomaly tree (synthetic level.cform + spawns generated
+at setup time) without a real Anomaly installation.
 """
 from __future__ import annotations
 
@@ -12,13 +12,17 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+from lib.e2e_game_fixture_bytes import ensure_e2e_anomaly_gamedata  # noqa: E402
 FIXTURE = ROOT / "tests" / "fixtures" / "e2e_anomaly"
 LOCAL = ROOT / "config" / "studio_settings.local.json"
 
 
 def main() -> int:
-    if not (FIXTURE / "gamedata" / "levels" / "l01_escape" / "level.cform").is_file():
-        print(f"E2E fixture missing under {FIXTURE}", file=sys.stderr)
+    ensure_e2e_anomaly_gamedata(FIXTURE)
+    cform = FIXTURE / "gamedata" / "levels" / "l01_escape" / "level.cform"
+    if not cform.is_file():
+        print(f"E2E fixture generation failed under {FIXTURE}", file=sys.stderr)
         return 1
     LOCAL.parent.mkdir(parents=True, exist_ok=True)
     base = json.loads((ROOT / "config" / "studio_settings.json").read_text(encoding="utf-8"))

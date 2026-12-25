@@ -27,6 +27,9 @@ config/custom_quest_templates.json
 tools/Modelfile.qwen-clerk
 tools/qwen_clerk.py
 config/studio_settings.local.json
+# M5.1 hermetic E2E — generated at runtime (release gate forbids tracked .cform/.spawn)
+tests/fixtures/e2e_anomaly/gamedata/levels/
+tests/fixtures/e2e_anomaly/gamedata/spawns/
 tools/win_runtime/
 # atomic_write backup copies of local/project files (Paket C: project
 # switching regenerated these on every build)
