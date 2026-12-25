@@ -1614,3 +1614,15 @@ No code changed, no new tests added, nothing fabricated. M4.3 stays `[~]` (exter
 **Shipped:** Windows CI skip for Linux-only `build_linux_archive()` test (`os.name == "posix"`, matching `cli/build_releases.py` `os.name == "nt"` guard); `subprocess` pipe cleanup via `communicate()`; MO2 `.zip` export gated by unified `export_service.run_preflight_check` on `/api/quests/export_mod`; Pack Tab + `mod_archive_panel.js` wired to `/api/preflight` / `buildMo2Zip()`; `vfs.reload` returns `ok: false` when `config_index_service.clear_cache()` raises; real headless `run_native_gtk_app` IPC-pool shutdown test; M5.1 matrix tab-loop errors surfaced (no empty `catch`); Linux `libfast_cform.so` export verify regression test; prompt header sync (`Experimental`, vision wording).
 
 **Milestone state:** M4.3 stays `[~]` — still needs Nils' Windows-hosted `AnomalyStudio.exe`, `tools/win_runtime/`, and `backend/fast_cform.dll` rebuild (`tools/build_fast_cform.py --verify backend/fast_cform.dll` fails until rebuilt on Windows; Linux `libfast_cform.so` is CI-verified). M5.1 stays `[~]` — code/test fix for swallowed tab errors; Grok screenshot overlap/clipping pass still pending.
+
+## This round (Fri Dec 25 2026) — M5.1 reusable Screenshot Test Harness (M5.1 stays `[~]`)
+
+**Active item:** `FEATURE_ROADMAP.md` M5.1 `[~]`. Visual human/Grok inspection of captured screenshots remains the final sign-off; harness does not mark M5.1 `[x]`.
+
+**Shipped:**
+- `tests/lib/e2e_bootstrap.mjs`, `tests/lib/screenshot_harness_core.mjs`, `tests/lib/screenshot_harness_browser.mjs` — ephemeral `backend/server.py` bootstrap, configurable M5.1 viewports/tabs, deterministic screenshots (animations/transitions disabled), layout telemetry (overflow, clipped/zero-size primary controls, toolbar overlap, console/page/HTTP errors), SHA-256 + `manifest.json` + `report.md`, optional `--baseline-dir` diff.
+- CLI: `tests/screenshot_harness.mjs`, thin `tools/screenshot_harness.mjs`.
+- Tests: `tests/screenshot_harness_node_test.mjs`, `tests/test_screenshot_harness.py` (Node suite + optional Playwright `--smoke`).
+- Docs: `docs/guides/screenshot_test_harness.md`; `.gitignore` for `tmp/screenshot-harness/`.
+
+**Verification:** `node --check` on new `.mjs`; `node tests/screenshot_harness_node_test.mjs`; `python3 -m unittest discover -s tests`; `python3 cli/release_gate_check.py`.
