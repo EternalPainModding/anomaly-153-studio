@@ -22,6 +22,7 @@ from path_security import (
     _UNSAFE_COMPONENT_CHARS,
     escape_xml_attr,
     escape_xml_text,
+    is_within,
     safe_join,
     sanitize_component,
     sanitize_ltx_value,
@@ -514,10 +515,14 @@ def export_project_to_db0(
 
         exports_dir.mkdir(parents=True, exist_ok=True)
         studio_root = projects_dir.parent
+        resolved_out = settings_service.resolve_mods_output_path(
+            st.get("mods_output_path"), studio_root, default=exports_dir)
+        if (not is_within(resolved_out, studio_root)
+                and resolved_out.resolve() == settings_service.EXPORTS_DIR.resolve()):
+            resolved_out = exports_dir
         try:
             custom_out_dir = exa.validate_write_target(
-                settings_service.resolve_mods_output_path(
-                    st.get("mods_output_path"), studio_root, default=exports_dir),
+                resolved_out,
                 allowed_roots=[exports_dir, studio_root],
                 purpose="mods_output_path")
         except WriteTargetError as exc:

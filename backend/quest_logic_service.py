@@ -28,6 +28,7 @@ from path_security import (  # noqa: E402
     WriteTargetError,
     escape_xml_attr,
     escape_xml_text,
+    is_within,
     safe_join,
     sanitize_component,
     sanitize_ltx_value,
@@ -1051,10 +1052,16 @@ def build_moddb_addon_zip(payload: dict) -> dict:
     exports_dir = ROOT / "exports"
     version = sanitize_component(version, fallback="1.0.0")
     zip_filename = f"{safe_name}_v{version}.zip"
+    resolved_out = _settings.resolve_mods_output_path(
+        st_cfg.get("mods_output_path"), ROOT, default=exports_dir)
+    # Cached settings may still reference the real studio exports dir while
+    # tests patch ROOT; remap so MO2 zips stay under the active studio tree.
+    if (not is_within(resolved_out, ROOT)
+            and resolved_out.resolve() == _settings.EXPORTS_DIR.resolve()):
+        resolved_out = exports_dir
     try:
         custom_out = validate_write_target(
-            _settings.resolve_mods_output_path(
-                st_cfg.get("mods_output_path"), ROOT, default=exports_dir),
+            resolved_out,
             allowed_roots=[exports_dir, ROOT],
             purpose="mods_output_path")
     except WriteTargetError:
