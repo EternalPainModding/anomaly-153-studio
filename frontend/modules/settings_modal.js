@@ -143,7 +143,7 @@ export function createStudioSettingsModal(opts = {}) {
             1. S.T.A.L.K.E.R. Anomaly 1.5.3 Installation Path (Required):
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
-            <input id="inpSettingAnomalyPath" type="text" class="search-box" style="flex:1;margin:0;" placeholder="C:\Games\Anomaly-1.5.3 or /path/to/Anomaly" value="${escapeHtml(st.anomaly_path || "")}">
+            <input id="inpSettingAnomalyPath" type="text" class="search-box" style="flex:1;margin:0;" placeholder="C:\\Games\\Anomaly-1.5.3 or /path/to/Anomaly" value="${escapeHtml(st.anomaly_path || "")}">
             <button class="btn btn-os-browse" data-target="inpSettingAnomalyPath" data-title="Select S.T.A.L.K.E.R. Anomaly 1.5.3 Directory" style="font-size:11px;">Browse (OS)</button>
             <button class="btn btn-tree-browse" data-target="inpSettingAnomalyPath" data-title="Select S.T.A.L.K.E.R. Anomaly 1.5.3 Directory" style="font-size:11px;">Navigator</button>
           </div>
@@ -158,12 +158,12 @@ export function createStudioSettingsModal(opts = {}) {
             2. Mod Organizer 2 (MO2) Path (Optional, for MO2 mod import & direct deployment):
           </label>
           <div style="display:flex;gap:6px;align-items:center;">
-            <input id="inpSettingMo2Path" type="text" class="search-box" style="flex:1;margin:0;" placeholder="C:\Modding\MO2 or /path/to/MO2" value="${escapeHtml(st.mo2_path || "")}">
+            <input id="inpSettingMo2Path" type="text" class="search-box" style="flex:1;margin:0;" placeholder="C:\\Modding\\MO2 or /path/to/MO2" value="${escapeHtml(st.mo2_path || "")}">
             <button class="btn btn-os-browse" data-target="inpSettingMo2Path" data-title="Select Mod Organizer 2 (MO2) Directory" style="font-size:11px;">Browse (OS)</button>
             <button class="btn btn-tree-browse" data-target="inpSettingMo2Path" data-title="Select Mod Organizer 2 (MO2) Directory" style="font-size:11px;">Navigator</button>
           </div>
           <div style="font-size:11px;margin-top:4px;color:${val.mo2_valid ? "#a9b287" : "#d6a055"};">
-            ${val.mo2_valid ? `Valid MO2 directory (${val.mo2_mods_Count || 0} mods found in ${escapeHtml(val.mo2_mods_dir)})` : "Optional MO2 root or instance folder"}
+            ${val.mo2_valid ? `Valid MO2 directory (${val.mo2_mod_count || val.mo2_mods_Count || 0} mods found in ${escapeHtml(val.mo2_mods_dir)})` : "Optional MO2 root or instance folder"}
           </div>
         </div>
 

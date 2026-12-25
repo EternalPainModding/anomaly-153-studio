@@ -31,8 +31,12 @@ from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from lib.studio_cache_isolation import isolated_db0_cache_dir  # noqa: E402
 
 import cform_service  # noqa: E402
+import db0_vfs  # noqa: E402
 import level_geometry  # noqa: E402
 
 FE = ROOT / "frontend"
@@ -287,7 +291,8 @@ class AddonMountMarkerTests(unittest.TestCase):
             db0_vfs.pack_directory_to_db0(
                 gd, inst / "db" / "mods" / "addon.db0")
             self.assertFalse((inst / "db" / "configs").exists())
-            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+            with isolated_db0_cache_dir(tmp / "studio_cache"), \
+                 mock.patch.object(db0_vfs, "get_vfs_mount_dir",
                                    return_value=mount):
                 vfs = db0_vfs.AnomalyDb0VFS(str(inst))
                 vfs.build_index()

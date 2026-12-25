@@ -7,12 +7,56 @@
 import {
   getOverviewData, setOverviewData,
   getAllLevels, setAllLevels,
-  getCurrentLevel, escapeHtml,
+  getCurrentLevel, getLoadedLevelName, escapeHtml,
 } from "./map_viewport_state.js";
 import { loadLevel3D } from "./map_viewport_level.js";
 import { resetCamera } from "./map_viewport_camera.js";
 
 window.studioPlacePaletteSpec = null;
+
+function levelKeyOf(l) {
+  return (l && l.addon && l.addon !== 'anomaly153')
+    ? `${l.addon}:${l.level}` : (l && l.level);
+}
+
+export function isWorldDataMounted() {
+  const overview = getOverviewData();
+  if (!overview) return false;
+  return overview.vfs_mounted !== false;
+}
+
+export function getLoadableLevelKeys() {
+  if (!isWorldDataMounted()) return [];
+  return (getAllLevels() || [])
+    .filter((l) => l && l.available !== false)
+    .map(levelKeyOf)
+    .filter(Boolean);
+}
+
+export function showWorldTabNoLevelEmptyState(overviewError = '') {
+  const vfsMounted = isWorldDataMounted();
+  const meta = document.getElementById('infoLevelMeta');
+  if (meta) {
+    meta.textContent = overviewError
+      ? `Level overview failed to load (${overviewError}). Nothing is shown; reload to retry -- do not change paths for this.`
+      : (vfsMounted
+        ? 'No levels found in the mounted data. Set the Anomaly / addon path in Settings, then pick a level on the left.'
+        : 'Anomaly .db0 VFS is not mounted. Open Settings, set the game path, and reload.');
+  }
+  const badge = document.getElementById('currentLevelBadge');
+  if (badge) badge.textContent = 'no level';
+  const infoName = document.getElementById('infoLevelName');
+  if (infoName) infoName.textContent = 'no level';
+  if (!overviewError) {
+    renderMapViewportEmptyState(
+      vfsMounted ? 'No level selected' : 'Game data not mounted',
+      vfsMounted
+        ? 'Pick a level from the list on the left once your Anomaly path is configured. Level geometry loads from packed .db0 archives.'
+        : 'Packed .db0 archives were not found for this session. Set the S.T.A.L.K.E.R. Anomaly 1.5.3 installation path in Settings, save, then reload Studio. Catalog triangle counts in the level list are reference-only until data is mounted.',
+    );
+  }
+  if (typeof window.clearInspector === 'function') window.clearInspector();
+}
 
 export function placePalettePick(section, mesh, category) {
   window.studioPlacePaletteSpec = { section: section || "", mesh: mesh || "", category: category || "item" };
@@ -65,7 +109,16 @@ export function switchTab(tab) {
   } else if (tab === 'map') {
     if (!window.__level3DLoadedOnce && getOverviewData() && typeof loadLevel3D === 'function') {
       window.__level3DLoadedOnce = true;
-      loadLevel3D(window.getCurrentLevel?.() || 'l01_escape');
+      const loadable = getLoadableLevelKeys();
+      if (loadable.length) {
+        const cur = window.getCurrentLevel?.() || getCurrentLevel();
+        const prefer = loadable.includes(cur)
+          ? cur
+          : (loadable.includes('l01_escape') ? 'l01_escape' : loadable[0]);
+        loadLevel3D(prefer);
+      } else if (!getLoadedLevelName()) {
+        showWorldTabNoLevelEmptyState();
+      }
     }
     const mc = document.getElementById('mapCanvas');
     if (mc && window.mapRenderer && window.mapCamera) {
@@ -109,10 +162,12 @@ export function onAddonFilterChange() {
   const byAddon = getOverviewData()?.levels_by_addon || {};
   setAllLevels(byAddon.anomaly153 || getOverviewData().levels || []);
   filterLevels();
-  if (getAllLevels().length > 0) {
-    const first = getAllLevels()[0];
-    const key = first.addon && first.addon !== 'anomaly153' ? `${first.addon}:${first.level}` : first.level;
-    loadLevel3D(key);
+  const loadable = (getAllLevels() || []).filter((l) => l && l.available !== false);
+  if (loadable.length > 0 && isWorldDataMounted()) {
+    const first = loadable[0];
+    loadLevel3D(levelKeyOf(first));
+  } else {
+    showWorldTabNoLevelEmptyState();
   }
   const hud = document.getElementById('mapHud');
   if (hud) hud.textContent = `Active Profile: ${val} (${getAllLevels().length} Levels — strictly isolated in addons/)`;
@@ -311,6 +366,9 @@ window.addEventListener('DOMContentLoaded', () => {
 
 window.renderMapViewportEmptyState = renderMapViewportEmptyState;
 window.clearMapViewportEmptyState = clearMapViewportEmptyState;
+window.showWorldTabNoLevelEmptyState = showWorldTabNoLevelEmptyState;
+window.isWorldDataMounted = isWorldDataMounted;
+window.getLoadableLevelKeys = getLoadableLevelKeys;
 window.refreshCameraBookmarksMenu = refreshCameraBookmarksMenu;
 window.saveCameraBookmark = saveCameraBookmark;
 window.toggleStudioRuler = toggleStudioRuler;
