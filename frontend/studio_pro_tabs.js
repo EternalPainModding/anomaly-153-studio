@@ -352,8 +352,23 @@
           .sc-keys{flex:0 0 46%;font-family:monospace;font-size:12px;color:#e9e7de;background:#303438;border:1px solid #555b57;border-radius:4px;padding:2px 7px;text-align:center;}
         </style>
         <div style="max-width:1040px;margin:0 auto;">
-          <h1 style="color:#8ab8b8;font-size:24px;margin-bottom:6px;">Keyboard & Mouse Shortcuts</h1>
-          <p style="color:#a3a49b;font-size:13px;margin-bottom:20px;">Implemented shortcuts in this build (all work outside text fields). Q (Zone Director) and L (Landscape) are reserved for v0.3 and are not bound as shortcuts in v0.2. The full list is also available via the <kbd>?</kbd> or <kbd>H</kbd> shortcut window.</p>
+          <h1 style="color:#8ab8b8;font-size:24px;margin-bottom:6px;">Studio Handbook &amp; Shortcuts</h1>
+          <p style="color:#a3a49b;font-size:13px;margin-bottom:16px;">Workflow reference for S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (EN-only, vanilla 1.5.3). Use this tab for onboarding, troubleshooting, and the verified shortcut list. Q (Zone Director) and L (Landscape) are reserved for v0.3.</p>
+          <div class="sc-card" style="margin-bottom:20px;border-color:#51583b;">
+            <h3 style="color:#a9b287;margin:0 0 8px 0;">Studio Handbook &amp; Logic Guide</h3>
+            <p style="font-size:13px;color:#bdbcb2;margin:0 0 10px 0;line-height:1.55;">
+              <b>Typical workflow:</b> set the Anomaly path in <b>Paths &amp; Settings</b> → edit quests/dialogs (Tab 1) or place objects on the 3D World (Tab 2) → tune LTX in Config (Tab 4) → run <b>Spawn &amp; Load Check</b> → export a verified <code>.db0</code> or MO2 <code>.zip</code> (Tab 5).
+              Browse every model/config via the lazy folder trees in Assets and Config — lists are never capped at 250 entries.
+            </p>
+            <ul style="margin:0 0 10px 18px;font-size:13px;color:#bdbcb2;line-height:1.55;">
+              <li><b>Quests &amp; condlists:</b> wire nodes on the graph, validate live, export a single quest or the full campaign.</li>
+              <li><b>3D placement:</b> <kbd>R</kbd> place mode, <kbd>G</kbd> ground/AI snap, camera bookmarks on the World toolbar (<b>Bookmarks ▾</b>).</li>
+              <li><b>Troubleshooting:</b> open the Studio Console for spawn/load/VFS errors; run <b>Pre-Flight Check</b> before packaging.</li>
+            </ul>
+            <button type="button" class="btn primary" id="btnHowtoOpenLogicGuide" style="padding:6px 12px;font-size:12px;font-weight:700;" title="Open the full X-Ray quest &amp; condlist reference (same as Tab 1 ? Logic Guide)">Open full Quest Logic Guide</button>
+          </div>
+          <h2 style="color:#8ab8b8;font-size:20px;margin:0 0 8px 0;">Keyboard & Mouse Shortcuts</h2>
+          <p style="color:#a3a49b;font-size:13px;margin-bottom:20px;">Implemented shortcuts in this build (all work outside text fields). Press <kbd>?</kbd> or <kbd>H</kbd> anywhere for the in-place cheat sheet — you stay on the current tab.</p>
           <div class="sc-grid">
             <div class="sc-card">
               <h3 style="color:#c58a3a;">3D Camera & Navigation</h3>
@@ -502,6 +517,9 @@
 
 
     wireQuestTabEvents();
+    document.getElementById("btnHowtoOpenLogicGuide")?.addEventListener("click", () => {
+      window.toggleQuestLogicGuideModal?.();
+    });
     window.studioParticlesPanel?.wireEvents();
   }
 
@@ -516,12 +534,11 @@
   // 3D VIEWPORT PRO TOOLS: 3D RULER, CAMERA BOOKMARKS & MULTI-SELECT
   // =========================================================================
   function inject3DProToolbar() {
-    // The 3D Pro toolbar (3D Ruler button + readout and the Camera
-    // Bookmarks select / save / delete / apply controls) now lives
-    // entirely in frontend/modules/pro_toolbar.js (M2.3 slice 14).  The
-    // deferred module owns the toolbar DOM, the ruler tool and the bookmark
-    // CRUD; this file only builds the configured instance at call time and
-    // mounts it — zero dead inline copy.
+    // Wave 3: map toolbar owns Ruler + Bookmarks popover (index.html).
+    // Only mount the legacy pro-toolbar strip when those controls are absent.
+    if (typeof window.ensureMapCameraBookmarks === "function") {
+      window.ensureMapCameraBookmarks();
+    }
     if (typeof window.createStudioPro3DToolbar !== "function") return;
     const container = document.querySelector("#tab-map .viewport-toolbar");
     if (!container || document.getElementById("btn3DRuler")) return;

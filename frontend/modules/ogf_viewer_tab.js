@@ -4,7 +4,10 @@
  */
 "use strict";
 
+import { createVfsLazyTree } from "./vfs_lazy_tree.js";
+
 let ogfScene, ogfCamera, ogfRenderer, ogfControls, ogfGroup = null;
+let ogfLazyTree = null;
 let ogfGridHelper = null;
 let currentOgfPath = 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf';
 
@@ -120,17 +123,43 @@ function renderGroupedPathList(container, matches, searching, onPick, stateKey, 
   });
 }
 
-async function searchOgfList() {
-  const q = document.getElementById('ogfSearch').value;
+function ensureOgfLazyTree() {
   const container = document.getElementById('ogfList');
+  if (!container) return null;
+  if (!ogfLazyTree) {
+    ogfLazyTree = createVfsLazyTree({
+      apiBrowse: "/api/ogf_browse",
+      container,
+      onPickFile: (rel) => loadOgfModel(rel),
+      emptyHint: 'Base-game models need the Anomaly installation path in Settings.',
+    });
+  }
+  return ogfLazyTree;
+}
+
+function renderOgfViewerIdleState(detail, heading) {
+  const insp = document.getElementById('ogfInspector');
+  if (insp) {
+    insp.innerHTML = `<div class="stat-card">
+      <div style="font-weight:700;margin-bottom:4px;">${heading || 'No model selected'}</div>
+      <div style="color:var(--text-muted);font-size:11px;line-height:1.55;">
+        ${detail || 'Browse folders on the left or search by name, then pick a model to preview it here.'}
+      </div>
+    </div>`;
+  }
+  const title = document.getElementById('ogfTitle');
+  if (title) title.textContent = 'No model loaded';
+}
+
+async function searchOgfList() {
+  const q = document.getElementById('ogfSearch')?.value || '';
+  const container = document.getElementById('ogfList');
+  if (!container) return [];
   let data;
   try {
     const res = await fetch(`/api/ogf_list?q=${encodeURIComponent(q)}&limit=250`);
     data = await res.json().catch(() => null);
-    // Paket AM: ok:false/network used to read as "no models in
-    // the mounted data" (or an unhandled rejection at startup).
-    if (!res.ok || !data || data.ok === false
-        || !Array.isArray(data.matches)) {
+    if (!res.ok || !data || data.ok === false || !Array.isArray(data.matches)) {
       throw new Error((data && data.error) || `HTTP ${res.status}`);
     }
   } catch (err) {
@@ -144,21 +173,28 @@ async function searchOgfList() {
     return [];
   }
   const matches = data.matches;
-  container.innerHTML = '';
-  if (matches.length === 0) {
-    // Paket S QA-05: an empty list needs the same honest explanation
-    // as the viewer (B-05) -- addon-only mounts index no base meshes.
-    const div = document.createElement('div');
-    div.className = 'stat-card';
-    div.style.cssText = 'color:var(--text-muted);font-size:11px;line-height:1.55;';
-    div.textContent = q
-      ? `No OGF models match "${q}" in the mounted data.`
-      : 'No OGF models in the mounted data. Base-game models need the '
-        + 'Anomaly installation path in Settings; addon-only data only '
-        + 'contains that addon\'s models.';
-    container.appendChild(div);
+  const tree = ensureOgfLazyTree();
+  if (tree) {
+    try {
+      await tree.load(q.trim());
+    } catch (_e) { /* vfs_lazy_tree shows tree error */ }
   }
-  renderGroupedPathList(container, matches, Boolean(q.trim()), loadOgfModel, 'ogf');
+  if (matches.length === 0) {
+    const treeHasRows = typeof container.querySelector === 'function'
+      && container.querySelector('.spawn-item, .spawn-group-head');
+    if (!treeHasRows) {
+      container.innerHTML = '';
+      const div = document.createElement('div');
+      div.className = 'stat-card';
+      div.style.cssText = 'color:var(--text-muted);font-size:11px;line-height:1.55;';
+      div.textContent = q.trim()
+        ? `No OGF models match "${q}" in the mounted data.`
+        : 'No OGF models in the mounted data. Base-game models need the '
+          + 'Anomaly installation path in Settings; addon-only data only '
+          + 'contains that addon\'s models.';
+      container.appendChild(div);
+    }
+  }
   return matches;
 }
 
@@ -232,21 +268,17 @@ async function loadOgfModel(rel, levelHint = null, opts = null) {
   }
   if (!data || !data.positions || data.positions.length === 0) {
     if (ogfGridHelper) ogfGridHelper.visible = false;
-    // B-05: honest empty state instead of a silently blank viewer.
-    const insp = document.getElementById('ogfInspector');
-    if (insp) {
-      insp.innerHTML = `<div class="stat-card">
-        <div style="font-weight:700;margin-bottom:4px;">Model not available in the mounted data</div>
-        <div style="color:var(--text-muted);font-size:11px;line-height:1.55;">
-          <code>${escapeHtml(rel)}</code> was not found${data && data.error ? ` (${escapeHtml(data.error)})` : ''}.
-          Base-game models need the Anomaly installation path in Settings;
-          addon-only data only contains that addon's models.
-          Pick a model from the list on the left.
-        </div>
-      </div>`;
-    }
+    const errDetail = data && data.error ? ` (${data.error})` : '';
+    const idleTitle = opts && opts.silent
+      ? 'No model selected'
+      : 'Model not available in the mounted data';
+    const idleMsg = opts && opts.silent
+      ? 'Pick a model from the folder tree on the left when you are ready to preview.'
+      : `<code>${escapeHtml(rel)}</code> could not be loaded from the mounted data${escapeHtml(errDetail)}. `
+        + 'Pick a model from the list on the left.';
+    renderOgfViewerIdleState(idleMsg, idleTitle);
     if (!opts || !opts.silent) {
-      window.showStudioToast?.(`OGF model not found in mounted data: ${rel}`, true);
+      window.showStudioToast?.(`OGF could not be loaded: ${rel}`, true);
     }
     return false;
   }
@@ -365,6 +397,7 @@ if (typeof window !== "undefined") {
   window.searchOgfList = searchOgfList;
   window.reloadCurrentOgf = reloadCurrentOgf;
   window.loadOgfModel = loadOgfModel;
+  window.renderOgfViewerIdleState = renderOgfViewerIdleState;
   window.toggleOgfWireframe = toggleOgfWireframe;
   window.placeIn3DWorld = placeIn3DWorld;
 }

@@ -206,37 +206,46 @@ export async function initApp() {
       } catch (e) { console.error(e); }
     }
   }
-  const ogfMatches = await window.searchOgfList?.();
+  const ogfMatches = (await window.searchOgfList?.()) || [];
   const defaultOgf = 'dynamics/weapons/wpn_ak74/wpn_ak74.ogf';
-  if (ogfMatches && ogfMatches.includes(defaultOgf)) {
+  if (ogfMatches.includes(defaultOgf)) {
     await window.loadOgfModel?.(defaultOgf, null, { silent: true });
   } else {
-    const ogfTitle = document.getElementById('ogfTitle');
-    if (ogfTitle) ogfTitle.textContent = 'No model loaded';
-    const insp = document.getElementById('ogfInspector');
-    if (insp) {
-      insp.innerHTML = `<div class="stat-card">
-        <div style="font-weight:700;margin-bottom:4px;">No model loaded yet</div>
-        <div style="color:var(--text-muted);font-size:11px;line-height:1.55;">
-          The default model <code>${escapeHtml(defaultOgf)}</code> was not found in the
-          mounted model list (base-game file? set the Anomaly path in Settings).
-          Pick a model from the list on the left.
-        </div>
-      </div>`;
+    try {
+      const res = await fetch(`/api/ogf/${encodeURIComponent(defaultOgf)}`);
+      const probe = await res.json().catch(() => null);
+      if (res.ok && probe && probe.positions && probe.positions.length) {
+        await window.loadOgfModel?.(defaultOgf, null, { silent: true });
+      } else if (typeof window.renderOgfViewerIdleState === 'function') {
+        window.renderOgfViewerIdleState();
+      }
+    } catch (_e) {
+      if (typeof window.renderOgfViewerIdleState === 'function') window.renderOgfViewerIdleState();
     }
   }
-  const ltxMatches = await window.searchLtxList?.();
+  const ltxMatches = (await window.searchLtxList?.()) || [];
   const defaultLtx = 'weapons/w_ak74.ltx';
-  if (ltxMatches && ltxMatches.includes(defaultLtx)) {
+  if (ltxMatches.includes(defaultLtx)) {
     await window.loadLtxFile?.(defaultLtx, { silent: true });
   } else {
-    const statusEl = document.getElementById('ltxSaveStatus');
-    if (statusEl) {
-      statusEl.style.color = '#d29a86';
-      statusEl.textContent = `No LTX loaded yet: ${defaultLtx} was not found in the mounted config list (base-game file? set the Anomaly path in Settings). Pick a file from the list.`;
+  try {
+    const res = await fetch(`/api/ltx/${encodeURIComponent(defaultLtx)}`);
+    const probe = await res.json().catch(() => null);
+    if (res.ok && probe && typeof probe.content === 'string') {
+      await window.loadLtxFile?.(defaultLtx, { silent: true });
+    } else {
+      const statusEl = document.getElementById('ltxSaveStatus');
+      if (statusEl) {
+        statusEl.style.color = '';
+        statusEl.textContent = 'No LTX file open — pick a config from the folder tree on the left.';
+      }
+      const ltxTitle = document.getElementById('currentLtxPath');
+      if (ltxTitle) ltxTitle.textContent = 'No LTX loaded';
     }
-    const ltxTitle = document.getElementById('currentLtxPath');
-    if (ltxTitle) ltxTitle.textContent = 'No LTX loaded';
+  } catch (_e) {
+    const statusEl = document.getElementById('ltxSaveStatus');
+    if (statusEl) statusEl.textContent = 'No LTX file open — pick a config from the folder tree on the left.';
+  }
   }
   if (new URLSearchParams(window.location.search).get('qa_auto') && typeof window.runFullMultiTabBrowserQA === 'function') {
     await window.runFullMultiTabBrowserQA();

@@ -701,3 +701,5 @@ def config_index(force: bool = False,
 # save/delete kept serving the stale index until restart.
 from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402
 _reg_cache("config_index", clear_cache)
+
+import vfs_browse_service as _vfs_browse_service  # noqa: F401  # Wave 3: routes/vfs_level

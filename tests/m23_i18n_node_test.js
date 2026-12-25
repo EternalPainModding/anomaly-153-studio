@@ -6,7 +6,10 @@
  * Exits non-zero on any failed assertion. */
 "use strict";
 const assert = require("assert");
-const { createI18n, I18N, I18N_V010 } = require("../frontend/modules/i18n.js");
+const {
+  createI18n, I18N, I18N_V010,
+  coreNavTabNumbers, coreNavTabNumbersInvariant, mergedEnUiDictionary,
+} = require("../frontend/modules/i18n.js");
 
 let passed = 0;
 let failed = 0;
@@ -118,6 +121,17 @@ check("instances are independent (all English)", () => {
   assert.strictEqual(b.currentLang(), "en");
   assert.strictEqual(a.translate("tab_map"), "1. 3D Map & Spawn Editor");
   assert.strictEqual(b.translate("tab_map"), "1. 3D Map & Spawn Editor");
+});
+
+check("core nav tabs stay numbered 1..6 in I18N_V010", () => {
+  assert.deepStrictEqual(coreNavTabNumbers(), [1, 2, 3, 4, 5, 6]);
+  assert.strictEqual(coreNavTabNumbersInvariant(), true);
+});
+
+check("mergedEnUiDictionary prefers v010 tab_map label over legacy I18N", () => {
+  const merged = mergedEnUiDictionary();
+  assert.strictEqual(merged.tab_map, "2. World");
+  assert.strictEqual(merged.tab_quests, "1. Story, Dialog & Quest Builder");
 });
 
 check("custom dict works without ru branch (falls back to en)", () => {

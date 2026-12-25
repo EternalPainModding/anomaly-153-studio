@@ -887,6 +887,44 @@ export function renderLoadscreenTipsList() {
   });
 }
 
+const Q_INSPECTOR_DEFAULT_TITLE = "Quest, Logic & String Inspector";
+
+export function resetQuestInspectorForSubTab(mode) {
+  const title = document.getElementById("qInspectorTitle");
+  const body = document.getElementById("qInspectorBody");
+  if (!body) return;
+  state.selectedQuestNode = null;
+  state.selectedTip = null;
+  document.querySelectorAll("#bpNodesContainer .bp-node").forEach((el) => {
+    el.classList.remove("selected");
+    el.style.zIndex = "10";
+    el.style.borderColor = "#303438";
+    el.style.boxShadow = "0 4px 12px rgba(0,0,0,0.45)";
+  });
+  if (mode === "dialogs") {
+    if (title) title.textContent = "Dialog Phrase Inspector";
+    body.innerHTML = `<div style="color:var(--muted);font-size:12px;line-height:1.55;">
+      Select a dialog on the left to edit phrases on the canvas, or pick a phrase node to inspect transitions and localized text.
+    </div>`;
+    return;
+  }
+  if (mode === "tips") {
+    if (title) title.textContent = "Loadscreen Tip Inspector";
+    body.innerHTML = `<div style="color:var(--muted);font-size:12px;line-height:1.55;">
+      Select a loadscreen tip in the table or list to edit <code>ui_st_loadscreen.xml</code> strings.
+    </div>`;
+    return;
+  }
+  if (title) title.textContent = Q_INSPECTOR_DEFAULT_TITLE;
+  body.innerHTML = `<div style="color:var(--muted);font-size:12px;line-height:1.55;">
+    Select a storyline/quest on the left to edit nodes, transitions, and localized strings.
+  </div>`;
+}
+
+if (typeof window !== "undefined") {
+  window.resetQuestInspectorForSubTab = resetQuestInspectorForSubTab;
+}
+
 export function inspectLoadscreenTip(tip) {
   state.selectedTip = tip;
   const body = document.getElementById("qInspectorBody");

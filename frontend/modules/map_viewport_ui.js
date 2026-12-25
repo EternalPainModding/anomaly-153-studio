@@ -265,8 +265,23 @@ export function filterLevels() {
 }
 
 // --- Camera bookmarks popover (Camera group) ---
+export function ensureMapCameraBookmarks() {
+  if (window.studioCameraBookmarks || typeof window.createStudioCameraBookmarks !== 'function') {
+    return window.studioCameraBookmarks;
+  }
+  window.studioCameraBookmarks = window.createStudioCameraBookmarks({
+    storage: typeof localStorage !== 'undefined' ? localStorage : undefined,
+    getCamera: () => window.mapCamera,
+    getControls: () => window.mapControls,
+    getElements: () => ({}),
+    toast: (msg, isWarn) => window.showStudioToast?.(msg, isWarn),
+  });
+  window.studioCameraBookmarks.load();
+  return window.studioCameraBookmarks;
+}
+
 function cameraBookmarksInstance() {
-  return window.studioCameraBookmarks || window.createStudioCameraBookmarks?.();
+  return ensureMapCameraBookmarks();
 }
 
 export function escapeHtmlText(value) {
@@ -284,7 +299,7 @@ export function refreshCameraBookmarksMenu() {
   const status = document.getElementById('cameraBookmarksStatus');
   const list = document.getElementById('cameraBookmarksList');
   if (!cb) {
-    if (status) status.textContent = 'Camera bookmarks are managed in the 3D Pro toolbar (right pane).';
+    if (status) status.textContent = 'Camera bookmarks are unavailable in this session.';
     if (list) list.innerHTML = '';
     return;
   }

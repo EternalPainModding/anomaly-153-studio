@@ -44,7 +44,7 @@ def extract(text, start, end):
 def run_node(code):
     proc = subprocess.run(
         ["node", "-e", code], capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=30)
+        timeout=30, cwd=str(ROOT))
     assert proc.returncode == 0, proc.stdout + proc.stderr
     return proc.stdout
 
