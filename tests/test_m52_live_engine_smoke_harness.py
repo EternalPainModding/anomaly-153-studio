@@ -287,7 +287,10 @@ class TestLaunchHelpers(unittest.TestCase):
             log_dir.mkdir()
             log = log_dir / "xray_user.log"
             log.write_text(
-                "boot\nExpression: string_text\nDescription: no text\n",
+                "boot\n"
+                "FATAL ERROR\n"
+                "[error]Expression    : string_text\n"
+                "[error]Description   : no text\n",
                 encoding="utf-8",
             )
             import io
@@ -297,7 +300,8 @@ class TestLaunchHelpers(unittest.TestCase):
                 smoke.preserve_fresh_xray_logs(
                     log_dir, not_before=log.stat().st_mtime - 1)
             err = buf.getvalue()
-            self.assertIn("Expression:", err)
+            self.assertIn("[error]Expression", err)
+            self.assertIn("[error]Description", err)
 
     def test_ephemeral_quest_has_nonempty_descr(self):
         state = smoke._smoke_project_autosave_state(smoke.EPHEMERAL_SMOKE_PROJECT)
@@ -321,6 +325,7 @@ class TestLaunchHelpers(unittest.TestCase):
             cmd, cwd = smoke.build_engine_launch_command(exe, sandbox)
             self.assertTrue(cmd)
             self.assertEqual(cwd, str(sandbox.resolve()))
+            self.assertIn("server(all/single/alife/new)", cmd)
 
 
 class TestRunSmokeHarnessIntegrated(unittest.TestCase):
