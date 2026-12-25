@@ -501,7 +501,24 @@ def browse_directory_dialog(title: str = "Select Directory", initial_dir: str = 
         return {"ok": False, "cancelled": True}
     except Exception as e:
         logger.warning("Directory dialog failed: %s", e, exc_info=True)
-        return {"ok": False, "error": str(e)}
+        return _browse_dir_list_dirs_fallback(title, initial_dir, str(e))
+
+
+def _browse_dir_list_dirs_fallback(
+    title: str, initial_dir: str, reason: str = "",
+) -> Dict[str, Any]:
+    """Structured fallback when no native OS folder dialog is available."""
+    listing = list_filesystem_dirs(initial_dir)
+    listing.update({
+        "ok": True,
+        "picker_mode": "list_dirs",
+        "use_list_dirs": True,
+        "cancelled": False,
+        "native_dialog": False,
+        "message": reason or "Native folder dialog unavailable; use in-app picker.",
+        "title": title,
+    })
+    return listing
 
 
 def _is_cache_folder_name(name: str) -> bool:

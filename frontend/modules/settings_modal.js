@@ -211,7 +211,9 @@ export function createStudioSettingsModal(opts = {}) {
                 importableModsError
                   ? `<option value="">-- Mod list could not be loaded (${escapeHtml(importableModsError)}) -- close and reopen Settings to retry --</option>`
                   : importableMods.length === 0
-                  ? `<option value="">-- Save MO2 Path or Addons Input Path above to list mods --</option>`
+                  ? (val.mo2_valid || val.addons_input_valid
+                    ? `<option value="">-- No importable mods found in the configured MO2 / addons paths --</option>`
+                    : `<option value="">-- Save MO2 Path or Addons Input Path above to list mods --</option>`)
                   : importableMods
                       .map(
                         (m) =>
@@ -274,6 +276,10 @@ export function createStudioSettingsModal(opts = {}) {
           showToast?.(
             `Native folder dialog failed (${err.message || err}) -- opening the in-app folder picker instead.`,
             true);
+          await openCrossPlatformDirPicker?.(targetId, title);
+          return;
+        }
+        if (res.picker_mode === "list_dirs" || res.use_list_dirs) {
           await openCrossPlatformDirPicker?.(targetId, title);
           return;
         }
@@ -372,6 +378,14 @@ export function createStudioSettingsModal(opts = {}) {
         return;
       }
       await pollConsoleLogs?.();
+      if (typeof globalThis.window !== "undefined"
+          && typeof globalThis.window.refreshWorldOverviewFromServer === "function") {
+        try {
+          await globalThis.window.refreshWorldOverviewFromServer();
+        } catch {
+          /* toast already shown by overview refresh */
+        }
+      }
       showToast?.(
         res.validation?.anomaly_valid
           ? `Workspace paths saved! (${res.validation.anomaly_db0_count} .db0 archives indexed)`

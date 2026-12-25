@@ -129,7 +129,9 @@ export function renderGraphValidation(result) {
           `${(cfg.counts || {}).dialog || 0} dialog / ${(cfg.counts || {}).string || 0} string ids` +
           ((cfg.refs_complete_kinds || []).length
             ? ` (complete for ${cfg.refs_complete_kinds.join(" + ")})`
-            : ` (addon/partial mount — resolves what it contains, proves nothing complete; missing vanilla refs are not errors)`) + `.`
+            : ((cfg.core_anchors_missing || []).length
+              ? ` (addon/partial mount — resolves what it contains, proves nothing complete; missing vanilla refs are not errors)`
+              : ` (index incomplete or capped — missing vanilla refs are not automatic errors)`)) + `.`
         : ` Config index unavailable.`)
     : "";
   const regLine = reg

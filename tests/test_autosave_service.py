@@ -19,7 +19,10 @@ import unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "backend"))
+
+from placed_fixtures import placed_obj  # noqa: E402
 
 import autosave_service as asvc  # noqa: E402
 import console_log as cl  # noqa: E402 (undo/redo entries are logged via console_log)
@@ -55,14 +58,14 @@ class TestAutosaveServiceModule(unittest.TestCase):
 
     def test_undo_redo_round_trip_restores_state(self):
         asvc.CURRENT_STATE["placed_objects"] = [
-            {"id": "o1", "level": "l01_escape"}]
+            placed_obj("o1")]
         asvc.push_undo_snapshot("Place object 'o1'", "Object 'o1' placed")
         asvc.CURRENT_STATE["placed_objects"] = []
         res = asvc.perform_undo()
         self.assertTrue(res["ok"])
         self.assertEqual(res["action_en"], "Place object 'o1'")
         self.assertEqual(res["state"]["placed_objects"],
-                         [{"id": "o1", "level": "l01_escape"}])
+                         [placed_obj("o1")])
         self.assertEqual(res["undo_count"], 0)
         self.assertEqual(res["redo_count"], 1)
         undo_logs = [l for l in cl.CONSOLE_LOGS
@@ -99,7 +102,7 @@ class TestAutosaveServiceModule(unittest.TestCase):
 
     def test_undo_stack_capped_at_sixty(self):
         for i in range(70):
-            asvc.CURRENT_STATE["placed_objects"] = [{"id": f"o{i}"}]
+            asvc.CURRENT_STATE["placed_objects"] = [placed_obj(f"o{i}")]
             asvc.push_undo_snapshot(f"snapshot {i}")
         self.assertEqual(len(asvc.UNDO_STACK), 60)
         self.assertEqual(asvc.UNDO_STACK[0]["action_en"], "snapshot 10")
@@ -164,17 +167,17 @@ class TestAutosaveServiceModule(unittest.TestCase):
         payload = {
             "project": "default",
             "action_en": "Place object",
-            "placed_objects": [{"id": "o1", "level": "l01_escape"}],
+            "placed_objects": [placed_obj("o1")],
         }
         res = asvc.save_autosave_payload(payload)
         self.assertTrue(res["ok"])
         self.assertTrue(res["changed"])
-        self.assertEqual(res["state"]["placed_objects"], payload["placed_objects"])
+        self.assertEqual(res["state"]["placed_objects"], [placed_obj("o1")])
         self.assertEqual(res["undo_count"], 1)
         state_file = tmp / "default" / "autosave" / "state_latest.json"
         self.assertTrue(state_file.is_file())
         disk = json.loads(state_file.read_text(encoding="utf-8"))
-        self.assertEqual(disk["placed_objects"], payload["placed_objects"])
+        self.assertEqual(disk["placed_objects"], [placed_obj("o1")])
 
         # No actual change -> no new undo snapshot.
         res2 = asvc.save_autosave_payload(payload)
@@ -184,7 +187,7 @@ class TestAutosaveServiceModule(unittest.TestCase):
 
         # Real change -> new snapshot and a .bak backup of the previous write.
         payload2 = dict(payload,
-                        placed_objects=[{"id": "o2", "level": "l01_escape"}])
+                        placed_objects=[placed_obj("o2")])
         res3 = asvc.save_autosave_payload(payload2)
         self.assertTrue(res3["changed"])
         self.assertEqual(res3["undo_count"], 2)
@@ -219,11 +222,11 @@ class TestAutosaveServiceModule(unittest.TestCase):
         ad.mkdir(parents=True, exist_ok=True)
         (ad / "state_latest.json").write_text(
             json.dumps({"project": "default",
-                        "placed_objects": [{"id": "disk-obj"}]}),
+                        "placed_objects": [placed_obj("disk-obj")]}),
             encoding="utf-8")
         asvc.CURRENT_STATE["placed_objects"] = []
         loaded = asvc.load_autosave_state("default")
-        self.assertEqual(loaded["placed_objects"], [{"id": "disk-obj"}])
+        self.assertEqual(loaded["placed_objects"], [placed_obj("disk-obj")])
         self.assertEqual(asvc.CURRENT_STATE["placed_objects"], [])
 
     def test_load_autosave_state_missing_file_returns_defaults(self):
@@ -241,7 +244,7 @@ class TestAutosaveServiceModule(unittest.TestCase):
         (ad / "state_latest.json").write_text(
             json.dumps({
                 "project": "default",
-                "placed_objects": [{"id": "disk-obj"}],
+                "placed_objects": [placed_obj("disk-obj")],
                 "quest_edits": {"q1": {"x": 1}},
             }),
             encoding="utf-8")
@@ -250,7 +253,7 @@ class TestAutosaveServiceModule(unittest.TestCase):
         asvc.CURRENT_STATE["graphs"] = {"k:g": {"junk": True}}
         loaded = asvc.load_autosave_state("default", apply_to_current=True)
         self.assertEqual(asvc.CURRENT_STATE["placed_objects"],
-                         [{"id": "disk-obj"}])
+                         [placed_obj("disk-obj")])
         self.assertEqual(asvc.CURRENT_STATE["quest_edits"], {"q1": {"x": 1}})
         # Partial file carries no 'graphs' key -> reset to empty (no-leak).
         self.assertEqual(asvc.CURRENT_STATE["graphs"], {})
@@ -322,23 +325,23 @@ class TestAutosaveServiceModule(unittest.TestCase):
     # --- persistence -----------------------------------------------------
 
     def test_persist_autosave_writes_atomic_file_and_bak(self):
-        asvc.CURRENT_STATE["placed_objects"] = [{"id": "o1"}]
+        asvc.CURRENT_STATE["placed_objects"] = [placed_obj("o1")]
         asvc._persist_autosave()
         f = pathlib.Path(self._tmpdir.name) / "default" / "autosave" \
             / "state_latest.json"
         self.assertTrue(f.is_file())
         self.assertFalse((f.parent / "state_latest.json.bak").is_file())
         disk = json.loads(f.read_text(encoding="utf-8"))
-        self.assertEqual(disk["placed_objects"], [{"id": "o1"}])
+        self.assertEqual(disk["placed_objects"], [placed_obj("o1")])
 
-        asvc.CURRENT_STATE["placed_objects"] = [{"id": "o2"}]
+        asvc.CURRENT_STATE["placed_objects"] = [placed_obj("o2")]
         asvc._persist_autosave("Second save", "Второе сохранение")
         self.assertTrue((f.parent / "state_latest.json.bak").is_file())
         disk = json.loads(f.read_text(encoding="utf-8"))
-        self.assertEqual(disk["placed_objects"], [{"id": "o2"}])
+        self.assertEqual(disk["placed_objects"], [placed_obj("o2")])
         bak = json.loads((f.parent / "state_latest.json.bak")
                          .read_text(encoding="utf-8"))
-        self.assertEqual(bak["placed_objects"], [{"id": "o1"}])
+        self.assertEqual(bak["placed_objects"], [placed_obj("o1")])
 
     # --- whole-graph persistence ----------------------------------------
 
@@ -427,7 +430,7 @@ class TestAutosaveServiceOnV010Namespace(unittest.TestCase):
             state = {
                 "project": "default",
                 "active_level": "l01_escape",
-                "placed_objects": [{"id": "o1", "level": "l01_escape"}],
+                "placed_objects": [placed_obj("o1")],
             }
             with mock.patch.object(asvc, "CURRENT_STATE", dict(state)), \
                     mock.patch.object(asvc, "UNDO_STACK", []), \
@@ -441,7 +444,7 @@ class TestAutosaveServiceOnV010Namespace(unittest.TestCase):
                 self.assertEqual(len(asvc.UNDO_STACK), 0)
                 self.assertEqual(len(asvc.REDO_STACK), 1)
                 self.assertEqual(asvc.CURRENT_STATE["placed_objects"],
-                                 [{"id": "o1", "level": "l01_escape"}])
+                                 [placed_obj("o1")])
                 undo_logs = [l for l in cl.CONSOLE_LOGS
                              if l["msg_en"].startswith("Undo applied")]
                 self.assertEqual(len(undo_logs), 1)
@@ -467,12 +470,12 @@ class TestAutosaveServiceOnV010Namespace(unittest.TestCase):
                                       pathlib.Path(tmp)):
                 res = v010.save_autosave_payload({
                     "project": "default", "action_en": "Place",
-                    "placed_objects": [{"id": "o1"}],
+                    "placed_objects": [placed_obj("o1")],
                 })
                 self.assertTrue(res["ok"])
                 self.assertTrue(res["changed"])
                 self.assertEqual(asvc.CURRENT_STATE["placed_objects"],
-                                 [{"id": "o1"}])
+                                 [placed_obj("o1")])
                 self.assertTrue((pathlib.Path(tmp) / "default" / "autosave"
                                  / "state_latest.json").is_file())
 

@@ -38,7 +38,20 @@ def handle_post(handler, path, body) -> bool:
     if path == "/api/spawn_load_check":
         res = v010_core_service.run_spawn_and_load_check(
             body, quest_logic_mod=quest_logic_service)
-        handler.send_service_json(res)
+        if isinstance(res, dict) and res.get("ok") is False:
+            res = dict(res)
+            res.setdefault("blockers", [])
+            if not res.get("blockers"):
+                fail_msgs = [
+                    c.get("msg_en") or c.get("code", "FAIL")
+                    for c in (res.get("checks") or [])
+                    if c.get("status") == "FAIL"
+                ]
+                if fail_msgs:
+                    res["blockers"] = fail_msgs
+                elif res.get("error"):
+                    res["blockers"] = [str(res["error"])]
+        handler.send_json(res, 200)
         return True
 
     if path == "/api/export_db0":

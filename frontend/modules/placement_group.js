@@ -669,7 +669,15 @@ function refreshPlacedGroupOptions() {
   // viewport promise a size the game will not have.
   const scaleWarn = document.getElementById("lblPlacedScaleWarning");
   if (scaleWarn) {
+    const activeLvl = (
+      (typeof window.currentLevel === "string" && window.currentLevel)
+      || ""
+    ).trim();
     const scaled = (window.placedStudioObjects || []).filter((o) => {
+      const objLvl = (typeof o.level === "string" && o.level.trim())
+        ? o.level.trim()
+        : activeLvl;
+      if (activeLvl && objLvl !== activeLvl) return false;
       const sc = Number(o.scale);
       return !Number.isFinite(sc) || Math.abs(sc - 1) > 0.0005;
     });

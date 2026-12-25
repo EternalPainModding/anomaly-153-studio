@@ -301,28 +301,9 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path == "/api/quests/typecheck":
-        xts = _xray_typechecker_service()
-        if xts:
-            lvl = body.get("level") or body.get("level_name") or "l01_escape"
-            gdir = body.get("gamedata_dir")
-            if not gdir:
-                exp_root = STUDIO_DIR / "exports"
-                cand_dirs = (
-                    sorted(
-                        [d / "gamedata" for d in exp_root.iterdir()
-                         if d.is_dir() and (d / "gamedata").is_dir()],
-                        key=lambda p: p.stat().st_mtime, reverse=True)
-                    if exp_root.is_dir() else [])
-                lvl_match = [p for p in cand_dirs if lvl in p.parent.name]
-                gdir = str(
-                    lvl_match[0] if lvl_match
-                    else (cand_dirs[0] if cand_dirs
-                          else (exp_root / "gamedata")))
-            handler.send_json(xts.run_xray_mod_typechecker(gdir, lvl))
-        else:
-            handler.send_json(
-                {"ok": False, "error": "xray_typechecker_service not loaded"},
-                503)
+        # Wave 1: same VFS-backed engine as POST /api/preflight (Tab 5).
+        res = export_service.run_preflight_check(body)
+        handler.send_json(res, 200)
         return True
 
     if path == "/api/eden/save":

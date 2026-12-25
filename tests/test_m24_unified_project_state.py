@@ -114,7 +114,10 @@ class TestM24ProjectSwitchIsolation(unittest.TestCase):
         autosave_dir.mkdir(parents=True)
         (autosave_dir / "state_latest.json").write_text(json.dumps({
             "project": "beta",
-            "placed_objects": [{"id": "b1", "level": "l01_escape"}],
+            "placed_objects": [{
+                "id": "b1", "level": "l01_escape", "name": "b1",
+                "x": 0.0, "y": 0.0, "z": 0.0, "scale": 1.0,
+            }],
             "quest_edits": {},
             "dialog_edits": {},
             "graphs": {},
@@ -134,7 +137,10 @@ class TestM24ProjectSwitchIsolation(unittest.TestCase):
         self.assertEqual(autosave.CURRENT_STATE["project"], "beta")
         self.assertEqual(
             autosave.CURRENT_STATE["placed_objects"],
-            [{"id": "b1", "level": "l01_escape"}])
+            [{
+                "id": "b1", "level": "l01_escape", "name": "b1",
+                "x": 0.0, "y": 0.0, "z": 0.0, "scale": 1.0,
+            }])
 
     def test_stale_generation_rejected_on_autosave(self):
         autosave.bump_project_generation()

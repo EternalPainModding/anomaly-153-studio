@@ -335,7 +335,8 @@ class TestPayloadMismatches(unittest.TestCase):
     def test_typecheck_summary_object(self):
         seg = read("modules/studio_segment_nav_typecheck.js")
         self.assertIn("data.summary", seg)
-        self.assertRegex(seg, r"summary\.passed_checks|summary\?\.passed_checks")
+        self.assertRegex(seg, r"summary\.checks_passed|checksPassed")
+        self.assertIn("/api/preflight", seg)
         self.assertIn("failed", seg[seg.index("triggerXrayPreFlightTypecheck"):][:2500])
 
     def test_cloner_section_id_no_invented_dltx(self):
