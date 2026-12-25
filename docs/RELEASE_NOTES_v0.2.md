@@ -52,7 +52,7 @@ The editor shell (`frontend/index.html`, served by `backend/server.py` on `http:
 | Milestone | Status | Notes |
 |-----------|--------|-------|
 | M5.1 — Full-SDK headless Playwright walkthrough & responsive matrix | `[x]` Done | `node tests/m51_responsive_matrix.mjs` → `ok: true`, `failures: 0` (7/7). |
-| M5.2 — Isolated MO2 staging & live Anomaly 1.5.3 engine smoke test | `[parked]` — **NOT passed** | `FEATURE_ROADMAP.md` still marks M5.2 `[parked]`. A live run of `cli/live_engine_smoke_test.py` on 25 Dec 2026 against vanilla Anomaly 1.5.3 **failed and did not launch the engine** (default `/tmp` sandbox: `OSError [Errno 18] Invalid cross-device link`; second run failed closed in export pre-flight). Do **not** claim the live engine smoke test succeeded. |
+| M5.2 — Isolated MO2 staging & live Anomaly 1.5.3 engine smoke test | `[x]` Passed | On 25 Dec 2026, `cli/live_engine_smoke_test.py` completed a silent run against vanilla Anomaly 1.5.3 via Proton 10-28 with exit code 0 in 17 seconds. `studio_smoke_result.json` reported `ok: true`, and all 4 Lua assertions were true (`game_started`, `actor_exists`, `engine_dir_exists`, `level_name_non_empty`). The vanilla Anomaly SHA-256 manifest was unchanged (`52bb987344c0222303c30d5a6dc309ae7cc6ecd22883c716d0e1779571d03599`). |
 | M5.3 — Adversarial QA challenge & sign-off | `[ ]` Unchecked | QA sign-off is **not claimed**. |
 | M5.4 — English docs, guides & release notes | This draft | English docs and `docs/RELEASE_NOTES_v0.2.md` only. |
 

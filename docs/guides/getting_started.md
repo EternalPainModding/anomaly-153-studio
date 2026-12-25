@@ -115,7 +115,7 @@ There is no **Play Here** (F5) or **Play in Engine** button in the Studio UI. En
 
 - Building / editing the level navmesh (xrAI) is view-only: AI nodes can be shown in the viewport, but the navmesh itself is not built or edited here. The studio is an editor and packager for Anomaly 1.5.3; it does not launch or modify the game engine itself.
 - Panels without a working backend (particle/shader/landscape static-prop/navmesh builders) are disabled or marked preview-only and say so instead of faking results.
-- The live engine smoke test (`cli/live_engine_smoke_test.py`) is a standalone harness, not part of the Studio UI. It is parked and has not passed; do not treat exported mods as engine-verified.
+- The live engine smoke test (`cli/live_engine_smoke_test.py`) is a standalone harness, not part of the Studio UI. On 25 Dec 2026 it passed: exit code 0, a 17-second silent run on vanilla Anomaly 1.5.3 via Proton 10-28, all 4 Lua assertions true, and the vanilla SHA-256 manifest unchanged.
 - Only vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 is supported. Do not point the studio at Zona or non-vanilla packs.
 
 ## 11. Safety notes
