@@ -1,10 +1,10 @@
 # LTX & DLTX Editor — Anomaly Studio (English)
 
-This guide describes the existing LTX Config Editor (Tab 3) and the DLTX override rules enforced by Anomaly Studio. It describes existing behavior only — nothing here is a planned or promised feature.
+This guide describes the existing LTX Config Editor (Tab 4) and the DLTX override rules enforced by Anomaly Studio. It describes existing behavior only — nothing here is a planned or promised feature.
 
-## 1. LTX Config Editor (Tab 3)
+## 1. LTX Config Editor (Tab 4)
 
-Open Tab 3 **LTX Config Editor** in the studio shell (`http://127.0.0.1:8780`).
+Open Tab 4 **LTX Config Editor** in the studio shell (`http://127.0.0.1:8780`).
 
 Existing UI behavior:
 - **LTX Configs** — searchable list of mounted LTX configs (filter by name, e.g. `w_ak74`, `m_stalker`).

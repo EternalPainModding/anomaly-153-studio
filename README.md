@@ -1,10 +1,10 @@
-# S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (`v0.1.1-alpha` release · `experimental` → `v0.2.0-alpha`)
+# S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (`v0.2.0-alpha` · `experimental` branch)
 
 ![Anomaly Studio Banner](./frontend/assets/anomaly_studio_banner_yellow_black.png)
 
-**Official Discord:** [Join the Anomaly Studio Discord](https://discord.gg/dCGf3zP8fR) · **Latest Download:** [GitHub Releases (`v0.1.1-alpha`)](https://github.com/EternalPainModding/anomaly-153-studio/releases/tag/v0.1.1-alpha) · **Author:** `EternalPain`
+**Official Discord:** [Join the Anomaly Studio Discord](https://discord.gg/dCGf3zP8fR) · **Author:** `EternalPain`
 
-> **Early Alpha / Tech Demo Notice (`v0.1.1-alpha`)**  
+> **Early Alpha / Tech Demo Notice (`v0.2.0-alpha`)**  
 > This release is an **early Alpha build and technical preview**, not a finished SDK. Expect rough edges and unfinished features. Always back up your `gamedata/` folder, savegames, and Mod Organizer 2 profiles before testing exported mods in-game.
 
 ---
@@ -19,24 +19,41 @@ Normally, modding Anomaly requires unpacking tens of gigabytes of `.db0` archive
 
 ## Quick Start
 
-New to modding? Start with the step-by-step [Anomaly Studio Tutorial](docs/TUTORIAL.md): build your first base with dialogs and quests, validate it, export it as an MO2 package, and playtest it safely.
-
 ### 1. Download & Unpack
-Go to [**Releases (`v0.1.1-alpha`)**](https://github.com/EternalPainModding/anomaly-153-studio/releases/tag/v0.1.1-alpha) and download the archive for your system:
-- **Windows (`x86_64`):** Download `Anomaly_Studio_v0.1.1-alpha_Windows_x86_64.zip`, extract it anywhere, and launch **`AnomalyStudio.exe`**.
-- **Linux (`x86_64`):** Download `Anomaly_Studio_v0.1.1-alpha_Linux_x86_64.tar.gz`, extract it, and launch **`./AnomalyStudio`**.
+
+Get the latest build from the [GitHub Releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases) and download the archive for your system:
+
+- **Windows (`x86_64`):** The latest published GitHub release is `v0.1.1-alpha`; `v0.2.0` is upcoming / in pre-release QA and has no published release archive yet. Download `v0.1.1-alpha` from the [GitHub Releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases), extract it anywhere, and launch **`AnomalyStudio.exe`**.
+- **Linux (`x86_64`):** The latest published GitHub release is `v0.1.1-alpha`; `v0.2.0` is upcoming / in pre-release QA and has no published release archive yet. Download `v0.1.1-alpha` from the [GitHub Releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases), extract it, and launch **`./AnomalyStudio`**.
+
+*(Version strings and archives are only created at release time; the `experimental` branch carries the pre-release state.)*
 
 ### 2. Set Your Anomaly 1.5.3 Folder (First Launch)
+
 1. Click **Paths & Settings** in the top bar.
 2. Select your **S.T.A.L.K.E.R. Anomaly 1.5.3** root folder (the folder that contains `db/` and `bin/`).
 3. *(Optional)* Select your **Mod Organizer 2 (MO2)** folder if you want to load active mods or export directly into your MO2 `mods/` folder.
-4. Click **Save & Mount VFS**. Anomaly Studio will immediately index all 68 `.db0` archives in the background.
+4. Click **Save & Mount VFS**. Anomaly Studio will immediately index the mounted `.db0` archives in the background.
 
 ### 3. First Steps in the Editor
+
+The editor shell (`frontend/index.html`, served by `backend/server.py` on `http://127.0.0.1:8780`) holds all editor tabs. Only **English (EN)** is available as the UI language; game-data parsing (cp1251/Cyrillic `.xml`/`.ltx` for vanilla Anomaly 1.5.3) is unchanged — only Studio UI strings are English.
+
+| Tab | Label | Purpose |
+|-----|-------|---------|
+| `quests` | 1. Story, Dialog & Quest Builder | Create/edit quests and NPC dialogs in a visual node graph, edit conditions in the Inspector, pick 3D target coordinates from the map, run quest-graph validation, and export quest mods. |
+| `map` | 2. World | Browse levels, place and edit spawns, view AI nodes and logic zones, use the 3D viewport with gizmo tools (Move/Rotate/Scale/Place, snap-to-ground, surface normal, AI-node snap), placed-object groups, and undo/redo. |
+| `ogf` | 3. 3D Asset & OGF Viewer | Browse and preview `.ogf` models and `.dds` textures directly from the `.db0` archives, with real-texture/wireframe toggles and mesh/UV/bone details. |
+| `ltx` | 4. LTX Config Editor | Browse LTX configs, edit project overrides, save LTX files, view validation conflicts and diffs, DLTX override rules. |
+| `pack` | 5. .db0 Export & Spawn Check | Run pre-flight checks (quests, spawns, bundle, assets), build & verify a `.db0` archive, and build a pre-flight-gated MO2 `.zip`. |
+| `howto` | 6. Handbook & Shortcuts | In-app keyboard-shortcut overview and editor handbook. |
+| `particles` | 7. Particle Editor | Particle preview (2D approximation, local only — not a `particles.xr` editor; nothing is written to the game). |
+| `sdk07` | 8. Shaders, PPE & Engine Assets | Read-only preview of engine-asset indexes (shaders, PPE, etc.). The Validator sub-tab reports unavailability honestly (backend 503) instead of faking results. |
+
 - **Tab 1 — Story, Dialog & Quest Builder:** Create or edit quests and NPC dialogs in a visual node graph, edit conditions in the right-hand Inspector, or pick 3D target coordinates directly from the map.
-- **Tab 2 — 3D World & Eden Placement:** Pick any Anomaly level (e.g. `l01_escape`), click any 3D object or spawn to inspect it, or place new objects with **Snap to Ground (`G`)** and **Surface Normal (`N`)**.
+- **Tab 2 — World (3D Map & Spawn Editor):** Pick any Anomaly level (e.g. `l01_escape`), click any 3D object or spawn to inspect it, or place new objects with **Snap to Ground (`G`)** and **Surface Normal (`N`)**.
 - **Tab 3 — 3D Asset & `.OGF` Viewer:** Browse and preview `.ogf` models and `.dds` textures directly from the `.db0` archives.
-- **Tab 4 — `.db0` Export & Spawn Check:** Run the pre-flight/spawn checks in the Console, then export your mod as a `.db0` file or MO2 `.zip` package. **Tab 5** is the in-app Handbook & Shortcuts; further panels (particles, shaders/engine assets, landscape, LTX) are hidden lab previews: the LTX editor reads/saves real files, the particle/shader/landscape panels have no working backend in this build and say so (disabled controls, HTTP 503) instead of faking results.
+- **Tab 5 — `.db0` Export & Spawn Check:** Run the pre-flight/spawn checks in the Console, then export your mod as a `.db0` file or MO2 `.zip` package. Tab 6 is the in-app Handbook & Shortcuts. Panels without a working backend (particle/shader/landscape static-prop/navmesh builders) are disabled or marked preview-only and say so instead of faking results.
 
 <details>
 <summary><b>Running from Source (Optional — Python 3.10+)</b></summary>
@@ -53,37 +70,31 @@ python3 backend/server.py
 
 ---
 
-## Current Features in `v0.1.1-alpha` (Tech Demo)
+## Current Features in `v0.2.0-alpha`
 
 - **Direct `.db0` Virtual File System (VFS):** Streams levels, `.ogf` meshes, `.dds` textures, `.ltx` configs, and `.xml` dialogs directly from Anomaly's `db/*.db0` archives without unpacking.
 - **Visual Quest & Dialog Graph (Tab 1):** Drag-and-drop node connections, resizable property inspector, pre-flight syntax & softlock checks, and 3D map target picker (`LVID` / `GVID`).
 - **3D Level & Placement Preview (Tab 2):** Renders `level.cform` collision geometry, `level + level.geom` textured static meshes, 3D trees, `level.ai` navigation nodes, and `.ogf` spawns with a 3D Transform Gizmo (`Move`, `Rotate`, `Scale`, `Snap to Ground [G]`, `Surface Normal [N]`, `Grid Snap`) and automatic `alife_create` Lua spawn script generation.
-- **`.OGF` Viewer & `.db0` / MO2 Exporter (Tabs 3 & 4):** Live `.ogf` + `.dds` model preview, pre-flight validation console, `Ctrl+Z` / `Ctrl+Y` Undo/Redo, crash-recovery autosave, and standalone `.db0` / `.zip` export.
-- **Interface Languages:** English (`EN` primary) + Russian (`RU (Exp)` experimental preview).
+- **`.OGF` Viewer & `.db0` / MO2 Exporter (Tabs 3 & 5):** Live `.ogf` + `.dds` model preview, pre-flight validation console, `Ctrl+Z` / `Ctrl+Y` Undo/Redo, crash-recovery autosave, and standalone `.db0` / `.zip` export.
+- **LTX Config Editor (Tab 4):** Real LTX reading/editing with conflict validation, DLTX override rules, project overrides bundled into exports, and Reference Index invalidation on save.
+- **Interface Languages:** English (`EN`) only.
+
+---
+
+## Honest status — what is NOT in this build
+
+- **No Play Here / Play in Engine in the Studio UI.** The Play Here (F5) and Play in Engine buttons were removed from the Studio UI (PR #14). The Studio does **not** launch or modify the S.T.A.L.K.E.R. game engine from a tab. A CLI helper `backend/play_in_engine.py` may still exist for manual engine launching outside the Studio, but it is not a Studio feature and is not documented here as a working tab. Live engine verification goes through `cli/live_engine_smoke_test.py`, which is a standalone harness, not part of the Studio UI.
+- **M5.2 live engine smoke test is parked and not passed.** A live run of `cli/live_engine_smoke_test.py` on 25 Dec 2026 against vanilla Anomaly 1.5.3 **failed** and did not launch the engine (sandbox staging failed with `OSError [Errno 18] Invalid cross-device link`; a second run failed closed in export pre-flight). Do not treat exported mods as engine-verified. `FEATURE_ROADMAP.md` still marks M5.2 `[parked]`.
+- **M5.3 QA sign-off is not claimed.** The adversarial QA challenge and QA sign-off are still unchecked.
+- Building/editing the level navmesh (xrAI) is view-only: AI nodes can be shown in the viewport, but the navmesh itself is not built or edited here.
+- Only vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 is supported. Do not point the studio at Zona or non-vanilla packs.
+- There is no cloud or multi-user export; exports are local to your machine.
 
 ---
 
 ## Development status (`experimental` branch)
 
-The **latest downloadable release** above is still **`v0.1.1-alpha`**. The
-`experimental` branch targets the next **`v0.2.0-alpha`** milestone (see
-[`CHANGELOG.md`](CHANGELOG.md) *Unreleased* and
-[`docs/BUG_REPORT_EXPERIMENTAL.md`](docs/BUG_REPORT_EXPERIMENTAL.md) for
-verified fixes on that branch). Work since `v0.1.1-alpha` (security
-hardening, typed quest-graph pins with Condition/Action nodes, live
-validation + simulation, whole-graph persistence per project with
-**Reset Graph…** back to the fresh config state and a selectable
-**Custom graph**, config-reference index, placed-object groups with
-persisted hide/lock, Promzone base showcase, and much smaller level
-payloads — packed geometry/CFORM formats with block-quantised
-positions and delta/varint indices, multi-page texture
-atlas, byte-budget caches, faster cold level loads with honest
-load progress) is
-**not in a release yet** — see the `Unreleased` section of
-[`CHANGELOG.md`](CHANGELOG.md) and the honest audit/blocker list in
-[`docs/AUDIT.md`](docs/AUDIT.md) (source repository only —
-not in the slim release archive). Running from source (above) gets
-you that state; treat it as alpha and keep backups.
+The **latest downloadable release** above is still **`v0.1.1-alpha`**. The `experimental` branch targets the next **`v0.2.0-alpha`** milestone (see [`CHANGELOG.md`](CHANGELOG.md) *Unreleased* and [`docs/BUG_REPORT_EXPERIMENTAL.md`](docs/BUG_REPORT_EXPERIMENTAL.md) for verified fixes on that branch). Work since `v0.1.1-alpha` (security hardening, typed quest-graph pins with Condition/Action nodes, live validation + simulation, whole-graph persistence per project with **Reset Graph…** back to the fresh config state and a selectable **Custom graph**, config-reference index, placed-object groups with persisted hide/lock, Promzone base showcase, and much smaller level payloads — packed geometry/CFORM formats with block-quantised positions and delta/varint indices, multi-page texture atlas, byte-budget caches, faster cold level loads with honest load progress) is **not in a release yet** — see the `Unreleased` section of [`CHANGELOG.md`](CHANGELOG.md) and the honest audit/blocker list in [`docs/AUDIT.md`](docs/AUDIT.md) (source repository only — not in the slim release archive). Running from source (above) gets you that state; treat it as alpha and keep backups.
 
 ---
 
@@ -96,20 +107,8 @@ you that state; treat it as alpha and keep backups.
 
 ## Development & Security
 
-- **Tests:** `python3 -m unittest discover -s tests` (standard library only,
-  no game files needed; `tests/` ships in the source repository only,
-  not in the slim release archive). CI runs the suite plus syntax checks on Linux and
-  Windows for Python 3.10/3.11/3.12.
-- **Local API:** the web mode binds to `127.0.0.1` only and requires a
-  per-start session token; foreign websites cannot call the API. Do not
-  expose the port to your network.
-- **Offline UI:** Three.js is vendored under `frontend/vendor/` (MIT,
-  hashes documented there) — the editor needs no CDN at runtime.
-- **Audit:** the full Phase 1.5 audit (findings, fixes, open risks,
-  3D-editor usability, checklist for testing on a real installation)
-  lives in [`docs/AUDIT.md`](docs/AUDIT.md) (source repository only).
-- **Honest status:** this is an early alpha. Some advertised modules are
-  not part of the repository yet; those endpoints answer
-  `FEATURE_UNAVAILABLE` instead of pretending to work. Treat foreign mods
-  and archives as untrusted input and keep backups of your `gamedata/`,
-  savegames, and MO2 profiles.
+- **Tests:** `python3 -m unittest discover -s tests` (standard library only, no game files needed; `tests/` ships in the source repository only, not in the slim release archive). CI runs the suite plus syntax checks on Linux and Windows for Python 3.10/3.11/3.12.
+- **Local API:** the web mode binds to `127.0.0.1` only and requires a per-start session token; foreign websites cannot call the API. Do not expose the port to your network.
+- **Offline UI:** Three.js is vendored under `frontend/vendor/` (MIT, hashes documented there) — the editor needs no CDN at runtime.
+- **Audit:** the full Phase 1.5 audit (findings, fixes, open risks, 3D-editor usability, checklist for testing on a real installation) lives in [`docs/AUDIT.md`](docs/AUDIT.md) (source repository only).
+- **Honest status:** this is an early alpha. Some advertised modules are not part of the repository yet; those endpoints answer `FEATURE_UNAVAILABLE` instead of pretending to work. Treat foreign mods and archives as untrusted input and keep backups of your `gamedata/`, savegames, and MO2 profiles.
