@@ -39,6 +39,7 @@ from zip_entries import (  # noqa: E402
     ZipEntryCollisionError,
     build_zip_entries,
 )
+import loadscreen_export  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -1287,24 +1288,33 @@ def build_moddb_addon_zip(payload: dict) -> dict:
             warnings.append(
                 f"Loadscreen overrides {custom_ls.name} are corrupt "
                 f"({type(exc).__name__}: {exc}); loadscreen tips may be stale")
-    if scoped_tips or payload.get("include_loadscreen"):
-        if scoped_tips:
-            # Only this project's tips, as a string-table override;
-            # the vanilla ui_st_loadscreen.xml stays untouched.
-            for lang in ("eng", "rus"):
-                xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>',
-                             "<string_table>"]
-                for sid, vals in sorted(scoped_tips.items()):
-                    if isinstance(vals, dict) and vals.get(lang):
-                        xml_lines.append(
-                            f'  <string id="{escape_xml_attr(sid)}">')
-                        xml_lines.append(
-                            f'    <text>{escape_xml_text(vals[lang])}</text>')
-                        xml_lines.append("  </string>")
-                xml_lines.append("</string_table>")
-                generated_to_include.append((
-                    f"gamedata/configs/text/{lang}/ui_st_loadscreen.xml",
-                    "\n".join(xml_lines).encode("cp1251", "replace")))
+    if scoped_tips:
+        # Never write a partial ui_st_loadscreen.xml: X-Ray merges every
+        # text/<lang>/*.xml into one table and later files win, so a
+        # custom-only file would shadow all 103 vanilla strings.  Merge
+        # into a complete vanilla base when one can be found; otherwise
+        # ship a separate non-shadowing override file instead.
+        game_root = str(st_cfg.get("anomaly_path") or "")
+        for lang in ("eng", "rus"):
+            try:
+                base = loadscreen_export.find_full_loadscreen_base(
+                    CONFIGS, game_root, lang)
+                data, mode = loadscreen_export.build_loadscreen_export(
+                    base, scoped_tips, lang)
+            except Exception as exc:
+                # Fail closed before any zip member is written: a partial
+                # or unwritable table must never reach the archive.
+                return {"ok": False,
+                        "code": "LOADSCREEN_EXPORT_FAILED",
+                        "error": f"Could not export loadscreen tips "
+                                 f"for {lang}: {exc}"}
+            generated_to_include.append((
+                loadscreen_export.loadscreen_arc(mode, lang), data))
+            if mode == "override":
+                warnings.append(
+                    f"No full vanilla ui_st_loadscreen.xml base for {lang}; "
+                    "custom tips shipped in a separate non-shadowing "
+                    "override file instead of a partial shadow")
     zd_scripts_root = INDEX_DIR / "zone_director_scripts"
     if zd_scripts_root.is_dir():
         # Only levels whose zone campaign belongs to this project.
