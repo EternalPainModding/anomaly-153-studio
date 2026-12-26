@@ -491,6 +491,7 @@ def _linux_web_smoke(lin_root: Path, errors: list) -> None:
             out = ""
             if proc.poll() is not None and proc.stdout:
                 out = proc.stdout.read()[-2000:]
+                proc.stdout.close()
             errors.append(
                 "[LINUX ARCHIVE SMOKE] extracted server did not serve "
                 f"the UI on 127.0.0.1:{port}. {out}")
@@ -501,6 +502,8 @@ def _linux_web_smoke(lin_root: Path, errors: list) -> None:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=5)
+        if proc.stdout is not None:
+            proc.stdout.close()
 
 
 def verify_linux_archive(linux_tar_path: Path | None = None,
@@ -592,6 +595,7 @@ def _windows_web_smoke(win_root: Path, errors: list) -> None:
             out = ""
             if proc.poll() is not None and proc.stdout:
                 out = proc.stdout.read()[-2000:]
+                proc.stdout.close()
             errors.append(
                 "[WINDOWS ARCHIVE SMOKE] extracted server did not serve "
                 f"the UI on 127.0.0.1:{port}. {out}")
@@ -602,6 +606,8 @@ def _windows_web_smoke(win_root: Path, errors: list) -> None:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=5)
+        if proc.stdout is not None:
+            proc.stdout.close()
 
 
 def _windows_binary_smoke(win_root: Path, errors: list) -> None:
@@ -677,18 +683,74 @@ def verify_release_archives(linux_tar_path: Path | None = None,
     return 1 if (rc_lin or rc_win) else 0
 
 
+def _check_targets(root: Path, args) -> tuple[str, ...]:
+    """Platform selection for a dry-run/local check.
+
+    Without an explicit platform, check Windows too only when its build
+    prerequisites are actually present (this dev box has no Windows
+    runtime/embedded Python).  Otherwise check Linux and print an explicit
+    skip so the result is never mistaken for a full-platform pass.
+    """
+    if args.linux_only:
+        return ("linux",)
+    if args.windows_only:
+        return ("windows",)
+    win_exe = root / "AnomalyStudio.exe"
+    win_py = root / "tools" / "win_runtime" / "python"
+    if (win_exe.is_file() and not win_exe.is_symlink()
+            and (win_py / "pythonw.exe").is_file()):
+        return ("linux", "windows")
+    print("[RELEASE CHECK] Windows prerequisites not found "
+          "(AnomalyStudio.exe / embedded Python runtime); checking Linux only. "
+          "Use --check --windows-only when the Windows runtime is available.")
+    return ("linux",)
+
+
+def run_check(targets: tuple[str, ...], root: Path = ROOT,
+              smoke: bool = True) -> int:
+    """Dry-run/local-check: build and verify in a temporary directory.
+
+    Never writes to ``exports/releases`` and never touches git tags or
+    releases.  Returns 0 only when every requested archive passes its
+    packaging and smoke checks.
+    """
+    with tempfile.TemporaryDirectory(prefix="anomaly_studio_check_") as tmp:
+        try:
+            built = _build_targets(targets, root, Path(tmp))
+        except RuntimeError as exc:
+            print(f"[RELEASE CHECK FAILED] {exc}")
+            return 1
+        rc = 0
+        if "linux" in targets:
+            rc |= verify_linux_archive(built["linux"], smoke=smoke)
+        if "windows" in targets:
+            rc |= verify_windows_archive(built["windows"], smoke=smoke)
+        if rc == 0:
+            print("[RELEASE CHECK PASS] built and verified in a temporary "
+                  "directory; no archive was written to exports/releases "
+                  "and no tag/release was created.")
+        return rc
+
+
 def main(argv=None) -> int:
     import argparse
     parser = argparse.ArgumentParser(
         description="Build/verify Anomaly Studio release archives. "
                     "Without flags both archives are built and verified "
-                    "(needs the Windows launcher + embedded runtime).")
+                    "(needs the Windows launcher + embedded runtime). "
+                    "--check/--dry-run builds and verifies in a temporary "
+                    "directory and writes nothing.")
     parser.add_argument("--linux-only", action="store_true",
                         help="build+verify only the Linux archive")
     parser.add_argument("--windows-only", action="store_true",
                         help="build+verify only the Windows archive")
     parser.add_argument("--verify-only", action="store_true",
                         help="verify existing archives, build nothing")
+    parser.add_argument("--check", "--dry-run", dest="check",
+                        action="store_true",
+                        help="dry-run/local-check: build+verify in a "
+                             "temporary directory, write no release archive "
+                             "(no exports/releases, no tags/releases)")
     parser.add_argument("--out-dir", default="",
                         help="output directory (default: exports/releases "
                              "inside the repo)")
@@ -697,8 +759,15 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.linux_only and args.windows_only:
         parser.error("--linux-only and --windows-only are mutually exclusive")
+    if args.check and args.verify_only:
+        parser.error("--check/--dry-run and --verify-only are mutually exclusive")
+    if args.check and args.out_dir:
+        parser.error("--check/--dry-run writes to a temporary directory; "
+                     "omit --out-dir")
     out_dir = Path(args.out_dir).expanduser() if args.out_dir else RELEASES_DIR
     smoke = not args.no_smoke
+    if args.check:
+        return run_check(_check_targets(ROOT, args), smoke=smoke)
     if args.verify_only:
         if args.linux_only:
             return verify_linux_archive(out_dir / LINUX_TAR_NAME, smoke=smoke)

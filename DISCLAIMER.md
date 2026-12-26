@@ -3,7 +3,9 @@
 > **IMPORTANT NOTICE — EARLY ALPHA / TECH DEMO**
 >
 > **S.T.A.L.K.E.R. Anomaly 1.5.3 Studio (`v0.2.0-alpha`)** is an **early-stage Alpha build and technical preview (Tech Demo)**.
-> It is published as an open experimental preview of a standalone 3D Level Inspector, 3D Object Placement prototype, Visual Quest & Dialog Builder, and Direct `.db0` VFS Toolkit for **S.T.A.L.K.E.R. Anomaly 1.5.3 (64-bit Monolith Engine)**.
+> It is an open experimental preview of a standalone 3D Level Inspector, 3D Object Placement prototype, Visual Quest & Dialog Builder, and Direct `.db0` VFS Toolkit for **S.T.A.L.K.E.R. Anomaly 1.5.3 (64-bit Monolith Engine)**.
+
+> **Release status (honest):** `v0.2.0-alpha` is a **draft / pre-release**. No `v0.2.0-alpha` git tag or GitHub Release exists yet; the current published release is `v0.1.1-alpha`. This document describes the code that a future v0.2.0-alpha release would ship. Nothing here should be read as a claim that a v0.2.0-alpha archive has been published.
 
 ---
 
@@ -27,7 +29,7 @@
 
 - Implementation agents write and refactor code under explicit constraints (English-only Studio surface, no scope creep, honest failure modes).
 - Independent read-only **Lead Engineer** audits review diffs and behaviour claims before sign-off.
-- **Automated verification:** 1,610 unit and integration tests run on Linux and Windows CI (Python 3.10–3.12), plus release-gate checks, Node logic tests, and headless UI matrices where applicable.
+- **Automated verification:** 1,600+ unit and integration tests run on Linux and Windows CI (Python 3.10–3.12), plus release-gate checks, Node logic tests, and headless UI matrices where applicable.
 - **Live verification** against **vanilla S.T.A.L.K.E.R. Anomaly 1.5.3** on a maintainer installation (including isolated MO2 staging and a standalone engine smoke harness) complements CI; it does not replace your own backups and playtesting.
 
 We do not claim the Studio is finished or bug-free. Automated tests and audits reduce risk; they do not guarantee in-game behaviour on every mod list or every PC.

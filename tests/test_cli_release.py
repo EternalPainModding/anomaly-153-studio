@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -213,6 +214,47 @@ class TestCliConsistency(unittest.TestCase):
             build_releases.FORBIDDEN_SUBSTRINGS,
             "FORBIDDEN_SUBSTRINGS must not be empty",
         )
+
+
+class TestReleaseCheckMode(unittest.TestCase):
+    """B4: --check/--dry-run must build+verify in a temp dir and write nothing."""
+
+    def _run_check(self, flag: str) -> dict:
+        captured: dict = {}
+
+        def fake_build(targets, root, releases_dir):
+            captured["targets"] = tuple(targets)
+            captured["releases_dir"] = pathlib.Path(releases_dir)
+            return {"linux": pathlib.Path("/tmp/anomaly_studio_check_fake.tar.gz")}
+
+        with unittest.mock.patch.object(
+                build_releases, "_build_targets",
+                side_effect=fake_build), \
+                unittest.mock.patch.object(
+                    build_releases, "verify_linux_archive",
+                    return_value=0) as verify_linux, \
+                unittest.mock.patch.object(
+                    build_releases, "verify_windows_archive",
+                    return_value=0) as verify_windows:
+            rc = build_releases.main(
+                [flag, "--linux-only", "--no-smoke"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(captured["targets"], ("linux",))
+        self.assertNotEqual(captured["releases_dir"], build_releases.RELEASES_DIR)
+        self.assertTrue(
+            captured["releases_dir"].name.startswith("anomaly_studio_check_"))
+        verify_linux.assert_called_once()
+        verify_windows.assert_not_called()
+        return captured
+
+    def test_check_and_dry_run_write_nothing(self):
+        for flag in ("--check", "--dry-run"):
+            with self.subTest(flag=flag):
+                self._run_check(flag)
+
+    def test_check_rejects_out_dir(self):
+        with self.assertRaises(SystemExit):
+            build_releases.main(["--check", "--out-dir", "/tmp/should-not-write"])
 
 
 class TestLinuxReleaseArchive(unittest.TestCase):

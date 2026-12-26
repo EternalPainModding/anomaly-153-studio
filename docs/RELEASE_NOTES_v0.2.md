@@ -17,7 +17,7 @@ This is **not** a finished SDK. Expect rough edges and unfinished features. Alwa
 
 ### How Anomaly Studio is built
 
-Human product direction and S.T.A.L.K.E.R. Anomaly domain decisions are combined with a structured AI-assisted engineering workflow: strict separation between implementation agents and independent read-only Lead Engineer audits, **1,610** automated unit/integration tests across Linux and Windows CI, and local live verification against vanilla S.T.A.L.K.E.R. Anomaly 1.5.3.
+Human product direction and S.T.A.L.K.E.R. Anomaly domain decisions are combined with a structured AI-assisted engineering workflow: strict separation between implementation agents and independent read-only Lead Engineer audits, **1,600+** automated unit/integration tests across Linux and Windows CI, and local live verification against vanilla S.T.A.L.K.E.R. Anomaly 1.5.3.
 
 ### Platform & testing status
 
@@ -26,7 +26,7 @@ Human product direction and S.T.A.L.K.E.R. Anomaly domain decisions are combined
 
 ### Community feedback
 
-Honest bug reports, UX critique, and real-world Windows testing reports are welcome via [GitHub Issues](https://github.com/EternalPainModding/anomaly-153-studio/issues).
+Honest bug reports, UX critique, and real-world Windows testing reports are welcome via [GitHub Issues](https://github.com/EternalPainModding/anomaly-153-studio/issues). Please include your OS, how you launched the Studio, and steps to reproduce; screenshots and log excerpts help. We especially welcome Windows testers reporting what works and what breaks. We prefer accurate reports over hype.
 
 ---
 
@@ -75,21 +75,25 @@ The default header shows these **six** tabs. Optional **Experimental Labs** tabs
 
 ## Verification
 
-- `python3 -m unittest discover -s tests` → **1610 ran, OK (skipped=22)**.
-- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**.
-- `node --check frontend/*.js frontend/modules/*.js` → exit 0.
+- `python3 -m pytest -q` → **1679 passed, 4 skipped, 148 subtests passed** (0 failures, 0 errors, 0 warnings).
+- `python3 -m unittest discover -s tests` → **1683 tests ran, OK (skipped=4)**.
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (484 tracked files verified).
+- `python3 cli/build_releases.py --check` → **[RELEASE CHECK PASS]** for the Linux archive (built and verified in a temporary directory). The Windows runtime is not present on this check machine, so the check explicitly skipped Windows and verified Linux only. No archive was written to `exports/releases`, and no tag or GitHub Release was created.
+- `node --check frontend/*.js frontend/modules/*.js` → exit 0; all runnable `tests/*_node_test.js` pass (the fixture-only `payload_decode_node_test.js` is invoked with its fixture directory by the Python payload tests).
 
 ## Installation
 
+> **Draft status:** these notes describe an unpublished `v0.2.0-alpha` draft. There is no v0.2.0-alpha archive, git tag, or GitHub Release yet; the current published release is `v0.1.1-alpha`. When a v0.2.0-alpha release is published, use the links below. Until then, run from source (below) or use the published v0.1.1-alpha.
+
 ### Windows
 
-1. Download the Windows archive from the [releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases) and extract it anywhere.
+1. When a v0.2.0-alpha release is published, download the Windows archive from the [releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases) and extract it anywhere.
 2. Launch `AnomalyStudio.exe`.
 3. In **Paths & Settings**, select your S.T.A.L.K.E.R. Anomaly 1.5.3 folder (the one containing `db/` and `bin/`), optionally your MO2 folder, then **Save & Mount VFS**.
 
 ### Linux
 
-1. Download the Linux archive from the [releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases) and extract it.
+1. When a v0.2.0-alpha release is published, download the Linux archive from the [releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases) and extract it.
 2. Launch `./AnomalyStudio`, or run from source (below).
 3. Set your Anomaly folder as described above.
 

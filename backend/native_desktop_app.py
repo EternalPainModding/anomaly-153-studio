@@ -368,6 +368,7 @@ def _handle_anomaly_uri_scheme(request) -> None:
 
 def run_native_gtk_app(self_test_ms: int = 0) -> int:
     import gi
+    gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
     gi.require_version("WebKit2", "4.1")
     from gi.repository import Gdk, GLib, Gtk, WebKit2
