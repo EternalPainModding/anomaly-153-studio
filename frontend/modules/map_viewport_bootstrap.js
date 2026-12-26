@@ -224,7 +224,10 @@ export async function initApp() {
     }
   }
   const ltxMatches = (await window.searchLtxList?.()) || [];
-  const defaultLtx = 'weapons/w_ak74.ltx';
+  const defaultLtx = ltxMatches.includes('items/weapons/w_ak74.ltx')
+    ? 'items/weapons/w_ak74.ltx'
+    : (ltxMatches.find((p) => p.endsWith('w_ak74.ltx'))
+      || 'items/weapons/w_ak74.ltx');
   if (ltxMatches.includes(defaultLtx)) {
     await window.loadLtxFile?.(defaultLtx, { silent: true });
   } else {

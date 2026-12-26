@@ -1316,10 +1316,13 @@ def build_moddb_addon_zip(payload: dict) -> dict:
             except Exception:
                 logger.warning("Zone campaigns unreadable for export",
                                exc_info=True)
+        generated_arc_names = {arc for arc, _ in generated_to_include}
         for lf in sorted(zd_scripts_root.glob("*/*.ltx")):
             if lf.parent.name in scoped_levels:
-                files_to_include.append(
-                    (lf, f"gamedata/configs/scripts/{lf.parent.name}/{lf.name}"))
+                arc = f"gamedata/configs/scripts/{lf.parent.name}/{lf.name}"
+                if arc in generated_arc_names:
+                    continue
+                files_to_include.append((lf, arc))
     custom_ls_root = INDEX_DIR / "custom_landscapes"
     if custom_ls_root.is_dir():
         for cf in sorted(custom_ls_root.glob("*/level.cform")):
@@ -1419,11 +1422,15 @@ def build_moddb_addon_zip(payload: dict) -> dict:
                 arc_ltx = "gamedata/configs/misc/task/tm_anomaly_studio_custom.ltx"
                 zf.writestr(arc_ltx, ltx_content.encode("cp1251", "replace"))
                 included_files.append(arc_ltx)
+            zip_payload_by_arc = {}
             for src_file, arc_name in files_to_include:
-                zf.write(src_file, arc_name)
-                included_files.append(arc_name)
+                zip_payload_by_arc[arc_name] = Path(src_file).read_bytes()
             for arc_name, data in generated_to_include:
-                zf.writestr(arc_name, data)
+                zip_payload_by_arc[arc_name] = data
+            for arc_name in sorted(zip_payload_by_arc):
+                info = zipfile.ZipInfo(arc_name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                zf.writestr(info, zip_payload_by_arc[arc_name])
                 included_files.append(arc_name)
             meta_ini = f"""[General]
 gameName=stalkeranomaly

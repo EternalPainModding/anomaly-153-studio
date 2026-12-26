@@ -336,6 +336,15 @@ export function initMap3D() {
       return;
     }
 
+    const keyLowerGlobal = e.key.toLowerCase();
+    if (keyLowerGlobal === 'h' || e.key === '?') {
+      if (typeof window.toggleShortcutsModal === 'function') {
+        e.preventDefault();
+        window.toggleShortcutsModal();
+      }
+      return;
+    }
+
     if (!mapTabActive) return;
 
     if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -393,8 +402,6 @@ export function initMap3D() {
       resetCamera();
     } else if (keyLower === 'm') {
       document.getElementById('btn3DRuler')?.click();
-    } else if (keyLower === 'h' || e.key === '?') {
-      if (typeof window.toggleShortcutsModal === 'function') window.toggleShortcutsModal();
     } else if (e.key === 'Escape') {
       if (typeof window.studioDismissOverlays === 'function') {
         window.studioDismissOverlays();

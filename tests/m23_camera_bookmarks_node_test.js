@@ -402,6 +402,44 @@ check("deleteByIndex out of range returns false and warns", () => {
   assert.strictEqual(cb.getBookmarks().length, 1);
 });
 
+check("load hydrates bookmarks from storage on first getBookmarks", () => {
+  reset();
+  const st = makeStorage({
+    anomaly_cam_bookmarks_v1: JSON.stringify([
+      { name: "Spawn view", pos: [10, 20, 30], target: [0, 5, 0] },
+    ]),
+  });
+  const cb = createStudioCameraBookmarks({
+    storage: st,
+    getCamera: () => camera,
+    getControls: () => ctrl,
+    toast: toastCapture,
+  });
+  cb.load();
+  assert.strictEqual(cb.getBookmarks().length, 1);
+  assert.strictEqual(cb.getBookmarks()[0].name, "Spawn view");
+});
+
+check("applyByIndex jumps camera and control target to stored bookmark", () => {
+  reset();
+  const cb = createStudioCameraBookmarks({
+    storage: makeStorage(),
+    getCamera: () => camera,
+    getControls: () => ctrl,
+    toast: toastCapture,
+  });
+  camera.position.set(0, 0, 0);
+  ctrl.target.set(0, 1, 0);
+  assert.strictEqual(cb.save("Jump here"), true);
+  camera.position.set(9, 9, 9);
+  ctrl.target.set(8, 8, 8);
+  assert.strictEqual(cb.applyByIndex(0), true);
+  assert.strictEqual(camera.position.x, 0);
+  assert.strictEqual(camera.position.y, 0);
+  assert.strictEqual(camera.position.z, 0);
+  assert.strictEqual(ctrl.target.y, 1);
+});
+
 check("deleteByIndex removes the row at the given index and persists", () => {
   reset();
   const st = makeStorage({ "anomaly_cam_bookmarks_v1": JSON.stringify([
@@ -427,5 +465,5 @@ check("deleteByIndex removes the row at the given index and persists", () => {
 _chain.then(() => {
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
-  console.log("CAMERA_BOOKMARKS_NODE_TESTS_PASS 20");
+  console.log("CAMERA_BOOKMARKS_NODE_TESTS_PASS 22");
 });

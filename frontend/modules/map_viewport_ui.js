@@ -11,6 +11,7 @@ import {
 } from "./map_viewport_state.js";
 import { loadLevel3D } from "./map_viewport_level.js";
 import { resetCamera } from "./map_viewport_camera.js";
+import { createStudioCameraBookmarks } from "./camera_bookmarks.js";
 
 window.studioPlacePaletteSpec = null;
 
@@ -266,10 +267,13 @@ export function filterLevels() {
 
 // --- Camera bookmarks popover (Camera group) ---
 export function ensureMapCameraBookmarks() {
-  if (window.studioCameraBookmarks || typeof window.createStudioCameraBookmarks !== 'function') {
+  if (window.studioCameraBookmarks) {
     return window.studioCameraBookmarks;
   }
-  window.studioCameraBookmarks = window.createStudioCameraBookmarks({
+  const factory = (typeof window.createStudioCameraBookmarks === 'function')
+    ? window.createStudioCameraBookmarks
+    : createStudioCameraBookmarks;
+  window.studioCameraBookmarks = factory({
     storage: typeof localStorage !== 'undefined' ? localStorage : undefined,
     getCamera: () => window.mapCamera,
     getControls: () => window.mapControls,
