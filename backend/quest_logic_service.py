@@ -5,6 +5,7 @@ Anomaly 1.5.3 Studio — Full Quest, Storyline, Dialog, String-Table & Particle 
 Parses real Anomaly 1.5.3 Storylines (Living Legend, Mortal Sin, Operation Afterglow, Hollow Boundaries)
 + Regional Task Managers (tm_*.ltx) + Dialog XMLs + String Table Texts (ENG/RUS) into visual Node Graphs (Visual Node Graph)!
 """
+import hashlib
 import json
 import logging
 import re
@@ -23,6 +24,11 @@ from atomic_io import (  # noqa: E402
 import project_scope  # noqa: E402
 import quest_pin_schema  # noqa: E402
 from parser_caps import glob_capped, read_text_capped  # noqa: E402
+from export_db0 import (
+    _nonempty_xml_string_text,
+    append_string_table_xml_lines,
+    is_exportable_string_id,
+)  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
     WriteTargetError,
@@ -651,6 +657,27 @@ def save_project_dialog(payload: dict) -> dict:
     }
 
 
+def _clean_override_string_value(value: Any) -> Any:
+    """Return *value* unless it is a blank string (which means deletion).
+
+    X-Ray 1.5.3 hard-crashes on empty/whitespace-only <text> nodes, so
+    the override store must never retain a value that would render that
+    way.  Non-string values pass through untouched (the JSON store is
+    not assumed to be type-clean).
+    """
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
+def _is_blank_override_value(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    return not value
+
+
 def save_quest_and_text(payload: dict):
     """Saves edited task LTX parameters AND updates string table texts in custom override JSON + XML!"""
     with _QUEST_LOCK:
@@ -727,10 +754,15 @@ def _save_quest_and_text_locked(payload: dict):
 
     def _set_string(sid, lang, txt):
         sid = str(sid or "").strip()
-        if not sid:
+        if not is_exportable_string_id(sid):
+            # Blank/control-containing ids cannot be exported and would
+            # produce corrupt XML; skip them instead of storing them.
             return
         entry = string_updates.setdefault(sid, {})
-        entry[lang] = str(txt) if txt else None
+        if txt is None:
+            entry[lang] = None
+        else:
+            entry[lang] = _clean_override_string_value(str(txt))
 
     # Legacy schema: only fields actually present in the payload act;
     # an absent title_ru still falls back to the English text for a
@@ -745,10 +777,12 @@ def _save_quest_and_text_locked(payload: dict):
             _set_string(sid, "eng", payload.get(eng_field))
         if ru_field in payload:
             _set_string(sid, "rus", payload.get(ru_field))
-        elif eng_field in payload and payload.get(eng_field):
+        elif eng_field in payload and str(payload.get(eng_field) or "").strip():
             # Historic fallback: no Russian text supplied at all.
             entry = string_updates.setdefault(str(sid).strip(), {})
-            entry.setdefault("rus_fallback", str(payload.get(eng_field)))
+            entry.setdefault(
+                "rus_fallback",
+                _clean_override_string_value(str(payload.get(eng_field))))
     for sid, txt in (strings_en or {}).items():
         _set_string(sid, "eng", txt)
     for sid, txt in (strings_ru or {}).items():
@@ -842,13 +876,15 @@ def _save_quest_and_text_locked(payload: dict):
             merged["rus"] = fallback_ru
         # A brand-new string saved in only one language falls back to
         # that language for the other, so the XML never contains an
-        # empty <text> -- but an explicit deletion is honoured.
+        # empty <text> -- but an explicit deletion is honoured.  Blank
+        # strings are deletions (X-Ray 1.5.3 crashes on empty nodes).
         if not isinstance(prev, dict):
             if "eng" in merged and "rus" not in merged and "rus" not in entry:
                 merged["rus"] = merged["eng"]
             if "rus" in merged and "eng" not in merged and "eng" not in entry:
                 merged["eng"] = merged["rus"]
-        merged = {k: v for k, v in merged.items() if v}
+        merged = {k: v for k, v in merged.items()
+                  if not _is_blank_override_value(v)}
         if merged:
             overrides["strings"][sid] = merged
             overrides["string_projects"][sid] = active_project
@@ -872,11 +908,16 @@ def _save_quest_and_text_locked(payload: dict):
             for sid, svals in overrides["strings"].items():
                 if not isinstance(svals, dict):
                     continue
+                if not is_exportable_string_id(sid):
+                    continue
                 if overrides["string_projects"].get(sid, active_project) != active_project:
                     continue
-                xml_lines.append(f'  <string id="{escape_xml_attr(sid)}">')
-                xml_lines.append(f'    <text>{escape_xml_text(svals.get(lang, "") or "")}</text>')
-                xml_lines.append('  </string>')
+                # Same X-Ray empty-text invariant as the export paths:
+                # fall back across languages and to the string id.
+                other_lang = "rus" if lang == "eng" else "eng"
+                text = _nonempty_xml_string_text(
+                    svals.get(lang), svals.get(other_lang), sid)
+                append_string_table_xml_lines(xml_lines, sid, text)
             xml_lines.append('</string_table>')
             atomic_write_bytes(st_out, "\n".join(xml_lines).encode("cp1251", "replace"))
             xml_paths[lang] = str(st_out)
@@ -1015,6 +1056,27 @@ def _save_loadscreen_tip_locked(payload: dict):
     return {"ok": True, "id": sid, "eng": eng_txt, "rus": rus_txt}
 
 
+# The zip file name is a single path component (255 bytes on Linux/macOS)
+# and contributes to the full path on Windows.  Mod names/versions are
+# legitimately long (the field caps allow 128 chars each), so build a
+# bounded name and keep a short digest of the original values to avoid
+# silent collisions between different mods that truncate to the same
+# prefix.  The readable name/version stay in meta.ini and the readme.
+MAX_MO2_ZIP_FILENAME_LEN = 200
+
+
+def build_moddb_zip_filename(mod_name: str, version: str) -> str:
+    """Return a filesystem-safe, length-bounded MO2 zip file name."""
+    base = f"{mod_name}_v{version}"
+    suffix = ".zip"
+    if len(base) + len(suffix) <= MAX_MO2_ZIP_FILENAME_LEN:
+        return base + suffix
+    digest = hashlib.sha256(
+        f"{mod_name}\x00{version}".encode("utf-8")).hexdigest()[:12]
+    keep = max(1, MAX_MO2_ZIP_FILENAME_LEN - len(suffix) - len(digest) - 2)
+    return f"{base[:keep]}__{digest}{suffix}"
+
+
 def build_moddb_addon_zip(payload: dict) -> dict:
     """
     Packages all custom quests, dialogs, string tables, loading screen tips, and modified LTX/Spawn files
@@ -1056,7 +1118,7 @@ def build_moddb_addon_zip(payload: dict) -> dict:
     st_cfg = _settings.load_settings()
     exports_dir = ROOT / "exports"
     version = sanitize_component(version, fallback="1.0.0")
-    zip_filename = f"{safe_name}_v{version}.zip"
+    zip_filename = build_moddb_zip_filename(safe_name, version)
     resolved_out = _settings.resolve_mods_output_path(
         st_cfg.get("mods_output_path"), ROOT, default=exports_dir)
     # Cached settings may still reference the real studio exports dir while
@@ -1255,23 +1317,28 @@ def build_moddb_addon_zip(payload: dict) -> dict:
             if isinstance(all_strings, dict):
                 scoped_strings = {
                     sid: vals for sid, vals in all_strings.items()
-                    if isinstance(vals, dict) and (
-                        not isinstance(string_projects, dict)
-                        or string_projects.get(sid, active_project) == active_project)
+                    if isinstance(vals, dict) and is_exportable_string_id(sid)
+                    and (not isinstance(string_projects, dict)
+                         or string_projects.get(sid, active_project) == active_project)
                 }
         except Exception as exc:
             warnings.append(
                 f"Quest string overrides unreadable ({type(exc).__name__}: "
                 f"{exc}); string tables may be missing from the export")
     if scoped_strings:
-        for lang in ("eng", "rus"):
+        for lang, other_lang in (("eng", "rus"), ("rus", "eng")):
             xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>',
                          "<string_table>"]
             for sid, vals in sorted(scoped_strings.items()):
-                xml_lines.append(f'  <string id="{escape_xml_attr(sid)}">')
-                xml_lines.append(
-                    f'    <text>{escape_xml_text(vals.get(lang, "") or "")}</text>')
-                xml_lines.append("  </string>")
+                if not isinstance(vals, dict):
+                    continue
+                # X-Ray 1.5.3 hard-crashes on empty/whitespace-only
+                # <text> nodes.  A missing/blank translation falls back
+                # to the other language and finally to the string id, so
+                # a legacy/corrupt override can never ship a crash node.
+                text = _nonempty_xml_string_text(
+                    vals.get(lang), vals.get(other_lang), sid)
+                append_string_table_xml_lines(xml_lines, sid, text)
             xml_lines.append("</string_table>")
             generated_to_include.append((
                 f"gamedata/configs/text/{lang}/st_anomaly_studio_custom.xml",

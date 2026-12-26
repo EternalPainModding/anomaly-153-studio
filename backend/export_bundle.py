@@ -47,6 +47,7 @@ import project_scope  # noqa: E402
 from export_db0 import (  # noqa: E402
     _nonempty_xml_string_text,
     append_string_table_xml_lines,
+    is_exportable_string_id,
 )
 from parser_caps import scan_tree_capped  # noqa: E402
 from atomic_io import (
@@ -806,12 +807,17 @@ def bundle_into_gamedata(root: Path, project: str,
             for lang, name_key, descr_key in (
                     ("eng", "name_en", "descr_en"),
                     ("rus", "name_ru", "descr_ru")):
-                if item.get("inv_name"):
-                    strings[lang][str(item["inv_name"])] = str(
+                # String ids must be non-blank: an id that is only
+                # whitespace would emit a crash-inducing <text> node
+                # (the writer's id fallback would reuse the blank id).
+                inv_name_id = str(item.get("inv_name") or "").strip()
+                if is_exportable_string_id(inv_name_id):
+                    strings[lang][inv_name_id] = str(
                         item.get(name_key) or item.get("name_en")
                         or item.get("section_id") or "")
-                if item.get("description"):
-                    strings[lang][str(item["description"])] = str(
+                description_id = str(item.get("description") or "").strip()
+                if is_exportable_string_id(description_id):
+                    strings[lang][description_id] = str(
                         item.get(descr_key) or item.get("descr_en") or "")
             mesh_rel = str(item.get("mesh_rel_posix")
                            or item.get("visual") or "").replace("\\", "/").lstrip("/")

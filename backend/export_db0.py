@@ -110,6 +110,20 @@ def string_table_xml_has_empty_text_nodes(xml_text: str) -> bool:
     return _EMPTY_TEXT_RE.search(xml_text) is not None
 
 
+def is_exportable_string_id(value: Any) -> bool:
+    """True when *value* is safe to use as a string-table id/fallback.
+
+    Rejects blank ids and XML 1.0 forbidden control characters (NUL and
+    other C0 controls except tab/LF/CR).  Such ids cannot be represented
+    in valid XML; emitting them would produce a corrupt string table (or
+    an invalid document) instead of a clear export error.
+    """
+    text = value if isinstance(value, str) else str(value)
+    if not text.strip():
+        return False
+    return all(ord(ch) >= 0x20 or ch in "\t\n\r" for ch in text)
+
+
 def _archive_basename_before_cap(name: str, fallback: str) -> str:
     """Same rules as ``sanitize_component`` before the 128-character cap."""
     text = str(name or "").replace("\\", "/").split("/")[-1].strip()

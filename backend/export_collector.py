@@ -16,7 +16,11 @@ import dialog_dxml_linker_service as dialog_linker
 import project_scope
 import quest_graph_export
 import quest_logic_service as qls
-from export_db0 import append_string_table_xml_lines, quest_string_table_entries
+from export_db0 import (  # noqa: E402
+    append_string_table_xml_lines,
+    is_exportable_string_id,
+    quest_string_table_entries,
+)
 from path_security import escape_xml_attr, escape_xml_text, safe_join, sanitize_component, sanitize_ltx_value, validate_identifier
 
 logger = logging.getLogger(__name__)
@@ -93,11 +97,17 @@ def _string_tables_from_tasks(
             if not isinstance(tdata, dict):
                 continue
             for sid, sval in quest_string_table_entries(tid, tdata, lang):
+                # A blank/invalid string id cannot be exported
+                # meaningfully and would become an empty <text> node
+                # via the id fallback.
+                if not is_exportable_string_id(sid):
+                    continue
                 append_string_table_xml_lines(xml_lines, sid, sval)
         for sid, vals in sorted(extra_strings.items()):
-            if isinstance(vals, dict):
-                append_string_table_xml_lines(
-                    xml_lines, sid, vals.get(lang, "") or vals.get("eng", sid))
+            if not is_exportable_string_id(sid) or not isinstance(vals, dict):
+                continue
+            append_string_table_xml_lines(
+                xml_lines, sid, vals.get(lang, "") or vals.get("eng", sid))
         xml_lines.append("</string_table>")
         rel = f"configs/text/{lang}/st_{mod_slug}.xml"
         out[rel] = "\r\n".join(xml_lines).encode("cp1251", errors="replace")
