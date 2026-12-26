@@ -236,17 +236,37 @@ def merged_levels_summary():
     return merged
 
 
+# Loose level-file markers that make an unpacked / hermetic installation
+# count as mounted even when there are no packed .db0 archives.
+_LOOSE_LEVEL_MARKERS = ("level.cform", "level.ai", "level.geom", "level")
+
+
 def _mounted_db0_vfs_has_game_data() -> bool:
-    """True only when packed .db0 archives are indexed with a non-empty VFS."""
+    """True when packed .db0 archives are indexed with a non-empty VFS,
+    or when loose gamedata (hermetic fixture / unpacked install) is present.
+
+    The hermetic E2E fixture ships loose ``gamedata/levels/l01_escape`` with
+    no .db0 archives, so the archive-only gate previously reported the
+    installation as unmounted and the level never loaded.
+    """
     try:
         vfs = db0_vfs.get_global_vfs()
         archives = int(getattr(vfs, "total_archives", 0) or 0)
         entries = getattr(vfs, "entries", None) or {}
-        return archives > 0 and len(entries) > 0
+        if archives > 0 and len(entries) > 0:
+            return True
+        anomaly_path = getattr(vfs, "anomaly_path", "") or ""
+        if anomaly_path:
+            loose_root = Path(anomaly_path) / "gamedata" / "levels"
+            if loose_root.is_dir():
+                for child in loose_root.iterdir():
+                    if child.is_dir() and not child.is_symlink():
+                        if any((child / m).is_file() for m in _LOOSE_LEVEL_MARKERS):
+                            return True
     except Exception:
         logger.warning("Could not read global .db0 VFS for addons status",
                        exc_info=True)
-        return False
+    return False
 
 
 def get_addons_status():

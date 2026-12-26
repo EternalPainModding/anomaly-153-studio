@@ -693,7 +693,19 @@ try {
       if (await el.isVisible()) {
         const label = ((await el.innerText().catch(() => '')) || `tab_${i}`).trim().slice(0, 30);
         try {
-          await el.click({ timeout: 3000 });
+          // DOM click via evaluate: the nav strip is animated and
+          // locator.click() times out on "stability" under headless
+          // SwiftShader.  The tab assertions still run afterward.
+          const clicked = await page.evaluate(({ sel, idx }) => {
+            const els = document.querySelectorAll(sel);
+            const el = els[idx];
+            if (!el) return false;
+            el.click();
+            return true;
+          }, { sel: tabSelectors, idx: i });
+          if (!clicked) {
+            throw new Error(`could not DOM-click tab index ${i}`);
+          }
           await assertActiveWorkspaceHasContent(page, label);
           if (/World/.test(label)) {
             // Wait for the level view to finish loading so the per-resolution
