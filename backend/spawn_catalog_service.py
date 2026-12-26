@@ -250,13 +250,15 @@ SUBCATEGORY_DE_LABELS: Dict[str, str] = {
 
 
 def normalize_mesh_rel_path(raw_visual: str) -> str:
-    """Normalizes an LTX/XML visual string into a POSIX path relative to `meshes/` with `.ogf` suffix."""
-    cleaned = (raw_visual or "").strip().strip('"').strip("'").replace("\\", "/").lstrip("/")
-    if not cleaned:
-        return ""
-    if not cleaned.lower().endswith(".ogf"):
-        cleaned = f"{cleaned}.ogf"
-    return cleaned
+    """Normalizes an LTX/XML visual string into a POSIX path relative to `meshes/` with `.ogf` suffix.
+
+    Returns ``""`` for empty/NUL/non-string, drive/UNC, or traversing
+    (``..``) inputs.  Delegated to :mod:`mesh_vfs_resolve` so the catalog
+    helper and the runtime resolver cannot drift apart (canonicalization,
+    quote/padding handling and traversal rejection must match).
+    """
+    import mesh_vfs_resolve
+    return mesh_vfs_resolve.normalize_mesh_rel_path(raw_visual)
 
 
 def verify_mesh_exists(raw_visual: str, meshes_dir: Path = MESHES_DIR) -> Tuple[str, bool]:
