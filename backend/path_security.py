@@ -68,6 +68,8 @@ def safe_join(base: Path | str, *parts: str) -> Path:
         text = str(part).replace("\\", "/")
         if not text or text in (".",):
             continue
+        if "\x00" in text:
+            raise PathTraversalError("Path component contains a NUL byte")
         part_path = Path(text)
         if part_path.is_absolute() or re.match(r"^[A-Za-z]:", text):
             raise PathTraversalError(f"Absolute path not allowed here: {part!r}")
@@ -218,6 +220,8 @@ def validate_write_target(
     """
     if raw_path is None or not str(raw_path).strip():
         raise WriteTargetError(f"{purpose}: no directory given")
+    if "\x00" in str(raw_path):
+        raise WriteTargetError(f"{purpose}: path contains a NUL byte")
     target = Path(str(raw_path)).expanduser().resolve()
     if is_system_path(target):
         raise WriteTargetError(

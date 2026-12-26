@@ -80,7 +80,10 @@ class AtlasHonestyTests(unittest.TestCase):
         if geom.Image is None:
             self.skipTest("Pillow not installed")
         tile = geom._missing_texture_tile(256)
-        colors = set(tile.convert("RGB").getdata())
+        # getcolors() avoids the Pillow 12+ deprecation of Image.getdata().
+        colors = {
+            color for _count, color in tile.convert("RGB").getcolors(maxcolors=1 << 24)
+        }
         self.assertIn((160, 110, 55), colors)   # amber
         self.assertIn((90, 92, 88), colors)  # concrete grey
         self.assertNotIn((150, 146, 138), colors)

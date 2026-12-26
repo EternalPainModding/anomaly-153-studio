@@ -38,7 +38,10 @@ KNOWN_ORPHANS = {"promzone_merc_service"}
 
 def _backend_module_stems():
     stems = []
-    for p in BACKEND.glob("*.py"):
+    # Recursive: route/ and other backend subpackages are live modules
+    # too, and a module imported only by backend/routes/x.py must not
+    # be reported as an orphan.
+    for p in BACKEND.rglob("*.py"):
         stem = p.stem
         if stem == "__init__":
             continue
@@ -51,15 +54,19 @@ def _backend_module_stems():
 
 
 def _import_pattern(stem: str) -> re.Pattern:
+    # Match absolute and relative imports, including "from . import x"
+    # and "from .x import y" used by backend/routes/__init__.py.
     return re.compile(
-        r"(?m)^\s*(?:import\s+" + re.escape(stem) + r"\b|from\s+" + re.escape(stem) + r"\s+import\b)"
+        r"(?m)^\s*(?:import\s+" + re.escape(stem) + r"\b"
+        r"|from\s+(?:[.\w]*\.)?" + re.escape(stem) + r"\s+import\b"
+        r"|from\s+\.\s+import\s+" + re.escape(stem) + r"\b)"
     )
 
 
 def _imported_by_any_backend(stem: str) -> bool:
-    """True if some *other* backend .py module imports ``stem``."""
+    """True if some *other* backend .py module (recursively) imports ``stem``."""
     pat = _import_pattern(stem)
-    for p in BACKEND.glob("*.py"):
+    for p in BACKEND.rglob("*.py"):
         if p.stem == stem:
             continue  # ignore self-reference
         if pat.search(p.read_text(errors="ignore")):

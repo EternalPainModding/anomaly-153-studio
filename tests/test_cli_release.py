@@ -168,6 +168,7 @@ class TestGateTokenClient(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
+        cls.server.server_close()
 
     def test_cookie_token_primed_from_index(self):
         _StubHandler.seen = []

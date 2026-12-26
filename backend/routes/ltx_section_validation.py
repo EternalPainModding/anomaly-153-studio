@@ -10,10 +10,12 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import ltx_syntax
+
 # --- LTX section syntax (M3.4 slice 1) --------------------------------------
 
 _SECTION_RE = re.compile(
-    r"^\s*(!?)\[([^\]]+)\](?::[^\]]*)?\s*(?:;.*)?\s*$")
+    r"^\s*(!?)\[([^\]]*)\](?::[^\]]*)?\s*(?:;.*)?\s*$")
 
 # In-process cache: full mounted-config scan (invalidated by mtime signature).
 _BASE_SECTION_SCAN_CACHE: Dict[str, Dict[str, Any]] = {}
@@ -28,6 +30,7 @@ def parse_ltx_sections(text: str) -> List[Dict[str, Any]]:
     intentionally not sections.
     """
     sections: List[Dict[str, Any]] = []
+    text = ltx_syntax.strip_leading_bom(text)
     for idx, line in enumerate(text.splitlines(), start=1):
         m = _SECTION_RE.match(line)
         if not m:
@@ -345,7 +348,12 @@ def validate_full_file_ltx_sections(
     mod_paths = _mod_patch_paths_for_stem(stem, section_to_files, known_stems)
     merged_target = _merged_sections_for_target(
         rel_n, mod_paths, section_to_files)
-    conflicts: List[Dict[str, Any]] = []
+    # A section header repeated inside the edited file is an engine abort
+    # even when the base config does not contain that section.  Empty
+    # names are dropped by the parser and would hide the defect.
+    conflicts: List[Dict[str, Any]] = (
+        ltx_syntax.duplicate_section_conflicts(sections)
+        + ltx_syntax.empty_section_conflicts(sections))
     warnings: List[Dict[str, Any]] = []
     for s in sections:
         name = s["section"]
@@ -424,7 +432,11 @@ def validate_mod_dltx_patch_sections(
             merged_all.add(sec)
         if paths & (base_paths | other_mods):
             merged_without_self.add(sec)
-    conflicts: List[Dict[str, Any]] = []
+    # Duplicate/empty headers inside this patch are aborts/invalid even
+    # if the merged base does not contain the section.
+    conflicts: List[Dict[str, Any]] = (
+        ltx_syntax.duplicate_section_conflicts(sections)
+        + ltx_syntax.empty_section_conflicts(sections))
     warnings: List[Dict[str, Any]] = []
     for s in sections:
         name = s["section"]
@@ -464,12 +476,26 @@ def validate_ltx_content(
     rel: str,
     sections: List[Dict[str, Any]],
     scan: Dict[str, Any],
+    text: Optional[str] = None,
 ) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Validate edited LTX for save/export pre-flight.
 
     Both ``mod_*.ltx`` patches and full-file overrides use per-target-file
-    merged configs (see ``docs/dltx-override-rules.md``).
+    merged configs (see ``docs/dltx-override-rules.md``).  When *text*
+    is supplied, internal syntax defects (duplicate/unclosed/empty
+    headers, control characters) are added to the conflicts; callers
+    that only have parsed sections still get duplicate/empty detection.
     """
     if is_mod_dltx_patch(rel):
-        return validate_mod_dltx_patch_sections(rel, sections, scan)
-    return validate_full_file_ltx_sections(rel, sections, scan)
+        conflicts, warnings = validate_mod_dltx_patch_sections(rel, sections, scan)
+    else:
+        conflicts, warnings = validate_full_file_ltx_sections(rel, sections, scan)
+    if text is not None:
+        for conflict in ltx_syntax.syntax_conflicts(text, sections):
+            key = (conflict["code"], int(conflict["line_no"]), conflict["section"])
+            if not any(
+                (c["code"], int(c["line_no"]), c["section"]) == key
+                for c in conflicts
+            ):
+                conflicts.append(conflict)
+    return conflicts, warnings

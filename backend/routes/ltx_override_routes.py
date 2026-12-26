@@ -178,7 +178,8 @@ def handle_post(handler, path, body) -> bool:
             scan = ltx_val._empty_base_scan()
         base_sections = scan["sections"]
         sections = ltx_val.parse_ltx_sections(content)
-        conflicts, warnings = ltx_val.validate_ltx_content(rel, sections, scan)
+        conflicts, warnings = ltx_val.validate_ltx_content(
+            rel, sections, scan, text=content)
         handler.send_json(
             {
                 "ok": not conflicts,
