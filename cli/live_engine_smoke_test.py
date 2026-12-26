@@ -3,7 +3,8 @@
 Isolated live Anomaly 1.5.3 engine smoke harness (M5.2).
 
 Stages a throwaway install (default under /tmp or ~/.local/share when
-PortProton Flatpak cannot see /tmp): hardlinks db/bin, copies root
+PortProton Flatpak cannot see /tmp): real copies of db/bin (never
+hardlinks, so vanilla Anomaly inodes cannot be mutated), copies root
 fsgame.ltx and *.mhr, and copies appdata/gamedata from a read-only vanilla
 source. Merges an exported Studio MO2 mod plus a Lua quit harness, launches
 via PortProton / umu-run / wine (optional gamescope; optional --wine-bin for
@@ -16,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import errno
 import json
 from contextlib import contextmanager
 import os
@@ -48,9 +48,6 @@ DEFAULT_SANDBOX_HOME = (
     Path.home() / ".local" / "share" / "anomaly-smoke-sandbox")
 DEFAULT_SMOKE_PROJECT = "studio_full_spectrum_smoke"
 EPHEMERAL_SMOKE_PROJECT = "studio_live_smoke"
-
-# Engine may write these under appdata/; never symlink them back to vanilla.
-_WRITABLE_APPDATA_NAMES = frozenset({"fsgame.ltx", "user.ltx"})
 
 HARNESS_SCRIPT_NAME = "zz_studio_smoke_harness.script"
 HARNESS_RESULT_REL = "appdata/logs/studio_smoke_result.json"
@@ -106,12 +103,33 @@ local function resolve_result_path()
     return RESULT_REL
 end
 
+local game_started = false
+
+local function resolve_game_dir()
+    if not getFS then return "" end
+    local ok, path = pcall(function()
+        return getFS():update_path("$game_dir$", "")
+    end)
+    if ok and type(path) == "string" and path ~= "" then
+        return path
+    end
+    -- Some engine builds require a relative leaf; fsgame.ltx is present
+    -- in the staged game root, so this still verifies the directory.
+    ok, path = pcall(function()
+        return getFS():update_path("$game_dir$", "fsgame.ltx")
+    end)
+    if ok and type(path) == "string" and path ~= "" then
+        return path
+    end
+    return ""
+end
+
 local function smoke_assertions()
     return {
-        game_started = true,
+        game_started = game_started,
         actor_exists = db ~= nil and db.actor ~= nil,
         level_name_non_empty = level ~= nil and level.name ~= nil and level.name() ~= nil and level.name() ~= "",
-        engine_dir_exists = true,
+        engine_dir_exists = resolve_game_dir() ~= "",
     }
 end
 
@@ -130,7 +148,7 @@ local function write_smoke_result()
     if wrote then return end
     wrote = true
     local assertions = smoke_assertions()
-  local ok = all_true(assertions)
+    local ok = all_true(assertions)
     local lines = {
         "{",
         '  "ok": ' .. json_bool(ok) .. ",",
@@ -163,6 +181,7 @@ local function write_smoke_result()
 end
 
 function on_game_start()
+    game_started = true
     if RegisterScriptCallback then
         RegisterScriptCallback("actor_on_first_update", write_smoke_result)
     end
@@ -296,39 +315,30 @@ def _copy_file(src: Path, dst: Path) -> None:
 
 
 def _stage_readonly_file(src: Path, dst: Path) -> str:
-    """Hardlink when possible; fall back to symlink or copy on EXDEV."""
+    """Stage a source file as a real copy (never a hardlink/symlink).
+
+    Hardlinks/symlinks would let the engine mutate the vanilla Anomaly
+    inodes; the smoke sandbox must own its db/ and bin/ contents.
+    """
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists() or dst.is_symlink():
         dst.unlink()
-    try:
-        os.link(src, dst)
-        return "link"
-    except OSError as exc:
-        if exc.errno not in (
-                errno.EXDEV, errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP):
-            raise
-    try:
-        os.symlink(src, dst)
-        return "symlink"
-    except OSError:
-        shutil.copy2(src, dst)
-        return "copy"
-
-
-def _must_copy_file(src: Path, dst: Path, rel_posix: str) -> bool:
-    """Writable engine configs are always copied, never hardlinked/symlinked."""
-    if rel_posix.replace("\\", "/") in _WRITABLE_APPDATA_NAMES:
-        return True
-    name = Path(rel_posix).name
-    return name in _WRITABLE_APPDATA_NAMES
+    shutil.copy2(src, dst)
+    return "copy"
 
 
 def _duplicate_tree(
     src: Path,
     dst: Path,
     *,
-    link_mode: bool,
+    link_mode: bool = False,
 ) -> None:
+    """Copy *src* into *dst* as real files.
+
+    ``link_mode`` is accepted for backwards compatibility and ignored:
+    smoke staging never hardlinks or symlinks, so read-only source inodes
+    (db/, bin/) cannot be mutated by the harness or the engine.
+    """
     src = _resolve(src)
     dst = _resolve(dst)
     if not src.is_dir():
@@ -345,11 +355,7 @@ def _duplicate_tree(
             if s.is_symlink():
                 raise SmokeHarnessError(
                     f"Refusing symlink in staged tree: {s}")
-            rel_posix = (rel / name).as_posix()
-            if not link_mode or _must_copy_file(s, d, rel_posix):
-                _copy_file(s, d)
-            else:
-                _stage_readonly_file(s, d)
+            _stage_readonly_file(s, d)
 
 
 def build_smoke_sandbox(
@@ -359,7 +365,12 @@ def build_smoke_sandbox(
     studio_root: Path | None = None,
     cp_al: Callable[..., subprocess.CompletedProcess] | None = None,
 ) -> None:
-    """Build isolated sandbox: hardlinked db/bin, copied appdata/gamedata."""
+    """Build isolated sandbox with real copies of db/bin and appdata/gamedata.
+
+    db/ and bin/ are always copied, never hardlinked or symlinked, so the
+    read-only vanilla Anomaly inodes cannot be mutated.  *cp_al* is
+    accepted for backwards compatibility and intentionally ignored.
+    """
     anomaly_dir = _resolve(anomaly_dir)
     sandbox = _resolve(sandbox)
     assert_forbidden_paths_absent(
@@ -370,23 +381,7 @@ def build_smoke_sandbox(
     for part in READ_ONLY_SOURCE_PARTS:
         src = anomaly_dir / part
         dest = sandbox / part
-        used_cp_al = False
-        if cp_al is not None:
-            cp_al(["cp", "-al", str(src), str(dest)], check=True)
-            used_cp_al = True
-        elif shutil.which("cp"):
-            try:
-                subprocess.run(
-                    ["cp", "-al", str(src), str(dest)],
-                    check=True,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                used_cp_al = True
-            except (subprocess.CalledProcessError, OSError):
-                used_cp_al = False
-        if not used_cp_al:
-            _duplicate_tree(src, dest, link_mode=True)
+        _duplicate_tree(src, dest, link_mode=False)
     for part in ("appdata", "gamedata"):
         src = anomaly_dir / part
         dest = sandbox / part

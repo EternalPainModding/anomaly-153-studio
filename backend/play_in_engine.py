@@ -259,7 +259,7 @@ def handle_play_in_engine(body: dict) -> dict:
         f"position = {px:.3f}, {py:.3f}, {pz:.3f}",
         f"direction = {dx:.3f}, {dy:.3f}, {dz:.3f}",
         f"level_vertex_id = {lvid}",
-        f"startup_args = -dbg -start server({clean_level}/single/alife/new) client(localhost)",
+        f"startup_args = -dbg -start server(all/single/alife/new) client(localhost)",
         "",
         "[logic]",
         "active = sr_idle@teleport",
@@ -408,7 +408,7 @@ def handle_play_in_engine(body: dict) -> dict:
         or "auto"
     ).strip()
 
-    start_args = ["-dbg", "-start", f"server({clean_level}/single/alife/new)", "client(localhost)"]
+    start_args = ["-dbg", "-start", "server(all/single/alife/new)", "client(localhost)"]
 
     runner = None
     runner_available = False
@@ -462,7 +462,7 @@ def handle_play_in_engine(body: dict) -> dict:
                 cli_prefix = f'{runner} "{chosen_bin}"'
             cli_command = (
                 f'cd "{anomaly_dir}" && {cli_prefix} '
-                f'-dbg -start "server({clean_level}/single/alife/new)" "client(localhost)" '
+                f'-dbg -start "server(all/single/alife/new)" "client(localhost)" '
                 f'# Teleport -> [{px:.2f}, {py:.2f}, {pz:.2f}] (LVID {lvid})'
             )
             work_cwd = str(anomaly_dir)

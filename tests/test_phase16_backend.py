@@ -10,6 +10,7 @@ globals, like the audit test suites; no game files are touched.
 """
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -458,6 +459,45 @@ class ExportCompletenessTests(unittest.TestCase):
             self.assertNotIn("other_project_item", ltx)
             codes = [w["code"] for w in res["warnings"]]
             self.assertIn("SPAWN_DELETIONS_NOT_EXPORTABLE", codes)
+
+    def test_quest_item_empty_description_never_emits_empty_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            v010, _quest = self._isolated(root)
+            item = {
+                "section_id": "empty_descr_item",
+                "template_id": "safe_container",
+                "parent_section": "tch_quest",
+                "visual": r"dynamics\quest\case.ogf",
+                "mesh_rel_posix": "dynamics/quest/case.ogf",
+                "kind": "i_quest", "story_id": "empty_descr_item",
+                "quest_item": True, "can_trade": False, "weight": 1.0,
+                "cost": 0, "inv_grid_width": 1, "inv_grid_height": 1,
+                "inv_grid_x": 0, "inv_grid_y": 0,
+                "inv_name": "st_empty_descr_name",
+                "inv_name_short": "st_empty_descr_name",
+                "description": "st_empty_descr",
+                "name_en": "Empty Descr", "name_ru": "Empty Descr",
+                "descr_en": "", "descr_ru": "   ",
+                "_project": "alpha",
+            }
+            (root / "index").mkdir(parents=True, exist_ok=True)
+            (root / "index/custom_quest_items.json").write_text(
+                json.dumps({"items": [item]}), encoding="utf-8")
+            res = v010.export_project_to_db0(
+                {"project": "alpha", "mod_name": "AlphaMod", "force": True})
+            self.assertTrue(res["ok"], res)
+            xml = (root / "projects/alpha/gamedata/configs/text/eng/"
+                   "st_studio_quest_items.xml").read_text(encoding="cp1251")
+            # X-Ray 1.5.3 crashes on empty <text></text> nodes.
+            self.assertNotRegex(xml, r"<text>\s*</text>")
+            match = re.search(
+                r'<string id="st_empty_descr">\s*<text>(.*?)</text>',
+                xml, re.S)
+            self.assertIsNotNone(match, xml)
+            # The string-table helper falls back to the string id, so the
+            # entry is non-empty instead of emitting an empty <text/>.
+            self.assertEqual(match.group(1), "st_empty_descr")
 
     def test_zip_export_contains_spawn_delta_and_quest_item(self):
         with tempfile.TemporaryDirectory() as tmp:

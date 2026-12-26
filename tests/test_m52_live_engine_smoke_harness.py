@@ -5,6 +5,7 @@ import copy
 import errno
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -507,6 +508,165 @@ class TestCrossDeviceStaging(unittest.TestCase):
             ):
                 smoke._duplicate_tree(src, dst, link_mode=True)
             self.assertTrue((dst / "sub" / "x.dat").is_file())
+
+
+class TestReadOnlySandboxStaging(unittest.TestCase):
+    def test_db_and_bin_are_real_copies_and_cp_al_is_ignored(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            anomaly = base / "anomaly"
+            (anomaly / "db").mkdir(parents=True)
+            (anomaly / "db" / "configs.db0").write_bytes(b"db-payload")
+            (anomaly / "bin").mkdir()
+            (anomaly / "bin" / "AnomalyDX11AVX.exe").write_bytes(b"MZ-payload")
+            sandbox = base / "sandbox"
+
+            def cp_al_must_not_be_used(*args, **kwargs):
+                raise AssertionError("cp -al hardlinked the vanilla source")
+
+            def link_must_not_be_used(*args, **kwargs):
+                raise AssertionError("hardlink used for smoke staging")
+
+            with mock.patch.object(smoke.os, "link", link_must_not_be_used):
+                smoke.build_smoke_sandbox(
+                    anomaly, sandbox, cp_al=cp_al_must_not_be_used)
+            for rel in ("db/configs.db0", "bin/AnomalyDX11AVX.exe"):
+                src = anomaly / rel
+                dst = sandbox / rel
+                self.assertTrue(dst.is_file(), rel)
+                self.assertFalse(dst.is_symlink(), rel)
+                self.assertEqual(dst.read_bytes(), src.read_bytes(), rel)
+                self.assertNotEqual(
+                    os.stat(src).st_ino, os.stat(dst).st_ino, rel)
+
+    def test_duplicate_tree_ignores_legacy_hardlink_mode(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            src = base / "src"
+            dst = base / "dst"
+            src.mkdir()
+            (src / "a.bin").write_bytes(b"x")
+            smoke._duplicate_tree(src, dst, link_mode=True)
+            self.assertEqual((dst / "a.bin").read_bytes(), b"x")
+            self.assertNotEqual(
+                os.stat(src / "a.bin").st_ino, os.stat(dst / "a.bin").st_ino)
+
+    def test_stage_readonly_file_always_copies(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            src = base / "src.bin"
+            dst = base / "dst.bin"
+            src.write_bytes(b"abc")
+            mode = smoke._stage_readonly_file(src, dst)
+            self.assertEqual(mode, "copy")
+            self.assertEqual(dst.read_bytes(), b"abc")
+            self.assertNotEqual(os.stat(src).st_ino, os.stat(dst).st_ino)
+
+
+class TestSmokeHarnessAssertions(unittest.TestCase):
+    def test_assertions_are_computed_not_hardcoded(self):
+        lua = smoke.SMOKE_HARNESS_LUA
+        self.assertIn("game_started = false", lua)
+        self.assertIn("game_started = game_started", lua)
+        self.assertIn('resolve_game_dir() ~= ""', lua)
+        self.assertIn('update_path("$game_dir$", "")', lua)
+        self.assertNotIn("game_started = true,", lua)
+        self.assertNotIn("engine_dir_exists = true,", lua)
+        start = lua.index("function on_game_start()")
+        self.assertIn("game_started = true", lua[start:start + 200])
+
+
+class TestSmokeHarnessLuaEngine(unittest.TestCase):
+    """The harness Lua must compute assertions, not hardcode them.
+
+    Runs the generated harness under Luajit with a minimal mock engine
+    (when available): happy path must be all-true, and a missing game
+    directory must fail closed while ``game_started`` stays true.
+    """
+
+    MOCK_ENGINE_LUA = r'''
+local harness_path = assert(os.getenv("HARNESS_LUA"))
+local logs_dir = assert(os.getenv("SMOKE_LOGS"))
+local game_dir = os.getenv("SMOKE_GAME_DIR") or "/game"
+local no_game_dir = os.getenv("SMOKE_NO_GAME_DIR") == "1"
+
+local fs = {
+    update_path = function(_self, virtual, mask)
+        local suffix = (mask and mask ~= "") and ("/" .. mask) or ""
+        if virtual == "$logs$" then
+            return logs_dir .. suffix
+        elseif virtual == "$game_dir$" then
+            if no_game_dir then return "" end
+            return game_dir .. suffix
+        end
+        return ""
+    end,
+}
+getFS = function() return fs end
+db = { actor = { name = "player" } }
+level = { name = function() return "l01_escape" end }
+local callbacks = {}
+function RegisterScriptCallback(name, fn) callbacks[name] = fn end
+function CreateTimeEvent() end
+function get_console() return { execute = function() end } end
+function printf(fmt, ...) io.stderr:write(string.format(fmt, ...)) end
+time_global = function() return 0 end
+
+local f = assert(io.open(harness_path, "r"))
+local src = f:read("*a")
+f:close()
+assert(load(src, "studio_smoke_harness", "t"))()
+on_game_start()
+local cb = assert(callbacks["actor_on_first_update"],
+                  "actor callback not registered")
+cb()
+local rf = assert(io.open(logs_dir .. "/studio_smoke_result.json", "r"))
+local body = rf:read("*a")
+rf:close()
+io.write(body)
+'''
+
+    def setUp(self):
+        self.luajit = shutil.which("luajit")
+        if not self.luajit:
+            self.skipTest("luajit not available")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.harness = self.base / "harness.script"
+        self.harness.write_text(smoke.SMOKE_HARNESS_LUA, encoding="utf-8")
+        self.mock = self.base / "mock_engine.lua"
+        self.mock.write_text(self.MOCK_ENGINE_LUA, encoding="utf-8")
+
+    def _run(self, *, no_game_dir: bool = False) -> dict:
+        logs = self.base / ("logs_nogame" if no_game_dir else "logs_good")
+        logs.mkdir(exist_ok=True)
+        env = dict(
+            os.environ,
+            HARNESS_LUA=str(self.harness),
+            SMOKE_LOGS=str(logs),
+            SMOKE_GAME_DIR="/game",
+            SMOKE_NO_GAME_DIR="1" if no_game_dir else "0",
+        )
+        proc = subprocess.run(
+            [self.luajit, str(self.mock)],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def test_harness_assertions_reflect_real_engine_state(self):
+        good = self._run()
+        self.assertTrue(good["ok"], good)
+        self.assertTrue(all(good["assertions"].values()), good)
+        self.assertTrue(good["assertions"]["game_started"])
+        self.assertTrue(good["assertions"]["engine_dir_exists"])
+
+    def test_missing_game_dir_fails_closed(self):
+        bad = self._run(no_game_dir=True)
+        self.assertFalse(bad["ok"], bad)
+        self.assertTrue(bad["assertions"]["game_started"])
+        self.assertFalse(bad["assertions"]["engine_dir_exists"])
 
 
 class TestEphemeralSmokeProject(unittest.TestCase):

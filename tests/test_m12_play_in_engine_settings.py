@@ -34,6 +34,18 @@ def _patch(module, name, value):
     return old
 
 
+def _cleanup_tempdir(tmp: tempfile.TemporaryDirectory) -> None:
+    """Clean *tmp* and detach its finalizer (avoids a late ResourceWarning).
+
+    Falls back to the Windows-tolerant remover if the default cleanup hits
+    a locked file.
+    """
+    try:
+        tmp.cleanup()
+    except OSError:
+        _rmtree_safe(Path(tmp.name))
+
+
 def _rmtree_safe(path: Path) -> None:
     """Remove *path*'s tree, tolerating Windows locked/read-only files.
 
@@ -140,7 +152,7 @@ class TestM12PlayInEngine(unittest.TestCase):
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(_rmtree_safe, Path(self._tmp.name))
+        self.addCleanup(_cleanup_tempdir, self._tmp)
         self.base = Path(self._tmp.name)
 
         # Fake Studio tree: teleport files must never land here.
@@ -213,6 +225,32 @@ class TestM12PlayInEngine(unittest.TestCase):
         # Launch working directory is the game install (cwd=anomaly_path).
         self.assertIn(f'cd "{self.anomaly_dir}"', out["command"])
         self._studio_tree_untouched()
+
+    def test_all_spawn_args_use_all_and_keep_level_for_teleport(self):
+        for body in (
+            {"launch_mode": "direct"},
+            {"launch_mode": "mo2", "mo2_path": str(self.mo2_dir),
+             "mo2_profile": "Default"},
+        ):
+            with self.subTest(launch_mode=body["launch_mode"]):
+                out = self._run({
+                    **body, "level": "l01_escape",
+                    "position": [1.5, 2.5, 3.5], "launch": False,
+                })
+                self.assertTrue(out["ok"], out)
+                ltx = Path(out["gamedata_script_path"]).read_text(encoding="utf-8")
+                # Anomaly 1.5.3 starts the full level (all.spawn); the level
+                # name remains metadata/teleport input, never the server arg.
+                self.assertIn(
+                    "startup_args = -dbg -start "
+                    "server(all/single/alife/new) client(localhost)", ltx)
+                self.assertIn("level = l01_escape", ltx)
+                self.assertIn("actor_on_level(l01_escape)", ltx)
+                self.assertNotIn("server(l01_escape/single/alife/new)", ltx)
+                if body["launch_mode"] == "direct":
+                    self.assertIn("server(all/single/alife/new)", out["command"])
+                    self.assertNotIn(
+                        "server(l01_escape/single/alife/new)", out["command"])
 
     def test_mo2_mode_deploys_only_under_configured_mo2(self):
         out = self._run({

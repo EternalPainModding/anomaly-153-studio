@@ -44,6 +44,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import project_scope  # noqa: E402
+from export_db0 import (  # noqa: E402
+    _nonempty_xml_string_text,
+    append_string_table_xml_lines,
+)
 from parser_caps import scan_tree_capped  # noqa: E402
 from atomic_io import (
     atomic_copy_file,
@@ -53,8 +57,6 @@ from atomic_io import (
 from path_security import (  # noqa: E402
     PathTraversalError,
     escape_lua_string,
-    escape_xml_attr,
-    escape_xml_text,
     safe_join,
     sanitize_component,
 )
@@ -854,11 +856,10 @@ def bundle_into_gamedata(root: Path, project: str,
                 xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>',
                              "<string_table>"]
                 for sid, text in sorted(strings[lang].items()):
-                    xml_lines.append(
-                        f'  <string id="{escape_xml_attr(sid)}">')
-                    xml_lines.append(
-                        f"    <text>{escape_xml_text(text)}</text>")
-                    xml_lines.append("  </string>")
+                    # Never emit an empty <text> (X-Ray 1.5.3 crash):
+                    # fall back to the string id when the localized text is blank.
+                    safe_text = _nonempty_xml_string_text(text, sid)
+                    append_string_table_xml_lines(xml_lines, sid, safe_text)
                 xml_lines.append("</string_table>")
                 rel = f"configs/text/{lang}/st_studio_quest_items.xml"
                 target = safe_join(gd_dir, rel)
