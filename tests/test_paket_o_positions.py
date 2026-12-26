@@ -327,6 +327,7 @@ class FrontendWiringTests(unittest.TestCase):
         # Paket P moved geom decode earlier (_geomEarly); the
         # reported stat is unchanged.
         self.assertIn("geomPosPacked: _geomEarly.posPacked", level)
+        self.assertEqual(level.count("let _geomEarly"), 1)
         self.assertIn("cformPosPacked: cform.posPacked", level)
         decoder = (ROOT / "frontend" / "payload_decode.js").read_text(
             encoding="utf-8")

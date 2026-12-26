@@ -395,6 +395,8 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
   let minX = -200, minY = -20, minZ = -200, maxX = 200, maxY = 50, maxZ = 200;
   let totalVertices = 0, totalTriangles = 0;
   let catCounts = [0, 0, 0, 0, 0, 0];
+  let _geomEarly = null;
+  let _atlasEarly = null;
 
   // Parse the multi-layer binary CFORM payload.
   if (cformBuf && cformBuf.byteLength > 60) {
@@ -415,8 +417,6 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
       cformIndexPacked: cform.indexPacked, cformIndexBytes: cform.indexBytes,
     });
 
-    let _geomEarly = null;
-    let _atlasEarly = null;
     if (geomBuf && geomBuf.byteLength > 16) {
       try {
         const _gT0 = performance.now();
