@@ -295,7 +295,9 @@ def refresh_file_indexes() -> None:
     index JSON files -- no archive rescan (performance: invalidation
     must stay cheap; the expensive VFS rebuild happens once in
     reload_global_vfs, not per cache)."""
-    vfs = db0_vfs.get_global_vfs()
+    vfs = db0_vfs.global_vfs_snapshot()
+    if vfs is None:
+        vfs = db0_vfs.get_global_vfs()
     ogf = sorted(
         k[len("meshes/"):]
         for k in vfs.entries.keys()

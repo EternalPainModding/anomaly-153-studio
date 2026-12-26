@@ -1272,6 +1272,18 @@ def _materialize_entry_locked(mount: Path, dest: Path,
     return True
 
 
+def global_vfs_snapshot() -> Optional[AnomalyDb0VFS]:
+    """Return the already-published global VFS without rebuilding it.
+
+    Invalidation must stay cheap: cache invalidators only drop
+    in-memory caches and read the published VFS TOC; calling
+    get_global_vfs() here would rebuild the index whenever the mounted
+    installation has no packed .db0 archives (hermetic E2E fixture) and
+    re-schedule invalidation forever.
+    """
+    return _GLOBAL_VFS
+
+
 def get_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str] = None) -> AnomalyDb0VFS:
     global _GLOBAL_VFS, _MOUNT_VERSION_CURRENT
     from settings_service import load_settings, _normalize_anomaly_root
@@ -1281,6 +1293,7 @@ def get_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str] =
     if mo2_path is None:
         mo2_path = st.get("mo2_path", "")
     anomaly_path = _normalize_anomaly_root(anomaly_path) if anomaly_path else ""
+    rebuilt = False
     with _GLOBAL_VFS_LOCK:
         if _GLOBAL_VFS is None or _GLOBAL_VFS.anomaly_path != anomaly_path or _GLOBAL_VFS.mo2_path != (mo2_path or "") or (_GLOBAL_VFS.total_archives == 0 and anomaly_path):
             vfs = AnomalyDb0VFS(anomaly_path, mo2_path or "")
@@ -1290,9 +1303,17 @@ def get_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str] =
             _GLOBAL_VFS = vfs
             _MOUNT_VERSION_CURRENT = mount_version(vfs)
             ensure_core_configs_mounted(vfs)
-            from cache_registry import schedule_invalidate_caches
-            schedule_invalidate_caches("vfs_path_change")
-        return _GLOBAL_VFS
+            rebuilt = True
+        vfs_out = _GLOBAL_VFS
+    if rebuilt:
+        # Schedule outside _GLOBAL_VFS_LOCK: invalidators run while the
+        # debounce timer holds cache_registry._LOCK, and
+        # schedule_invalidate_caches needs that same lock -- scheduling
+        # inside the VFS lock inverted the lock order and deadlocked
+        # request threads against the debounce flush (M5.1 E2E hang).
+        from cache_registry import schedule_invalidate_caches
+        schedule_invalidate_caches("vfs_path_change")
+    return vfs_out
 
 
 def reload_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str] = None, force_rescan: bool = False) -> AnomalyDb0VFS:
@@ -1310,15 +1331,17 @@ def reload_global_vfs(anomaly_path: Optional[str] = None, mo2_path: Optional[str
         _GLOBAL_VFS = vfs
         _MOUNT_VERSION_CURRENT = mount_version(vfs)
         ensure_core_configs_mounted(vfs)
-        # One central invalidation after the (single) VFS rebuild:
-        # invalidators only drop in-memory caches, they never rescan.
-        from cache_registry import _LOCAL, invalidate_caches
-        _LOCAL.immediate_vfs_invalidate = True
-        try:
-            invalidate_caches("vfs_reload")
-        finally:
-            _LOCAL.immediate_vfs_invalidate = False
-        return vfs
+    # Invalidate outside _GLOBAL_VFS_LOCK (lock order: VFS lock before
+    # cache_registry._LOCK); invalidators call get_global_vfs() and must
+    # never run while a caller waits on the VFS lock from inside
+    # cache_registry.
+    from cache_registry import _LOCAL, invalidate_caches
+    _LOCAL.immediate_vfs_invalidate = True
+    try:
+        invalidate_caches("vfs_reload")
+    finally:
+        _LOCAL.immediate_vfs_invalidate = False
+    return vfs
 
 
 def ensure_core_configs_mounted(vfs: Optional[AnomalyDb0VFS] = None) -> Path:

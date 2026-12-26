@@ -42,13 +42,19 @@ _DEBOUNCE_STATE: Dict[str, object] = {
 }
 
 
-def _flush_debounced_locked() -> None:
-    _DEBOUNCE_STATE["pending"] = False
-    _DEBOUNCE_STATE["timer"] = None
-    reason = str(_DEBOUNCE_STATE.get("reason") or "vfs_debounced")
-    exclude = _DEBOUNCE_STATE.get("exclude") or ()
-    _DEBOUNCE_STATE["reason"] = ""
-    _DEBOUNCE_STATE["exclude"] = ()
+def _flush_debounced() -> None:
+    # Snapshot the debounce state under the lock, then run the
+    # invalidators WITHOUT holding cache_registry._LOCK: invalidators
+    # call db0_vfs.get_global_vfs(), which takes _GLOBAL_VFS_LOCK, and
+    # holding _LOCK across them inverted the lock order and deadlocked
+    # the debounce flush against VFS request threads (M5.1 E2E hang).
+    with _LOCK:
+        _DEBOUNCE_STATE["pending"] = False
+        _DEBOUNCE_STATE["timer"] = None
+        reason = str(_DEBOUNCE_STATE.get("reason") or "vfs_debounced")
+        exclude = _DEBOUNCE_STATE.get("exclude") or ()
+        _DEBOUNCE_STATE["reason"] = ""
+        _DEBOUNCE_STATE["exclude"] = ()
     _LOCAL.immediate_vfs_invalidate = True
     try:
         _invalidate_caches_immediate(reason, exclude=exclude)
@@ -65,8 +71,7 @@ def _debounce_fire() -> None:
             return
 
         def _on_fire() -> None:
-            with _LOCK:
-                _flush_debounced_locked()
+            _flush_debounced()
 
         t = threading.Timer(_DEBOUNCE_SEC, _on_fire)
         t.daemon = True
@@ -87,8 +92,7 @@ def flush_pending_invalidate_caches() -> Dict[str, object]:
                 "generation": cache_generation(),
                 "invalidated": [], "errors": {},
             }
-    with _LOCK:
-        _flush_debounced_locked()
+    _flush_debounced()
     return {"ok": True, "flushed": True, "generation": cache_generation()}
 
 

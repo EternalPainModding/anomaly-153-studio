@@ -18,6 +18,7 @@ import { disposeStudioObject3D } from "./map_texture_cache.js";
 import {
   normalizeSpawnObject, syncSpawn3DAndMarkerPositions,
   filterSpawns, rebuildSpawnMarkers, selectSpawn,
+  updateSpawnMarkerHighlight,
 } from "./map_viewport_render.js";
 
 export function updateUndoRedoButtons() {
