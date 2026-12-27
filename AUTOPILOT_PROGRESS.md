@@ -1783,3 +1783,16 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
 
   No behavior change; reader/glob injection preserves capped-parser test hooks.
   Verification: `python3 -m unittest discover -s tests` -> PASS.
+
+
+## Round 10 (self-review-recent-rounds) — completed
+  fix(cache): serialize shared texture cache with texture pipeline lock
+
+  Self-review of round 7's cache hardening found `level_geometry.py` guarded
+  the shared `MEM_TEX_CACHE` dict with its own `_GEOM_CACHE_LOCK` while
+  `texture_pipeline.py` used `_TEX_CACHE_LOCK` for the same dict, so atlas
+  cache writes could still race texture load/eviction/clear. Both modules
+  now use the single `texture_pipeline` lock. Added a regression test that
+  asserts lock identity and serialization across the two modules.
+  Verification: `python3 -m unittest discover -s tests` -> PASS (1733 tests,
+  skipped=4); release gate STAGE 1 PASS.

@@ -47,6 +47,7 @@ from studio_context import (  # noqa: E402
 from texture_pipeline import (  # noqa: E402
     MEM_TEX_CACHE,
     Image,
+    _TEX_CACHE_LOCK,
     _atomic_write,
     _png_bytes_ok,
     _resize_bands,
@@ -860,7 +861,7 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
     source_token = _level_source_token(level_name)
     cache_key = (f"level_geom_atlas_v13:{mount_token}:{level_name}:"
                  f"{page}:{source_token}")
-    with _GEOM_CACHE_LOCK:
+    with _TEX_CACHE_LOCK:
         cached_res = MEM_TEX_CACHE.get(cache_key)
     if cached_res is not None:
         return cached_res
@@ -890,7 +891,7 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
                     "Atlas stats sidecar unreadable for %s; missing "
                     "count unknown for cached page", disk_cache)
             res = (data, "image/png")
-            with _GEOM_CACHE_LOCK:
+            with _TEX_CACHE_LOCK:
                 if len(MEM_TEX_CACHE) < 256:
                     MEM_TEX_CACHE[cache_key] = res
             return res
@@ -959,7 +960,7 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
             logger.warning("Atlas disk-cache write failed for %s",
                            disk_cache, exc_info=True)
         res = (png_bytes, "image/png")
-        with _GEOM_CACHE_LOCK:
+        with _TEX_CACHE_LOCK:
             if len(MEM_TEX_CACHE) < 256:
                 MEM_TEX_CACHE[cache_key] = res
         return res

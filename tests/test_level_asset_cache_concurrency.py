@@ -99,6 +99,38 @@ class _ConcurrentLruStressTests(unittest.TestCase):
         self.assertEqual(errors, [])
 
 
+class _SharedCacheLockTests(unittest.TestCase):
+    def test_level_geometry_texture_cache_shares_texture_pipeline_lock(self):
+        # MEM_TEX_CACHE is a single dict shared by both modules.  Using a
+        # different lock in level_geometry left concurrent atlas writes and
+        # texture-pipeline evictions/clears unserialized.
+        self.assertIs(geom._TEX_CACHE_LOCK, tp._TEX_CACHE_LOCK)
+        entered = threading.Event()
+        release = threading.Event()
+
+        def holder():
+            with tp._TEX_CACHE_LOCK:
+                entered.set()
+                release.wait(2)
+
+        def writer():
+            with geom._TEX_CACHE_LOCK:
+                blocked.set()
+
+        blocked = threading.Event()
+        t_hold = threading.Thread(target=holder)
+        t_hold.start()
+        self.assertTrue(entered.wait(2))
+        t_write = threading.Thread(target=writer)
+        t_write.start()
+        self.assertFalse(blocked.wait(0.05),
+                         "geometry cache lock did not serialize with texture pipeline lock")
+        release.set()
+        t_hold.join(2)
+        t_write.join(2)
+        self.assertTrue(blocked.is_set())
+
+
 class _CacheFreshnessTests(unittest.TestCase):
     def test_ai_raw_cache_reloads_when_file_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
