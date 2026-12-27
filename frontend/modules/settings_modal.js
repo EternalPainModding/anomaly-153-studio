@@ -65,7 +65,7 @@ export function createStudioSettingsModal(opts = {}) {
     let settingsLoadError = "";
 
     if (!modalEl.innerHTML) {
-      modalEl.innerHTML = `<div style="background:#202326;border:1px solid #c58a3a;border-radius:10px;padding:18px 24px;color:#f0eee6;font-size:13px;">Loading Paths & Settings...</div>`;
+      modalEl.innerHTML = `<div style="background:#202326;border:1px solid #c58a3a;border-radius:2px;padding:18px 24px;color:#f0eee6;font-size:13px;">Loading Paths & Settings...</div>`;
     }
 
     const [r, modsRes] = await Promise.all([
@@ -105,7 +105,7 @@ export function createStudioSettingsModal(opts = {}) {
 
     modalEl.style.display = "flex";
     modalEl.innerHTML = `
-      <div style="width:760px;max-width:96vw;max-height:92vh;overflow-y:auto;background:#202326;border:1px solid #8ab8b8;border-radius:10px;padding:20px;color:#e9e7de;box-shadow:0 16px 40px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:12px;">
+      <div style="width:760px;max-width:96vw;max-height:92vh;overflow-y:auto;background:#202326;border:1px solid #8ab8b8;border-radius:2px;padding:20px;color:#e9e7de;box-shadow:0 16px 40px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303438;padding-bottom:10px;">
           <div>
             <h3 style="margin:0;color:#8ab8b8;font-size:16px;">
@@ -122,7 +122,7 @@ export function createStudioSettingsModal(opts = {}) {
 
         ${
           !settingsLoaded
-            ? `<div style="background:#5b332a;border:1px solid #8a4a3a;border-radius:8px;padding:10px 12px;font-size:12px;color:#d29a86;">
+            ? `<div style="background:#5b332a;border:1px solid #8a4a3a;border-radius:2px;padding:10px 12px;font-size:12px;color:#d29a86;">
                 <strong>Settings could not be loaded:</strong> ${escapeHtml(settingsLoadError)}<br>
                 Saving is blocked so empty fields cannot overwrite your stored paths. Close and reopen to retry.
               </div>`
@@ -130,7 +130,7 @@ export function createStudioSettingsModal(opts = {}) {
         }
         ${
           showFirstRunBanner
-            ? `<div style="background:#202326;border:1px solid #174b50;border-radius:8px;padding:10px 12px;font-size:12px;color:#a9c8c4;">
+            ? `<div style="background:#202326;border:1px solid #174b50;border-radius:2px;padding:10px 12px;font-size:12px;color:#a9c8c4;">
                 <strong>First-Launch Setup Wizard:</strong>
                 "Please verify or select your S.T.A.L.K.E.R. Anomaly 1.5.3 installation path, Mod Organizer 2 (MO2) directory, Addons Input folder, and Mods Output folder."
               </div>`
@@ -138,7 +138,7 @@ export function createStudioSettingsModal(opts = {}) {
         }
 
         <!-- 1. Anomaly 1.5.3 Path -->
-        <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
+        <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:10px 12px;">
           <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
             1. S.T.A.L.K.E.R. Anomaly 1.5.3 Installation Path (Required):
           </label>
@@ -153,7 +153,7 @@ export function createStudioSettingsModal(opts = {}) {
         </div>
 
         <!-- 2. Mod Organizer 2 (MO2) Path -->
-        <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
+        <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:10px 12px;">
           <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
             2. Mod Organizer 2 (MO2) Path (Optional, for MO2 mod import & direct deployment):
           </label>
@@ -168,7 +168,7 @@ export function createStudioSettingsModal(opts = {}) {
         </div>
 
         <!-- 3. Addons / Mods Input Folder -->
-        <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
+        <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:10px 12px;">
           <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
             3. Addons / Mods Input Folder (Source folder for external addons & unpacked mods):
           </label>
@@ -183,7 +183,7 @@ export function createStudioSettingsModal(opts = {}) {
         </div>
 
         <!-- 4. Mods Output Folder -->
-        <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
+        <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:10px 12px;">
           <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:4px;">
             4. Mods Output Folder (Target directory for built .db0 archives & mod packages):
           </label>
@@ -198,7 +198,7 @@ export function createStudioSettingsModal(opts = {}) {
         </div>
 
         <!-- 5. Direct Mod Importer from MO2 / Addons Input Folder -->
-        <div style="background:#1d2123;border:1px solid #3b4044;border-radius:8px;padding:10px 12px;">
+        <div style="background:#1d2123;border:1px solid #3b4044;border-radius:2px;padding:10px 12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <span style="font-size:12px;font-weight:700;color:#8ab8b8;">
               Import Mod from Mod Organizer 2 (MO2) or Addons Input Folder
@@ -232,7 +232,7 @@ export function createStudioSettingsModal(opts = {}) {
           </div>
         </div>
 
-        <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:10px 12px;">
+        <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:10px 12px;">
           <label style="font-size:12px;font-weight:700;color:#bdbcb2;display:block;margin-bottom:6px;">Editor UI</label>
           <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:11.5px;color:#bdbcb2;line-height:1.45;">
             <input type="checkbox" id="chkShowExperimentalLabs" ${
@@ -299,7 +299,10 @@ export function createStudioSettingsModal(opts = {}) {
       };
     });
 
-    doc.getElementById("btnAutoDetectPaths").onclick = async () => {
+    const btnAutoDetect = doc.getElementById("btnAutoDetectPaths");
+    btnAutoDetect.onclick = async () => {
+      if (btnAutoDetect.disabled) return;
+      btnAutoDetect.disabled = true;
       try {
         const x = await fetch("/api/settings", {
           method: "POST",
@@ -307,9 +310,14 @@ export function createStudioSettingsModal(opts = {}) {
           body: JSON.stringify({ auto_detect: true }),
         });
         const d = await x.json().catch(() => null);
+        if (!x.ok || !d || d.ok === false) {
+          throw new Error(studioBackendError(d, x.status));
+        }
         showToast?.("Auto-detected paths on this machine!", false);
-        open(isFirstRunPrompt);
+        btnAutoDetect.disabled = false;
+        await open(isFirstRunPrompt);
       } catch (err) {
+        btnAutoDetect.disabled = false;
         showToast?.(`Auto-detect failed: ${err.message || err}`, true);
       }
     };
@@ -323,17 +331,21 @@ export function createStudioSettingsModal(opts = {}) {
         const createNew = !!doc.getElementById("chkImportAsNewProj")?.checked;
         btnImport.disabled = true;
         btnImport.textContent = "Importing...";
-        const res = await (async () => {
+        let res;
+        try {
           const x = await fetch("/api/settings/import_mod", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ mod_path: modPath, create_new_project: createNew }),
           });
-          const d = await x.json().catch(() => ({}));
-          if (!x.ok && d.ok === undefined) d.ok = false;
-          if (!x.ok && !d.error) d.error = studioBackendError(d, x.status);
-          return d;
-        })();
+          res = await x.json().catch(() => null);
+          if (!res) throw new Error(`HTTP ${x.status} (no JSON response)`);
+          if (!x.ok || res.ok === false) {
+            throw new Error(studioBackendError(res, x.status));
+          }
+        } catch (err) {
+          res = { ok: false, error: (err && err.message) || String(err) };
+        }
         await pollConsoleLogs?.();
         await refreshActiveProjectBadge?.();
         if (res.ok) {
@@ -351,15 +363,19 @@ export function createStudioSettingsModal(opts = {}) {
     }
 
     doc.getElementById("btnCloseSettingsModal").onclick = () => (modalEl.style.display = "none");
-    doc.getElementById("btnSaveSettingsModal").onclick = async () => {
+    const btnSave = doc.getElementById("btnSaveSettingsModal");
+    btnSave.onclick = async () => {
       if (!settingsLoaded) {
         showToast?.("Save blocked: settings were not loaded.", true);
         return;
       }
+      if (btnSave.disabled) return;
       const anomaly_path = doc.getElementById("inpSettingAnomalyPath").value.trim();
       const mo2_path = doc.getElementById("inpSettingMo2Path").value.trim();
       const addons_input_path = doc.getElementById("inpSettingAddonsInputPath").value.trim();
       const mods_output_path = doc.getElementById("inpSettingModsOutputPath").value.trim();
+      btnSave.disabled = true;
+      btnSave.textContent = "Saving...";
       let res;
       try {
         const x = await fetch("/api/settings", {
@@ -373,8 +389,13 @@ export function createStudioSettingsModal(opts = {}) {
           }),
         });
         res = await x.json().catch(() => null);
+        if (!x.ok || !res || res.ok === false) {
+          throw new Error(studioBackendError(res, x.status));
+        }
       } catch (err) {
-        showToast?.(`Settings save failed: ${err.message || err}`, true);
+        btnSave.disabled = false;
+        btnSave.textContent = "Save & Validate All Paths";
+        showToast?.(`Settings save failed: ${(err && err.message) || err}`, true);
         return;
       }
       await pollConsoleLogs?.();
@@ -386,11 +407,14 @@ export function createStudioSettingsModal(opts = {}) {
           /* toast already shown by overview refresh */
         }
       }
+      const val = res.validation || {};
+      const saveWarnings = Array.isArray(res.warnings) ? res.warnings : [];
       showToast?.(
-        res.validation?.anomaly_valid
-          ? `Workspace paths saved! (${res.validation.anomaly_db0_count} .db0 archives indexed)`
+        val.anomaly_valid
+          ? `Workspace paths saved! (${val.anomaly_db0_count || 0} .db0 archives indexed)`
+            + (saveWarnings.length ? ` Warning: ${saveWarnings.join(" ")}` : "")
           : "Warning: Anomaly path has no db/*.db0 archives",
-        !res.validation?.anomaly_valid
+        !val.anomaly_valid
       );
       modalEl.style.display = "none";
     };

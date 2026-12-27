@@ -361,4 +361,120 @@ check("Paths & Settings click path opens #v010SettingsModal", async () => {
   assert.ok(modal.innerHTML.includes("Workspace Paths"));
 });
 
+
+check("rejected settings save keeps modal open and shows the backend error", async () => {
+  const d = new FakeDoc();
+  const toasts = [];
+  const m = createStudioSettingsModal({
+    document: d,
+    fetch: makeFetch({
+      "/api/settings": (init) => {
+        if (init && init.method === "POST") {
+          return { ok: false, status: 400, body: { ok: false, error: "Refusing anomaly_path inside a system directory: /usr" } };
+        }
+        return { ok: true, body: { settings: { first_run_completed: true, anomaly_path: "/g/anomaly" }, validation: { anomaly_valid: true, anomaly_db0_count: 2 } } };
+      },
+      "/api/settings/importable_mods": () => ({ ok: true, body: { ok: true, mods: [] } }),
+    }),
+    studioBackendError: (x, st) => (x && x.error) || ("HTTP " + st),
+    showToast: (msg, isError) => toasts.push([msg, isError]),
+    pollConsoleLogs: () => {}, refreshActiveProjectBadge: () => {},
+    openCrossPlatformDirPicker: () => {}, setShowExperimentalLabs: () => {},
+    getStorage: () => "0", escapeHtml: (s) => String(s || ""),
+  });
+  await m.open();
+  registerSettingInputs(d, { anomaly_path: "/usr" });
+  const modalEl = d.getElementById("v010SettingsModal");
+  const btn = d.getElementById("btnSaveSettingsModal");
+  await btn.onclick();
+  assert.strictEqual(modalEl.style.display, "flex", "modal stays open on rejected save");
+  assert.ok(toasts.some((t) => t[1] === true && t[0].includes("Settings save failed")), "error toast shown");
+  assert.ok(toasts.some((t) => t[1] === true && t[0].includes("system directory")), "backend message surfaced");
+  assert.strictEqual(btn.disabled, false, "save button re-enabled after rejection");
+  assert.ok(!toasts.some((t) => t[0].includes("Workspace paths saved")), "no fake success toast");
+});
+
+check("settings save network failure keeps modal open and re-enables the button", async () => {
+  const d = new FakeDoc();
+  const toasts = [];
+  const m = createStudioSettingsModal({
+    document: d,
+    fetch: async (url, init) => {
+      if (url === "/api/settings" && init && init.method === "POST") throw new Error("network down");
+      if (url === "/api/settings") {
+        return { ok: true, status: 200, json: async () => ({ settings: { first_run_completed: true, anomaly_path: "/g/anomaly" }, validation: { anomaly_valid: true, anomaly_db0_count: 2 } }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, mods: [] }) };
+    },
+    studioBackendError: (x, st) => (x && x.error) || ("HTTP " + st),
+    showToast: (msg, isError) => toasts.push([msg, isError]),
+    pollConsoleLogs: () => {}, refreshActiveProjectBadge: () => {},
+    openCrossPlatformDirPicker: () => {}, setShowExperimentalLabs: () => {},
+    getStorage: () => "0", escapeHtml: (s) => String(s || ""),
+  });
+  await m.open();
+  registerSettingInputs(d, { anomaly_path: "/g/anomaly2" });
+  const modalEl = d.getElementById("v010SettingsModal");
+  const btn = d.getElementById("btnSaveSettingsModal");
+  await btn.onclick();
+  assert.strictEqual(modalEl.style.display, "flex", "modal stays open");
+  assert.ok(toasts.some((t) => t[1] === true && t[0].includes("network down")), "network error surfaced");
+  assert.strictEqual(btn.disabled, false, "save button re-enabled");
+});
+
+check("auto-detect failure shows an error toast and does not reload as success", async () => {
+  const d = new FakeDoc();
+  const toasts = [];
+  const m = createStudioSettingsModal({
+    document: d,
+    fetch: async (url, init) => {
+      if (url === "/api/settings" && init && init.method === "POST") {
+        return { ok: false, status: 500, json: async () => ({ ok: false, error: "auto-detect crashed" }) };
+      }
+      if (url === "/api/settings") {
+        return { ok: true, status: 200, json: async () => ({ settings: { first_run_completed: true, anomaly_path: "" }, validation: { anomaly_valid: false } }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, mods: [] }) };
+    },
+    studioBackendError: (x, st) => (x && x.error) || ("HTTP " + st),
+    showToast: (msg, isError) => toasts.push([msg, isError]),
+    pollConsoleLogs: () => {}, refreshActiveProjectBadge: () => {},
+    openCrossPlatformDirPicker: () => {}, setShowExperimentalLabs: () => {},
+    getStorage: () => "0", escapeHtml: (s) => String(s || ""),
+  });
+  await m.open();
+  const btn = d.getElementById("btnAutoDetectPaths");
+  await btn.onclick();
+  assert.ok(toasts.some((t) => t[1] === true && t[0].includes("auto-detect crashed")), "auto-detect error surfaced");
+  assert.ok(!toasts.some((t) => t[0].includes("Auto-detected paths")), "no fake auto-detect success");
+  assert.strictEqual(btn.disabled, false, "auto-detect button re-enabled");
+});
+
+check("import network failure re-enables the import button and shows an error toast", async () => {
+  const d = new FakeDoc();
+  const toasts = [];
+  const m = createStudioSettingsModal({
+    document: d,
+    fetch: async (url, init) => {
+      if (url === "/api/settings/import_mod") throw new Error("socket closed");
+      if (url === "/api/settings") {
+        return { ok: true, status: 200, json: async () => ({ settings: { first_run_completed: true, anomaly_path: "/g/anomaly" }, validation: { anomaly_valid: true } }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, mods: [{ name: "mod_a", source: "MO2", path: "/mods/mod_a", has_gamedata: true }] }) };
+    },
+    studioBackendError: (x, st) => (x && x.error) || ("HTTP " + st),
+    showToast: (msg, isError) => toasts.push([msg, isError]),
+    pollConsoleLogs: () => {}, refreshActiveProjectBadge: () => {},
+    openCrossPlatformDirPicker: () => {}, setShowExperimentalLabs: () => {},
+    getStorage: () => "0", escapeHtml: (s) => String(s || ""),
+  });
+  await m.open();
+  d.getElementById("selImportableMod").value = "/mods/mod_a";
+  const btn = d.getElementById("btnImportModNow");
+  await btn.onclick();
+  assert.ok(toasts.some((t) => t[1] === true && t[0].includes("socket closed")), "import error surfaced");
+  assert.strictEqual(btn.disabled, false, "import button re-enabled");
+  assert.strictEqual(btn.textContent, "Import Selected Mod", "button label restored");
+});
+
 finish("SETTINGS_MODAL_NODE_TESTS_PASS");

@@ -1735,3 +1735,37 @@ level source token changes with file identity).
 Verification: `python3 -m unittest discover -s tests` -> 1732 ran,
 OK (skipped=4, 0 failed); `python3 cli/release_gate_check.py` ->
 STAGE 1 PASS.
+
+## Round 8 (end-to-end-ui-and-flows) — workspace setup flow (Settings modal + Project Manager)
+
+Theme: one complete frontend workflow with its backend API — workspace paths and
+project management modals (`settings_modal.js`, `project_manager.js` with
+`/api/settings*` and `/api/projects*`).
+
+Real bugs fixed:
+- Settings save reported success on a rejected request: a 400 response (e.g. a
+  path inside a system directory) closed the modal and showed the "saved" toast
+  instead of the backend error. Save now checks HTTP status and `ok`, keeps the
+  modal open, shows the backend error, and re-enables the button.
+- Auto-detect ignored HTTP/JSON failures and reloaded the modal with a success
+  toast. It now surfaces the error, stays open, and guards double-clicks.
+- Import-mod network failures left the button stuck at "Importing..." with an
+  unhandled rejection; the handler now catches errors, restores the button,
+  and shows the error.
+- Project Manager: manifest save/snapshot/create/export/simulate buttons had no
+  double-submit guard or error recovery (simulate/export rejections were
+  unhandled); they now disable while running, recover on failure, and surface
+  errors. Save/snapshot warnings are shown.
+- Settings and Project Manager modals now follow the sharp UI rule
+  (border-radius <= 2px instead of 8-10px).
+
+Tests: `tests/m23_settings_modal_node_test.js` (+4 checks: rejected save,
+save network failure, auto-detect failure, import network failure) and
+`tests/m23_project_manager_node_test.js` (+3 checks: save/simulation/export
+error recovery). Live Playwright check on a temporary root confirmed the
+rejected save keeps the modal open with the backend error and the valid save
+plus project manifest save succeed with zero page errors.
+
+Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
+`python3 -m unittest discover -s tests` -> PASS (see run log);
+`python3 cli/release_gate_check.py` -> STAGE 1 PASS.

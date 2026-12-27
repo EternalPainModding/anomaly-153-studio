@@ -24,7 +24,7 @@ class TestProjectManagerNode(unittest.TestCase):
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("PROJECT_MANAGER_NODE_TESTS_PASS 13", proc.stdout)
+        self.assertIn("PROJECT_MANAGER_NODE_TESTS_PASS 17", proc.stdout)
 
     def test_project_manager_module_syntax(self):
         proc = subprocess.run(

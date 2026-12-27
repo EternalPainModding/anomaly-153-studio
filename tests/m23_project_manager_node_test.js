@@ -384,11 +384,47 @@ check("EN-only language renders English strings", async () => {
   lang = "en";
 });
 
+check("btnSaveProjManifest failure shows an error toast and re-enables the button", async () => {
+  reset();
+  fetchJsonResult = projectData;
+  const m = mgr();
+  await m.open();
+  fetchJsonShouldThrow = "save denied";
+  const saveBtn = global.document.getElementById("btnSaveProjManifest");
+  await saveBtn.onclick();
+  assert.ok(toasts.some((t) => t.isError === true && t.msg.includes("save denied")), "error toast");
+  assert.strictEqual(saveBtn.disabled, false, "save button re-enabled");
+});
+
+check("btnSimLuaSpawnModal catches a rejecting simulation and re-enables the button", async () => {
+  reset();
+  fetchJsonShouldThrow = null;
+  fetchJsonResult = projectData;
+  const m = mgr({ runLuaPlacerSimulation: async () => { throw new Error("vm boom"); } });
+  await m.open();
+  const simBtn = global.document.getElementById("btnSimLuaSpawnModal");
+  await simBtn.onclick();
+  assert.ok(toasts.some((t) => t.isError === true && t.msg.includes("vm boom")), "simulation error surfaced");
+  assert.strictEqual(simBtn.disabled, false, "simulate button re-enabled");
+});
+
+check("btnExportProjDb0Now catches a rejecting export and re-enables the button", async () => {
+  reset();
+  fetchJsonShouldThrow = null;
+  fetchJsonResult = projectData;
+  const m = mgr({ openExportDb0Modal: async () => { throw new Error("export boom"); } });
+  await m.open();
+  const exportBtn = global.document.getElementById("btnExportProjDb0Now");
+  await exportBtn.onclick();
+  assert.ok(toasts.some((t) => t.isError === true && t.msg.includes("export boom")), "export error surfaced");
+  assert.strictEqual(exportBtn.disabled, false, "export button re-enabled");
+});
+
 function finish() {
   _chain.then(() => {
     console.log(`\n${passed} passed, ${failed} failed`);
     if (failed > 0) process.exit(1);
-    console.log("PROJECT_MANAGER_NODE_TESTS_PASS 13");
+    console.log("PROJECT_MANAGER_NODE_TESTS_PASS 17");
   });
 }
 finish();

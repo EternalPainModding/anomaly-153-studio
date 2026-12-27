@@ -64,7 +64,7 @@ export function createStudioProjectManager(opts = {}) {
     }
     modal.style.display = "flex";
     if (!modal.innerHTML) {
-      modal.innerHTML = `<div style="background:#202326;border:1px solid #c58a3a;border-radius:10px;padding:18px 24px;color:#f0eee6;font-size:13px;">Loading Project Manager...</div>`;
+      modal.innerHTML = `<div style="background:#202326;border:1px solid #c58a3a;border-radius:2px;padding:18px 24px;color:#f0eee6;font-size:13px;">Loading Project Manager...</div>`;
     }
     return modal;
   }
@@ -80,7 +80,7 @@ export function createStudioProjectManager(opts = {}) {
       data = {};
     }
     if (projectLoadError) {
-      m.innerHTML = `<div style="width:560px;max-width:96vw;background:#202326;border:1px solid #8a4a3a;border-radius:10px;padding:18px;color:#d29a86;font-size:13px;">
+      m.innerHTML = `<div style="width:560px;max-width:96vw;background:#202326;border:1px solid #8a4a3a;border-radius:2px;padding:18px;color:#d29a86;font-size:13px;">
         <strong>Project Manager could not be loaded:</strong> ${escapeHtml(projectLoadError)}<br><br>
         No project data is shown and nothing can be saved from this state.
         <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
@@ -98,7 +98,7 @@ export function createStudioProjectManager(opts = {}) {
 
     m.style.display = "flex";
     m.innerHTML = `
-      <div style="width:940px;max-width:96vw;max-height:90vh;overflow:auto;resize:both;background:#202326;border:1px solid #8ab8b8;border-radius:10px;padding:18px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:14px;">
+      <div style="width:940px;max-width:96vw;max-height:90vh;overflow:auto;resize:both;background:#202326;border:1px solid #8ab8b8;border-radius:2px;padding:18px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:14px;">
         <div class="modal-header-row" style="border-bottom:1px solid #303438;padding-bottom:10px;">
           <div class="modal-header-main">
             <h3 style="margin:0;color:#8ab8b8;font-size:16px;">Project Workspace Manager (project.anomaly) & In-Game Lua Spawn Generator</h3>
@@ -113,7 +113,7 @@ export function createStudioProjectManager(opts = {}) {
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
           <!-- Left: Active Project Manifest & Project List -->
-          <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px;display:flex;flex-direction:column;gap:8px;">
             <div style="font-size:12px;font-weight:700;color:#8ab8b8;">Active Project Manifest (project.anomaly)</div>
             <div style="display:grid;grid-template-columns:110px 1fr;gap:6px;align-items:center;font-size:11.5px;">
               <span style="color:#a3a49b;">Project ID:</span>
@@ -139,7 +139,7 @@ export function createStudioProjectManager(opts = {}) {
                 ${projects
                   .map(
                     (p) => `
-                  <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:${p.is_active ? "#174b50" : "#202326"};border:1px solid ${p.is_active ? "#8ab8b8" : "#303438"};border-radius:6px;font-size:11px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:${p.is_active ? "#174b50" : "#202326"};border:1px solid ${p.is_active ? "#8ab8b8" : "#303438"};border-radius:2px;font-size:11px;">
                     <div>
                       <strong style="color:${p.is_active ? "#a9b287" : "#f0eee6"};">${escapeHtml(p.manifest?.title || p.project_id)}</strong>
                       <span style="color:#a3a49b;"> (${escapeHtml(p.project_id)} v${escapeHtml(p.manifest?.version || "0.1.0")})</span>
@@ -149,7 +149,7 @@ export function createStudioProjectManager(opts = {}) {
                     </div>
                     ${
                       p.is_active
-                        ? `<span style="font-size:10px;background:#3e4630;color:#a9b287;padding:2px 6px;border-radius:4px;font-weight:700;">ACTIVE</span>`
+                        ? `<span style="font-size:10px;background:#3e4630;color:#a9b287;padding:2px 6px;border-radius:2px;font-weight:700;">ACTIVE</span>`
                         : `<button class="btn btn-switch-proj" data-pid="${escapeHtml(p.project_id)}" style="padding:3px 8px;font-size:10.5px;">Switch</button>`
                     }
                   </div>`
@@ -170,7 +170,7 @@ export function createStudioProjectManager(opts = {}) {
           </div>
 
           <!-- Right: Live In-Game Lua Spawn Script Generator -->
-          <div style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px;display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <div>
                 <div style="font-size:12px;font-weight:700;color:#a9b287;">In-Game ALife Lua Spawn Script Generator</div>
@@ -182,7 +182,7 @@ export function createStudioProjectManager(opts = {}) {
                 <button class="btn primary" id="btnCopyLuaSpawn" style="padding:3px 8px;font-size:10.5px;">Copy .script</button>
               </div>
             </div>
-            <textarea id="txtLuaSpawnPreview" spellcheck="false" style="flex:1;width:100%;min-height:330px;resize:both;background:#202326;color:#a9b287;border:1px solid #3b4044;border-radius:6px;padding:10px;font-family:monospace;font-size:11px;line-height:1.45;">${escapeHtml(luaInfo.lua_code || "")}</textarea>
+            <textarea id="txtLuaSpawnPreview" spellcheck="false" style="flex:1;width:100%;min-height:330px;resize:both;background:#202326;color:#a9b287;border:1px solid #3b4044;border-radius:2px;padding:10px;font-family:monospace;font-size:11px;line-height:1.45;">${escapeHtml(luaInfo.lua_code || "")}</textarea>
             <div style="font-size:10.5px;color:#a3a49b;">
               Automatically packed into your .db0 build. Spawns all placed 3D objects once per savegame via alife_create(section, pos, lvid, gvid) with exact rotation and story_id.
             </div>
@@ -193,7 +193,9 @@ export function createStudioProjectManager(opts = {}) {
 
     doc.getElementById("btnCloseProjectModal").onclick = () => (m.style.display = "none");
 
-    doc.getElementById("btnSaveProjManifest").onclick = async () => {
+    const btnSaveManifest = doc.getElementById("btnSaveProjManifest");
+    btnSaveManifest.onclick = async () => {
+      if (btnSaveManifest.disabled) return;
       const payload = {
         project_id: act.project_id || "default",
         title: doc.getElementById("inpProjTitle").value.trim(),
@@ -202,6 +204,7 @@ export function createStudioProjectManager(opts = {}) {
         description: doc.getElementById("inpProjDesc").value.trim(),
         create_snapshot: false,
       };
+      btnSaveManifest.disabled = true;
       let res;
       try {
         res = await fetchJson("/api/projects/save", {
@@ -210,18 +213,28 @@ export function createStudioProjectManager(opts = {}) {
           body: JSON.stringify(payload),
         });
       } catch (err) {
+        btnSaveManifest.disabled = false;
         showToast?.(`Project save failed: ${err.message || err}`, true);
         return;
       }
+      btnSaveManifest.disabled = false;
       await pollConsoleLogs();
       await refreshActiveProjectBadge();
       if (res.lua_spawn_script) {
         doc.getElementById("txtLuaSpawnPreview").value = res.lua_spawn_script.lua_code || "";
       }
-      showToast?.("Saved project.anomaly & updated Lua spawn script!", false);
+      const saveWarnings = Array.isArray(res.warnings) ? res.warnings : [];
+      showToast?.(
+        "Saved project.anomaly & updated Lua spawn script!"
+          + (saveWarnings.length ? ` Warning: ${saveWarnings.join(" ")}` : ""),
+        saveWarnings.length > 0
+      );
     };
 
-    doc.getElementById("btnSnapProjManifest").onclick = async () => {
+    const btnSnapManifest = doc.getElementById("btnSnapProjManifest");
+    btnSnapManifest.onclick = async () => {
+      if (btnSnapManifest.disabled) return;
+      btnSnapManifest.disabled = true;
       let res;
       try {
         res = await fetchJson("/api/projects/save", {
@@ -238,23 +251,43 @@ export function createStudioProjectManager(opts = {}) {
           }),
         });
       } catch (err) {
+        btnSnapManifest.disabled = false;
         showToast?.(`Snapshot failed: ${err.message || err}`, true);
         return;
       }
+      btnSnapManifest.disabled = false;
       await pollConsoleLogs();
       showToast?.(`Snapshot saved: ${res.snapshot_created || "ok"}`, false);
       open();
     };
 
-    doc.getElementById("btnExportProjDb0Now").onclick = async () => {
-      await openExportDb0Modal(act.project_id || "default", doc.getElementById("inpProjArchive").value.trim());
+    const btnExportNow = doc.getElementById("btnExportProjDb0Now");
+    btnExportNow.onclick = async () => {
+      if (btnExportNow.disabled) return;
+      btnExportNow.disabled = true;
+      try {
+        await openExportDb0Modal(act.project_id || "default", doc.getElementById("inpProjArchive").value.trim());
+      } catch (err) {
+        showToast?.(`Export failed: ${(err && err.message) || err}`, true);
+      } finally {
+        btnExportNow.disabled = false;
+      }
     };
 
-    doc.getElementById("btnSimLuaSpawnModal").onclick = async () => {
-      const simRes = await runLuaPlacerSimulation(act.project_id || "default");
-      if (simRes && simRes.lua_code) {
-        const ta = doc.getElementById("txtLuaSpawnPreview");
-        if (ta) ta.value = simRes.lua_code;
+    const btnSimLua = doc.getElementById("btnSimLuaSpawnModal");
+    btnSimLua.onclick = async () => {
+      if (btnSimLua.disabled) return;
+      btnSimLua.disabled = true;
+      try {
+        const simRes = await runLuaPlacerSimulation(act.project_id || "default");
+        if (simRes && simRes.lua_code) {
+          const ta = doc.getElementById("txtLuaSpawnPreview");
+          if (ta) ta.value = simRes.lua_code;
+        }
+      } catch (err) {
+        showToast?.(`Lua Placer simulation failed: ${(err && err.message) || err}`, true);
+      } finally {
+        btnSimLua.disabled = false;
       }
     };
 
@@ -288,13 +321,16 @@ export function createStudioProjectManager(opts = {}) {
         !res.ok);
     };
 
-    doc.getElementById("btnCreateNewProj").onclick = async () => {
+    const btnCreateNewProj = doc.getElementById("btnCreateNewProj");
+    btnCreateNewProj.onclick = async () => {
+      if (btnCreateNewProj.disabled) return;
       const project_id = doc.getElementById("inpNewProjId").value.trim();
       const title = doc.getElementById("inpNewProjTitle").value.trim() || project_id;
       if (!project_id) {
         showToast?.("Please enter a Project ID", true);
         return;
       }
+      btnCreateNewProj.disabled = true;
       let createRes;
       try {
         await flushQuestGraphPersistence?.();
@@ -304,9 +340,11 @@ export function createStudioProjectManager(opts = {}) {
           body: JSON.stringify({ project_id, title, switch_to: true }),
         });
       } catch (err) {
+        btnCreateNewProj.disabled = false;
         showToast?.(`Project create failed: ${err.message || err}`, true);
         return;
       }
+      btnCreateNewProj.disabled = false;
       if (typeof globalThis.applyActiveProjectSnapshot === "function") {
         globalThis.applyActiveProjectSnapshot({
           active_project: createRes?.active_project || project_id,
