@@ -14,6 +14,7 @@ import parser_caps  # noqa: E402
 import quest_logic_service  # noqa: E402
 import spawn_catalog_service  # noqa: E402
 import xray_typechecker_service as xray  # noqa: E402
+import xray_typechecker_checks_xml as xray_checks_xml  # noqa: E402
 
 
 class TestParserCapsCore(unittest.TestCase):
@@ -157,7 +158,7 @@ class TestXrayCaps(unittest.TestCase):
             big.write_text('<dialog id="big"></dialog>' + " " * 4096, encoding="utf-8")
             real = parser_caps.read_text_capped
             with mock.patch.object(
-                xray, "read_text_capped",
+                xray_checks_xml, "read_text_capped",
                 lambda p, **kw: real(p, max_bytes=1024),
             ):
                 ids2, missing2 = xray._collect_dialogs_from_xml_with_includes(big, cfg)

@@ -1934,3 +1934,12 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
   - "Save Preview Preset" now disables while in flight, reads the response, reports backend/HTTP failures instead of claiming success, and re-enables the button.
   - Catalog loading shows a loading line and is latest-wins so a stale slow failure cannot overwrite a newer result.
   - Tests: tests/m23_particles_panel_node_test.js (18 checks), tests/test_m23_particles_panel.py; full unittest discover passes.
+
+## [2026-12-27 12:50] Round 17 (major-modular-refactor) — completed
+  refactor(typechecker): split xray_typechecker_service into cohesive submodules
+   - Extracted Lua source sanitizing, shared caches/index loaders and the three
+     check groups (XML/callbacks/strings, GVID/pickup/ALAO, OGF meshes) into
+     focused modules; the service keeps the runner and re-exports historical
+     names.
+   - Updated one test patch target to the new dialog-check module and added
+     module-boundary tests.
