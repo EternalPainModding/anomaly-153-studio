@@ -1,3 +1,4 @@
+from __future__ import annotations
 import os, sys
 #!/usr/bin/env python3
 """
@@ -12,6 +13,7 @@ import re
 import threading
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_root import get_studio_root  # noqa: E402
@@ -62,6 +64,22 @@ INDEX_DIR = ROOT / "index"
 
 STRING_CACHE = {"eng": {}, "rus": {}}
 TASKS_CACHE = None
+
+
+def _invalidate_config_index_cache(reason: str) -> None:
+    """Drop the config index after project gamedata files changed.
+
+    The index cache key only carries directory paths and VFS generation
+    (not file mtimes), so authoring saves that add strings, dialogs or
+    item sections must clear it explicitly or validation keeps checking
+    against the pre-save config set.
+    """
+    try:
+        import config_index_service as _ci
+        _ci.clear_cache()
+    except Exception:
+        logger.warning(
+            "Could not clear config index after %s", reason, exc_info=True)
 
 
 def invalidate_tasks_cache() -> None:
@@ -647,6 +665,8 @@ def save_project_dialog(payload: dict) -> dict:
             atomic_write_bytes(target, content.encode(enc, errors="replace"))
     except Exception as exc:
         logger.warning("Dialog bundle write for %s failed: %s", dialog_id, exc, exc_info=True)
+    else:
+        _invalidate_config_index_cache("dialog save")
 
     return {
         "ok": True,
@@ -924,6 +944,8 @@ def _save_quest_and_text_locked(payload: dict):
     except Exception:
         logger.warning("Could not write project string tables for %s",
                        active_project, exc_info=True)
+    if xml_paths:
+        _invalidate_config_index_cache("string table save")
 
     # Caches are updated only AFTER the disk writes succeeded (audit
     # fix: STRING_CACHE used to be mutated before the write, so a

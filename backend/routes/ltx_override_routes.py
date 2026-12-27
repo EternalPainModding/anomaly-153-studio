@@ -189,7 +189,8 @@ def handle_post(handler, path, body) -> bool:
                 "sections": sections,
                 "base_section_count": len(base_sections),
                 "base_ltx_files_scanned": scan["ltx_files_scanned"],
-                "base_scan_truncated": False,
+                "base_scan_truncated": bool(scan.get("truncated", False)),
+                "base_scan_truncated_reason": scan.get("truncated_reason"),
             }
         )
         return True

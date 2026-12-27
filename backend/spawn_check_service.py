@@ -66,6 +66,15 @@ def _hermetic_e2e_loose_level(anomaly_path: str, level: str) -> tuple[bool, Path
     return True, root
 
 
+def _vfs_entries_snapshot(vfs):
+    """Entry-table copy that also works with simple test doubles."""
+    snap = getattr(vfs, "entries_snapshot", None)
+    if callable(snap):
+        return snap()
+    entries = getattr(vfs, "entries", {}) or {}
+    return dict(entries) if isinstance(entries, dict) else {}
+
+
 def run_spawn_and_load_check(
     payload: Dict[str, Any], quest_logic_mod: Optional[Any] = None,
     state: Optional[Dict[str, Any]] = None,
@@ -148,12 +157,13 @@ def run_spawn_and_load_check(
             "elapsed_ms": elapsed_ms,
             "checks": checks,
         }
-    elif vfs.total_archives > 0 and len(vfs.entries) > 1000:
+    elif vfs.total_archives > 0 and len(_vfs_entries_snapshot(vfs)) > 1000:
+        _vfs_n = len(_vfs_entries_snapshot(vfs))
         rec(
             "PASS",
             "DB0_VFS_INDEX",
-            f"Direct .db0 VFS active: {len(vfs.entries)} files indexed across {vfs.total_archives} packed .db0 archives (0 unpacked/ dependencies).",
-            f"Прямая VFS .db0 активна: {len(vfs.entries)} файлов в {vfs.total_archives} архивах .db0 (без зависимости от unpacked/).",
+            f"Direct .db0 VFS active: {_vfs_n} files indexed across {vfs.total_archives} packed .db0 archives (0 unpacked/ dependencies).",
+            f"Прямая VFS .db0 активна: {_vfs_n} файлов в {vfs.total_archives} архивах .db0 (без зависимости от unpacked/).",
         )
     elif hermetic_e2e:
         rec(
@@ -173,9 +183,12 @@ def run_spawn_and_load_check(
     # Check 2: Level CFORM + AI NavMesh in .db0
     cform_key = f"levels/{level}/level.cform"
     ai_key = f"levels/{level}/level.ai"
-    if vfs.exists(cform_key) and vfs.exists(ai_key):
-        cform_sz = vfs.entries[cform_key].size_real
-        ai_sz = vfs.entries[ai_key].size_real
+    vfs_entries = _vfs_entries_snapshot(vfs)
+    cform_entry = vfs_entries.get(cform_key)
+    ai_entry = vfs_entries.get(ai_key)
+    if cform_entry is not None and ai_entry is not None:
+        cform_sz = cform_entry.size_real
+        ai_sz = ai_entry.size_real
         rec(
             "PASS",
             "LEVEL_GEOM_AI",

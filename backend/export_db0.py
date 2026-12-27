@@ -608,6 +608,13 @@ def export_project_to_db0(
                 logger.warning("Skipping unsafe staged export path %s", rel)
                 continue
             atomic_copy_file(src_file, dst_file)
+        try:
+            import config_index_service as _ci
+            _ci.clear_cache()
+        except Exception:
+            logger.warning(
+                "Could not clear config index after export commit",
+                exc_info=True)
         project_service.save_manifest(project, {
             "archive_name": archive_name,
             "generated_gamedata_files": sorted(generated_files),

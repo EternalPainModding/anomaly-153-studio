@@ -475,11 +475,43 @@ def index_summary(index: Dict[str, Any]) -> Dict[str, Any]:
 
 _CACHE: Dict[str, Any] = {}
 _CACHE_LOCK = threading.RLock()
+# Serializes full index builds.  Two cold requests used to scan every
+# config twice and race the cache publish; a build now runs once and
+# waiters reuse its result.  RLock because build helpers never call
+# config_index(), but keep re-entrancy safe for future callers.
+_BUILD_LOCK = threading.RLock()
 
 
 def clear_cache() -> None:
     with _CACHE_LOCK:
         _CACHE.clear()
+
+
+def _vfs_entries_snapshot(vfs: Any) -> Dict[Any, Any]:
+    """Copy of the VFS entry table without racing a concurrent rebuild.
+
+    ``_collect_vfs`` and the cache key used to iterate the live dict
+    directly; while another thread called ``vfs.build_index()`` (hot
+    reload / settings save), that could raise RuntimeError/KeyError or
+    index a torn table.  Prefer the VFS's own locked snapshot and fall
+    back to its lock for simple test doubles.
+    """
+    snapshot = getattr(vfs, "entries_snapshot", None)
+    if callable(snapshot):
+        try:
+            got = snapshot()
+            if isinstance(got, dict):
+                return got
+        except Exception:
+            logger.warning("VFS entries_snapshot failed; using raw entries",
+                           exc_info=True)
+    lock = getattr(vfs, "_lock", None)
+    if lock is not None:
+        with lock:
+            entries = getattr(vfs, "entries", {}) or {}
+            return dict(entries) if isinstance(entries, dict) else {}
+    entries = getattr(vfs, "entries", {}) or {}
+    return dict(entries) if isinstance(entries, dict) else {}
 
 
 def _note_skipped(skipped: List[str], counter: List[int],
@@ -533,7 +565,8 @@ def _collect_loose(root: Path, origin: str,
         origins[rel] = origin
 
 
-def _priority_vfs_config_keys(vfs: Any) -> List[str]:
+def _priority_vfs_config_keys(vfs: Any,
+                              entries: Optional[Dict[Any, Any]] = None) -> List[str]:
     """Core vanilla anchors first so completeness is honest on full mounts."""
     keys: List[str] = []
     for anchor in _CORE_ANCHORS:
@@ -541,7 +574,8 @@ def _priority_vfs_config_keys(vfs: Any) -> List[str]:
     for kind_anchors in _KIND_ANCHORS.values():
         for anchor in kind_anchors:
             keys.append(f"configs/{anchor}")
-    entries = getattr(vfs, "entries", {}) or {}
+    if entries is None:
+        entries = _vfs_entries_snapshot(vfs)
     present = {k for k in keys if k in entries}
     return sorted(present)
 
@@ -550,10 +584,12 @@ def _collect_vfs(vfs: Any, texts: Dict[str, str],
                  origins: Dict[str, str], skipped: List[str],
                  budget: List[int],
                  skipped_counter: Optional[List[int]] = None,
-                 only_keys: Optional[List[str]] = None) -> None:
+                 only_keys: Optional[List[str]] = None,
+                 entries: Optional[Dict[Any, Any]] = None) -> None:
     if skipped_counter is None:
         skipped_counter = [len(skipped)]
-    entries = getattr(vfs, "entries", {}) or {}
+    if entries is None:
+        entries = _vfs_entries_snapshot(vfs)
     if not isinstance(entries, dict):
         _note_skipped(skipped, skipped_counter,
                       "VFS entry table is not an object")
@@ -648,51 +684,54 @@ def config_index(force: bool = False,
     VFS rescan rebuilds.
     """
     import db0_vfs
-    vfs = db0_vfs.get_global_vfs()
-    project = _project_gamedata() if include_project else None
-    overrides = _project_ltx_overrides() if include_project else None
-    key = (vfs.anomaly_path, getattr(vfs, "_generation", 0),
-           len(getattr(vfs, "entries", {}) or {}),
-           str(project) if project else "",
-           str(overrides) if overrides else "", include_project)
-    with _CACHE_LOCK:
-        if not force and _CACHE.get("key") == key and \
-                _CACHE.get("index") is not None:
-            return _CACHE["index"]
-    t0 = time.time()
-    texts: Dict[str, str] = {}
-    origins: Dict[str, str] = {}
-    skipped: List[str] = []
-    skipped_counter = [0]
-    budget = [MAX_TOTAL_BYTES]
-    if overrides is not None:
-        _collect_loose(overrides, "project_override", texts,
-                       origins, skipped, budget, skipped_counter)
-    if project is not None:
-        _collect_loose(project, "project", texts, origins, skipped,
-                       budget, skipped_counter)
-    if vfs.anomaly_path:
-        _collect_loose(Path(vfs.anomaly_path) / "gamedata", "loose",
-                       texts, origins, skipped, budget,
-                       skipped_counter)
-    # Always read vanilla anchor configs before the bulk VFS walk so a
-    # full Anomaly install is not mislabeled addon/partial when the file
-    # cap is hit mid-scan.
-    _collect_vfs(
-        vfs, texts, origins, skipped, budget, skipped_counter,
-        only_keys=_priority_vfs_config_keys(vfs),
-    )
-    _collect_vfs(vfs, texts, origins, skipped, budget,
-                 skipped_counter)
-    index = build_index_from_texts(
-        texts, origins, skipped,
-        skipped_total=skipped_counter[0])
-    index["anomaly_path"] = vfs.anomaly_path
-    index["build_ms"] = round((time.time() - t0) * 1000.0, 1)
-    with _CACHE_LOCK:
-        _CACHE["key"] = key
-        _CACHE["index"] = index
-    return index
+    with _BUILD_LOCK:
+        vfs = db0_vfs.get_global_vfs()
+        project = _project_gamedata() if include_project else None
+        overrides = _project_ltx_overrides() if include_project else None
+        entries = _vfs_entries_snapshot(vfs)
+        key = (vfs.anomaly_path, getattr(vfs, "_generation", 0),
+               len(entries),
+               str(project) if project else "",
+               str(overrides) if overrides else "", include_project)
+        with _CACHE_LOCK:
+            if not force and _CACHE.get("key") == key and \
+                    _CACHE.get("index") is not None:
+                return _CACHE["index"]
+        t0 = time.time()
+        texts: Dict[str, str] = {}
+        origins: Dict[str, str] = {}
+        skipped: List[str] = []
+        skipped_counter = [0]
+        budget = [MAX_TOTAL_BYTES]
+        if overrides is not None:
+            _collect_loose(overrides, "project_override", texts,
+                           origins, skipped, budget, skipped_counter)
+        if project is not None:
+            _collect_loose(project, "project", texts, origins, skipped,
+                           budget, skipped_counter)
+        if vfs.anomaly_path:
+            _collect_loose(Path(vfs.anomaly_path) / "gamedata", "loose",
+                           texts, origins, skipped, budget,
+                           skipped_counter)
+        # Always read vanilla anchor configs before the bulk VFS walk so a
+        # full Anomaly install is not mislabeled addon/partial when the file
+        # cap is hit mid-scan.
+        _collect_vfs(
+            vfs, texts, origins, skipped, budget, skipped_counter,
+            only_keys=_priority_vfs_config_keys(vfs, entries),
+            entries=entries,
+        )
+        _collect_vfs(vfs, texts, origins, skipped, budget,
+                     skipped_counter, entries=entries)
+        index = build_index_from_texts(
+            texts, origins, skipped,
+            skipped_total=skipped_counter[0])
+        index["anomaly_path"] = vfs.anomaly_path
+        index["build_ms"] = round((time.time() - t0) * 1000.0, 1)
+        with _CACHE_LOCK:
+            _CACHE["key"] = key
+            _CACHE["index"] = index
+        return index
 
 
 # Paket X: join the central invalidation registry (B17).  Before,

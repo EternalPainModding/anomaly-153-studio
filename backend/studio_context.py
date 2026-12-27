@@ -298,14 +298,16 @@ def refresh_file_indexes() -> None:
     vfs = db0_vfs.global_vfs_snapshot()
     if vfs is None:
         vfs = db0_vfs.get_global_vfs()
+    snap = getattr(vfs, "entries_snapshot", None)
+    entries = snap() if callable(snap) else dict(vfs.entries)
     ogf = sorted(
         k[len("meshes/"):]
-        for k in vfs.entries.keys()
+        for k in entries
         if k.startswith("meshes/") and k.endswith(".ogf")
     )
     ltx = sorted(
         k[len("configs/"):]
-        for k in vfs.entries.keys()
+        for k in entries
         if k.startswith("configs/") and k.endswith(".ltx")
     )
     OGF_FILES[:] = ogf

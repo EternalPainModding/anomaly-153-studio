@@ -5,20 +5,27 @@ Pure validation + base-config scan helpers. HTTP handlers live in
 """
 from __future__ import annotations
 
-import os
+import logging
 import re
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import ltx_syntax
+import parser_caps
+
+logger = logging.getLogger(__name__)
 
 # --- LTX section syntax (M3.4 slice 1) --------------------------------------
 
 _SECTION_RE = re.compile(
     r"^\s*(!?)\[([^\]]*)\](?::[^\]]*)?\s*(?:;.*)?\s*$")
 
-# In-process cache: full mounted-config scan (invalidated by mtime signature).
+# In-process cache: full mounted-config scan (invalidated by mtime/size
+# signature).  The lock serializes cache lookups and scans so parallel
+# /api/ltx/validate requests cannot each walk the whole config tree.
 _BASE_SECTION_SCAN_CACHE: Dict[str, Dict[str, Any]] = {}
+_BASE_SECTION_SCAN_LOCK = threading.RLock()
 
 
 def parse_ltx_sections(text: str) -> List[Dict[str, Any]]:
@@ -110,6 +117,8 @@ def _empty_base_scan() -> Dict[str, Any]:
         "base_rels_by_stem": {},
         "ltx_files_scanned": 0,
         "truncated": False,
+        "truncated_reason": None,
+        "skipped_files": 0,
     }
 
 
@@ -122,28 +131,53 @@ def invalidate_base_section_scan_cache(configs_dir: Path | None = None) -> None:
     _BASE_SECTION_SCAN_CACHE.pop(key, None)
 
 
-def _ltx_scan_signature(configs_dir: Path) -> frozenset[tuple[str, int]]:
-    """Per-file mtimes for every mounted ``.ltx`` under *configs_dir*."""
-    entries: list[tuple[str, int]] = []
+def _iter_ltx_files_capped(
+    configs_dir: Path,
+) -> tuple[List[tuple[Path, str]], bool, Optional[str]]:
+    """Capped list of ``(path, rel)`` for mounted ``.ltx`` files.
+
+    Uses the shared parser caps (file count, directory depth, no
+    symlinks).  Without caps a hand-filled or corrupt mount could make
+    every /api/ltx/validate call walk an unbounded tree.
+    """
     if not configs_dir.is_dir() or configs_dir.is_symlink():
-        return frozenset()
-    for dirpath, dirnames, filenames in os.walk(
-            configs_dir, followlinks=False):
-        dirnames[:] = sorted(
-            d for d in dirnames if not (Path(dirpath) / d).is_symlink())
-        for name in sorted(filenames):
-            if not name.lower().endswith(".ltx"):
-                continue
-            fp = Path(dirpath) / name
-            if fp.is_symlink() or not fp.is_file():
-                continue
+        return [], False, None
+    files, truncated, reason = parser_caps.scan_tree_capped(configs_dir)
+    out: List[tuple[Path, str]] = []
+    for fp in files:
+        if not fp.name.lower().endswith(".ltx"):
+            continue
+        try:
             rel = fp.relative_to(configs_dir).as_posix()
-            try:
-                mtime_ns = fp.stat().st_mtime_ns
-            except OSError:
-                continue
-            entries.append((rel, mtime_ns))
-    return frozenset(entries)
+        except ValueError:
+            continue
+        out.append((fp, rel))
+    return out, truncated, reason
+
+
+def _ltx_scan_signature(
+    configs_dir: Path,
+) -> tuple[frozenset[tuple[str, int, int]], bool, Optional[str],
+           List[tuple[Path, str]]]:
+    """Per-file (rel, mtime_ns, size) signature + capped file list.
+
+    Size is part of the signature: a replaced file that keeps its
+    mtime (archive extraction with preserved timestamps, coarse
+    filesystem mtime resolution) must still invalidate the scan.
+    """
+    files, truncated, reason = _iter_ltx_files_capped(configs_dir)
+    entries: list[tuple[str, int, int]] = []
+    included: List[tuple[Path, str]] = []
+    for fp, rel in files:
+        if fp.is_symlink() or not fp.is_file():
+            continue
+        try:
+            st = fp.stat()
+        except OSError:
+            continue
+        entries.append((rel, st.st_mtime_ns, st.st_size))
+        included.append((fp, rel))
+    return frozenset(entries), truncated, reason, included
 
 
 def _target_stem(rel: str) -> str:
@@ -222,43 +256,48 @@ def _mod_patch_paths_for_stem(
     }
 
 
-def _scan_base_config_sections_uncached(configs_dir: Path) -> Dict[str, Any]:
+def _scan_base_config_sections_uncached(
+    configs_dir: Path,
+    file_list: Optional[List[tuple[Path, str]]] = None,
+    truncated: bool = False,
+    reason: Optional[str] = None,
+) -> Dict[str, Any]:
     """Walk every mounted ``.ltx`` and map sections → declaring files."""
     section_to_files: Dict[str, set[str]] = {}
     plain_sections_by_file: Dict[str, set[str]] = {}
     base_rels_by_stem: Dict[str, set[str]] = {}
+    skipped = 0
     count = 0
     if not configs_dir.is_dir() or configs_dir.is_symlink():
         return _empty_base_scan()
-    for dirpath, dirnames, filenames in os.walk(
-            configs_dir, followlinks=False):
-        dirnames[:] = sorted(
-            d for d in dirnames if not (Path(dirpath) / d).is_symlink())
-        for name in sorted(filenames):
-            if not name.lower().endswith(".ltx"):
+    if file_list is None:
+        file_list, truncated, reason = _iter_ltx_files_capped(configs_dir)
+    for fp, rel in file_list:
+        if fp.is_symlink() or not fp.is_file():
+            continue
+        count += 1
+        if not is_mod_dltx_patch(rel):
+            stem = _target_stem(rel)
+            base_rels_by_stem.setdefault(stem, set()).add(rel)
+        text = parser_caps.read_text_capped(
+            fp, encoding="cp1251", errors="replace")
+        if text is None:
+            skipped += 1
+            if not truncated:
+                truncated = True
+                reason = reason or (
+                    f"skipped unreadable/oversized config file {rel}")
+            continue
+        plain_here: set[str] = set()
+        for s in parse_ltx_sections(text):
+            sec = s["section"]
+            if not sec:
                 continue
-            fp = Path(dirpath) / name
-            if fp.is_symlink() or not fp.is_file():
-                continue
-            rel = fp.relative_to(configs_dir).as_posix()
-            count += 1
-            if not is_mod_dltx_patch(rel):
-                stem = _target_stem(rel)
-                base_rels_by_stem.setdefault(stem, set()).add(rel)
-            try:
-                text = fp.read_text(encoding="cp1251", errors="replace")
-            except OSError:
-                continue
-            plain_here: set[str] = set()
-            for s in parse_ltx_sections(text):
-                sec = s["section"]
-                if not sec:
-                    continue
-                section_to_files.setdefault(sec, set()).add(rel)
-                if not s["is_override"]:
-                    plain_here.add(sec)
-            if plain_here:
-                plain_sections_by_file[rel] = plain_here
+            section_to_files.setdefault(sec, set()).add(rel)
+            if not s["is_override"]:
+                plain_here.add(sec)
+        if plain_here:
+            plain_sections_by_file[rel] = plain_here
     serializable = {
         sec: sorted(paths) for sec, paths in section_to_files.items()
     }
@@ -275,20 +314,32 @@ def _scan_base_config_sections_uncached(configs_dir: Path) -> Dict[str, Any]:
         "known_base_stems": sorted(base_rels_by_stem.keys()),
         "base_rels_by_stem": stems_serializable,
         "ltx_files_scanned": count,
-        "truncated": False,
+        "truncated": bool(truncated),
+        "truncated_reason": reason if truncated else None,
+        "skipped_files": skipped,
     }
 
 
 def scan_base_config_sections(configs_dir: Path) -> Dict[str, Any]:
-    """Full mounted-config scan with an mtime signature cache."""
+    """Full mounted-config scan with an mtime/size signature cache."""
     key = str(configs_dir.resolve())
-    signature = _ltx_scan_signature(configs_dir)
-    cached = _BASE_SECTION_SCAN_CACHE.get(key)
-    if cached and cached.get("signature") == signature:
-        return cached["result"]
-    result = _scan_base_config_sections_uncached(configs_dir)
-    _BASE_SECTION_SCAN_CACHE[key] = {"signature": signature, "result": result}
-    return result
+    with _BASE_SECTION_SCAN_LOCK:
+        signature, truncated, reason, files = _ltx_scan_signature(configs_dir)
+        cached = _BASE_SECTION_SCAN_CACHE.get(key)
+        if (not truncated and cached
+                and cached.get("signature") == signature):
+            logger.debug("Base config scan cache hit for %s", configs_dir)
+            return cached["result"]
+        result = _scan_base_config_sections_uncached(
+            configs_dir, files, truncated, reason)
+        if truncated:
+            # Never cache a partial walk: the next request must retry
+            # (the tree may have grown past the cap only temporarily).
+            _BASE_SECTION_SCAN_CACHE.pop(key, None)
+        else:
+            _BASE_SECTION_SCAN_CACHE[key] = {
+                "signature": signature, "result": result}
+        return result
 
 
 def collect_base_sections(configs_dir: Path) -> List[str]:

@@ -1796,3 +1796,39 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
   asserts lock identity and serialization across the two modules.
   Verification: `python3 -m unittest discover -s tests` -> PASS (1733 tests,
   skipped=4); release gate STAGE 1 PASS.
+
+
+## Round 11 (deep-subsystem-hardening) — completed
+  fix(config): refresh config index and harden LTX/VFS scan concurrency
+
+  Subsystem: LTX/config validation index and VFS entry reads.
+
+  Root causes fixed:
+  - `config_index_service` cached the mounted config scan keyed only by
+    directory paths/VFS generation. Authoring saves that write project
+    gamedata files (quest string tables, dialog XML, quest-item bundle)
+    never cleared it, so validation served a stale config set (new string
+    ids/dialog ids/item sections were reported missing until restart).
+    Those writers now invalidate the index; export commits clear it too.
+  - Config index and file-index refresh iterated live `vfs.entries`
+    without the VFS lock, racing `build_index()` during hot reload and
+    raising RuntimeError/KeyError. Added locked `entries_snapshot()` and
+    switched bulk readers (config index, studio file indexes, spawn check)
+    to it; config index builds are serialized with a build lock.
+  - Base-section LTX scan walked the tree and read files unbounded and
+    without a thread lock, and the validate route always reported
+    `base_scan_truncated: false`. Scan now uses `parser_caps` (file/depth
+    and byte caps), reports truncation/skip reasons honestly, includes
+    file size in the cache signature, and is lock-serialized. Truncated
+    results are never cached.
+  - Added `from __future__ import annotations`/Any import to
+    quest_logic_service (latent annotation NameError on Python < 3.14).
+
+  Tests: new `tests/test_config_index_freshness_concurrency.py` (11):
+    stale-index regressions for string/dialog/item saves, VFS snapshot
+    copy semantics, concurrent rebuild stress, poison live-entries check,
+    scan truncation reporting (direct + `/api/ltx/validate`), oversized
+    file skip, size-with-same-mtime cache invalidation, concurrent scans.
+
+  Verification: python3 -m unittest discover -s tests -> PASS;
+  python3 cli/release_gate_check.py -> STAGE 1 PASS.

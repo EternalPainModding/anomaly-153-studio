@@ -788,6 +788,13 @@ def bundle_quest_items_into_gamedata(
 
     atomic_write_bytes(ltx_path, ltx_content.encode("cp1251", "replace"))
     atomic_write_bytes(dltx_path, dltx_content.encode("cp1251", "replace"))
+    try:
+        import config_index_service as _ci
+        _ci.clear_cache()
+    except Exception:
+        logger.warning(
+            "Could not clear config index after quest-item bundle",
+            exc_info=True)
 
     return {
         "ok": len(missing_meshes) == 0,

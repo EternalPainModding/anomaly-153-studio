@@ -686,6 +686,19 @@ class AnomalyDb0VFS:
             logger.warning("Blocked VFS path escaping project gamedata: %r", norm)
             return None
 
+    def entries_snapshot(self) -> Dict[str, Db0Entry]:
+        """Shallow copy of the indexed entry table, taken under the lock.
+
+        Callers that iterate or look up many entries outside a single
+        VFS method (config index, file listings, diagnostics) must use
+        this instead of reading ``self.entries`` directly: a concurrent
+        ``build_index()`` clears and refills that dict, which used to
+        raise ``RuntimeError: dictionary changed size during iteration``
+        or ``KeyError`` mid-scan.  Entries themselves are immutable.
+        """
+        with self._lock:
+            return dict(self.entries)
+
     def exists(self, vfs_path: str, project_gamedata: Optional[Path] = None) -> bool:
         norm = normalize_vfs_path(vfs_path)
         if project_gamedata:
