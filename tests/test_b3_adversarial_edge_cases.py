@@ -383,25 +383,30 @@ class TestLtxPathValidation(unittest.TestCase):
 
 
 class TestPathSecurityEdges(unittest.TestCase):
+    def setUp(self):
+        self._base_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._base_tmp.cleanup)
+        self.base = pathlib.Path(self._base_tmp.name)
+
     def test_safe_join_rejects_nul_and_escaping_parts(self):
         for bad in (None, "..", "/abs", "C:\\win", "a\x00b",
                     "a/../../b", "\\\\server\\share\\x"):
             with self.subTest(bad=bad):
                 with self.assertRaises(path_security.PathTraversalError):
-                    path_security.safe_join("/tmp/base", bad)
+                    path_security.safe_join(str(self.base), bad)
 
     def test_safe_join_tolerates_empty_dot_and_contained_dotdot(self):
-        self.assertEqual(path_security.safe_join("/tmp/base", ""), pathlib.Path("/tmp/base"))
-        self.assertEqual(path_security.safe_join("/tmp/base", "."), pathlib.Path("/tmp/base"))
+        self.assertEqual(path_security.safe_join(str(self.base), ""), self.base)
+        self.assertEqual(path_security.safe_join(str(self.base), "."), self.base)
         self.assertEqual(
-            path_security.safe_join("/tmp/base", "a", "..", "b"),
-            pathlib.Path("/tmp/base/b"),
+            path_security.safe_join(str(self.base), "a", "..", "b"),
+            self.base / "b",
         )
 
     def test_safe_join_allows_ordinary_nested_names_and_utf8(self):
         joined = path_security.safe_join(
-            "/tmp/base", "dir", "spaced name", "ümlaut.ltx")
-        self.assertEqual(joined, pathlib.Path("/tmp/base/dir/spaced name/ümlaut.ltx"))
+            str(self.base), "dir", "spaced name", "ümlaut.ltx")
+        self.assertEqual(joined, self.base / "dir" / "spaced name" / "ümlaut.ltx")
 
     def test_sanitize_component_removes_separators_and_control_chars(self):
         self.assertEqual(path_security.sanitize_component("../../etc/passwd"), "passwd")
