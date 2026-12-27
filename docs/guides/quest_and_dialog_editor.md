@@ -11,7 +11,20 @@ The quest/dialog editor is part of the shared editor shell served by `backend/se
 
 The backend route group `backend/routes/quest_dialog.py` owns the quest/dialog API and is wired into `server.py` (GET delegation: diagnostics → vfs_level → quest_dialog → ltx_dltx → settings_projects → studio_catalog → level_spawns_read; POST delegation: diagnostics → placement → quest_dialog → assets → ltx_dltx → export_preflight → settings_projects → studio_catalog → landscape_routes).
 
-## 2. Quest / dialog API endpoints (existing)
+## 2. Step-by-step: build, validate and export a quest
+
+This is the practical workflow; the API surface it uses is in section 3.
+
+1. **Open Tab 1 — Story, Dialog & Quest Builder.** The canvas shows the active project's current graph (a Story/Campaign preset or the custom graph). Use the preset selector or **Reset Graph…** when you want a clean starting canvas; the reset asks for confirmation, keeps a `.bak` backup, and Ctrl+Z can undo it.
+2. **Add nodes.** Click **+ New Node** for a task/node, **+ Condition** for a condlist gate (`{=functor(...)}` / `{+info}`) that compiles into the wired quest `cond_0`, or **+ Action** for an effect list (`%=functor(...)%` / `+info`) that compiles into `on_init` / `on_complete`. Give every node a unique, meaningful id; duplicate ids are validation errors.
+3. **Set the node fields.** Select a node and use the Inspector (right sidebar) for its id, title/text, target functor, condition, `on_init` / `on_complete` / `on_fail`, bound object and other fields. Save the node with **Save Quest & Strings (LTX + XML)** or **Save Dialog Phrase & Strings (XML)** when the inspector offers that action for the node kind; the whole graph also autosaves ~0.5 s after edits and flushes on tab close.
+4. **Wire the graph.** Drag from a source pin to a target pin to create edges. Use conditions/actions as gates/effects on the wired quest. Validation checks duplicate ids, missing ids, self-loops, orphan nodes (warn vs info), no-entry softlocks, condlist syntax errors, dangling edges, missing bound references and give_task playthrough gating.
+5. **Validate.** The validation badge/panel refreshes automatically ~0.5 s after edits. Fix every error; warnings/infos are advisory unless the gate says otherwise. The `quest.validate` console command re-runs the full DAG cycle/softlock verification across the active campaign graph.
+6. **Pick 3D targets.** Use the 3D Map Target Picker: switch to Tab 2, pick a level/position/GVID/LVID (or use the picker in Tab 1), and send the target back to the story/dialog editor.
+7. **Export.** Click **Export All Custom (.zip)** in the Quest toolbar to package all custom quests, dialogs, strings and 3D spawns into a MO2/ModDB-ready `.zip`; or select a quest node and use **Export Quest as MO2 .zip** in the Inspector or **Export Selected Quest (.zip)** in the toolbar for a single quest. Both export panels run the unified pre-flight first and refuse to export when it has errors. The archive is written to `exports/` and downloaded; inspect the log for included files and warnings.
+8. **Ship it.** The broader `.db0` / MO2 `.zip` pipeline and the pre-flight domain details are in `pre_flight_and_export.md`; LTX/DLTX overrides are covered in `ltx_dltx_editor.md`.
+
+## 3. Quest / dialog API endpoints (existing)
 
 These endpoints are served by `backend/routes/quest_dialog.py` and delegated live from `server.py`:
 
@@ -32,26 +45,26 @@ These endpoints are served by `backend/routes/quest_dialog.py` and delegated liv
 
 Unknown paths return `False` with nothing sent.
 
-## 3. Graph canvas (existing behavior)
+## 4. Graph canvas (existing behavior)
 
 The quest graph canvas supports:
-- Nodes, conditions, and actions (New Node / + Condition / + Action groups in the Quest toolbar).
+- Nodes, conditions, and actions (+ New Node / + Condition / + Action groups in the Quest toolbar).
 - Custom and resettable graphs.
 - Graph validation with the quest-graph gate: duplicate ids, missing ids, self-loops, orphan nodes (warn vs info), no-entry softlock, condlist syntax errors, dangling edges, missing bound references, and give_task playthrough gating.
 - 3D Map Target Picker integration: pick a level, position, GVID / LVID from the 3D Map tab and send it back to the story/dialog editor.
 - Story / Campaign Presets.
 
-## 4. Quest-Item-Cloner
+## 5. Quest-Item-Cloner
 
 Item cloning goes through `quest_item_cloner_service`. It validates input (400-style on invalid input such as a non-object payload), scopes items per project, and validates the gamedata target before bundling. If the service module is absent, the clone route returns an honest 503 instead of fabricating a result.
 
-## 5. Export
+## 6. Export
 
 Quest export is served by `/api/quests/export_mod` via `quest_dialog.py`, delegated from `server.py`. On success it returns HTTP 200 with a `download_url`; on failure it returns the service's `http_status` or 400.
 
 The broader export pipeline (`.db0` archive build, pre-flight gate, MO2 `.zip`) is covered in `pre_flight_and_export.md`.
 
-## 6. What is NOT in this build
+## 7. What is NOT in this build
 
 - There is no multi-user or cloud sync; graphs are stored per project in local state.
 - No AI navmesh (xrAI) building or editing — AI nodes are view-only in the 3D viewport.

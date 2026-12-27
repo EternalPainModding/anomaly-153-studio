@@ -8,7 +8,9 @@ Run it from Tab 5 with **Run Unified Pre-Flight Check** (or the backend route `P
 
 The pre-flight runs the full export validation gate **as a dry run**:
 - Against a temporary staging tree — it writes nothing to your project tree and packs no archive.
-- Across five domains: **Quests** (quest-graph validation gate), **Spawns** (spawn / load check against the indexed Anomaly install), **Bundle** (spawn overrides + quest items + LTX/DLTX overrides), **Assets** (reference / typechecker validation: gvid, dialog, lua, string_table, ogf_visual), and staging integrity.
+- Across four domains: **Quests** (quest-graph validation gate), **Spawns** (spawn / load check against the indexed Anomaly install), **Bundle** (spawn overrides + quest items + LTX/DLTX overrides, including staging integrity), and **Assets** (reference / typechecker validation: gvid, dialog, lua, string_table, ogf_visual).
+
+If staging fails, the error is reported in the **Bundle** and **Assets** domains; there is no separate fifth check.
 
 It returns a result shaped like:
 
@@ -36,12 +38,12 @@ Key behavior:
 ## 2. Build & Verify `.db0` Archive
 
 From Tab 5, fill in:
-- **Mod Package Name**
-- **Output `.db0` Archive Name** (for example `zzz_anomaly_studio_custom_mod.db0`)
-- **Deployment Target**: Studio `exports/` folder only / deploy directly to Anomaly `/mods/` / deploy directly to MO2 `/mods/<ModName>/db/` / both
-- **MO2 Archive Version** and **Author** (written into `meta.ini` / readme)
+- **Mod package name**
+- **Output .db0 archive name** (for example `zzz_anomaly_studio_custom_mod.db0`)
+- **Deployment target (.db0)**: Studio `exports/` folder only / Deploy directly to Anomaly 1.5.3 `/mods/` / Deploy directly to Mod Organizer 2 (MO2) `/mods/<ModName>/db/` / Deploy to both Anomaly `/mods/` and MO2
+- **MO2 archive version** and **Author (meta.ini)** (written into `meta.ini` / readme)
 
-Then click **Build & Verify .db0 Archive Now**.
+Then click **Build & verify .db0**.
 
 Existing behavior:
 - The build runs the pre-flight gate first and refuses to pack an unverified `.db0`. A failed gate returns HTTP 400 and writes no archive.
@@ -52,7 +54,7 @@ Existing behavior:
 
 ## 3. MO2-ready `.zip` (Pre-flight gated)
 
-Click **Build MO2-ready .zip (Pre-flight gated)**.
+Click **Build MO2-ready .zip (pre-flight gated)**.
 
 Existing behavior:
 - `buildMo2Zip()` runs `/api/preflight` first.
@@ -62,9 +64,29 @@ Existing behavior:
 
 ## 4. Run Pre-Flight Spawn & Load Check
 
-The standalone **Run Pre-Flight Spawn & Load Check** button runs just the spawn/load check domain against the active level (default `l01_escape`), without the full quest/bundle/assets gate. Use it for a fast spawn-oriented sanity check before the full unified pre-flight.
+The standalone **Spawn & Load Check** button runs just the spawn/load check domain against the active level (default `l01_escape`), without the full quest/bundle/assets gate. Use it for a fast spawn-oriented sanity check before the full unified pre-flight.
 
-## 5. What is NOT in this build
+## 5. End-to-end export walkthrough (recommended order)
+
+1. **Choose the project and level.** Tab 5 validates the active project by default. To ship a different project, switch to it in the Project Workspace Manager (see `getting_started.md` §3.2); otherwise pass `project` explicitly to `POST /api/preflight`. The level defaults to `l01_escape` or the project's `active_level`.
+2. **Fill the pack form.** In the right pane, set **Mod package name**, **Output .db0 archive name**, **Deployment target (.db0)**, **MO2 archive version** and **Author (meta.ini)**. Use a safe archive name; the build sanitizes it and neutralizes archive traversal.
+3. **Fast spawn check (optional).** Click **Spawn & Load Check** for a quick spawn/load result on the active level without the full quest/bundle/assets gate. Use it as a sanity check, not as a replacement for the unified gate.
+4. **Run the unified pre-flight.** Click **Run Unified Pre-Flight Check**. Expand the per-domain checks and the summary. Resolve every error; warnings are advisory but review them. The dry run writes nothing to your project tree and packs no archive.
+5. **Build and verify the .db0.** With a green pre-flight, click **Build & verify .db0**. The backend runs the gate again and refuses to pack on failure (HTTP 400, no archive). On success the log shows the verified TOC and the output path. If a previous archive exists, a blocked export leaves it byte-identical and produces no new archive.
+6. **Build the MO2-ready .zip.** Click **Build MO2-ready .zip (pre-flight gated)**. It runs `/api/preflight` first, then POSTs to `/api/quests/export_mod` (`build_moddb_addon_zip`) and triggers a browser download of the produced `.zip`. The zip contains `meta.ini` and `README_ModDB.txt`, built in a temp directory. Failed pre-flight, `!res.ok` and network failures are handled without crashing.
+7. **Deploy.** Choose the deployment target when building the `.db0` (`exports/` only, Anomaly `/mods/`, MO2 `/mods/<ModName>/db/`, or both), or install the MO2-ready `.zip` through MO2. Deploy targets are validated against the configured Anomaly/MO2 paths; a mismatch or a system directory is rejected (`MO2_PATH_MISMATCH` / `WRITE_TARGET_REJECTED`).
+8. **Verify the result.** Re-open the target install/mod folder, confirm the archive/TOC and that the mod loads in a clean test profile, and check the build log for warnings. For a repeatable UI check, use the screenshot harness or the m51 matrix (see `screenshot_test_harness.md`).
+
+### Troubleshooting
+
+| Symptom | Meaning / fix |
+|---------|---------------|
+| `PROJECT_NOT_FOUND` (HTTP 400) | The requested project is not active and has no `projects/<project>/project.anomaly`. Switch to/create it or pass the active project. |
+| `CORRUPT_AUTOSAVE_STATE` | The other project's autosave JSON is invalid. Restore/repair it before pre-flighting; the studio does not silently use the active project's state. |
+| `MO2_PATH_MISMATCH` / `WRITE_TARGET_REJECTED` | The deployment target is outside the configured Anomaly/MO2 paths or is a system directory. Fix Paths & Settings or choose `exports/` only. |
+| HTTP 400 on build with no archive | The pre-flight gate failed. Read the per-domain errors in the log, fix them and rebuild. |
+
+## 6. What is NOT in this build
 
 - Studio does not launch or modify the S.T.A.L.K.E.R. game engine itself. There is no Play Here / Play in Engine button in the Studio UI (removed in PR #14); engine launching is not a Studio tab feature.
 - Only vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 is supported. Do not point the studio at Zona or non-vanilla packs.

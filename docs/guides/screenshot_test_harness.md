@@ -45,6 +45,14 @@ Default output directory: `tmp/screenshot-harness/` (gitignored).
 2. Review PNGs under `tmp/screenshot-harness/screenshots/`.
 3. Use `manifest.json` for CI or Grok vision passes (hashes, telemetry, baseline diff).
 
+## CI / exit codes
+
+- `0` — all captured viewports/tabs passed (or the manifest has `ok: true`).
+- `1` — at least one failure: layout overflow with `--fail-on-overflow`, missing tab/workspace content, a browser/console error, or a harness error.
+- `2` — invalid CLI arguments.
+
+`--smoke` uses a single `1280x720` viewport; the full matrix uses `--viewports all`.
+
 ## Tests
 
 ```bash

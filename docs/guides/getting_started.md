@@ -34,16 +34,29 @@ The default header shows these **six** tabs. Optional **Experimental Labs** tabs
 
 Only **English (EN)** is available as the UI language; the language switcher shows `EN` only. Game-data parsing (cp1251/Cyrillic `.xml`/`.ltx` for vanilla Anomaly 1.5.3) is unchanged — only Studio UI strings are English.
 
-## 3. Addon / game profile
+## 3. Addon / game profile and project
+
+### 3.1 Addon / game profile
 
 The header contains **Target Game Profile**, pre-filled with **S.T.A.L.K.E.R. Anomaly 1.5.3 (34 Levels)**. The backend reads mounted `.db0` archives and the configured Anomaly / MO2 installation on demand; it does not require an unpacked `gamedata/` folder to start.
+
+### 3.2 Project Workspace Manager — create, switch, import and load
+
+Open the header **Project** button (it shows `Project: <id>` once the active project is known; the tooltip is "Godot-Style Project Manager (project.anomaly) & In-Game Lua Spawn Script Generator"). Each isolated workspace lives in `projects/<id>/`, and its manifest is `projects/<id>/project.anomaly`.
+
+1. **Inspect the active project.** The left pane shows the active manifest — Project ID, Title, Version, Output .db0 and Mod Description — plus the available-projects list with counts (3D Objects, Quests, Snapshots) and an `ACTIVE` badge.
+2. **Load an existing project.** Find it in Available Projects and click **Switch**. The studio persists the pre-switch autosave, resets the in-memory state, loads that project's `autosave/state_latest.json`, invalidates project-scoped caches and regenerates the in-game Lua spawn script. The header badge and the project-aware editors then show the switched project. A missing id returns `PROJECT_NOT_FOUND`; a corrupt autosave is backed up before defaults are loaded and reported as a warning.
+3. **Create a new project.** In **Create New Isolated Mod Project**, enter a unique `project_id` (for example `cordon_story`; letters, digits, `_` and `-` are kept, other characters become `_`, max 64 chars), a Mod Title, and optionally a Version and Description. Click **+ Create**. The studio creates `projects/<id>/project.anomaly` plus the initial autosave and switches to it. It never overwrites an existing project (`PROJECT_EXISTS`) and rejects case-insensitive id collisions (`PROJECT_ID_COLLISION`).
+4. **Edit the manifest.** Change Title / Version / Output .db0 / Mod Description, then click **Save project.anomaly & Generate Lua**. This saves the manifest, persists the autosave, regenerates the Lua spawn script and (via **Save Snapshot**) writes a snapshot when requested. Only the active project can be saved; switch to it first (`PROJECT_NOT_ACTIVE` otherwise).
+5. **Load an existing mod.** Open **Paths & Settings** and go to **Direct Mod Importer from MO2 / Addons Input Folder**. Pick a mod from the list (folder, `.zip` or `.db0`), keep **Create as new Studio project** checked for a new workspace or uncheck it to import into the current project, and click **Import Selected Mod**. The importer validates the format before creating anything, stages files, backs up overwritten files and commits them into the project's `gamedata/`. It never switches the active project, so after an import open the Project Workspace Manager and **Switch** to the new project (or back to the current one).
+6. **Quick export.** The project manager also has **Build & Export .db0** for the active project. The full pre-flight-gated export workflow, including the MO2-ready `.zip`, is in `pre_flight_and_export.md`.
 
 ## 4. Tab 1 — Story, Dialog & Quest Builder (existing behavior)
 
 The quest/dialog editor lives in the shared editor shell served by `backend/server.py`. Its frontend code lives in plain ES modules under `frontend/modules/` (`quest_graph_workspace.js`, `quest_graph_state.js`, `quest_graph_overview.js`, `quest_graph_sidebar.js`, `quest_graph_persistence.js`, `quest_graph_validation.js`, `quest_graph_wire.js`, `quest_graph_render.js`, `quest_graph_inspector.js`, `quest_graph_events.js`, `quest_graph_bind.js`).
 
 Graph canvas behavior:
-- Nodes, conditions, and actions (New Node / + Condition / + Action groups in the Quest toolbar).
+- Nodes, conditions, and actions (+ New Node / + Condition / + Action groups in the Quest toolbar).
 - Custom and resettable graphs.
 - Graph validation with the quest-graph gate: duplicate ids, missing ids, self-loops, orphan nodes (warn vs info), no-entry softlock, condlist syntax errors, dangling edges, missing bound references, and give_task playthrough gating.
 - 3D Map Target Picker integration: pick a level, position, GVID / LVID from the World tab and send it back to the story/dialog editor.
@@ -88,8 +101,8 @@ Right sidebar — **Level & Spawn Inspector**:
 
 ## 8. Tab 5 — .db0 Export & Spawn Check
 
-- Direct `.db0` Mod Archive Builder & TOC Verifier: Mod Package Name, Output `.db0` Archive Name, Deployment Target (Studio exports only / deploy to Anomaly `/mods/` / deploy to MO2 `/mods/<ModName>/db/` / both), MO2 Archive Version, Author.
-- Buttons: **Build & Verify .db0 Archive Now**, **Run Pre-Flight Spawn & Load Check**, **Run Unified Pre-Flight Check**, **Build MO2-ready .zip (Pre-flight gated)**.
+- Direct `.db0` Mod Archive Builder & TOC Verifier: **Mod package name**, **Output .db0 archive name**, **Deployment target (.db0)** (Studio `exports/` folder only / Deploy directly to Anomaly 1.5.3 `/mods/` / Deploy directly to Mod Organizer 2 (MO2) `/mods/<ModName>/db/` / Deploy to both Anomaly `/mods/` and MO2), **MO2 archive version**, **Author (meta.ini)**.
+- Buttons: **Build & verify .db0**, **Spawn & Load Check**, **Run Unified Pre-Flight Check**, **Build MO2-ready .zip (pre-flight gated)**.
 - Result log and Mounted `.db0` VFS & Game Profile Status.
 
 ## 9. Shortcuts (existing bindings)
@@ -123,3 +136,15 @@ There is no **Play Here** (F5) or **Play in Engine** button in the Studio UI. En
 - The studio never writes into its own source tree or into `projects/`, `exports/`, `addons_input/`, or `.studio_cache/` except through the configured export/pack flow you trigger.
 - Exports build in a temporary staging tree and only commit after the pre-flight / validation gate passes. A blocked export leaves existing archives byte-identical and produces no new archive.
 - Only vanilla/base S.T.A.L.K.E.R. Anomaly 1.5.3 is supported. Do not point the studio at Zona or non-vanilla packs.
+
+## 12. Other guides in this folder
+
+- `quest_and_dialog_editor.md` — Tab 1 quest/dialog graph, API endpoints, export.
+- `world_spawn_editor.md` — Tab 2 World & Spawn editor step by step.
+- `ogf_viewer.md` — Tab 3 3D Asset & OGF Viewer step by step.
+- `ltx_dltx_editor.md` — Tab 4 LTX editor and DLTX override rules.
+- `pre_flight_and_export.md` — Tab 5 pre-flight, `.db0` and MO2 `.zip` export.
+- `developer_guide.md` — repository layout, test suites, release gates.
+- `screenshot_test_harness.md` — M5.1 screenshot harness usage.
+
+The chapter-by-chapter beginner tutorial is `docs/TUTORIAL.md`.
