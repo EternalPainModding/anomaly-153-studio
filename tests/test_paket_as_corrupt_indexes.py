@@ -254,7 +254,7 @@ console.log(JSON.stringify(window.toasts));
         # v010 keeps only the thin call-time delegate.
         self.assertIn("Counts unreliable:", PM)
         self.assertIn("p.stats_warning", PM)
-        quest = (ROOT / "backend" / "quest_logic_service.py") \
+        quest = (ROOT / "backend" / "quest_logic_moddb_export.py") \
             .read_text(encoding="utf-8")
         self.assertIn("validation ran "
                       "against l01_escape",

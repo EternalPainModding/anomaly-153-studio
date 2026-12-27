@@ -1865,3 +1865,22 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
 
   Verification: node --check frontend -> OK; all node tests pass; python3
   -m unittest discover -s tests -> OK; release gate STAGE 1 PASS.
+
+
+## [2026-12-27 12:25] Round 13 (major-modular-refactor) — completed
+  refactor(quests): split quest_logic_service monolith into submodules
+
+  - Extracted dialog listing/graph/save into `quest_logic_dialogs.py`,
+    loadscreen tips into `quest_logic_loadscreen.py`, zone-director
+    storage/compilation into `quest_logic_zone.py`, and the MO2/ModDB zip
+    export into `quest_logic_moddb_export.py` with archive assembly,
+    metadata and filename helpers in `quest_logic_moddb_archive.py`.
+  - Shared DAG layout and color-code stripping moved to
+    `quest_graph_layout.py`; `quest_logic_service.py` shrinks from 1858 to
+    ~720 lines while re-exporting the full existing API and locking
+    wrappers. Submodules resolve paths through the service module so
+    existing patch points still work.
+  - Added `tests/test_quest_logic_modules.py` for archive assembly,
+    collision handling, bounded filenames, and re-export wiring.
+  - Verification: python3 -m unittest discover -s tests -> 1748 OK; release
+    gate STAGE 1 PASS.
