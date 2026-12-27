@@ -185,7 +185,7 @@ class TestRunPreflightCheckUnit(unittest.TestCase):
 
             seen = {}
 
-            def fake_validate(edits):
+            def fake_validate(edits, **kwargs):
                 seen["edits"] = edits
                 return {"ok": True, "errors": [], "warnings": []}
 
@@ -224,7 +224,7 @@ class TestRunPreflightCheckUnit(unittest.TestCase):
         state = {"project": "my_proj", "active_level": "l02_garbage",
                  "quest_edits": {}}
         seen = {}
-        def fake_validate(edits):
+        def fake_validate(edits, **kwargs):
             seen["edits"] = edits
             return {"ok": True, "errors": [], "warnings": []}
 

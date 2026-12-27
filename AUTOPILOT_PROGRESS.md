@@ -1649,3 +1649,24 @@ No code changed, no new tests added, nothing fabricated. M4.3 stays `[~]` (exter
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (454 tracked files).
 
 **Milestone:** `FEATURE_ROADMAP.md` M5.1 → `[x]`.
+
+## This round (Sun Dec 27 2026) — End-to-end export gate: validate the NEW quest sources (persisted graphs + overrides store + inline single node)
+
+**Theme:** Endless Focus Round — one complete frontend workflow audited end-to-end with its backend API: the **Tab 5 export workflow** (Pre-flight → Build .db0 / Build MO2 .zip) and the **Tab 1 mod-archive panels** (Export All Custom / Export Selected Quest).
+
+**Verified gap (reproduced before the fix):** `/api/preflight` and `/api/export_db0` gated only the legacy `quest_edits` map. The real export ships the persisted authoring graphs (`state["graphs"]`) and the project-scoped overrides store (`index/quests_custom_overrides.json`, written by `/api/quests/save_node`), plus the inline `single_quest_node` of a single-quest export. A quest with an unbalanced condlist (`condlist_0 = {=reward_money(100}%`) saved through the normal editor flow therefore passed pre-flight (4/4 OK) and `/api/quests/export_mod` returned `ok:true` and produced a zip — the exact opposite of the route's own comment ("broken quest graphs … never become a MO2 .zip"). Reproduced live: broken overrides/graph → preflight PASS + export ok:true; direct `/api/quests/validate_graph` correctly returned `INVALID_CONDLIST_SYNTAX`, proving the validator works but the gate was not wired to these sources.
+
+**Changes:**
+- NEW `backend/export_quest_gate.py` helpers (module kept cohesive, one responsibility): `_node_from_quest_edit` (extracted from the legacy gate), `_node_from_ltx_block` (parses a compiled task LTX block into a validator node), `_node_from_single_quest`, `_load_overrides_store` (distinguishes missing vs. corrupt/no-`tasks` store; a present-but-unreadable store is an ERROR so custom quests are never silently omitted), `_summarize_issues` (dedupe), and `_validate_quest_sources_for_export`. The merged source set uses the export collector's precedence (graph > overrides > legacy) and always includes the inline single-quest node. Per-graph entries are validated separately (no cross-campaign false positives); overrides/legacy are added only for ids not covered by a graph; invalid ids keep the legacy `INVALID_QUEST_ID` WARN/skip. `_validate_quest_edits_for_export` now takes optional `state/project/overrides_path/single_quest_id/single_quest_node` and dispatches to the merged path only when context is present, so the no-context/legacy behaviour is byte-identical.
+- `backend/export_service.py` `run_preflight_check`: passes the gate the live state (non-active project's autosave when applicable), project, the overrides path, and the payload's `single_quest_id`/`single_quest_node`.
+- `backend/export_db0.py` `export_project_to_db0`: same merged gate (using the non-active project's autosave state as `gate_state`) before any write; `force` still overrides.
+- `frontend/modules/mod_archive_panel.js`: modal border-radius 10px → 2px to match the sharp/rectangular rule (the export modal violated it).
+- `tests/test_m35_preflight.py`: the two `fake_validate(edits)` stubs accept `**kwargs` (the gate now carries context; assertions unchanged).
+
+**New tests — `tests/test_export_gate_quest_sources.py` (11 tests):** broken overrides compiled LTX, broken persisted graph, and broken inline single-quest node each block `/api/preflight` with `INVALID_CONDLIST_SYNTAX`; valid sources pass; non-active project uses its own broken graph (no data leak); other-project overrides don't block; legacy `quest_edits` still gates; direct gate with context; and live route tests that `/api/preflight`, `/api/export_db0` and `/api/quests/export_mod` all return 400 and write no archive for broken overrides.
+
+**Verification:**
+- `py_compile` clean on all touched/added `.py`; `node --check frontend/modules/mod_archive_panel.js` clean.
+- `python3 -m unittest discover -s tests` → **1722 ran, OK (skipped=4, 0 failed)** (baseline 1711; +11 new tests, 0 regressions). `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`.
+- End-to-end Playwright (real server, real UI, scratch project): broken quest → preflight **"BLOCKED — 3/4 checks, 1 error(s)"**, MO2 zip **blocked** (no download, toast "MO2 .zip blocked: 1 pre-flight error(s)", full report in the log); after overwriting the quest with a valid condlist → preflight **"PASS — 4/4 checks, 0 error(s)"**, MO2 zip exported + downloaded, and `.db0` build SUCCESS with 6 verified TOC entries. Zero page errors; the only console errors are the expected 400s of the correctly-blocked attempts.
+- `studio-browser-check` → 0 page/console/HTTP errors (its tab-click/screenshot timeouts reproduce identically on the unmodified baseline under SwiftShader load, as documented in prior rounds).

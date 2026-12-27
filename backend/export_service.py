@@ -126,14 +126,27 @@ def run_preflight_check(
         errors.extend(report.get("errors", []))
         warnings.extend(report.get("warnings", []))
 
-    # --- 1. Quests: quest-graph validation gate ----------------------
+    # --- 1. Quests: merged quest-graph validation gate ----------------------
+    # Validate the same source set the export ships (persisted graphs,
+    # project-scoped overrides, legacy edits, inline single node) so broken
+    # new-format quests/graphs can never pass the gate.  No context ==
+    # the exact legacy quest_edits-only gate.
+    gate_state = spawn_check_state if spawn_check_state is not None else state
+    overrides_path = projects_dir.parent / "index" / "quests_custom_overrides.json"
     if quest_edits_snapshot is None:
         with _STATE_LOCK:
             quest_edits_snapshot = copy.deepcopy(
                 state.get("quest_edits", {}))
     if not isinstance(quest_edits_snapshot, dict):
         quest_edits_snapshot = {}
-    quest_report = _validate_quest_edits_for_export(quest_edits_snapshot)
+    quest_report = _validate_quest_edits_for_export(
+        quest_edits_snapshot,
+        state=gate_state,
+        project=project,
+        overrides_path=overrides_path,
+        single_quest_id=payload.get("single_quest_id"),
+        single_quest_node=payload.get("single_quest_node"),
+    )
     _merge("quests", quest_report)
 
     # --- 2, 3 & 4. Staging tree + bundle + reference checks -----------

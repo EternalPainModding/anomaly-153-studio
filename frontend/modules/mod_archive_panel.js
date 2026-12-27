@@ -230,7 +230,7 @@ export function createStudioModArchivePanel(opts = {}) {
       panel.style.cssText = "display:none;position:fixed;inset:0;z-index:100000;"
         + "background:rgba(2,6,16,0.72);align-items:center;justify-content:center;";
       panel.innerHTML = `
-        <div style="background:#202326;border:1px solid #7d8a5f;border-radius:10px;
+        <div style="background:#202326;border:1px solid #7d8a5f;border-radius:2px;
                     padding:16px 18px;width:min(480px,92vw);color:#e9e7de;
                     display:flex;flex-direction:column;gap:8px;">
           <div id="lblModArchiveTitle" style="font-weight:700;font-size:14px;color:#a9b287;">Export All Custom (.zip)</div>
