@@ -1,4 +1,4 @@
-/* Node checks for the M3.6 Handbook tab (frontend/studio_pro_tabs.js).
+/* Node checks for the M3.6 Handbook tab (frontend/modules/pro_tab_reference.js).
  *
  * Verifies the in-app shortcut handbook lists only implemented §4.6 shortcuts
  * and that the reserved v0.3 keys Q (Zone Director) and L (Landscape) are no
@@ -10,7 +10,7 @@ const fs = require("fs");
 const assert = require("assert");
 
 const ROOT = require("path").resolve(__dirname, "..");
-const PRO = fs.readFileSync(ROOT + "/frontend/studio_pro_tabs.js", "utf8");
+const PRO = fs.readFileSync(ROOT + "/frontend/modules/pro_tab_reference.js", "utf8");
 
 let passed = 0;
 let failed = 0;

@@ -163,9 +163,13 @@ class TestHonestSaveSites(unittest.TestCase):
         self.assertIn("(preset not stored)", module)
         self.assertNotIn('window.studioFetchJson("/api/save_particle"', pro)
         self.assertNotIn("(preset not stored)", pro)
-        # Eden save stays in the monolith.
-        self.assertIn('window.studioFetchJson("/api/eden/save"', pro)
-        self.assertIn("was NOT saved:", pro)
+        # Eden save lives in eden_editor.js (M2.3 slice 27) behind the
+        # injected fetchJson; the monolith only builds the instance.
+        eden = read("modules/eden_editor.js")
+        self.assertIn('fetchJson("/api/eden/save"', eden)
+        self.assertIn("was NOT saved:", eden)
+        self.assertNotIn('window.studioFetchJson("/api/eden/save"', pro)
+        self.assertNotIn("function showEdenEntityInspector", pro)
         # Last native alert fallback is gone from the frontend.
         for name in ("studio_pro_tabs.js", "studio_v010_alpha.js",
                      "studio_segment_nav.js",

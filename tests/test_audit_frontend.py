@@ -348,11 +348,14 @@ class TestPayloadMismatches(unittest.TestCase):
     def test_console_log_msg_fields(self):
         self.assertNotIn("message_en:", PRO)
         self.assertNotIn("message_ru:", PRO)
-        # Paket AO: pro_tabs logs through appendStudioLog (delegated to
+        # Paket AO: pro tabs log through appendStudioLog (delegated to
         # frontend/modules/console_panel.js, which owns the msg_en payload);
-        # no silent raw console_logs/append fetch remains in pro_tabs.
+        # no silent raw console_logs/append fetch remains in pro_tabs or the
+        # extracted QA harness (which uses the injected rt.appendStudioLog).
         self.assertNotIn('fetch("/api/console_logs/append"', PRO)
-        self.assertIn("window.appendStudioLog", PRO)
+        QA = read("modules/studio_web_qa.js")
+        self.assertIn("appendStudioLog", QA)
+        self.assertNotIn('fetch("/api/console_logs/append"', QA)
         self.assertIn("msg_en, msg_ru:", CONSOLE)
 
 
@@ -808,12 +811,19 @@ class TestGizmoTransformExtracted(unittest.TestCase):
 
 class TestXssAndMisc(unittest.TestCase):
     def test_eden_numeric_fields_coerced(self):
-        fn = PRO[PRO.index("function showEdenEntityInspector"):]
-        fn = fn[: fn.index("3D LANDSCAPE")]
-        self.assertNotIn("${ent.lvid}", fn)
-        self.assertNotIn("${ent.gvid}", fn)
-        self.assertNotIn("${ent.pos.join", fn)
-        self.assertNotIn('value="${ent.radius', fn)
+        # M2.3 slice 27: the Eden inspector lives in eden_editor.js; it must
+        # coerce numeric fields before interpolating them (no raw values).
+        eden = read("modules/eden_editor.js")
+        self.assertNotIn("${ent.lvid}", eden)
+        self.assertNotIn("${ent.gvid}", eden)
+        self.assertNotIn("${ent.pos.join", eden)
+        self.assertNotIn('value="${ent.radius', eden)
+        self.assertIn("Number(ent.lvid)", eden)
+        self.assertIn("Number(ent.gvid)", eden)
+        self.assertIn("Number(ent.radius)", eden)
+        self.assertIn("Number(v) || 0", eden)
+        # The inline monolith inspector is gone (delegation only).
+        self.assertNotIn("function showEdenEntityInspector", PRO)
 
     def test_autosave_badge_honest(self):
         self.assertRegex(V010, r"Meta-Autosave|Level/Campaign")

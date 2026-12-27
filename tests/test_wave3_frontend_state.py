@@ -38,9 +38,13 @@ class TestWave3FrontendSources(unittest.TestCase):
         self.assertIn("ensureMapCameraBookmarks", pro)
 
     def test_handbook_tab_has_logic_guide_section(self):
+        # M2.3 slice 27: handbook/shortcuts markup lives in the reference module.
+        ref = (FE / "modules" / "pro_tab_reference.js").read_text(encoding="utf-8")
+        self.assertIn("Studio Handbook &amp; Logic Guide", ref)
+        self.assertIn("btnHowtoOpenLogicGuide", ref)
         pro = (FE / "studio_pro_tabs.js").read_text(encoding="utf-8")
-        self.assertIn("Studio Handbook &amp; Logic Guide", pro)
-        self.assertIn("btnHowtoOpenLogicGuide", pro)
+        self.assertIn("createProTabReference", pro)
+        self.assertNotIn("Studio Handbook &amp; Logic Guide", pro)
 
     def test_shortcuts_use_in_place_modal(self):
         html = (FE / "index.html").read_text(encoding="utf-8")

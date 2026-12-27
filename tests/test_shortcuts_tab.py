@@ -20,13 +20,20 @@ class TestShortcutsTab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pro = read_pro_tabs_js()
-        start = cls.pro.index('pHowto.id = "tab-howto"')
-        end = cls.pro.index("bodyEl.appendChild(pHowto)", start)
-        cls.tab = cls.pro[start:end]
+        ref = read("modules/pro_tab_reference.js")
+        start = ref.index("howtoTab() {")
+        end = ref.index("    `;\n    },", start) + len("    `;\n    },")
+        cls.tab = ref[start:end]
 
     def test_tab_label_kept(self):
         self.assertIn("i18nKey: 'tab_howto'", read("modules/studio_segment_nav_core.js"))
         self.assertIn("Handbook & Shortcuts", read("modules/i18n.js"))
+
+    def test_monolith_no_longer_builds_howto_markup(self):
+        mono = read("studio_pro_tabs.js")
+        self.assertNotIn('pHowto.id = "tab-howto"', mono)
+        self.assertNotIn("bodyEl.appendChild(pHowto)", mono)
+        self.assertIn('appendProWorkspace("tab-howto", reference.howtoTab())', mono)
 
     def test_handbook_accurate_no_reserved_shortcuts(self):
         self.assertIn("Keyboard & Mouse Shortcuts", self.tab)

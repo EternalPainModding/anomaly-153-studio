@@ -240,8 +240,13 @@ class TestWiringPins(unittest.TestCase):
         # Wire connects/disconnects log through appendStudioLog (honest append):
         # 2 `if (window.appendStudioLog)` guards + 2 call sites.
         self.assertEqual(wire.count("window.appendStudioLog"), 4)
-        # Monolith retains its own appendStudioLog call sites.
-        self.assertEqual(pro.count("window.appendStudioLog"), 2)
+        # The monolith no longer carries the QA harness; it uses the injected
+        # rt.appendStudioLog in studio_web_qa.js (no raw fetch).
+        qa = (ROOT / "frontend" / "modules" / "studio_web_qa.js").read_text(
+            encoding="utf-8")
+        self.assertNotIn('fetch("/api/console_logs/append"', qa)
+        self.assertIn("rt.appendStudioLog", qa)
+        self.assertEqual(pro.count("window.appendStudioLog"), 0)
 
     def test_grass_revert_toasts_reason(self):
         seg = read("modules/studio_segment_nav_grass.js")
