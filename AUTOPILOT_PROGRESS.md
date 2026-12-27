@@ -1927,3 +1927,10 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
 
   Verification: python3 -m unittest discover -s tests -> 1757 OK
   (skipped=4); node --check -> OK; release gate STAGE 1 PASS.
+
+
+## [2026-12-27 12:40] Round 16 (end-to-end-ui-and-flows) — completed
+  - Particle Editor tab audit: the category dropdown is now populated from the loaded catalog (All + per-category counts) instead of staying on "not loaded yet".
+  - "Save Preview Preset" now disables while in flight, reads the response, reports backend/HTTP failures instead of claiming success, and re-enables the button.
+  - Catalog loading shows a loading line and is latest-wins so a stale slow failure cannot overwrite a newer result.
+  - Tests: tests/m23_particles_panel_node_test.js (18 checks), tests/test_m23_particles_panel.py; full unittest discover passes.

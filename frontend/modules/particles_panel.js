@@ -90,10 +90,39 @@ export function createStudioParticlesPanel(opts = {}) {
     });
   }
 
+  let loadToken = 0;
+
+  function populateCategorySelect() {
+    const catSel = getEl("ptCategorySelect");
+    if (!catSel) return;
+    const particles = Array.isArray(particlesData.particles) ? particlesData.particles : [];
+    const counts = {};
+    particles.forEach((p) => {
+      const name = (p && p.category) ? String(p.category) : "uncategorized";
+      counts[name] = (counts[name] || 0) + 1;
+    });
+    const names = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+    const prev = catSel.value;
+    catSel.innerHTML =
+      `<option value="">All categories (${particles.length})</option>`
+      + names.map((name) =>
+        `<option value="${escapeHtml(name)}">${escapeHtml(name)} (${counts[name]})</option>`
+      ).join("");
+    if (prev && Object.prototype.hasOwnProperty.call(counts, prev)) catSel.value = prev;
+    else catSel.value = "";
+  }
+
   async function loadCatalog() {
+    const token = ++loadToken;
+    const listEl = getEl("ptItemList");
+    if (listEl) {
+      listEl.innerHTML =
+        '<div class="list-item" style="color:#a3a49b;">Loading particle catalog…</div>';
+    }
     try {
       const res = await fetchJson(PT_PREVIEW_URL);
       const data = await res.json().catch(() => null);
+      if (token !== loadToken) return;
       // An ok:false body (e.g. a corrupt particles_index.json -> backend 500)
       // used to read as "no catalog in this build"; treat it as a failure.
       if (!res.ok || !data || data.ok === false || !Array.isArray(data.particles)) {
@@ -103,6 +132,7 @@ export function createStudioParticlesPanel(opts = {}) {
       if (data.custom_overrides_warning) {
         showToast(data.custom_overrides_warning, true);
       }
+      populateCategorySelect();
       renderSidebar();
       if (particlesData.particles && particlesData.particles[0]) {
         selectEffect(particlesData.particles[0]);
@@ -113,7 +143,6 @@ export function createStudioParticlesPanel(opts = {}) {
         const titleEl = getEl("ptActiveTitle");
         if (titleEl) titleEl.textContent =
           "Particle Preview — no catalog in this build";
-        const listEl = getEl("ptItemList");
         if (listEl) listEl.innerHTML =
           '<div class="list-item" style="color:#a3a49b;">No particle catalog (index/particles_index.json) in this build, so there are no effects to preview. This tab is a preview shell, not a particles.xr editor.</div>';
         const catSel = getEl("ptCategorySelect");
@@ -121,8 +150,8 @@ export function createStudioParticlesPanel(opts = {}) {
       }
       startCanvasLoop();
     } catch (e) {
+      if (token !== loadToken) return;
       console.error("Failed to load particles:", e);
-      const listEl = getEl("ptItemList");
       if (listEl) listEl.innerHTML =
         '<div class="list-item" style="color:#d29a86;">Particle catalog failed to load ('
         + escapeHtml(String((e && e.message) || e))
@@ -319,15 +348,20 @@ export function createStudioParticlesPanel(opts = {}) {
     });
 
     getEl("btnPtSave")?.addEventListener("click", async () => {
+      const st = getEl("ptSaveStatus");
       if (!selectedParticle) {
-        const st0 = getEl("ptSaveStatus");
-        if (st0) st0.textContent =
+        if (st) st.textContent =
           "Nothing to save: no particle effect selected (no catalog in this build).";
         return;
       }
-      const st = getEl("ptSaveStatus");
+      const saveBtn = getEl("btnPtSave");
+      if (saveBtn) saveBtn.disabled = true;
+      if (st) {
+        st.style.color = "#bdbcb2";
+        st.textContent = "Saving preview preset…";
+      }
       try {
-        await fetchJson("/api/save_particle", {
+        const res = await fetchJson("/api/save_particle", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -339,13 +373,33 @@ export function createStudioParticlesPanel(opts = {}) {
             color: ptConfig.color,
           }),
         });
+        const data = await (res && typeof res.json === "function"
+          ? res.json().catch(() => null)
+          : Promise.resolve(null));
+        if (!res || !res.ok || !data || data.ok === false) {
+          const detail = (data && (data.error || data.message_en))
+            || `HTTP ${res && res.status}`;
+          throw new Error(detail);
+        }
       } catch (e) {
-        if (st) st.textContent =
-          `Save failed: ${(e && e.message) || e} (preset not stored)`;
+        if (st) {
+          st.style.color = "#d29a86";
+          st.textContent =
+            `Save failed: ${(e && e.message) || e} (preset not stored)`;
+        }
+        if (showToast) showToast(`Save preset failed: ${(e && e.message) || e}`, true);
         return;
+      } finally {
+        if (saveBtn) saveBtn.disabled = false;
       }
-      if (st) st.textContent =
-        `Preview preset stored locally for ${selectedParticle.name} (JSON note on export; particles.xr unchanged, no in-game effect).`;
+      if (st) {
+        st.style.color = "#a9b287";
+        st.textContent =
+          `Preview preset stored locally for ${selectedParticle.name} (JSON note on export; particles.xr unchanged, no in-game effect).`;
+      }
+      if (showToast) {
+        showToast(`Saved preview preset for ${selectedParticle.name} (local only)`, false);
+      }
     });
   }
 

@@ -266,6 +266,117 @@ check("btnPtSave with no selected particle reports nothing to save", () => {
     "Nothing to save: no particle effect selected (no catalog in this build).");
 });
 
+check("loadCatalog populates the category dropdown with All + per-category counts", async () => {
+  reset();
+  const data = {
+    total: 3,
+    particles: [
+      { name: "anomaly_fire", category: "fire" },
+      { name: "anomaly_fire2", category: "fire" },
+      { name: "acid_cloud", category: "acid" },
+    ],
+  };
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async () => ({ ok: true, status: 200, json: async () => data }),
+  });
+  await p.loadCatalog();
+  const html = global.document.getElementById("ptCategorySelect").innerHTML;
+  assert.ok(html.includes("All categories (3)"), "missing All option: " + html);
+  assert.ok(html.includes("fire (2)"), "missing fire option: " + html);
+  assert.ok(html.includes("acid (1)"), "missing acid option: " + html);
+  assert.ok(!html.includes("not loaded yet"), "placeholder should be replaced: " + html);
+});
+
+check("btnPtSave posts the preset and reports success only on ok:true", async () => {
+  reset();
+  let sent = null;
+  const data = { total: 1, particles: [{ name: "anomaly_fire", category: "fire" }] };
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async (url, init) => {
+      if (url === "/api/particles") return { ok: true, status: 200, json: async () => data };
+      sent = { url, body: JSON.parse(init.body) };
+      return { ok: true, status: 200, json: async () => ({ ok: true, name: "anomaly_fire" }) };
+    },
+  });
+  await p.loadCatalog();
+  p.wireEvents();
+  await els["btnPtSave"]._listeners.click[0]({});
+  assert.strictEqual(sent.url, "/api/save_particle");
+  assert.strictEqual(sent.body.name, "anomaly_fire");
+  assert.strictEqual(els["btnPtSave"].disabled, false);
+  assert.ok(els["ptSaveStatus"].textContent.includes("stored locally"),
+    "expected success text: " + els["ptSaveStatus"].textContent);
+});
+
+check("btnPtSave surfaces backend ok:false errors instead of false success", async () => {
+  reset();
+  const data = { total: 1, particles: [{ name: "anomaly_fire", category: "fire" }] };
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async (url) => {
+      if (url === "/api/particles") return { ok: true, status: 200, json: async () => data };
+      return { ok: false, status: 500, json: async () => ({ ok: false, error: "store corrupt" }) };
+    },
+    showToast: () => {},
+  });
+  await p.loadCatalog();
+  p.wireEvents();
+  await els["btnPtSave"]._listeners.click[0]({});
+  const msg = els["ptSaveStatus"].textContent;
+  assert.ok(msg.includes("Save failed"), "expected failure text: " + msg);
+  assert.ok(msg.includes("store corrupt"), "expected backend detail: " + msg);
+  assert.ok(!msg.includes("stored locally"), "must not claim success: " + msg);
+  assert.strictEqual(els["btnPtSave"].disabled, false);
+});
+
+check("btnPtSave re-enables the button and reports network errors", async () => {
+  reset();
+  const data = { total: 1, particles: [{ name: "anomaly_fire", category: "fire" }] };
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async (url) => {
+      if (url === "/api/particles") return { ok: true, status: 200, json: async () => data };
+      throw new Error("offline");
+    },
+    showToast: () => {},
+  });
+  await p.loadCatalog();
+  p.wireEvents();
+  await els["btnPtSave"]._listeners.click[0]({});
+  assert.ok(els["ptSaveStatus"].textContent.includes("offline"));
+  assert.strictEqual(els["btnPtSave"].disabled, false);
+});
+
+check("loadCatalog is latest-wins: a slow stale failure cannot overwrite a newer success", async () => {
+  reset();
+  let resolveFirst;
+  const first = new Promise((r) => { resolveFirst = r; });
+  let call = 0;
+  const data = { total: 1, particles: [{ name: "acid_cloud", category: "acid" }] };
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async () => {
+      call += 1;
+      if (call === 1) {
+        await first;
+        return { ok: false, status: 500, json: async () => ({ ok: false }) };
+      }
+      return { ok: true, status: 200, json: async () => data };
+    },
+    studioBackendError: () => "HTTP 500",
+  });
+  const firstLoad = p.loadCatalog();
+  await p.loadCatalog();
+  resolveFirst();
+  await firstLoad;
+  assert.strictEqual(global.document.getElementById("ptActiveTitle").textContent,
+    "Particle Preview (approximation): acid_cloud");
+  assert.ok(!global.document.getElementById("ptItemList").innerHTML.includes("failed to load"),
+    "stale failure overwrote fresh catalog");
+});
+
 _chain.then(() => {
   if (failed === 0) {
     console.log(`PARTICLES_PANEL_NODE_TESTS_PASS ${passed}`);
