@@ -75,6 +75,10 @@ def run_preflight_check(
     # export_db0.py (export_project_to_db0, lines ~88-133).
     quest_edits_snapshot: Optional[Dict[str, Any]] = None
     spawn_check_state: Optional[Dict[str, Any]] = None
+    # The state the requested project actually ships: the active project's
+    # in-memory state, or a non-active project's own autosave (empty when it
+    # has none -- never the active project's state).
+    project_state: Dict[str, Any] = state
     if project != state_project:
         manifest_file = safe_join(projects_dir, project, "project.anomaly")
         if not manifest_file.is_file():
@@ -93,6 +97,7 @@ def run_preflight_check(
         state_file = safe_join(projects_dir, project, "autosave",
                                "state_latest.json")
         quest_edits_snapshot = {}
+        project_state = {}
         if state_file.is_file():
             try:
                 loaded_state = json.loads(
@@ -101,6 +106,7 @@ def run_preflight_check(
                     raise ValueError("autosave state is not an object")
                 quest_edits_snapshot = loaded_state.get("quest_edits") or {}
                 level = str(loaded_state.get("active_level") or level)
+                project_state = loaded_state
                 spawn_check_state = loaded_state
             except Exception as exc:
                 return {
@@ -131,7 +137,6 @@ def run_preflight_check(
     # project-scoped overrides, legacy edits, inline single node) so broken
     # new-format quests/graphs can never pass the gate.  No context ==
     # the exact legacy quest_edits-only gate.
-    gate_state = spawn_check_state if spawn_check_state is not None else state
     overrides_path = projects_dir.parent / "index" / "quests_custom_overrides.json"
     if quest_edits_snapshot is None:
         with _STATE_LOCK:
@@ -141,7 +146,7 @@ def run_preflight_check(
         quest_edits_snapshot = {}
     quest_report = _validate_quest_edits_for_export(
         quest_edits_snapshot,
-        state=gate_state,
+        state=project_state,
         project=project,
         overrides_path=overrides_path,
         single_quest_id=payload.get("single_quest_id"),
@@ -161,13 +166,12 @@ def run_preflight_check(
                 shutil.copytree(gd_dir, staging_gd, symlinks=True,
                                 dirs_exist_ok=True)
 
-            preflight_state = spawn_check_state if spawn_check_state is not None else state
             mod_name = str(payload.get("mod_name") or "Anomaly_Studio_Custom_Mod")
             try:
                 import export_collector  # deferred
                 ep = export_collector.collect_project_export_payload(
                     project=project,
-                    state=preflight_state,
+                    state=project_state,
                     projects_dir=projects_dir,
                     mod_name=mod_name,
                     level=level,
@@ -244,7 +248,9 @@ def run_preflight_check(
 
     # --- 5. Spawns: spawn/load check against the indexed Anomaly install
     try:
-        if spawn_check_state is None and state_was_explicit:
+        if project != state_project:
+            spawn_check_state = project_state
+        elif spawn_check_state is None and state_was_explicit:
             spawn_check_state = state
         if spawn_check_state is None:
             sr = run_spawn_and_load_check({"level": level})

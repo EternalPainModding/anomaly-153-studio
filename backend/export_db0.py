@@ -214,21 +214,25 @@ def export_project_to_db0(
             "project": project,
             "active_project": state_project,
         }
-    gate_state = state
+    # State used for both the export gate and the collector: the active
+    # project's in-memory state, or the non-active project's own autosave
+    # (never the active project's state, which would leak its graphs and
+    # dialogs into this export).
+    project_state = state
     if project != state_project:
         # Exporting a non-active project must use *its* autosave, not
         # the active project's in-memory quest edits (data leak).
         state_file = safe_join(projects_dir, project, "autosave",
                                "state_latest.json")
         quest_edits_snapshot = {}
-        gate_state = None
+        project_state = {}
         if state_file.is_file():
             try:
                 loaded_state = json.loads(state_file.read_text(encoding="utf-8"))
                 if not isinstance(loaded_state, dict):
                     raise ValueError("autosave state is not an object")
                 quest_edits_snapshot = loaded_state.get("quest_edits") or {}
-                gate_state = loaded_state
+                project_state = loaded_state
                 active_level = str(loaded_state.get("active_level")
                                    or active_level)
             except Exception as exc:
@@ -238,8 +242,6 @@ def export_project_to_db0(
                              f"corrupt ({type(exc).__name__}: {exc}); "
                              "export aborted",
                 }
-    if gate_state is None:
-        gate_state = state
     if not isinstance(quest_edits_snapshot, dict):
         quest_edits_snapshot = {}
 
@@ -249,7 +251,7 @@ def export_project_to_db0(
     # force=true.  No context == the exact legacy quest_edits-only gate.
     validation = _validate_quest_edits_for_export(
         quest_edits_snapshot,
-        state=gate_state,
+        state=project_state,
         project=project,
         overrides_path=projects_dir.parent
         / "index" / "quests_custom_overrides.json",
@@ -363,7 +365,7 @@ def export_project_to_db0(
 
         export_payload = export_collector.collect_project_export_payload(
             project=project,
-            state=state,
+            state=project_state,
             projects_dir=projects_dir,
             mod_name=mod_name,
             level=active_level,

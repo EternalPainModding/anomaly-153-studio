@@ -1680,3 +1680,28 @@ No code changed, no new tests added, nothing fabricated. M4.3 stays `[~]` (exter
 **Test fixes (honest, no weakened assertions):** `tests/test_shortcuts_tab.py` sliced the handbook tab from `modules/pro_tab_reference.js` `howtoTab()` (same token guarantees: implemented shortcuts listed, reserved v0.3 Q/L not active, no placeholder/Complete Handbook/Credits/Workflow Guide) plus new `test_monolith_no_longer_builds_howto_markup` keeping the monolith-gone assertion; `tests/pro_tabs_sources.py` `read_pro_tabs_js` now concatenates the five slice-27 modules so feature-source audits keep covering moved code; `test_audit_frontend.py`, `test_paket_al_honest_saves_loads.py`, `test_paket_ao_honest_placed_pick_grass.py`, `test_wave3_frontend_state.py`, `test_m36_handbook.py`, `tests/m36_handbook_node_test.js` repointed at the new modules keeping the same behavioural guarantees plus monolith-no-longer assertions.
 
 **Verification:** `node --check frontend/*.js frontend/modules/*.js` clean; all non-fixture `tests/*_node_test.js` pass (fixture-only `payload_decode_node_test.js` excluded per FEATURE_ROADMAP; m23_* pass: 12/8/8/6); `python3 -m unittest discover -s tests` -> **1723 ran, OK (skipped=4, 0 failed)** (baseline 1722 OK skipped=4; +1 monolith-gone test); `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]** exit 0. Browser smoke via the repo's studio-browser-check (Playwright chromium-1248, 3 runs, evidence /tmp/bc27*.json): **0 page / 0 console / 0 HTTP errors every run**; the extracted Handbook & Shortcuts pro tab (pro_tab_reference markup mounted by the thin shell, tabBtnHowto data-tab=howto rendered by pro_tab_nav) clicked + screenshot rendered in runs 1 and 3; check ok:false each run solely from tab-click/screenshot timeouts under SwiftShader load, flaky across runs (different tabs fail per run) and reproducing identically on the unmodified baseline as documented in prior rounds. Deferred-module-before-DOMContentLoaded ordering keeps the classic entrypoint seeing the module globals at call time.
+
+
+## Round 6 (self-review-recent-rounds) — export gate/collector state parity
+
+Reviewed the recent endless commits (`fff7c87`, `90a7069`, `724caa7`, `1e7e7f9`).
+Found and fixed a half-finished state fix in the round-3 export gate: when a
+non-active project was requested, the preflight/export gate loaded that
+project's autosave state, but the export collector still received the active
+project's in-memory state (`export_project_to_db0`), and both paths fell back
+to the active state when the non-active project had no autosave. Result: the
+gate and the shipped content could disagree, the active project's untagged
+legacy graphs could block another project's export, and the non-active
+project's own graphs/dialogs were not shipped.
+
+Fix: `export_project_to_db0` and `run_preflight_check` now derive one
+`project_state` (active in-memory state, or the non-active project's autosave,
+or `{}` when it has none) and use it consistently for the quest gate, the
+export collector, and the spawn check. Added 3 regression tests in
+`tests/test_export_gate_quest_sources.py` (active broken graph neither blocks
+nor leaks into a non-active export and its own task ships; non-active broken
+graph blocks the export with no archive written; non-active project without
+autosave ignores active state).
+
+Verification: `python3 -m unittest discover -s tests` -> 1726 ran, OK
+(skipped=4); node tests OK; `python3 cli/release_gate_check.py` -> STAGE 1 PASS.

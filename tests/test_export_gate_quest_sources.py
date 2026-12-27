@@ -338,6 +338,157 @@ class TestExportRoutesBlockNewSources(unittest.TestCase):
                              or list((root / "exports").glob("*.zip")))
 
 
+class TestNonActiveProjectExportState(unittest.TestCase):
+    """Regression: exporting/pre-flighting a non-active project must use
+    that project's own autosave state for both the quest gate and the
+    collector -- never the active project's in-memory state.  The active
+    project's graphs (including untagged legacy ones) must not block or
+    leak into another project's export."""
+
+    def _bundle_stub(self):
+        return {
+            "ok": True, "errors": [], "warnings": [], "written_files": [],
+            "spawn_override_levels": [], "spawn_override_count": 0,
+            "quest_item_count": 0, "quest_item_sections": [],
+            "missing_meshes": [], "ltx_override_count": 0,
+            "ltx_override_files": [],
+        }
+
+    def _export_non_active(self, root, projects_dir, active_state,
+                           project="other_proj"):
+        import export_db0
+        import db0_vfs
+        fake_vfs = type("VFS", (), {"total_archives": 0, "entries": {}})()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch(
+                "export_bundle.bundle_into_gamedata",
+                return_value=self._bundle_stub()))
+            stack.enter_context(patch(
+                "export_bundle.reference_validation",
+                return_value={"ok": True, "errors": [], "warnings": [],
+                              "typechecker": {}}))
+            stack.enter_context(patch.object(
+                db0_vfs, "get_global_vfs", return_value=fake_vfs))
+            stack.enter_context(patch.object(
+                export_service, "run_spawn_and_load_check",
+                return_value={"ok": True, "checks": [], "pass_count": 0,
+                              "warn_count": 0, "fail_count": 0}))
+            stack.enter_context(patch.object(
+                settings_service, "load_settings",
+                return_value={"active_project": active_state["project"],
+                              "anomaly_path": "", "mo2_path": ""}))
+            res = export_db0.export_project_to_db0(
+                {"project": project, "mod_name": "OtherMod",
+                 "archive_name": "other.db0", "deploy_target": "exports"},
+                state=active_state, projects_dir=projects_dir,
+                exports_dir=root / "exports")
+        return res
+
+    def _valid_graph(self, graph_id, task_id, project):
+        return {
+            "schema_version": "1.0.0", "kind": "quest", "graph_id": graph_id,
+            "_project": project,
+            "nodes": [{"id": task_id, "cond_0": "{=reward_money(100)}",
+                       "on_complete": "%=reward_money(1)%"}],
+            "edges": [],
+        }
+
+    def _broken_untagged_graph(self, graph_id="active_broken"):
+        return {
+            "schema_version": "1.0.0", "kind": "quest", "graph_id": graph_id,
+            "nodes": [{"id": "bad", "cond_0": "{=reward_money(100}%",
+                       "on_complete": "%=reward_money(1)%"}],
+            "edges": [],
+        }
+
+    def test_active_project_graph_does_not_block_or_leak_into_other_export(self):
+        from db0_vfs import read_db0_toc
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            projects_dir = root / "projects"
+            projects_dir.mkdir()
+            active_state = {
+                "project": "active_proj", "active_level": "l01_escape",
+                "quest_edits": {},
+                "graphs": {"quest:active_broken":
+                           self._broken_untagged_graph()},
+            }
+            other_state = {
+                "project": "other_proj", "active_level": "l01_escape",
+                "quest_edits": {},
+                "graphs": {"quest:other_graph": self._valid_graph(
+                    "other_graph", "other_task", "other_proj")},
+            }
+            _write_project(projects_dir, "active_proj", active_state)
+            _write_project(projects_dir, "other_proj", other_state)
+            _write_overrides(projects_dir, {})
+
+            pre = _preflight(projects_dir, active_state,
+                             {"project": "other_proj",
+                              "level": "l01_escape"})
+            self.assertTrue(pre["ok"], msg=json.dumps(pre)[:2000])
+
+            res = self._export_non_active(root, projects_dir, active_state)
+            self.assertTrue(res.get("ok"), msg=json.dumps(res)[:2000])
+            archives = list((root / "exports").glob("*.db0"))
+            self.assertEqual(len(archives), 1)
+            toc = read_db0_toc(str(archives[0]))
+            paths = [e.vfs_path for e in toc]
+            self.assertIn("configs/misc/task/tm_othermod.ltx", paths)
+
+    def test_other_project_broken_graph_blocks_export_route(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            projects_dir = root / "projects"
+            projects_dir.mkdir()
+            active_state = {
+                "project": "active_proj", "active_level": "l01_escape",
+                "quest_edits": {}, "graphs": {},
+            }
+            other_state = {
+                "project": "other_proj", "active_level": "l01_escape",
+                "quest_edits": {},
+                "graphs": {"quest:other_broken": {
+                    "schema_version": "1.0.0", "kind": "quest",
+                    "graph_id": "other_broken", "_project": "other_proj",
+                    "nodes": [{"id": "bad",
+                               "cond_0": "{=reward_money(100}%",
+                               "on_complete": "%=reward_money(1)%"}],
+                    "edges": [],
+                }},
+            }
+            _write_project(projects_dir, "active_proj", active_state)
+            _write_project(projects_dir, "other_proj", other_state)
+            _write_overrides(projects_dir, {})
+            res = self._export_non_active(root, projects_dir, active_state)
+            self.assertFalse(res.get("ok"))
+            self.assertEqual(res.get("code"), "EXPORT_VALIDATION_FAILED")
+            self.assertFalse(list((root / "exports").glob("*.db0")))
+
+    def test_other_project_without_autosave_ignores_active_state(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            projects_dir = root / "projects"
+            projects_dir.mkdir()
+            active_state = {
+                "project": "active_proj", "active_level": "l01_escape",
+                "quest_edits": {},
+                "graphs": {"quest:active_broken":
+                           self._broken_untagged_graph()},
+            }
+            # Manifest only: the other project has never been saved.
+            proj = projects_dir / "other_proj"
+            proj.mkdir(parents=True)
+            (proj / "project.anomaly").write_text("{}", encoding="utf-8")
+            _write_overrides(projects_dir, {})
+            pre = _preflight(projects_dir, active_state,
+                             {"project": "other_proj",
+                              "level": "l01_escape"})
+            self.assertTrue(pre["ok"], msg=json.dumps(pre)[:2000])
+            res = self._export_non_active(root, projects_dir, active_state)
+            self.assertTrue(res.get("ok"), msg=json.dumps(res)[:2000])
+
+
 class TestPreflightRouteBlocksNewSources(unittest.TestCase):
     """Live POST /api/preflight must block broken new-format sources."""
 
