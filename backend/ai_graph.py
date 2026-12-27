@@ -11,6 +11,7 @@ import logging
 import math
 import struct
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -20,6 +21,10 @@ from studio_context import INDEX_DIR, STUDIO_DIR, resolve_level_dir  # noqa: E40
 logger = logging.getLogger(__name__)
 
 MEM_AI_RAW_CACHE = {}
+# Request handlers and placement workers read/clear this cache from
+# parallel threads; protect it and key entries by file identity.
+_AI_CACHE_LOCK = threading.RLock()
+_GVID_LOCK = threading.RLock()
 
 MAX_LEVEL_AI_BYTES = 512 * 1024 * 1024
 MAX_AI_VERTICES = 10_000_000
@@ -81,22 +86,29 @@ def _get_level_ai_raw(level_name: str, addon_id: str = None):
     ai_path = resolve_level_dir(level_name, addon_id) / "level.ai"
     if not ai_path.is_file():
         return None
-    key = str(ai_path)
-    if key in MEM_AI_RAW_CACHE:
-        return MEM_AI_RAW_CACHE[key]
     try:
-        if ai_path.stat().st_size > MAX_LEVEL_AI_BYTES:
-            return None
+        st = ai_path.stat()
     except OSError:
         return None
+    if st.st_size > MAX_LEVEL_AI_BYTES:
+        return None
+    # Path-only keys served stale navigation data after a level.ai was
+    # replaced in place (regenerated/re-mounted addon).  Include mtime
+    # and size so a changed file always re-reads.
+    key = (str(ai_path), st.st_mtime_ns, st.st_size)
+    with _AI_CACHE_LOCK:
+        cached = MEM_AI_RAW_CACHE.get(key)
+    if cached is not None:
+        return cached
     data = ai_path.read_bytes()
     if len(data) > MAX_LEVEL_AI_BYTES:
         return None
     if len(data) < 56:
         return None
-    if len(MEM_AI_RAW_CACHE) >= 8:
-        MEM_AI_RAW_CACHE.clear()
-    MEM_AI_RAW_CACHE[key] = data
+    with _AI_CACHE_LOCK:
+        if len(MEM_AI_RAW_CACHE) >= 8:
+            MEM_AI_RAW_CACHE.clear()
+        MEM_AI_RAW_CACHE[key] = data
     return data
 
 
@@ -179,6 +191,13 @@ def _valid_gvid_vert(v) -> bool:
 
 
 def lookup_exact_game_vertex_id(level_name: str, qx: float, qy: float, qz: float) -> dict:
+    global _GAME_GRAPH_GVID_CACHE, _GAME_GRAPH_GVID_STATUS
+    with _GVID_LOCK:
+        return _lookup_exact_game_vertex_id_locked(level_name, qx, qy, qz)
+
+
+def _lookup_exact_game_vertex_id_locked(level_name: str, qx: float,
+                                        qy: float, qz: float) -> dict:
     global _GAME_GRAPH_GVID_CACHE, _GAME_GRAPH_GVID_STATUS
     if _GAME_GRAPH_GVID_CACHE is None:
         gg_path = (STUDIO_DIR / "index" / "game_graph_gvids.json") if (STUDIO_DIR / "index" / "game_graph_gvids.json").is_file() else (INDEX_DIR / "game_graph_gvids.json")
@@ -341,9 +360,11 @@ def find_nearest_ai_node(level_name: str, qx: float, qy: float, qz: float, addon
 
 def invalidate_ai_graph_caches() -> None:
     global _GAME_GRAPH_GVID_CACHE, _GAME_GRAPH_GVID_STATUS
-    MEM_AI_RAW_CACHE.clear()
-    _GAME_GRAPH_GVID_CACHE = None
-    _GAME_GRAPH_GVID_STATUS = "not_loaded"
+    with _AI_CACHE_LOCK:
+        MEM_AI_RAW_CACHE.clear()
+    with _GVID_LOCK:
+        _GAME_GRAPH_GVID_CACHE = None
+        _GAME_GRAPH_GVID_STATUS = "not_loaded"
 
 
 from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402

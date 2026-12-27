@@ -12,6 +12,7 @@ import os
 import tempfile
 import struct
 import sys
+import threading
 from pathlib import Path
 
 try:
@@ -31,6 +32,9 @@ from studio_context import (  # noqa: E402
 )
 
 MEM_TEX_CACHE = {}
+# Shared by geometry/atlas workers; all in-memory texture maps are
+# lock-guarded so concurrent page builds cannot corrupt an eviction.
+_TEX_CACHE_LOCK = threading.RLock()
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +144,7 @@ THM_FLAG_HAS_ALPHA = 1 << 25
 THM_FLAG_BUMP_DETAIL = 1 << 26
 _MAX_THM_BYTES = 1024 * 1024
 _THM_CACHE = {}
+_THM_CACHE_SENTINEL = object()
 
 
 def resolve_thm_path(tex_rel: str, level_name: str = None) -> Path | None:
@@ -231,8 +236,10 @@ def read_thm_params(tex_rel: str, level_name: str = None) -> dict | None:
     if not clean:
         return None
     key = f"{level_name or ''}:{clean.lower()}"
-    if key in _THM_CACHE:
-        return _THM_CACHE[key]
+    with _TEX_CACHE_LOCK:
+        cached = _THM_CACHE.get(key, _THM_CACHE_SENTINEL)
+    if cached is not _THM_CACHE_SENTINEL:
+        return cached
     result = None
     path = resolve_thm_path(clean, level_name)
     if path is not None:
@@ -241,8 +248,9 @@ def read_thm_params(tex_rel: str, level_name: str = None) -> dict | None:
                 result = parse_thm_params(path.read_bytes())
         except OSError:
             logger.warning(".thm read failed for %s", path, exc_info=True)
-    if len(_THM_CACHE) < 4096:
-        _THM_CACHE[key] = result
+    with _TEX_CACHE_LOCK:
+        if len(_THM_CACHE) < 4096:
+            _THM_CACHE[key] = result
     return result
 
 
@@ -368,8 +376,10 @@ def load_texture_bytes(tex_rel: str, level_name: str = None) -> tuple[bytes, str
     except OSError:
         identity = str(dds_path)
     cache_key = "tex:" + hashlib.sha1(identity.encode()).hexdigest()
-    if cache_key in MEM_TEX_CACHE:
-        return MEM_TEX_CACHE[cache_key]
+    with _TEX_CACHE_LOCK:
+        cached = MEM_TEX_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
 
     clean = normalize_tex_rel(tex_rel)
     safe_name = sanitize_component(clean.replace("/", "_"))
@@ -378,8 +388,9 @@ def load_texture_bytes(tex_rel: str, level_name: str = None) -> tuple[bytes, str
         data = disk_cache.read_bytes()
         if _png_bytes_ok(data):
             res = (data, "image/png")
-            if len(MEM_TEX_CACHE) < 256:
-                MEM_TEX_CACHE[cache_key] = res
+            with _TEX_CACHE_LOCK:
+                if len(MEM_TEX_CACHE) < 256:
+                    MEM_TEX_CACHE[cache_key] = res
             return res
         # Truncated/corrupt cache file (non-atomic writes used to leave
         # these behind) -- regenerate instead of serving it forever.
@@ -437,8 +448,9 @@ def load_texture_bytes(tex_rel: str, level_name: str = None) -> tuple[bytes, str
             logger.warning("Texture disk-cache write failed for %s",
                            disk_cache, exc_info=True)
         res = (data, "image/png")
-        if len(MEM_TEX_CACHE) < 256:
-            MEM_TEX_CACHE[cache_key] = res
+        with _TEX_CACHE_LOCK:
+            if len(MEM_TEX_CACHE) < 256:
+                MEM_TEX_CACHE[cache_key] = res
         return res
     except Exception:
         # Paket AQ: decode failure was silent (plain/missing
@@ -706,9 +718,10 @@ def terrain_texture_set(level_name: str) -> dict | None:
 
 
 def invalidate_texture_caches() -> None:
-    MEM_TEX_CACHE.clear()
-    MEM_TERRAIN_RGBA_CACHE.clear()
-    _THM_CACHE.clear()
+    with _TEX_CACHE_LOCK:
+        MEM_TEX_CACHE.clear()
+        MEM_TERRAIN_RGBA_CACHE.clear()
+        _THM_CACHE.clear()
 
 
 from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402

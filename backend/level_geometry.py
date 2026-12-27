@@ -14,6 +14,7 @@ import logging
 import math
 import os
 import struct
+import hashlib
 import sys
 import threading
 from pathlib import Path
@@ -59,6 +60,10 @@ from texture_pipeline import (  # noqa: E402
 # ~230 MB (promzona measured), so the old "max 4 entries, then clear
 # everything" rule could pin ~1 GB and threw away warm levels.
 MEM_LEVEL_GEOM_CACHE = OrderedDict()
+# Same concurrency contract as the cform payload cache: handlers and
+# atlas page builds touch these maps from worker threads, so every
+# OrderedDict/dict read-modify-write is lock-guarded.
+_GEOM_CACHE_LOCK = threading.RLock()
 MEM_LEVEL_GEOM_TEX_LIST = {}
 # Per-level atlas-cap accounting so dropped textures are reported
 # honestly instead of silently missing from the 3D view.
@@ -132,10 +137,11 @@ def geom_cache_get(level_name: str) -> bytes | None:
     key = _level_geom_cache_key(level_name)
     if key is None:
         return None
-    payload = MEM_LEVEL_GEOM_CACHE.get(key)
-    if payload is not None:
-        MEM_LEVEL_GEOM_CACHE.move_to_end(key)
-    return payload
+    with _GEOM_CACHE_LOCK:
+        payload = MEM_LEVEL_GEOM_CACHE.get(key)
+        if payload is not None:
+            MEM_LEVEL_GEOM_CACHE.move_to_end(key)
+        return payload
 
 
 def geom_cache_put(level_name: str, payload: bytes,
@@ -147,20 +153,22 @@ def geom_cache_put(level_name: str, payload: bytes,
     key = _level_geom_cache_key(level_name)
     if key is None:
         return False
-    if len(payload) > budget:
-        MEM_LEVEL_GEOM_CACHE.pop(key, None)
-        return False
-    MEM_LEVEL_GEOM_CACHE[key] = payload
-    MEM_LEVEL_GEOM_CACHE.move_to_end(key)
-    total = sum(len(p) for p in MEM_LEVEL_GEOM_CACHE.values())
-    while total > budget and len(MEM_LEVEL_GEOM_CACHE) > 1:
-        _, evicted = MEM_LEVEL_GEOM_CACHE.popitem(last=False)
-        total -= len(evicted)
-    return True
+    with _GEOM_CACHE_LOCK:
+        if len(payload) > budget:
+            MEM_LEVEL_GEOM_CACHE.pop(key, None)
+            return False
+        MEM_LEVEL_GEOM_CACHE[key] = payload
+        MEM_LEVEL_GEOM_CACHE.move_to_end(key)
+        total = sum(len(p) for p in MEM_LEVEL_GEOM_CACHE.values())
+        while total > budget and len(MEM_LEVEL_GEOM_CACHE) > 1:
+            _, evicted = MEM_LEVEL_GEOM_CACHE.popitem(last=False)
+            total -= len(evicted)
+        return True
 
 
 def geom_cache_bytes() -> int:
-    return sum(len(p) for p in MEM_LEVEL_GEOM_CACHE.values())
+    with _GEOM_CACHE_LOCK:
+        return sum(len(p) for p in MEM_LEVEL_GEOM_CACHE.values())
 
 logger = logging.getLogger(__name__)
 
@@ -618,20 +626,23 @@ def load_level_geom_binary_payload(level_name: str) -> bytes | None:
                     all_draws.append(_GeomDrawSpec(g[0], g[1], g[2], g[3], g[4], g[5], t_idx % ATLAS_PAGE_TILES, 0, zero_xform))
             is_alpha = is_alpha_texture(tex, level_name)
             groups_meta.append({"tex": tex, "start": grp_start_idx, "count": grp_i, "tile_idx": t_idx, "page": t_idx // ATLAS_PAGE_TILES, "alpha": is_alpha, "draws": draws_meta})
-        MEM_LEVEL_GEOM_TEX_LIST[level_name] = ordered_tex[:ATLAS_TILE_CAP]
+        with _GEOM_CACHE_LOCK:
+            MEM_LEVEL_GEOM_TEX_LIST[level_name] = ordered_tex[:ATLAS_TILE_CAP]
         dropped_tex = ordered_tex[ATLAS_TILE_CAP:]
         dropped_idx = sum(sum(g[5] for g in buckets[t]) for t in dropped_tex)
         kept = min(len(ordered_tex), ATLAS_TILE_CAP)
-        MEM_LEVEL_GEOM_TEX_STATS[level_name] = {
-            "textures_total": len(ordered_tex),
-            "textures_kept": kept,
-            "textures_dropped": len(dropped_tex),
-            "dropped_indices": dropped_idx + cap_dropped_indices,
-            "cap_dropped_draws": cap_dropped_draws,
-            "cap_dropped_indices": cap_dropped_indices,
-            "atlas_tile_cap": ATLAS_TILE_CAP,
-            "atlas_pages": (kept + ATLAS_PAGE_TILES - 1) // ATLAS_PAGE_TILES,
-        }
+        with _GEOM_CACHE_LOCK:
+            MEM_LEVEL_GEOM_TEX_STATS[level_name] = {
+                "textures_total": len(ordered_tex),
+                "textures_kept": kept,
+                "textures_dropped": len(dropped_tex),
+                "dropped_indices": dropped_idx + cap_dropped_indices,
+                "cap_dropped_draws": cap_dropped_draws,
+                "cap_dropped_indices": cap_dropped_indices,
+                "atlas_tile_cap": ATLAS_TILE_CAP,
+                "atlas_pages": (kept + ATLAS_PAGE_TILES - 1)
+                // ATLAS_PAGE_TILES,
+            }
         if dropped_tex:
             logger.warning(
                 "level.geom atlas cap for %s: %d of %d textures kept, "
@@ -807,6 +818,30 @@ def _atlas_mount_token() -> str:
     return "nomount"
 
 
+def _level_source_token(level_name: str) -> str:
+    """Short identity of the level/level.geom files behind an atlas.
+
+    The mount token alone is not enough: a loose level file can be
+    replaced in place (same path and mount) while the atlas page keeps
+    serving textures decoded from the old geometry.  Hash path, mtime
+    and size of the two source files so the disk cache rebuilds."""
+    try:
+        lvl_dir = resolve_level_dir(level_name)
+        parts = [str(lvl_dir)]
+        for name in ("level", "level.geom"):
+            fp = lvl_dir / name
+            try:
+                st = fp.stat()
+                parts.append(f"{name}:{st.st_mtime_ns}:{st.st_size}")
+            except OSError:
+                parts.append(f"{name}:missing")
+        return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:12]
+    except Exception:
+        logger.warning("level source token unavailable for %s",
+                       level_name, exc_info=True)
+        return "nosrc"
+
+
 def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, str] | None:
     """Build one 4096x4096 16x16 atlas page (256 DDS textures).
 
@@ -822,10 +857,17 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
     if not isinstance(page, int) or page < 0 or page >= ATLAS_MAX_PAGES:
         return None
     mount_token = _atlas_mount_token()
-    cache_key = f"level_geom_atlas_v13:{mount_token}:{level_name}:{page}"
-    if cache_key in MEM_TEX_CACHE:
-        return MEM_TEX_CACHE[cache_key]
-    disk_cache = TEXTURE_CACHE_DIR / f"level_geom_atlas_v13_{mount_token}_{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}_p{page}.png"
+    source_token = _level_source_token(level_name)
+    cache_key = (f"level_geom_atlas_v13:{mount_token}:{level_name}:"
+                 f"{page}:{source_token}")
+    with _GEOM_CACHE_LOCK:
+        cached_res = MEM_TEX_CACHE.get(cache_key)
+    if cached_res is not None:
+        return cached_res
+    disk_cache = TEXTURE_CACHE_DIR / (
+        f"level_geom_atlas_v13_{mount_token}_"
+        f"{sanitize_component(str(level_name).replace(':', '_'), fallback='level')}"
+        f"_p{page}_{source_token}.png")
     stats_sidecar = disk_cache.with_suffix(".stats.json")
     if disk_cache.is_file() and disk_cache.stat().st_size <= MAX_ATLAS_DDS_BYTES:
         data = disk_cache.read_bytes()
@@ -835,24 +877,30 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
             # even for a checker-filled atlas.
             try:
                 saved = json.loads(stats_sidecar.read_text(encoding="utf-8"))
-                stats = MEM_LEVEL_GEOM_TEX_STATS.setdefault(level_name, {})
-                by_page = stats.setdefault("atlas_missing_by_page", {})
-                by_page[page] = int(saved.get("missing", 0))
-                stats["atlas_missing"] = sum(by_page.values())
-                stats["atlas_tiles_built"] = int(
-                    saved.get("tiles_built", stats.get("atlas_tiles_built", 0)))
+                with _GEOM_CACHE_LOCK:
+                    stats = MEM_LEVEL_GEOM_TEX_STATS.setdefault(level_name, {})
+                    by_page = stats.setdefault("atlas_missing_by_page", {})
+                    by_page[page] = int(saved.get("missing", 0))
+                    stats["atlas_missing"] = sum(by_page.values())
+                    stats["atlas_tiles_built"] = int(
+                        saved.get("tiles_built",
+                                  stats.get("atlas_tiles_built", 0)))
             except Exception:
                 logger.warning(
                     "Atlas stats sidecar unreadable for %s; missing "
                     "count unknown for cached page", disk_cache)
             res = (data, "image/png")
-            if len(MEM_TEX_CACHE) < 256:
-                MEM_TEX_CACHE[cache_key] = res
+            with _GEOM_CACHE_LOCK:
+                if len(MEM_TEX_CACHE) < 256:
+                    MEM_TEX_CACHE[cache_key] = res
             return res
     try:
-        if level_name not in MEM_LEVEL_GEOM_TEX_LIST:
+        with _GEOM_CACHE_LOCK:
+            have_tex_list = level_name in MEM_LEVEL_GEOM_TEX_LIST
+        if not have_tex_list:
             load_level_geom_binary_payload(level_name)
-        tex_list = MEM_LEVEL_GEOM_TEX_LIST.get(level_name, [])
+        with _GEOM_CACHE_LOCK:
+            tex_list = list(MEM_LEVEL_GEOM_TEX_LIST.get(level_name, []))
         tex_list = tex_list[page * ATLAS_PAGE_TILES:(page + 1) * ATLAS_PAGE_TILES]
         if not tex_list:
             return None
@@ -882,25 +930,28 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
                 missing += 1
                 atlas.paste(missing_tile,
                             ((idx & 15) * TILE, (idx >> 4) * TILE))
-        stats = MEM_LEVEL_GEOM_TEX_STATS.setdefault(level_name, {})
-        by_page = stats.setdefault("atlas_missing_by_page", {})
-        by_page[page] = missing
-        stats["atlas_missing"] = sum(by_page.values())
-        stats["atlas_tiles_built"] = sum(
-            min(ATLAS_PAGE_TILES,
-                max(0, len(MEM_LEVEL_GEOM_TEX_LIST.get(level_name, []))
-                    - pg * ATLAS_PAGE_TILES))
-            for pg in by_page)
+        with _GEOM_CACHE_LOCK:
+            stats = MEM_LEVEL_GEOM_TEX_STATS.setdefault(level_name, {})
+            by_page = stats.setdefault("atlas_missing_by_page", {})
+            by_page[page] = missing
+            stats["atlas_missing"] = sum(by_page.values())
+            tex_total = len(MEM_LEVEL_GEOM_TEX_LIST.get(level_name, []))
+            stats["atlas_tiles_built"] = sum(
+                min(ATLAS_PAGE_TILES,
+                    max(0, tex_total - pg * ATLAS_PAGE_TILES))
+                for pg in by_page)
         buf = io.BytesIO()
         atlas.save(buf, format="PNG", compress_level=2)
         png_bytes = buf.getvalue()
         try:
             TEXTURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
             _atomic_write(disk_cache, png_bytes)
+            with _GEOM_CACHE_LOCK:
+                tiles_built = MEM_LEVEL_GEOM_TEX_STATS.get(
+                    level_name, {}).get("atlas_tiles_built", 0)
             _atomic_write(stats_sidecar, json.dumps({
                 "missing": missing,
-                "tiles_built": MEM_LEVEL_GEOM_TEX_STATS.get(
-                    level_name, {}).get("atlas_tiles_built", 0),
+                "tiles_built": tiles_built,
             }).encode("utf-8"))
         except Exception:
             # Paket AQ: was silent; atlas still served from RAM
@@ -908,8 +959,9 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
             logger.warning("Atlas disk-cache write failed for %s",
                            disk_cache, exc_info=True)
         res = (png_bytes, "image/png")
-        if len(MEM_TEX_CACHE) < 256:
-            MEM_TEX_CACHE[cache_key] = res
+        with _GEOM_CACHE_LOCK:
+            if len(MEM_TEX_CACHE) < 256:
+                MEM_TEX_CACHE[cache_key] = res
         return res
     except Exception:
         logger.exception("build_level_geom_atlas_png failed for %s", level_name)
@@ -917,9 +969,10 @@ def build_level_geom_atlas_png(level_name: str, page: int = 0) -> tuple[bytes, s
 
 
 def invalidate_level_geometry_caches() -> None:
-    MEM_LEVEL_GEOM_CACHE.clear()
-    MEM_LEVEL_GEOM_TEX_LIST.clear()
-    MEM_LEVEL_GEOM_TEX_STATS.clear()
+    with _GEOM_CACHE_LOCK:
+        MEM_LEVEL_GEOM_CACHE.clear()
+        MEM_LEVEL_GEOM_TEX_LIST.clear()
+        MEM_LEVEL_GEOM_TEX_STATS.clear()
 
 
 from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402

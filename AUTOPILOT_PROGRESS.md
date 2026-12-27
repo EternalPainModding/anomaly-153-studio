@@ -1705,3 +1705,33 @@ autosave ignores active state).
 
 Verification: `python3 -m unittest discover -s tests` -> 1726 ran, OK
 (skipped=4); node tests OK; `python3 cli/release_gate_check.py` -> STAGE 1 PASS.
+
+## Round 7 (deep-subsystem-hardening) — level asset cache concurrency and freshness
+
+Theme: mounted level asset cache subsystem (level geometry, CFORM,
+AI graph, texture/atlas caches).
+
+Root causes fixed:
+- Shared OrderedDict/dict caches (`MEM_LEVEL_GEOM_CACHE`,
+  `MEM_CFORM_CACHE`, `MEM_LEVEL_GEOM_TEX_LIST/STATS`, `MEM_TEX_CACHE`,
+  `_THM_CACHE`, `MEM_AI_RAW_CACHE`) were read-modify-written without
+  locks. Concurrent request/atlas workers could hit `KeyError` on
+  `move_to_end`, `RuntimeError: dictionary changed size during
+  iteration` in LRU byte sums/stats sums, or lose stats updates.
+  All mutations now use module-level RLocks.
+- `MEM_AI_RAW_CACHE` was keyed only by path, so replacing `level.ai`
+  in place (regenerated level / remounted addon) served stale
+  navigation data. Entries are keyed by (path, mtime_ns, size).
+- The atlas disk/RAM cache key used only mount token + level + page;
+  a changed `level`/`level.geom` under the same mount served a stale
+  page. Added `_level_source_token()` (hash of level/level.geom path,
+  mtime, size) to the cache key.
+
+Tests: `tests/test_level_asset_cache_concurrency.py` (6 tests:
+multi-thread stress on geom/cform/THM caches with invalidation races,
+AI raw cache invalidation on same-size rewrite and key identity,
+level source token changes with file identity).
+
+Verification: `python3 -m unittest discover -s tests` -> 1732 ran,
+OK (skipped=4, 0 failed); `python3 cli/release_gate_check.py` ->
+STAGE 1 PASS.

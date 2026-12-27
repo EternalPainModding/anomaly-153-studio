@@ -13,6 +13,7 @@ import math
 import os
 import struct
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -36,31 +37,39 @@ MAX_CFORM_FACES = 24_000_000
 # stale data; settings/hot-reload invalidation clears it too.
 MEM_CFORM_CACHE = OrderedDict()
 MAX_CFORM_CACHE_BYTES = 384 * 1024 * 1024
+# Request handlers and bundled geometry/atlas workers run in parallel
+# threads; an OrderedDict LRU get+move_to_end or a sum() over values
+# while another thread inserts/evicts raises KeyError / "dictionary
+# changed size during iteration".  Serialize all cache mutations.
+_CFORM_CACHE_LOCK = threading.RLock()
 
 
 def cform_cache_get(key) -> bytes | None:
-    payload = MEM_CFORM_CACHE.get(key)
-    if payload is not None:
-        MEM_CFORM_CACHE.move_to_end(key)
-    return payload
+    with _CFORM_CACHE_LOCK:
+        payload = MEM_CFORM_CACHE.get(key)
+        if payload is not None:
+            MEM_CFORM_CACHE.move_to_end(key)
+        return payload
 
 
 def cform_cache_put(key, payload: bytes,
                     budget: int = MAX_CFORM_CACHE_BYTES) -> bool:
-    if len(payload) > budget:
-        MEM_CFORM_CACHE.pop(key, None)
-        return False
-    MEM_CFORM_CACHE[key] = payload
-    MEM_CFORM_CACHE.move_to_end(key)
-    total = sum(len(p) for p in MEM_CFORM_CACHE.values())
-    while total > budget and len(MEM_CFORM_CACHE) > 1:
-        _, evicted = MEM_CFORM_CACHE.popitem(last=False)
-        total -= len(evicted)
-    return True
+    with _CFORM_CACHE_LOCK:
+        if len(payload) > budget:
+            MEM_CFORM_CACHE.pop(key, None)
+            return False
+        MEM_CFORM_CACHE[key] = payload
+        MEM_CFORM_CACHE.move_to_end(key)
+        total = sum(len(p) for p in MEM_CFORM_CACHE.values())
+        while total > budget and len(MEM_CFORM_CACHE) > 1:
+            _, evicted = MEM_CFORM_CACHE.popitem(last=False)
+            total -= len(evicted)
+        return True
 
 
 def invalidate_cform_cache() -> None:
-    MEM_CFORM_CACHE.clear()
+    with _CFORM_CACHE_LOCK:
+        MEM_CFORM_CACHE.clear()
 
 
 class _GeomDrawSpec(ctypes.Structure):
