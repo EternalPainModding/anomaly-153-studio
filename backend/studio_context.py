@@ -236,11 +236,8 @@ def merged_levels_summary():
     return merged
 
 
-# Loose level-file markers that make an unpacked / hermetic installation
-# count as mounted even when there are no packed .db0 archives.
-_LOOSE_LEVEL_MARKERS = ("level.cform", "level.ai", "level.geom", "level")
-
-
+# Loose level-file markers shared with db0_vfs.discover_levels: an unpacked /
+# hermetic installation counts as mounted even with no packed .db0 archives.
 def _mounted_db0_vfs_has_game_data() -> bool:
     """True when packed .db0 archives are indexed with a non-empty VFS,
     or when loose gamedata (hermetic fixture / unpacked install) is present.
@@ -255,14 +252,7 @@ def _mounted_db0_vfs_has_game_data() -> bool:
         entries = getattr(vfs, "entries", None) or {}
         if archives > 0 and len(entries) > 0:
             return True
-        anomaly_path = getattr(vfs, "anomaly_path", "") or ""
-        if anomaly_path:
-            loose_root = Path(anomaly_path) / "gamedata" / "levels"
-            if loose_root.is_dir():
-                for child in loose_root.iterdir():
-                    if child.is_dir() and not child.is_symlink():
-                        if any((child / m).is_file() for m in _LOOSE_LEVEL_MARKERS):
-                            return True
+        return bool(db0_vfs.loose_level_dirs(vfs))
     except Exception:
         logger.warning("Could not read global .db0 VFS for addons status",
                        exc_info=True)

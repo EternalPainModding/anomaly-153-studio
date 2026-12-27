@@ -135,6 +135,40 @@ async function assertActiveWorkspaceHasContent(page, tabLabel) {
   }
 }
 
+/**
+ * Real Playwright click that survives headless-Chromium/SwiftShader stalls.
+ *
+ * Exact root cause of the old `locator.click({ timeout: 3000 })` timeouts
+ * ("waiting for element to be visible, enabled and stable"): under SwiftShader
+ * software WebGL the compositor intermittently stops producing frames for
+ * multi-second bursts (measured 1-3.5 s frame gaps while the main thread sits
+ * idle, 57 dropped frames in 20 s), which starves requestAnimationFrame.
+ * Playwright's actionability stability probe is rAF-driven and needs two
+ * consecutive identical bounding boxes, so during such a stall the click aborts
+ * on its timeout even though the tab element itself never moves (the nav tabs
+ * carry no animations and keep a constant rect). The old workaround clicked via
+ * page.evaluate, which skips those actionability checks entirely; this helper
+ * keeps them: every attempt runs the full visible/enabled/stable/hit-target
+ * checks on a freshly resolved element, and only a stalled attempt is retried
+ * after a pause. No fake mocks, no skipped real checks.
+ */
+async function clickReal(page, locator, { perAttemptMs = 10000, attempts = 3 } = {}) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      await locator.click({ timeout: perAttemptMs });
+      return;
+    } catch (err) {
+      lastError = err;
+      const text = `${err.name || ''} ${err.message || ''}`;
+      const transient = /timeout|stable/i.test(text);
+      if (!transient || attempt === attempts) break;
+      await page.waitForTimeout(500 * attempt);
+    }
+  }
+  throw lastError;
+}
+
 fs.mkdirSync(OUT_DIR, { recursive: true });
 for (const f of fs.readdirSync(OUT_DIR)) {
   if (f.endsWith('.png')) fs.unlinkSync(path.join(OUT_DIR, f));
@@ -626,7 +660,7 @@ try {
     const closeSettingsBtn = page.locator('#btnCloseSettingsModal');
     try {
       await closeSettingsBtn.waitFor({ state: 'visible', timeout: 8000 });
-      await closeSettingsBtn.click({ timeout: 3000 });
+      await clickReal(page, closeSettingsBtn, { perAttemptMs: 6000, attempts: 2 });
       await closeSettingsBtn.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
     } catch {}
     await page.addStyleTag({ content: '#v010SettingsModal{display:none !important}' }).catch(() => {});
@@ -693,19 +727,9 @@ try {
       if (await el.isVisible()) {
         const label = ((await el.innerText().catch(() => '')) || `tab_${i}`).trim().slice(0, 30);
         try {
-          // DOM click via evaluate: the nav strip is animated and
-          // locator.click() times out on "stability" under headless
-          // SwiftShader.  The tab assertions still run afterward.
-          const clicked = await page.evaluate(({ sel, idx }) => {
-            const els = document.querySelectorAll(sel);
-            const el = els[idx];
-            if (!el) return false;
-            el.click();
-            return true;
-          }, { sel: tabSelectors, idx: i });
-          if (!clicked) {
-            throw new Error(`could not DOM-click tab index ${i}`);
-          }
+          // Real Playwright click with stall-tolerant retries (see clickReal):
+          // full actionability checks every attempt, no evaluate bypass.
+          await clickReal(page, el, { perAttemptMs: 10000, attempts: 3 });
           await assertActiveWorkspaceHasContent(page, label);
           if (/World/.test(label)) {
             // Wait for the level view to finish loading so the per-resolution
@@ -767,9 +791,9 @@ try {
     if (await undoBtn.count() === 0 || await redoBtn.count() === 0) {
       throw new Error(`${label}: header Undo/Redo buttons missing`);
     }
-    await undoBtn.click({ timeout: 5000 });
+    await clickReal(page, undoBtn, { perAttemptMs: 8000, attempts: 3 });
     await page.waitForTimeout(300);
-    await redoBtn.click({ timeout: 5000 });
+    await clickReal(page, redoBtn, { perAttemptMs: 8000, attempts: 3 });
     await page.waitForTimeout(300);
     await page.keyboard.press('Control+z');
     await page.waitForTimeout(400);
@@ -814,25 +838,19 @@ try {
     if (horizontalOverflow) resolutionErrors.push(`horizontal overflow scrollWidth=${canvasCheck.scrollWidth} clientWidth=${canvasCheck.clientWidth}`);
 
     // Dedicated 3D World capture for responsive-matrix evidence: return to the
-    // 3D World tab, wait until the level view is fully loaded, then screenshot
-    // so the evidence shows the loaded level, never an empty grid.  Use a DOM
-    // click via evaluate (no Playwright "stable" requirement) because the nav
-    // tab strip is animated and locator.click() times out on "stable" under
-    // load — this is environmental, not a regression.
+    // 3D World tab with a real Playwright click (stall-tolerant, see clickReal),
+    // wait until the level view is fully loaded, then screenshot so the
+    // evidence shows the loaded level, never an empty grid.
     try {
-      const clicked = await page.evaluate(() => {
-        const b = Array.from(document.querySelectorAll('.nav-tabs button, .nav-btn, [data-tab], .nav-tab, .tab-btn, [role="tab"]'))
-          .find(el => /World/.test(el.innerText || ''));
-        if (b) { b.click(); return true; }
-        return false;
-      });
-      if (clicked) {
+      const worldTab = page.locator(tabSelectors).filter({ hasText: /World/ }).first();
+      if (await worldTab.count() === 0) {
+        resolutionErrors.push('3D world capture failed: "2. 3D World & Eden Placement" tab not found');
+      } else {
+        await clickReal(page, worldTab, { perAttemptMs: 10000, attempts: 3 });
         await waitForLevelLoaded(page);
         await page.waitForTimeout(500);
         const worldShot = path.join(OUT_DIR, `m51_3dworld_${label}_${width}x${height}.png`);
         await page.screenshot({ path: worldShot, timeout: 90000 });
-      } else {
-        resolutionErrors.push('3D world capture failed: "2. 3D World & Eden Placement" tab not found');
       }
     } catch (err) {
       resolutionErrors.push(`3D world capture failed: ${err.message}`);
