@@ -16,6 +16,7 @@ import dialog_dxml_linker_service as dialog_linker
 import project_scope
 import quest_graph_export
 import quest_logic_service as qls
+from atomic_io import atomic_write_bytes  # noqa: E402
 from export_db0 import (  # noqa: E402
     append_string_table_xml_lines,
     is_exportable_string_id,
@@ -183,7 +184,10 @@ def _dialog_defs_from_state(state: Dict[str, Any], project: str) -> List[Dict[st
                 if phrases:
                     dialogs.append({"id": did, "phrases": phrases})
             elif dentry.get("phrases") or dentry.get("id"):
-                dialogs.append(dentry)
+                # The store key is the dialog id; a legacy entry that
+                # only carries `phrases` must not lose its identity and
+                # be exported under a synthesized dlg_<mod>_1 name.
+                dialogs.append({**dentry, "id": str(dentry.get("id") or did)})
     graphs = state.get("graphs")
     if isinstance(graphs, dict):
         for key, entry in graphs.items():
@@ -334,6 +338,6 @@ def apply_export_payload_to_gamedata(
         target.parent.mkdir(parents=True, exist_ok=True)
         if isinstance(data, str):
             data = data.encode("cp1251", errors="replace")
-        target.write_bytes(data)
+        atomic_write_bytes(target, data)
         written.append(rel)
     return written

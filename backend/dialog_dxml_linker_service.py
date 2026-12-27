@@ -4,12 +4,10 @@ Anomaly Studio 1.5.3 — Crash-Proof Dialog-XML & String-Table Generator/Linker
 =============================================================================
 Module: `dialog_dxml_linker_service.py`
 
-STATUS (Phase 1.6 audit): NOT WIRED. Nothing in the studio imports this
-module yet - quest/dialog export does not call build_safe_dialog_bundle.
-It is kept (not deleted) because it is the only crash-proof dialog
-bundle generator in the tree and is now covered by tests
-(tests/test_dialog_dxml_linker.py); wiring it into the export path is
-a deliberate follow-up decision, not something to sneak into hardening.
+Wired into the unified export collector: quest/dialog export calls
+:func:`build_safe_dialog_bundle` for every dialog it ships, and the
+generated bundle is verified (fragment XML, include expansion, string
+table coverage) before it is handed to the packers.
 
 Implements `build_safe_dialog_bundle(payload: dict) -> dict` for S.T.A.L.K.E.R. Anomaly 1.5.3
 (`xray-monolith` engine):
@@ -51,7 +49,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_write_bytes  # noqa: E402
 from parser_caps import glob_capped, read_text_capped  # noqa: E402
-from path_security import WriteTargetError, escape_lua_string, safe_join, validate_write_target  # noqa: E402
+from path_security import (  # noqa: E402
+    WriteTargetError,
+    escape_lua_string,
+    escape_xml_attr,
+    escape_xml_text,
+    safe_join,
+    validate_write_target,
+    xml_safe_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -114,23 +120,39 @@ _SLUG_CLEAN_RX = re.compile(r"[^a-z0-9_]+")
 _LEVEL_PREFIX_RX = re.compile(r"^[kluy]\d{2}u?_")
 
 
-def _xml_escape(text: str) -> str:
+def _xml_escape(text: object) -> str:
     """Escape XML special characters in element text content."""
-    return (
-        str(text or "")
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-    )
+    return escape_xml_text(text)
 
 
-def _xml_attr_escape(text: str) -> str:
+def _xml_attr_escape(text: object) -> str:
     """Escape XML special characters in attribute values."""
-    return (
-        _xml_escape(text)
-        .replace('"', "&quot;")
-        .replace("'", "&apos;")
-    )
+    return escape_xml_attr(text).replace("'", "&apos;")
+
+
+_STRING_ID_MAX = 96
+
+
+def _nonempty_text(value: object, *fallbacks: object) -> str:
+    """Return stripped XML-legal text; never blank (X-Ray crash guard)."""
+    for candidate in (value, *fallbacks):
+        if candidate is None:
+            continue
+        text = xml_safe_text(candidate).strip()
+        if text:
+            return text
+    return " "
+
+
+def _valid_string_id(value: object) -> str:
+    """Reduce *value* to a legal X-Ray string-table id (never blank)."""
+    text = xml_safe_text(value).strip()
+    if text and len(text) <= _STRING_ID_MAX and _IDENTIFIER_RX.match(text):
+        return text
+    cleaned = _SLUG_CLEAN_RX.sub("_", text.lower()).strip("_")
+    if not cleaned:
+        cleaned = "st_dialog"
+    return cleaned[:_STRING_ID_MAX].rstrip("_") or "st_dialog"
 
 
 def _as_str_list(val: Any) -> List[str]:
@@ -330,7 +352,7 @@ def _normalize_phrases(
 
     for pid in ordered_ids:
         p = normalized_by_id[pid]
-        default_sid = f"st_{dialog_id}_{pid}"
+        default_sid = _valid_string_id(f"st_{dialog_id}_{pid}")
 
         raw_text_id = (
             p.get("text_id")
@@ -338,39 +360,50 @@ def _normalize_phrases(
             or (p.get("text") if _looks_like_string_id(str(p.get("text") or "")) else None)
             or default_sid
         )
-        text_id = str(raw_text_id).strip()
-        if not _looks_like_string_id(text_id):
-            text_id = default_sid
+        text_id = _valid_string_id(raw_text_id)
 
-        # Resolve English & Russian string table texts
-        raw_text_field = str(p.get("text") or "").strip()
+        # Resolve English & Russian string table texts.  The resolver
+        # treats whitespace-only values as absent so no caller field
+        # can emit an empty <text> node (an X-Ray crash).
+        def pick(*candidates: object) -> str:
+            for candidate in candidates:
+                if candidate is None:
+                    continue
+                cleaned = xml_safe_text(candidate).strip()
+                if cleaned:
+                    return cleaned
+            return ""
+
+        raw_text_field = xml_safe_text(p.get("text")).strip()
         prose_from_text = raw_text_field if (raw_text_field and raw_text_field != text_id) else ""
 
-        en_val = (
-            p.get("text_en")
-            or p.get("eng")
-            or p.get("text_eng")
-            or p.get("title_en")
-            or prose_from_text
-            or strings_en.get(text_id)
-            or base_lookup["eng"].get(text_id)
+        en_val = pick(
+            p.get("text_en"),
+            p.get("eng"),
+            p.get("text_eng"),
+            p.get("title_en"),
+            prose_from_text,
+            strings_en.get(text_id),
+            base_lookup["eng"].get(text_id),
         )
         if not en_val:
             # If caller passed a string ID with no prose, provide a readable non-empty text
-            en_val = raw_text_field if raw_text_field else f"{dialog_id} (phrase {pid})"
+            en_val = pick(raw_text_field, f"{dialog_id} (phrase {pid})", text_id)
 
-        ru_val = (
-            p.get("text_ru")
-            or p.get("rus")
-            or p.get("text_rus")
-            or p.get("title_ru")
-            or strings_ru.get(text_id)
-            or base_lookup["rus"].get(text_id)
-            or en_val
+        ru_val = pick(
+            p.get("text_ru"),
+            p.get("rus"),
+            p.get("text_rus"),
+            p.get("title_ru"),
+            strings_ru.get(text_id),
+            base_lookup["rus"].get(text_id),
+            en_val,
         )
+        if not ru_val:
+            ru_val = en_val or text_id
 
-        strings_en[text_id] = str(en_val).strip()
-        strings_ru[text_id] = str(ru_val).strip()
+        strings_en[text_id] = en_val
+        strings_ru[text_id] = ru_val
 
         # Normalize `<next>` links and keep only valid targets within this dialog (no self-loops)
         raw_next = p.get("next", p.get("next_ids", p.get("links", [])))
@@ -541,11 +574,11 @@ def _render_string_table_xml(strings_map: Dict[str, str]) -> str:
         '<?xml version="1.0" encoding="windows-1251" ?>',
         "<string_table>",
     ]
-    for sid, text_val in strings_map.items():
-        esc_id = _xml_attr_escape(sid)
-        esc_txt = _xml_escape(text_val)
-        lines.append(f'    <string id="{esc_id}">')
-        lines.append(f"        <text>{esc_txt}</text>")
+    for sid in sorted(strings_map):
+        safe_id = _valid_string_id(sid)
+        safe_txt = _nonempty_text(strings_map[sid], safe_id)
+        lines.append(f'    <string id="{_xml_attr_escape(safe_id)}">')
+        lines.append(f"        <text>{_xml_escape(safe_txt)}</text>")
         lines.append("    </string>")
     lines.append("</string_table>")
     return "\n".join(lines) + "\n"
@@ -705,7 +738,7 @@ def verify_dialog_bundle(
         errors.append(f"Combined dialogs_<level_short>.xml parse error after #include expansion: {exc}")
 
     # 4. Verify string tables (eng & rus)
-    def _extract_st_ids(st_xml: str) -> Set[str]:
+    def _extract_st_ids(st_xml: str, label: str) -> Set[str]:
         st_clean = re.sub(
             r'<\?xml\s+version="1\.0"\s+encoding="[^"]+"\s*\?>',
             '<?xml version="1.0"?>',
@@ -718,18 +751,28 @@ def verify_dialog_bundle(
         for s_el in root.findall("string"):
             sid = (s_el.attrib.get("id") or "").strip()
             t_el = s_el.find("text")
-            if sid and t_el is not None and (t_el.text or "").strip():
-                ids.add(sid)
+            if not sid:
+                errors.append(f"{label} string table has a <string> without an id.")
+                continue
+            if sid in ids:
+                errors.append(f"{label} string table has duplicate id '{sid}'.")
+            text_value = (t_el.text if t_el is not None else None)
+            if text_value is None or not text_value.strip():
+                # X-Ray CStringTable::Load crashes on empty <text>.
+                errors.append(
+                    f"{label} string table id '{sid}' has an empty <text>.")
+                continue
+            ids.add(sid)
         return ids
 
     eng_ids: Set[str] = set()
     rus_ids: Set[str] = set()
     try:
-        eng_ids = _extract_st_ids(string_table_eng_xml)
+        eng_ids = _extract_st_ids(string_table_eng_xml, "ENG")
     except ET.ParseError as exc:
         errors.append(f"ENG string table XML parse error: {exc}")
     try:
-        rus_ids = _extract_st_ids(string_table_rus_xml)
+        rus_ids = _extract_st_ids(string_table_rus_xml, "RUS")
     except ET.ParseError as exc:
         errors.append(f"RUS string table XML parse error: {exc}")
 
@@ -832,23 +875,33 @@ def build_safe_dialog_bundle(payload: dict) -> dict:
     strings_en: Dict[str, str] = {}
     strings_ru: Dict[str, str] = {}
 
+    def add_string(table: Dict[str, str], raw_id: object, value: object) -> None:
+        sid = _valid_string_id(raw_id)
+        table[sid] = _nonempty_text(value, sid)
+
     if isinstance(payload.get("strings"), dict):
         for sid, sval in payload["strings"].items():
+            if not xml_safe_text(sid).strip():
+                continue
             if isinstance(sval, dict):
-                if sval.get("eng") or sval.get("en"):
-                    strings_en[str(sid)] = str(sval.get("eng") or sval.get("en"))
-                if sval.get("rus") or sval.get("ru"):
-                    strings_ru[str(sid)] = str(sval.get("rus") or sval.get("ru"))
-            elif isinstance(sval, str):
-                strings_en[str(sid)] = sval
-                strings_ru[str(sid)] = sval
+                eng = sval.get("eng") or sval.get("en")
+                rus = sval.get("rus") or sval.get("ru")
+                if eng is not None:
+                    add_string(strings_en, sid, eng)
+                if rus is not None:
+                    add_string(strings_ru, sid, rus)
+            elif sval is not None:
+                add_string(strings_en, sid, sval)
+                add_string(strings_ru, sid, sval)
 
     if isinstance(payload.get("strings_en"), dict):
         for sid, sval in payload["strings_en"].items():
-            strings_en[str(sid)] = str(sval)
+            if xml_safe_text(sid).strip():
+                add_string(strings_en, sid, sval)
     if isinstance(payload.get("strings_ru"), dict):
         for sid, sval in payload["strings_ru"].items():
-            strings_ru[str(sid)] = str(sval)
+            if xml_safe_text(sid).strip():
+                add_string(strings_ru, sid, sval)
 
     base_lookup = _load_base_string_table_lookup(root_dir)
 
@@ -953,9 +1006,14 @@ def build_safe_dialog_bundle(payload: dict) -> dict:
             if tid not in all_text_ids:
                 all_text_ids.append(tid)
             if not strings_en.get(tid):
-                strings_en[tid] = ph.get("text_en") or tid
+                strings_en[tid] = _nonempty_text(
+                    ph.get("text_en"), tid)
             if not strings_ru.get(tid):
-                strings_ru[tid] = ph.get("text_ru") or strings_en[tid]
+                strings_ru[tid] = _nonempty_text(
+                    ph.get("text_ru"), strings_en[tid], tid)
+            else:
+                strings_en[tid] = _nonempty_text(strings_en[tid], tid)
+                strings_ru[tid] = _nonempty_text(strings_ru[tid], tid)
 
     # a) Generate Fragment-XML `gamedata/configs/gameplay/dialogs_<mod_slug>.xml`
     fragment_rel_path = f"gamedata/configs/gameplay/dialogs_{mod_slug}.xml"
@@ -970,6 +1028,9 @@ def build_safe_dialog_bundle(payload: dict) -> dict:
     level_dialogs_rel_path = f"gamedata/configs/gameplay/dialogs_{level_short}.xml"
     source_level_xml_path = safe_join(unpacked_gp_dir, f"dialogs_{level_short}.xml")
     base_level_xml = payload.get("base_level_xml")
+    if base_level_xml is not None and not isinstance(base_level_xml, str):
+        logger.warning("Ignoring non-text base_level_xml in dialog bundle payload")
+        base_level_xml = None
     if not base_level_xml and source_level_xml_path.is_file():
         try:
             base_level_xml = read_text_capped(source_level_xml_path)
@@ -1022,6 +1083,18 @@ def build_safe_dialog_bundle(payload: dict) -> dict:
     written_files: List[str] = []
     output_dir = payload.get("output_dir")
     write_files = payload.get("write_files", bool(output_dir))
+    if write_files and not verification["verified"]:
+        # Never leave an unverified (possibly X-Ray-crashing) dialog
+        # bundle on disk just because the caller asked to write files.
+        return {
+            "ok": False,
+            "verified": False,
+            "code": "DIALOG_BUNDLE_UNVERIFIED",
+            "error": "Generated dialog bundle failed verification; "
+                     "nothing was written.",
+            "verification": verification,
+            "written_files": [],
+        }
     if write_files:
         try:
             target_root = validate_write_target(

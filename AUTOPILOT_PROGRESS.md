@@ -1901,3 +1901,29 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
     global references in backend modules.
   - Verification: python3 -m unittest discover -s tests -> OK; release
     gate STAGE 1 PASS.
+
+
+## [2026-12-27 12:40] Round 15 (deep-subsystem-hardening) — completed
+  fix(export): harden dialog XML/string-table export against X-Ray crashes
+
+  - Dialog bundle generator now guarantees every emitted `<text>` node is
+    non-empty: whitespace-only caller strings, phrase prose and base-table
+    values fall back to a readable id/text instead of emitting an empty
+    node, which crashes X-Ray's CStringTable::Load. Caller-supplied string
+    ids and synthesized phrase ids are normalized to valid identifier form
+    (<=96 chars), and string tables are emitted sorted.
+  - XML escaping in `path_security` (`xml_safe_text`) strips XML 1.0
+    illegal control characters and lone surrogates before escaping, so
+    user text can no longer produce unparsable XML in string tables or
+    dialog fragments.
+  - `verify_dialog_bundle` now also rejects empty/whitespace `<text>` rows
+    and duplicate string ids; `build_safe_dialog_bundle` refuses to write
+    an unverified bundle to disk. Module docstring updated to reflect
+    that the linker is wired into export.
+  - `export_collector` keeps the dialog store key as the dialog id for
+    legacy phrases-only entries (previously lost, exporting under a
+    synthesized `dlg_<mod>_1` id) and writes payload files atomically.
+  - Tests: new `tests/test_dialog_dxml_linker_hardening.py` (9).
+
+  Verification: python3 -m unittest discover -s tests -> 1757 OK
+  (skipped=4); node --check -> OK; release gate STAGE 1 PASS.

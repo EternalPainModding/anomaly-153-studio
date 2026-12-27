@@ -30,6 +30,7 @@ __all__ = [
     "escape_lua_string",
     "escape_xml_attr",
     "escape_xml_text",
+    "xml_safe_text",
     "sanitize_ltx_value",
     "sanitize_ltx_key",
 ]
@@ -128,14 +129,27 @@ def escape_lua_string(value: object) -> str:
     )
 
 
+# XML 1.0 forbids C0 controls other than TAB/LF/CR, lone surrogates
+# and the two non-characters.  X-Ray's XML parser rejects or mangles
+# them, so they are dropped before escaping (never emitted raw).
+_XML_INVALID_CHARS_RE = re.compile(
+    "[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def xml_safe_text(value: object) -> str:
+    """Coerce *value* to text containing only XML 1.0 legal characters."""
+    text = str(value if value is not None else "")
+    return _XML_INVALID_CHARS_RE.sub("", text)
+
+
 def escape_xml_attr(value: object) -> str:
     """Escape *value* for use inside a double-quoted XML attribute."""
-    return _xml_escape(str(value if value is not None else ""), {'"': "&quot;"})
+    return _xml_escape(xml_safe_text(value), {'"': "&quot;"})
 
 
 def escape_xml_text(value: object) -> str:
     """Escape *value* for use as XML element text."""
-    return _xml_escape(str(value if value is not None else ""))
+    return _xml_escape(xml_safe_text(value))
 
 
 def sanitize_ltx_value(value: object) -> str:
