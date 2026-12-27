@@ -35,15 +35,20 @@ owns the logic; v010 keeps shims so existing tests keep working.
 from __future__ import annotations
 
 import copy
+import logging
 import os
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import db0_vfs  # noqa: E402
+import autosave_service  # noqa: E402 (dynamic PROJECTS_DIR, patch-safe)
 from autosave_service import CURRENT_STATE, _STATE_LOCK  # noqa: E402
 from console_log import append_log  # noqa: E402
 import settings_service  # noqa: E402
+from path_security import PathTraversalError, safe_join, sanitize_component  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 
 def _hermetic_e2e_loose_level(anomaly_path: str, level: str) -> tuple[bool, Path | None]:
@@ -73,6 +78,33 @@ def _vfs_entries_snapshot(vfs):
         return snap()
     entries = getattr(vfs, "entries", {}) or {}
     return dict(entries) if isinstance(entries, dict) else {}
+
+
+def _mesh_exists_anywhere(vfs, mesh_vfs: str, state: Dict[str, Any]) -> bool:
+    """True when a placed object's mesh is available to the studio.
+
+    Resolution order matches how the studio actually loads assets:
+    packed .db0 entries first, then the active project's ``gamedata``
+    overrides, then loose ``<anomaly>/gamedata`` files (unpacked addons).
+    Checking only the packed index falsely failed legitimate loose/project
+    meshes and blocked exports for assets the game would load fine.
+    """
+    if vfs.exists(mesh_vfs):
+        return True
+    project = state.get("project")
+    if project:
+        project_gamedata = (autosave_service.PROJECTS_DIR
+                            / sanitize_component(str(project)) / "gamedata")
+        try:
+            if safe_join(project_gamedata, mesh_vfs).is_file():
+                return True
+        except PathTraversalError:
+            logger.warning("Blocked project mesh path: %r", mesh_vfs)
+    anomaly_path = getattr(vfs, "anomaly_path", "")
+    if isinstance(anomaly_path, (str, os.PathLike)) and anomaly_path:
+        loose = db0_vfs._loose_gamedata_file(vfs, mesh_vfs)
+        return loose is not None and loose.is_file()
+    return False
 
 
 def run_spawn_and_load_check(
@@ -307,7 +339,7 @@ def run_spawn_and_load_check(
                 mesh_vfs = mesh_rel
             if not mesh_vfs.endswith(".ogf"):
                 mesh_vfs += ".ogf"
-            mesh_ok = vfs.exists(mesh_vfs)
+            mesh_ok = _mesh_exists_anywhere(vfs, mesh_vfs, state)
             raw_lvid = obj.get("lvid", -1)
             try:
                 lvid = int(raw_lvid)
