@@ -32,7 +32,7 @@ export function createVfsLazyTree(opts) {
   const emptyHint = opts.emptyHint || "Nothing in the mounted data.";
 
   let prefix = "";
-  let loading = false;
+  let loadSeq = 0;
   let lastSearch = "";
 
   function setStatus(html) {
@@ -144,24 +144,28 @@ export function createVfsLazyTree(opts) {
     });
   }
 
+  // Latest request wins: a slower, older fetch must never overwrite a newer
+  // query's results (typing fires one search per keystroke). The previous
+  // `loading` guard silently dropped the newest query while a fetch was in
+  // flight, leaving results for an older search on screen.
   async function load(q) {
-    if (!container || loading) return;
-    loading = true;
+    if (!container) return;
+    const seq = ++loadSeq;
     lastSearch = q || "";
     setStatus('<div class="list-item" style="color:var(--text-muted);">Loading…</div>');
     try {
       const data = await fetchBrowse(q);
+      if (seq !== loadSeq) return;
       if (q && q.trim()) {
         renderSearch(data, q.trim());
       } else {
         renderBrowse(data);
       }
     } catch (err) {
+      if (seq !== loadSeq) return;
       setStatus(`<div class="stat-card" style="color:#d29a86;font-size:11px;">`
         + `Could not load file tree (${escapeHtml((err && err.message) || err)}). `
         + `${escapeHtml(emptyHint)} Retry your search or reopen this tab.</div>`);
-    } finally {
-      loading = false;
     }
   }
 

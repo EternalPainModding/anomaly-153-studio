@@ -26,6 +26,9 @@ function ensureLtxLazyTree() {
 }
 
 async function searchLtxList() {
+  // Latest search wins (kept on the function so the page-level function stays
+  // self-contained when extracted for headless tests).
+  const token = (searchLtxList._token = (searchLtxList._token || 0) + 1);
   const q = document.getElementById('ltxSearch')?.value || '';
   const header = document.getElementById('ltxFilesHeader');
   const container = document.getElementById('ltxList');
@@ -38,18 +41,23 @@ async function searchLtxList() {
       throw new Error((data && data.error) || `HTTP ${res.status}`);
     }
   } catch (err) {
+    if (token !== searchLtxList._token) return [];
     if (header) header.textContent = 'LTX Configs (?)';
     container.innerHTML = '<div class="list-item" style="color:#d29a86;">'
       + `LTX list could not be loaded (${escapeHtml((err && err.message) || String(err))}). `
       + 'Nothing is listed; search again to retry.</div>';
     return [];
   }
+  // A newer keystroke already started its own search: an older response must
+  // not overwrite the list with stale matches for a previous query.
+  if (token !== searchLtxList._token) return data.matches;
   const matches = data.matches;
   if (header) {
     if (!q.trim()) {
       try {
         const br = await fetch('/api/ltx_browse?prefix=');
         const bd = await br.json().catch(() => null);
+        if (token !== searchLtxList._token) return matches;
         if (br.ok && bd && bd.ok) {
           header.textContent = `LTX Configs (${bd.catalog_total.toLocaleString('en-US')} in mount)`;
         } else {
@@ -58,6 +66,7 @@ async function searchLtxList() {
             : `LTX Configs (${matches.length})`;
         }
       } catch (_e) {
+        if (token !== searchLtxList._token) return matches;
         header.textContent = data.truncated
           ? `LTX Configs (${matches.length} of ${data.total} shown, refine search)`
           : `LTX Configs (${matches.length})`;
@@ -68,12 +77,14 @@ async function searchLtxList() {
         : `LTX Configs (${matches.length})`;
     }
   }
+  if (token !== searchLtxList._token) return matches;
   const tree = ensureLtxLazyTree();
   if (tree) {
     try {
       await tree.load(q.trim());
     } catch (_e) { /* vfs_lazy_tree shows tree error */ }
   }
+  if (token !== searchLtxList._token) return matches;
   const hasTreeRows = typeof container.querySelector === 'function'
     && container.querySelector('.spawn-item, .spawn-group-head, .list-item');
   if (matches.length === 0 && !hasTreeRows) {

@@ -152,6 +152,9 @@ function renderOgfViewerIdleState(detail, heading) {
 }
 
 async function searchOgfList() {
+  // Latest search wins (kept on the function so the page-level function stays
+  // self-contained when extracted for headless tests).
+  const token = (searchOgfList._token = (searchOgfList._token || 0) + 1);
   const q = document.getElementById('ogfSearch')?.value || '';
   const container = document.getElementById('ogfList');
   if (!container) return [];
@@ -163,6 +166,7 @@ async function searchOgfList() {
       throw new Error((data && data.error) || `HTTP ${res.status}`);
     }
   } catch (err) {
+    if (token !== searchOgfList._token) return [];
     container.innerHTML = '';
     const div = document.createElement('div');
     div.className = 'stat-card';
@@ -172,6 +176,9 @@ async function searchOgfList() {
     container.appendChild(div);
     return [];
   }
+  // A newer keystroke already started its own search: do not let this older
+  // response touch the list (its matches belong to a previous query).
+  if (token !== searchOgfList._token) return data.matches;
   const matches = data.matches;
   const tree = ensureOgfLazyTree();
   if (tree) {
@@ -179,6 +186,7 @@ async function searchOgfList() {
       await tree.load(q.trim());
     } catch (_e) { /* vfs_lazy_tree shows tree error */ }
   }
+  if (token !== searchOgfList._token) return matches;
   if (matches.length === 0) {
     const treeHasRows = typeof container.querySelector === 'function'
       && container.querySelector('.spawn-item, .spawn-group-head');
@@ -210,6 +218,18 @@ function ogfTextureUrl(texture, levelName) {
   return `/api/texture/${encodeURIComponent(String(texture))}` + (levelName ? `?level=${encodeURIComponent(String(levelName))}` : '');
 }
 
+// Header for the texture card. The backend caps the list at 30 entries and
+// reports the full count separately; say "showing first N of M" instead of
+// pretending the capped list is complete.
+function ogfTextureHeader(data) {
+  const texList = Array.isArray(data && data.textures) ? data.textures : [];
+  const texTotal = data && typeof data.textures_total === 'number'
+    ? data.textures_total : texList.length;
+  return data && data.textures_truncated
+    ? `Textures (.dds) & Shaders (showing first ${texList.length} of ${texTotal})`
+    : `Textures (.dds) & Shaders (${texList.length})`;
+}
+
 // One texture row: real .dds image swatch (fetched from /api/texture/) with a
 // grey-box fallback when the texture is missing / Pillow unavailable / 404,
 // plus the texture name and shader. Honest preview — never invents a texture.
@@ -232,7 +252,7 @@ function renderOgfTextureRow(t, levelName) {
 function ogfTextureMissing(img) {
   try {
     img.onerror = null;
-    img.parentElement.innerHTML = '<div style="width:34px;height:34px;border:1px dashed #555;border-radius:3px;background:#24262a;"></div>';
+    img.parentElement.innerHTML = '<div style="width:34px;height:34px;border:1px dashed #555;border-radius:2px;background:#24262a;"></div>';
   } catch (e) {
     // no-op: never break the inspector on a bad texture
   }
@@ -244,8 +264,15 @@ if (typeof window !== "undefined") {
 }
 
 async function loadOgfModel(rel, levelHint = null, opts = null) {
+  const token = (loadOgfModel._token = (loadOgfModel._token || 0) + 1);
   currentOgfPath = rel;
-  document.getElementById('ogfTitle').textContent = rel;
+  const titleEl = document.getElementById('ogfTitle');
+  if (titleEl) titleEl.textContent = `Loading ${rel}…`;
+  const loadingInsp = document.getElementById('ogfInspector');
+  if (loadingInsp) {
+    loadingInsp.innerHTML = `<div class="stat-card" style="color:var(--text-muted);font-size:11px;">`
+      + `Loading <code>${escapeHtml(rel)}</code>…</div>`;
+  }
   // Route OGF/asset selection through the shared studioStore contract so the
   // Outliner/viewport/Inspector stay in sync for `kind: asset`.
   if (typeof window.studioStore?.select === 'function') {
@@ -260,6 +287,9 @@ async function loadOgfModel(rel, levelHint = null, opts = null) {
   } catch (e) {
     data = { error: String((e && e.message) || e) };
   }
+  // A newer model click/silent load already took over: discard this response
+  // so a slower older fetch cannot replace the newer model in the viewport.
+  if (token !== loadOgfModel._token) return false;
   if (ogfGroup) {
     ogfScene.remove(ogfGroup);
     window.disposeStudioObject3D?.(ogfGroup);
@@ -283,6 +313,7 @@ async function loadOgfModel(rel, levelHint = null, opts = null) {
     return false;
   }
 
+  if (titleEl) titleEl.textContent = rel;
   const useTex = document.getElementById('chkOgfTex').checked;
   const useWire = document.getElementById('chkOgfWire').checked;
   ogfGroup = window.createThreeObjectFromOgfData(
@@ -336,14 +367,16 @@ async function loadOgfModel(rel, levelHint = null, opts = null) {
   }
 
   const insp = document.getElementById('ogfInspector');
+  const texList = Array.isArray(data.textures) ? data.textures : [];
+  const texHeader = ogfTextureHeader(data);
   insp.innerHTML = `
     <div class="stat-card">
       <div style="color:var(--text-muted);font-size:11px;">Vertices / Triangles / Submeshes</div>
       <div class="val">${data.vertex_count.toLocaleString('en-US')} Verts · ${data.face_count.toLocaleString('en-US')} Tris · ${(data.children||[]).length} Submeshes</div>
     </div>
     <div class="stat-card" style="max-height:210px;overflow-y:auto;">
-      <div style="color:var(--text-muted);font-size:11px;margin-bottom:6px;">Textures (.dds) & Shaders (${data.textures.length})</div>
-      ${data.textures.map(t => renderOgfTextureRow(t, levelHint)).join('') || '<div>—</div>'}
+      <div style="color:var(--text-muted);font-size:11px;margin-bottom:6px;">${escapeHtml(texHeader)}</div>
+      ${texList.map(t => renderOgfTextureRow(t, levelHint)).join('') || '<div>—</div>'}
     </div>
     <div class="stat-card">
       <div style="color:var(--text-muted);font-size:11px;margin-bottom:6px;">Skeleton Bones (${data.bones.length})</div>
@@ -389,7 +422,7 @@ function placeIn3DWorld(rel = currentOgfPath) {
   }
 }
 export function createStub() { return {}; }
-export { ogfTextureUrl, renderOgfTextureRow, ogfTextureMissing };
+export { ogfTextureUrl, renderOgfTextureRow, ogfTextureMissing, ogfTextureHeader };
 if (typeof window !== "undefined") {
   publishOgfViewportGlobals();
   window.initOgf3D = initOgf3D;

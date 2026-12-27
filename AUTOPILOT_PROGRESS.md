@@ -1832,3 +1832,36 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
 
   Verification: python3 -m unittest discover -s tests -> PASS;
   python3 cli/release_gate_check.py -> STAGE 1 PASS.
+
+
+## Round 12 (end-to-end-ui-and-flows) — completed
+  fix(ui): make OGF/LTX search and OGF model load latest-wins
+
+  Workflow: 3D OGF viewer tab and the shared VFS folder tree it shares with
+  the LTX config editor (browse -> search -> preview model/load config).
+
+  Root causes fixed:
+  - The search boxes fire one request per keystroke and each search does two
+    fetches (list + browse). Responses could resolve out of order, so a
+    slower older query overwrote the newer query's rows, header count and
+    tree. `searchOgfList` / `searchLtxList` now keep a latest-wins token and
+    discard stale responses (including stale errors).
+  - `vfs_lazy_tree.load` had a `loading` guard that silently dropped the
+    newest query while a fetch was in flight. Replaced with a request
+    sequence so the newest load always wins and stale results/errors never
+    overwrite it.
+  - `loadOgfModel` had no request token and showed no loading state: rapid
+    model clicks could render an older model after a newer one. It now shows
+    a Loading title/inspector, discards stale responses, and restores the
+    title on success.
+  - The OGF inspector listed the capped texture array (30) as if complete;
+    it now reads `textures_total` / `textures_truncated` and says
+    "showing first N of M". Texture-missing placeholder border radius 3px
+    -> 2px (sharp UI rule).
+
+  Tests: new `tests/m23_vfs_search_race_node_test.js` (7) covering
+  out-of-order search/load responses for the lazy tree, OGF search, LTX
+  search, OGF model load (stale failure ignored), and the texture header.
+
+  Verification: node --check frontend -> OK; all node tests pass; python3
+  -m unittest discover -s tests -> OK; release gate STAGE 1 PASS.
