@@ -19,7 +19,7 @@ This is the practical workflow; the API surface it uses is in section 3.
 2. **Add nodes.** Click **+ New Node** for a task/node, **+ Condition** for a condlist gate (`{=functor(...)}` / `{+info}`) that compiles into the wired quest `cond_0`, or **+ Action** for an effect list (`%=functor(...)%` / `+info`) that compiles into `on_init` / `on_complete`. Give every node a unique, meaningful id; duplicate ids are validation errors.
 3. **Set the node fields.** Select a node and use the Inspector (right sidebar) for its id, title/text, target functor, condition, `on_init` / `on_complete` / `on_fail`, bound object and other fields. Save the node with **Save Quest & Strings (LTX + XML)** or **Save Dialog Phrase & Strings (XML)** when the inspector offers that action for the node kind; the whole graph also autosaves ~0.5 s after edits and flushes on tab close.
 4. **Wire the graph.** Drag from a source pin to a target pin to create edges. Use conditions/actions as gates/effects on the wired quest. Validation checks duplicate ids, missing ids, self-loops, orphan nodes (warn vs info), no-entry softlocks, condlist syntax errors, dangling edges, missing bound references and give_task playthrough gating.
-5. **Validate.** The validation badge/panel refreshes automatically ~0.5 s after edits. Fix every error; warnings/infos are advisory unless the gate says otherwise. The `quest.validate` console command re-runs the full DAG cycle/softlock verification across the active campaign graph.
+5. **Validate.** The validation badge/panel refreshes automatically ~0.5 s after edits. Fix every error; warnings/infos are advisory unless the gate says otherwise. The `quest.validate` console command re-runs the full DAG cycle/softlock verification across the active campaign graph — console command execution is only enabled when the Studio server runs with `ANOMALY_STUDIO_QA=1`; in a normal session the console stays a read-only log (see `getting_started.md` §2.1).
 6. **Pick 3D targets.** Use the 3D Map Target Picker: switch to Tab 2, pick a level/position/GVID/LVID (or use the picker in Tab 1), and send the target back to the story/dialog editor.
 7. **Export.** Click **Export All Custom (.zip)** in the Quest toolbar to package all custom quests, dialogs, strings and 3D spawns into a MO2/ModDB-ready `.zip`; or select a quest node and use **Export Quest as MO2 .zip** in the Inspector or **Export Selected Quest (.zip)** in the toolbar for a single quest. Both export panels run the unified pre-flight first and refuse to export when it has errors. The archive is written to `exports/` and downloaded; inspect the log for included files and warnings.
 8. **Ship it.** The broader `.db0` / MO2 `.zip` pipeline and the pre-flight domain details are in `pre_flight_and_export.md`; LTX/DLTX overrides are covered in `ltx_dltx_editor.md`.
@@ -44,6 +44,22 @@ These endpoints are served by `backend/routes/quest_dialog.py` and delegated liv
 | POST | `/api/save_loadscreen_tip` | Save a loadscreen tip. |
 
 Unknown paths return `False` with nothing sent.
+
+The same route group also serves these existing endpoints (not part of the
+core graph workflow above):
+
+| Method | Endpoint | Existing behavior |
+|--------|----------|-------------------|
+| GET | `/api/quests/item_templates` | Quest-item cloner templates. |
+| GET | `/api/quests/custom_items` | Custom quest items of the active project. |
+| GET | `/api/quests/campaign_templates` | Story/campaign preset templates. |
+| GET | `/api/quests/overview` | Quest overview data for the Tab 1 landing view. |
+| GET | `/api/spawns/catalog` | Verified spawn catalog (optional category / query filter). |
+| GET | `/api/quests/download_mod/<file>` | Download a previously built quest mod archive. |
+| POST | `/api/quests/dialog/save` | Save a dialog graph. |
+| POST | `/api/quests/instantiate_template` | Instantiate a campaign/quest template. |
+| POST | `/api/quests/typecheck` | Same VFS-backed pre-flight engine as Tab 5 (`POST /api/preflight`). |
+| GET / POST | `/api/eden/<level>` / `/api/eden/save` | Zone 3D Director campaign load/compile — see `world_spawn_editor.md` §8. |
 
 ## 4. Graph canvas (existing behavior)
 

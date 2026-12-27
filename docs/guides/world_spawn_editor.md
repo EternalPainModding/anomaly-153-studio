@@ -112,7 +112,47 @@ panel offers **Align Selected** / **Distribute Selected** and move / rotate /
 duplicate / array / copy / delete for the selected group. Copies get fresh
 AI ids; locked groups refuse edits.
 
-## 8. Save and hand off
+## 8. Zone 3D Director — waypoints, triggers & quest targets
+
+The **Zone 3D Director** button (with a live count badge) sits at the end of
+the Map viewport toolbar. It opens the **Zone 3D Director (Quest & AI)**
+panel: an Arma-Eden-style overlay for placing waypoints, trigger zones and
+quest targets directly on the 3D terrain and compiling them to vanilla
+Anomaly 1.5.3 configs.
+
+1. **Open the panel.** Click **Zone 3D Director** in the viewport toolbar;
+   **Close** hides the panel again.
+2. **Place objects.** Click a tool, then click terrain:
+   - **+Waypoint** — a 3D AI waypoint.
+   - **+Trigger Zone** — a spherical trigger zone.
+   - **+Quest Target** — a quest target marker pinned to the spot.
+
+   Existing markers can be dragged with the **left mouse button**.
+3. **Inspect and edit.** Click a marker to open its inspector: **Label /
+   Name**, read-only **3D-Pos / AI-Node LVID / GVID**, and type-specific
+   fields — triggers: **Trigger Radius (m)** (default 12) and **Trigger
+   Condition (sr_idle)** (`on_actor_inside` / `on_actor_outside` /
+   `on_npc_in_zone`); waypoints: **AI Waypoint Behavior** (PATROL / ASSAULT /
+   STEALTH (Sneak) / GUARD); quest targets: **Quest Title (EN)** and
+   **Quest Description (EN)**. **Apply** saves the edits; **Delete** removes
+   the marker and its links.
+4. **Link nodes.** Click **Link Nodes**, then click two objects
+   (Waypoint to Waypoint or Trigger to Quest) to connect them.
+5. **Compile & save.** Click **Compile & Save Campaign**
+   (`POST /api/eden/save`). The backend stores the per-level campaign
+   (scoped to the active project, atomic write with backup) and compiles it:
+   the task LTX and EN/RU strings go into the project's canonical quest
+   override store, and the level's logic script is staged so the export
+   pipeline (`build_moddb_addon_zip` / the `.db0` collector) bundles it —
+   Task Manager task sections, `sr_idle` trigger logic and waypoint
+   patrol sections (`[walker@zone_...]`, `path_walk`, `path_look`). A
+   failed save shows an honest error toast and claims nothing.
+6. **Per-level loading.** Switching levels loads that level's saved campaign
+   automatically (`GET /api/eden/<level>`); a failed load warns and retries
+   on the next level switch. Compiled files ship with the mod through the
+   normal export workflow (`pre_flight_and_export.md`).
+
+## 9. Save and hand off
 
 - **Save** in the inspector (or `Ctrl/Cmd+S`) persists spawns for the active
   level.

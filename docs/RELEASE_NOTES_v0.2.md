@@ -102,15 +102,16 @@ The editor shell (`frontend/index.html`, served by `backend/server.py` on
 | Tab | Label | What it does |
 |-----|-------|--------------|
 | `quests` | 1. Story, Dialog & Quest Builder | Visual node graph for quests/NPC dialogs, conditions in the Inspector, 3D map target picker (`LVID`/`GVID`), quest-graph validation, story/campaign presets, Quest-Item-Cloner, quest mod export. |
-| `map` | 2. World | Browse levels, place/edit spawns, view AI nodes and logic zones, 3D viewport with gizmo tools (Move/Rotate/Scale/Place, snap-to-ground `G`, surface normal `N`, AI-node snap), placed-object groups, undo/redo. |
+| `map` | 2. World | Browse levels, place/edit spawns, view AI nodes and logic zones, 3D viewport with gizmo tools (Move/Rotate/Scale/Place, snap-to-ground `G`, surface normal `N`, AI-node snap), placed-object groups, Zone 3D Director (waypoints, trigger zones, quest targets, campaign compile), undo/redo. |
 | `ogf` | 3. 3D Asset & OGF Viewer | Browse and preview `.ogf` models and `.dds` textures from the `.db0` archives, real-texture/wireframe toggles, mesh/UV/bone details. |
 | `ltx` | 4. LTX Config Editor | Browse LTX configs, edit project overrides, save LTX files, conflict validation and diffs, DLTX override rules. |
 | `pack` | 5. .db0 Export & Spawn Check | Pre-flight checks (quests, spawns, bundle, assets), build & verify a `.db0` archive, build a pre-flight-gated MO2 `.zip`. |
 | `howto` | 6. Handbook & Shortcuts | In-app keyboard-shortcut overview and editor handbook. |
 
 The default header shows these **six** tabs. Optional **Experimental Labs**
-tabs (Particle Editor, Shaders/PPE/SDK 0.7 preview) appear only when you enable
-*Show experimental labs* in **Paths & Settings**.
+tabs (**7. Particle Editor**, **8. Shaders, PPE & Engine Assets** — preview)
+appear only when you enable *Show experimental / unavailable lab controls* in
+**Paths & Settings**.
 
 ## Documentation in this release
 
@@ -228,7 +229,7 @@ narration) for optional demo clips; no video was recorded in this environment.
 2. Launch `AnomalyStudio.exe`.
 3. In **Paths & Settings**, select your S.T.A.L.K.E.R. Anomaly 1.5.3 folder
    (the one containing `db/` and `bin/`), optionally your MO2 folder, then
-   **Save & Mount VFS**.
+   **Save & Validate All Paths**.
 
 ### Linux
 

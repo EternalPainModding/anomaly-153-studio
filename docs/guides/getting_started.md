@@ -25,14 +25,20 @@ The header shows the app title **S.T.A.L.K.E.R. ANOMALY 1.5.3 STUDIO** with the 
 |-----|-------|--------------------|
 | `quests` | 1. Story, Dialog & Quest Builder | Create/edit quests and NPC dialogs in a visual node graph, edit conditions in the Inspector, pick 3D target coordinates from the map, run quest-graph validation, export quest mods. |
 | `map` | 2. World | Browse levels, place and edit spawns, view AI nodes and logic zones, 3D viewport with gizmo tools, snap-to-ground, surface normal, AI-node snap, placed-object groups, undo/redo. |
-| `ogf` | 3. 3D OGF Model Viewer | Browse `.ogf` meshes, toggle real `.DDS` textures / wireframe, inspect mesh/UV/bone details. |
+| `ogf` | 3. 3D Asset & OGF Viewer | Browse `.ogf` meshes, toggle real `.DDS` textures / wireframe, inspect mesh/UV/bone details. |
 | `ltx` | 4. LTX Config Editor | Browse LTX configs, edit project overrides, save LTX files, view validation conflicts and diffs. |
 | `pack` | 5. .db0 Export & Spawn Check | Build and verify a `.db0` archive, run pre-flight checks, build a MO2-ready `.zip`. |
 | `howto` | 6. Handbook & Shortcuts | In-app keyboard-shortcut overview and editor handbook. |
 
-The default header shows these **six** tabs. Optional **Experimental Labs** tabs (Particle Editor, Shaders/PPE/SDK 0.7 preview) appear only when you enable *Show experimental labs* in **Paths & Settings**; they are preview/local-only and are not part of the default workflow.
+The default header shows these **six** tabs. Optional **Experimental Labs** tabs — **7. Particle Editor** and **8. Shaders, PPE & Engine Assets** — appear only when you enable *Show experimental / unavailable lab controls* in **Paths & Settings** (off by default). They are preview/local-only (unbacked panels are honest 503 stubs) and are not part of the default workflow.
 
 Only **English (EN)** is available as the UI language; the language switcher shows `EN` only. Game-data parsing (cp1251/Cyrillic `.xml`/`.ltx` for vanilla Anomaly 1.5.3) is unchanged — only Studio UI strings are English.
+
+### 2.1 Studio Console & Diagnostic Log
+
+A fixed **Console Log** panel is docked at the bottom of every tab. It shows the live Studio log stream with a count badge, filter buttons **All / Info / Warn / Error / Spawn Check**, and **Clear**, **Copy** and a collapse toggle. The **Hot-Reload VFS** button re-reads the mounted `.db0` VFS and project state on demand.
+
+Below the log is an `SDK>` command bar. Interactive command execution is **disabled by default**: the panel then reports "Command execution: read-only (server QA disabled)." and the input stays locked until the Studio server is started with `ANOMALY_STUDIO_QA=1`. With QA mode on, commands such as `quest.validate`, `quest.complete <id>`, `quest.reset <id>`, `quest.abandon <id>`, `vfs.reload`, `project.list`, `project.info`, `project.lua` and `help` can be executed. Log reading, filtering, copy, clear and **Hot-Reload VFS** stay available in every session.
 
 ## 3. Addon / game profile and project
 
@@ -48,8 +54,20 @@ Open the header **Project** button (it shows `Project: <id>` once the active pro
 2. **Load an existing project.** Find it in Available Projects and click **Switch**. The studio persists the pre-switch autosave, resets the in-memory state, loads that project's `autosave/state_latest.json`, invalidates project-scoped caches and regenerates the in-game Lua spawn script. The header badge and the project-aware editors then show the switched project. A missing id returns `PROJECT_NOT_FOUND`; a corrupt autosave is backed up before defaults are loaded and reported as a warning.
 3. **Create a new project.** In **Create New Isolated Mod Project**, enter a unique `project_id` (for example `cordon_story`; letters, digits, `_` and `-` are kept, other characters become `_`, max 64 chars), a Mod Title, and optionally a Version and Description. Click **+ Create**. The studio creates `projects/<id>/project.anomaly` plus the initial autosave and switches to it. It never overwrites an existing project (`PROJECT_EXISTS`) and rejects case-insensitive id collisions (`PROJECT_ID_COLLISION`).
 4. **Edit the manifest.** Change Title / Version / Output .db0 / Mod Description, then click **Save project.anomaly & Generate Lua**. This saves the manifest, persists the autosave, regenerates the Lua spawn script and (via **Save Snapshot**) writes a snapshot when requested. Only the active project can be saved; switch to it first (`PROJECT_NOT_ACTIVE` otherwise).
-5. **Load an existing mod.** Open **Paths & Settings** and go to **Direct Mod Importer from MO2 / Addons Input Folder**. Pick a mod from the list (folder, `.zip` or `.db0`), keep **Create as new Studio project** checked for a new workspace or uncheck it to import into the current project, and click **Import Selected Mod**. The importer validates the format before creating anything, stages files, backs up overwritten files and commits them into the project's `gamedata/`. It never switches the active project, so after an import open the Project Workspace Manager and **Switch** to the new project (or back to the current one).
+5. **Load an existing mod.** Open **Paths & Settings** and go to **Import Mod from Mod Organizer 2 (MO2) or Addons Input Folder**. Pick a mod from the list (folder, `.zip` or `.db0`), keep **Create as new Studio project** checked for a new workspace or uncheck it to import into the current project, and click **Import Selected Mod**. The importer validates the format before creating anything, stages files, backs up overwritten files and commits them into the project's `gamedata/`. It never switches the active project, so after an import open the Project Workspace Manager and **Switch** to the new project (or back to the current one).
 6. **Quick export.** The project manager also has **Build & Export .db0** for the active project. The full pre-flight-gated export workflow, including the MO2-ready `.zip`, is in `pre_flight_and_export.md`.
+
+### 3.3 Paths & Settings — first-launch setup
+
+Open the header **Paths & Settings** button. The modal ("Workspace Paths, Input/Output Folders & MO2 Mod Importer") is where you point the studio at your game and mod folders; a **First-Launch Setup Wizard** banner appears until the Anomaly path validates.
+
+1. **S.T.A.L.K.E.R. Anomaly 1.5.3 Installation Path (Required).** Pick the folder containing `db/*.db0`; the status line turns green ("Valid (N packed .db0 archives detected)") once the installation is detected. Every path field has **Browse (OS)** and **Navigator** buttons.
+2. **Mod Organizer 2 (MO2) Path (Optional).** Needed for the MO2 mod import and for direct `.db0` deployment targets (see `pre_flight_and_export.md`).
+3. **Addons / Mods Input Folder** — the source folder for external addons and unpacked mods. It is created automatically on save if missing, and its contents feed the mod importer (step 5 above).
+4. **Mods Output Folder** — the target directory for built `.db0` archives and mod packages; also created automatically on save.
+5. **Auto-Detect Paths** tries to locate your installation automatically.
+6. Click **Save & Validate All Paths** to store the settings. The button stays disabled ("Blocked: settings not loaded") until the settings fetch succeeds — saving is blocked so empty fields cannot overwrite stored paths.
+7. Under **Editor UI**, the checkbox **Show experimental / unavailable lab controls** (off by default) reveals the two lab tabs and preview-only lab controls (honest 503 stubs such as the landscape patcher, NavMesh builder, static prop baker and texture pipeline).
 
 ## 4. Tab 1 — Story, Dialog & Quest Builder (existing behavior)
 
@@ -90,7 +108,7 @@ Right sidebar — **Level & Spawn Inspector**:
 - Inspector edit fields (shown when an object is selected): Entity Name, LTX Section Name, 3D Visual (.ogf) with an **Open mesh** button, Position (X/Y/Z), Rotation (X/Y/Z in degrees), GVID / LVID, Duplicate Spawn Here, Delete / Del.
 - Empty state — **No selection** with a hint to click an object in the viewport.
 
-## 6. Tab 3 — 3D OGF Model Viewer
+## 6. Tab 3 — 3D Asset & OGF Viewer
 
 - Searchable OGF model list, real `.DDS` textures toggle, wireframe toggle, 3D viewport, and an **OGF Mesh, UV & Bone Details** inspector on the right.
 
@@ -107,20 +125,36 @@ Right sidebar — **Level & Spawn Inspector**:
 
 ## 9. Shortcuts (existing bindings)
 
+All shortcuts work outside text fields; the in-app **6. Handbook & Shortcuts** tab lists the same verified set.
+
 | Shortcut | Action |
 |----------|--------|
-| W / 1 | Move / Select mode |
+| W / 1 | Move mode |
 | E / 2 | Rotate mode |
 | R / 3 | Place / Add mode |
 | S / 4 | Scale mode |
-| F | Focus selection in viewport |
-| Home | Reset camera |
-| G | Ground-snap selected object |
-| N | Normal-align toggle |
-| M | 3D Ruler |
-| ? | Shortcuts handbook |
-| Ctrl+Z / Ctrl+Y | Undo / Redo |
+| Q / E (place mode) | Rotate the placement ghost by 15 degrees |
+| Shift + Click (place mode) | Place and stay in place mode |
+| Esc | Leave place mode / detach gizmo / close menus |
+| F | Focus camera on the selection |
+| Home | Reset camera to level overview |
+| G | Ground-snap selected object (onto the nearest AI node when AI-Node Snap is on) |
+| N | Normal-align toggle + ground snap |
+| V | Toggle the Layers & Visibility menu |
+| Z | Toggle the AI-NavMesh layer |
+| Alt + W | Toggle wireframe |
+| M | Toggle the 3D Ruler |
+| H or ? | Open / close the shortcuts handbook |
+| PgUp / PgDn | Raise / lower the camera |
+| Arrow keys | Move camera forward / back / sideways (Shift: fast) |
+| Ctrl+Z | Undo |
+| Ctrl+Y / Ctrl+Shift+Z | Redo |
+| Ctrl+D | Clone the selected spawn |
+| Ctrl+C / Ctrl+V | Copy / paste placed objects |
+| Ctrl+A | Select all placed objects (current filter) |
+| Ctrl+S | Save spawns |
 | Del / Backspace | Delete selected spawn |
+| Hold Right Mouse + W A S D | Fly (mouse looks around); Q / E sink / rise; Shift fast-fly |
 
 There is no **Play Here** (F5) or **Play in Engine** button in the Studio UI. Engine launching is not a Studio tab feature.
 

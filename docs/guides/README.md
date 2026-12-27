@@ -8,14 +8,18 @@ describes existing behavior; planned v0.3/M6 features are not documented here.
 
 | Guide | Workflow | Read it when |
 |-------|---------|--------------|
-| [getting_started.md](getting_started.md) | Launch, UI shell, tabs, game profile, project create/switch/import, shortcuts | You are new or need to load a project |
+| [getting_started.md](getting_started.md) | Launch, UI shell, tabs, console log, game profile, Paths & Settings first-launch setup, project create/switch/import, shortcuts | You are new or need to load a project |
 | [quest_and_dialog_editor.md](quest_and_dialog_editor.md) | Quest/dialog graph canvas, API, quest-item cloner, export | You are building or debugging a quest |
-| [world_spawn_editor.md](world_spawn_editor.md) | Level/spawn editing, snapping, inspector, groups, save | You are placing or editing objects in the 3D world |
+| [world_spawn_editor.md](world_spawn_editor.md) | Level/spawn editing, snapping, inspector, groups, Zone 3D Director, save | You are placing or editing objects in the 3D world |
 | [ogf_viewer.md](ogf_viewer.md) | OGF/DDS browsing, inspector, hand-off to the world | You are inspecting or placing a 3D model |
 | [ltx_dltx_editor.md](ltx_dltx_editor.md) | LTX/DLTX editor, override rules, export wiring | You are editing configs or generating DLTX overrides |
 | [pre_flight_and_export.md](pre_flight_and_export.md) | Unified pre-flight, `.db0` build, MO2 `.zip`, spawn check | You are validating and packaging a mod |
 | [screenshot_test_harness.md](screenshot_test_harness.md) | Deterministic captures, viewport matrix, baselines, tests | You are running visual/layout CI |
 | [developer_guide.md](developer_guide.md) | Layout, run from source, tests, release gates, contribution rules | You are developing or releasing Studio |
+
+This index lists exactly the eight guides above. `REVIEW_M5.4.md` in this
+directory is the M5.4 documentation audit report (coverage table and
+findings), not a user guide.
 
 ## Maintenance checklist
 
