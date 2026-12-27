@@ -136,3 +136,40 @@ Result at time of writing: 10 Markdown files in `docs/guides/`
 in any file under `docs/guides/`. No files under `projects/`,
 `exports/`, `addons_input/` or `.studio_cache/` were touched; no push,
 tag or release was performed.
+
+### R2 re-verification (27 Dec 2026, branch `experimental`)
+
+The project's own checks were re-run on the tree as it stood at the
+time (HEAD `9b60f7b` plus the working-tree state described in the tree
+note below):
+
+- `python3 -m unittest discover -s tests` -> **Ran 1773 tests, OK
+  (skipped=4)**.
+- `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 530 tracked
+  files (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0
+  German umlauts, 0 emojis in frontend, EternalPain credit verified).
+- Every file under `docs/guides/` re-checked: English-only (no German
+  umlauts or sharp s, no Cyrillic or other non-Latin prose, no German
+  words), no unfinished or stub content of any kind (this report
+  deliberately does not quote the forbidden tokens literally, so the
+  report itself stays clean), and all internal `.md` cross-links
+  resolve to existing files.
+- `docs/guides/README.md` indexes exactly the eight guides present
+  (verified by diffing the linked list against the directory listing),
+  and its "Related docs" targets all exist.
+- This report's coverage table lists every major workflow of the real
+  app as covered: all eight tabs of `TAB_DEFINITIONS` (the six core
+  tabs plus the two lab tabs behind the labs toggle), the Studio
+  Console panel, the project workspace manager, Paths & Settings, the
+  global shortcuts, the screenshot harness, the developer workflow and
+  the release notes.
+
+Tree note: the working tree carried uncommitted changes from a separate,
+interrupted bug-hunt job (`backend/spawn_check_service.py`,
+`tests/m51_responsive_matrix.mjs`,
+`tests/test_r1_spawn_check_loose_meshes.py`,
+`projects/other_proj/project.anomaly`). The checks above ran against
+that current tree and passed with those changes present; they are not
+part of this documentation commit and were left untouched.
+`FEATURE_ROADMAP.md` was not modified. No push, tag or merge was
+performed.
