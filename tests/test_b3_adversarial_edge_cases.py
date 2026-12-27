@@ -386,7 +386,7 @@ class TestPathSecurityEdges(unittest.TestCase):
     def setUp(self):
         self._base_tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._base_tmp.cleanup)
-        self.base = pathlib.Path(self._base_tmp.name)
+        self.base = pathlib.Path(self._base_tmp.name).resolve()
 
     def test_safe_join_rejects_nul_and_escaping_parts(self):
         for bad in (None, "..", "/abs", "C:\\win", "a\x00b",
