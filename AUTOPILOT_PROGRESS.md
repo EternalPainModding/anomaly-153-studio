@@ -1884,3 +1884,20 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
     collision handling, bounded filenames, and re-export wiring.
   - Verification: python3 -m unittest discover -s tests -> 1748 OK; release
     gate STAGE 1 PASS.
+
+
+## [2026-12-27 12:35] Round 14 (self-review-recent-rounds) — completed
+  fix(quests): repair two NameError bugs left by the module splits
+
+  - Round 13's `quest_logic_loadscreen.save_loadscreen_tip` called the
+    shared `_QUEST_LOCK` directly, but the lock stayed on
+    `quest_logic_service`; a standalone call raised NameError. It now
+    acquires `svc._QUEST_LOCK` like the service wrapper.
+  - Round 9's `spawn_catalog_builders` used `logger` for unparseable
+    cost/inv_weight values without importing logging, so a bad cost value
+    raised NameError instead of falling back to 0. Added the logger.
+  - Added regression tests for both paths and a static AST guard
+    (`tests/test_backend_undefined_names.py`) that fails on undefined
+    global references in backend modules.
+  - Verification: python3 -m unittest discover -s tests -> OK; release
+    gate STAGE 1 PASS.

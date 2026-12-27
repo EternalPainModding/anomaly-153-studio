@@ -63,6 +63,43 @@ class TestModdbArchiveModule(unittest.TestCase):
                 self.assertEqual(zf.read("gamedata/a.txt"), b"data")
                 self.assertIn("meta.ini", zf.namelist())
 
+    def test_loadscreen_tip_save_uses_shared_quest_lock(self):
+        """Standalone loadscreen save must not raise NameError on its lock."""
+        import quest_logic_loadscreen as ls
+        with tempfile.TemporaryDirectory() as td:
+            td = pathlib.Path(td)
+            cfg = td / "configs" / "text" / "eng"
+            cfg.mkdir(parents=True)
+            (cfg / "ui_st_loadscreen.xml").write_bytes(
+                b'<string_table><string id="ls_tip_1">'
+                b"<text>old</text></string></string_table>")
+            old_idx = quest_logic_service.INDEX_DIR
+            old_cfg = quest_logic_service.CONFIGS
+            quest_logic_service.INDEX_DIR = td
+            quest_logic_service.CONFIGS = td / "configs"
+            try:
+                res = ls.save_loadscreen_tip(
+                    {"id": "ls_tip_1", "eng": "new", "rus": "new"})
+            finally:
+                quest_logic_service.INDEX_DIR = old_idx
+                quest_logic_service.CONFIGS = old_cfg
+            self.assertTrue(res.get("ok"), res)
+            self.assertIn(b"new", (cfg / "ui_st_loadscreen.xml").read_bytes())
+
+    def test_builder_bad_cost_and_weight_are_logged_not_raised(self):
+        """Unparseable cost/inv_weight fall back to 0 instead of NameError."""
+        import spawn_catalog_builders as builders
+        with tempfile.TemporaryDirectory() as td:
+            (pathlib.Path(td) / "stash.ogf").write_bytes(b"x")
+            items = builders._build_quest_and_loot_items(
+                {"hidden_box": {"cost": "", "inv_weight": "bad",
+                                "class": "", "kind": "", "visual": "stash"}},
+                {}, {"hidden_box": "items/items/items_container_box.ltx"},
+                {}, {}, meshes_dir=pathlib.Path(td))
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["cost"], 0)
+        self.assertEqual(items[0]["weight"], 0.0)
+
     def test_service_reexports_extracted_api(self):
         self.assertIs(quest_logic_service.build_moddb_addon_zip,
                       __import__("quest_logic_moddb_export").build_moddb_addon_zip)

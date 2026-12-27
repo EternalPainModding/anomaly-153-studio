@@ -6,6 +6,7 @@ stalker, mutant, and quest/loot item entries served by the catalog.
 """
 from __future__ import annotations
 
+import logging
 import re
 import sys
 from pathlib import Path
@@ -22,6 +23,8 @@ from spawn_catalog_defs import (  # noqa: E402
     TIER_LABELS,
 )
 from spawn_catalog_parser import verify_mesh_exists  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 def _build_stalker_sections(
     resolved_ltx: Dict[str, Dict[str, str]],

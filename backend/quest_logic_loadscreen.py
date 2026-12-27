@@ -72,7 +72,10 @@ def get_loadscreen_tips():
 
 
 def save_loadscreen_tip(payload: dict):
-    with _QUEST_LOCK:
+    # The shared quest lock lives on the service module; acquire it there so
+    # a standalone call serializes against other quest override writers.
+    svc = _service()
+    with svc._QUEST_LOCK:
         return _save_loadscreen_tip_locked(payload)
 
 
