@@ -1769,3 +1769,17 @@ plus project manifest save succeed with zero page errors.
 Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
 `python3 -m unittest discover -s tests` -> PASS (see run log);
 `python3 cli/release_gate_check.py` -> STAGE 1 PASS.
+
+
+## Round 9 (major-modular-refactor) — completed
+  refactor(spawn-catalog): split verified spawn catalog into cohesive modules
+
+  `backend/spawn_catalog_service.py` (1464 lines) is split into:
+  - `spawn_catalog_defs.py`: paths, required section tables, labels
+  - `spawn_catalog_parser.py`: LTX include/parent parsing, XML profile visuals
+  - `spawn_catalog_builders.py`: stalker, mutant, item entry builders
+  - `spawn_catalog_service.py`: cache, build pipeline, query API, and
+    compatibility re-exports (existing callers/tests unchanged)
+
+  No behavior change; reader/glob injection preserves capped-parser test hooks.
+  Verification: `python3 -m unittest discover -s tests` -> PASS.
