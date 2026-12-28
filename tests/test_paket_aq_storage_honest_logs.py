@@ -126,7 +126,7 @@ class TestBackendHonesty(unittest.TestCase):
                 "Terrain mask ensure failed"],
             "backend/level_geometry.py": [
                 "Atlas disk-cache write failed"],
-            "backend/export_bundle.py": [
+            "backend/reference_validation.py": [
                 "Quest-item template list unavailable"],
             "backend/debug_console_service.py": [
                 "Config-index clear failed during"],

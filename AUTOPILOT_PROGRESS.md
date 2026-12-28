@@ -2586,3 +2586,90 @@ of this commit.
   deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomaly
   timestamps) were present before this milestone, were not modified by it, and are
   not part of this commit.
+
+## [2026-12-28] Round R1 (endless-v02-028-refactor — R1: kill the largest monolith) — completed
+  Subsystem: backend export completeness (spawn overrides, cloned quest items,
+  LTX-editor overrides and the reference-integrity typechecker gate). The
+  largest monolith was `backend/export_bundle.py` at 1044 lines; it is now a
+  154-line pure re-export facade with zero function definitions, and the
+  implementation lives in six focused modules.
+
+  Before / after line counts:
+
+  | File | Before | After |
+  |---|---:|---:|
+  | `backend/export_bundle.py` (facade) | 1044 | 154 |
+  | `backend/spawn_overrides.py` (new) | — | 270 |
+  | `backend/ltx_overrides.py` (new) | — | 420 |
+  | `backend/export_bundle_builder.py` (new) | — | 188 |
+  | `backend/reference_validation.py` (new) | — | 140 |
+  | `backend/quest_items.py` (new) | — | 51 |
+  | `backend/export_diagnostics.py` (new) | — | 23 |
+  | `tests/test_r1_export_bundle_split.py` (new) | — | 185 |
+  | **Total backend export surface** | **1044** | **1246** (+ test 185) |
+
+  Movements (logic preserved verbatim):
+  - Spawn overrides: `_level_from_file_key`, `_spawn_identity`,
+    `_spawn_signature`, `collect_spawn_overrides`,
+    `render_spawn_override_lua` (Lua `alife_create` emitter, deletion/change
+    warnings, no-base handling).
+  - LTX overrides: caps/constants, path helpers (`ltx_override_dir`,
+    `ltx_original_dir`, `ltx_trash_dir`, `_ltx_project_dir`,
+    `_validate_ltx_rel`, `_ltx_file_path`), `save_ltx_override`,
+    `load_ltx_original`, `load_ltx_override`, `collect_ltx_overrides`,
+    `ltx_override_diff`, `_ltx_tree_stats`, `ltx_override_storage`,
+    `LtxOverrideNotFound`/`LtxOverrideConflict`, `delete_ltx_override`,
+    `restore_ltx_override`, and the trash-token regex.
+  - Quest items: `collect_quest_items` (project scoping, corrupt-store
+    error, legacy unclaimed warning).
+  - Builder: `bundle_into_gamedata` (spawn script, quest-item blocks/strings/
+    mesh copies, LTX override overwrite warnings, report).
+  - Reference gate: `_BLOCKING_TYPECHECKS` and `reference_validation` (scan
+    limit/empty handling, gvid/dialog/lua/string/ogf checks, vanilla/VFS
+    visual downgrades, blocking vs advisory mapping).
+  - Diagnostics: shared `_warn`/`_error` envelopes.
+
+  Wiring / compatibility:
+  - The facade re-exports the complete historical namespace (functions,
+    classes, constants, private helpers, imports and the shared logger),
+    so `export_bundle.<name>` callers and the existing tests keep working
+    unchanged; a pre/post namespace diff reports no missing/extra names
+    and no signature/doc/value differences. No production call site was
+    edited.
+  - `test_no_orphan_modules` stays green: every new module is imported by
+    the facade.
+  - New `tests/test_r1_export_bundle_split.py` (3 tests): the facade is a
+    pure re-export shell (no `def`, <250 lines, no logic/constants), every
+    historical name is identity-identical to its owning module, and facade
+    outputs equal owning-module outputs for spawn diff/render, quest items,
+    LTX collect, a full `bundle_into_gamedata` run, and
+    `reference_validation` on an empty staged tree.
+
+  Behaviour proof (differential, pre/post refactor):
+  - A temporary harness loaded the original monolith (from the pre-round
+    commit) and the new facade and ran identical scenarios on two identical
+    trees: spawn
+    collect/render, quest-item collect, LTX save/load/collect/diff/storage/
+    delete/restore plus tree snapshots, `_ltx_file_path`/`_validate_ltx_rel`
+    edge cases (traversal, absolute, symlink, empty segments), and a full
+    bundle including every written file's bytes. `diff` is empty (0 failures,
+    3 iterations); the only normalized values are random trash tokens and
+    output-dir names.
+
+  Verification: `python3 -m py_compile` clean on all touched/new Python
+  files; `node --check` clean on all frontend JS (no JS touched, all
+  checked); full `python3 -m unittest discover -s tests` -> **1955 ran,
+  OK (skipped=4), 0 failed** (baseline 1952 + 3 new); `python3
+  cli/release_gate_check.py` -> **[STAGE 1 PASS]** (589 tracked files);
+  full Node suite passes (`NODE_SUITE_OK`). No browser check was required
+  (no frontend/JS changes). One file group only; no v0.3 / M6.x work; no
+  push/tag/release. Committed on `experimental`.
+  Note: `tests/test_paket_aq_storage_honest_logs.py` now points its
+  "Quest-item template list unavailable" needle at the new owner
+  `backend/reference_validation.py`; the assertion (message exists in the
+  implementation) is unchanged. Pre-existing dirty working-tree files
+  (index/loadscreen_custom.json deletion, index/quests_custom_overrides.json,
+  projects/other_proj/project.anomaly timestamps) were present before this
+  milestone, were not modified by it, and are not part of this commit.
+  Next largest file (deferred, one per round):
+  `frontend/modules/quest_graph_inspector.js` 1002 lines.
