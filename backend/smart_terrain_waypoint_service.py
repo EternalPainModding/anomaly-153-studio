@@ -20,6 +20,18 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_root import get_studio_root  # noqa: E402
 from atomic_io import atomic_write_bytes  # noqa: E402
+from smart_terrain_payload import (  # noqa: E402
+    coerce_int,
+    coerce_number,
+    coerce_vector3,
+    invalid_payload,
+    validate_chains_payload,
+    validate_respawn_params,
+)
+
+# Historical call sites use the private name; keep it an alias of the
+# public helper so malformed payloads return a structured 400, never a 500.
+_invalid_payload = invalid_payload
 from path_security import (  # noqa: E402
     PathTraversalError,
     WriteTargetError,
@@ -559,6 +571,63 @@ def _normalize_chains(payload: dict[str, Any], smart_name: str, center_pos: list
     return normalized
 
 
+# Payload validation helpers live in smart_terrain_payload.py.
+
+
+def _level_position_bounds(
+        level_name: str) -> tuple[
+            tuple[list[float], list[float]] | None, str | None]:
+    """Return the authored LVID box of *level_name*.
+
+    ``(bounds, None)`` when level.ai is mounted and usable,
+    ``(None, None)`` when neither level.ai nor game-graph data is
+    available (a synthetic design artifact or a completely unmounted
+    level: positions cannot be bounds-checked, so the caller skips that
+    check), or ``(None, reason)`` when the data is present but cannot be
+    used (level.ai missing while the graph has vertices, a malformed
+    level.ai, or a game graph with no vertices for the level; emitting
+    LVID/GVID 0 would be a silent failure).
+    """
+    ai_data = _load_level_ai_bytes(level_name)
+    if ai_data is None or len(ai_data) < 56:
+        if _load_gvid_table().get(level_name):
+            return None, (f"level.ai for {level_name!r} not found or "
+                          f"unreadable but the game graph has vertices; "
+                          f"cannot resolve LVID")
+        # Neither source is available (synthetic design artifact or
+        # unmounted level): the caller skips the bounds check.
+        return None, None
+    try:
+        (_version, vertex_count, cell_size, factor_y,
+         min_x, min_y, min_z, max_x, max_y, max_z) = struct.unpack_from(
+            "<IIffffffff", ai_data, 0)
+    except struct.error:
+        return None, f"level.ai for {level_name!r} has a truncated header"
+    if not (
+        0 < vertex_count <= 10_000_000
+        and all(math.isfinite(v) for v in (
+            cell_size, factor_y, min_x, min_y, min_z,
+            max_x, max_y, max_z))
+        and cell_size > 0
+        and factor_y >= 0
+        and max_x >= min_x and max_y >= min_y and max_z >= min_z
+    ):
+        return None, f"level.ai for {level_name!r} has malformed bounds"
+    if not (_load_gvid_table().get(level_name) or []):
+        return None, (f"game graph has no vertices for {level_name!r}; "
+                      f"cannot resolve a GVID")
+    return ([min_x, min_y, min_z], [max_x, max_y, max_z]), None
+
+
+def _position_inside_bounds(
+        point: list[float], min_xyz: list[float],
+        max_xyz: list[float], tolerance: float = 1.0) -> bool:
+    """True when *point* lies inside the level box (1 m tolerance)."""
+    return all(
+        lo - tolerance <= value <= hi + tolerance
+        for value, lo, hi in zip(point, min_xyz, max_xyz))
+
+
 def generate_smart_terrain_and_waypoints(payload: dict[str, Any]) -> dict[str, Any]:
     """
     Generates a complete S.T.A.L.K.E.R. Anomaly 1.5.3 Smart-Terrain + Gulag-Job + 3D-Waypoint-Chain bundle:
@@ -570,30 +639,62 @@ def generate_smart_terrain_and_waypoints(payload: dict[str, Any]) -> dict[str, A
     """
     level_name = sanitize_component(str(payload.get("level_name") or payload.get("level") or "l01_escape").strip(), fallback="l01_escape")
     smart_name = sanitize_component(str(payload.get("smart_name") or payload.get("name") or "esc_smart_terrain_convoy_outpost").strip(), fallback="esc_smart_terrain")
-    center_pos = payload.get("center_pos") or payload.get("position") or [-145.0, -12.0, -110.0]
-    max_population = int(payload.get("max_population", 5))
-    squad_id = int(payload.get("squad_id", 55))
-    respawn_idle = int(payload.get("respawn_idle", 86400))
-    arrival_dist = int(payload.get("arrive_dist", 45))
+    problems = []
+    max_population = coerce_int(payload, "max_population", 5, problems, minimum=0)
+    squad_id = coerce_int(payload, "squad_id", 55, problems)
+    respawn_idle = coerce_int(payload, "respawn_idle", 86400, problems, minimum=0)
+    arrival_dist = coerce_int(payload, "arrive_dist", 45, problems, minimum=0)
 
-    respawn_params = payload.get("respawn_params") or {}
+    if "center_pos" in payload:
+        center_raw = payload["center_pos"]
+    elif "position" in payload:
+        center_raw = payload["position"]
+    else:
+        center_raw = [-145.0, -12.0, -110.0]
+    center_pos = coerce_vector3(center_raw, problems, "center_pos")
+
+    validate_chains_payload(payload, problems)
+
+    respawn_params = validate_respawn_params(payload, problems)
     if isinstance(respawn_params, str):
         respawn_sec_name = respawn_params.strip() or f"respawn@{smart_name}"
         spawn_subsec = "spawn_stalker@advanced"
         spawn_squads = payload.get("spawn_squads", "stalker_sim_squad_novice, stalker_sim_squad_advanced")
-        spawn_num = int(payload.get("spawn_num", 2))
+        spawn_num = coerce_int(payload, "spawn_num", 2, problems, minimum=0)
     elif isinstance(respawn_params, dict):
         respawn_sec_name = respawn_params.get("section_name") or f"respawn@{smart_name}"
         spawn_subsec = respawn_params.get("preset") or "spawn_stalker@advanced"
         spawn_squads = respawn_params.get("spawn_squads") or "stalker_sim_squad_novice, stalker_sim_squad_advanced"
-        spawn_num = int(respawn_params.get("spawn_num", 2))
+        spawn_num = coerce_int(respawn_params, "spawn_num", 2, problems, minimum=0,
+                                     label="respawn_params.spawn_num")
         if "respawn_idle" in respawn_params:
-            respawn_idle = int(respawn_params["respawn_idle"])
+            respawn_idle = coerce_int(
+                respawn_params, "respawn_idle", respawn_idle, problems, minimum=0,
+                label="respawn_params.respawn_idle")
     else:
         respawn_sec_name = f"respawn@{smart_name}"
         spawn_subsec = "spawn_stalker@advanced"
         spawn_squads = "stalker_sim_squad_novice, stalker_sim_squad_advanced"
         spawn_num = 2
+
+    # Reject positions outside the level before resolving them: the
+    # resolver always snaps to the nearest vertex, so an out-of-bounds
+    # point would otherwise be silently moved and reported ok=True.
+    bounds: tuple[list[float], list[float]] | None = None
+    if center_pos is not None:
+        bounds, bounds_error = _level_position_bounds(level_name)
+        if bounds_error is not None:
+            problems.append(bounds_error)
+        elif (bounds is not None
+              and not _position_inside_bounds(center_pos, *bounds)):
+            problems.append(
+                f"center_pos {center_pos} is outside the bounds of level "
+                f"{level_name!r} (x [{bounds[0][0]:.3f}..{bounds[1][0]:.3f}], "
+                f"y [{bounds[0][1]:.3f}..{bounds[1][1]:.3f}], "
+                f"z [{bounds[0][2]:.3f}..{bounds[1][2]:.3f}]); "
+                f"refusing to snap to a vertex")
+    if problems:
+        return _invalid_payload(problems)
 
     respawn_sec_name = _safe_ltx_name(respawn_sec_name, f"respawn@{smart_name}")
     spawn_subsec = _safe_ltx_name(spawn_subsec, "spawn_stalker@advanced")
@@ -604,6 +705,52 @@ def generate_smart_terrain_and_waypoints(payload: dict[str, Any]) -> dict[str, A
 
     # Normalize & resolve all waypoint chains
     chains = _normalize_chains(payload, smart_name, center_pos)
+
+    # Validate every waypoint before resolving/building anything: a malformed
+    # point must be a structured 400, not an IndexError/ValueError/TypeError
+    # that would surface as HTTP 500 (and never write half a bundle).
+    for c_idx, chain in enumerate(chains):
+        raw_pts = chain.get("points", [])
+        if not isinstance(raw_pts, list):
+            problems.append(f"waypoint_chains[{c_idx}].points must be a list")
+            continue
+        for p_idx, pt in enumerate(raw_pts):
+            label = f"waypoint_chains[{c_idx}].points[{p_idx}]"
+            if isinstance(pt, (list, tuple)):
+                coords = coerce_vector3(pt, problems, label)
+                if (coords is not None and bounds is not None
+                        and not _position_inside_bounds(coords, *bounds)):
+                    problems.append(
+                        f"{label} {coords} is outside the bounds of level "
+                        f"{level_name!r}; refusing to snap to a vertex")
+            elif isinstance(pt, dict):
+                pos = pt.get("position")
+                if pos is None:
+                    pos = pt.get("pos")
+                if pos is None:
+                    if all(key in pt for key in ("x", "y", "z")):
+                        pos = [pt["x"], pt["y"], pt["z"]]
+                    else:
+                        problems.append(
+                            f"{label} must provide a position/pos list "
+                            f"or x/y/z coordinates")
+                        continue
+                coords = coerce_vector3(pos, problems, f"{label}.position")
+                if (coords is not None and bounds is not None
+                        and not _position_inside_bounds(coords, *bounds)):
+                    problems.append(
+                        f"{label} {coords} is outside the bounds of level "
+                        f"{level_name!r}; refusing to snap to a vertex")
+                if "flags" in pt:
+                    coerce_int(
+                        pt, "flags", 0, problems,
+                        label=f"{label}.flags")
+            else:
+                problems.append(
+                    f"{label} must be a coordinate list or an object")
+    if problems:
+        return _invalid_payload(problems)
+
     resolved_chains = []
     patrol_json_entries = []
     way_ltx_blocks = []
@@ -940,7 +1087,7 @@ end
 local function on_game_load()
     if level.name() ~= LEVEL_NAME then return end
     printf("[Anomaly Studio] Registered Smart Terrain %s on %s (LVID=%s, GVID=%s, chains=%s)",
-        SMART_NAME, LEVEL_NAME, tostring(CENTER_LVID), tostring(CENTER_GVID), tostring(#{len(resolved_chains)}))
+        SMART_NAME, LEVEL_NAME, tostring(CENTER_LVID), tostring(CENTER_GVID), tostring(#SMART_WAYPOINT_CHAINS))
 end
 
 function on_game_start()
