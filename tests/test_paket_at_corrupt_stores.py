@@ -23,6 +23,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 FE = ROOT / "frontend"
 sys.path.insert(0, str(ROOT / "backend"))
 
+import quest_item_store as store  # noqa: E402  (owner of the patched constants)
+
 
 def read(name):
     return (FE / name).read_text(encoding="utf-8")
@@ -166,8 +168,8 @@ class TestCustomQuestItemsStore(unittest.TestCase):
     def test_corrupt_store_warns_and_writes_refuse_untouched(self):
         with tempfile.TemporaryDirectory() as td:
             cloner, p, m = self._paths(td, "{corrupt")
-            with mock.patch.object(cloner, "CUSTOM_QUEST_ITEMS_PATH", p), \
-                    mock.patch.object(cloner, "MIRROR_QUEST_ITEMS_PATH", m):
+            with mock.patch.object(store, "CUSTOM_QUEST_ITEMS_PATH", p), \
+                    mock.patch.object(store, "MIRROR_QUEST_ITEMS_PATH", m):
                 out = cloner.list_custom_quest_items()
                 self.assertIn("corrupt", out["store_warning"])
                 self.assertEqual(out["count"], 0)
@@ -187,8 +189,8 @@ class TestCustomQuestItemsStore(unittest.TestCase):
             good = json.dumps({"items": [
                 {"section_id": "kept", "project": "default"}]})
             cloner, p, m = self._paths(td, "{corrupt", mirror=good)
-            with mock.patch.object(cloner, "CUSTOM_QUEST_ITEMS_PATH", p), \
-                    mock.patch.object(cloner, "MIRROR_QUEST_ITEMS_PATH", m):
+            with mock.patch.object(store, "CUSTOM_QUEST_ITEMS_PATH", p), \
+                    mock.patch.object(store, "MIRROR_QUEST_ITEMS_PATH", m):
                 items, warning, corrupt = \
                     cloner._load_stored_items_status()
                 self.assertFalse(corrupt)

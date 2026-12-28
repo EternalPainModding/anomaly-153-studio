@@ -32,6 +32,7 @@ import db0_vfs  # noqa: E402
 import db0_vfs_core  # noqa: E402
 import project_scope  # noqa: E402
 import quest_item_cloner_service as cloner  # noqa: E402
+import quest_item_store as store  # noqa: E402  (owner of the patched ROOT)
 import quest_logic_service as qls  # noqa: E402
 from b3_support import IsolatedProjectTestCase  # noqa: E402
 from routes import ltx_section_validation as ltx_val  # noqa: E402
@@ -125,7 +126,7 @@ class TestConfigIndexFreshness(IsolatedProjectTestCase):
         self.assertIn("dlg_fresh_dialog", after["known_refs"]["dialog"])
 
     def test_quest_item_bundle_refreshes_config_index(self):
-        self.patch(cloner, "ROOT", self.root)
+        self.patch(store, "ROOT", self.root)
         before = ci.config_index()
         self.assertNotIn("studio_fresh_item",
                          before["known_refs"]["section"])

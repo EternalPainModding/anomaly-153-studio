@@ -23,7 +23,8 @@ sys.path.insert(0, str(ROOT / "cli"))
 import parser_caps
 import path_security
 import project_scope
-import quest_item_cloner_service as cloner
+import quest_item_cloner_service as cloner  # noqa: F401  (facade re-export)
+import quest_item_store as store  # noqa: E402  (owner of the patched constants)
 import xray_typechecker_service as xray
 
 
@@ -143,7 +144,7 @@ class QuestItemCloneValidationTests(unittest.TestCase):
             ("MAIN_RE_INDEX_DIR", self.index),
             ("INDEX_DIR", self.index),
         ):
-            p = mock.patch.object(cloner, target, value)
+            p = mock.patch.object(store, target, value)
             p.start()
             self.addCleanup(p.stop)
 
@@ -208,7 +209,7 @@ class QuestItemCloneValidationTests(unittest.TestCase):
                  "mesh_rel_posix": ""},
                 "not-a-dict",
             ]
-            with mock.patch.object(cloner, "ROOT", root):
+            with mock.patch.object(store, "ROOT", root):
                 res = cloner.bundle_quest_items_into_gamedata(
                     root / "projects" / "beta" / "gamedata",
                     items=items, project_id="beta")
@@ -217,7 +218,7 @@ class QuestItemCloneValidationTests(unittest.TestCase):
             ltx = Path(res["ltx_path"]).read_text(encoding="cp1251")
             self.assertIn("[item_b]", ltx)
             self.assertNotIn("[item_a]", ltx)
-            with mock.patch.object(cloner, "ROOT", root):
+            with mock.patch.object(store, "ROOT", root):
                 bad = cloner.bundle_quest_items_into_gamedata(
                     "/etc/evil", items=[], project_id="beta")
             self.assertEqual(bad["code"], "WRITE_TARGET_REJECTED")

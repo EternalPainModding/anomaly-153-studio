@@ -47,6 +47,12 @@ re-exports and unit tests for every extracted piece.
 | backend/texture_pipeline.py | 711 | backlog |
 | backend/config_index_service.py | 678 | backlog |
 | backend/spawn_parser.py | 849 | backlog |
+| backend/quest_item_cloner_service.py | 149 | facade (R1 endless-v02-000-refactor: 852→149; see round entry) |
+| backend/quest_item_store.py | 154 | new (R1: paths/aliases/lock/load-save/list-delete) |
+| backend/quest_item_templates.py | 165 | new (R1: curated templates + live mesh lookup) |
+| backend/quest_item_validation.py | 144 | new (R1: _PayloadError/sanitise/coerce helpers) |
+| backend/quest_item_ltx.py | 306 | new (R1: LTX/DLTX/XML rendering + clone) |
+| backend/quest_item_bundle.py | 155 | new (R1: gamedata bundling) |
 | backend/settings_service.py | 848 | backlog |
 | backend/quest_pin_schema.py | 846 | backlog |
 | backend/spawn_data_service.py | 668 | backlog |
@@ -2719,3 +2725,72 @@ of this commit.
   (index/loadscreen_custom.json deletion, index/quests_custom_overrides.json,
   projects/other_proj/project.anomaly timestamps) were not modified and are
   not part of this commit.
+
+## [2026-12-28] Round R1 (endless-v02-000-refactor — R1: Kill the largest monolith) — completed
+  Subsystem: backend custom quest-item cloning/bundling
+  (`backend/quest_item_cloner_service.py`, 852 lines), reached through
+  POST /api/quests/clone_item, GET /api/quests/item_templates,
+  GET /api/quests/custom_items and the gamedata bundler used by export.
+
+  Scan result: the largest in-scope hand-written source before this round
+  was `backend/quest_item_cloner_service.py` (852). No backend file was
+  >900; the largest frontend hand-written file was
+  `frontend/modules/map_viewport_level.js` (805), so the monolith split
+  target was the 852-line backend service.
+
+  Split (one file, cohesive groups, behavior unchanged):
+  | File | Before | After | Owns |
+  |------|--------|-------|------|
+  | `backend/quest_item_cloner_service.py` (facade) | 852 | 149 | pure re-export shell, no def/class/logic |
+  | `backend/quest_item_store.py` | — | 154 | paths/aliases, _ITEMS_LOCK, load/save, list/delete |
+  | `backend/quest_item_templates.py` | — | 165 | VANILLA_QUEST_ITEM_TEMPLATES + get_vanilla_quest_item_templates (live mesh lookup) |
+  | `backend/quest_item_validation.py` | — | 144 | _PayloadError, _sanitize_section_id, _pick_field, _coerce_* |
+  | `backend/quest_item_ltx.py` | — | 306 | _render_item_* + clone_quest_item_to_ltx |
+  | `backend/quest_item_bundle.py` | — | 155 | bundle_quest_items_into_gamedata |
+  Total 1073 lines across 6 files (was 852 in one); the monolith is now a
+  149-line shell. New-file cap 450 respected (largest new module 306).
+
+  Wiring / compatibility:
+  - The facade re-exports every historical name (paths/constants, lock,
+    storage helpers, coercion helpers, templates, renderers, clone/bundle,
+    list/delete) plus the monolith's imported attributes (json/logging/math/
+    re/sys/threading/datetime/Path/xml_escape/get_studio_root/atomic helpers/
+    path_security names/project_scope/logger). It defines no `def`/`class`.
+  - Cycles avoided: templates→store (runtime), ltx→bundle (lazy import inside
+    clone), store→templates (lazy import inside list_custom_quest_items).
+  - Tests that patched the monolith's constants now patch the owning modules
+    (`quest_item_store` for paths/ROOT); assertions and coverage are
+    unchanged: `tests/test_review_fixes.py`,
+    `tests/test_paket_at_corrupt_stores.py`,
+    `tests/test_config_index_freshness_concurrency.py`.
+
+  Behaviour proof (differential, pre/post refactor):
+  - A temporary harness loaded the original monolith (from the pre-round
+    commit) and the new facade and ran 30 observations on identical temp
+    trees: custom clone (first + replace), explicit bundle with cross-project
+    items/non-dict/missing mesh/path traversal/bad target/non-list items,
+    corrupt store (refuse + mirror recovery), delete missing/existing, and
+    12 invalid payloads. Outputs (paths and timestamps normalized) and the
+    full file trees were byte-identical: 0 differences.
+  - New `tests/test_r1_quest_item_cloner_split.py` (4 tests): facade surface
+    identity to owners, facade is a pure shell (<250 lines, no def/class,
+    no data table, new modules ≤450), facade clone/list/delete delegation
+    equals owner output, renderers/templates parity.
+
+  Verification: `python3 -m py_compile` clean on all touched/new Python;
+  `node --check` clean on all frontend JS (no JS touched); full
+  `python3 -m unittest discover -s tests` -> **1998 ran, OK (skipped=4),
+  0 failed** (baseline 1994 + 4 new); `python3 cli/release_gate_check.py`
+  -> [STAGE 1 PASS] (625 tracked files); monolith guard OK (269 files,
+  biggest 1211 = pre-existing cli smoke harness); required
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  FULL STATE SUITE GREEN. No frontend/JS behavior changed, so no browser
+  check was required. No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental`. Pre-existing dirty working-tree files
+  (index/quests_custom_overrides.json, projects/other_proj/project.anomaly)
+  were present before this milestone, were not modified by it, and are not
+  part of this commit.
+  Next largest (deferred, one per round):
+  backend/spawn_parser.py 849, backend/quest_pin_schema.py 846,
+  frontend/modules/map_viewport_level.js 805, frontend/modules/placement_group.js 784,
+  frontend/studio_v010_alpha.js 783.
