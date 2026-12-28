@@ -279,15 +279,13 @@ def clone_quest_item_to_ltx(payload: dict) -> dict:
     bundle_result = None
     gamedata_dir = payload.get("gamedata_dir")
     if gamedata_dir:
-        # Imported here to avoid a cycle: quest_item_bundle owns the
-        # gamedata writer and reuses the renderers defined in this module.
+        # Lazy import: quest_item_bundle owns the writer (avoids a cycle).
         from quest_item_bundle import bundle_quest_items_into_gamedata
         bundle_result = bundle_quest_items_into_gamedata(
             gamedata_dir, items=scoped_for_bundle,
             project_id=active_project)
-
     return {
-        "ok": True,
+        "ok": bundle_result is None or bool(bundle_result.get("ok")),
         "section_id": section_id,
         "template_id": template_id,
         "parent_section": item_record["parent_section"],
@@ -303,4 +301,5 @@ def clone_quest_item_to_ltx(payload: dict) -> dict:
         "store_warning": store_warning,
         "total_custom_items": len(items),
         "bundle": bundle_result,
+        "error": None if bundle_result is None or bundle_result.get("ok") else (bundle_result.get("error") or "Bundling into gamedata failed; see bundle.missing_meshes"),
     }

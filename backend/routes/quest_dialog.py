@@ -321,9 +321,8 @@ def handle_post(handler, path, body) -> bool:
             body["descr_en"] = body["description"]
             body["descr_de"] = body["description"]
         res = quest_item_cloner_service.clone_quest_item_to_ltx(body)
-        status = (
-            400 if isinstance(res, dict) and res.get("code") == "INVALID_INPUT" else 200
-        )
+        status = 400 if isinstance(res, dict) and (
+            res.get("code") == "INVALID_INPUT" or res.get("ok") is False) else 200
         handler.send_json(res, status)
         return True
 
