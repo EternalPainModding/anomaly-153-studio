@@ -440,6 +440,15 @@ def _save_settings_locked(updates: Dict[str, Any] | None = None, **kwargs: Any) 
 
 def browse_directory_dialog(title: str = "Select Directory", initial_dir: str = "") -> Dict[str, Any]:
     """Opens a native OS folder selection dialog on Windows (WinForms FolderBrowserDialog) and Linux (zenity/kdialog/tkinter)."""
+    if not isinstance(title, str) or not isinstance(initial_dir, str):
+        # Non-string values would reach subprocess/tkinter as arguments
+        # and crash with a 500; reject them with a structured result
+        # (the route maps INVALID_INPUT to HTTP 400).
+        return {
+            "ok": False,
+            "code": "INVALID_INPUT",
+            "error": "title and initial_dir must be strings",
+        }
     init_p = str(Path(initial_dir).expanduser()) if initial_dir and Path(initial_dir).expanduser().is_dir() else str(Path.home())
     if os.name == "nt":
         try:
@@ -851,6 +860,15 @@ def list_filesystem_dirs(current_path: str = "") -> Dict[str, Any]:
     Cross-platform directory browser API (works identically on Windows C:\\/D:\\, Linux /, and macOS
     inside both the Native Zero-Socket Desktop App and the Web Edition).
     """
+    if not isinstance(current_path, str):
+        # Reject non-string paths (int/float/bool/list/dict/bytes) with a
+        # structured result instead of letting Path() raise TypeError and
+        # turn the route into HTTP 500.  Empty string still means "home".
+        return {
+            "ok": False,
+            "code": "INVALID_INPUT",
+            "error": "path must be a string",
+        }
     is_win = os.name == "nt"
     roots: List[str] = []
     if is_win:

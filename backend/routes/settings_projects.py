@@ -52,19 +52,34 @@ def handle_get(handler, path, qs) -> bool:
     return False
 
 
+def _send_service(handler, result) -> bool:
+    """Send a service result and report that the route was handled.
+
+    ``send_service_json`` writes the response but returns ``None``, so a
+    handler must not ``return`` its value directly: the server treats a
+    falsy return as "not handled" and appends a spurious 404 after the
+    real payload.
+    """
+    handler.send_service_json(result)
+    return True
+
+
 def handle_post(handler, path, body) -> bool:
     if path == "/api/settings/list_dirs":
-        return handler.send_service_json(
+        return _send_service(
+            handler,
             settings_service.list_filesystem_dirs(body.get("path", "")))
 
     if path == "/api/settings/browse_dir":
-        return handler.send_service_json(
+        return _send_service(
+            handler,
             settings_service.browse_directory_dialog(
                 body.get("title", "Select Directory"),
                 body.get("initial_dir", "")))
 
     if path == "/api/settings/import_mod":
-        return handler.send_service_json(
+        return _send_service(
+            handler,
             settings_service.import_mod_into_project(body))
 
     if path == "/api/settings":
@@ -105,22 +120,26 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path == "/api/projects/create":
-        return handler.send_service_json(project_service.create_project(body))
+        return _send_service(
+            handler, project_service.create_project(body))
 
     if path == "/api/projects/switch":
-        return handler.send_service_json(project_service.switch_project(body))
+        return _send_service(
+            handler, project_service.switch_project(body))
 
     if path == "/api/projects/save":
-        return handler.send_service_json(
-            project_service.save_project_and_snapshot(body))
+        return _send_service(
+            handler, project_service.save_project_and_snapshot(body))
 
     if path == "/api/projects/generate_lua_spawns":
-        return handler.send_service_json(
+        return _send_service(
+            handler,
             project_service.generate_lua_spawn_script(
                 body.get("project_id"), write_to_disk=True))
 
     if path == "/api/projects/simulate_lua_spawns":
-        return handler.send_service_json(
+        return _send_service(
+            handler,
             project_service.simulate_lua_spawn_script(
                 body.get("project_id")))
 
