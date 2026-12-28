@@ -38,6 +38,11 @@ def handle_post(handler, path, body) -> bool:
     if path == "/api/spawn_load_check":
         res = v010_core_service.run_spawn_and_load_check(
             body, quest_logic_mod=quest_logic_service)
+        # Malformed request fields: a structured 400 instead of the
+        # generic 500 an unhandled TypeError/AttributeError would produce.
+        if isinstance(res, dict) and res.get("code") == "INVALID_INPUT":
+            handler.send_json(res, 400)
+            return True
         if isinstance(res, dict) and res.get("ok") is False:
             res = dict(res)
             res.setdefault("blockers", [])

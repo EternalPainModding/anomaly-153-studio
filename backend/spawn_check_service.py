@@ -71,6 +71,43 @@ def _hermetic_e2e_loose_level(anomaly_path: str, level: str) -> tuple[bool, Path
     return True, root
 
 
+def _structured_failure(t0: float, *, code: str, level, campaign, dialog,
+                        problems: List[str]) -> Dict[str, Any]:
+    """Build a structured ``ok: false`` result for invalid input/state.
+
+    Never raises: malformed request fields or corrupt autosave data must
+    produce check rows (and an HTTP 400 for request input), not an
+    unhandled exception that the route would turn into a 500.
+    """
+    checks: List[Dict[str, Any]] = []
+    for problem in problems:
+        log_entry = append_log(
+            "ERROR", f"[{code}] {problem}", f"[{code}] {problem}",
+            category="spawn_check")
+        checks.append({
+            "status": "FAIL",
+            "code": code,
+            "msg_en": problem,
+            "msg_ru": problem,
+            "log_id": log_entry["id"],
+        })
+    elapsed_ms = round((time.time() - t0) * 1000.0, 1)
+    return {
+        "ok": False,
+        "code": code,
+        "error": "; ".join(problems),
+        "message_en": "; ".join(problems),
+        "level": level if isinstance(level, str) else None,
+        "campaign": campaign if isinstance(campaign, str) else None,
+        "dialog": dialog if isinstance(dialog, str) else None,
+        "pass_count": 0,
+        "warn_count": 0,
+        "fail_count": len(checks),
+        "elapsed_ms": elapsed_ms,
+        "checks": checks,
+    }
+
+
 def _vfs_entries_snapshot(vfs):
     """Entry-table copy that also works with simple test doubles."""
     snap = getattr(vfs, "entries_snapshot", None)
@@ -126,12 +163,51 @@ def run_spawn_and_load_check(
     if state is None:
         state = CURRENT_STATE
     t0 = time.time()
+    if not isinstance(payload, dict):
+        return _structured_failure(
+            t0, code="INVALID_INPUT", level=None, campaign=None, dialog=None,
+            problems=["request body must be a JSON object"])
+    if not isinstance(state, dict):
+        state = {}
     vfs = db0_vfs.get_global_vfs()
     with _STATE_LOCK:
-        level = payload.get("level") or state.get("active_level") or "l01_escape"
-        campaign_file = payload.get("campaign") or state.get("active_campaign") or "tm_escape.ltx"
-        dialog_id = payload.get("dialog") or state.get("active_dialog") or "inf_trader_buy_transitions"
+        # A falsy non-string (0/False/[]/...) is NOT "absent": only an
+        # omitted/None/empty-string field falls back to the active state.
+        # Otherwise a client sending ``level: false`` would silently use a
+        # different level than it asked for.
+        raw_level = payload.get("level")
+        raw_campaign = payload.get("campaign")
+        raw_dialog = payload.get("dialog")
+        level = ((state.get("active_level") or "l01_escape")
+                 if raw_level is None or raw_level == "" else raw_level)
+        campaign_file = ((state.get("active_campaign") or "tm_escape.ltx")
+                         if raw_campaign is None or raw_campaign == ""
+                         else raw_campaign)
+        dialog_id = ((state.get("active_dialog")
+                      or "inf_trader_buy_transitions")
+                     if raw_dialog is None or raw_dialog == "" else raw_dialog)
         placed_snapshot = copy.deepcopy(state.get("placed_objects", []))
+
+    invalid_problems: List[str] = []
+    if not isinstance(level, str):
+        invalid_problems.append("level must be a string")
+    if not isinstance(campaign_file, str):
+        invalid_problems.append("campaign must be a string")
+    if not isinstance(dialog_id, str):
+        invalid_problems.append("dialog must be a string")
+    if invalid_problems:
+        return _structured_failure(
+            t0, code="INVALID_INPUT", level=level, campaign=campaign_file,
+            dialog=dialog_id, problems=invalid_problems)
+    if not isinstance(placed_snapshot, list) or not all(
+            isinstance(obj, dict) for obj in placed_snapshot):
+        # Corrupt autosave state: report it instead of crashing on
+        # ``obj.get(...)`` further down.
+        return _structured_failure(
+            t0, code="INVALID_STATE", level=level, campaign=campaign_file,
+            dialog=dialog_id,
+            problems=["placed_objects must be a list of objects "
+                      "(corrupt autosave state)"])
 
     checks: List[Dict[str, Any]] = []
 
@@ -254,61 +330,161 @@ def run_spawn_and_load_check(
 
     # Check 3: Campaign / Quest LTX & String Tables
     if quest_logic_mod:
-        t_data = quest_logic_mod.parse_all_tm_tasks()
-        camp = t_data.get("campaigns", {}).get(campaign_file)
-        if camp and camp.get("count", 0) > 0:
-            tasks = camp["tasks"]
-            missing_titles = [t["id"] for t in tasks if not t.get("title_en")]
-            rec(
-                "PASS",
-                "QUEST_CAMPAIGN_LTX",
-                f"Campaign '{campaign_file}' verified: {len(tasks)} task sections parsed with EN/RU string table bindings.",
-                f"Кампания '{campaign_file}' проверена: разобрано {len(tasks)} секций квестов с привязкой строк EN/RU.",
-            )
-            if missing_titles:
-                rec(
-                    "WARN",
-                    "QUEST_STRINGS",
-                    f"{len(missing_titles)} task(s) in {campaign_file} use fallback string IDs.",
-                    f"{len(missing_titles)} квест(ов) в {campaign_file} используют резервные ID строк.",
-                )
+        try:
+            t_data = quest_logic_mod.parse_all_tm_tasks()
+        except Exception as exc:
+            rec("FAIL", "QUEST_CAMPAIGN_LTX",
+                f"Campaign LTX could not be parsed: {type(exc).__name__}: {exc}",
+                f"Кампания LTX не удалось разобрать: {type(exc).__name__}: {exc}")
+            t_data = None
+        if not isinstance(t_data, dict):
+            rec("FAIL", "QUEST_CAMPAIGN_LTX",
+                "Campaign LTX parse result is not an object.",
+                "Результат разбора кампании LTX не является объектом.")
         else:
-            rec(
-                "WARN",
-                "QUEST_CAMPAIGN_LTX",
-                f"Campaign '{campaign_file}' not found or empty.",
-                f"Кампания '{campaign_file}' не найдена или пуста.",
-            )
+            campaigns = t_data.get("campaigns", {})
+            if not isinstance(campaigns, dict):
+                rec("FAIL", "QUEST_CAMPAIGN_LTX",
+                    f"Campaign LTX has a non-object campaigns table: "
+                    f"{type(campaigns).__name__}.",
+                    f"Кампания LTX содержит таблицу campaigns не объектного "
+                    f"типа: {type(campaigns).__name__}.")
+            else:
+                if campaign_file not in campaigns:
+                    rec("WARN", "QUEST_CAMPAIGN_LTX",
+                        f"Campaign '{campaign_file}' not found or empty.",
+                        f"Кампания '{campaign_file}' не найдена или пуста.")
+                else:
+                    camp = campaigns[campaign_file]
+                    if not isinstance(camp, dict):
+                        rec("FAIL", "QUEST_CAMPAIGN_LTX",
+                            f"Campaign '{campaign_file}' entry is not an object.",
+                            f"Запись кампании '{campaign_file}' не является "
+                            f"объектом.")
+                    else:
+                        count = camp.get("count", 0)
+                        if isinstance(count, bool) or not isinstance(count, (int, float)):
+                            rec("FAIL", "QUEST_CAMPAIGN_LTX",
+                                f"Campaign '{campaign_file}' count is not a number.",
+                                f"У кампании '{campaign_file}' count не число.")
+                        elif count <= 0:
+                            rec("WARN", "QUEST_CAMPAIGN_LTX",
+                                f"Campaign '{campaign_file}' not found or empty.",
+                                f"Кампания '{campaign_file}' не найдена или пуста.")
+                        else:
+                            tasks = camp.get("tasks")
+                            bad_tasks = [t for t in tasks
+                                         if not isinstance(t, dict)] \
+                                if isinstance(tasks, list) else []
+                            if not isinstance(tasks, list):
+                                rec("FAIL", "QUEST_CAMPAIGN_LTX",
+                                    f"Campaign '{campaign_file}' has a "
+                                    f"non-list tasks table.",
+                                    f"Кампания '{campaign_file}' имеет "
+                                    f"несписочный tasks.")
+                            elif bad_tasks:
+                                rec("FAIL", "QUEST_CAMPAIGN_LTX",
+                                    f"Campaign '{campaign_file}' has "
+                                    f"{len(bad_tasks)} non-object task "
+                                    f"section(s).",
+                                    f"Кампания '{campaign_file}' содержит "
+                                    f"{len(bad_tasks)} необъектных секций "
+                                    f"задач.")
+                            else:
+                                missing_titles = [
+                                    t.get("id") for t in tasks
+                                    if not t.get("title_en")
+                                ]
+                                rec("PASS", "QUEST_CAMPAIGN_LTX",
+                                    f"Campaign '{campaign_file}' verified: "
+                                    f"{len(tasks)} task sections parsed with "
+                                    f"EN/RU string table bindings.",
+                                    f"Кампания '{campaign_file}' проверена: "
+                                    f"разобрано {len(tasks)} секций квестов "
+                                    f"с привязкой строк EN/RU.")
+                                if missing_titles:
+                                    rec("WARN", "QUEST_STRINGS",
+                                        f"{len(missing_titles)} task(s) in "
+                                        f"{campaign_file} use fallback "
+                                        f"string IDs.",
+                                        f"{len(missing_titles)} квест(ов) в "
+                                        f"{campaign_file} используют "
+                                        f"резервные ID строк.")
 
     # Check 4: Dialog XML Graph & Phrase Links
     if quest_logic_mod:
-        dlg = quest_logic_mod.get_dialog_graph(dialog_id)
-        d_nodes = dlg.get("nodes", [])
-        d_edges = dlg.get("edges", [])
-        if d_nodes:
-            node_ids = {n["id"] for n in d_nodes}
-            broken_edges = [e for e in d_edges if e["to"] not in node_ids]
-            if not broken_edges:
-                rec(
-                    "PASS",
-                    "DIALOG_DAG_LINKS",
-                    f"Dialog '{dialog_id}' verified: {len(d_nodes)} phrases, {len(d_edges)} transitions, 0 broken <next> links.",
-                    f"Диалог '{dialog_id}' проверен: {len(d_nodes)} фраз, {len(d_edges)} переходов, 0 оборванных ссылок <next>.",
-                )
-            else:
-                rec(
-                    "FAIL",
-                    "DIALOG_DAG_LINKS",
-                    f"Dialog '{dialog_id}' has {len(broken_edges)} broken <next> transition(s).",
-                    f"В диалоге '{dialog_id}' обнаружено {len(broken_edges)} оборванных переходов <next>.",
-                )
+        try:
+            dlg = quest_logic_mod.get_dialog_graph(dialog_id)
+        except Exception as exc:
+            rec("FAIL", "DIALOG_DAG_LINKS",
+                f"Dialog '{dialog_id}' graph could not be read: "
+                f"{type(exc).__name__}: {exc}",
+                f"Граф диалога '{dialog_id}' не удалось прочитать: "
+                f"{type(exc).__name__}: {exc}")
+            dlg = None
+        if not isinstance(dlg, dict):
+            rec("FAIL", "DIALOG_DAG_LINKS",
+                f"Dialog '{dialog_id}' returned an invalid graph "
+                f"(expected an object).",
+                f"Диалог '{dialog_id}' вернул некорректный граф "
+                f"(ожидался объект).")
         else:
-            rec(
-                "WARN",
-                "DIALOG_DAG_LINKS",
-                f"Dialog '{dialog_id}' returned 0 phrases.",
-                f"Диалог '{dialog_id}' содержит 0 фраз.",
-            )
+            d_nodes = dlg.get("nodes", [])
+            d_edges = dlg.get("edges", [])
+            if not isinstance(d_nodes, list) or not isinstance(d_edges, list):
+                rec("FAIL", "DIALOG_DAG_LINKS",
+                    f"Dialog '{dialog_id}' graph has non-list nodes/edges.",
+                    f"Граф диалога '{dialog_id}' имеет несписочные "
+                    f"nodes/edges.")
+            elif not d_nodes:
+                rec("WARN", "DIALOG_DAG_LINKS",
+                    f"Dialog '{dialog_id}' returned 0 phrases.",
+                    f"Диалог '{dialog_id}' содержит 0 фраз.")
+            else:
+                node_ids: set = set()
+                malformed_nodes = 0
+                for node in d_nodes:
+                    if not (isinstance(node, dict) and "id" in node):
+                        malformed_nodes += 1
+                        continue
+                    try:
+                        node_ids.add(node["id"])
+                    except TypeError:
+                        malformed_nodes += 1
+                broken_edges: List[Dict[str, Any]] = []
+                malformed_edges = 0
+                for edge in d_edges:
+                    if not isinstance(edge, dict) or "to" not in edge:
+                        malformed_edges += 1
+                        continue
+                    try:
+                        is_linked = edge["to"] in node_ids
+                    except TypeError:
+                        is_linked = False
+                    if not is_linked:
+                        broken_edges.append(edge)
+                if malformed_nodes or malformed_edges:
+                    rec("FAIL", "DIALOG_DAG_LINKS",
+                        f"Dialog '{dialog_id}' graph is malformed: "
+                        f"{malformed_nodes} invalid node(s), "
+                        f"{malformed_edges} invalid edge(s).",
+                        f"Граф диалога '{dialog_id}' содержит "
+                        f"{malformed_nodes} недопустимых узлов и "
+                        f"{malformed_edges} недопустимых переходов.")
+                elif broken_edges:
+                    rec("FAIL", "DIALOG_DAG_LINKS",
+                        f"Dialog '{dialog_id}' has "
+                        f"{len(broken_edges)} broken <next> transition(s).",
+                        f"В диалоге '{dialog_id}' обнаружено "
+                        f"{len(broken_edges)} оборванных переходов <next>.")
+                else:
+                    rec("PASS", "DIALOG_DAG_LINKS",
+                        f"Dialog '{dialog_id}' verified: {len(d_nodes)} "
+                        f"phrases, {len(d_edges)} transitions, "
+                        f"0 broken <next> links.",
+                        f"Диалог '{dialog_id}' проверен: "
+                        f"{len(d_nodes)} фраз, {len(d_edges)} переходов, "
+                        f"0 оборванных ссылок <next>.")
 
     # Check 5: Placed 3D Objects (Mesh existence in .db0 + LVID/GVID validity)
     lvl_objs = [o for o in placed_snapshot if o.get("level", level) == level]

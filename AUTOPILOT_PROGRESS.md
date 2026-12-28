@@ -2335,3 +2335,61 @@ deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomal
 were present before this milestone, were not modified by it, and are not part
 of this commit.  The m51 matrix writes a gitignored build artifact to
 exports/ (Anomaly_Studio_Custom_Mod_v1.0.0.zip); it was removed after the run.
+
+## [2026-12-28] Round R1 (endless-v02-018-bughunt — R1: hunt real bugs) — completed
+  Subsystem: backend/spawn_check_service.py (Spawn & Load Check) and its
+  POST /api/spawn_load_check route (backend/routes/export_preflight.py).
+
+  Genuine bugs found by adversarial probing (before any fix):
+  1. HTTP 500 on malformed payload fields: /api/spawn_load_check with a
+     non-string level/campaign/dialog (int, float, bool, list, dict, or
+     NaN/Infinity) raised TypeError -- a non-string level was used in
+     ``root / level`` and non-string campaign/dialog as dict keys.
+     Additionally a falsy non-string (false/0) was silently replaced by
+     the active level through ``x or default``.
+  2. Corrupt autosave state: placed_objects not a list of objects (a
+     string, int, dict, None, or entries that are not objects) raised
+     AttributeError/TypeError while iterating/checking placed objects.
+  3. Malformed parsed campaign/dialog data from the quest logic layer
+     (campaigns table not an object, campaign entry not an object, count
+     not a number, tasks not a list, task entries not objects,
+     parse_all_tm_tasks() raising, dialog graph not an object, nodes/edges
+     not lists, non-object nodes/edges, edge missing "to") crashed with
+     AttributeError/TypeError/KeyError instead of reporting a check failure.
+
+  Fix (defensive, no behaviour change for well-formed data):
+  - spawn_check_service.py: new _structured_failure() builds ok:false
+    results with FAIL check rows and never raises.  Non-string
+    level/campaign/dialog -> code INVALID_INPUT (explicit falsy
+    non-strings no longer silently fall back; omitted/None/empty string
+    still falls back to the active state).  Non-list/non-object
+    placed_objects -> code INVALID_STATE.  Campaign and dialog parsed
+    structures are validated element-wise; exceptions from
+    parse_all_tm_tasks()/get_dialog_graph() are caught and reported as
+    FAIL.  Existing PASS/WARN/FAIL codes, counts and messages for
+    well-formed data are unchanged.
+  - backend/routes/export_preflight.py: INVALID_INPUT now returns HTTP
+    400 instead of the generic 500 an unhandled exception produced.
+
+  Tests (prove the bug first, then keep): tests/
+  test_r1_spawn_check_input_edges.py (23 tests) -- non-string
+  level/campaign/dialog (bool/list/dict/NaN/Infinity/0) and route 400s;
+  corrupt placed_objects (non-list/non-objects) direct + route;
+  malformed campaign tables/entries/counts/tasks/task entries/parse
+  exceptions; malformed dialog graphs (not object, non-list nodes,
+  non-object nodes/edges, missing "to"); regressions for well-formed
+  campaign/dialog/empty graph and the None/empty-string fallback.
+  Before the fix: 18 failures + 24 errors (exceptions/HTTP 500).  After:
+  23/23 pass.
+
+  Verification: python3 -m py_compile clean on touched files; full
+  `python3 -m unittest discover -s tests` -> 1921 ran, OK (skipped=4),
+  0 failed (baseline 1898 + 23 new); route fuzz re-run shows 0
+  spawn_load_check 500s.  The remaining fuzz finding is
+  /api/settings/list_dirs with a non-string path (settings_service.py), a
+  different subsystem, left for a separate milestone.  No frontend
+  changes; no v0.3 / M6.x work.  Committed on experimental.
+  Note: pre-existing dirty working-tree files (index/loadscreen_custom.json
+  deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomaly)
+  were present before this milestone, were not modified by it, and are not
+  part of this commit.
