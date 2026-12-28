@@ -358,6 +358,22 @@ class TestLtxValidateRoute(unittest.TestCase):
         self.assertEqual(data["warnings"][0]["code"],
                          "DLTX_OVERRIDE_OF_NOTHING")
 
+    def test_form_feed_in_value_is_rejected_by_live_route(self):
+        """The control-character fix must reach POST /api/ltx/validate:
+        a form feed (U+000C) hidden inside a value is a defect, not a
+        line break, so it must surface as DLTX_CONTROL_CHAR and fail."""
+        tmp, unpacked = self._base_configs({})
+        self.addCleanup(tmp.cleanup)
+        status, data = self._dispatch(
+            tmp, unpacked, "[stalker]\r\nkey = value\x0cff\r\nnext = 1\r\n")
+        self.assertEqual(status, 200)
+        self.assertFalse(data["ok"])
+        control = [c for c in data["conflicts"]
+                   if c["code"] == "DLTX_CONTROL_CHAR"
+                   and "U+000C" in c["message"]]
+        self.assertEqual(len(control), 1)
+        self.assertEqual(control[0]["line_no"], 2)
+
     def test_new_plain_section_is_ok(self):
         tmp, unpacked = self._base_configs({
             "misc/simulation.ltx": "[grim_2]\nx = 1\n",

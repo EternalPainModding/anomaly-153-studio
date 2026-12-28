@@ -54,9 +54,22 @@ def strip_leading_bom(text: str) -> str:
     return text[1:] if text.startswith(_BOM) else text
 
 
+def _split_physical_lines(text: str) -> list[str]:
+    """Split on CR/LF only (CRLF, lone CR, lone LF).
+
+    Unlike ``str.splitlines()`` this does NOT break on vertical tab
+    (U+000B), form feed (U+000C), file/group/record separators
+    (U+001C-U+001E), NEL (U+0085), U+2028 or U+2029.  Those are
+    format/control characters *inside* an LTX line; splitting on them
+    would hide them from the control-character checker and could split
+    a section header in two, so they must stay within their line.
+    """
+    return re.sub(r"\r\n?|\n", "\n", text).split("\n")
+
+
 def iter_malformed_header_lines(text: str) -> Iterator[tuple[int, str]]:
     """Yield ``(line_no, stripped_line)`` for unclosed section headers."""
-    for idx, line in enumerate(text.splitlines(), start=1):
+    for idx, line in enumerate(_split_physical_lines(text), start=1):
         if _MALFORMED_HEADER_RE.match(line):
             yield idx, line.strip()
 
@@ -78,7 +91,7 @@ def malformed_header_conflicts(text: str) -> list[dict[str, Any]]:
 def empty_header_conflicts(text: str) -> list[dict[str, Any]]:
     """Flag literal ``[]`` / ``![ ]`` headers that the parser may drop."""
     conflicts: list[dict[str, Any]] = []
-    for line_no, line in enumerate(text.splitlines(), start=1):
+    for line_no, line in enumerate(_split_physical_lines(text), start=1):
         if _EMPTY_HEADER_RE.match(line):
             conflicts.append(_conflict(
                 line_no,
@@ -92,7 +105,7 @@ def empty_header_conflicts(text: str) -> list[dict[str, Any]]:
 
 def iter_control_char_conflicts(text: str) -> Iterator[dict[str, Any]]:
     """Yield one conflict per control character (NUL included)."""
-    for line_no, line in enumerate(text.splitlines(), start=1):
+    for line_no, line in enumerate(_split_physical_lines(text), start=1):
         for match in _CONTROL_CHAR_RE.finditer(line):
             char = match.group(0)
             yield _conflict(
@@ -172,11 +185,17 @@ def syntax_conflicts(
     conflicts.extend(empty_header_conflicts(text))
     conflicts.extend(empty_section_conflicts(sections))
     conflicts.extend(duplicate_section_conflicts(sections))
-    # Stable, de-duplicated ordering by (code, line_no, section).
-    unique: dict[tuple[str, int, str], dict[str, Any]] = {}
+    # Stable, de-duplicated ordering by (code, line_no, section, message).
+    # The message is part of the identity so several *distinct* control
+    # characters on the same line are not collapsed into one conflict;
+    # identical reports from different checks (e.g. an empty header that
+    # is also an empty parsed section) still dedupe because their
+    # messages match.
+    unique: dict[tuple[str, int, str, str], dict[str, Any]] = {}
     for conflict in conflicts:
         unique.setdefault(
-            (conflict["code"], int(conflict["line_no"]), conflict["section"]),
+            (conflict["code"], int(conflict["line_no"]), conflict["section"],
+             conflict["message"]),
             conflict,
         )
     return [unique[key] for key in sorted(unique)]

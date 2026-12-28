@@ -1945,3 +1945,44 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
      names.
    - Updated one test patch target to the new dialog-check module and added
      module-boundary tests.
+
+
+## Round 18 (ltx-control-char-false-negative) — completed
+  fix(ltx): report control characters that splitlines() hides; stop dedup collapsing same-line chars
+
+  Subsystem: LTX text-syntax checker (backend/ltx_syntax.py), used by the live
+  /api/ltx/validate route (backend/routes/ltx_section_validation.py:545).
+
+  Root causes fixed:
+  - iter_malformed_header_lines / empty_header_conflicts / iter_control_char_conflicts
+    all iterated text.splitlines().  str.splitlines() splits on vertical tab
+    (U+000B), form feed (U+000C) and file/group/record separators
+    (U+001C-U+001E) in addition to CR/LF, so those characters never appeared
+    inside a "line" and were never reported.  The module's own
+    _CONTROL_CHAR_RE includes them and the docstring promises "one conflict
+    per control character", so a crafted LTX with a FF/VT/FS/GS/RS smuggled
+    inside a value was silently accepted as clean.  Added
+    _split_physical_lines() (CR/LF only) and used it everywhere, so those
+    characters stay inside their line and are reported with the correct
+    line number; a valid header followed by an FF is no longer split into a
+    false "malformed section header".
+  - syntax_conflicts() dedup key was (code, line_no, section), which collapsed
+    several distinct control characters on the SAME line into one conflict
+    (only the first was reported).  Key now includes the message, so distinct
+    characters each report while the legitimate duplicate (empty header that
+    is also an empty parsed section, identical message) still dedupes.
+
+  Tests (prove the bug first, then keep):
+  - tests/test_ltx_syntax.py (new, 12 tests): VT/FF/FS/GS/RS in a value are
+    DLTX_CONTROL_CHAR with correct line numbers; FF after a valid header does
+    NOT create a malformed-header false positive; NUL still flagged; normal
+    LF/CRLF files clean; unclosed/empty/duplicate sections still flagged;
+    BOM stripped.
+  - tests/test_m34_ltx_validate.py::TestLtxValidateRoute::
+    test_form_feed_in_value_is_rejected_by_live_route — proves the fix
+    reaches POST /api/ltx/validate (was returning ok=True / no conflict).
+
+  Verification: new test failed 4/12 before the fix (VT/FF/FS/GS/RS
+  unreported); after the fix all 12 pass and the live-route case passes.
+  py_compile clean; python3 -m unittest discover -s tests -> 1814 ran,
+  OK (skipped=4), 0 failed (baseline 1801 before this round, +13 new).
