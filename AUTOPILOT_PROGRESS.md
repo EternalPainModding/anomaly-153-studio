@@ -2078,3 +2078,63 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
   test_export_tree_and_gate fails when run in ISOLATION but passes in the
   full suite, and reproduces with these changes stashed — pre-existing
   mount/config-index isolation artifact, not a regression.
+
+## [2026-12-28] Round R1 (endless-v02-010-refactor) — completed
+  Subsystem: backend/promzone_base_service.py — the largest monolith in
+  the repo (1524 lines, #1 in the >900-line backend scan).
+
+  - Backend scan before: promzone_base_service.py 1524 was the largest
+    monolith (then smart_terrain_waypoint_service.py 1185,
+    dialog_dxml_linker_service.py 1155, promzone_merc_service.py 1144,
+    export_bundle.py 1044).  One file per round: only this file split.
+  - Split into focused modules; original code kept verbatim:
+      promzone_base_service.py    164  thin facade (historical API,
+                                      delegates at call time)
+      promzone_base_data.py       424  constants, PLACEMENTS, NPC_SECTIONS,
+                                      WAYPOINT_CHAINS, QUESTS,
+                                      EXTRA_STRINGS, DIALOGS,
+                                      MO2_ZIP_FORBIDDEN_SUFFIXES
+      promzone_base_validation.py 348  _dist/_finite_pos/_site_index,
+                                      analyse_station, validate_definition,
+                                      quest_dialog_graph,
+                                      validate_quests_and_dialogs
+      promzone_base_build.py      284  build_smart_terrain_design,
+                                      build_files, _own_config_texts,
+                                      validate_against_config_index
+      promzone_base_export.py     259  apply_to_studio_project, export_base,
+                                      write_mo2_zip
+      promzone_base_render.py     233  _render_task_ltx, _quest_strings,
+                                      _render_string_table, _render_npc_logic,
+                                      _render_mod_system_ltx,
+                                      _render_character_desc,
+                                      _render_npc_profile,
+                                      _render_simulation_patch,
+                                      build_dialog_bundles
+  - After: facade 164; largest module 424 (pure data); total 1712 lines
+    including docstrings/imports.  The 1524-line monolith is gone and no
+    backend file introduced by this round exceeds 900.
+  - Facade keeps every historical name importable (public API, data
+    constants, private helpers _dist/_finite_pos/_site_index and
+    _render_simulation_patch) and delegates to the owning modules at
+    call time, so facade and owner patch targets are unambiguous.
+  - Differential check against the pre-refactor module: identical output
+    for validate_definition (with/without parsed data), analyse_station,
+    quest_dialog_graph, _render_simulation_patch, _own_config_texts,
+    build_files, build_dialog_bundles, build_smart_terrain_design,
+    validate_against_config_index, and the full export_base result
+    (ok/written_files/gate_errors/warnings/definition/graph/smart/
+    reference/config_references).  Export trees are byte-identical when
+    the gate passes; write_mo2_zip produces identical entries/content
+    (zip bytes differ only by the expected installationFile name).
+  - Tests: tests/test_npc_item_mesh_placeholders.py now reads the mesh
+    assertion from promzone_base_data.py (the extraction target of the
+    placement data); the assertion itself is unchanged.  No assertions
+    weakened.  No new/removed tests (discovery count remains 1860).
+  - Verification: python3 -m py_compile clean on all six touched Python
+    files; node --check on frontend/*.js and frontend/modules/*.js OK;
+    all tests/*_node_test.js OK (payload_decode excluded per repo
+    harness); python3 -m unittest discover -s tests -> 1860 ran,
+    OK (skipped=4), 0 failed.  (The 1841 figure in the previous log
+    entry was stale; HEAD and this tree both discover 1860.)
+  - One file per round; frontend untouched; studio_pro_tabs.js untouched;
+    no v0.3 / M6.x work started.  Committed on experimental.
