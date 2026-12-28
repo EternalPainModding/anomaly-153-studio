@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
 import server  # noqa: E402
-import smart_terrain_waypoint_service as smart  # noqa: E402
+import smart_terrain_resolution as smart  # noqa: E402
 
 # Synthetic level: 10x10x10, cell 1.0, two nodes (row, col, packed_y).
 # Node 0 -> (2, ~5.0, 3); node 1 -> (8, ~5.0, 8).  The AI AABB is

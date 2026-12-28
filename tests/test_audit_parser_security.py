@@ -29,7 +29,7 @@ import db0_vfs
 import level_details_grass_service as grass
 import level_geometry
 import ogf_geometry
-import smart_terrain_waypoint_service as smart
+import smart_terrain_resolution as smart
 import texture_pipeline as tp
 
 
@@ -166,7 +166,14 @@ class AiGraphTests(unittest.TestCase):
         self.assertEqual(res["level_vertex_id"], 0)
 
     def test_smart_terrain_py310_fstrings_and_platform_lib(self):
-        src = (ROOT / "backend" / "smart_terrain_waypoint_service.py").read_text(encoding="utf-8")
+        src = "".join(
+            (ROOT / "backend" / name).read_text(encoding="utf-8")
+            for name in (
+                "smart_terrain_build.py",
+                "smart_terrain_render.py",
+                "smart_terrain_resolution.py",
+            )
+        )
         self.assertNotIn("f'p{p['id']}'", src)
         self.assertNotIn('",\\n".join(lua_waypoints_entries)}\n}}', src)
         self.assertIn("fast_cform.dll", src)

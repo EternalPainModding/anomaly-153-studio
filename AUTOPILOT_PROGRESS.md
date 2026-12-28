@@ -35,7 +35,14 @@ re-exports and unit tests for every extracted piece.
 | backend/export_service.py | 653 | new (slice: export service) |
 | backend/quest_validation_service.py | 740 | new (slice: quest validation) |
 | backend/promzone_merc_service.py | 1028 | backlog |
-| backend/smart_terrain_waypoint_service.py | 1021 | backlog |
+| backend/smart_terrain_waypoint_service.py | 82 | facade (R1 endless-v02-012: split; see round entry) |
+| backend/smart_terrain_build.py | 315 | new (R1: orchestration + chain resolution) |
+| backend/smart_terrain_render.py | 353 | new (R1: LTX/Lua content builders) |
+| backend/smart_terrain_resolution.py | 317 | new (R1: GVID/LVID, bounds, caches) |
+| backend/smart_terrain_read.py | 183 | new (R1: read-side inspection) |
+| backend/smart_terrain_chains.py | 123 | new (R1: chain normalisation) |
+| backend/smart_terrain_paths.py | 65 | new (R1: paths/aliases/name sanitiser) |
+| backend/smart_terrain_write.py | 64 | new (R1: gated writes) |
 | backend/project_service.py | 981 | backlog |
 | backend/texture_pipeline.py | 711 | backlog |
 | backend/config_index_service.py | 678 | backlog |
@@ -2137,4 +2144,76 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
     OK (skipped=4), 0 failed.  (The 1841 figure in the previous log
     entry was stale; HEAD and this tree both discover 1860.)
   - One file per round; frontend untouched; studio_pro_tabs.js untouched;
+    no v0.3 / M6.x work started.  Committed on experimental.
+
+## [2026-12-28] Round R1 (endless-v02-012-refactor) — completed
+  Subsystem: backend/smart_terrain_waypoint_service.py — the next largest
+  monolith after the promzone_base_service split (1185 lines).
+
+  - Backend scan (`wc -l`) before: smart_terrain_waypoint_service.py 1185
+    was the largest remaining monolith (then dialog_dxml_linker_service.py
+    1155, promzone_merc_service.py 1144, export_bundle.py 1044,
+    project_service.py 989, level_geometry.py 980).  One monolith per
+    round; only this file was split.  Frontend untouched;
+    studio_pro_tabs.js untouched.
+  - Split 1185 -> 82-line backward-compatible facade plus focused modules:
+      smart_terrain_waypoint_service.py   82  thin facade (historical API,
+                                              delegates at call time)
+      smart_terrain_render.py            353  pure LTX/Lua content builders
+                                              (jobs/logic, smart LTX,
+                                              waypoints LTX, Lua registration)
+      smart_terrain_resolution.py        317  native fast_cform helper, GVID/
+                                              LVID caches, level.ai parsing,
+                                              resolve_lvid_and_gvid,
+                                              _level_position_bounds,
+                                              _position_inside_bounds,
+                                              cache invalidation
+      smart_terrain_build.py             315  payload validation/coercion,
+                                              _normalize_chains wrapper,
+                                              _resolve_chains (LVID/GVID
+                                              snapping, edges, .way blocks),
+                                              generate orchestration/result
+      smart_terrain_read.py              183  spawn/patrol JSON discovery,
+                                              smart LTX parsing,
+                                              list_level_smart_terrains
+      smart_terrain_chains.py            123  chain normalisation + default
+                                              5-chain layout
+      smart_terrain_paths.py              65  studio layout, level-script
+                                              aliases, LTX-name sanitiser
+      smart_terrain_write.py              64  output-dir validation, atomic
+                                              writes, VFS-mount mirror
+    smart_terrain_payload.py (177) pre-existing input validation is reused.
+    Total new/changed backend code 1679 lines including docstrings/imports;
+    the 1185-line monolith is gone and no module introduced by this round
+    exceeds 400 lines.
+  - Facade re-exports the full historical API (public functions, private
+    helpers, caches, native-lib handle, path constants, payload validators)
+    so production routes and old imports keep working.  Cache-invalidator
+    registration moved to the owner (smart_terrain_resolution) so either
+    import path works.
+  - Differential check against the pre-refactor module (loaded from HEAD):
+    18 generation cases — default, explicit params, all five chain roles,
+    dict/list chain forms, respawn string/dict, empty chains, single point,
+    out-of-bounds center/waypoint, malformed point/flags, position-key
+    alias, level.ai rec sizes 21/23/25, malformed level.ai, missing level.ai
+    with graph present, and neither source available — returned identical
+    dicts (jobs, waypoint_chains, patrols_json, all four file bodies, paths,
+    written_files, errors/problems).  list_level_smart_terrains matched for
+    l01_escape and its alias against a fixture tree (spawns/patrols JSON +
+    smart LTX in both the cache and index locations).  No behavioral delta.
+  - Tests: tests/test_r1_smart_terrain_bounds.py and
+    tests/test_audit_parser_security.py now target the owning modules
+    (smart_terrain_resolution for caches/native lib/resolver and the source
+    scan, which concatenates build/render/resolution for the f-string and
+    platform-lib assertions); assertions and behavior unchanged.  Added
+    tests/test_r1_smart_terrain_split.py (3 tests: facade is thin and
+    delegates, public API is re-exported, no smart-terrain module exceeds
+    400 lines).  No assertion weakened.
+  - Verification: python3 -m py_compile clean on all touched Python files;
+    node --check frontend/*.js frontend/modules/*.js OK; all
+    tests/*_node_test.js OK (payload_decode excluded per repo harness);
+    python3 -m unittest discover -s tests -> 1870 ran, OK (skipped=4),
+    0 failed (baseline 1867 + 3 new); python3 cli/release_gate_check.py
+    -> [STAGE 1 PASS].
+  - One monolith per round; frontend untouched; studio_pro_tabs.js untouched;
     no v0.3 / M6.x work started.  Committed on experimental.
