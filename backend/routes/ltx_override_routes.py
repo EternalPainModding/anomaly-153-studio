@@ -231,7 +231,27 @@ def handle_post(handler, path, body) -> bool:
             )
             return True
         active_project = project_scope.active_project_id()
-        data = content.encode("cp1251", "replace")
+        try:
+            # Strict cp1251 encode: never substitute "?" for characters the
+            # X-Ray/LTX pipeline cannot represent.  A silent replacement
+            # would corrupt the user's file while still reporting success.
+            data = content.encode("cp1251")
+        except UnicodeEncodeError as exc:
+            char = content[exc.start] if exc.start < len(content) else ""
+            handler.send_json(
+                {
+                    "ok": False,
+                    "code": "LTX_ENCODING_NOT_REPRESENTABLE",
+                    "error": (
+                        "LTX content is not representable in cp1251 "
+                        f"(offending character U+{ord(char):04X} at "
+                        f"position {exc.start}); nothing was written"
+                    ),
+                    "http_status": 400,
+                },
+                400,
+            )
+            return True
         import server as _server  # noqa: PLC0415  (_SPAWN_WRITE_LOCK lives in server)
 
         try:
