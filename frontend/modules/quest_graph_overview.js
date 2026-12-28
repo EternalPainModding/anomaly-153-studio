@@ -18,6 +18,8 @@ import { renderQuestSidebarList } from "./quest_graph_sidebar.js";
 import { renderLoadscreenTipsList } from "./quest_graph_inspector_tips.js";
 import { renderBlueprintGraph } from "./quest_graph_render.js";
 import { scheduleLiveGraphValidation } from "./quest_graph_validation.js";
+import { applyQuestsOverviewError, QUESTS_ERROR_FULL_MESSAGE } from "./quest_graph_error_state.js";
+export { renderQuestsOverviewError } from "./quest_graph_error_state.js";
 import { selectBlueprintNode } from "./quest_graph_bind.js";
 
 export const EMPTY_QUEST_PRESETS = { templates: [], npcs: [], locations: [], items: [] };
@@ -52,6 +54,7 @@ export async function loadQuestsAndTipsOverview() {
         throw new Error(window.studioBackendError(overview, res.status));
       }
       state.questsOverview = overview;
+      state.questsOverviewError = false;
       state.loadscreenTips = overview.loadscreen_tips || [];
 
       // B-03: badge shows the real counts from the backend, never
@@ -102,18 +105,15 @@ export async function loadQuestsAndTipsOverview() {
           renderQuestSidebarList();
         }
       }
+      renderQuestSidebarList();
       renderLoadscreenTipsList();
       scheduleLiveGraphValidation();
     } catch (e) {
       console.error("Failed to load quests overview:", e);
       _questsOverviewPromise = null; // allow a retry on next tab open
-      const badge = document.getElementById("qGraphBadge");
-      if (badge) badge.textContent = "Quest data unavailable (backend error)";
+      applyQuestsOverviewError();
       const sel = document.getElementById("qCampaignSelect");
-      if (sel) {
-        sel.disabled = true;
-        sel.innerHTML = `<option value="">Campaigns unavailable — backend error, reopen tab to retry</option>`;
-      }
+      if (sel) { sel.disabled = true; sel.title = QUESTS_ERROR_FULL_MESSAGE; sel.innerHTML = '<option value="">Campaigns unavailable — retry to reload</option>'; sel.options[0]?.setAttribute("aria-label", QUESTS_ERROR_FULL_MESSAGE); }
       renderQuestSidebarList();
     }
   })();

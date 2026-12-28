@@ -17,7 +17,7 @@ import {
 import { renderBlueprintGraph } from "./quest_graph_render.js";
 import {
   questEmptyStateHtml,
-  NO_BASE_HINT,
+  NO_BASE_HINT, renderQuestsOverviewError,
   loadFreshDialogGraph,
 } from "./quest_graph_overview.js";
 
@@ -62,7 +62,7 @@ export function renderQuestSidebarList() {
   const listEl = document.getElementById("qItemList");
   const q = (document.getElementById("qSearchInput")?.value || "").toLowerCase();
   if (!listEl) return;
-
+  if (state.questsOverviewError) return renderQuestsOverviewError(listEl);
   if (state.activeSubTab === "story") {
     const nodes = (state.currentGraph.nodes || []).filter(
       (n) =>

@@ -365,6 +365,9 @@ input[type=checkbox],input[type=radio]{accent-color:var(--rd-olive-text)!importa
 #qValidationPanel{border-bottom:1px solid var(--rd-border-soft)!important}
 #tab-howto .stat-card,#tab-howto [style*="border-radius:2px"]{border-color:var(--rd-border-soft)}
 .panel-header span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Keep the LTX overrides label and its Refresh button on one row when they
+   fit, and wrap instead of ellipsizing the label when the sidebar is narrow. */
+.panel-header-wrap{gap:6px;flex-wrap:wrap}
 .search-box input{width:100%}
 @media (max-width:2100px){.rd-q-status{display:none}.rd-qgroup .rd-tool-label{display:none}}
 @media (max-width:1280px){
@@ -390,11 +393,11 @@ header{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;
 #btnV010ProjectMgr{max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #btnV010ExportDb0,#btnV010Settings{white-space:nowrap;flex:0 0 auto}
 .lang-switch{flex:0 0 auto}
-@media (max-width:1500px){.brand span:first-of-type{max-width:150px}}
+@media (max-width:1500px){.brand span:first-of-type{max-width:min(280px,28vw)}}
 @media (min-width:1280px) and (max-width:1600px){
   .nav-btn{padding:6px 6px!important;font-size:10.5px!important;letter-spacing:-.01em}
   .nav-tabs{gap:1px!important;scrollbar-width:thin}
-  .brand span:first-of-type{max-width:min(180px,18vw)}
+  .brand span:first-of-type{max-width:min(280px,28vw)}
   #addonSelector{display:none!important}
 }
 @media (max-width:1400px){
@@ -457,6 +460,18 @@ header{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;
   .viewport-container{flex:1 1 auto;min-width:0}
   #studioConsolePanel{width:100%}
   .nav-tabs{justify-content:flex-start}
+}
+/* Project Workspace Manager: the two-column modal needs more than the
+   global 760px dialog cap, otherwise the right pane collapses and the
+   Lua script path wraps letter-by-letter at 1600x900. */
+#v010ProjectModal > div{
+  max-width:min(1180px,96vw)!important;
+  max-height:92dvh!important;
+}
+/* Wide header: the Target Game Profile selector is revealed above 2100px
+   but the base 128px width clipped its long profile label. */
+@media (min-width:2101px){
+  #addonSelector{width:300px!important;max-width:340px!important}
 }
 @media (min-aspect-ratio:3/1){
   .sidebar{width:clamp(340px,11vw,460px)!important}

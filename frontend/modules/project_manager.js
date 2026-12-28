@@ -52,7 +52,7 @@ export function createStudioProjectManager(opts = {}) {
     copyText,
   } = opts;
 
-  let modal = null;
+  let modal = null; const breakablePath = (value) => escapeHtml(String(value)).replace(/\//g, "/<wbr>");
 
   function ensureModal() {
     if (!modal) {
@@ -98,7 +98,7 @@ export function createStudioProjectManager(opts = {}) {
 
     m.style.display = "flex";
     m.innerHTML = `
-      <div style="width:940px;max-width:96vw;max-height:90vh;overflow:auto;resize:both;background:#202326;border:1px solid #8ab8b8;border-radius:2px;padding:18px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:14px;">
+      <div style="width:1180px;max-width:96vw;max-height:92vh;overflow:auto;resize:both;background:#202326;border:1px solid #8ab8b8;border-radius:2px;padding:18px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:14px;">
         <div class="modal-header-row" style="border-bottom:1px solid #303438;padding-bottom:10px;">
           <div class="modal-header-main">
             <h3 style="margin:0;color:#8ab8b8;font-size:16px;">Project Workspace Manager (project.anomaly) & In-Game Lua Spawn Generator</h3>
@@ -111,13 +111,13 @@ export function createStudioProjectManager(opts = {}) {
           </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+        <div style="display:grid;grid-template-columns:minmax(420px,1.05fr) minmax(380px,0.95fr);gap:14px;">
           <!-- Left: Active Project Manifest & Project List -->
-          <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0;">
             <div style="font-size:12px;font-weight:700;color:#8ab8b8;">Active Project Manifest (project.anomaly)</div>
-            <div style="display:grid;grid-template-columns:110px 1fr;gap:6px;align-items:center;font-size:11.5px;">
+            <div style="display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px;align-items:center;font-size:11.5px;">
               <span style="color:#a3a49b;">Project ID:</span>
-              <code style="color:#a9b287;font-weight:700;">projects/${escapeHtml(act.project_id || "default")}/project.anomaly</code>
+              <code style="color:#a9b287;font-weight:700;min-width:0;overflow-wrap:anywhere;">${breakablePath(`projects/${act.project_id || "default"}/project.anomaly`)}</code>
               <span style="color:#a3a49b;">Title:</span>
               <input id="inpProjTitle" class="search-box" style="margin:0;" value="${escapeHtml(mf.title || "")}">
               <span style="color:#a3a49b;">Version:</span>
@@ -170,13 +170,13 @@ export function createStudioProjectManager(opts = {}) {
           </div>
 
           <!-- Right: Live In-Game Lua Spawn Script Generator -->
-          <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px;display:flex;flex-direction:column;gap:8px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <div>
+          <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0;">
+            <div style="display:flex;flex-direction:column;gap:8px;min-width:0;">
+              <div style="min-width:0;">
                 <div style="font-size:12px;font-weight:700;color:#a9b287;">In-Game ALife Lua Spawn Script Generator</div>
-                <code id="lblLuaScriptRelPath" style="font-size:10.5px;color:#a3a49b;">${escapeHtml(luaInfo.script_rel || "gamedata/scripts/mod_studio_spawns_default.script")} (${luaInfo.entity_count || 0} entities)</code>
+                <code id="lblLuaScriptRelPath" style="font-size:10.5px;color:#a3a49b;overflow-wrap:anywhere;">${breakablePath(luaInfo.script_rel || "gamedata/scripts/mod_studio_spawns_default.script")} (${luaInfo.entity_count || 0} entities)</code>
               </div>
-              <div style="display:flex;gap:6px;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
                 <button class="btn" id="btnRegenLuaSpawn" style="padding:3px 8px;font-size:10.5px;">Refresh Lua</button>
                 <button class="btn primary" id="btnSimLuaSpawnModal" style="padding:3px 8px;font-size:10.5px;background:#51583b;border-color:#7d8a5f;color:#f0eee6;">Simulate ALife VM</button>
                 <button class="btn primary" id="btnCopyLuaSpawn" style="padding:3px 8px;font-size:10.5px;">Copy .script</button>
