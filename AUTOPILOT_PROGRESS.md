@@ -2393,3 +2393,73 @@ exports/ (Anomaly_Studio_Custom_Mod_v1.0.0.zip); it was removed after the run.
   deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomaly)
   were present before this milestone, were not modified by it, and are not
   part of this commit.
+
+## [2026-12-28] Round R1 (endless-v02-019-refactor — R1: Kill the largest monolith)
+
+Subsystem: `backend/dialog_dxml_linker_service.py` — the largest backend source file at
+**1155 lines**, mixing constants, input normalization, XML/DXML rendering, strict
+verification and bundle assembly/writes. Split into focused modules; the original path is
+now a **75-line thin shell** that delegates live.
+
+Before / after line counts:
+
+| File | Before | After |
+|---|---:|---:|
+| `backend/dialog_dxml_linker_service.py` (facade) | 1155 | 75 |
+| `backend/dialog_dxml_constants.py` (new) | — | 76 |
+| `backend/dialog_dxml_parsing.py` (new) | — | 358 |
+| `backend/dialog_dxml_rendering.py` (new) | — | 182 |
+| `backend/dialog_dxml_verify.py` (new) | — | 199 |
+| `backend/dialog_dxml_service.py` (new) | — | 385 |
+| `tests/test_dialog_dxml_split_facade.py` (new) | — | 97 |
+| **Total backend dialog surface** | **1155** | **1205** (+ test 97) |
+
+Movements (logic preserved verbatim):
+
+- Constants/maps/identifier rules: `LEVEL_TO_SHORT_MAP`, `LEVEL_SHORT_FALLBACKS`,
+  `_IDENTIFIER_RX`, `_SLUG_CLEAN_RX`, `_LEVEL_PREFIX_RX`, `_STRING_ID_MAX`.
+- Parsing/normalization: `_nonempty_text`, `_valid_string_id`, `_as_str_list`,
+  `sanitize_mod_slug`, `resolve_level_short`, `_looks_like_string_id`,
+  `_load_base_string_table_lookup`, `_normalize_phrases`.
+- Rendering: `_xml_escape`, `_xml_attr_escape`, `_render_dialog_block_xml`,
+  `_render_fragment_dialogs_xml`, `_patch_level_dialogs_xml`,
+  `_render_string_table_xml`, `_render_dxml_npc_linker_script`.
+- Verification: `verify_dialog_bundle` (all five checks and the returned result
+  contract unchanged).
+- Service: `build_safe_dialog_bundle` body (payload defaults, string-table seeding,
+  dialog normalization loop, file map, verification gate, `validate_write_target`/
+  `safe_join`/cp1251 writes, return dict) plus `DEFAULT_ROOT`/`logger`.
+
+Wiring / compatibility:
+
+- The facade still defines `build_safe_dialog_bundle` and delegates to
+  `dialog_dxml_service.build_safe_dialog_bundle`, passing the facade's own
+  `verify_dialog_bundle` so the existing patch gate
+  (`mock.patch.object(linker, "verify_dialog_bundle")`) still suppresses writes.
+- All historical private names, constants and `DEFAULT_ROOT`/`logger` remain
+  importable from the facade (no dead sidecar copies; live callers in
+  `export_collector.py`, `quest_logic_dialogs.py`, `promzone_merc_service.py`,
+  `promzone_base_render.py` now execute the new modules).
+- New `tests/test_dialog_dxml_split_facade.py` (3 checks): historical names importable,
+  facade delegates with the facade verifier, facade/service outputs identical.
+
+Behaviour proof (differential, pre/post refactor):
+
+- Captured a deterministic JSON snapshot of 6 build cases (default dialogs, custom
+  `strings`/`strings_en`/`strings_ru`, level fallback, explicit `base_level_xml`,
+  hostile ids/slug/level, invalid payload type) plus a verify edge case before the
+  refactor and again after; `diff` is empty (`GOLDEN_IDENTICAL`), including all XML,
+  DXML, dialogs, text ids and verification results.
+- `python3 -m py_compile` clean on all 6 touched/new backend files.
+- `python3 -m unittest discover -s tests` -> **1924 ran, OK (skipped=4), 0 failed**
+  (baseline 1921 + 3 new facade tests).
+- `python3 cli/release_gate_check.py` -> `[STAGE 1 PASS]` (567 tracked files,
+  0 German umlauts/emojis/symlinks/forbidden handles).
+- No frontend/JS touched, so no `node --check`/browser check was required this round.
+- One file only; no v0.3 / M6.x work; no push/tag/release. Committed on `experimental`.
+  Next largest backend file (deferred to the next round, per one-file-per-round):
+  `backend/promzone_merc_service.py` 1144 lines.
+Note: pre-existing dirty working-tree files (index/loadscreen_custom.json
+deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomaly)
+were present before this milestone, were not modified by it, and are not part
+of this commit.
