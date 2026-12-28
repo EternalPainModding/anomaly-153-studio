@@ -64,10 +64,9 @@ bootstrap (`getState` callable).
   release archive in a temporary directory without writing to `exports/`.
   On machines without the Windows toolchain the Windows runtime is skipped
   honestly and Linux is verified only.
-- **GitHub policy:** auto-pushing green commits to the `experimental` branch
-  (`git push origin HEAD:refs/heads/experimental`) is allowed. NEVER push to,
-  merge into, or open automatic merges to `main`, and NEVER create or publish
-  a public GitHub Release or tag without explicit approval.
+- **GitHub policy:** do not push to any branch, create tags, or publish
+  GitHub Releases without explicit approval. NEVER push to, merge into, or
+  open automatic merges to `main`.
 
 ## 5. Contribution rules (existing)
 

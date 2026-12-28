@@ -12,6 +12,7 @@ Existing UI behavior:
 - **Editor** — shows the current LTX path (for example `weapons/w_ak74.ltx`), a code editor for the file contents, and a **Save LTX File** button.
 - **Validation panel** — shown before save. It blocks save on plain-duplicate-section conflicts (engine abort risk) and flags **override-of-nothing** warnings. Warnings never block save on their own; only real conflicts do.
 - **Diff panel** — shows a diff of the override against its pre-edit snapshot (or the mounted original for a new override) when opened.
+- **Dirty-state guard** — while the editor differs from the last loaded/saved content, the header shows an **Unsaved changes** badge and marks the path with `*`. Opening another LTX file asks whether to discard the changes; **Keep editing** keeps the buffer and the dirty state. Override delete/undo-restore flows skip this prompt because they already asked for confirmation. The save button shows **Saving...** and is disabled while a save request is in flight.
 
 ## 2. DLTX override rules
 

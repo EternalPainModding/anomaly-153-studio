@@ -112,10 +112,12 @@ Date of review: 27 Dec 2026. Branch: `experimental`.
   ("3D-Missions- & Wegpunkt-Editor", no umlauts). Pre-existing code
   comments are outside a docs-only milestone; flagged for a future code
   cleanup pass per the English-only rule for added code.
-- **N3.** The release notes' test counts (1,770 tests, 1,600+) and the
-  M5.1/M5.2 verification records are historical claims from earlier
-  rounds; this review did not re-run the test suites (docs-only
-  milestone).
+- **N3.** At the time of this review the release notes' test counts
+  (1,770 tests, 1,600+) were historical claims from earlier rounds and
+  were not re-run (docs-only milestone). The R1 re-verification above
+  re-ran the suite (1854 tests) and updated the release notes; the M5.1/M5.2
+  records remain historical live-engine/earlier-round evidence unless the
+  R1 section says otherwise.
 - **N4.** The legacy `I18N.en` dictionary in `frontend/modules/i18n.js`
   still contains v0.1-era labels (e.g. "4. Addons & DB0 Packer"). The
   merged dictionary makes `I18N_V010` win for every key that collides,
@@ -163,6 +165,34 @@ note below):
   Console panel, the project workspace manager, Paths & Settings, the
   global shortcuts, the screenshot harness, the developer workflow and
   the release notes.
+
+### R1 re-verification (28 Dec 2026, branch `experimental`)
+
+The release-readiness gate was re-run on the current tree:
+
+- `python3 -m unittest discover -s tests` -> **Ran 1854 tests, OK
+  (skipped=4)** (0 failed, 0 errors).
+- `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 547 tracked
+  files (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
+  umlauts, 0 emojis in frontend, EternalPain credit verified).
+- `python3 cli/build_releases.py --check --linux-only --no-smoke` ->
+  **[RELEASE CHECK PASS]** for the Linux archive in a temporary directory;
+  no archive written to `exports/releases`, no tag, no GitHub Release.
+- `node --check frontend/*.js frontend/modules/*.js` -> exit 0; all
+  runnable `tests/*_node_test.js` pass via `node`.
+  `tests/payload_decode_node_test.js` is fixture-only and is invoked by the
+  Python payload tests with its fixture directory, so it is not a standalone
+  suite.
+- `node tests/m51_responsive_matrix.mjs` -> fresh R1 re-run **ok: true,
+  failures: 0 (7/7)** across 1280x720–5120x1440, including LTX validation,
+  the quest-validation endpoint and the MO2 `.zip` workflow at every
+  resolution.
+- `docs/guides` re-checked: 10 Markdown files (8 guides + README + this
+  report), no German umlauts/sharp s, no Cyrillic or German prose, and all
+  internal `.md` links resolve. `docs/RELEASE_NOTES_v0.2.md` counts were
+  updated to this fresh run (1854 / 547) and its license links now point to
+  `../LICENSE`, `../NOTICE` and `../CREDITS.md`.
+- No push, tag, or GitHub Release was created.
 
 Tree note: the working tree carried uncommitted changes from a separate,
 interrupted bug-hunt job (`backend/spawn_check_service.py`,
