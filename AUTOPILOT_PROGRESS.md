@@ -46,7 +46,12 @@ re-exports and unit tests for every extracted piece.
 | backend/project_service.py | 981 | backlog |
 | backend/texture_pipeline.py | 711 | backlog |
 | backend/config_index_service.py | 678 | backlog |
-| backend/spawn_parser.py | 849 | backlog |
+| backend/spawn_parser.py | 123 | facade (R1 endless-v02-002-refactor: 849→123; see round entry) |
+| backend/spawn_parser_reader.py | 159 | new (R1: caps/flags, error type, bounds-checked cursor, chunk walker) |
+| backend/spawn_parser_cse.py | 215 | new (R1: CSE entity head + level_changer destination decoding) |
+| backend/spawn_parser_graph.py | 90 | new (R1: game graph chunk 4) |
+| backend/spawn_parser_patrols.py | 120 | new (R1: patrol paths and points, chunk 3) |
+| backend/spawn_parser_document.py | 281 | new (R1: all.spawn/level.spawn dispatch, ALife wrapper, entry points) |
 | backend/quest_item_cloner_service.py | 149 | facade (R1 endless-v02-000-refactor: 852→149; see round entry) |
 | backend/quest_item_store.py | 154 | new (R1: paths/aliases/lock/load-save/list-delete) |
 | backend/quest_item_templates.py | 165 | new (R1: curated templates + live mesh lookup) |
@@ -2794,3 +2799,88 @@ of this commit.
   backend/spawn_parser.py 849, backend/quest_pin_schema.py 846,
   frontend/modules/map_viewport_level.js 805, frontend/modules/placement_group.js 784,
   frontend/studio_v010_alpha.js 783.
+
+## [2026-12-28] Round R1 (endless-v02-002-refactor — R1: Kill the next monolith) — completed
+  Subsystem: backend X-Ray spawn-file reader
+  (`backend/spawn_parser.py`, 849 lines), reached through
+  spawn_data_service.inspect_all_spawn / level_spawns / level_transitions
+  and the /api/level_spawns, /api/spawns and /api/spawn_check routes.
+
+  Scan result: in-scope (backend + hand-written frontend, vendor and
+  studio_pro_tabs.js excluded) the largest remaining monolith was
+  `backend/spawn_parser.py` (849).  The 1211-line cli/live_engine_smoke_test.py
+  is outside the task's backend/frontend scan, and the next backend
+  candidate was backend/quest_pin_schema.py (846).  Split target:
+  spawn_parser.py.
+
+  Split (one file, cohesive groups, behavior unchanged):
+  | File | Before | After | Owns |
+  |------|--------|-------|------|
+  | `backend/spawn_parser.py` (facade) | 849 | 123 | pure re-export shell, no def/class/logic |
+  | `backend/spawn_parser_reader.py` | — | 159 | caps/flags, SpawnParseError, _check_finite, _Reader, _iter_chunks, _guid_hex |
+  | `backend/spawn_parser_cse.py` | — | 215 | _parse_cse, _try_changer_dest, _parse_level_changer_tail |
+  | `backend/spawn_parser_graph.py` | — | 90 | _parse_game_graph (chunk 4) |
+  | `backend/spawn_parser_patrols.py` | — | 120 | _parse_patrols, _parse_patrol_point (chunk 3) |
+  | `backend/spawn_parser_document.py` | — | 281 | parse_all_spawn, _parse_alife_entities, _parse_position_records, parse_level_spawn |
+  Total 988 lines across 6 files (was 849 in one); the monolith is now a
+  123-line shell.  New-file cap 450 respected (largest new module 281).
+
+  Wiring / compatibility:
+  - The facade re-exports the complete historical namespace: all nine
+    caps, the three private flags, SpawnParseError, _Reader, _iter_chunks,
+    _guid_hex, _check_finite, all five decoders (_parse_cse,
+    _try_changer_dest, _parse_level_changer_tail, _parse_game_graph,
+    _parse_patrols/_parse_patrol_point), the two document helpers
+    (_parse_alife_entities, _parse_position_records), both entry points,
+    plus the monolith's stdlib/typing imports (math, struct,
+    Any/Dict/List/Optional/Tuple).  It defines no def/class and no data.
+  - New modules use the backend convention of absolute top-level imports
+    (like db0_mount.py / quest_item_cloner_service.py); the facade inserts
+    the backend dir on sys.path (same pattern as the quest-item facade)
+    so the split works when spawned via a file path or a source tarball.
+  - Dependency order is acyclic: reader -> cse/graph/patrols -> document
+    -> facade.  No cycles; no behavior/constant moved twice.
+  - Tests that patched monolith internals now target the owning modules
+    (none needed: the public surface is unchanged); the new guard test
+    asserts facade identity to owners and facade/owner output equality.
+
+  Behaviour proof (differential, pre/post refactor):
+  - Loaded the original monolith from HEAD and the new facade in one
+    process and compared parse_all_spawn/parse_level_spawn results and
+    exception (type/code/message/offset) on 2,439 cases: valid all.spawn
+    with changer+patrols+graph, no-graph, no-position/no-patrol,
+    zero/bad patrol counts, bad/alife count mismatch, duplicate chunk,
+    empty/garbage, missing/overrun/compressed/truncated inputs, a
+    graph_point level.spawn, non-finite position, unterminated string,
+    1,500 deterministic all.spawn single/multi-byte mutations,
+    800 level.spawn mutations and 119 level.spawn truncations.
+    Result: 0 mismatches (2,439/2,439 identical).
+  - New tests/test_r1_spawn_parser_split.py (3 tests): historical-name
+    identity to owners, pure-shell shape (<250 lines, no def/class, no
+    data table, new modules <=450), facade delegation equality incl.
+    changer destination and a corrupt-input code/offset parity.
+  - Existing tests/test_spawn_parser.py: 19 tests, 1 skipped (real-data
+    env-gated), all pass; its 300-mutation fuzz passes.
+
+  Verification: `python3 -m py_compile` clean on all touched/new Python;
+  `node --check` clean on all frontend JS (no JS touched); full
+  `python3 -m unittest discover -s tests` -> **2006 ran, OK (skipped=4),
+  0 failed** (baseline 2003 + 3 new); `python3 cli/release_gate_check.py`
+  -> [STAGE 1 PASS] (638 tracked files); monolith guard OK (274 files,
+  biggest 1211 = pre-existing cli smoke harness, all new files <=450,
+  spawn_parser.py shrank 849->123); required
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  FULL STATE SUITE GREEN.  Note: the release archive test stages only
+  `git ls-files` files, so the new modules were staged/committed before
+  re-running it (the first run failed only because they were untracked
+  and therefore absent from the extracted archive).
+  No frontend/JS behavior changed, so no browser check was required.
+  No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental`. Pre-existing dirty working-tree files
+  (index/quests_custom_overrides.json, projects/other_proj/project.anomaly)
+  were present before this milestone, were not modified by it, and are not
+  part of this commit.
+  Next largest (deferred, one per round):
+  backend/quest_pin_schema.py 846, frontend/modules/map_viewport_level.js 805,
+  frontend/modules/placement_group.js 784, frontend/studio_v010_alpha.js 783,
+  backend/config_index_service.py 744.
