@@ -34,6 +34,18 @@ def read(name):
     return (FE / name).read_text(encoding="utf-8")
 
 
+def read_inspector_sources():
+    """The M3b inspector shell plus its focused behavior modules."""
+    return "".join(
+        (FE / "modules" / name).read_text(encoding="utf-8")
+        for name in (
+            "quest_graph_inspector.js",
+            "quest_graph_inspector_quest.js",
+            "quest_graph_inspector_tips.js",
+        )
+    )
+
+
 def extract(text, start, end):
     i = text.index(start)
     j = text.index(end, i)
@@ -141,8 +153,7 @@ function armGraphPersistenceBaseline() {{ arms++; }}
 
 class TestHonestSaveSites(unittest.TestCase):
     def test_quest_saves_report_failure(self):
-        insp = (ROOT / "frontend" / "modules" / "quest_graph_inspector.js"
-                ).read_text(encoding="utf-8")
+        insp = read_inspector_sources()
         for marker in ("Template NOT saved:",
                        "Quest item NOT spawned:",
                        "Quest node NOT saved to LTX/XML:",

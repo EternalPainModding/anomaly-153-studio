@@ -221,7 +221,7 @@ ui.runAutosaveNow().then((first) => {{
 
 class TestSilentCaps(unittest.TestCase):
     def test_bind_dropdown_cap_and_bound_kept(self):
-        pro = read("modules/quest_graph_inspector.js")
+        pro = read("modules/quest_graph_inspector_quest.js")
         self.assertIn("allBoundSpawns", pro)
         self.assertIn("boundSpawnExtra", pro)
         self.assertIn("Showing first 400 of", pro)

@@ -24,7 +24,7 @@ import {
   edgePinType,
   pinsCompatible,
 } from "./quest_graph_wire.js";
-import { selectBlueprintNode } from "./quest_graph_inspector.js";
+import { selectBlueprintNode } from "./quest_graph_inspector_quest.js";
 
 function escapeHtml(value) {
   if (typeof window !== "undefined" && typeof window.escapeHtml === "function") {

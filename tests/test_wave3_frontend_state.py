@@ -27,7 +27,13 @@ class TestWave3FrontendSources(unittest.TestCase):
 
     def test_quest_subtab_resets_inspector(self):
         ev = (FE / "modules" / "quest_graph_events.js").read_text(encoding="utf-8")
-        insp = (FE / "modules" / "quest_graph_inspector.js").read_text(encoding="utf-8")
+        insp = "".join(
+            (FE / "modules" / name).read_text(encoding="utf-8")
+            for name in (
+                "quest_graph_inspector.js",
+                "quest_graph_inspector_tips.js",
+            )
+        )
         self.assertIn("resetQuestInspectorForSubTab", ev)
         self.assertIn("resetQuestInspectorForSubTab", insp)
 

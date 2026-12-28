@@ -6,7 +6,10 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
 const evSrc = fs.readFileSync(path.join(ROOT, "frontend/modules/quest_graph_events.js"), "utf8");
-const inspSrc = fs.readFileSync(path.join(ROOT, "frontend/modules/quest_graph_inspector.js"), "utf8");
+const inspSrc = [
+  fs.readFileSync(path.join(ROOT, "frontend/modules/quest_graph_inspector.js"), "utf8"),
+  fs.readFileSync(path.join(ROOT, "frontend/modules/quest_graph_inspector_tips.js"), "utf8"),
+].join("\n");
 const uiSrc = fs.readFileSync(path.join(ROOT, "frontend/modules/map_viewport_ui.js"), "utf8");
 
 let passed = 0;
@@ -29,6 +32,12 @@ check("setSubMode resets quest inspector context", () => {
 check("inspector exposes dialog-specific idle copy", () => {
   assert.ok(inspSrc.includes("Dialog Phrase Inspector"));
   assert.ok(inspSrc.includes("Loadscreen Tip Inspector"));
+});
+
+check("inspector shell re-exports the focused M3b modules", () => {
+  assert.ok(inspSrc.includes('from "./quest_graph_inspector_quest.js"'));
+  assert.ok(inspSrc.includes('from "./quest_graph_inspector_kind.js"'));
+  assert.ok(inspSrc.includes('from "./quest_graph_inspector_tips.js"'));
 });
 
 check("map toolbar exposes ensureMapCameraBookmarks", () => {

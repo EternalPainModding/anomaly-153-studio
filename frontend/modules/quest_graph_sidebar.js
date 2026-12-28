@@ -8,7 +8,7 @@
 
 import { state } from "./quest_graph_state.js";
 import { selectBlueprintNode } from "./quest_graph_bind.js";
-import { inspectLoadscreenTip } from "./quest_graph_inspector.js";
+import { inspectLoadscreenTip } from "./quest_graph_inspector_tips.js";
 import {
   beginGraphLoad,
   restorePersistedGraph,

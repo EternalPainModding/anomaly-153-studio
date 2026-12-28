@@ -12,7 +12,7 @@ import { state } from "./quest_graph_state.js";
 import { pushGraphUndoState } from "./quest_graph_persistence.js";
 import { renderBlueprintGraph } from "./quest_graph_render.js";
 import { scheduleLiveGraphValidation } from "./quest_graph_validation.js";
-import { selectBlueprintNode } from "./quest_graph_inspector.js";
+import { selectBlueprintNode } from "./quest_graph_inspector_quest.js";
 
 // 3D-inspector API: one binding core for the quest inspector picker AND
 // the 3D inspector ("bind quest to this object"). Sets bound_object_id /

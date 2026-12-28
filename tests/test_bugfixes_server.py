@@ -241,7 +241,7 @@ class FrontendStaticTests(unittest.TestCase):
         return (REPO / "frontend" / name).read_text(encoding="utf-8")
 
     def test_dialog_save_checks_response_and_shows_error(self):
-        src = self._read("modules/quest_graph_inspector.js")
+        src = self._read("modules/quest_graph_inspector_quest.js")
         self.assertIn('fetch("/api/quests/dialog/save"', src)
         self.assertIn("Save failed:", src)
 

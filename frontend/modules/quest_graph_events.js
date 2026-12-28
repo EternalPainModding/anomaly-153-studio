@@ -11,13 +11,13 @@
 import { state } from "./quest_graph_state.js";
 import { loadCustomGraph, loadCampaignGraph } from "./quest_graph_overview.js";
 import { renderBlueprintGraph } from "./quest_graph_render.js";
+import { selectBlueprintNode } from "./quest_graph_inspector_quest.js";
 import {
-  selectBlueprintNode,
   inspectLoadscreenTip,
+  renderLoadscreenTipsList,
   resetQuestInspectorForSubTab,
-} from "./quest_graph_inspector.js";
+} from "./quest_graph_inspector_tips.js";
 import { renderQuestSidebarList } from "./quest_graph_sidebar.js";
-import { renderLoadscreenTipsList } from "./quest_graph_inspector.js";
 import {
   openGraphResetConfirm,
   closeGraphResetConfirm,

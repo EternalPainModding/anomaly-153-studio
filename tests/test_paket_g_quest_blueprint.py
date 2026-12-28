@@ -159,7 +159,7 @@ class TestFrontendWiring(unittest.TestCase):
             self.assertIn(needle, validation)
 
     def test_bound_object_picker_present(self):
-        inspector = (ROOT / "frontend" / "modules" / "quest_graph_inspector.js"
+        inspector = (ROOT / "frontend" / "modules" / "quest_graph_inspector_quest.js"
                      ).read_text(encoding="utf-8")
         for needle in ("qiBoundObject", "bound_object_id", "bound_ref"):
             self.assertIn(needle, inspector)

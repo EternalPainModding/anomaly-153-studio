@@ -77,7 +77,7 @@ class TestHistoryWiring(unittest.TestCase):
         self.assertIn('kind: "placed"', self.v010)
         self.assertGreaterEqual(
             read("modules/quest_graph_events.js").count("recordPlacedObjectHistory")
-            + read("modules/quest_graph_inspector.js").count("recordPlacedObjectHistory"),
+            + read("modules/quest_graph_inspector_quest.js").count("recordPlacedObjectHistory"),
             2)
 
     def test_no_tab_based_undo_dispatch_or_fallback_chain(self):

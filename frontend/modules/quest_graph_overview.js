@@ -15,7 +15,7 @@ import {
   armGraphPersistenceBaseline,
 } from "./quest_graph_persistence.js";
 import { renderQuestSidebarList } from "./quest_graph_sidebar.js";
-import { renderLoadscreenTipsList } from "./quest_graph_inspector.js";
+import { renderLoadscreenTipsList } from "./quest_graph_inspector_tips.js";
 import { renderBlueprintGraph } from "./quest_graph_render.js";
 import { scheduleLiveGraphValidation } from "./quest_graph_validation.js";
 import { selectBlueprintNode } from "./quest_graph_bind.js";

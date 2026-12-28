@@ -80,12 +80,9 @@ import {
   computeBezierPathBetweenCoords,
   drawSvgEdges,
 } from "./quest_graph_render.js";
-import {
-  selectBlueprintNode,
-  renderKindNodeInspector,
-  renderLoadscreenTipsList,
-  inspectLoadscreenTip,
-} from "./quest_graph_inspector.js";
+import { selectBlueprintNode } from "./quest_graph_inspector_quest.js";
+import { renderKindNodeInspector } from "./quest_graph_inspector_kind.js";
+import { renderLoadscreenTipsList, inspectLoadscreenTip } from "./quest_graph_inspector_tips.js";
 import { wireQuestTabEvents } from "./quest_graph_events.js";
 
 // Checkbox-aware grid snap (live adapter over graph_layout's

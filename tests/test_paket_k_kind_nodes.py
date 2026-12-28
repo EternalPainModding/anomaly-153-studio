@@ -421,7 +421,7 @@ class TestFrontendWiring(unittest.TestCase):
                     / "studio_quest_wire.js").read_text(encoding="utf-8")
 
     def test_creation_buttons_and_inspector(self):
-        inspector = (ROOT / "frontend" / "modules" / "quest_graph_inspector.js"
+        inspector = (ROOT / "frontend" / "modules" / "quest_graph_inspector_kind.js"
                      ).read_text(encoding="utf-8")
         events = (ROOT / "frontend" / "modules" / "quest_graph_events.js"
                   ).read_text(encoding="utf-8")
