@@ -81,7 +81,7 @@ def _placement_number(body: Dict[str, Any], key: str, default: float,
         return default
     try:
         val = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         problems.append(f"'{key}' must be a number")
         return default
     if not math.isfinite(val):
@@ -99,7 +99,7 @@ def _placement_int(body: Dict[str, Any], key: str, default: int,
         return default
     try:
         return int(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         problems.append(f"'{key}' must be an integer")
         return default
 

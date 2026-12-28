@@ -247,7 +247,12 @@ def handle_object_ops(
                 else:
                     updates[k] = body[k].strip()
         if "category" in updates:
-            sec_for_cat = updates.get("section") or body.get("section") or ""
+            sec_for_cat = updates.get("section")
+            if not isinstance(sec_for_cat, str):
+                # A non-string section is rejected below; normalize with
+                # an empty prefix instead of dereferencing it here and
+                # raising AttributeError before the payload check runs.
+                sec_for_cat = ""
             updates["category"] = normalize_placement_category(
                 sec_for_cat, updates["category"])
         if problems:
