@@ -15,6 +15,8 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 import level_geometry as geom  # noqa: E402
 import cform_service  # noqa: E402
+import db0_mount  # noqa: E402
+import db0_mount_io  # noqa: E402
 import db0_vfs  # noqa: E402
 
 
@@ -150,9 +152,9 @@ class EnsuredLevelMemoTests(unittest.TestCase):
             # No terrain/ dir (addon level): old code rescanned here.
             db0_vfs._ENSURED_LEVELS.clear()
             db0_vfs._ENSURED_LEVELS.add(
-                ("promzona", db0_vfs._MOUNT_VERSION_CURRENT))
+                ("promzona", db0_mount_io._MOUNT_VERSION_CURRENT))
             try:
-                with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                with mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                        return_value=mount), \
                      mock.patch.object(
                          db0_vfs, "get_global_vfs",
@@ -169,7 +171,7 @@ class EnsuredLevelMemoTests(unittest.TestCase):
             mount = pathlib.Path(td)
             db0_vfs._ENSURED_LEVELS.clear()
             db0_vfs._ENSURED_LEVELS.add(
-                ("promzona", db0_vfs._MOUNT_VERSION_CURRENT))
+                ("promzona", db0_mount_io._MOUNT_VERSION_CURRENT))
             fake_vfs = mock.Mock()
             fake_vfs.level_entries.return_value = []
             fake_vfs.anomaly_path = ""
@@ -177,7 +179,7 @@ class EnsuredLevelMemoTests(unittest.TestCase):
             fake_vfs.entries = {}
             fake_vfs._archive_sig = []
             try:
-                with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                with mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                        return_value=mount):
                     out = db0_vfs.ensure_vfs_level("promzona", vfs=fake_vfs)
                 # Files missing -> full path ran (level_entries asked).

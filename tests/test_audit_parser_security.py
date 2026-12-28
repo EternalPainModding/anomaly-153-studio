@@ -22,6 +22,9 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 import ai_graph
 import cform_service
+import db0_mount
+import db0_mount_io  # noqa: E402
+import db0_toc
 import db0_vfs
 import level_details_grass_service as grass
 import level_geometry
@@ -289,7 +292,7 @@ class Db0Tests(unittest.TestCase):
         self.assertTrue(vfs.exists("empty.txt"))
         self.assertEqual(vfs.read_bytes("empty.txt"), b"")
         with tempfile.TemporaryDirectory() as td:
-            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+            with mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                    return_value=Path(td)):
                 dest = db0_vfs.ensure_vfs_file("empty.txt", vfs)
             self.assertTrue(dest.is_file())
@@ -298,7 +301,7 @@ class Db0Tests(unittest.TestCase):
     def test_toc_entry_cap(self):
         body = struct.pack("<III", 1, 1, 0) + b"a.txt" + struct.pack("<I", 8)
         toc = (struct.pack("<H", len(body)) + body) * 10
-        with mock.patch.object(db0_vfs, "MAX_TOC_ENTRIES", 3):
+        with mock.patch.object(db0_toc, "MAX_TOC_ENTRIES", 3):
             self.assertEqual(len(db0_vfs.parse_toc_bytes(toc, "a.db0", "")), 3)
 
 

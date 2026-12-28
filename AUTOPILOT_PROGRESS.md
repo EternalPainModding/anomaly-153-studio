@@ -18,7 +18,16 @@ re-exports and unit tests for every extracted piece.
 | backend/placement_actions.py | 1772 | new (slice: placement CRUD, direct tests) |
 | backend/spawn_check_service.py | 248 | new (slice: spawn & load check) |
 | backend/server.py | 2026 | backlog |
-| backend/db0_vfs.py | 1570 | backlog |
+| backend/db0_vfs.py | 151 | facade (R1 split; see round entry below) |
+| backend/db0_mount_io.py | 340 | new (R1: batch/materialization/marker/version) |
+| backend/db0_mount.py | 346 | new (R1: global lifecycle + orchestration) |
+| backend/db0_vfs_core.py | 321 | new (R1: AnomalyDb0VFS index/read) |
+| backend/db0_lzo.py | 259 | new (R1: native loaders + LZO/LZHUF) |
+| backend/db0_toc.py | 236 | new (R1: TOC parsing + extraction) |
+| backend/db0_pack.py | 124 | new (R1: directory packing) |
+| backend/db0_levels.py | 93 | new (R1: loose level discovery) |
+| backend/db0_limits.py | 16 | new (R1: shared caps) |
+| backend/db0_paths.py | 14 | new (R1: shared paths) |
 | backend/quest_logic_service.py | 1570 | backlog |
 | frontend/studio_segment_nav.js | 1243 | backlog |
 | backend/dialog_dxml_linker_service.py | 1082 | backlog |
@@ -1986,3 +1995,33 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
   unreported); after the fix all 12 pass and the live-route case passes.
   py_compile clean; python3 -m unittest discover -s tests -> 1814 ran,
   OK (skipped=4), 0 failed (baseline 1801 before this round, +13 new).
+
+## [2026-12-28] Round R1 (endless-v02-003-refactor) — completed
+  refactor(db0): split the db0_vfs.py monolith into focused modules + thin facade
+
+  - Backend scan (`wc -l`) before: `backend/db0_vfs.py` 1627 was the largest
+    remaining monolith. Frontend was already split in M2.3;
+    `studio_pro_tabs.js` left untouched as the accepted final shell.
+  - Split `backend/db0_vfs.py` 1627 -> 151-line backward-compatible facade:
+    `db0_limits.py` 16 (shared caps), `db0_paths.py` 14 (studio/native/cache
+    paths), `db0_lzo.py` 259 (native loaders + LZO1X/LZHUF),
+    `db0_toc.py` 236 (TOC parse/extract), `db0_vfs_core.py` 321
+    (`AnomalyDb0VFS`), `db0_pack.py` 124 (directory packer),
+    `db0_levels.py` 93 (loose level discovery), `db0_mount_io.py` 340
+    (batch/materialization/marker/version), `db0_mount.py` 346 (global
+    lifecycle + orchestration). Total db0 code 1900 lines including headers;
+    the 1627-line monolith is gone.
+  - Facade re-exports the full historical API (public functions, Db0Entry,
+    constants, private helpers/memo state) and keeps the `db0_vfs` logger
+    name. Cache-invalidator registration lives in `db0_mount_io` so either
+    import path works. Public entry points stay explicit wrappers so both the
+    facade and owner modules remain patchable.
+  - Tests: updated patch targets to the owning modules (`db0_mount_io` for
+    mount internals, `db0_toc` for TOC caps/extract, `db0_vfs_core` for
+    CACHE_DIR); assertions and behavior unchanged.
+  - Verification: `python3 -m py_compile` clean on all touched modules;
+    `python3 -m unittest discover -s tests` -> 1820 ran, OK (skipped=4),
+    0 failed; release archive build + extracted-server UI smoke OK;
+    `git ls-files` includes the new modules.
+  - One file per round; frontend untouched; `studio_pro_tabs.js` untouched;
+    no v0.3 / M6.x work started.

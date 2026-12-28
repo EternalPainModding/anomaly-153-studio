@@ -17,6 +17,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
 import ai_graph
+import db0_mount  # noqa: E402
+import db0_mount_io  # noqa: E402
 import db0_vfs
 import level_details_grass_service as grass
 import level_geometry
@@ -56,7 +58,7 @@ class DirectoryTocEntryTests(unittest.TestCase):
             vfs = db0_vfs.AnomalyDb0VFS("")
             vfs.entries["levels/promzona/level.ai"] = db0_vfs.Db0Entry(
                 "levels/promzona/level.ai", str(arc), 8, 4, 4, 0, "")
-            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+            with mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                    return_value=mount):
                 lvl = db0_vfs.ensure_vfs_level("promzona", vfs)
             self.assertTrue(lvl.is_dir())
@@ -92,7 +94,7 @@ class LooseGamedataTests(unittest.TestCase):
             mount = Path(td) / "mount"
             mount.mkdir()
             vfs = db0_vfs.AnomalyDb0VFS(str(root))
-            with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+            with mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                    return_value=mount):
                 lvl = db0_vfs.ensure_vfs_level("bunker_a1", vfs)
                 tex = db0_vfs.ensure_vfs_file(

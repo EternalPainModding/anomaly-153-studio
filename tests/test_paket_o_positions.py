@@ -36,6 +36,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 from lib.studio_cache_isolation import isolated_db0_cache_dir  # noqa: E402
 
 import cform_service  # noqa: E402
+import db0_mount  # noqa: E402
+import db0_mount_io  # noqa: E402
 import db0_vfs  # noqa: E402
 import level_geometry  # noqa: E402
 
@@ -292,7 +294,7 @@ class AddonMountMarkerTests(unittest.TestCase):
                 gd, inst / "db" / "mods" / "addon.db0")
             self.assertFalse((inst / "db" / "configs").exists())
             with isolated_db0_cache_dir(tmp / "studio_cache"), \
-                 mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                 mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                    return_value=mount):
                 vfs = db0_vfs.AnomalyDb0VFS(str(inst))
                 vfs.build_index()
@@ -304,14 +306,14 @@ class AddonMountMarkerTests(unittest.TestCase):
                 self.assertFalse(db0_vfs._core_configs_mounted(mount, vfs))
                 # Materialise once; the second call must be the fast
                 # path, not another extract + compare.
-                real_extract = db0_vfs.extract_db0_entry
+                real_extract = db0_mount_io.extract_db0_entry
                 calls = []
 
                 def counting(entry):
                     calls.append(entry)
                     return real_extract(entry)
 
-                with mock.patch.object(db0_vfs, "extract_db0_entry",
+                with mock.patch.object(db0_mount_io, "extract_db0_entry",
                                        counting):
                     dest = db0_vfs.ensure_vfs_file("textures/foo.dds", vfs)
                     self.assertEqual(len(calls), 1)

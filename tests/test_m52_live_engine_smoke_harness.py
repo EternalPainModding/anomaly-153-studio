@@ -19,6 +19,7 @@ sys.path.insert(0, str(REPO / "cli"))
 sys.path.insert(0, str(REPO / "backend"))
 
 import live_engine_smoke_test as smoke  # noqa: E402
+import db0_mount  # noqa: E402
 
 
 class TestForbiddenPathGuard(unittest.TestCase):
@@ -741,7 +742,7 @@ class TestAnomalyPathOverridesSettings(unittest.TestCase):
 
             import db0_vfs  # noqa: E402
 
-            prev_vfs = db0_vfs._GLOBAL_VFS
+            prev_vfs = db0_mount._GLOBAL_VFS
             try:
                 with mock.patch(
                         "settings_service.load_settings",
@@ -756,7 +757,7 @@ class TestAnomalyPathOverridesSettings(unittest.TestCase):
                         cli_install.resolve(),
                     )
             finally:
-                db0_vfs._GLOBAL_VFS = prev_vfs
+                db0_mount._GLOBAL_VFS = prev_vfs
 
     def test_export_smoke_mo2_zip_passes_anomaly_install(self):
         with tempfile.TemporaryDirectory() as td:

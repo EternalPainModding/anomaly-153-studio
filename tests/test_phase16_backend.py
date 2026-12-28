@@ -25,6 +25,8 @@ from lib.studio_cache_isolation import isolated_db0_cache_dir  # noqa: E402
 
 import path_security
 import studio_root
+import db0_mount  # noqa: E402
+import db0_mount_io  # noqa: E402
 
 
 class StudioRootTests(unittest.TestCase):
@@ -178,7 +180,7 @@ class MountVersioningTests(unittest.TestCase):
             inst_a = self._make_install(tmp / "a", "[old]\n")
             inst_b = self._make_install(tmp / "b", "[new]\n")
             with isolated_db0_cache_dir(tmp / "studio_cache"), \
-                 mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                 mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                    return_value=mount):
                 vfs_a = db0_vfs.AnomalyDb0VFS(str(inst_a))
                 vfs_a.build_index()
@@ -207,7 +209,7 @@ class MountVersioningTests(unittest.TestCase):
             inst_a = self._make_install(tmp / "a", "[old]\n")
             inst_b = self._make_install(tmp / "b", "[new]\n")
             with isolated_db0_cache_dir(tmp / "studio_cache"), \
-                 mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                 mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                    return_value=mount):
                 vfs_a = db0_vfs.AnomalyDb0VFS(str(inst_a)); vfs_a.build_index()
                 db0_vfs.ensure_core_configs_mounted(vfs_a)

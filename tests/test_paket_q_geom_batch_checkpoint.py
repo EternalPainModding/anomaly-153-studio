@@ -49,6 +49,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 from lib.studio_cache_isolation import isolated_db0_cache_dir  # noqa: E402
 
 import cform_service  # noqa: E402
+import db0_mount  # noqa: E402
+import db0_mount_io  # noqa: E402
 import db0_vfs  # noqa: E402
 import level_geometry  # noqa: E402
 
@@ -295,7 +297,7 @@ class MountBatchTests(unittest.TestCase):
             return 10
 
         batch = db0_vfs._MountBatch("test", refresh=False)
-        with mock.patch.object(db0_vfs, "MOUNT_BATCH_WORKERS", 2):
+        with mock.patch.object(db0_mount_io, "MOUNT_BATCH_WORKERS", 2):
             for i in range(8):
                 batch.add(pathlib.Path(f"/tmp/dest{i}"), 10, job)
             batch.flush()
@@ -335,8 +337,8 @@ class MountBatchTests(unittest.TestCase):
 
     def test_budget_counts_written_plus_planned(self):
         batch = db0_vfs._MountBatch("test", refresh=False)
-        with mock.patch.object(db0_vfs, "MAX_MOUNT_TOTAL_BYTES", 100), \
-                mock.patch.object(db0_vfs, "MAX_MOUNT_FILES", 3):
+        with mock.patch.object(db0_mount_io, "MAX_MOUNT_TOTAL_BYTES", 100), \
+                mock.patch.object(db0_mount_io, "MAX_MOUNT_FILES", 3):
             self.assertFalse(batch.budget_exceeded(0, 100))
             self.assertTrue(batch.budget_exceeded(0, 101))
             self.assertTrue(batch.budget_exceeded(3, 0))
@@ -375,7 +377,7 @@ class BatchMountIntegrationTests(unittest.TestCase):
             vfs = db0_vfs.AnomalyDb0VFS(str(inst))
             with isolated_db0_cache_dir(tmp / "studio_cache"):
                 vfs.build_index()
-                with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                with mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                        return_value=mount):
                     db0_vfs.ensure_core_configs_mounted(vfs)
             for rel, data in files.items():
@@ -400,9 +402,9 @@ class BatchMountIntegrationTests(unittest.TestCase):
 
             with isolated_db0_cache_dir(tmp / "studio_cache"):
                 vfs.build_index()
-                with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                with mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                        return_value=mount), \
-                        mock.patch.object(db0_vfs, "extract_db0_entry",
+                        mock.patch.object(db0_mount_io, "extract_db0_entry",
                                           flaky):
                     with self.assertRaises(OSError):
                         db0_vfs.ensure_core_configs_mounted(vfs)
@@ -441,7 +443,7 @@ class BatchMountIntegrationTests(unittest.TestCase):
             mount = tmp / "cache" / "vfs_mount"
             db0_vfs._ENSURED_LEVELS.clear()
             try:
-                with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                with mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                        return_value=mount):
                     out = db0_vfs.ensure_vfs_level("testlvl", vfs=fake_vfs)
             finally:
@@ -469,15 +471,15 @@ class BatchMountIntegrationTests(unittest.TestCase):
             fake_vfs._archive_sig = []
             mount = tmp / "cache" / "vfs_mount"
             db0_vfs._ENSURED_LEVELS.clear()
-            real_copy = db0_vfs.atomic_copy_file
+            real_copy = db0_mount.atomic_copy_file
 
             def flaky_copy(src, dst, **kw):
                 raise OSError("copy failed (simulated)")
 
             try:
-                with mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                with mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                        return_value=mount), \
-                        mock.patch.object(db0_vfs, "atomic_copy_file",
+                        mock.patch.object(db0_mount, "atomic_copy_file",
                                           flaky_copy):
                     with self.assertRaises(OSError):
                         db0_vfs.ensure_vfs_level("badlvl", vfs=fake_vfs)
@@ -485,7 +487,7 @@ class BatchMountIntegrationTests(unittest.TestCase):
                     lvl == "badlvl" for lvl, _v in db0_vfs._ENSURED_LEVELS))
             finally:
                 db0_vfs._ENSURED_LEVELS.clear()
-                db0_vfs.atomic_copy_file = real_copy
+                db0_mount.atomic_copy_file = real_copy
 
 
 class CheckpointDocsTests(unittest.TestCase):

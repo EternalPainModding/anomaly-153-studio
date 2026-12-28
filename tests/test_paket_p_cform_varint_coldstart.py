@@ -35,6 +35,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 from lib.studio_cache_isolation import isolated_db0_cache_dir  # noqa: E402
 
 import cform_service  # noqa: E402
+import db0_mount  # noqa: E402
+import db0_mount_io  # noqa: E402
 import db0_vfs  # noqa: E402
 
 
@@ -404,12 +406,12 @@ class ColdStartBackendTests(unittest.TestCase):
             db0_vfs.pack_directory_to_db0(
                 gd, inst / "db" / "mods" / "addon.db0")
             with isolated_db0_cache_dir(tmp / "studio_cache"), \
-                 mock.patch.object(db0_vfs, "get_vfs_mount_dir",
+                 mock.patch.object(db0_mount_io, "get_vfs_mount_dir",
                                    return_value=mount):
                 vfs = db0_vfs.AnomalyDb0VFS(str(inst))
                 vfs.build_index()
                 db0_vfs.ensure_core_configs_mounted(vfs)
-                real_extract = db0_vfs.extract_db0_entry
+                real_extract = db0_mount_io.extract_db0_entry
                 calls = []
                 import threading
                 calls_lock = threading.Lock()
@@ -421,7 +423,7 @@ class ColdStartBackendTests(unittest.TestCase):
 
                 # Every file requested twice, all at once.
                 jobs = names + names
-                with mock.patch.object(db0_vfs, "extract_db0_entry",
+                with mock.patch.object(db0_mount_io, "extract_db0_entry",
                                        counting):
                     with concurrent.futures.ThreadPoolExecutor(8) as pool:
                         dests = list(pool.map(

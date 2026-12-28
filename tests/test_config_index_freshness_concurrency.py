@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT))
 import autosave_service as asvc  # noqa: E402
 import config_index_service as ci  # noqa: E402
 import db0_vfs  # noqa: E402
+import db0_vfs_core  # noqa: E402
 import project_scope  # noqa: E402
 import quest_item_cloner_service as cloner  # noqa: E402
 import quest_logic_service as qls  # noqa: E402
@@ -149,9 +150,9 @@ class TestVfsSnapshotConcurrency(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
-        self.old_cache = db0_vfs.CACHE_DIR
-        db0_vfs.CACHE_DIR = self.root / "_cache"
-        self.addCleanup(setattr, db0_vfs, "CACHE_DIR", self.old_cache)
+        self.old_cache = db0_vfs_core.CACHE_DIR
+        db0_vfs_core.CACHE_DIR = self.root / "_cache"
+        self.addCleanup(setattr, db0_vfs_core, "CACHE_DIR", self.old_cache)
 
     def _make_vfs(self):
         src = self.root / "src"
