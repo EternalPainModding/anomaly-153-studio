@@ -18,6 +18,7 @@ from quest_validation_refs import (
     _FUNCTOR_CALL,
     _REF_FUNCTORS,
     _TARGET_FUNCTOR_NAMES,
+    _as_string_list,
     _known_by_kind,
     _ref_resolved,
     extract_quest_references,
@@ -197,8 +198,8 @@ def validate_quest_or_dialog_graph(
     # proves smart_terrain/level names, but NPC character ids and
     # item/squad sections live in configs, so a global refs_complete
     # from all.spawn alone would false-error them.
-    refs_complete_kinds = {str(k) for k in
-                           (payload.get("refs_complete_kinds") or [])}
+    refs_complete_kinds = set(_as_string_list(
+        payload.get("refs_complete_kinds")))
     references: List[Dict[str, Any]] = []
     for n in nodes:
         nid = str(n.get("id", ""))
@@ -243,9 +244,8 @@ def validate_quest_or_dialog_graph(
     # outside the graph.
     info_flow = quest_pin_schema.info_portion_flow(nodes)
     _by_id = {str(n.get("id")): n for n in nodes if n.get("id")}
-    _external_producers = {str(i) for i in
-                           (payload.get("external_info_producers")
-                            or [])}
+    _external_producers = set(
+        _as_string_list(payload.get("external_info_producers")))
     for info in info_flow["without_producer"]:
         for nid in info_flow["consumed"][info]:
             node = _by_id.get(nid, {})

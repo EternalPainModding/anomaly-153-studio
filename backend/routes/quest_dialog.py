@@ -22,6 +22,7 @@ the clone route reports an honest 503 instead of crashing, mirroring
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, Dict, List
 from urllib.parse import unquote
 
 from path_security import sanitize_component
@@ -63,6 +64,30 @@ try:  # optional service; absent installations degrade to an honest 503
     import quest_item_cloner_service
 except Exception:  # pragma: no cover - depends on the mounted install
     quest_item_cloner_service = None
+
+
+# Optional enrichment arrays accepted by the quest validator.  They
+# must be JSON arrays (or absent/None).  A bare scalar/string is a
+# client bug; rejecting it here keeps the public endpoint honest (400)
+# instead of letting the validator iterate it and either crash (500)
+# or resolve single-character ids from a string (false OK).
+_VALIDATION_LIST_FIELDS = (
+    "placed_objects",
+    "spawn_refs",
+    "external_info_producers",
+    "refs_complete_kinds",
+)
+
+
+def _invalid_validation_list_fields(body: Dict[str, Any]) -> List[str]:
+    bad = []
+    for key in _VALIDATION_LIST_FIELDS:
+        value = body.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, (list, tuple, set)):
+            bad.append(key)
+    return bad
 
 
 def handle_get(handler, path, qs) -> bool:
@@ -200,6 +225,24 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path == "/api/quests/validate_graph":
+        # Reject malformed enrichment arrays before any registry
+        # work: they used to reach the validator and raise TypeError
+        # -> HTTP 500 (or, for a string placed_objects, silently
+        # resolve single-character ids and report a false OK).
+        bad = _invalid_validation_list_fields(body)
+        if bad:
+            handler.send_json(
+                {
+                    "ok": False,
+                    "code": "INVALID_VALIDATION_PAYLOAD",
+                    "error": ("'placed_objects', 'spawn_refs', "
+                              "'external_info_producers' and "
+                              "'refs_complete_kinds' must be JSON arrays; "
+                              f"invalid: {', '.join(bad)}"),
+                },
+                400,
+            )
+            return True
         # Paket H: enrich with the cross-level all.spawn reference
         # registry unless the caller supplied its own registry or
         # opted out (use_spawn_registry: false).

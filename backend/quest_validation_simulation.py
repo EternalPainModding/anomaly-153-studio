@@ -8,7 +8,7 @@ import re
 from typing import Any, Dict, List
 
 import quest_pin_schema
-from quest_validation_refs import _FUNCTOR_CALL, _ref_resolved
+from quest_validation_refs import _FUNCTOR_CALL, _as_string_list, _ref_resolved
 
 
 def build_graph_simulation(
@@ -141,9 +141,8 @@ def build_graph_simulation(
     # External infos a mounted config/dialog actually grants (Paket J
     # config index): still external to the graph, but no longer
     # "nobody produces this" -- the UI labels the difference.
-    external_producers = {str(i) for i in
-                          (payload.get("external_info_producers")
-                           or [])}
+    external_producers = set(
+        _as_string_list(payload.get("external_info_producers")))
     external_with_producer = sorted(
         i for i in external_infos if i in external_producers)
     # Paket K: event flow through Condition/Action nodes is a node

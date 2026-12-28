@@ -59,6 +59,36 @@ _KIND_SOURCES: Dict[str, Optional[tuple]] = {
 }
 
 
+def _iter_collection(value: Any):
+    """Return *value* when it is a JSON-compatible collection (list,
+    tuple, set), else an empty iterable.
+
+    Optional validation enrichment fields such as ``placed_objects`` and
+    ``spawn_refs`` must be arrays.  A bare string/bool/number is a
+    client bug, not a collection: iterating a string would silently
+    turn it into a list of single-character ids and make unrelated
+    references "resolve".  Returning nothing keeps validation
+    deterministic and honest instead of crashing or guessing.
+    """
+    if isinstance(value, (list, tuple, set)):
+        return value
+    return ()
+
+
+def _as_string_list(value: Any) -> List[str]:
+    """Return *value* as a list of strings, or [] when it is not a
+    list/tuple/set.  A bare string is treated as one id (more useful
+    than splitting it into characters), and any other scalar is ignored.
+    Used for optional metadata such as ``external_info_producers`` and
+    ``refs_complete_kinds`` so malformed JSON can never raise a 500.
+    """
+    if isinstance(value, (list, tuple, set)):
+        return [str(v) for v in value]
+    if isinstance(value, str):
+        return [value]
+    return []
+
+
 def extract_quest_references(node: Dict[str, Any]) -> List[Dict[str, Any]]:
     """World references a quest node depends on (Paket G).
 
@@ -131,7 +161,7 @@ def _known_by_kind(payload: Dict[str, Any]):
     elif isinstance(raw, (list, tuple, set)):
         generic.update(str(v) for v in raw if v)
     for key in ("placed_objects", "spawn_refs"):
-        for obj in payload.get(key) or []:
+        for obj in _iter_collection(payload.get(key)):
             if isinstance(obj, dict):
                 for f in ("id", "name", "entity_name", "section",
                           "section_name", "story_id"):
