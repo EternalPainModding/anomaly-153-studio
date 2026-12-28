@@ -60,10 +60,25 @@ from smart_terrain_resolution import (  # noqa: E402
     _load_gvid_table,
     _load_gvid_table_locked,
     _load_level_ai_bytes,
+    _position_inside_bounds,
     invalidate_smart_terrain_caches,
     resolve_lvid_and_gvid,
 )
 from smart_terrain_write import _write_bundle_files  # noqa: E402
+
+# Historical helper aliases: callers/tests that imported these from the
+# monolithic service module must keep working after the split.
+from atomic_io import atomic_write_bytes  # noqa: E402,F401
+from cache_registry import register_cache_invalidator as _reg_cache  # noqa: E402,F401
+from path_security import (  # noqa: E402,F401
+    PathTraversalError,
+    WriteTargetError,
+    safe_join,
+    sanitize_component,
+    sanitize_ltx_value,
+    validate_write_target,
+)
+from studio_root import get_studio_root  # noqa: E402,F401
 
 # Historical alias: malformed payloads return a structured 400, never a 500.
 _invalid_payload = invalid_payload

@@ -270,7 +270,13 @@ def _target_coords(payload: Dict[str, Any]) -> List[float]:
     for item in value:
         if isinstance(item, bool) or not isinstance(item, (int, float)):
             raise TemplateInputError("'target_coords' must be a list of 3 numbers")
-        number = float(item)
+        try:
+            number = float(item)
+        except (OverflowError, ValueError, TypeError):
+            # A JSON integer too large for a double must not escape as
+            # an unhandled 500.
+            raise TemplateInputError(
+                "'target_coords' must contain finite numbers") from None
         if not math.isfinite(number):
             raise TemplateInputError(
                 "'target_coords' must contain finite numbers")
@@ -342,10 +348,19 @@ def _save_custom_template_locked(payload: Dict[str, Any]) -> Dict[str, Any]:
                     "error": warning + "; nothing was saved"}
         custom = [c for c in custom if c.get("id") != tid]
         custom.append(entry)
+        # Serialise before touching the store: an integer too large for
+        # Python's JSON int<->str conversion limit would otherwise raise
+        # ValueError here and surface as an unhandled 500 instead of a
+        # structured INVALID_TEMPLATE_INPUT.
+        try:
+            serialized = json.dumps(custom, indent=2, ensure_ascii=False)
+        except (TypeError, ValueError, OverflowError) as exc:
+            return _invalid_template_input(
+                f"template payload cannot be serialized: {exc}")
         CUSTOM_TEMPLATES_FILE.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(
             CUSTOM_TEMPLATES_FILE,
-            json.dumps(custom, indent=2, ensure_ascii=False),
+            serialized,
             encoding="utf-8", backup=True,
         )
         return {"ok": True, "template": entry, "total_custom": len(custom)}

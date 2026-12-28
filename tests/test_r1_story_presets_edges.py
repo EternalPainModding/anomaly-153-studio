@@ -165,6 +165,23 @@ class StoryPresetEdgeTests(unittest.TestCase):
         self.assertEqual(tpl["item_section"], "quest_case_01")
         self.assertEqual(tpl["level"], "l01_escape")
 
+    def test_huge_integer_target_coord_is_rejected_not_crashing(self):
+        # Regression: float(huge int) raised OverflowError before the
+        # structured INVALID_TEMPLATE_INPUT path existed.
+        for index in range(3):
+            coords = [0.0, 0.0, 0.0]
+            coords[index] = 10 ** 400
+            with self.subTest(index=index):
+                self.assert_rejected(
+                    {"name_en": "Big Coord", "target_coords": coords})
+
+    def test_huge_integer_reward_goodwill_is_rejected_not_crashing(self):
+        # Regression: json.dumps() raised ValueError for ints above
+        # Python's int-string conversion limit instead of returning a
+        # structured error without writing the store.
+        self.assert_rejected(
+            {"name_en": "Big Reward", "reward_goodwill": 10 ** 5000})
+
     def test_missing_name_en_falls_back_to_title_en(self):
         res = self.save({"title_en": "Only Title"})
         self.assertTrue(res.get("ok"), res)
@@ -211,6 +228,15 @@ class StoryPresetRouteTests(unittest.TestCase):
         self.assertEqual(status, 200, data)
         self.assertTrue(data.get("ok"), data)
         self.assertEqual(data["template"]["reward_goodwill"], 0)
+
+    def test_huge_integer_target_coords_returns_400(self):
+        # Regression: an HTTP JSON integer too large for a double used to
+        # escape as an unhandled 500 from the service.
+        status, data = self.post(
+            {"name_en": "Big", "target_coords": [10 ** 400, 0, 0]})
+        self.assertEqual(status, 400, data)
+        self.assertFalse(data.get("ok"), data)
+        self.assertEqual(data.get("code"), "INVALID_TEMPLATE_INPUT", data)
 
 
 if __name__ == "__main__":

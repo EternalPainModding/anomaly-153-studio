@@ -20,6 +20,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
+import atomic_io  # noqa: E402
+import path_security  # noqa: E402
 import promzone_base_render as render  # noqa: E402
 import promzone_base_service as base  # noqa: E402
 
@@ -131,6 +133,17 @@ class TestPromzoneBaseLevelChangerEdges(unittest.TestCase):
                 self.assertTrue(hasattr(base, name), name)
                 self.assertIs(getattr(base, name),
                               getattr(render, name))
+
+    def test_facade_exposes_historical_helper_aliases(self):
+        # The refactor docstring promises every historical name stays
+        # importable; these were module-level imports of the monolithic
+        # service and must still resolve to their owning implementations.
+        self.assertIs(base.atomic_write_bytes, atomic_io.atomic_write_bytes)
+        self.assertIs(base.escape_xml_attr, path_security.escape_xml_attr)
+        self.assertIs(base.escape_xml_text, path_security.escape_xml_text)
+        self.assertIs(base.safe_join, path_security.safe_join)
+        self.assertIs(base.validate_write_target,
+                      path_security.validate_write_target)
 
 
 if __name__ == "__main__":

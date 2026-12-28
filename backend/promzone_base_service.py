@@ -55,6 +55,15 @@ from promzone_base_data import (  # noqa: E402
     STATION_RADIUS,
     WAYPOINT_CHAINS,
 )
+# Historical helper aliases: callers/tests that imported these from the
+# monolithic service module must keep working after the split.
+from atomic_io import atomic_write_bytes  # noqa: E402,F401
+from path_security import (  # noqa: E402,F401
+    escape_xml_attr,
+    escape_xml_text,
+    safe_join,
+    validate_write_target,
+)
 
 
 def analyse_station(parsed: Dict[str, Any]) -> Dict[str, Any]:

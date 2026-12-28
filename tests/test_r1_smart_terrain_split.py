@@ -41,8 +41,12 @@ class SmartTerrainSplitTests(unittest.TestCase):
         self.assertIn("from smart_terrain_resolution import", src)
 
     def test_public_api_is_re_exported(self):
+        import atomic_io
+        import cache_registry
+        import path_security
         import smart_terrain_resolution as resolution
         import smart_terrain_waypoint_service as smart
+        import studio_root
 
         self.assertIs(
             smart.generate_smart_terrain_and_waypoints,
@@ -58,9 +62,29 @@ class SmartTerrainSplitTests(unittest.TestCase):
             smart.resolve_lvid_and_gvid,
             resolution.resolve_lvid_and_gvid,
         )
+        # Historical names that the monolithic module exposed (and that
+        # the split moved to their owning modules) must stay importable
+        # from the facade; otherwise external callers/tests break.
+        self.assertIs(smart.atomic_write_bytes, atomic_io.atomic_write_bytes)
+        self.assertIs(
+            smart._reg_cache, cache_registry.register_cache_invalidator)
+        self.assertIs(smart._position_inside_bounds,
+                      resolution._position_inside_bounds)
+        self.assertIs(smart.get_studio_root, studio_root.get_studio_root)
+        self.assertIs(smart.safe_join, path_security.safe_join)
+        self.assertIs(smart.validate_write_target,
+                      path_security.validate_write_target)
+        self.assertIs(smart.sanitize_component,
+                      path_security.sanitize_component)
+        self.assertIs(smart.sanitize_ltx_value,
+                      path_security.sanitize_ltx_value)
+        self.assertIs(smart.PathTraversalError,
+                      path_security.PathTraversalError)
+        self.assertIs(smart.WriteTargetError, path_security.WriteTargetError)
         for name in ("_GVID_CACHE", "_LEVEL_AI_CACHE", "_FAST_CFORM_LIB",
                      "_load_level_ai_bytes", "_load_gvid_table",
-                     "_safe_ltx_name", "_normalize_chains"):
+                     "_safe_ltx_name", "_normalize_chains",
+                     "_CACHE_LOCK", "_invalid_payload"):
             self.assertTrue(hasattr(smart, name), name)
 
     def test_no_smart_terrain_module_exceeds_limit(self):
