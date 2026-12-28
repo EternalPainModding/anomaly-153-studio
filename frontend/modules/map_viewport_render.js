@@ -571,9 +571,13 @@ export function applyPlacedOutlinerPointerSelect(studioObjectId, e) {
 
 export function renderPlacedList() {
   const container = document.getElementById('placedList');
+  const objects = Array.isArray(window.placedStudioObjects) ? window.placedStudioObjects : [];
+  // Keep the World-tab count badge in sync with the actual placed objects.
+  // It used to be a static "0" in index.html and was never updated.
+  const badge = document.getElementById('placedCountBadge');
+  if (badge) badge.textContent = String(objects.length);
   if (!container) return;
   container.innerHTML = '';
-  const objects = Array.isArray(window.placedStudioObjects) ? window.placedStudioObjects : [];
   const selected = window.selectedStudioObjectId;
   if (!objects.length) {
     const empty = document.createElement('div');
@@ -601,4 +605,16 @@ export function renderPlacedList() {
     };
     container.appendChild(div);
   });
+}
+
+// Expose spawn helpers on window: index.html inline handlers and other
+// classic scripts call window.openSelectedSpawnInOgfViewer /
+// window.loadSpawn3DModelsBatch, but this ES module only exported them.
+if (typeof window !== "undefined") {
+  window.openSelectedSpawnInOgfViewer = openSelectedSpawnInOgfViewer;
+  window.loadSpawn3DModelsBatch = loadSpawn3DModelsBatch;
+  // placement_crud/level code call window.renderPlacedList?.() to refresh the
+  // placed-object list and count badge after mutations; it was exported but
+  // never exposed, so those calls were no-ops and the badge stayed "0".
+  window.renderPlacedList = renderPlacedList;
 }

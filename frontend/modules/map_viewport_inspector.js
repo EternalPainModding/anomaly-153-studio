@@ -13,6 +13,7 @@ import {
   getCurrentSpawns, getSelectedSpawnIndex, setSelectedSpawnIndex,
   getCurrentLevel, getSpawnGroup, getSpawnOgfGroup,
   getAutoSaveTimer, setAutoSaveTimer,
+  getLevelLoading, getLoadedLevelName,
 } from "./map_viewport_state_core.js";
 import { disposeStudioObject3D } from "./map_texture_cache.js";
 import {
@@ -246,7 +247,13 @@ export function deleteSelectedSpawn() {
 export async function saveCurrentSpawns(isAuto = false, boundLevel = null, boundSnapshot = null) {
   const statusEl = document.getElementById('saveSpawnStatus');
   const levelToSave = boundLevel || getCurrentLevel();
-  if (!boundLevel && (window.levelLoading || window.loadedLevelName !== getCurrentLevel())) {
+  // Use the module's own level state (the single source of truth). The old
+  // guard read window.levelLoading/window.loadedLevelName, which are never
+  // assigned, so it blocked every unbound save with "not fully loaded yet".
+  const current = getCurrentLevel();
+  const loading = getLevelLoading();
+  const loaded = getLoadedLevelName();
+  if (!boundLevel && (loading || !loaded || loaded !== current)) {
     if (statusEl) {
       statusEl.style.color = '#d29a86';
       statusEl.textContent = 'Save blocked: current level is not fully loaded yet.';
@@ -298,4 +305,15 @@ export function snapSelectedSpawnToGround() {
   syncSpawn3DAndMarkerPositions(getSelectedSpawnIndex());
   updateSpawnMarkerHighlight();
   triggerAutoSaveSpawns();
+}
+
+// Expose the spawn inspector operations on window: index.html inline handlers
+// (onclick="deleteSelectedSpawn()", "duplicateSelectedSpawn()",
+// "saveCurrentSpawns()") and other classic scripts call these globals, while
+// this ES module only exported them. Keep the module exports and add the
+// window aliases the existing call sites expect.
+if (typeof window !== "undefined") {
+  window.deleteSelectedSpawn = deleteSelectedSpawn;
+  window.duplicateSelectedSpawn = duplicateSelectedSpawn;
+  window.saveCurrentSpawns = saveCurrentSpawns;
 }

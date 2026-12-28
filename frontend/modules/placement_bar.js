@@ -16,12 +16,12 @@ function tr(key) {
 }
 
 const TOPBAR_KEY_TO_PRESET = {
-  "quest_box": "quest_case_01|dynamics\\equipments\\quest\\box_black.ogf|item",
-  "pda": "device_pda_1|dynamics\\devices\\dev_pda\\dev_pda.ogf|item",
-  "ecolog": "stalker_sim_ecolog|actors\\stalker_ecologist\\stalker_ecolog.ogf|npc",
-  "ak74": "wpn_ak74|dynamics\\weapons\\wpn_ak74\\wpn_ak74.ogf|weapon",
-  "medusa": "af_medusa|dynamics\\artefacts\\af_medusa.ogf|artefact",
-  "stash": "inv_backpack|dynamics\\equipments\\sumka1.ogf|stash",
+  "quest_box": "quest_case_01|dynamics/equipments/quest/box_black.ogf|item",
+  "pda": "device_pda_1|dynamics/devices/dev_pda/dev_pda.ogf|item",
+  "ecolog": "stalker_sim_ecolog|actors/stalker_ecologist/stalker_ecolog.ogf|npc",
+  "ak74": "wpn_ak74|dynamics/weapons/wpn_ak74/wpn_ak74.ogf|weapon",
+  "medusa": "af_medusa|dynamics/artefacts/af_medusa.ogf|artefact",
+  "stash": "inv_backpack|dynamics/equipments/sumka1.ogf|stash",
   /* Toolbar quick presets (placePresetSelect in index.html) mirror the
    dropdown 1:1; otherwise Place mode would place the default preset
    instead of the selection. */
@@ -58,10 +58,10 @@ function getActivePlacementSpec() {
   }
   if (topKey && TOPBAR_KEY_TO_PRESET[topKey] && TOPBAR_KEY_TO_PRESET[topKey] !== "__clone_selected__") {
     const [section, mesh, category] = TOPBAR_KEY_TO_PRESET[topKey].split("|");
-    return { section, mesh: mesh || "", category: category || "item" };
+    return { section, mesh: window.toPosixMeshPath ? window.toPosixMeshPath(mesh || "") : String(mesh || "").replace(/\\/g, "/"), category: category || "item" };
   }
   const selEl = document.getElementById("selPlacePreset");
-  const val = selEl?.value || "quest_case_01|dynamics\\equipments\\quest\\box_black.ogf|item";
+  const val = selEl?.value || "quest_case_01|dynamics/equipments/quest/box_black.ogf|item";
   const [section, mesh, category] = val.split("|");
   return { section: section || "quest_case_01", mesh: mesh || "dynamics\\equipments\\quest\\box_black.ogf", category: category || "item" };
 }
@@ -91,13 +91,13 @@ function inject3DPlacementBar() {
             <span style="font-size:10px;color:#7d8a5f;font-family:monospace;">SDK 0.7 OGF + Raycast</span>
           </div>
           <select id="selPlacePreset" class="search-box" style="width:100%;padding:4px 6px;font-size:11px;">
-            <option value="quest_case_01|dynamics\equipments\quest\box_black.ogf|item">Quest Box: Supply Case (quest_case_01)</option>
-            <option value="device_pda_1|dynamics\devices\dev_pda\dev_pda.ogf|item">Quest PDA: Stalker PDA (device_pda_1)</option>
-            <option value="stalker_sim_ecolog|actors\stalker_ecologist\stalker_ecolog.ogf|npc">NPC: Ecolog Stalker (stalker_sim_ecolog)</option>
-            <option value="sim_default_duty_2|actors\stalker_dolg\stalker_dolg_2.ogf|npc">NPC: Duty Veteran (sim_default_duty_2)</option>
-            <option value="wpn_ak74|dynamics\weapons\wpn_ak74\wpn_ak74.ogf|weapon">Weapon: AK-74 (wpn_ak74)</option>
-            <option value="af_medusa|dynamics\artefacts\af_medusa.ogf|artefact">Artefact: Jellyfish (af_medusa)</option>
-            <option value="inv_backpack|dynamics\equipments\sumka1.ogf|stash">Stash: Backpack (inv_backpack)</option>
+            <option value="quest_case_01|dynamics/equipments/quest/box_black.ogf|item">Quest Box: Supply Case (quest_case_01)</option>
+            <option value="device_pda_1|dynamics/devices/dev_pda/dev_pda.ogf|item">Quest PDA: Stalker PDA (device_pda_1)</option>
+            <option value="stalker_sim_ecolog|actors/stalker_ecologist/stalker_ecolog.ogf|npc">NPC: Ecolog Stalker (stalker_sim_ecolog)</option>
+            <option value="sim_default_duty_2|actors/stalker_dolg/stalker_dolg_2.ogf|npc">NPC: Duty Veteran (sim_default_duty_2)</option>
+            <option value="wpn_ak74|dynamics/weapons/wpn_ak74/wpn_ak74.ogf|weapon">Weapon: AK-74 (wpn_ak74)</option>
+            <option value="af_medusa|dynamics/artefacts/af_medusa.ogf|artefact">Artefact: Jellyfish (af_medusa)</option>
+            <option value="inv_backpack|dynamics/equipments/sumka1.ogf|stash">Stash: Backpack (inv_backpack)</option>
           </select>
           <button class="btn" id="btnInteractivePlace3D" style="padding:5px 8px;font-size:11px;border-color:#7d8a5f;color:#7d8a5f;font-weight:600;">Click-to-Place on Terrain (R)</button>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">

@@ -10,6 +10,7 @@ function findPlacedThreeGroup(objectId) {
   return window.studioPlacementGroup3D.children.find(
     (c) => c.userData?.studioObjectId === objectId) || null;
 }
+window.findPlacedThreeGroup = findPlacedThreeGroup;
 
 function applyStudioObjectDataToGroup(obj, threeGroup) {
   if (!obj || !threeGroup) return;

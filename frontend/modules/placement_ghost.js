@@ -163,6 +163,12 @@ window.rotateStudioGhost = function (deltaDeg) {
   window.studioGhostRotY = (((window.studioGhostRotY || 0) + deltaDeg) % 360 + 360) % 360;
 };
 
+// placement_bar.js calls window.ensureGhostMeshLoaded; this ES module only
+// exported the function, so expose the alias the call sites expect.
+if (typeof window !== "undefined") {
+  window.ensureGhostMeshLoaded = ensureGhostMeshLoaded;
+}
+
 export {
   ensureGhostMeshLoaded,
 };

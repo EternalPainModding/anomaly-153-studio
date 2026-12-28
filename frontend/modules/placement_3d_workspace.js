@@ -24,6 +24,7 @@ window._currentGhostMeshPath = "";
 window._ghostLoadingPath = "";
 
 // --- import every focused module (side effects; each self-assigns window.*) ---
+import "./path_utils.js";
 import "./placement_state.js";
 import "./placement_bar.js";
 import "./placement_ghost.js";

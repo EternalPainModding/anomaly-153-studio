@@ -56,6 +56,11 @@ window.placeStudio3DObject = async function (customParams) {
   const section = spec.section;
   const mesh = spec.mesh;
   const category = spec.category;
+  // Normalize Windows separators to POSIX before storing/posting: the .db0
+  // VFS and pre-flight validator resolve POSIX paths, and a backslash here
+  // produced SPAWN_MESH_MISSING / failed exports.
+  const posixMesh = (p) => (window.toPosixMeshPath || ((x) => String(x ?? "").replace(/\\/g, "/")))(p);
+  const meshPosix = posixMesh(customParams?.mesh || mesh);
   const hitPt = customParams?.x !== undefined ? customParams : raycastCameraCenterTerrain();
   const snapped = window.computePlacementSnapPoint(hitPt);
   const x = snapped.x;
@@ -78,7 +83,7 @@ window.placeStudio3DObject = async function (customParams) {
     id: `pending_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     name: `${customParams?.section || section} (placing…)`,
     section: customParams?.section || section,
-    mesh: customParams?.mesh || mesh,
+    mesh: meshPosix,
     category: customParams?.category || category,
     group: placeGroup,
     level: window.currentLevel || "l01_escape",
@@ -91,7 +96,7 @@ window.placeStudio3DObject = async function (customParams) {
     op: "place",
     level: window.currentLevel || "l01_escape",
     section: customParams?.section || section,
-    mesh: customParams?.mesh || mesh,
+    mesh: meshPosix,
     category: customParams?.category || category,
     group: placeGroup,
     x,
@@ -103,6 +108,11 @@ window.placeStudio3DObject = async function (customParams) {
 
   if (res.ok) {
     window.placedStudioObjects = window.mergePlacedObjects(res.objects, res.object);
+    // Keep the in-memory/UI list POSIX even if the backend echoed a legacy path.
+    const posixAny = (p) => (window.toPosixMeshPath || ((x) => String(x ?? "").replace(/\\/g, "/")))(p);
+    if (Array.isArray(window.placedStudioObjects)) {
+      window.placedStudioObjects = window.placedStudioObjects.map((o) => (o ? { ...o, mesh: posixAny(o.mesh) } : o));
+    }
     window.syncPlacedGroupState(res);
     if (!window.placedGroupEntryUI(window.currentLevel || "l01_escape", placeGroup).visible) {
       window.showStudioToast?.(
