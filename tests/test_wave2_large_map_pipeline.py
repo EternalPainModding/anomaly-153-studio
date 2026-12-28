@@ -87,10 +87,13 @@ class ShaderTextureParseTests(unittest.TestCase):
 
 class GeomCacheMountKeyTests(unittest.TestCase):
     def test_cache_key_includes_mount_and_file_stats(self):
-        src = (ROOT / "backend" / "level_geometry.py").read_text(encoding="utf-8")
-        self.assertIn("_level_geom_cache_key", src)
-        self.assertIn("_atlas_mount_token", src)
-        self.assertIn("gst.st_mtime_ns", src)
+        codec_src = (ROOT / "backend" / "level_geom_codec.py").read_text(
+            encoding="utf-8")
+        state_src = (ROOT / "backend" / "level_geom_state.py").read_text(
+            encoding="utf-8")
+        self.assertIn("_level_geom_cache_key", codec_src)
+        self.assertIn("gst.st_mtime_ns", codec_src)
+        self.assertIn("_atlas_mount_token", state_src)
 
 
 class HudStatsSourceTests(unittest.TestCase):

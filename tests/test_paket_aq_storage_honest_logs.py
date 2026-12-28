@@ -124,7 +124,7 @@ class TestBackendHonesty(unittest.TestCase):
                 "Texture disk-cache write failed",
                 "Texture decode failed",
                 "Terrain mask ensure failed"],
-            "backend/level_geometry.py": [
+            "backend/level_geom_atlas.py": [
                 "Atlas disk-cache write failed"],
             "backend/reference_validation.py": [
                 "Quest-item template list unavailable"],

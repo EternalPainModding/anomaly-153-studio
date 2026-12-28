@@ -83,7 +83,8 @@ class GeomCacheBudgetTests(unittest.TestCase):
 
 class AtlasCapHonestyTests(unittest.TestCase):
     def test_backend_records_and_logs_dropped_textures(self):
-        src = (ROOT / "backend" / "level_geometry.py").read_text(encoding="utf-8")
+        src = (ROOT / "backend" / "level_geom_loader.py").read_text(
+            encoding="utf-8")
         self.assertIn("MEM_LEVEL_GEOM_TEX_STATS[level_name]", src)
         self.assertIn("atlas cap for %s", src)
         self.assertIn("dropped_indices", src)

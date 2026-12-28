@@ -19,8 +19,14 @@ sys.path.insert(0, str(ROOT / "tests"))
 from test_audit_backend import IsolatedStudioTestCase  # noqa: E402
 import v010_core_service as v010  # noqa: E402
 
-LEVEL_GEOMETRY = (ROOT / "backend" / "level_geometry.py").read_text(
-    encoding="utf-8")
+def _module_source(name: str) -> str:
+    return (ROOT / "backend" / name).read_text(encoding="utf-8")
+
+
+# The split lives in focused modules; keep the source assertions
+# pointed at the module that actually owns each invariant.
+ATLAS_SOURCE = _module_source("level_geom_atlas.py")
+LOADER_SOURCE = _module_source("level_geom_loader.py")
 
 
 class EmptyMeshPlacementTests(IsolatedStudioTestCase):
@@ -41,13 +47,13 @@ class EmptyMeshPlacementTests(IsolatedStudioTestCase):
 
 class AtlasMountCacheTests(unittest.TestCase):
     def test_atlas_cache_key_includes_mount_token(self):
-        self.assertIn("_atlas_mount_token", LEVEL_GEOMETRY)
-        self.assertIn("level_geom_atlas_v13:{mount_token}", LEVEL_GEOMETRY)
-        self.assertIn("level_geom_atlas_v13_{mount_token}_", LEVEL_GEOMETRY)
+        self.assertIn("_atlas_mount_token", ATLAS_SOURCE)
+        self.assertIn("level_geom_atlas_v13:{mount_token}", ATLAS_SOURCE)
+        self.assertIn("level_geom_atlas_v13_{mount_token}_", ATLAS_SOURCE)
 
     def test_atlas_stats_sidecar_written_and_restored(self):
-        self.assertIn(".stats.json", LEVEL_GEOMETRY)
-        self.assertIn("atlas_missing_by_page", LEVEL_GEOMETRY)
+        self.assertIn(".stats.json", ATLAS_SOURCE)
+        self.assertIn("atlas_missing_by_page", ATLAS_SOURCE)
 
 
 class GeomBudgetPriorityTests(unittest.TestCase):
@@ -55,14 +61,14 @@ class GeomBudgetPriorityTests(unittest.TestCase):
     because tree/LOD textures were budgeted first."""
 
     def test_static_geometry_budgeted_before_vegetation(self):
-        self.assertIn("_tex_priority", LEVEL_GEOMETRY)
-        self.assertIn("0 if static else 1", LEVEL_GEOMETRY)
+        self.assertIn("_tex_priority", LOADER_SOURCE)
+        self.assertIn("0 if static else 1", LOADER_SOURCE)
         self.assertNotIn(
-            "sorted(buckets.keys(), key=lambda t: -sum", LEVEL_GEOMETRY)
+            "sorted(buckets.keys(), key=lambda t: -sum", LOADER_SOURCE)
 
     def test_cap_dropped_geometry_counted_honestly(self):
-        self.assertIn("cap_dropped_draws", LEVEL_GEOMETRY)
-        self.assertIn("cap_dropped_indices", LEVEL_GEOMETRY)
+        self.assertIn("cap_dropped_draws", LOADER_SOURCE)
+        self.assertIn("cap_dropped_indices", LOADER_SOURCE)
 
     def test_flora_hint_overrides_missing_thm_alpha_flag(self):
         src = (ROOT / "backend" / "texture_pipeline.py").read_text(

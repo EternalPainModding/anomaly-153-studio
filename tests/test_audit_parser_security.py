@@ -414,7 +414,8 @@ class TextureTests(unittest.TestCase):
         self.assertIn("mkstemp", src)
 
     def test_atlas_fallback_contained(self):
-        src = (ROOT / "backend" / "level_geometry.py").read_text(encoding="utf-8")
+        src = (ROOT / "backend" / "level_geom_atlas.py").read_text(
+            encoding="utf-8")
         self.assertIn("_contained(\n                UNPACKED_DIR", src)
 
 

@@ -89,7 +89,8 @@ class AtlasHonestyTests(unittest.TestCase):
         self.assertNotIn((150, 146, 138), colors)
 
     def test_no_brightness_lut_in_backend(self):
-        for name in ("texture_pipeline.py", "level_geometry.py"):
+        for name in ("texture_pipeline.py", "level_geometry.py",
+                     "level_geom_atlas.py"):
             src = (ROOT / "backend" / name).read_text(encoding="utf-8")
             self.assertNotIn("v * 1.38", src, name)
             self.assertNotIn("enhance(1.22)", src, name)
@@ -135,7 +136,7 @@ class FrontendInvariantTests(unittest.TestCase):
         self.assertNotIn("terrainMat.vertexColors = true", self.index)
 
     def test_all_trees_and_lod_included(self):
-        src = (ROOT / "backend" / "level_geometry.py").read_text(
+        src = (ROOT / "backend" / "level_geom_loader.py").read_text(
             encoding="utf-8")
         self.assertNotIn("in_key_area", src)
         self.assertIn("mtype not in (0, 2, 6, 7, 11)", src)
