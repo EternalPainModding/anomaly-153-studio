@@ -2463,3 +2463,76 @@ Note: pre-existing dirty working-tree files (index/loadscreen_custom.json
 deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomaly)
 were present before this milestone, were not modified by it, and are not part
 of this commit.
+## [2026-12-28] Round R1 (endless-v02-021-refactor — R1: Kill the next monolith) — completed
+Subsystem: `backend/promzone_merc_service.py` — the largest remaining backend source file at
+**1144 lines** (deferred by the dialog-dxml round). It mixed static data, id/spawn validation,
+all DLTX/XML/string renderers, build orchestration, the config-reference gate and the project
+apply/export entry points. Split into focused modules; the original path is now a **177-line
+pure re-export facade** (zero function definitions) with the three public entry points in a
+focused apply/export module.
+
+Before / after line counts:
+
+| File | Before | After |
+|---|---:|---:|
+| `backend/promzone_merc_service.py` (facade) | 1144 | 177 |
+| `backend/promzone_merc_apply_export.py` (new) | — | 156 |
+| `backend/promzone_merc_data.py` (new) | — | 334 |
+| `backend/promzone_merc_validation.py` (new) | — | 297 |
+| `backend/promzone_merc_rendering.py` (new) | — | 209 |
+| `backend/promzone_merc_build.py` (new) | — | 123 |
+| `backend/promzone_merc_config_gate.py` (new) | — | 114 |
+| `tests/test_promzone_merc_split_facade.py` (new) | — | 132 |
+| **Total backend prom_merc surface** | **1144** | **1210** (+ test 132) |
+
+Movements (logic preserved verbatim):
+- Data/constants: `LEVEL`, `PROJECT_ID`, `SMART_TERRAIN`, `BASE_CENTER`, `STATION_CENTER`,
+  `BASE_RADIUS`, `MIN_HAZARD_DISTANCE`, `REDEMPTION_SMARTS`, `PLACEMENTS`, `PATROL_ROUTE`,
+  `NPC_SECTIONS`, `WAYPOINT_CHAINS`, `ECOSYSTEM_SIMULATION`, `ECOSYSTEM_PROPS`, `QUESTS`
+  (with derived `EXTRA_STRINGS` entries), `DIALOGS`, `_PROFILES`,
+  `EXISTING_SIMULATION_SECTIONS`.
+- Validation: `_dist`, `all_own_ids`, `collision_check`, `_finite_pos`, `_site_index`,
+  `analyse_site`, `validate_definition`, `quest_dialog_graph`,
+  `validate_quests_and_dialogs` (lazily imports `v010_core_service`).
+- Rendering: `_render_task_ltx`, `_quest_strings`, `_render_string_table`,
+  `_render_npc_logic`, `_render_mod_system_ltx`, `_render_character_desc`,
+  `_render_npc_profile`, `_render_simulation_patch`, `_render_props_patch`.
+- Build: `build_dialog_bundles`, `build_smart_terrain_design`, `_dialogs_and_strings`,
+  `build_files`, `_own_config_texts`.
+- Config gate: `validate_against_config_index` (combined New Levels/station registry resolution).
+- Apply/export: `apply_to_studio_project`, `export_base`, `write_mo2_zip` (the latter still
+  lazily delegates to `promzone_base_service.write_mo2_zip`).
+
+Wiring / compatibility:
+- The facade re-exports every historical constant/function (including private names) so
+  `tools/build_promzone_merc_base.py`, all promzone tests and existing callers keep working
+  unchanged.
+- No dead sidecar copies; the facade defines zero functions and the implementation lives in
+  the six focused modules.
+- `test_no_orphan_modules` stays green: the new modules are imported by the facade (the
+  facade remains the documented build-tool-only orphan, unchanged in status).
+
+Behaviour proof (differential, pre/post refactor):
+- Captured a deterministic JSON snapshot (168,556 bytes) before the refactor and again after:
+  `build_files`, `_own_config_texts`, `validate_against_config_index`, `validate_definition`
+  on valid and 12 malformed parsed inputs, `analyse_site`, `collision_check`,
+  `validate_quests_and_dialogs`, dialog bundles, smart-terrain design, and `export_base`
+  (normalized result + SHA256 of every written file). `diff` is empty (`GOLDEN_IDENTICAL`).
+- New `tests/test_promzone_merc_split_facade.py` (3 tests): all historical names identical to
+  their owning modules, facade is a pure re-export shell (no `def`, <250 lines, no inline
+  data/renderers) with entry points in the apply/export module, and facade outputs equal
+  owning-module outputs.
+
+Verification: `python3 -m py_compile` clean on all touched/new Python files;
+`node --check` clean on all frontend JS (untouched this round);
+`python3 tools/build_promzone_merc_base.py --help` exits 0; full
+`python3 -m unittest discover -s tests` -> **1936 ran, OK (skipped=4), 0 failed**
+(baseline 1933 + 3 new); `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**
+(574 tracked files). No frontend/JS changes, so no browser check was required. One file
+group only; no v0.3 / M6.x work; no push/tag/release. Committed on `experimental`.
+  Next largest backend file (deferred to the next round, per one-file-per-round):
+  `backend/export_bundle.py` 1044 lines.
+Note: pre-existing dirty working-tree files (index/loadscreen_custom.json
+deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomaly
+timestamps) were present before this milestone, were not modified by it, and are not part
+of this commit.
