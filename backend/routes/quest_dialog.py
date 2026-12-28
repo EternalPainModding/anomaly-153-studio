@@ -26,6 +26,7 @@ from typing import Any, Dict, List
 from urllib.parse import unquote
 
 from path_security import sanitize_component
+from eden_zone_validation import send_eden_get, send_eden_save
 from studio_context import ROOT, STUDIO_DIR
 import autosave_service
 import export_service
@@ -210,8 +211,7 @@ def handle_get(handler, path, qs) -> bool:
 
     if path.startswith("/api/eden/"):
         lvl = unquote(path.split("/api/eden/")[1])
-        handler.send_json(_quest_logic_service().get_eden_campaign(lvl))
-        return True
+        return send_eden_get(handler, lvl, lambda: _quest_logic_service().get_eden_campaign(lvl))
 
     return False
 
@@ -355,7 +355,7 @@ def handle_post(handler, path, body) -> bool:
         return True
 
     if path == "/api/eden/save":
-        handler.send_json(_quest_logic_service().save_eden_campaign(body))
-        return True
+        return send_eden_save(
+            handler, _quest_logic_service().save_eden_campaign(body))
 
     return False
