@@ -25,7 +25,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio_root import get_studio_root  # noqa: E402
@@ -46,8 +46,20 @@ STUDIO_ROOT = get_studio_root()
 PROJECTS_DIR = STUDIO_ROOT / "projects"
 
 
-def sanitize_project_id(raw: str) -> str:
-    s = re.sub(r"[^a-zA-Z0-9_\-]", "_", (raw or "default").strip()).strip("_")
+def sanitize_project_id(raw: Any) -> str:
+    """Reduce *raw* to one safe project directory component.
+
+    Public API handlers reject non-string ids with HTTP 400; this helper
+    also tolerates non-strings from legacy/internal callers (e.g. a
+    corrupt ``active_project`` setting) by stringifying them, so an
+    untyped value can never raise AttributeError/TypeError and surface
+    as an HTTP 500.
+    """
+    if raw is None:
+        return "default"
+    if not isinstance(raw, str):
+        raw = str(raw)
+    s = re.sub(r"[^a-zA-Z0-9_\-]", "_", raw.strip()).strip("_")
     return s[:64] if s else "default"
 
 
@@ -110,6 +122,30 @@ def _validate_explicit_project_id(raw: Any) -> Optional[Dict[str, Any]]:
             400,
         )
     return None
+
+
+def _resolve_project_id(
+    payload: Dict[str, Any], default: str,
+) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """Resolve/validate an optional payload ``project_id``.
+
+    Returns ``(project_id, None)`` on success, where an omitted or empty
+    id means *default*.  A truthy non-string id (``123``, ``True``,
+    ``[]``, ...) used to reach :func:`sanitize_project_id` and raise
+    AttributeError/TypeError -> HTTP 500; it is now rejected with 400
+    instead of silently guessing a project.
+    """
+    raw = payload.get("project_id")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return default, None
+    if not isinstance(raw, str):
+        return None, _project_error(
+            "INVALID_PROJECT_ID",
+            f"project_id must be a string, got {type(raw).__name__}", 400)
+    err = _validate_explicit_project_id(raw)
+    if err is not None:
+        return None, err
+    return raw, None
 
 
 def default_manifest(project_id: str, title: str = "", version: str = "0.1.0", description: str = "") -> Dict[str, Any]:
@@ -306,6 +342,16 @@ def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: b
     Compiles all placed 3D objects of the project into an Anomaly 1.5.3 in-game Lua script:
     `gamedata/scripts/mod_studio_spawns_<slug>.script`
     """
+    if project_id is not None and not isinstance(project_id, str):
+        # A non-string project_id (int/bool/list/dict) used to reach
+        # sanitize_project_id and raise AttributeError -> HTTP 500.
+        # Refuse with a 400-shaped result so callers report it honestly.
+        return {
+            "ok": False, "code": "INVALID_PROJECT_ID", "http_status": 400,
+            "error": f"project_id must be a string, got "
+                     f"{type(project_id).__name__}",
+            "project_id": project_id, "entity_count": 0, "lua_code": "",
+        }
     st_cfg = settings_service.load_settings()
     pid = sanitize_project_id(project_id or st_cfg.get("active_project") or "default")
     manifest = load_manifest(pid)  # read-only; preview must not create (B07)
@@ -579,7 +625,19 @@ def create_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         return _project_error("BAD_REQUEST", "Project payload must be an object", 400)
     explicit_id = payload.get("project_id")
-    if explicit_id:
+    if explicit_id is not None and (not isinstance(explicit_id, str)
+                                    or not explicit_id.strip()):
+        if isinstance(explicit_id, str) and not explicit_id.strip():
+            explicit_id = None  # empty/whitespace = omitted (use title)
+        else:
+            # Truthy non-string ids are malformed; refusing here keeps
+            # the error a 400 instead of an AttributeError 500 in
+            # sanitize_project_id (which would otherwise guess "123").
+            return _project_error(
+                "INVALID_PROJECT_ID",
+                f"project_id must be a string, got "
+                f"{type(explicit_id).__name__}", 400)
+    if explicit_id is not None:
         # Lossy ids ("a b" -> "a_b", >64 chars truncated) collide
         # with other projects: reject instead of silently rewriting.
         err = _validate_explicit_project_id(explicit_id)
@@ -655,11 +713,9 @@ def create_project(payload: Dict[str, Any]) -> Dict[str, Any]:
 def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         return _project_error("BAD_REQUEST", "Project payload must be an object", 400)
-    if payload.get("project_id"):
-        err = _validate_explicit_project_id(payload["project_id"])
-        if err is not None:
-            return err
-    target_pid = sanitize_project_id(payload.get("project_id") or "default")
+    target_pid, err = _resolve_project_id(payload, "default")
+    if err is not None:
+        return err
     # Switching to a nonexistent project is an error, not a silent
     # create (B04) -- check before mutating settings/state/autosave.
     if not _project_exists(target_pid):
@@ -742,13 +798,11 @@ def switch_project(payload: Dict[str, Any]) -> Dict[str, Any]:
 def save_project_and_snapshot(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         return _project_error("BAD_REQUEST", "Project payload must be an object", 400)
-    if payload.get("project_id"):
-        err = _validate_explicit_project_id(payload["project_id"])
-        if err is not None:
-            return err
     st = settings_service.load_settings()
     active_pid = sanitize_project_id(st.get("active_project") or "default")
-    pid = sanitize_project_id(payload.get("project_id") or active_pid)
+    pid, err = _resolve_project_id(payload, active_pid)
+    if err is not None:
+        return err
     # Only the active project may be saved (B05): saving a foreign
     # project used to repoint CURRENT_STATE at it and persist the
     # active project's in-memory state into the foreign autosave.
@@ -824,6 +878,10 @@ def simulate_lua_spawn_script(project_id: Optional[str] = None) -> Dict[str, Any
       3. `respawn_all()` force-respawns all `N` entities on demand.
     """
     gen = generate_lua_spawn_script(project_id, write_to_disk=True)
+    if not gen.get("ok"):
+        # Honest failure (invalid project_id, corrupt autosave, ...):
+        # never run an empty/stale script and report success.
+        return gen
     lua_code = gen["lua_code"]
     pid = gen["project_id"]
 

@@ -2673,3 +2673,49 @@ of this commit.
   milestone, were not modified by it, and are not part of this commit.
   Next largest file (deferred, one per round):
   `frontend/modules/quest_graph_inspector.js` 1002 lines.
+
+## [2026-12-28] Round R1 (endless-v02-029-hardening — R1: project id input validation) — completed
+  Subsystem: backend project CRUD / Lua spawn generation
+  (`backend/project_service.py`, `backend/settings_service.py`), reached
+  through POST /api/projects/create, /api/projects/switch, /api/projects/save,
+  /api/projects/generate_lua_spawns, /api/projects/simulate_lua_spawns and
+  POST /api/settings/import_mod.
+
+  Genuine bug found by adversarial probing (before the fix): a truthy
+  non-string ``project_id`` (``123``, ``1.5``, ``True``, ``[]``, ``{}``,
+  ``["alpha"]``, ``{"x": 1}``) passed the explicit-id check (which
+  stringified it) and then crashed in ``sanitize_project_id`` with
+  AttributeError/TypeError because a non-string has no ``.strip()``.
+  Five project routes returned HTTP 500 BACKEND_POST_ERROR instead of 400,
+  and ``import_mod_into_project`` did the same.  Worse,
+  /api/projects/save silently treated falsy non-strings (``[]``, ``{}``)
+  as "omitted" and saved the active project instead of rejecting them.
+
+  Fix (strict input validation; no behaviour change for valid ids):
+  - New ``_resolve_project_id`` helper: missing/empty string = omitted
+    (existing fallback); any non-string (including 0/False/[]/{}) -> 400
+    INVALID_PROJECT_ID; strings still go through the lossy-id check.
+  - Used by create/switch/save; create also rejects non-string ids before
+    any directory/manifest is created.
+  - generate_lua_spawn_script refuses non-strings with an honest 400-shaped
+    result (no Lua write); simulate_lua_spawn_script returns that failure
+    instead of running an empty script and reporting success.
+  - sanitize_project_id coerces non-strings (legacy/internal callers and a
+    corrupt active_project setting can no longer raise a 500).
+  - import_mod_into_project rejects non-string project_id before copying.
+
+  Tests: new tests/test_r1_projects_input_edges.py (9 tests) proves every
+  non-string id yields HTTP 400 on all five project routes + import_mod,
+  that valid string ids (including numeric-looking "123") still create/
+  switch/save/generate, that omitted/empty ids keep the previous fallback,
+  and that service-level calls return 400-shaped results without executing.
+
+  Verification: py_compile clean; new tests 9/9; full
+  `python3 -m unittest discover -s tests` -> **1964 ran, OK (skipped=4),
+  0 failed** (baseline 1955 + 9 new); `python3 cli/release_gate_check.py`
+  -> [STAGE 1 PASS] (589 tracked files). No frontend/JS changes, so no
+  browser check was required. No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental`. Pre-existing dirty working-tree files
+  (index/loadscreen_custom.json deletion, index/quests_custom_overrides.json,
+  projects/other_proj/project.anomaly timestamps) were not modified and are
+  not part of this commit.

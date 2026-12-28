@@ -701,7 +701,21 @@ def import_mod_into_project(payload: Dict[str, Any]) -> Dict[str, Any]:
             }
         created_project = True
     else:
-        proj_id = project_service.sanitize_project_id(payload.get("project_id") or st.get("active_project") or "default")
+        requested = payload.get("project_id")
+        if requested is not None and (not isinstance(requested, str)
+                                      or not requested.strip()):
+            if isinstance(requested, str) and not requested.strip():
+                requested = None
+            else:
+                # Non-string ids used to reach sanitize_project_id and
+                # raise AttributeError -> HTTP 500; reject as 400.
+                return {
+                    "ok": False, "code": "INVALID_PROJECT_ID",
+                    "error": f"project_id must be a string, got "
+                             f"{type(requested).__name__}",
+                }
+        proj_id = project_service.sanitize_project_id(
+            requested or st.get("active_project") or "default")
 
     dest_gamedata = safe_join(PROJECTS_DIR, proj_id, "gamedata")
     copied_files: List[str] = []
