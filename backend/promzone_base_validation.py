@@ -70,6 +70,17 @@ def _site_index(parsed: Dict[str, Any]) -> Dict[str, Any]:
                 f"{(e.get('name') if isinstance(e, dict) else e)!r} "
                 f"(missing name, position or level)")
             continue
+        # Optional level_changer must stay an object (or null).  A
+        # string/list/number here used to reach
+        # ``(e.get("level_changer") or {}).get(...)`` in analyse_station
+        # and leak AttributeError instead of the documented ValueError.
+        level_changer = e.get("level_changer")
+        if level_changer is not None and not isinstance(level_changer, dict):
+            dropped_entities += 1
+            warnings.append(
+                f"skipped malformed entity {e.get('name')!r} "
+                f"(level_changer must be an object or null)")
+            continue
         entities.append(e)
     graph = parsed.get("graph")
     if graph is None:

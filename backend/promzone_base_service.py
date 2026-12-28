@@ -28,6 +28,18 @@ import promzone_base_build as _build  # noqa: E402
 import promzone_base_export as _export  # noqa: E402
 import promzone_base_render as _render  # noqa: E402
 import promzone_base_validation as _validation  # noqa: E402
+# Historical private render helpers stay importable from the facade (the
+# pre-refactor module owned them); the public API still delegates to the
+# owning modules so patch targets remain unambiguous.
+from promzone_base_render import (  # noqa: E402,F401
+    _quest_strings,
+    _render_character_desc,
+    _render_mod_system_ltx,
+    _render_npc_logic,
+    _render_npc_profile,
+    _render_string_table,
+    _render_task_ltx,
+)
 from promzone_base_data import (  # noqa: E402
     DIALOGS,
     EXTRA_STRINGS,
