@@ -201,8 +201,10 @@ body.rd-console-collapsed #studioConsolePanel>div:last-child{display:none!import
 #tab-howto h3{color:var(--rd-text)!important}
 #tab-howto a{color:var(--rd-accent)}
 #tab-pack .inspector-body{padding:28px 20px 40px}
+/* Sharp UI rule for the LTX workflow: no rounded corners > 2px. */
+#tab-ltx .btn,#tab-ltx .code-editor,#tab-ltx .ltx-override-undo-btn{border-radius:2px}
 #packResultLog{background:#232729!important;border:1px solid var(--rd-border-soft)!important;
-  border-radius:8px!important;color:var(--rd-text-2)}
+  border-radius:2px!important;color:var(--rd-text-2)}
 .code-editor{background:#232729!important;color:var(--rd-text)!important;
   font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:12.5px;line-height:1.6}
 ::-webkit-scrollbar{width:10px;height:10px}

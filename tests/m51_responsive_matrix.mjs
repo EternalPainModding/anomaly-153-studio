@@ -49,7 +49,8 @@ function isOptionalLevelAssetHttp404(url, status) {
     url.includes('/api/level_geom/') ||
     url.includes('/api/level_ai/') ||
     url.includes('/api/terrain_textures/') ||
-    url.includes('/api/texture/terrain_splat')
+    url.includes('/api/texture/terrain_splat') ||
+    url.includes('/api/texture/level_geom_atlas')
   );
 }
 const OUT_DIR = process.env.STUDIO_M51_OUT || '/tmp/studio-browser-check/m51';
@@ -140,19 +141,21 @@ async function assertActiveWorkspaceHasContent(page, tabLabel) {
  *
  * Exact root cause of the old `locator.click({ timeout: 3000 })` timeouts
  * ("waiting for element to be visible, enabled and stable"): under SwiftShader
- * software WebGL the compositor intermittently stops producing frames for
- * multi-second bursts (measured 1-3.5 s frame gaps while the main thread sits
- * idle, 57 dropped frames in 20 s), which starves requestAnimationFrame.
- * Playwright's actionability stability probe is rAF-driven and needs two
- * consecutive identical bounding boxes, so during such a stall the click aborts
- * on its timeout even though the tab element itself never moves (the nav tabs
- * carry no animations and keep a constant rect). The old workaround clicked via
- * page.evaluate, which skips those actionability checks entirely; this helper
- * keeps them: every attempt runs the full visible/enabled/stable/hit-target
- * checks on a freshly resolved element, and only a stalled attempt is retried
- * after a pause. No fake mocks, no skipped real checks.
+ * software WebGL a Three.js render pass for the loaded level takes seconds per
+ * frame at high resolutions (measured steady ~7 s/frame at 3840x2160 with the
+ * map tab active, first-render freezes of 12-24 s at 2560x1440), which starves
+ * requestAnimationFrame on the page. Playwright's actionability stability probe
+ * is rAF-driven and needs two consecutive identical bounding boxes within the
+ * click timeout, so while such frames are in flight the click aborts on its
+ * timeout even though the tab element itself never moves (the nav tabs carry
+ * no animations and keep a constant rect; verified with in-page rect sampling
+ * during failing clicks). The old workaround clicked via page.evaluate, which
+ * skips those actionability checks entirely; this helper keeps them: every
+ * attempt runs the full visible/enabled/stable/hit-target checks on a freshly
+ * resolved element, and only a stalled attempt is retried after a pause with a
+ * budget sized above the measured stall. No fake mocks, no skipped real checks.
  */
-async function clickReal(page, locator, { perAttemptMs = 10000, attempts = 3 } = {}) {
+async function clickReal(page, locator, { perAttemptMs = 30000, attempts = 3 } = {}) {
   let lastError;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
@@ -163,7 +166,7 @@ async function clickReal(page, locator, { perAttemptMs = 10000, attempts = 3 } =
       const text = `${err.name || ''} ${err.message || ''}`;
       const transient = /timeout|stable/i.test(text);
       if (!transient || attempt === attempts) break;
-      await page.waitForTimeout(500 * attempt);
+      await page.waitForTimeout(1000 * attempt);
     }
   }
   throw lastError;
@@ -390,13 +393,20 @@ async function runPreFlightWorkflow(page, label) {
 
   // Wait for the fetch to complete and render a result into the log (up to
   // 20 s). A hanging fetch or a crash that leaves the log unchanged fails.
+  // Only outcome markers count: the intermediate "Running unified pre-flight
+  // check for ..." line contains "pre-flight" too, so matching it would let
+  // the poll return before any outcome is rendered (false green).
   try {
     await pollPageUntil(
       page,
       (initial) => {
         const el = document.getElementById('packResultLog');
         const txt = el ? el.textContent : '';
-        return Boolean(txt && txt.toLowerCase().includes('pre-flight') && txt !== initial);
+        const lower = txt.toLowerCase();
+        const outcome =
+          lower.includes('unified pre-flight check:') ||
+          lower.includes('error: pre-flight');
+        return Boolean(txt && outcome && txt !== initial);
       },
       { timeoutMs: 20000, arg: initialLog },
     ).catch((err) => {
@@ -410,8 +420,9 @@ async function runPreFlightWorkflow(page, label) {
     const el = document.getElementById('packResultLog');
     return el ? el.textContent : null;
   });
-  if (!finalLog || !finalLog.toLowerCase().includes('pre-flight')) {
-    throw new Error(`${label}: pre-flight workflow produced no result log: ${finalLog}`);
+  const lowerFinal = (finalLog || '').toLowerCase();
+  if (!finalLog || !(lowerFinal.includes('unified pre-flight check:') || lowerFinal.includes('error: pre-flight'))) {
+    throw new Error(`${label}: pre-flight workflow produced no outcome log: ${finalLog}`);
   }
 }
 
@@ -540,7 +551,6 @@ async function runMo2ZipExportWorkflow(page, label) {
         return Boolean(
           txt.includes('SUCCESS!') ||
           txt.includes('Unified pre-flight check:') ||
-          txt.includes('Building MO2-ready') ||
           txt.includes('ERROR: MO2') ||
           anchor,
         );
@@ -729,7 +739,7 @@ try {
         try {
           // Real Playwright click with stall-tolerant retries (see clickReal):
           // full actionability checks every attempt, no evaluate bypass.
-          await clickReal(page, el, { perAttemptMs: 10000, attempts: 3 });
+          await clickReal(page, el);
           await assertActiveWorkspaceHasContent(page, label);
           if (/World/.test(label)) {
             // Wait for the level view to finish loading so the per-resolution
@@ -791,9 +801,9 @@ try {
     if (await undoBtn.count() === 0 || await redoBtn.count() === 0) {
       throw new Error(`${label}: header Undo/Redo buttons missing`);
     }
-    await clickReal(page, undoBtn, { perAttemptMs: 8000, attempts: 3 });
+    await clickReal(page, undoBtn);
     await page.waitForTimeout(300);
-    await clickReal(page, redoBtn, { perAttemptMs: 8000, attempts: 3 });
+    await clickReal(page, redoBtn);
     await page.waitForTimeout(300);
     await page.keyboard.press('Control+z');
     await page.waitForTimeout(400);
@@ -846,7 +856,7 @@ try {
       if (await worldTab.count() === 0) {
         resolutionErrors.push('3D world capture failed: "2. 3D World & Eden Placement" tab not found');
       } else {
-        await clickReal(page, worldTab, { perAttemptMs: 10000, attempts: 3 });
+        await clickReal(page, worldTab);
         await waitForLevelLoaded(page);
         await page.waitForTimeout(500);
         const worldShot = path.join(OUT_DIR, `m51_3dworld_${label}_${width}x${height}.png`);

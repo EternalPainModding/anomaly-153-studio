@@ -11,6 +11,13 @@ let ltxLazyTree = null;
 let currentLtxRel = '';
 let ltxLoadedRel = '';
 let ltxLoadToken = 0;
+// Dirty-state tracking: user edits are flagged via the editor's input
+// event and cleared by the last load/save. Unsaved edits must never be
+// discarded silently when the user opens another LTX file.
+let ltxDirty = false;
+let ltxSaveInFlight = false;
+let ltxLoadInFlight = false;
+
 function ensureLtxLazyTree() {
   const container = document.getElementById('ltxList');
   if (!container) return null;
@@ -94,7 +101,76 @@ async function searchLtxList() {
   return matches;
 }
 
+// Mark the editor dirty only on real user input (typing, paste, drag-drop,
+// undo). Comparing the textarea to the last loaded/saved content alone would
+// flag a harmless initial-population race as "unsaved changes".
+let ltxEditorTrackingEl = null;
+function onLtxEditorInput() {
+  ltxDirty = true;
+  refreshLtxDirtyUi();
+}
+function trackLtxEditorInput() {
+  const editor = document.getElementById('ltxEditor');
+  if (!editor || typeof editor.addEventListener !== 'function') return;
+  if (ltxEditorTrackingEl === editor) return;
+  if (ltxEditorTrackingEl && typeof ltxEditorTrackingEl.removeEventListener === 'function') {
+    try { ltxEditorTrackingEl.removeEventListener('input', onLtxEditorInput); } catch (_e) { /* stale element */ }
+  }
+  ltxEditorTrackingEl = editor;
+  editor.addEventListener('input', onLtxEditorInput);
+}
+
+function isLtxDirty() {
+  if (!currentLtxRel || currentLtxRel !== ltxLoadedRel) return false;
+  return ltxDirty;
+}
+
+function refreshLtxDirtyUi() {
+  const dirty = isLtxDirty();
+  const badge = document.getElementById('ltxDirtyBadge');
+  if (badge) badge.style.display = dirty ? '' : 'none';
+  const pathEl = document.getElementById('currentLtxPath');
+  if (pathEl && currentLtxRel) pathEl.textContent = currentLtxRel + (dirty ? ' *' : '');
+}
+
+function setLtxStatus(message, isError) {
+  const statusEl = document.getElementById('ltxSaveStatus');
+  if (!statusEl) return;
+  statusEl.style.color = isError ? '#d29a86' : '';
+  statusEl.textContent = message || '';
+  refreshLtxDirtyUi();
+}
+
+// Guard against silently discarding unsaved edits when the user picks a
+// different LTX file. Returns false (and aborts the load) when the user
+// cancels or when no confirmation UI is available -- destructive actions
+// are never auto-confirmed.
+async function confirmDiscardLtxChanges() {
+  if (typeof window.studioConfirm !== 'function') return false;
+  const ok = await window.studioConfirm({
+    title: 'Unsaved LTX changes',
+    message: `You have unsaved changes in ${currentLtxRel}. Opening another file will discard them.\n\nSave your changes first, or discard them to continue.`,
+    confirmLabel: 'Discard changes',
+    cancelLabel: 'Keep editing',
+  });
+  return Boolean(ok);
+}
+
 async function loadLtxFile(rel, opts = null) {
+  const options = opts || {};
+  trackLtxEditorInput();
+  if (!rel) return;
+  if (currentLtxRel === rel && ltxLoadedRel === rel && !options.forceReload) return;
+  if (ltxLoadInFlight) return;
+  ltxLoadInFlight = true;
+  if (isLtxDirty() && !options.skipDirtyPrompt) {
+    const ok = await confirmDiscardLtxChanges();
+    if (!ok) {
+      ltxLoadInFlight = false;
+      setLtxStatus('Save abandoned: unsaved changes kept. Save or discard them first.', true);
+      return;
+    }
+  }
   const token = ++ltxLoadToken;
   const statusEl = document.getElementById('ltxSaveStatus');
   try {
@@ -108,6 +184,7 @@ async function loadLtxFile(rel, opts = null) {
     // leeren Editor auf eine echte Datei zeigen (Save wuerde sie leeren).
     currentLtxRel = rel;
     ltxLoadedRel = rel;
+    ltxDirty = false;
     document.getElementById('currentLtxPath').textContent = rel;
     // Route LTX selection through the shared studioStore contract so the
     // Outliner/viewport/Inspector stay in sync for `kind: ltx`.
@@ -124,6 +201,7 @@ async function loadLtxFile(rel, opts = null) {
       statusEl.textContent = data.source === 'project_override'
         ? `Project override (project '${data.project || ''}') — exports as ${data.export_path || ('gamedata/configs/' + rel)}`
         : '';
+      refreshLtxDirtyUi();
     }
   } catch (err) {
     if (token !== ltxLoadToken) return;
@@ -132,72 +210,79 @@ async function loadLtxFile(rel, opts = null) {
       statusEl.textContent = (opts && opts.silent)
         ? 'No LTX file open — pick a config from the folder tree on the left.'
         : `LTX load failed (${rel}): ${err.message || err} — previous file stays open.`;
+      refreshLtxDirtyUi();
     }
     if (!opts || !opts.silent) {
       window.showStudioToast?.(`LTX load failed (${rel}): ${err.message || err}`, true);
     }
+  } finally {
+    ltxLoadInFlight = false;
   }
 }
 
 async function saveCurrentLtx() {
-  const statusEl = document.getElementById('ltxSaveStatus');
+  if (ltxSaveInFlight) return;
+  trackLtxEditorInput();
+  const saveBtn = document.getElementById('btnSaveLtx');
   if (!currentLtxRel || currentLtxRel !== ltxLoadedRel) {
-    if (statusEl) {
-      statusEl.style.color = '#d29a86';
-      statusEl.textContent = 'Save blocked: no LTX file loaded successfully.';
-    }
+    setLtxStatus('Save blocked: no LTX file loaded successfully.', true);
     return;
+  }
+  ltxSaveInFlight = true;
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Saving...';
   }
   const relAtSave = currentLtxRel;
   const content = document.getElementById('ltxEditor').value;
   // M3.4 pre-flight: validate the edited LTX against the mounted base config
   // before anything is written. Conflicts block the save; warnings are shown
   // but do not block. If validation itself cannot run, block honestly.
-  const validation = await validateLtx(relAtSave, content);
-  if (validation === null) {
-    if (statusEl) {
-      statusEl.style.color = '#d29a86';
-      statusEl.textContent = 'Save blocked: LTX validation could not run.';
-    }
-    return;
-  }
-  renderLtxValidation(validation.conflicts || [], validation.warnings || []);
-  if ((validation.conflicts || []).length) {
-    if (statusEl) {
-      statusEl.style.color = '#d29a86';
-      statusEl.textContent = 'Save blocked: LTX conflict (engine abort risk) — fix the sections above.';
-    }
-    return;
-  }
   try {
-    const res = await fetch('/api/save_ltx', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: relAtSave, content })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || data.message_en || `HTTP ${res.status}`);
+    const validation = await validateLtx(relAtSave, content);
+    if (validation === null) {
+      setLtxStatus('Save blocked: LTX validation could not run.', true);
+      return;
     }
-    if (statusEl) {
-      statusEl.style.color = '';
-      // Paket U: persistent, honest save receipt -- the edit lives
-      // in the project and ships in the export at this path.  It
-      // used to vanish after 3.5 s and only ever reached the mount
-      // cache, so exports silently missed LTX edits.
-      statusEl.textContent = data.export_path
-        ? `Saved to project '${data.project || ''}' (${data.bytes} Bytes) — exports as ${data.export_path}`
-        : `Saved (${data.bytes} Bytes)`;
+    renderLtxValidation(validation.conflicts || [], validation.warnings || []);
+    if ((validation.conflicts || []).length) {
+      setLtxStatus('Save blocked: LTX conflict (engine abort risk) — fix the sections above.', true);
+      return;
     }
-    hideLtxDiff(); // a shown diff is stale after a save
-    renderLtxValidation(validation.conflicts || [], validation.warnings || []); // re-show warnings, clear when clean
-    refreshLtxOverrides();
-  } catch (err) {
-    if (statusEl) {
-      statusEl.style.color = '#d29a86';
-      statusEl.textContent = `Save failed (${relAtSave}): ${err.message || err}`;
+    try {
+      const res = await fetch('/api/save_ltx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: relAtSave, content })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || data.message_en || `HTTP ${res.status}`);
+      }
+      // The saved bytes are exactly `content`. If the editor changed while
+      // the request was in flight it must remain dirty (badge stays visible).
+      hideLtxDiff(); // a shown diff is stale after a save
+      renderLtxValidation(validation.conflicts || [], validation.warnings || []); // re-show warnings, clear when clean
+      refreshLtxOverrides();
+      const unchanged = document.getElementById('ltxEditor').value === content;
+      ltxDirty = !unchanged;
+      setLtxStatus(
+        unchanged
+          ? (data.export_path
+              ? `Saved to project '${data.project || ''}' (${data.bytes} Bytes) — exports as ${data.export_path}`
+              : `Saved (${data.bytes} Bytes)`)
+          : `Saved (${data.bytes} Bytes) — unsaved changes remain`,
+        false);
+    } catch (err) {
+      setLtxStatus(`Save failed (${relAtSave}): ${err.message || err}`, true);
+      window.showStudioToast?.(`LTX save failed: ${err.message || err}`, true);
     }
-    window.showStudioToast?.(`LTX save failed: ${err.message || err}`, true);
+  } finally {
+    ltxSaveInFlight = false;
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Save LTX File';
+    }
   }
 }
 
@@ -477,7 +562,7 @@ async function deleteLtxOverride(f) {
       undoDeleteLtxOverride;
     hideLtxDiff();
     await refreshLtxOverrides();
-    if (isOpen) await loadLtxFile(f.path);
+    if (isOpen) await loadLtxFile(f.path, { skipDirtyPrompt: true });
   } catch (err) {
     setLtxOverrideStatus('<span style="color:#d29a86;">Delete failed '
       + `(${escapeHtml(f.path)}): ${escapeHtml(err.message || String(err))}</span>`);
@@ -503,7 +588,7 @@ async function undoDeleteLtxOverride() {
       data.message || `Override restored: ${data.path}`));
     hideLtxDiff();
     await refreshLtxOverrides();
-    if (currentLtxRel === data.path) await loadLtxFile(data.path);
+    if (currentLtxRel === data.path) await loadLtxFile(data.path, { skipDirtyPrompt: true });
   } catch (err) {
     // Keep the Undo handle: a conflict (newer override saved) is
     // resolved by deleting that one first, then Undo works again.
@@ -515,14 +600,18 @@ async function undoDeleteLtxOverride() {
       undoDeleteLtxOverride;
   }
 }
-// Exposed for headless Node testing of the M3.4 pre-save validation flow.
+// Exposed for headless Node testing of the M3.4 pre-save validation flow
+// and the dirty-state guard (R1 workflow polish).
 export {
   validateLtx, renderLtxValidation, saveCurrentLtx, loadLtxFile,
-  formatLtxWarningLine, formatLtxConflictLine,
+  formatLtxWarningLine, formatLtxConflictLine, isLtxDirty, refreshLtxDirtyUi,
+  trackLtxEditorInput,
 };
 export function setLtxLoadedForTesting(rel) {
+  trackLtxEditorInput();
   currentLtxRel = rel;
   ltxLoadedRel = rel;
+  ltxDirty = false;
 }
 async function openInspectorSectionInConfig(sectionName) {
   const sec = (sectionName || document.getElementById("inspSection")?.value || "").trim();
@@ -553,6 +642,7 @@ async function openInspectorSectionInConfig(sectionName) {
 }
 
 export function createStub() { return {}; }
+if (typeof document !== 'undefined') trackLtxEditorInput();
 if (typeof window !== "undefined") {
   window.searchLtxList = searchLtxList;
   window.loadLtxFile = loadLtxFile;

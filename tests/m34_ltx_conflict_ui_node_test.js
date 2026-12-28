@@ -19,12 +19,20 @@ let hideDiffCalls = 0;
 
 const els = {};
 function getElementById(id) {
-  if (!els[id]) els[id] = { id, textContent: "", value: "", style: {}, innerHTML: "", dataset: {} };
+  if (!els[id]) els[id] = {
+    id, textContent: "", value: "", style: {}, innerHTML: "", dataset: {},
+    addEventListener(type, fn) { (this._listeners ||= {})[type] = fn; },
+    dispatchEvent(ev) { if (ev && ev.type === "input" && this._listeners.input) this._listeners.input(ev); },
+  };
   return els[id];
 }
 function setElValue(id, value) {
   if (!els[id]) els[id] = { id, textContent: "", value: "", style: {}, innerHTML: "", dataset: {} };
   els[id].value = value;
+}
+function typeEditor(value) {
+  setElValue("ltxEditor", value);
+  getElementById("ltxEditor").dispatchEvent({ type: "input" });
 }
 
 global.escapeHtml = function (value) {
@@ -66,6 +74,9 @@ const {
   saveCurrentLtx,
   loadLtxFile,
   formatLtxWarningLine,
+  isLtxDirty,
+  refreshLtxDirtyUi,
+  trackLtxEditorInput,
   setLtxLoadedForTesting,
 } = require("../frontend/modules/ltx_editor_tab.js");
 
@@ -97,6 +108,11 @@ function reset() {
   getElementById("ltxEditor");
   getElementById("ltxSaveStatus");
   getElementById("ltxValidationPanel");
+  getElementById("currentLtxPath");
+  getElementById("ltxDirtyBadge");
+  getElementById("btnSaveLtx");
+  trackLtxEditorInput();
+  delete window.studioConfirm;
 }
 
 // ---------------- validateLtx ----------------
@@ -272,8 +288,91 @@ check("saveCurrentLtx blocked when no file loaded (unchanged guard)", async () =
   assert.ok(!fetchCalls.some(c => c[0] === "/api/save_ltx"), "no save when nothing loaded");
 });
 
+// ---------------- dirty-state guard (R1 workflow polish) ----------------
+
+check("loadLtxFile refuses to discard unsaved changes when the user cancels", async () => {
+  reset();
+  typeEditor("[main]\ndirty = 1\n");
+  window.studioConfirm = async () => false;
+  fetchResult = {
+    "/api/ltx/other.ltx": { ok: true, status: 200, json: { content: "[other]\n", source: "mounted" } },
+  };
+  const status = getElementById("ltxSaveStatus");
+  await loadLtxFile("other.ltx");
+  assert.ok(!fetchCalls.some(c => c[0] === "/api/ltx/other.ltx"), "no load while cancellation pending");
+  assert.ok(String(status.textContent).includes("kept"), "status explains the unsaved changes were kept");
+  assert.strictEqual(getElementById("ltxEditor").value, "[main]\ndirty = 1\n");
+  assert.strictEqual(isLtxDirty(), true);
+  assert.ok(String(getElementById("currentLtxPath").textContent).endsWith(" *"), "dirty marker stays on the path");
+});
+
+check("loadLtxFile discards unsaved changes only after confirmation", async () => {
+  reset();
+  typeEditor("[main]\ndirty = 1\n");
+  window.studioConfirm = async () => true;
+  fetchResult = {
+    "/api/ltx/other.ltx": { ok: true, status: 200, json: { content: "[other]\n", source: "mounted" } },
+  };
+  await loadLtxFile("other.ltx");
+  assert.ok(fetchCalls.some(c => c[0] === "/api/ltx/other.ltx"), "new file loaded after confirmation");
+  assert.strictEqual(getElementById("ltxEditor").value, "[other]\n");
+  assert.strictEqual(isLtxDirty(), false);
+  assert.strictEqual(getElementById("ltxDirtyBadge").style.display, "none");
+  assert.strictEqual(getElementById("currentLtxPath").textContent, "other.ltx");
+});
+
+check("loadLtxFile skips the dirty prompt after a confirmed delete/undo restore", async () => {
+  reset();
+  typeEditor("[main]\ndirty = 1\n");
+  // No studioConfirm: the delete/undo flow already asked the user and passes
+  // skipDirtyPrompt, so loading the restored/deleted file must not double-prompt.
+  fetchResult = {
+    "/api/ltx/other.ltx": { ok: true, status: 200, json: { content: "[other]\n", source: "mounted" } },
+  };
+  await loadLtxFile("other.ltx", { skipDirtyPrompt: true });
+  assert.strictEqual(getElementById("ltxEditor").value, "[other]\n");
+  assert.strictEqual(isLtxDirty(), false);
+});
+
+check("saveCurrentLtx ignores concurrent clicks and re-enables the button", async () => {
+  reset();
+  setElValue("ltxEditor", "[x]\n");
+  fetchResult = {
+    "/api/ltx/validate": { ok: true, status: 200, json: { ok: true, conflicts: [], warnings: [], sections: [], base_section_count: 0 } },
+    "/api/save_ltx": { ok: true, status: 200, json: { ok: true, bytes: 3, export_path: "gamedata/configs/misc/x.ltx" } },
+  };
+  const saveBtn = getElementById("btnSaveLtx");
+  const first = saveCurrentLtx();
+  assert.strictEqual(saveBtn.disabled, true, "save button disabled while in flight");
+  assert.strictEqual(saveBtn.textContent, "Saving...");
+  const second = saveCurrentLtx();
+  await Promise.all([first, second]);
+  assert.strictEqual(fetchCalls.filter(c => c[0] === "/api/save_ltx").length, 1, "only one save request");
+  assert.strictEqual(saveBtn.disabled, false, "save button re-enabled after completion");
+  assert.strictEqual(saveBtn.textContent, "Save LTX File");
+  assert.strictEqual(getElementById("ltxDirtyBadge").style.display, "none");
+  assert.strictEqual(getElementById("currentLtxPath").textContent, "misc/simulation.ltx");
+});
+
+check("saveCurrentLtx clears the dirty badge and re-arms it on the next edit", async () => {
+  reset();
+  setElValue("ltxEditor", "[x]\n");
+  fetchResult = {
+    "/api/ltx/validate": { ok: true, status: 200, json: { ok: true, conflicts: [], warnings: [], sections: [], base_section_count: 0 } },
+    "/api/save_ltx": { ok: true, status: 200, json: { ok: true, bytes: 3, export_path: "gamedata/configs/misc/x.ltx" } },
+  };
+  await saveCurrentLtx();
+  assert.strictEqual(getElementById("ltxDirtyBadge").style.display, "none");
+  assert.strictEqual(getElementById("currentLtxPath").textContent, "misc/simulation.ltx");
+  typeEditor("[x]\nchanged = 1\n");
+  assert.strictEqual(isLtxDirty(), true);
+  refreshLtxDirtyUi();
+  assert.notStrictEqual(getElementById("ltxDirtyBadge").style.display, "none");
+  assert.ok(String(getElementById("currentLtxPath").textContent).endsWith(" *"));
+});
+
 _chain.then(() => {
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
-  console.log("LTX_CONFLICT_UI_NODE_TESTS_PASS 13");
+  console.log("LTX_CONFLICT_UI_NODE_TESTS_PASS 18");
 });
