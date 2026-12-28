@@ -2025,3 +2025,56 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
     `git ls-files` includes the new modules.
   - One file per round; frontend untouched; `studio_pro_tabs.js` untouched;
     no v0.3 / M6.x work started.
+
+## [2026-12-28] Round R1b (endless-v02-004-bughunt — R1: hunt more bugs) — completed
+  Subsystem: promzone base/merc validation gates
+  (backend/promzone_merc_service.py, backend/promzone_base_service.py).
+
+  Genuine bug found by adversarial probing (NOT the ltx_syntax or
+  quest-validation modules touched by the previous hunt, and not the
+  just-refactored db0_vfs):
+  - validate_definition()/analyse_site() (merc) and
+    validate_definition()/analyse_station() (base) indexed parsed fields
+    directly (e["position"], e["name"], v["game_vertex_id"]) and caught
+    only ValueError around the analysis.  Malformed-but-plausible parsed
+    data made the validator CRASH instead of returning {"ok": False,
+    "errors": [...]}:
+      * a zone_/anomal_zone entity without a "position" -> KeyError
+        (escapes analyse_site AND validate_definition, which only catch
+        ValueError);
+      * a graph vertex with a non-integer game_vertex_id (e.g. a string,
+        or bool, which is an int subclass) -> TypeError on the
+        min/max/<= range comparison in validate_definition;
+      * a non-list "entities" / non-dict "graph" / non-list "patrols" ->
+        AttributeError/TypeError.
+  These are export gates (export_base/apply_to_studio_project call
+  validate_definition), so a malformed level aborted the gate with an
+  unhandled exception instead of a clean rejection.
+
+  Fix (defensive normalisation, no behaviour change for well-formed data):
+  - Added _finite_pos() and _site_index() to both modules.  _site_index
+    validates the container types and every entry (entity: str name +
+    finite 3-vector position; vertex: int game_vertex_id, bool excluded;
+    patrols: dicts) and drops malformed entries, reporting them.
+  - analyse_site/analyse_station raise ValueError (their documented
+    contract) when any entry was dropped or the graph has no usable
+    vertex for the level, so a corrupt site is never silently summarised.
+  - validate_definition catches (ValueError, KeyError, TypeError,
+    AttributeError, IndexError) and guards the GVID range comparison with
+    an isinstance check, so it ALWAYS returns ok/errors instead of raising.
+
+  Tests (prove the bug first, then keep): tests/test_r1_promzone_validator_edges.py
+  (21 tests) — malformed inputs (zone/anomal_zone missing or non-numeric
+  position, string/bool/missing game_vertex_id vertex, all-vertices-
+  malformed, entities/graph/patrols wrong types, non-dict parsed) must
+  return ok=False and never raise KeyError/TypeError/AttributeError/
+  IndexError; well-formed parsed data still validates OK (no false
+  rejection).  Before the fix: 12 of these errored with KeyError/TypeError.
+  After: all 21 pass; the pre-existing promzone suites still pass.
+
+  Verification: python3 -m py_compile clean on both modules;
+  python3 -m unittest discover -s tests -> 1841 ran, OK (skipped=4),
+  0 failed (baseline 1820 + 21 new).  Note: test_promzone_base::
+  test_export_tree_and_gate fails when run in ISOLATION but passes in the
+  full suite, and reproduces with these changes stashed — pre-existing
+  mount/config-index isolation artifact, not a regression.
