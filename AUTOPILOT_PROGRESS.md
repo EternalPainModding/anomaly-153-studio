@@ -2271,3 +2271,67 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
   deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomaly
   timestamps) were present before this milestone, were not modified by it, and
   are not part of this commit.
+
+
+## [2026-12-28] Round R1 (endless-v02-015-ux — R1: End-to-end workflow polish)
+
+Subsystem: Story tab quest inspector (guided node editor, "Save as Template",
+"Save Quest & Strings") audited end-to-end against its backend APIs
+POST /api/quests/save_template (backend/story_campaign_presets_service.py)
+and POST /api/quests/save_node (backend/quest_logic_service.py).
+
+Genuine gaps found (before fix):
+1. Silent reward corruption: both the guided expression builder and the
+   custom-template payload used `parseInt(value, 10) || 50`.  A user-entered
+   goodwill of 0 was saved/sent as 50, and fractional/empty input was
+   silently truncated or replaced by 50 instead of being rejected.  The
+   backend contract (hardened the prior round) accepts and preserves 0 and
+   whole-number strings, so the UI contradicted it.
+2. The generated on_complete omitted `inc_faction_goodwill_to_actor(...)`
+   entirely when goodwill was 0 (`if (fac && gw)`), so the intent was not
+   explicit.
+
+Fix:
+- New pure module frontend/modules/quest_reward_input.js:
+  parseRewardGoodwill(raw) returns {ok,value} or {ok:false,error}.  Accepts
+  signed decimal/scientific whole numbers (mirrors the backend float parser),
+  rejects empty, fractions, hex/binary literals and non-finite tokens, and
+  never substitutes 50.
+- frontend/modules/quest_graph_inspector.js: both rebuild paths and both
+  save handlers use the parser.  Invalid input shows a red
+  "Reward goodwill: must be a whole number." message and aborts the save
+  (no request, no silent default).  goodwill 0 now emits an explicit
+  inc_faction_goodwill_to_actor(fac:0) (condition changed from `fac && gw`
+  to `fac`); the custom-template payload sends the parsed number.
+- No UI text beyond the error message; all strings English.
+
+Tests:
+- tests/quest_reward_input_node_test.js (9 checks): 0 preserved, padding/
+  sign/integral forms, empty/fractional/hex/non-finite rejected, no default
+  substitution.
+- tests/m37_quest_goodwill_workflow.mjs (14 checks, Playwright): opens a
+  guided node, sets goodwill 0, asserts the generated expression uses :0
+  not :50, intercepts/aborts /api/quests/save_template and asserts
+  reward_goodwill===0, asserts fractional/empty input produces no request
+  and a visible error, and asserts /api/quests/save_node compiled_ltx
+  carries :0 not :50.  All graph/node/template writes are route-aborted, so
+  the real project is not modified.  Regression proof: with the old
+  parseInt||50 lines the same test fails 7/14; with the fix it passes
+  14/14.
+
+Verification: node --check clean on both JS files; full
+tests/*_node_test.js loop PASS; python3 -m unittest discover -s tests ->
+1898 ran, OK (skipped=4), 0 failed; python3 cli/release_gate_check.py ->
+[STAGE 1 PASS]; tests/test_no_orphan_modules.py PASS (new module is imported
+by a loaded module); node tests/m51_responsive_matrix.mjs -> ok true,
+failures 0 (7/7 resolutions, all tabs/workflows).  The legacy
+studio-browser-check has a 30s screenshot/3s click timeout that the cold
+software-rendered 3D World tab exceeds (reproduced: World screenshot
+~17-21s, main thread responsive; m51 with 90s/stall-tolerant clicks passes
+7/7); it failed identically before this change and is not caused by it.
+No v0.3 / M6.x work; no push/tag/release.  Committed on experimental.
+Note: pre-existing dirty working-tree files (index/loadscreen_custom.json
+deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomaly)
+were present before this milestone, were not modified by it, and are not part
+of this commit.  The m51 matrix writes a gitignored build artifact to
+exports/ (Anomaly_Studio_Custom_Mod_v1.0.0.zip); it was removed after the run.

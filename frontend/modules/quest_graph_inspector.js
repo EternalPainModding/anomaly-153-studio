@@ -14,8 +14,28 @@ import { scheduleGraphPersistence, renameGraphNode } from "./quest_graph_persist
 import { scheduleLiveGraphValidation } from "./quest_graph_validation.js";
 import { connectBlueprintNodes, disconnectBlueprintEdge, edgePinType } from "./quest_graph_wire.js";
 import { ensureQuestPresetsLoaded, EMPTY_QUEST_PRESETS, invalidateQuestPresets } from "./quest_graph_overview.js";
+import { parseRewardGoodwill } from "./quest_reward_input.js";
 import { applyQuestBinding } from "./quest_graph_bind.js";
 import { renderQuestSidebarList } from "./quest_graph_sidebar.js";
+
+// Read the guided Goodwill field without silently substituting the default.
+// Returns the parsed integer, or null when the field is invalid (an error is
+// shown in the inspector message area).  0 is a valid value and must not be
+// coerced to 50.
+function readRewardGoodwillField() {
+  const input = document.getElementById("qiRewardGoodwill");
+  const parsed = parseRewardGoodwill(input ? input.value : "");
+  const msg = document.getElementById("qiSaveMsg");
+  if (!parsed.ok) {
+    if (msg) {
+      msg.textContent = `Reward goodwill: ${parsed.error}`;
+      msg.style.color = "#d29a86";
+    }
+    return null;
+  }
+  if (msg) msg.style.color = "#a9b287";
+  return parsed.value;
+}
 
 function escapeHtml(value) {
   if (typeof window !== "undefined" && typeof window.escapeHtml === "function") {
@@ -514,7 +534,8 @@ export async function selectBlueprintNode(n) {
     const item = (document.getElementById("qiItemSec")?.value || "quest_case_01").trim();
     const money = (document.getElementById("qiRewardMoney")?.value || "4500:6000").trim();
     const fac = (document.getElementById("qiRewardFaction")?.value || "stalker").trim();
-    const gw = parseInt(document.getElementById("qiRewardGoodwill")?.value || "50", 10) || 50;
+    const gw = readRewardGoodwillField();
+    if (gw === null) return;
     const stash = Boolean(document.getElementById("qiRewardStash")?.checked);
     const qid = (document.getElementById("qiNodeId")?.value || n.id || "custom_quest").trim();
 
@@ -532,7 +553,7 @@ export async function selectBlueprintNode(n) {
     const effects = [];
     if (money) effects.push(`reward_random_money(${money})`);
     if (stash) effects.push(`reward_stash(true)`);
-    if (fac && gw) effects.push(`inc_faction_goodwill_to_actor(${fac}:${gw})`);
+    if (fac) effects.push(`inc_faction_goodwill_to_actor(${fac}:${gw})`);
 
     if (arch === "fetch_return") {
       targetExpr = `{=actor_has_item(${item})} ${giver}, ${smart}`;
@@ -630,6 +651,8 @@ export async function selectBlueprintNode(n) {
   });
 
   document.getElementById("btnSaveCustomTpl")?.addEventListener("click", async () => {
+    const goodwill = readRewardGoodwillField();
+    if (goodwill === null) return;
     const customName = (document.getElementById("qiCustomTplName")?.value || document.getElementById("qiTitleEn")?.value || "Custom Template").trim();
     const payload = {
       name_en: customName,
@@ -639,7 +662,7 @@ export async function selectBlueprintNode(n) {
       item_section: document.getElementById("qiItemSec")?.value || "",
       reward_money: document.getElementById("qiRewardMoney")?.value || "4500:6000",
       reward_faction: document.getElementById("qiRewardFaction")?.value || "stalker",
-      reward_goodwill: parseInt(document.getElementById("qiRewardGoodwill")?.value || "50", 10) || 50,
+      reward_goodwill: goodwill,
       reward_stash: Boolean(document.getElementById("qiRewardStash")?.checked),
       title_en: document.getElementById("qiTitleEn")?.value || "",
       descr_en: document.getElementById("qiDescrEn")?.value || "",
@@ -806,6 +829,7 @@ export async function selectBlueprintNode(n) {
   });
 
   document.getElementById("btnSaveQuestNode")?.addEventListener("click", async () => {
+    if (readRewardGoodwillField() === null) return;
     if (!renameGraphNode(
         n, document.getElementById("qiNodeId").value.trim())) {
       return;
