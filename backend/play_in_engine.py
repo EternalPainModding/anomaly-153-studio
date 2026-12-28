@@ -6,6 +6,7 @@ re-exports ``handle_play_in_engine``.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import shutil
@@ -23,6 +24,34 @@ import settings_service  # noqa: E402
 logger = logging.getLogger(__name__)
 
 ZONA_FORBIDDEN = Path("/media/SanDisk/Zona")
+
+_TRUTHY_LAUNCH_STRINGS = frozenset(
+    {"true", "1", "yes", "y", "on"})
+_FALSY_LAUNCH_STRINGS = frozenset(
+    {"false", "0", "no", "n", "off"})
+
+
+def _parse_launch_flag(value):
+    """Strictly coerce the request's ``launch`` value.
+
+    bool() is intentionally not used: JSON strings such as "false" are
+    truthy and would silently launch the game (and deploy the teleport
+    hook) when the caller asked not to.  Returns (parsed, None) or
+    (None, "INVALID_LAUNCH_FLAG") for anything ambiguous.
+    """
+    if isinstance(value, bool):
+        return value, None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if value in (0, 1) and math.isfinite(float(value)):
+            return bool(value), None
+        return None, "INVALID_LAUNCH_FLAG"
+    if isinstance(value, str):
+        token = value.strip().lower()
+        if token in _TRUTHY_LAUNCH_STRINGS:
+            return True, None
+        if token in _FALSY_LAUNCH_STRINGS:
+            return False, None
+    return None, "INVALID_LAUNCH_FLAG"
 
 
 def _forbidden_path_rejection(path: Path | None, label: str) -> dict | None:
@@ -174,6 +203,19 @@ def handle_play_in_engine(body: dict) -> dict:
     if launch_mode not in ("mo2", "direct"):
         launch_mode = "mo2"
 
+    # Strict boolean parsing: bool("false") is True and would launch the
+    # game / deploy the hook when the caller asked for a preview only.
+    launch, launch_flag_error = _parse_launch_flag(body.get("launch", False))
+    if launch_flag_error is not None:
+        return {
+            "ok": False,
+            "code": "INVALID_LAUNCH_FLAG",
+            "error": ("launch must be a boolean or one of "
+                      "true/false/1/0/yes/no/on/off, got "
+                      f"{body.get('launch')!r}"),
+            "launched": False,
+        }
+
     st = settings_service.load_settings()
     anomaly_raw = str(st.get("anomaly_path") or "").strip()
     anomaly_dir = None
@@ -229,22 +271,49 @@ def handle_play_in_engine(body: dict) -> dict:
     mo2_exe = mo2_dir / "ModOrganizer.exe"
     mo2_available = mo2_exe.is_file()
 
-    # Discover available MO2 profiles
+    # Discover available MO2 profiles.  An unreadable ini/profiles
+    # directory must not escape as an unhandled PermissionError (HTTP 500):
+    # it is reported through mo2_sync_error and blocks the launch.  An
+    # explicit body profile does not need the ini, but the modlist check
+    # below still gates it.
     mo2_profiles = ["Default"]
     selected_profile = str(body.get("mo2_profile") or "").strip()
+    explicit_profile = bool(selected_profile)
+    profile_read_error = None
     profiles_root = mo2_dir / "profiles"
-    if profiles_root.is_dir():
-        found_profs = sorted([p.name for p in profiles_root.iterdir() if p.is_dir()])
-        if found_profs:
-            mo2_profiles = found_profs
-    if not selected_profile:
-        ini_path = mo2_dir / "ModOrganizer.ini"
-        if ini_path.is_file():
-            m_prof = re.search(r"selected_profile=@ByteArray\(([^)]+)\)", ini_path.read_text(encoding="utf-8", errors="ignore"))
-            if m_prof:
-                selected_profile = m_prof.group(1).strip()
-        if not selected_profile or selected_profile not in mo2_profiles:
+    try:
+        if profiles_root.is_dir():
+            found_profs = sorted(
+                p.name for p in profiles_root.iterdir() if p.is_dir())
+            if found_profs:
+                mo2_profiles = found_profs
+    except OSError as exc:
+        profile_read_error = (
+            f"cannot list MO2 profiles directory {profiles_root}: {exc}")
+
+    ini_path = mo2_dir / "ModOrganizer.ini"
+    ini_read_error = None
+    if not explicit_profile:
+        try:
+            if ini_path.is_file():
+                m_prof = re.search(
+                    r"selected_profile=@ByteArray\(([^)]+)\)",
+                    ini_path.read_text(encoding="utf-8", errors="ignore"))
+                if m_prof:
+                    selected_profile = m_prof.group(1).strip()
+        except OSError as exc:
+            ini_read_error = (
+                f"cannot read ModOrganizer.ini {ini_path}: {exc}")
+        if not selected_profile:
             selected_profile = mo2_profiles[0]
+        elif profile_read_error is None and selected_profile not in mo2_profiles:
+            selected_profile = mo2_profiles[0]
+
+    # Without the ini we cannot know which profile MO2 would use.  Refuse
+    # to prepare a live mod in a guessed profile instead of silently
+    # enabling it in "Default"; the launch is blocked by mo2_sync_error.
+    profile_problem = ini_read_error if (
+        not explicit_profile and ini_read_error) else None
 
     mo2_exec_title = str(body.get("mo2_executable") or "Anomaly (DX11-AVX)").strip()
 
@@ -306,7 +375,7 @@ def handle_play_in_engine(body: dict) -> dict:
     active_ltx = cache_ltx
     active_lua = cache_lua
 
-    if launch_mode == "mo2" and mo2_dir.is_dir():
+    if launch_mode == "mo2" and mo2_available and profile_problem is None:
         try:
             mo2_ltx = safe_join(
                 mo2_live_mod_dir, "gamedata", "configs", "scripts",
@@ -367,6 +436,11 @@ def handle_play_in_engine(body: dict) -> dict:
             mo2_sync_error = f"{type(exc).__name__}: {exc}"
             logger.warning("MO2 live-mod sync failed for %s",
                            mo2_live_mod_dir, exc_info=True)
+
+    if launch_mode == "mo2" and mo2_available and profile_problem is not None:
+        # The ini exists but is unreadable: the selected profile is unknown.
+        # Do not guess "Default" and enable the live mod there.
+        mo2_sync_error = profile_problem
 
     if launch_mode == "direct" and anomaly_dir is not None:
         try:
@@ -440,7 +514,7 @@ def handle_play_in_engine(body: dict) -> dict:
             )
         work_cwd = str(mo2_dir)
         target_exists = mo2_exe.is_file()
-    else:
+    elif launch_mode == "direct":
         if chosen_bin is not None and chosen_bin.name == "xr_3da" or (native_xr and not (chosen_bin and chosen_bin.is_file())):
             exe_str = str(chosen_bin if (chosen_bin and chosen_bin.is_file()) else (native_xr or ""))
             cmd_list = [exe_str] + start_args if exe_str else []
@@ -467,12 +541,28 @@ def handle_play_in_engine(body: dict) -> dict:
             )
             work_cwd = str(anomaly_dir)
             target_exists = chosen_bin.is_file()
+    else:
+        # launch_mode == "mo2" but MO2 is not installed: never build a
+        # direct-launch plan (it would skip the live teleport hook).
+        runner = None
+        runner_available = False
+        cmd_list = []
+        cli_command = ""
+        work_cwd = str(ROOT)
+        target_exists = False
 
     launched = False
     pid = None
     launch_error = None
-    if bool(body.get("launch", False)):
-        if launch_mode == "mo2" and mo2_available and mo2_sync_error:
+    if launch:
+        if launch_mode == "mo2" and not mo2_available:
+            launch_error = (
+                "Not launched: MO2 is not available "
+                f"(ModOrganizer.exe not found under {mo2_dir}). Refusing to "
+                "launch directly: a direct launch does not load the MO2 live "
+                "mod, so the teleport hook would not run. Use "
+                "launch_mode='direct' to run Anomaly without MO2.")
+        elif launch_mode == "mo2" and mo2_available and mo2_sync_error:
             # Launching now would run a stale/missing teleport hook
             # while looking like a fresh Play-in-Engine start.
             launch_error = (
@@ -513,7 +603,7 @@ def handle_play_in_engine(body: dict) -> dict:
             except Exception as e:
                 launch_error = str(e)
 
-    return {
+    result = {
         "ok": True,
         "level": clean_level,
         "addon": addon,
@@ -539,10 +629,38 @@ def handle_play_in_engine(body: dict) -> dict:
         "cache_script_path": str(cache_ltx),
         "cache_lua_path": str(cache_lua),
         "script_content": ltx_content,
-        "binary_path": str(mo2_exe if (launch_mode == "mo2" and mo2_available) else (chosen_bin or "")),
+        "binary_path": (
+            "" if launch_mode == "mo2" and not mo2_available
+            else str(mo2_exe if (launch_mode == "mo2" and mo2_available)
+                     else (chosen_bin or ""))
+        ),
         "runner": runner,
         "command": cli_command,
         "launched": launched,
         "pid": pid,
         "launch_error": launch_error,
     }
+
+    if launch_mode == "mo2" and not mo2_available:
+        # Never present a direct-launch plan as an MO2 launch: the live
+        # teleport hook is only applied through MO2.
+        reason = (
+            f"MO2 is not available: ModOrganizer.exe not found under "
+            f"{mo2_dir}. Refusing to fall back to a direct launch because "
+            "it would skip the MO2 live teleport hook; use "
+            "launch_mode='direct' to run Anomaly without MO2.")
+        result.update({
+            "ok": False,
+            "code": "MO2_NOT_AVAILABLE",
+            "error": reason,
+            "launch_error": reason,
+            "launched": False,
+            "pid": None,
+            "command": "",
+            "binary_path": "",
+            "runner": None,
+            "runner_available": False,
+            "mo2_synced": False,
+            "mo2_sync_error": mo2_sync_error or reason,
+        })
+    return result

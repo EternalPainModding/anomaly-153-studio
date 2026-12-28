@@ -2536,3 +2536,53 @@ Note: pre-existing dirty working-tree files (index/loadscreen_custom.json
 deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomaly
 timestamps) were present before this milestone, were not modified by it, and are not part
 of this commit.
+
+## [2026-12-28] Round R1 (endless-v02-022-bughunt — R1: hunt more bugs) — completed
+  Subsystem: backend/play_in_engine.py (Play-in-Engine CLI/API), reached through
+  POST /api/play_in_engine when opted in. Different subsystem from the previous
+  bughunt (backend/spawn_check_service.py, endless-v02-018) and from the previous
+  refactor (promzone_merc, endless-v02-021); no overlap with placement /
+  smart_terrain / ltx / quest-validation / db0 / settings-projects work.
+
+  Genuine bugs found by adversarial/edge probing (before any fix):
+  1. Non-boolean launch flag: bool(body.get("launch")) made JSON strings
+     "false"/"0"/"no"/"off" (and any non-empty string) truthy, so a preview
+     request spawned the game and deployed the teleport hook; "maybe" silently
+     launched too. Proven with patched subprocess.Popen: one Popen call for
+     launch="false", and a full direct launch for launch="maybe".
+  2. MO2 mode with no ModOrganizer.exe fell through to a direct launch of the
+     Anomaly exe; a direct launch does not load the MO2 live mod, so the
+     generated teleport hook never ran, yet the response advertised a direct
+     command/binary path (mo2_available false). Proven with patched Popen:
+     launch=True spawned the direct Anomaly command; the preview returned that
+     direct command.
+  3. Unreadable ModOrganizer.ini or profiles directory raised an unhandled
+     PermissionError before the MO2 sync try/except -> HTTP 500 (also with an
+     explicit profile and an unreadable profiles dir). Proven with chmod-000
+     (non-root) and with deterministic mock PermissionError.
+
+  Fix (defensive; no behaviour change for well-formed data):
+  - Strict _parse_launch_flag (bool, 0/1, true/false/1/0/yes/no/on/off);
+    ambiguous input returns ok False / INVALID_LAUNCH_FLAG before any write.
+  - Guarded the profiles listing and ini read (OSError -> mo2_sync_error, never
+    raises); an unreadable ini without an explicit profile skips the live-mod
+    sync instead of guessing "Default".
+  - MO2 sync only when ModOrganizer.exe exists and the profile is known.  When
+    MO2 is unavailable the response is ok False / MO2_NOT_AVAILABLE with empty
+    command/binary_path and no direct plan; launching is refused with an explicit
+    launch_error.  A direct plan is built only for launch_mode="direct".
+  - New tests/test_r1_play_in_engine_edges.py (13 tests): before the fix,
+    7 failures + errors (string falsey flags spawned, missing MO2 exe launched
+    directly, PermissionError escaped); after, 13/13 pass, including route-level
+    400 (not 500) for the invalid launch flag and missing MO2 exe, plus
+    cross-platform mock-based OSError tests and chmod tests skipped on Windows/root.
+
+  Verification: python3 -m py_compile clean; full
+  `python3 -m unittest discover -s tests` -> 1949 ran, OK (skipped=4),
+  0 failed (baseline 1936 + 13 new), exit 0; the release gate inside the suite
+  reported [STAGE 1 PASS].  No frontend/JS changes, so no browser check was
+  needed.  No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`.
+  Note: pre-existing dirty working-tree files (index/loadscreen_custom.json
+  deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomaly
+  timestamps) were present before this milestone, were not modified by it, and are
+  not part of this commit.
