@@ -12,6 +12,7 @@ import {
 import { loadLevel3D } from "./map_viewport_level.js";
 import { resetCamera } from "./map_viewport_camera.js";
 import { createStudioCameraBookmarks } from "./camera_bookmarks.js";
+import { selectWorldLevelToLoad } from "./world_level_load_plan.js";
 
 window.studioPlacePaletteSpec = null;
 
@@ -108,19 +109,14 @@ export function switchTab(tab) {
   } else if (tab === 'ltx') {
     if (typeof window.refreshLtxOverrides === 'function') window.refreshLtxOverrides();
   } else if (tab === 'map') {
-    if (!window.__level3DLoadedOnce && getOverviewData() && typeof loadLevel3D === 'function') {
-      window.__level3DLoadedOnce = true;
-      const loadable = getLoadableLevelKeys();
-      if (loadable.length) {
-        const cur = window.getCurrentLevel?.() || getCurrentLevel();
-        const prefer = loadable.includes(cur)
-          ? cur
-          : (loadable.includes('l01_escape') ? 'l01_escape' : loadable[0]);
-        loadLevel3D(prefer);
-      } else if (!getLoadedLevelName()) {
-        showWorldTabNoLevelEmptyState();
-      }
-    }
+    const loadPlan = selectWorldLevelToLoad({
+      loadedLevelName: getLoadedLevelName(),
+      levelLoading: Boolean(window.__levelLoading),
+      loadableLevels: getLoadableLevelKeys(),
+      currentLevel: window.getCurrentLevel?.() || getCurrentLevel(),
+    });
+    if (loadPlan === undefined && getOverviewData()) showWorldTabNoLevelEmptyState();
+    else if (loadPlan) loadLevel3D(loadPlan);
     const mc = document.getElementById('mapCanvas');
     if (mc && window.mapRenderer && window.mapCamera) {
       const mw = mc.clientWidth || 960, mh = mc.clientHeight || 640;
