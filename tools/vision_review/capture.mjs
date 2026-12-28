@@ -48,6 +48,8 @@ async function main() {
       repoDir: REPO_DIR,
       outDir,
       viewport: opts.viewport,
+      secondViewport: opts.secondViewport || null,
+      extraStates: opts.extraStates || false,
       tabLimit: opts.tabLimit || null,
       quick: opts.quick,
       baseUrl,

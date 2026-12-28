@@ -15,6 +15,7 @@ import {
   openStudio,
 } from './tabs.mjs';
 import { writeReport } from './report.mjs';
+import { captureExtraStates } from './states.mjs';
 
 function safeId(id, fallbackIndex) {
   const base = String(id || `tab_${fallbackIndex}`)
@@ -25,10 +26,14 @@ function safeId(id, fallbackIndex) {
   return base || `tab_${fallbackIndex}`;
 }
 
+export const LAYOUT_HEAVY_TABS = new Set(['quests', 'map', 'ltx', 'pack']);
+
 export async function runCapture({
   repoDir,
   outDir,
   viewport,
+  secondViewport,
+  extraStates,
   tabLimit,
   quick,
   baseUrl,
@@ -89,19 +94,68 @@ export async function runCapture({
       });
       tabs.push(result);
     }
+
+    let secondPass = null;
+    if (secondViewport) {
+      const secondTabs = [];
+      const secondSelected = selected.filter((tab) => LAYOUT_HEAVY_TABS.has(tab.id));
+      for (let i = 0; i < secondSelected.length; i += 1) {
+        const tab = secondSelected[i];
+        let fileId = safeId(tab.id, i);
+        const screenshotRel = path.posix.join(
+          'screenshots',
+          `second_${secondViewport.width}`,
+          `${String(i + 1).padStart(2, '0')}_${fileId}.jpg`,
+        );
+        const domRel = path.posix.join(
+          'dom',
+          `second_${secondViewport.width}`,
+          `${String(i + 1).padStart(2, '0')}_${fileId}.txt`,
+        );
+        const result = await captureTabWithRetry({
+          browser,
+          contextOptions: {
+            viewport: { width: secondViewport.width, height: secondViewport.height },
+            bypassCSP: true,
+          },
+          baseUrl,
+          tab,
+          outDir,
+          screenshotRel,
+          domRel,
+        });
+        secondTabs.push(result);
+      }
+      secondPass = { viewport: secondViewport, tabs: secondTabs };
+    }
+
+    let extras = null;
+    if (extraStates) {
+      extras = await captureExtraStates({
+        browser,
+        contextOptions: {
+          viewport: { width: viewport.width, height: viewport.height },
+          bypassCSP: true,
+        },
+        baseUrl,
+        outDir,
+      });
+    }
+    const { index } = writeReport({
+      outDir,
+      run,
+      viewport,
+      generatedAt,
+      tabs,
+      secondPass,
+      extras,
+      baseUrl,
+      quick,
+      isolated,
+    });
+    return index;
   } finally {
     await browser.close().catch(() => {});
   }
-
-  const { index } = writeReport({
-    outDir,
-    run,
-    viewport,
-    generatedAt,
-    tabs,
-    baseUrl,
-    quick,
-    isolated,
-  });
-  return index;
 }
+

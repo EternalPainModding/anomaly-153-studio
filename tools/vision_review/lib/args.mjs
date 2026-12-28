@@ -4,7 +4,7 @@
 
 export const DEFAULT_VIEWPORT = { width: 1600, height: 900 };
 export const QUICK_VIEWPORT = { width: 1280, height: 720 };
-export const MAX_SCREENSHOT_WIDTH = 1600;
+export const MAX_SCREENSHOT_WIDTH = 3840;
 
 export function parseViewport(raw) {
   const match = /^(\d+)x(\d+)$/i.exec(String(raw || '').trim());
@@ -31,6 +31,9 @@ export function parseArgs(argv) {
     tabs: 'all',
     viewport: null,
     baseUrl: null,
+    fullReview: false,
+    extraStates: false,
+    secondViewport: null,
     help: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -46,6 +49,9 @@ export function parseArgs(argv) {
     else if (arg === '--quick') opts.quick = true;
     else if (arg === '--tabs') opts.tabs = takeValue('--tabs');
     else if (arg === '--viewport') opts.viewport = takeValue('--viewport');
+    else if (arg === '--second-viewport') opts.secondViewport = takeValue('--second-viewport');
+    else if (arg === '--full-review') opts.fullReview = true;
+    else if (arg === '--extra-states') opts.extraStates = true;
     else if (arg === '--base-url') opts.baseUrl = takeValue('--base-url');
     else if (arg === '--help' || arg === '-h') opts.help = true;
     else throw new Error(`Unknown argument: ${arg}`);
@@ -66,6 +72,19 @@ export function parseArgs(argv) {
     opts.viewport = parseViewport(opts.viewport);
   } else {
     opts.viewport = opts.quick ? { ...QUICK_VIEWPORT } : { ...DEFAULT_VIEWPORT };
+  }
+
+  if (opts.fullReview) {
+    opts.extraStates = true;
+    if (!opts.secondViewport) opts.secondViewport = { width: 2560, height: 1440 };
+  }
+  if (opts.secondViewport) {
+    opts.secondViewport = typeof opts.secondViewport === 'string'
+      ? parseViewport(opts.secondViewport)
+      : opts.secondViewport;
+    if (opts.quick) {
+      throw new Error('--quick cannot be combined with --second-viewport/--full-review');
+    }
   }
 
   if (opts.baseUrl) {
@@ -95,6 +114,9 @@ Options:
   --quick              Capture the first 2 tabs at 1280x720
   --tabs all|<n>       Capture all top-level tabs or only the first <n>
   --viewport <WxH>     Viewport size (default ${DEFAULT_VIEWPORT.width}x${DEFAULT_VIEWPORT.height}, max width ${MAX_SCREENSHOT_WIDTH})
+  --second-viewport <WxH>  Also capture layout-heavy tabs at a second size (e.g. 2560x1440)
+  --full-review        Capture all tabs at the main viewport, layout-heavy tabs at 2560x1440, and extra UI states
+  --extra-states       Also capture extra UI states (level loaded, project loaded, empty search, backend error)
   --base-url <url>     Use an already-running server (port 18080 is refused)
   --help               Show this help
 

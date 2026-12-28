@@ -71,6 +71,8 @@ export async function discoverTabs(page) {
     const out = [];
     for (const el of nodes) {
       if (!el.closest('.nav-tabs') && !el.matches('.nav-btn[data-tab]')) continue;
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || el.offsetParent === null) continue;
       const id = (el.dataset && el.dataset.tab)
         || (el.getAttribute('onclick') || '').match(/switchTab\(['"]([^'"]+)['"]\)/)?.[1]
         || '';
@@ -113,6 +115,102 @@ export async function waitForActiveTab(page, tabId, timeoutMs = SWITCH_TIMEOUT_M
 }
 
 /**
+ * Give async tab content a bounded chance to finish rendering before capture:
+ * World level geometry, Quests overview, and LTX/OGF tree loads. Bounded so a
+ * genuinely empty or error state still gets captured deterministically.
+ */
+export async function waitForTabContent(page, tabId, timeoutMs = 8000) {
+  const started = Date.now();
+  if (tabId === 'map') {
+    while (Date.now() - started < timeoutMs) {
+      const done = await page.evaluate(() => {
+        if (window.__levelLoading === true) return false;
+        const loaded = Boolean(window.__loadedLevelName) || Number(window.__cformMeshCount || 0) > 0;
+        const toast = document.getElementById('studioNonBlockingToast');
+        const failed = Boolean(toast && toast.textContent && toast.textContent.includes('Level load failed'));
+        return loaded || failed;
+      }).catch(() => true);
+      if (done) break;
+      await page.waitForTimeout(200);
+    }
+    await page.waitForTimeout(600);
+    return;
+  }
+  if (tabId === 'quests') {
+    while (Date.now() - started < Math.min(timeoutMs, 5000)) {
+      const settled = await page.evaluate(() => {
+        const badge = document.getElementById('qGraphBadge');
+        const text = badge ? badge.textContent || '' : '';
+        return text.length > 0 && !text.includes('loading');
+      }).catch(() => true);
+      if (settled) break;
+      await page.waitForTimeout(200);
+    }
+    await page.waitForTimeout(400);
+    return;
+  }
+  if (tabId === 'ltx' || tabId === 'ogf') {
+    await page.waitForTimeout(1400);
+    return;
+  }
+  await page.waitForTimeout(600);
+}
+
+export async function writeTabArtifacts(page, {
+  outDir,
+  screenshotRel,
+  domRel,
+  tabId,
+  label,
+}) {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const shotAbs = path.join(outDir, screenshotRel);
+  fs.mkdirSync(path.dirname(shotAbs), { recursive: true });
+  await page.screenshot({
+    path: shotAbs,
+    type: 'jpeg',
+    quality: 80,
+    animations: 'disabled',
+    timeout: 120000,
+  });
+
+  const snapshot = await page.evaluate((id) => {
+    const panel = document.getElementById(`tab-${id}`)
+      || document.querySelector('.workspace.active');
+    if (!panel) return { containers: [], text: '' };
+    const nodes = [panel, ...Array.from(panel.querySelectorAll(':scope > *'))];
+    const containers = [];
+    for (const el of nodes) {
+      if (el.id === 'tab-' + id && panel !== el) continue;
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const text = (el.innerText || '').trim();
+      if (!text) continue;
+      const tag = el.tagName.toLowerCase();
+      const ident = `${tag}${el.id ? `#${el.id}` : ''}${el.className && typeof el.className === 'string' ? `.${el.className.trim().split(/\s+/).join('.')}` : ''}`;
+      containers.push({ ident, text });
+    }
+    if (!containers.length) {
+      containers.push({ ident: `workspace#tab-${id}`, text: (panel.innerText || '').trim() });
+    }
+    return { containers, text: (panel.innerText || '').trim() };
+  }, tabId);
+
+  const parts = [
+    `# Tab: ${label} (${tabId})`,
+    `# Active panel: #tab-${tabId}`,
+    '',
+  ];
+  for (const c of snapshot.containers) {
+    parts.push(`===== ${c.ident} =====`, c.text, '');
+  }
+  const domAbs = path.join(outDir, domRel);
+  fs.mkdirSync(path.dirname(domAbs), { recursive: true });
+  fs.writeFileSync(domAbs, `${parts.join('\n')}\n`, 'utf8');
+}
+
+/**
  * Capture a single tab on a freshly created page. Retries up to 3 times,
  * each retry on a new page (frame starvation must not abort the run).
  */
@@ -147,54 +245,17 @@ export async function captureTabWithRetry({
       await openStudio(page, baseUrl);
       await clickTabForSwitch(page, tab.id);
       await waitForActiveTab(page, tab.id, SWITCH_TIMEOUT_MS);
-      await page.waitForTimeout(900);
+      await page.addStyleTag({ content: DETERMINISM_CSS }).catch(() => {});
+      await waitForTabContent(page, tab.id);
       await page.addStyleTag({ content: DETERMINISM_CSS }).catch(() => {});
 
-      const fs = await import('node:fs');
-      const path = await import('node:path');
-      const shotAbs = path.join(outDir, screenshotRel);
-      fs.mkdirSync(path.dirname(shotAbs), { recursive: true });
-      await page.screenshot({
-        path: shotAbs,
-        type: 'jpeg',
-        quality: 80,
-        animations: 'disabled',
-        timeout: 120000,
+      await writeTabArtifacts(page, {
+        outDir,
+        screenshotRel,
+        domRel,
+        tabId: tab.id,
+        label: tab.label,
       });
-
-      const snapshot = await page.evaluate((id) => {
-        const panel = document.getElementById(`tab-${id}`)
-          || document.querySelector('.workspace.active');
-        if (!panel) return { containers: [], text: '' };
-        const nodes = [panel, ...Array.from(panel.querySelectorAll(':scope > *'))];
-        const containers = [];
-        for (const el of nodes) {
-          if (el.id === 'tab-' + id && panel !== el) continue;
-          const style = getComputedStyle(el);
-          if (style.display === 'none' || style.visibility === 'hidden') continue;
-          const text = (el.innerText || '').trim();
-          if (!text) continue;
-          const tag = el.tagName.toLowerCase();
-          const ident = `${tag}${el.id ? `#${el.id}` : ''}${el.className && typeof el.className === 'string' ? `.${el.className.trim().split(/\s+/).join('.')}` : ''}`;
-          containers.push({ ident, text });
-        }
-        if (!containers.length) {
-          containers.push({ ident: `workspace#tab-${id}`, text: (panel.innerText || '').trim() });
-        }
-        return { containers, text: (panel.innerText || '').trim() };
-      }, tab.id);
-
-      const parts = [
-        `# Tab: ${tab.label} (${tab.id})`,
-        `# Active panel: #tab-${tab.id}`,
-        '',
-      ];
-      for (const c of snapshot.containers) {
-        parts.push(`===== ${c.ident} =====`, c.text, '');
-      }
-      const domAbs = path.join(outDir, domRel);
-      fs.mkdirSync(path.dirname(domAbs), { recursive: true });
-      fs.writeFileSync(domAbs, `${parts.join('\n')}\n`, 'utf8');
 
       result.status = 'pass';
       result.screenshot = screenshotRel;
