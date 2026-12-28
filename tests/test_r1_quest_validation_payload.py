@@ -114,6 +114,59 @@ class TestMalformedEnrichmentFields(unittest.TestCase):
                       [i["code"] for i in complete["issues"]])
 
 
+class TestGraphStructureIsNotSilentlyEmpty(unittest.TestCase):
+    def test_missing_keys_are_rejected_not_false_ok(self):
+        for body in ({}, {"nodes": []}, {"edges": []}):
+            with self.subTest(body=body):
+                result = qv.validate_quest_or_dialog_graph(
+                    body, log_result=False)
+                self.assertFalse(result["ok"], msg=result)
+                self.assertIn("INVALID_GRAPH_STRUCTURE",
+                              [i["code"] for i in result["issues"]])
+
+    def test_non_object_entries_are_rejected(self):
+        cases = (
+            ({"nodes": [None], "edges": []}, "INVALID_NODE_ENTRY"),
+            ({"nodes": [], "edges": [None]}, "INVALID_EDGE_ENTRY"),
+            ({"nodes": "not-a-list", "edges": []},
+             "INVALID_GRAPH_STRUCTURE"),
+            ({"nodes": [], "edges": {}}, "INVALID_GRAPH_STRUCTURE"),
+        )
+        for body, code in cases:
+            with self.subTest(body=body):
+                result = qv.validate_quest_or_dialog_graph(
+                    body, log_result=False)
+                self.assertFalse(result["ok"], msg=result)
+                self.assertIn(code, [i["code"] for i in result["issues"]])
+
+
+class TestRouteRejectsNonArrayGraphFields(unittest.TestCase):
+    def test_non_array_nodes_or_edges_return_400(self):
+        for field in ("nodes", "edges"):
+            for bad in ("x", {}, 5):
+                with self.subTest(field=field, value=bad):
+                    status, data = call_route(
+                        {"id": "g", "nodes": [], "edges": [], field: bad})
+                    self.assertEqual(status, 400)
+                    self.assertEqual(
+                        data["code"], "INVALID_VALIDATION_PAYLOAD")
+                    self.assertIn(field, data["error"])
+
+    def test_non_object_entries_surface_as_invalid_graph(self):
+        # The route accepts arrays (the schema is arrays), but entries
+        # that are not objects must not be silently dropped into a
+        # valid empty graph.
+        with mock.patch.object(
+                quest_dialog.spawn_data_service,
+                "enrich_validation_payload",
+                side_effect=lambda body: body):
+            status, data = call_route({"id": "g", "nodes": [None], "edges": []})
+        self.assertEqual(status, 200)
+        self.assertFalse(data["ok"])
+        self.assertIn("INVALID_NODE_ENTRY",
+                      [i["code"] for i in data["issues"]])
+
+
 class TestRouteRejectsMalformedEnrichment(unittest.TestCase):
     def test_malformed_enrichment_returns_400(self):
         for field in ("placed_objects", "spawn_refs",

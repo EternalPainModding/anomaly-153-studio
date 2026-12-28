@@ -135,6 +135,18 @@ class SmartTerrainBoundsTests(unittest.TestCase):
         self.assertTrue(data.get("ok"), data)
         self.assertEqual(len(data["waypoint_chains"][0]["points"]), 2)
 
+    def test_empty_chain_list_uses_default_layout_without_bounds_rejection(self):
+        # The service intentionally supplies a default 5-chain layout when
+        # the caller passes an empty list.  Defaults are generated layout,
+        # not caller positions, so they must not be rejected by the bounds
+        # check even when a default point falls outside a small level.
+        status, _ctype, raw = self._post(
+            self._base(center_pos=[5.0, 5.0, 5.0], waypoint_chains=[]))
+        data = json.loads(raw)
+        self.assertEqual(status, 200, data)
+        self.assertTrue(data.get("ok"), data)
+        self.assertEqual(len(data["waypoint_chains"]), 5)
+
     def test_point_without_position_is_rejected(self):
         # A point with no position/pos/x/y/z (or only a null position)
         # used to be silently placed at the smart-terrain center.

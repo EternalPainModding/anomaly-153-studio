@@ -374,6 +374,22 @@ class TestLtxValidateRoute(unittest.TestCase):
         self.assertEqual(len(control), 1)
         self.assertEqual(control[0]["line_no"], 2)
 
+    def test_nel_in_value_is_rejected_by_live_route(self):
+        """Regression for the incomplete first pass: NEL (U+0085) is also
+        a str.splitlines() separator, so it must not hide a value from
+        the live /api/ltx/validate control-character scan."""
+        tmp, unpacked = self._base_configs({})
+        self.addCleanup(tmp.cleanup)
+        status, data = self._dispatch(
+            tmp, unpacked, "[stalker]\r\nkey = value\x85nel\r\nnext = 1\r\n")
+        self.assertEqual(status, 200)
+        self.assertFalse(data["ok"])
+        control = [c for c in data["conflicts"]
+                   if c["code"] == "DLTX_CONTROL_CHAR"
+                   and "U+0085" in c["message"]]
+        self.assertEqual(len(control), 1)
+        self.assertEqual(control[0]["line_no"], 2)
+
     def test_new_plain_section_is_ok(self):
         tmp, unpacked = self._base_configs({
             "misc/simulation.ltx": "[grim_2]\nx = 1\n",

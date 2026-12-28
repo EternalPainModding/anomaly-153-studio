@@ -135,6 +135,48 @@ class TestMercValidatorNoCrashOnMalformedParsed(unittest.TestCase):
         with self.assertRaises(ValueError):
             merc.analyse_site(parsed)
 
+    def test_non_dict_patrol_entries_are_rejected_not_crash(self):
+        # A patrol list containing non-dicts must not be silently
+        # dropped and still reported as a valid site.
+        parsed = _parsed(
+            [_merc_smart()],
+            _verts(5441, 5446, merc.LEVEL),
+            patrols=["garbage", 42],
+        )
+        res = merc.validate_definition(parsed)
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["errors"])
+        with self.assertRaises(ValueError):
+            merc.analyse_site(parsed)
+
+    def test_missing_entity_vertex_level_or_patrol_name_is_rejected(self):
+        # Entries with a valid name/position/GVID but no usable level (or
+        # a nameless patrol) used to be silently filtered out and the
+        # site still reported ok=True.
+        cases = {
+            "entity_missing_level": _parsed(
+                [_merc_smart(),
+                 dict(section="zone_radiation", name="z1",
+                      position=[0.0, 0.0, 0.0])],
+                _verts(5441, 5446, merc.LEVEL),
+                patrols=[]),
+            "vertex_missing_level": _parsed(
+                [_merc_smart()],
+                _verts(5441, 5446, merc.LEVEL) + [dict(game_vertex_id=9999)],
+                patrols=[]),
+            "patrol_missing_name": _parsed(
+                [_merc_smart()],
+                _verts(5441, 5446, merc.LEVEL),
+                patrols=[{"game_vertex_id": 1}]),
+        }
+        for label, parsed in cases.items():
+            with self.subTest(case=label):
+                res = merc.validate_definition(parsed)
+                self.assertFalse(res["ok"], msg=res)
+                self.assertTrue(res["errors"])
+                with self.assertRaises(ValueError):
+                    merc.analyse_site(parsed)
+
 
 class TestBaseValidatorNoCrashOnMalformedParsed(unittest.TestCase):
     def test_wellformed_still_passes(self):
@@ -192,6 +234,43 @@ class TestBaseValidatorNoCrashOnMalformedParsed(unittest.TestCase):
             _verts(5396, 5403, base.LEVEL))
         with self.assertRaises(ValueError):
             base.analyse_station(parsed)
+
+    def test_non_dict_patrol_entries_are_rejected_not_crash(self):
+        parsed = _parsed(
+            [_base_smart()],
+            _verts(5396, 5403, base.LEVEL),
+            patrols=["garbage"],
+        )
+        res = base.validate_definition(parsed)
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["errors"])
+        with self.assertRaises(ValueError):
+            base.analyse_station(parsed)
+
+    def test_missing_entity_vertex_level_or_patrol_name_is_rejected(self):
+        cases = {
+            "entity_missing_level": _parsed(
+                [_base_smart(),
+                 dict(section="zone_radiation", name="z1",
+                      position=[0.0, 0.0, 0.0])],
+                _verts(5396, 5403, base.LEVEL),
+                patrols=[]),
+            "vertex_missing_level": _parsed(
+                [_base_smart()],
+                _verts(5396, 5403, base.LEVEL) + [dict(game_vertex_id=9999)],
+                patrols=[]),
+            "patrol_missing_name": _parsed(
+                [_base_smart()],
+                _verts(5396, 5403, base.LEVEL),
+                patrols=[{"game_vertex_id": 1}]),
+        }
+        for label, parsed in cases.items():
+            with self.subTest(case=label):
+                res = base.validate_definition(parsed)
+                self.assertFalse(res["ok"], msg=res)
+                self.assertTrue(res["errors"])
+                with self.assertRaises(ValueError):
+                    base.analyse_station(parsed)
 
 
 if __name__ == "__main__":

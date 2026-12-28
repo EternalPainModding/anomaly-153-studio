@@ -430,12 +430,13 @@ def _site_index(parsed: Dict[str, Any]) -> Dict[str, Any]:
     for e in raw_entities:
         if (not isinstance(e, dict)
                 or not isinstance(e.get("name"), str)
-                or not _finite_pos(e.get("position"))):
+                or not _finite_pos(e.get("position"))
+                or not isinstance(e.get("level"), str)):
             dropped_entities += 1
             warnings.append(
                 f"skipped malformed entity "
                 f"{(e.get('name') if isinstance(e, dict) else e)!r} "
-                f"(missing name or position)")
+                f"(missing name, position or level)")
             continue
         entities.append(e)
     graph = parsed.get("graph")
@@ -451,12 +452,14 @@ def _site_index(parsed: Dict[str, Any]) -> Dict[str, Any]:
     vertices = []
     dropped_vertices = 0
     for v in raw_vertices:
+        level = v.get("level") if isinstance(v, dict) else None
         gvid = v.get("game_vertex_id") if isinstance(v, dict) else None
-        if not isinstance(gvid, int) or isinstance(gvid, bool):
+        if (not isinstance(gvid, int) or isinstance(gvid, bool)
+                or not isinstance(level, str)):
             dropped_vertices += 1
             warnings.append(
                 f"skipped graph vertex with non-integer game_vertex_id "
-                f"({gvid!r})")
+                f"({gvid!r}) or missing/non-string level ({level!r})")
             continue
         vertices.append(v)
     raw_patrols = parsed.get("patrols")
@@ -464,13 +467,19 @@ def _site_index(parsed: Dict[str, Any]) -> Dict[str, Any]:
         raw_patrols = []
     if not isinstance(raw_patrols, list):
         raise ValueError("parsed 'patrols' must be a list")
-    patrols = [p for p in raw_patrols if isinstance(p, dict)]
-    if len(patrols) != len(raw_patrols):
-        warnings.append("skipped non-dict patrol entries")
+    patrols = []
+    dropped_patrols = 0
+    for patrol in raw_patrols:
+        if isinstance(patrol, dict) and isinstance(patrol.get("name"), str):
+            patrols.append(patrol)
+        else:
+            dropped_patrols += 1
+            warnings.append(f"skipped malformed patrol entry {patrol!r}")
     return {"entities": entities, "vertices": vertices, "patrols": patrols,
             "warnings": warnings, "dropped_entities": dropped_entities,
             "raw_vertices": len(raw_vertices),
-            "dropped_vertices": dropped_vertices}
+            "dropped_vertices": dropped_vertices,
+            "dropped_patrols": dropped_patrols}
 
 
 def analyse_site(parsed: Dict[str, Any]) -> Dict[str, Any]:
@@ -482,13 +491,16 @@ def analyse_site(parsed: Dict[str, Any]) -> Dict[str, Any]:
     dropped and reported in ``warnings``).
     """
     idx = _site_index(parsed)
-    if idx["dropped_entities"] or idx["dropped_vertices"]:
-        # A malformed entity/vertex means the site cannot be trusted:
-        # refuse to produce a summary rather than silently ignoring it.
+    if (idx["dropped_entities"] or idx["dropped_vertices"]
+            or idx["dropped_patrols"]):
+        # A malformed entity/vertex/patrol means the site cannot be
+        # trusted: refuse to produce a summary rather than silently
+        # ignoring it.
         raise ValueError(
             "parsed data contains malformed entries "
             f"({idx['dropped_entities']} entity/entities, "
-            f"{idx['dropped_vertices']} vertex/vertices); "
+            f"{idx['dropped_vertices']} vertex/vertices, "
+            f"{idx['dropped_patrols']} patrol entries); "
             "refusing to analyse the site")
     entities = [e for e in idx["entities"] if e.get("level") == LEVEL]
     smart = next((e for e in entities

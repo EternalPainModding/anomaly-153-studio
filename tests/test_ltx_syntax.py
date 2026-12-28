@@ -82,6 +82,34 @@ class ControlCharacterTests(unittest.TestCase):
         conflicts = ltx_syntax.syntax_conflicts(text, [])
         self.assertEqual(line_of(conflicts, "DLTX_CONTROL_CHAR", "U+0000"), 1)
 
+    def test_nel_is_flagged(self):
+        # U+0085 NEL is one of the characters str.splitlines() treats as a
+        # line break.  LTX is CR/LF-based, so it must not be able to hide a
+        # section header or value from the scanner.
+        text = "[stalker]\x85key = 1\r\n"
+        conflicts = ltx_syntax.syntax_conflicts(text, [])
+        self.assertIn("DLTX_CONTROL_CHAR", codes(conflicts))
+        self.assertEqual(line_of(conflicts, "DLTX_CONTROL_CHAR", "U+0085"), 1)
+
+    def test_c1_controls_are_flagged(self):
+        text = "[stalker]\r\nkey = a\x80b\x9fc\r\n"
+        conflicts = ltx_syntax.syntax_conflicts(text, [])
+        for code_name in ("U+0080", "U+009F"):
+            self.assertIn(
+                "DLTX_CONTROL_CHAR",
+                [c["code"] for c in conflicts if code_name in c["message"]],
+                msg=f"{code_name} was not reported",
+            )
+
+    def test_unicode_line_separators_are_not_silently_accepted(self):
+        for char, name in (("\u2028", "U+2028"), ("\u2029", "U+2029")):
+            with self.subTest(char=name):
+                text = f"[stalker]{char}key = 1\r\n"
+                conflicts = ltx_syntax.syntax_conflicts(text, [])
+                self.assertIn("DLTX_CONTROL_CHAR", codes(conflicts))
+                self.assertEqual(
+                    line_of(conflicts, "DLTX_CONTROL_CHAR", name), 1)
+
 
 class HeaderAndSectionTests(unittest.TestCase):
     def test_unclosed_header_is_flagged(self):

@@ -66,16 +66,21 @@ except Exception:  # pragma: no cover - depends on the mounted install
     quest_item_cloner_service = None
 
 
-# Optional enrichment arrays accepted by the quest validator.  They
-# must be JSON arrays (or absent/None).  A bare scalar/string is a
-# client bug; rejecting it here keeps the public endpoint honest (400)
-# instead of letting the validator iterate it and either crash (500)
-# or resolve single-character ids from a string (false OK).
+# Arrays accepted by the quest validator.  Enrichment fields are
+# optional (absent/None means not supplied); the graph arrays are
+# required.  A bare scalar/string is a client bug; rejecting it here
+# keeps the public endpoint honest (400) instead of letting the
+# validator iterate it and either crash (500) or resolve
+# single-character ids from a string (false OK).
 _VALIDATION_LIST_FIELDS = (
     "placed_objects",
     "spawn_refs",
     "external_info_producers",
     "refs_complete_kinds",
+    # The graph itself must be arrays.  A scalar/string here used to
+    # become an empty graph and report ok=True.
+    "nodes",
+    "edges",
 )
 
 
@@ -236,8 +241,9 @@ def handle_post(handler, path, body) -> bool:
                     "ok": False,
                     "code": "INVALID_VALIDATION_PAYLOAD",
                     "error": ("'placed_objects', 'spawn_refs', "
-                              "'external_info_producers' and "
-                              "'refs_complete_kinds' must be JSON arrays; "
+                              "'external_info_producers', "
+                              "'refs_complete_kinds', 'nodes' and 'edges' "
+                              "must be JSON arrays; "
                               f"invalid: {', '.join(bad)}"),
                 },
                 400,

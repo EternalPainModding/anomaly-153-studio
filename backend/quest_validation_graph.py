@@ -31,12 +31,17 @@ def validate_quest_or_dialog_graph(
 ) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         payload = {}
-    nodes = [n for n in (payload.get("nodes") or []) if isinstance(n, dict)]
+    raw_nodes = payload.get("nodes")
+    raw_edges = payload.get("edges")
+    nodes = [n for n in raw_nodes if isinstance(n, dict)] \
+        if isinstance(raw_nodes, list) else []
+    edges = [e for e in raw_edges if isinstance(e, dict)] \
+        if isinstance(raw_edges, list) else []
     # Paket H: legacy untyped edges migrate to typed pins (event for
     # plain flow, action for give_task) before any check runs, so
     # old graphs validate exactly as before plus pin compatibility.
     _migrated = quest_pin_schema.migrate_graph(
-        {"nodes": nodes, "edges": payload.get("edges") or [],
+        {"nodes": nodes, "edges": edges,
          "pin_schema_version": payload.get("pin_schema_version", 1)})
     edges = _migrated["edges"]
     pin_migration = _migrated["pin_migration"]
@@ -50,6 +55,30 @@ def validate_quest_or_dialog_graph(
             entry["node_id"] = node_id
         entry.update(extra)
         issues.append(entry)
+
+    # The graph schema requires both arrays.  Missing keys, scalars and
+    # arrays containing non-objects must not silently become an empty or
+    # partial graph and report ok=True.
+    if "nodes" not in payload or not isinstance(payload["nodes"], list):
+        issue("ERROR", "INVALID_GRAPH_STRUCTURE",
+              "Graph payload must include a 'nodes' JSON array.",
+              "Тело графа должно содержать массив 'nodes'.")
+    else:
+        for index, node in enumerate(payload["nodes"]):
+            if not isinstance(node, dict):
+                issue("ERROR", "INVALID_NODE_ENTRY",
+                      f"nodes[{index}] must be an object.",
+                      f"nodes[{index}] должен быть объектом.")
+    if "edges" not in payload or not isinstance(payload["edges"], list):
+        issue("ERROR", "INVALID_GRAPH_STRUCTURE",
+              "Graph payload must include an 'edges' JSON array.",
+              "Тело графа должно содержать массив 'edges'.")
+    else:
+        for index, edge in enumerate(payload["edges"]):
+            if not isinstance(edge, dict):
+                issue("ERROR", "INVALID_EDGE_ENTRY",
+                      f"edges[{index}] must be an object.",
+                      f"edges[{index}] должен быть объектом.")
 
     # Duplicate / missing ids make every edge and save ambiguous.
     id_counts: Dict[str, int] = {}

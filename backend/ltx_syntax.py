@@ -28,9 +28,13 @@ from typing import Any, Iterable, Iterator
 _MALFORMED_HEADER_RE = re.compile(r"^\s*!?\[[^\]\r\n]*$")
 _EMPTY_HEADER_RE = re.compile(r"^\s*!?\[\s*\]\s*(?:;.*)?$")
 
-# C0 control characters that must not appear in LTX text. Tab, LF and
-# CR are legitimate line/indentation characters and are excluded.
-_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+# C0/C1 control characters that must not appear in LTX text.  Tab, LF
+# and CR are legitimate line/indentation characters and are excluded.
+# U+2028/U+2029 are Unicode line/paragraph separators that str.splitlines()
+# also treats as line boundaries; LTX is CR/LF-based, so they must not be
+# able to smuggle a line (or a section header) past this scanner.
+_DISALLOWED_TEXT_CHAR_RE = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x80-\x9f\u2028\u2029]")
 
 _BOM = "\ufeff"
 
@@ -106,7 +110,7 @@ def empty_header_conflicts(text: str) -> list[dict[str, Any]]:
 def iter_control_char_conflicts(text: str) -> Iterator[dict[str, Any]]:
     """Yield one conflict per control character (NUL included)."""
     for line_no, line in enumerate(_split_physical_lines(text), start=1):
-        for match in _CONTROL_CHAR_RE.finditer(line):
+        for match in _DISALLOWED_TEXT_CHAR_RE.finditer(line):
             char = match.group(0)
             yield _conflict(
                 line_no,
