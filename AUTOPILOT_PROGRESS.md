@@ -2217,3 +2217,57 @@ Verification: `node --check frontend/*.js frontend/modules/*.js` clean;
     -> [STAGE 1 PASS].
   - One monolith per round; frontend untouched; studio_pro_tabs.js untouched;
     no v0.3 / M6.x work started.  Committed on experimental.
+
+## [2026-12-28] Round R1 (endless-v02-013-bughunt — R1: hunt more bugs) — completed
+  Subsystem: backend/story_campaign_presets_service.py (quest preset/template
+  store) and its POST routes /api/quests/save_template and
+  /api/quest_templates/save_custom.  Different subsystem from the previous
+  bughunt (promzone base/merc validation, endless-v02-004); no overlap with
+  placement / smart_terrain / ltx / quest-validation / db0 work.
+
+  Genuine bugs found by adversarial/edge probing (before any fix):
+  1. HTTP 500 on malformed template payloads: POST /api/quests/save_template
+     with {"name_en": 123} (also bool/float/list/dict for name_en, title_en,
+     name_ru, descr_en, or non-string id) raised AttributeError inside
+     save_custom_template and returned BACKEND_POST_ERROR 500; likewise
+     {"reward_goodwill": "abc"} raised ValueError from int().  Root cause:
+     raw .strip()/int()/bool() on unvalidated JSON fields.
+  2. Silent reward corruption: reward_goodwill 0 and False became 50
+     (`int(x or 50)`), and reward_stash "false"/"0" strings became true
+     (`bool(x)`), so saved templates stored wrong rewards.  Confirmed in the
+     written JSON, not just the in-memory result.
+  3. Corrupt-but-parseable store crash: a JSON list containing a non-object
+     entry (e.g. ["not an object"]) made save_custom_template raise
+     AttributeError ('str' object has no attribute 'get') and
+     get_quest_campaign_templates() exposed the invalid entry next to the
+     builtins.  Root cause: _load_custom_templates_status() validated the
+     list container but not its elements.
+
+  Fix (defensive; no behaviour change for well-formed payloads):
+  - story_campaign_presets_service.py: strict payload validation returns
+    {"ok": false, "code": "INVALID_TEMPLATE_INPUT", "error"/"message_en"}
+    before any write; text fields must be strings; reward_goodwill accepts
+    ints/bools/integral floats/numeric strings (finite whole numbers only,
+    0 and False preserved); reward_stash accepts bool/0/1/"true"/"false"/
+    "1"/"0" (explicit false preserved instead of coerced to true);
+    target_coords must be 3 finite numbers; non-string id rejected.  A store
+    that is not a list or contains any non-object entry is still refused
+    with CUSTOM_TEMPLATES_CORRUPT and never overwritten, and is no longer
+    returned to the UI.  instantiate_quest_template rejects non-dict payloads.
+  - backend/routes/quest_dialog.py: the save_template route now uses
+    send_service_json so invalid input is HTTP 400 (was 500/200), matching
+    the sibling preset route.
+  - tests/test_r1_story_presets_edges.py (24 tests): the pre-fix run showed
+    20 failures + 14 subtest errors (HTTP 500s and coercions); after the fix
+    all pass, including route-level 400/200 checks, zero/false preservation,
+    corrupt-store refusal with the file untouched, and list hygiene.
+
+  Verification: python3 -m py_compile clean on all touched Python files;
+  python3 -m unittest discover -s tests -> 1894 ran, OK (skipped=4), 0 failed
+  (baseline 1870 + 24 new); targeted test_m31_quest_presets_routes and
+  test_paket_at_corrupt_stores still pass.  No frontend changes; no v0.3 /
+  M6.x work started.  Committed on experimental.
+  Note: pre-existing dirty working-tree files (index/loadscreen_custom.json
+  deletion, index/quests_custom_overrides.json, projects/other_proj/project.anomaly
+  timestamps) were present before this milestone, were not modified by it, and
+  are not part of this commit.

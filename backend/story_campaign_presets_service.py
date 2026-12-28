@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import sys
 import threading
@@ -149,13 +150,24 @@ def _load_custom_templates_status():
     "no custom templates" (log only), and the next save overwrote
     it with just the new template -- every saved template gone
     from the UI while the save claimed success.  Callers surface
-    the warning; saving refuses instead of overwriting."""
+    the warning; saving refuses instead of overwriting.
+
+    R1 bug hunt: a structurally valid list that contains a
+    non-object entry also counts as corrupt.  Otherwise
+    save_custom_template() crashes with AttributeError on
+    ``entry.get("id")`` and the list API exposes the invalid entry
+    to the UI next to the builtins.
+    """
     if not CUSTOM_TEMPLATES_FILE.is_file():
         return [], None
     try:
         data = json.loads(CUSTOM_TEMPLATES_FILE.read_text(encoding="utf-8"))
         if not isinstance(data, list):
             raise ValueError("custom quest templates file is not a JSON list")
+        for index, entry in enumerate(data):
+            if not isinstance(entry, dict):
+                raise ValueError(
+                    f"entry {index} is not a JSON object")
         return data, None
     except Exception as exc:
         logger.warning(
@@ -178,47 +190,167 @@ def save_custom_template(payload: Dict[str, Any]) -> Dict[str, Any]:
         return _save_custom_template_locked(payload)
 
 
+class TemplateInputError(ValueError):
+    """A custom-template payload field has an invalid type/value."""
+
+
+def _template_text(payload: Dict[str, Any], key: str, default: str = "") -> str:
+    value = payload.get(key)
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise TemplateInputError(f"'{key}' must be a string")
+    return value
+
+
+def _template_id(payload: Dict[str, Any], fallback_name: str) -> str:
+    raw = payload.get("id")
+    if raw is None:
+        raw = ""
+    if not isinstance(raw, str):
+        raise TemplateInputError("'id' must be a string")
+    tid = raw.strip()
+    if tid:
+        return tid
+    slug = re.sub(r"[^a-z0-9_]+", "_", fallback_name.lower()).strip("_")
+    return f"custom_tpl_{slug}" if slug else "custom_quest_template"
+
+
+def _reward_goodwill(payload: Dict[str, Any]) -> int:
+    value = payload.get("reward_goodwill")
+    if value is None:
+        return 50
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            raise TemplateInputError("'reward_goodwill' must be a whole number")
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            number = float(text)
+        except ValueError:
+            raise TemplateInputError(
+                "'reward_goodwill' must be a whole number") from None
+        if not math.isfinite(number) or not number.is_integer():
+            raise TemplateInputError("'reward_goodwill' must be a whole number")
+        return int(number)
+    raise TemplateInputError("'reward_goodwill' must be a whole number")
+
+
+def _reward_stash(payload: Dict[str, Any]) -> bool:
+    value = payload.get("reward_stash")
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        if value not in (0, 1):
+            raise TemplateInputError("'reward_stash' must be a boolean")
+        return bool(value)
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("true", "1"):
+            return True
+        if text in ("false", "0"):
+            return False
+    raise TemplateInputError("'reward_stash' must be a boolean")
+
+
+def _target_coords(payload: Dict[str, Any]) -> List[float]:
+    value = payload.get("target_coords")
+    if value is None:
+        return [112.5, -7.2, -16.0]
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        raise TemplateInputError("'target_coords' must be a list of 3 numbers")
+    coords: List[float] = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            raise TemplateInputError("'target_coords' must be a list of 3 numbers")
+        number = float(item)
+        if not math.isfinite(number):
+            raise TemplateInputError(
+                "'target_coords' must contain finite numbers")
+        coords.append(number)
+    return coords
+
+
+def _invalid_template_input(message: str) -> Dict[str, Any]:
+    return {"ok": False, "code": "INVALID_TEMPLATE_INPUT",
+            "error": message, "message_en": message}
+
+
 def _save_custom_template_locked(payload: Dict[str, Any]) -> Dict[str, Any]:
-    CUSTOM_TEMPLATES_FILE.parent.mkdir(parents=True, exist_ok=True)
-    custom, warning = _load_custom_templates_status()
-    if warning:
-        return {"ok": False, "code": "CUSTOM_TEMPLATES_CORRUPT",
-                "error": warning + "; nothing was saved"}
-    raw_name = (payload.get("name_en") or payload.get("title_en") or "Custom Quest Template").strip()
-    tid = payload.get("id") or ("custom_tpl_" + re.sub(r"[^a-z0-9_]+", "_", raw_name.lower()).strip("_"))
-    entry = {
-        "id": tid,
-        "custom": True,
-        "created_at": datetime.now().isoformat(timespec="seconds"),
-        "name_en": raw_name,
-        "name_ru": (payload.get("name_ru") or payload.get("title_ru") or raw_name).strip(),
-        "archetype": payload.get("archetype", "fetch_return"),
-        "level": payload.get("level", "l01_escape"),
-        "giver_id": payload.get("giver_id", "esc_2_12_stalker_wolf"),
-        "target_smart": payload.get("target_smart", "esc_smart_terrain_7_11"),
-        "target_coords": payload.get("target_coords", [112.5, -7.2, -16.0]),
-        "item_section": payload.get("item_section", "quest_case_01"),
-        "item_mesh": payload.get("item_mesh", "dynamics\\equipments\\quest\\box_black.ogf"),
-        "reward_money": payload.get("reward_money", "4500:6000"),
-        "reward_faction": payload.get("reward_faction", "stalker"),
-        "reward_goodwill": int(payload.get("reward_goodwill", 50) or 50),
-        "reward_stash": bool(payload.get("reward_stash", True)),
-        "title_en": payload.get("title_en", raw_name),
-        "title_ru": payload.get("title_ru", raw_name),
-        "descr_en": payload.get("descr_en", ""),
-        "descr_ru": payload.get("descr_ru", ""),
-        "target_functor": payload.get("target_functor", ""),
-        "cond": payload.get("cond", ""),
-        "on_complete": payload.get("on_complete", ""),
-    }
-    custom = [c for c in custom if c.get("id") != tid]
-    custom.append(entry)
-    atomic_write_text(
-        CUSTOM_TEMPLATES_FILE,
-        json.dumps(custom, indent=2, ensure_ascii=False),
-        encoding="utf-8", backup=True,
-    )
-    return {"ok": True, "template": entry, "total_custom": len(custom)}
+    if not isinstance(payload, dict):
+        return _invalid_template_input("template payload must be an object")
+    try:
+        name_en = _template_text(payload, "name_en")
+        title_en = _template_text(payload, "title_en")
+        if not name_en.strip() and not title_en.strip():
+            name_en = title_en = "Custom Quest Template"
+        elif not name_en.strip():
+            name_en = title_en.strip()
+        elif not title_en.strip():
+            title_en = name_en.strip()
+        name_en = name_en.strip()
+        title_en = title_en.strip()
+
+        name_ru = _template_text(payload, "name_ru")
+        title_ru = _template_text(payload, "title_ru")
+        name_ru = (name_ru or title_ru or name_en).strip()
+        title_ru = (title_ru or name_ru or name_en).strip()
+
+        tid = _template_id(payload, name_en)
+        entry = {
+            "id": tid,
+            "custom": True,
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "name_en": name_en,
+            "name_ru": name_ru,
+            "archetype": _template_text(payload, "archetype", "fetch_return"),
+            "level": _template_text(payload, "level", "l01_escape"),
+            "giver_id": _template_text(payload, "giver_id",
+                                       "esc_2_12_stalker_wolf"),
+            "target_smart": _template_text(payload, "target_smart",
+                                           "esc_smart_terrain_7_11"),
+            "target_coords": _target_coords(payload),
+            "item_section": _template_text(payload, "item_section",
+                                           "quest_case_01"),
+            "item_mesh": _template_text(
+                payload, "item_mesh",
+                "dynamics\\equipments\\quest\\box_black.ogf"),
+            "reward_money": _template_text(payload, "reward_money",
+                                           "4500:6000"),
+            "reward_faction": _template_text(payload, "reward_faction",
+                                             "stalker"),
+            "reward_goodwill": _reward_goodwill(payload),
+            "reward_stash": _reward_stash(payload),
+            "title_en": title_en,
+            "title_ru": title_ru,
+            "descr_en": _template_text(payload, "descr_en"),
+            "descr_ru": _template_text(payload, "descr_ru"),
+            "target_functor": _template_text(payload, "target_functor"),
+            "cond": _template_text(payload, "cond"),
+            "on_complete": _template_text(payload, "on_complete"),
+        }
+        custom, warning = _load_custom_templates_status()
+        if warning:
+            return {"ok": False, "code": "CUSTOM_TEMPLATES_CORRUPT",
+                    "error": warning + "; nothing was saved"}
+        custom = [c for c in custom if c.get("id") != tid]
+        custom.append(entry)
+        CUSTOM_TEMPLATES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(
+            CUSTOM_TEMPLATES_FILE,
+            json.dumps(custom, indent=2, ensure_ascii=False),
+            encoding="utf-8", backup=True,
+        )
+        return {"ok": True, "template": entry, "total_custom": len(custom)}
+    except TemplateInputError as exc:
+        return _invalid_template_input(str(exc))
 
 
 def get_quest_campaign_templates() -> Dict[str, Any]:
@@ -234,6 +366,13 @@ def get_quest_campaign_templates() -> Dict[str, Any]:
 
 
 def instantiate_quest_template(payload: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(payload, dict):
+        return {
+            "ok": False,
+            "code": "INVALID_TEMPLATE_INPUT",
+            "error": "template payload must be an object",
+            "message_en": "template payload must be an object",
+        }
     # An explicitly requested but unknown template is an error (B15):
     # silently substituting the Wolf template would build the wrong
     # quest.  Only a missing template_id keeps the historic default.

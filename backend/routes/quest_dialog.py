@@ -342,7 +342,7 @@ def handle_post(handler, path, body) -> bool:
             handler.send_json(
                 {"ok": False, "error": "story_campaign_presets_service not loaded"}, 503)
             return True
-        handler.send_json(scp.save_custom_template(body))
+        handler.send_service_json(scp.save_custom_template(body))
         return True
 
     if path == "/api/save_loadscreen_tip":
