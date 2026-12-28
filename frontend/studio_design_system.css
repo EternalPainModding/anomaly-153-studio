@@ -17,7 +17,7 @@
   --ds-text:#e9e7de; --ds-text-muted:#bdbcb2; --ds-text-faint:#a3a49b;
   --ds-danger:#d29a86; --ds-ok:#a9b287; --ds-olive:#51583b; --ds-petrol:#174b50; --ds-concrete:#777873; --ds-warn:#d6a055;
   --ds-space-1:4px; --ds-space-2:8px; --ds-space-3:12px; --ds-space-4:16px;
-  --ds-radius:6px; --ds-radius-lg:10px;
+  --ds-radius:2px; --ds-radius-lg:2px;
   --ds-shadow:0 10px 30px rgba(0,0,0,.65);
   --ds-font:13px; --ds-font-sm:11.5px; --ds-font-lg:15px;
   --ds-control-h:30px;
@@ -85,7 +85,7 @@ img,canvas,svg{max-width:100%}
 .btn.primary:hover,.btn-primary:hover{background:var(--ds-accent-hover)!important}
 .btn:disabled,button:disabled{opacity:.45;cursor:not-allowed}
 .nav-tabs{display:flex;flex-wrap:wrap;gap:2px;background:#2c3134;
-  border:1px solid #3a3f42;border-radius:8px;padding:2px;min-width:0}
+  border:1px solid #3a3f42;border-radius:2px;padding:2px;min-width:0}
 .nav-btn{background:transparent;border:1px solid transparent;
   color:#d8d6cc;padding:5px 10px;font-weight:600;cursor:pointer}
 .nav-btn:hover{background:#3b4044;color:#f0eee6}
@@ -171,7 +171,7 @@ code{overflow-wrap:anywhere;word-break:break-all}
 /* Scrollbars */
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-track{background:#232729}
-::-webkit-scrollbar-thumb{background:#333;border-radius:6px;
+::-webkit-scrollbar-thumb{background:#333;border-radius:2px;
   border:2px solid #232729}
 ::-webkit-scrollbar-thumb:hover{background:#6f5227}
 

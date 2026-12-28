@@ -73,7 +73,7 @@ exports your work as a Mod Organizer 2 package or a `.db0` archive.
 2. Launch `AnomalyStudio.exe`.
 3. In **Paths & Settings**, select your S.T.A.L.K.E.R. Anomaly 1.5.3 folder
    (the one containing `db/` and `bin/`), optionally your MO2 folder, then
-   **Save & Mount VFS**.
+   **Save & Validate All Paths**.
 
 ### Linux
 

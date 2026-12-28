@@ -238,7 +238,7 @@ export function createStudioConsolePanel(opts = {}) {
       <div id="studioConsoleDragBar" style="height:28px;background:#202326;border-bottom:1px solid #303438;display:flex;align-items:center;justify-content:space-between;padding:0 12px;cursor:ns-resize;user-select:none;">
         <div style="display:flex;align-items:center;gap:8px;">
           <span id="studioConsoleTitleText" style="font-size:11.5px;font-weight:700;color:#8ab8b8;">${escapeHtml("Console Log")}</span>
-          <span id="studioConsoleCountBadge" style="font-size:10px;background:#303438;color:#a3a49b;padding:1px 6px;border-radius:4px;">0</span>
+          <span id="studioConsoleCountBadge" style="font-size:10px;background:#303438;color:#a3a49b;padding:1px 6px;border-radius:2px;">0</span>
         </div>
         <div style="display:flex;align-items:center;gap:4px;">
           <button class="btn console-filter-btn active" data-filter="ALL" style="padding:2px 7px;font-size:10.5px;">${escapeHtml("All")}</button>
@@ -256,7 +256,7 @@ export function createStudioConsolePanel(opts = {}) {
         <span id="studioConsoleExecStatus" style="font-size:10.5px;color:#a3a49b;line-height:1.35;"></span>
         <div style="display:flex;align-items:center;gap:6px;">
           <span style="font-size:11px;color:#8ab8b8;font-family:monospace;font-weight:700;">SDK&gt;</span>
-          <input id="v010ConsoleCmdInput" type="text" placeholder="quest.complete &lt;id&gt; | quest.reset &lt;id&gt; | quest.abandon &lt;id&gt; | quest.validate | vfs.reload | help" style="flex:1;background:#202326;border:1px solid #3b4044;color:#f0eee6;padding:3px 8px;border-radius:4px;font-size:11px;font-family:monospace;" />
+          <input id="v010ConsoleCmdInput" type="text" placeholder="quest.complete &lt;id&gt; | quest.reset &lt;id&gt; | quest.abandon &lt;id&gt; | quest.validate | vfs.reload | help" style="flex:1;background:#202326;border:1px solid #3b4044;color:#f0eee6;padding:3px 8px;border-radius:2px;font-size:11px;font-family:monospace;" />
           <button class="btn primary" id="btnConsoleCmdExec" style="padding:2px 10px;font-size:10.5px;">Execute</button>
           <button class="btn" id="btnConsoleHotReload" style="padding:2px 8px;font-size:10.5px;" title="Hot-Reload .db0 VFS and project state">Hot-Reload VFS</button>
         </div>

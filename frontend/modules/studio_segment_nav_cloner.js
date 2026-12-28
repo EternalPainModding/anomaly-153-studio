@@ -95,7 +95,7 @@ function ensureQuestItemClonerPanel() {
   panel.style.cssText = 'display:none;position:fixed;inset:0;z-index:100000;'
     + 'background:rgba(2,6,16,0.72);align-items:center;justify-content:center;';
   panel.innerHTML = `
-    <div style="background:#202326;border:1px solid #8ab8b8;border-radius:10px;
+    <div style="background:#202326;border:1px solid #8ab8b8;border-radius:2px;
                 padding:16px 18px;width:min(480px,92vw);color:#e9e7de;
                 display:flex;flex-direction:column;gap:8px;">
       <div style="font-weight:700;font-size:14px;color:#8ab8b8;">Quest Item Cloner</div>

@@ -202,7 +202,7 @@ export function renderGraphValidation(result) {
     if (sev && !mark) {
       mark = document.createElement("span");
       mark.className = "bp-validation-mark";
-      mark.style.cssText = "font-size:10px;font-weight:800;padding:1px 6px;border-radius:4px;white-space:nowrap;";
+      mark.style.cssText = "font-size:10px;font-weight:800;padding:1px 6px;border-radius:2px;white-space:nowrap;";
       el.querySelector(".bp-node-header")?.appendChild(mark);
     }
     if (mark) {

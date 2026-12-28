@@ -31,7 +31,7 @@ by shot. English (EN) only.
 |------|--------|----------------|
 | 0.1 | Launch `python3 backend/server.py`, open `http://127.0.0.1:8780`. | "Anomaly Studio v0.2 loads in your browser. Loopback only, session token protected." |
 | 0.2 | Click each of the six tabs in order: Story/Dialog/Quest, World, 3D Asset & OGF Viewer, LTX Config Editor, .db0 Export & Spawn Check, Handbook & Shortcuts. | "Six tabs: quest builder, 3D world editor, asset viewer, LTX editor, export, handbook." |
-| 0.3 | **Paths & Settings**: show Valid Anomaly path, Save & Mount VFS. | "Point the studio at your vanilla Anomaly 1.5.3 folder once." |
+| 0.3 | **Paths & Settings**: show Valid Anomaly path, Save & Validate All Paths. | "Point the studio at your vanilla Anomaly 1.5.3 folder once." |
 
 ## Clip 1 — Quest & dialog builder (~90 s)
 

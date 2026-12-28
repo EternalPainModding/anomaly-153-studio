@@ -33,7 +33,8 @@ Get the latest build from the [GitHub Releases page](https://github.com/EternalP
 1. Click **Paths & Settings** in the top bar.
 2. Select your **S.T.A.L.K.E.R. Anomaly 1.5.3** root folder (the folder that contains `db/` and `bin/`).
 3. *(Optional)* Select your **Mod Organizer 2 (MO2)** folder if you want to load active mods or export directly into your MO2 `mods/` folder.
-4. Click **Save & Mount VFS**. Anomaly Studio will immediately index the mounted `.db0` archives in the background.
+4. Click **Save & Validate All Paths**. Anomaly Studio will save your
+   paths and validate them.
 
 ### 3. First Steps in the Editor
 

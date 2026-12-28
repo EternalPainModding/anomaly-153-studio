@@ -115,7 +115,7 @@ Date of review: 27 Dec 2026. Branch: `experimental`.
 - **N3.** At the time of this review the release notes' test counts
   (1,770 tests, 1,600+) were historical claims from earlier rounds and
   were not re-run (docs-only milestone). The R1 re-verification above
-  re-ran the suite (1854 tests) and updated the release notes; the M5.1/M5.2
+  re-ran the suite (1950 tests) and updated the release notes; the M5.1/M5.2
   records remain historical live-engine/earlier-round evidence unless the
   R1 section says otherwise.
 - **N4.** The legacy `I18N.en` dictionary in `frontend/modules/i18n.js`
@@ -170,9 +170,9 @@ note below):
 
 The release-readiness gate was re-run on the current tree:
 
-- `python3 -m unittest discover -s tests` -> **Ran 1854 tests, OK
+- `python3 -m unittest discover -s tests` -> **Ran 1950 tests, OK
   (skipped=4)** (0 failed, 0 errors).
-- `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 547 tracked
+- `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 582 tracked
   files (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
   umlauts, 0 emojis in frontend, EternalPain credit verified).
 - `python3 cli/build_releases.py --check --linux-only --no-smoke` ->
@@ -190,7 +190,7 @@ The release-readiness gate was re-run on the current tree:
 - `docs/guides` re-checked: 10 Markdown files (8 guides + README + this
   report), no German umlauts/sharp s, no Cyrillic or German prose, and all
   internal `.md` links resolve. `docs/RELEASE_NOTES_v0.2.md` counts were
-  updated to this fresh run (1854 / 547) and its license links now point to
+  updated to this fresh run (1950 / 582) and its license links now point to
   `../LICENSE`, `../NOTICE` and `../CREDITS.md`.
 - No push, tag, or GitHub Release was created.
 

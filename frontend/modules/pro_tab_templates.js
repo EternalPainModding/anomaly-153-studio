@@ -48,13 +48,13 @@ export function createProTabTemplates() {
       <div class="viewport-container" style="position:relative;overflow:hidden;background:#202326;">
         <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:6px;padding:6px 12px;background:#1d2123;border-bottom:1px solid #303438;">
           <div id="qToolbarLeftCluster" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <span class="badge" id="qGraphBadge" style="background:#202326;border:1px solid #174b50;color:#8ab8b8;padding:4px 8px;border-radius:5px;font-size:11px;font-weight:600;">Quests / Dialogs: loading…</span>
+            <span class="badge" id="qGraphBadge" style="background:#202326;border:1px solid #174b50;color:#8ab8b8;padding:4px 8px;border-radius:2px;font-size:11px;font-weight:600;">Quests / Dialogs: loading…</span>
             <button class="btn" id="btnAddQuestNode" style="padding:4px 9px;font-size:11px;border-color:#3b4044;">+ New Node</button>
             <button class="btn" id="btnAddConditionNode" title="Add a Condition node: a condlist gate ({=functor(...)} / {+info}) that compiles into the wired quest cond_0 — not a task" style="padding:4px 9px;font-size:11px;border-color:#51583b;color:#a9b287;">+ Condition</button>
             <button class="btn" id="btnAddActionNode" title="Add an Action node: an effect list (%=functor(...)% / +info) that compiles into the wired quest on_complete/on_init — not a task" style="padding:4px 9px;font-size:11px;border-color:#51583b;color:#a9b287;">+ Action</button>
             <button class="btn" id="qValidationBadge" title="Live validation: softlocks, orphans, broken condlists, missing bound objects. Click to show/hide details + simulation order." style="padding:4px 9px;font-size:11px;border-color:#3b4044;color:#a3a49b;">Validation: …</button>
             <button class="btn" id="btnAutoLayoutGraph" title="Toggle between Compact S-Curve Flow and Left-to-Right Tree Layout (Undoable with Ctrl+Z)" style="padding:4px 9px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;background:rgba(138,184,184,0.1);">Auto-Layout (Tree / Flow)</button>
-            <label title="Snap node bubbles to the 24px canvas grid while dragging" style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:5px;background:#202326;border:1px solid #3b4044;color:#bdbcb2;font-size:11px;cursor:pointer;white-space:nowrap;">
+            <label title="Snap node bubbles to the 24px canvas grid while dragging" style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:2px;background:#202326;border:1px solid #3b4044;color:#bdbcb2;font-size:11px;cursor:pointer;white-space:nowrap;">
               <input type="checkbox" id="chkSnapGraphGrid" checked style="margin:0;accent-color:#8ab8b8;" />
               <span>Grid Snap (24px)</span>
             </label>
@@ -103,7 +103,7 @@ export function createProTabTemplates() {
            from the backend state (found / corrupt / none) so the
            author confirms what actually happens. -->
       <div id="qGraphResetModal" style="display:none;position:fixed;inset:0;background:rgba(5,8,15,0.82);z-index:9999;align-items:center;justify-content:center;padding:20px;">
-        <div style="background:#202326;border:1.5px solid #d29a86;border-radius:10px;max-width:560px;width:100%;padding:20px 24px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);">
+        <div style="background:#202326;border:1.5px solid #d29a86;border-radius:2px;max-width:560px;width:100%;padding:20px 24px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);">
           <h3 style="margin:0 0 10px 0;color:#d29a86;font-size:16px;">Reset saved graph?</h3>
           <div id="qGraphResetText" style="font-size:12.5px;line-height:1.6;color:#bdbcb2;"></div>
           <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:18px;">
@@ -143,24 +143,24 @@ export function createProTabTemplates() {
         <div class="inspector-body" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
           <label style="font-size:12px;">Effect Path:<input type="text" id="ptNameField" class="search-box" readonly style="margin-top:4px;"></label>
           <div style="font-size:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Max Particles:</span><input type="number" id="ptMaxInput" min="1" max="5000" step="1" value="220" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Max Particles:</span><input type="number" id="ptMaxInput" min="1" max="5000" step="1" value="220" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:2px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
             <input type="range" id="ptMaxSlider" min="1" max="1000" value="220" style="width:100%;">
           </div>
           <div style="font-size:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Emission Rate / sec:</span><input type="number" id="ptRateInput" min="1" max="2000" step="1" value="65" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Emission Rate / sec:</span><input type="number" id="ptRateInput" min="1" max="2000" step="1" value="65" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:2px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
             <input type="range" id="ptRateSlider" min="1" max="300" value="65" style="width:100%;">
           </div>
           <div style="font-size:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Velocity (m/s):</span><input type="number" id="ptSpeedInput" min="0.1" max="100" step="0.1" value="2.4" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Velocity (m/s):</span><input type="number" id="ptSpeedInput" min="0.1" max="100" step="0.1" value="2.4" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:2px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
             <input type="range" id="ptSpeedSlider" min="0.1" max="20" step="0.1" value="2.4" style="width:100%;">
           </div>
           <div style="font-size:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Particle Size:</span><input type="number" id="ptSizeInput" min="0.1" max="100" step="0.1" value="4.5" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Particle Size:</span><input type="number" id="ptSizeInput" min="0.1" max="100" step="0.1" value="4.5" style="width:72px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:2px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;"></div>
             <input type="range" id="ptSizeSlider" min="0.5" max="25" step="0.5" value="4.5" style="width:100%;">
           </div>
           <label style="font-size:12px;">Color / Glow:<input type="color" id="ptColorPicker" value="#8ab8b8" style="width:100%;height:34px;margin-top:4px;border:none;background:none;"></label>
           <div id="ptSaveStatus" style="font-size:12px;color:#a9b287;"></div>
-          <div id="ptPreviewNote" style="font-size:11px;color:#d6a055;background:#4a3a20;border:1px solid #d6a055;border-radius:6px;padding:7px;">Preview only: the emitter is a 2D canvas approximation and its parameters are guessed from the effect name, not read from particles.xr. Saving stores a local preset (exported as a JSON note) and does not change the game.</div>
+          <div id="ptPreviewNote" style="font-size:11px;color:#d6a055;background:#4a3a20;border:1px solid #d6a055;border-radius:2px;padding:7px;">Preview only: the emitter is a 2D canvas approximation and its parameters are guessed from the effect name, not read from particles.xr. Saving stores a local preset (exported as a JSON note) and does not change the game.</div>
         </div>
       </div>
     `;

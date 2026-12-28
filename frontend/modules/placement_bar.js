@@ -22,8 +22,9 @@ const TOPBAR_KEY_TO_PRESET = {
   "ak74": "wpn_ak74|dynamics\\weapons\\wpn_ak74\\wpn_ak74.ogf|weapon",
   "medusa": "af_medusa|dynamics\\artefacts\\af_medusa.ogf|artefact",
   "stash": "inv_backpack|dynamics\\equipments\\sumka1.ogf|stash",
-  // Toolbar-Quick-Presets (placePresetSelect in index.html) 1:1 abbilden,
-  // sonst platzierte der Place-Modus das Default-Preset statt der Auswahl.
+  /* Toolbar quick presets (placePresetSelect in index.html) mirror the
+   dropdown 1:1; otherwise Place mode would place the default preset
+   instead of the selection. */
   "stalker": "sim_default_stalker_0|actors/stalker_neutral/stalker_neutral_1.ogf|npc",
   "bandit": "sim_default_bandit_0|actors/stalker_bandit/stalker_bandit_1.ogf|npc",
   "boar": "boar_normal|monsters/boar/boar.ogf|mutant",
@@ -134,7 +135,7 @@ function inject3DPlacementBar() {
   inspBar.style.cssText = shellStyle;
   inspBar.innerHTML = `
           <div id="lblPlacedSelection" style="font-size:10.5px;color:#a3a49b;">No placed object selected. Use the left Outliner or viewport.</div>
-          <div id="lblPlacedScaleWarning" style="display:none;font-size:10.5px;color:#d6a055;border:1px solid #c58a3a;background:#4a3a20;border-radius:4px;padding:4px 6px;"></div>
+          <div id="lblPlacedScaleWarning" style="display:none;font-size:10.5px;color:#d6a055;border:1px solid #c58a3a;background:#4a3a20;border-radius:2px;padding:4px 6px;"></div>
           <label style="display:inline-flex;align-items:center;gap:5px;color:#a3a49b;cursor:pointer;font-size:11px;" title="Layer filter: non-matching placed objects are hidden in the 3D viewport (not deleted)">
             <input type="checkbox" id="chkPlacedHideFiltered"> Hide non-matching in 3D (layer filter)
           </label>
@@ -143,7 +144,7 @@ function inject3DPlacementBar() {
             <datalist id="dlPlacedGroups"></datalist>
             <button class="btn" id="btnSetPlacedGroup" style="padding:4px 8px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;" title="Assign all selected placed objects to this group (persisted, atomic; empty = ungrouped). New placements also use it.">Set Group</button>
           </div>
-          <details id="placedMultiEdit" style="border:1px solid #174b50;border-radius:6px;padding:8px;margin-top:6px;background:#1d2123;">
+          <details id="placedMultiEdit" style="border:1px solid #174b50;border-radius:2px;padding:8px;margin-top:6px;background:#1d2123;">
             <summary style="cursor:pointer;color:#8ab8b8;font-size:11px;font-weight:600;">Multi-edit (collapsed)</summary>
             <div style="display:grid;grid-template-columns:auto 1fr 1fr 1fr auto;gap:5px;align-items:center;" title="Move all selected placed objects by this delta in metres (atomic, one undo step; locked groups refuse). Duplicate uses the same Δ fields as copy offset.">
               <span style="font-size:10.5px;color:#a3a49b;">Move Δ</span>
@@ -190,7 +191,7 @@ function inject3DPlacementBar() {
             <button class="btn" id="btnShowAllPlaced" style="padding:4px 8px;font-size:11px;" title="Show all placed objects on this level in 3D again (clears per-object hide; group hide below is separate). Editor only, one undo step.">Show All</button>
           </div>
           <div id="lblPlacedHiddenCount" style="display:none;font-size:10.5px;color:#a3a49b;"></div>
-          <div id="placedGroupStateBox" style="border:1px solid #174b50;background:#1d2123;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
+          <div id="placedGroupStateBox" style="border:1px solid #174b50;background:#1d2123;border-radius:2px;padding:7px;display:flex;flex-direction:column;gap:5px;">
             <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Group visibility / lock (editor only)</div>
             <div id="lblPlacedGroupStateTarget" style="font-size:10.5px;color:#a3a49b;">Pick a group in the left group filter to hide or lock it. Hidden/locked objects still export.</div>
             <div style="display:flex;gap:12px;flex-wrap:wrap;">
@@ -202,7 +203,7 @@ function inject3DPlacementBar() {
               </label>
             </div>
           </div>
-          <div id="placedQuestBindBox" style="border:1px solid #c58a3a;background:#1d2123;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
+          <div id="placedQuestBindBox" style="border:1px solid #c58a3a;background:#1d2123;border-radius:2px;padding:7px;display:flex;flex-direction:column;gap:5px;">
             <div style="font-size:11px;font-weight:700;color:#d6a055;">Quest Binding (selected object / spawn)</div>
             <div id="placedQuestBindStatus" style="font-size:11px;color:#bdbcb2;">Select a placed object or spawn to see bound quests.</div>
             <div style="display:flex;gap:5px;">
@@ -216,7 +217,7 @@ function inject3DPlacementBar() {
             <button class="btn primary" id="btnLuaPlacerSim3D" style="padding:5px 8px;font-size:11px;background:#3e4630;border-color:#7d8a5f;color:#e9e7de;font-weight:700;" title="Compile placed 3D objects to Lua .script and run ALife VM spawn simulation">Lua Placer: Build &amp; Simulate ALife (.script)</button>
             <button class="btn" id="btnOpenLuaPlacerCode3D" style="padding:5px 8px;font-size:11px;border-color:#8ab8b8;color:#a9c8c4;" title="Open generated Lua spawn script in Project Manager">View Lua</button>
           </div>
-          <div id="lblLuaPlacerStatus3D" style="font-size:10.5px;color:#a9b287;font-family:monospace;display:none;padding:4px 6px;background:#2e3527;border:1px solid #51583b;border-radius:4px;"></div>
+          <div id="lblLuaPlacerStatus3D" style="font-size:10.5px;color:#a9b287;font-family:monospace;display:none;padding:4px 6px;background:#2e3527;border:1px solid #51583b;border-radius:2px;"></div>
         `;
   inspBody.insertBefore(inspBar, inspBody.children[1] || inspBody.firstChild);
 

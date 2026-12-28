@@ -71,9 +71,9 @@ verification evidence recorded during their rounds.
 | M1.2 — Play-in-engine safe path & settings hygiene | Play-in-engine uses the configured install path and stages into an isolated test mod folder; empty settings paths no longer default to CWD; no side-effect directory creation on GET routes. | Done |
 | M1.3 — DB0 VFS, typechecker & quest-item-cloner hardening | CRC32 verification and tight archive globbing in the VFS, bounded `gamedata_dir` scanning, hardened quest-item cloner against malformed input and cross-project collisions; tests added. | Done |
 | M1.4 — 3D viewport & transform gizmo bugfixes | Fixed selection Z-fighting/flicker, gizmo rollback and lock guards, spawn undo/redo model disposal, mid-drag re-attach, normal alignment, scale axes and non-drag change events. | Done |
-| M2.1 — `v010_core_service.py` strangler split | Decomposed the core service into focused modules (`console_log`, `autosave_service`, `placement_actions`, `spawn_check_service`, `export_service`, `quest_validation_service`, `debug_console_service`) under ~400–500 lines, with a backward-compatible facade. | Done |
+| M2.1 — `v010_core_service.py` strangler split | Decomposed the core service into focused modules (`console_log`, `autosave_service`, `placement_actions`, `spawn_check_service`, `export_service`, `quest_validation_service`, `debug_console_service`) — most under 500 lines — with a backward-compatible facade. | Done |
 | M2.2 — `server.py` route-module split | Extracted route groups (VFS/level, placement, quest/dialog, assets/OGF/DDS, LTX/DLTX, export/preflight, settings/projects, diagnostics) into cohesive handlers with uniform JSON error handling and live delegation. | Done |
-| M2.3 — Frontend monolith splits into ES modules | Split `index.html`, `studio_pro_tabs.js`, and `studio_v010_alpha.js` into plain ES modules served with no build step; shared store for project state, selection, undo/redo and notifications; legacy shells delegate live. | Done |
+| M2.3 — Frontend monolith splits into ES modules | Split the monolith functionality into plain ES modules (shared store, tab workspaces, panels); `index.html`, `studio_pro_tabs.js`, and `studio_v010_alpha.js` remain thin classic shells that delegate live to those modules; shared store for project state, selection, undo/redo and notifications. | Done |
 | M2.4 — Unified project state, reference index & crash-safe undo/redo | Atomic project switching with switch-epoch guards, crash-safe autosave (temp-file + `fsync` + atomic replace), per-project undo/redo, and config/VFS reference-index invalidation on switch/settings/LTX override. | Done |
 | M3.1 — Quest/dialog builder end-to-end coherence | Wired reference checks, softlock/syntax simulation, custom/resettable graphs, the 3D map target picker (`LVID`/`GVID`), Quest-Item-Cloner, and story/campaign presets into one workflow. | Done |
 | M3.2 — World & Eden placement end-to-end coherence | Searchable outliner, slim mode toolbar, contextual inspector, CFORM/AI snapping, placed-object groups (persisted hide/lock, multi-assign), reliable `alife_create` Lua + LTX spawn generation, and Tab 1 target-picking round-trip. | Done |
@@ -186,9 +186,9 @@ narration) for optional demo clips; no video was recorded in this environment.
 
 ## Verification (fresh runs on the `experimental` tree, this round)
 
-- `python3 -m unittest discover -s tests` → **1854 tests ran, OK (skipped=4)**
+- `python3 -m unittest discover -s tests` → **1950 tests ran, OK (skipped=4)**
   (0 failed, 0 errors).
-- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (547 tracked files
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (582 tracked files
   verified; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
   umlauts, 0 emojis in frontend, credit verified). Windows release verification
   runs natively in GitHub Actions CI

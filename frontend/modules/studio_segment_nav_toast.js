@@ -28,7 +28,7 @@ window.showStudioToast = function (msg, bodyOrIsError, maybeIsError) {
   if (!box) {
     box = document.createElement("div");
     box.id = "studioNonBlockingToast";
-    box.style.cssText = "position:fixed;bottom:22px;right:22px;max-width:520px;padding:12px 18px;border-radius:8px;font-family:monospace;font-size:12px;line-height:1.45;z-index:99999;box-shadow:0 8px 24px rgba(0,0,0,0.65);transition:opacity 0.25s;pointer-events:none;white-space:pre-wrap;";
+    box.style.cssText = "position:fixed;bottom:22px;right:22px;max-width:520px;padding:12px 18px;border-radius:2px;font-family:monospace;font-size:12px;line-height:1.45;z-index:99999;box-shadow:0 8px 24px rgba(0,0,0,0.65);transition:opacity 0.25s;pointer-events:none;white-space:pre-wrap;";
     document.body.appendChild(box);
   }
   box.style.background = isError ? "rgba(65,18,18,0.95)" : "rgba(16,38,28,0.95)";

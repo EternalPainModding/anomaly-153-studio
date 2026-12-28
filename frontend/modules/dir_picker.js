@@ -72,7 +72,7 @@ export function createStudioDirPicker(opts = {}) {
     r.appendChild(tag);
     r.style.cssText =
       "display:flex;justify-content:space-between;align-items:center;"
-      + "padding:5px 8px;border-radius:4px;cursor:pointer;"
+      + "padding:5px 8px;border-radius:2px;cursor:pointer;"
       + "background:#202326;border:1px solid #303438;font-size:12px;";
     if (onChoose) r.addEventListener("click", () => onChoose(sd.path || ""));
     return r;
@@ -102,7 +102,7 @@ export function createStudioDirPicker(opts = {}) {
     const box = doc.createElement("div");
     box.style.cssText =
       "width:520px;max-width:95vw;background:#1d2123;border:1px solid #8a4a3a;"
-      + "border-radius:10px;padding:16px;color:#d29a86;font-size:13px;";
+      + "border-radius:2px;padding:16px;color:#d29a86;font-size:13px;";
     const head = doc.createElement("strong");
     head.textContent = `Folder list could not be loaded: ${msg}`;
     box.appendChild(head);
@@ -130,7 +130,7 @@ export function createStudioDirPicker(opts = {}) {
     const container = doc.createElement("div");
     container.style.cssText =
       "width:680px;max-width:95vw;max-height:85vh;background:#1d2123;"
-      + "border:1px solid #8ab8b8;border-radius:10px;padding:16px;"
+      + "border:1px solid #8ab8b8;border-radius:2px;padding:16px;"
       + "color:#e9e7de;display:flex;flex-direction:column;gap:10px;"
       + "box-shadow:0 20px 50px rgba(0,0,0,0.9);";
 
@@ -179,7 +179,7 @@ export function createStudioDirPicker(opts = {}) {
     const list = doc.createElement("div");
     list.style.cssText =
       "flex:1;min-height:240px;max-height:360px;overflow-y:auto;"
-      + "background:#202326;border:1px solid #303438;border-radius:6px;"
+      + "background:#202326;border:1px solid #303438;border-radius:2px;"
       + "padding:6px;display:flex;flex-direction:column;gap:3px;";
     if (subdirs.length === 0) {
       const empty = doc.createElement("div");

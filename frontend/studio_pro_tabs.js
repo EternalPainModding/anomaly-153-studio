@@ -271,7 +271,7 @@
     const drawer = document.createElement("div");
     drawer.id = "landscapeDrawer";
     drawer.classList.add("studio-lab-stub");
-    drawer.style.cssText = "display:none;position:absolute;top:12px;left:12px;width:340px;max-height:calc(100% - 24px);overflow-y:auto;background:rgba(15,23,42,0.95);border:1.5px solid #174b50;border-radius:8px;padding:12px;z-index:35;color:#e9e7de;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,0.75);";
+    drawer.style.cssText = "display:none;position:absolute;top:12px;left:12px;width:340px;max-height:calc(100% - 24px);overflow-y:auto;background:rgba(15,23,42,0.95);border:1.5px solid #174b50;border-radius:2px;padding:12px;z-index:35;color:#e9e7de;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,0.75);";
     drawer.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
         <span style="font-weight:700;color:#8ab8b8;font-size:13px;">3D Landscape & Heightmap Tools</span>
@@ -279,7 +279,7 @@
       </div>
 
       <!-- 1. OpenTopoMap & Real-World DEM GPS Import -->
-      <div style="background:#1d2123;border:1px solid #303438;border-radius:6px;padding:9px;margin-bottom:9px;">
+      <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:9px;margin-bottom:9px;">
         <div style="font-weight:700;color:#a9b287;font-size:11px;margin-bottom:5px;">1. Real-World OpenTopoMap + DEM Import</div>
         <select id="lsGpsPreset" class="search-box" style="margin-bottom:5px;font-size:11px;">
           <option value="pripyat_center">Pripyat City Center & Ferris Wheel (51.406°N, 30.057°E)</option>
@@ -298,7 +298,7 @@
       </div>
 
       <!-- 2. File Heightmap Import (.png, 16-bit .raw/.r16, NASA SRTM .hgt, GeoTIFF .tif) -->
-      <div style="background:#1d2123;border:1px solid #303438;border-radius:6px;padding:9px;margin-bottom:9px;">
+      <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:9px;margin-bottom:9px;">
         <div style="font-weight:700;color:#8ab8b8;font-size:11px;margin-bottom:5px;">2. Import Heightmap File</div>
         <div style="font-size:10px;color:#a3a49b;margin-bottom:5px;">Supported: <code>.png</code> (8/16-Bit), <code>.raw/.r16</code> (World Machine / Gaea / UE5), <code>.hgt</code> (NASA SRTM), <code>.tif/.tiff</code> (GeoTIFF)</div>
         <input type="file" id="lsHeightmapFile" accept=".png,.raw,.r16,.hgt,.tif,.tiff,.jpg,.webp" style="font-size:11px;width:100%;margin-bottom:5px;">
@@ -310,7 +310,7 @@
       </div>
 
       <!-- 3. 3D Sculpting Brushes -->
-      <div style="background:#1d2123;border:1px solid #303438;border-radius:6px;padding:9px;margin-bottom:9px;">
+      <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:9px;margin-bottom:9px;">
         <div style="font-weight:700;color:#c58a3a;font-size:11px;margin-bottom:5px;">3. 3D Sculpting Brushes (Paint in Viewport)</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px;">
           <button class="btn" id="btnBrushRaise" style="font-size:11px;padding:5px;">Raise</button>
@@ -321,14 +321,14 @@
         <div style="font-size:11px;margin-bottom:6px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
             <span>Brush Radius (m):</span>
-            <input type="number" id="lsRadInput" min="0.5" max="500" step="0.5" value="22" style="width:68px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;">
+            <input type="number" id="lsRadInput" min="0.5" max="500" step="0.5" value="22" style="width:68px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:2px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;">
           </div>
           <input type="range" id="lsRadSlider" min="1" max="120" step="0.5" value="22" style="width:100%;">
         </div>
         <div style="font-size:11px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
             <span>Strength (m):</span>
-            <input type="number" id="lsStrInput" min="0.1" max="100" step="0.1" value="2.0" style="width:68px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;">
+            <input type="number" id="lsStrInput" min="0.1" max="100" step="0.1" value="2.0" style="width:68px;background:#1d2123;color:#8ab8b8;border:1px solid #3b4044;border-radius:2px;padding:2px 5px;font-size:11px;font-weight:700;text-align:right;">
           </div>
           <input type="range" id="lsStrSlider" min="0.1" max="20.0" step="0.1" value="2.0" style="width:100%;">
         </div>
@@ -343,7 +343,7 @@
     // Ehrlich deaktiviert: alle Landscape-Endpoints antworten in diesem
     // Build mit 503 FEATURE_UNAVAILABLE. Keine Fake-Erfolge/Zahlen.
     const lsNote = document.createElement("div");
-    lsNote.style.cssText = "background:#5b332a;border:1px solid #8a4a3a;border-radius:6px;padding:8px 10px;font-size:11px;color:#d29a86;margin-bottom:9px;";
+    lsNote.style.cssText = "background:#5b332a;border:1px solid #8a4a3a;border-radius:2px;padding:8px 10px;font-size:11px;color:#d29a86;margin-bottom:9px;";
     lsNote.textContent = "Landscape tools are not in this build (backend module missing, HTTP 503). Controls are disabled.";
     drawer.insertBefore(lsNote, drawer.children[1] || null);
     drawer.querySelectorAll("button, input, select").forEach((el) => {

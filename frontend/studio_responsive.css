@@ -111,7 +111,7 @@ header {
   width: 260px;
   background: rgba(17, 24, 38, 0.96);
   border: 1.5px solid #174b50;
-  border-radius: 8px;
+  border-radius:2px;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.65);
   color: #e9e7de;
   font-size: 12px;
@@ -129,7 +129,7 @@ header {
 }
 .bp-node-header {
   padding: 7px 10px;
-  border-radius: 6px 6px 0 0;
+  border-radius:2px 2px 0 0;
   font-weight: 700;
   font-size: 12px;
   display: flex;
@@ -153,7 +153,7 @@ header {
 .bp-pin {
   width: 11px;
   height: 11px;
-  border-radius: 50%;
+  border-radius:2px;
   border: 2px solid #8ab8b8;
   background: #1d2123;
   cursor: crosshair;
@@ -179,7 +179,7 @@ textarea.search-box, input.search-box {
   background: #202326 !important;
   color: #e9e7de !important;
   border: 1px solid #3b4044 !important;
-  border-radius: 4px;
+  border-radius:2px;
   padding: 6px 8px;
   font-size: 12px;
   box-sizing: border-box;
@@ -241,7 +241,7 @@ textarea.search-box {
   background-color: #202326 !important;
   color: #f0eee6 !important;
   border: 1px solid #3d4a4a !important;
-  border-radius: 5px !important;
+  border-radius:2px !important;
   font-size: 13px !important;
   font-weight: 500 !important;
   line-height: 1.4 !important;
@@ -349,7 +349,7 @@ textarea::placeholder {
 }
 ::-webkit-scrollbar-thumb {
   background: #2e4445;
-  border-radius: 4px;
+  border-radius:2px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #4d625f;

@@ -70,7 +70,7 @@ export async function initApp() {
     const mapCanvas = document.getElementById('mapCanvas');
     if (mapCanvas) {
       mapCanvas.innerHTML = `
-        <div class="stat-card" style="margin:12px;padding:14px;border:1px solid var(--border);border-radius:6px;background:#292d30;">
+        <div class="stat-card" style="margin:12px;padding:14px;border:1px solid var(--border);border-radius:2px;background:#292d30;">
           <div style="font-weight:700;margin-bottom:6px;color:var(--accent);">3D map viewport unavailable</div>
           <div style="color:var(--text-muted);font-size:12px;line-height:1.55;">
             WebGL initialization failed (${escapeHtml(String((e && e.message) || e))}).

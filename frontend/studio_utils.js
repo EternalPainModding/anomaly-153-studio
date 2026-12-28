@@ -234,7 +234,7 @@
       box.setAttribute("role", "alertdialog");
       box.setAttribute("aria-modal", "true");
       box.style.cssText = "background:#202326;border:1px solid #b96a55;"
-        + "border-radius:10px;padding:16px 18px;width:min(480px,92vw);"
+        + "border-radius:2px;padding:16px 18px;width:min(480px,92vw);"
         + "color:#e9e7de;display:flex;flex-direction:column;gap:10px;";
       const title = document.createElement("div");
       title.id = "studioConfirmTitle";

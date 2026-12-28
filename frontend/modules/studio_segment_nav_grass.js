@@ -220,7 +220,7 @@ export function injectGrassToggleUI() {
     btn.id = "btnToggleRealGrassTex";
     btn.type = "button";
     btn.className = "btn";
-    btn.style.cssText = "padding:5px 10px;background:#3b4044;color:#f0eee6;border:1px solid #777873;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600;";
+    btn.style.cssText = "padding:5px 10px;background:#3b4044;color:#f0eee6;border:1px solid #777873;border-radius:2px;cursor:pointer;font-size:12px;font-weight:600;";
     btn.innerHTML = "3D Grass (level.details): OFF";
     btn.title = "Toggle 3D grass instances from level.details. The terrain texture (splat) does not change.";
     btn.onclick = () => toggleRealTexturesAndGrass();

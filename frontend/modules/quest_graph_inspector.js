@@ -81,7 +81,7 @@ export function renderKindNodeInspector(n, body) {
       <textarea id="qiKindExpr" class="search-box" rows="2" style="margin-top:3px;font-family:monospace;font-size:11px;">${escapeHtml(n[exprField] || "")}</textarea>
     </label>
     <div id="qiKindExprStatus" style="font-size:11px;color:#a3a49b;"></div>
-    <div style="background:#1d2123;border:1px solid #174b50;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+    <div style="background:#1d2123;border:1px solid #174b50;border-radius:2px;padding:8px;display:flex;flex-direction:column;gap:5px;">
       <div style="font-size:11px;font-weight:700;color:${color};">Compiled into quest fields</div>
       <div id="qiKindCompiled" style="font-size:11px;color:#bdbcb2;font-family:monospace;">${
         compiledInto.length
@@ -94,10 +94,10 @@ export function renderKindNodeInspector(n, body) {
         ? "Event flow quest → Condition → quest compiles {+quest_done} + this gate into the target cond_0. Disconnecting retracts exactly these tokens."
         : "Event flow quest → Action → quest compiles these effects into the first quest on_complete and {+quest_done} into the target cond_0. Without a predecessor quest, effects go to the target on_init."}</div>
     </div>
-    <div style="background:#1d2123;border:1px solid #174b50;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+    <div style="background:#1d2123;border:1px solid #174b50;border-radius:2px;padding:8px;display:flex;flex-direction:column;gap:5px;">
       <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Wires</div>
       <div style="font-size:11px;color:#bdbcb2;">In: ${incoming.length ? incoming.map((e) => escapeHtml(e.from)).join(", ") : "None"} · Out: ${
-        outgoing.length ? outgoing.map((e) => { const pt = edgePinType(e); return `<span class="bp-unlink-pill" data-target="${escapeHtml(e.to)}" data-pin-type="${pt}" title="Click to disconnect ${pt} wire ${escapeHtml(n.id)} -> ${escapeHtml(e.to)}" style="display:inline-flex;align-items:center;gap:4px;background:#303438;border:1px solid #3b4044;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e9e7de;font-family:monospace;font-size:11px;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${QUEST_PIN_TYPES[pt].color};"></span>${escapeHtml(e.to)} <b style="color:#d29a86;">x</b></span>`; }).join("") : "None"}</div>
+        outgoing.length ? outgoing.map((e) => { const pt = edgePinType(e); return `<span class="bp-unlink-pill" data-target="${escapeHtml(e.to)}" data-pin-type="${pt}" title="Click to disconnect ${pt} wire ${escapeHtml(n.id)} -> ${escapeHtml(e.to)}" style="display:inline-flex;align-items:center;gap:4px;background:#303438;border:1px solid #3b4044;padding:2px 6px;border-radius:2px;margin-right:4px;cursor:pointer;color:#e9e7de;font-family:monospace;font-size:11px;"><span style="display:inline-block;width:7px;height:7px;border-radius:2px;background:${QUEST_PIN_TYPES[pt].color};"></span>${escapeHtml(e.to)} <b style="color:#d29a86;">x</b></span>`; }).join("") : "None"}</div>
       <div style="display:flex;gap:5px;">
         <select id="qiNextQuestSelect" class="search-box" style="flex:1;font-size:11px;padding:4px;">
           <option value="">-- Connect OUT to node (IN) --</option>
@@ -229,10 +229,10 @@ export async function selectBlueprintNode(n) {
       <div style="font-size:11px;font-weight:700;color:#8ab8b8;text-transform:uppercase;letter-spacing:0.05em;">
         Dialog Phrase Inspector (${escapeHtml(n.file || "dialogs.xml")})
       </div>
-      <div style="background:#202326;border:1px solid #8ab8b8;border-radius:6px;padding:9px;display:flex;flex-direction:column;gap:7px;">
+      <div style="background:#202326;border:1px solid #8ab8b8;border-radius:2px;padding:9px;display:flex;flex-direction:column;gap:7px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <span style="font-size:11.5px;font-weight:700;color:#e9e7de;">Phrase ID: <code>${escapeHtml(n.id)}</code> (#${escapeHtml(phrNum)})</span>
-          <span style="font-size:10.5px;padding:2px 7px;border-radius:4px;background:#174b50;color:#a9b287;border:1px solid #8ab8b8;">${phrNum === "0" ? "Entry Phrase" : "Dialog Line"}</span>
+          <span style="font-size:10.5px;padding:2px 7px;border-radius:2px;background:#174b50;color:#a9b287;border:1px solid #8ab8b8;">${phrNum === "0" ? "Entry Phrase" : "Dialog Line"}</span>
         </div>
         <div style="font-size:11px;color:#a3a49b;">String Table ID: <code>${escapeHtml(n.title_id || "(inline)")}</code></div>
       </div>
@@ -241,10 +241,10 @@ export async function selectBlueprintNode(n) {
         <textarea id="qiDescrEn" class="search-box" rows="4" placeholder="Enter English dialogue line..." style="margin-top:4px;font-family:inherit;">${escapeHtml(n.descr_text || n.descr_en || n.title_text || "")}</textarea>
       </label>
 
-      <div style="background:#1d2123;border:1px solid #174b50;border-radius:6px;padding:9px;display:flex;flex-direction:column;gap:6px;">
+      <div style="background:#1d2123;border:1px solid #174b50;border-radius:2px;padding:9px;display:flex;flex-direction:column;gap:6px;">
         <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Next Phrase Links (OUT -> IN)</div>
         <div style="font-size:11px;color:#bdbcb2;">
-          Connected Next Phrases: ${outgoing.length ? outgoing.map((t) => `<span class="bp-unlink-pill" data-target="${escapeHtml(t)}" title="Click to disconnect ${escapeHtml(n.id)} -> ${escapeHtml(t)}" style="display:inline-flex;align-items:center;gap:4px;background:#303438;border:1px solid #3b4044;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e9e7de;font-family:monospace;font-size:11px;">${escapeHtml(t)} <b style="color:#d29a86;">x</b></span>`).join("") : "<span style='color:#777873;'>None (End of branch)</span>"}
+          Connected Next Phrases: ${outgoing.length ? outgoing.map((t) => `<span class="bp-unlink-pill" data-target="${escapeHtml(t)}" title="Click to disconnect ${escapeHtml(n.id)} -> ${escapeHtml(t)}" style="display:inline-flex;align-items:center;gap:4px;background:#303438;border:1px solid #3b4044;padding:2px 6px;border-radius:2px;margin-right:4px;cursor:pointer;color:#e9e7de;font-family:monospace;font-size:11px;">${escapeHtml(t)} <b style="color:#d29a86;">x</b></span>`).join("") : "<span style='color:#777873;'>None (End of branch)</span>"}
         </div>
         <div style="display:flex;gap:5px;">
           <select id="qiNextQuestSelect" class="search-box" style="flex:1;font-size:11px;padding:4px;">
@@ -366,7 +366,7 @@ export async function selectBlueprintNode(n) {
       Quest / Campaign Node Inspector
     </div>
 
-    <div style="background:#202326;border:1px solid #174b50;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;">
+    <div style="background:#202326;border:1px solid #174b50;border-radius:2px;padding:8px;display:flex;flex-direction:column;gap:6px;">
       <div style="font-size:11px;font-weight:700;color:#8ab8b8;">1. Quest Template (Select or Save Own)</div>
       <div style="display:flex;gap:5px;">
         <select id="qiTemplateSelect" class="search-box" style="flex:1;font-size:11px;padding:4px 6px;">
@@ -381,7 +381,7 @@ export async function selectBlueprintNode(n) {
       </div>
     </div>
 
-    <div style="background:#202326;border:1px solid #3b4044;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;">
+    <div style="background:#202326;border:1px solid #3b4044;border-radius:2px;padding:8px;display:flex;flex-direction:column;gap:6px;">
       <div style="font-size:11px;font-weight:700;color:#51583b;">2. Visual Quest Builder (Pick from List OR Type Custom ID)</div>
 
       <label style="font-size:11px;color:#bdbcb2;">Quest Pattern / Type:
@@ -419,7 +419,7 @@ export async function selectBlueprintNode(n) {
         </label>
       </div>
 
-      <div style="background:#202326;border:1px solid #174b50;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
+      <div style="background:#202326;border:1px solid #174b50;border-radius:2px;padding:7px;display:flex;flex-direction:column;gap:5px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <span style="font-size:10.5px;font-weight:700;color:#d6a055;">3D World Coordinates (X, Y, Z) & Spawn Placement</span>
           <span id="qiSpawnLvGvBadge" style="font-size:10px;font-family:monospace;color:#8ab8b8;">${n.spawn_lvid !== undefined ? `LVID ${n.spawn_lvid} | GVID ${n.spawn_gvid}` : "Auto C-Ray / AI Grid"}</span>
@@ -485,11 +485,11 @@ export async function selectBlueprintNode(n) {
       <label style="font-size:12px;">On Complete (Reward / Info Portion — Auto-generated or Manual):
         <textarea id="qiOnComplete" class="search-box" rows="2" style="margin-top:3px;font-family:monospace;font-size:11px;">${escapeHtml(n.on_complete || "")}</textarea>
       </label>
-      <div style="background:#1d2123;border:1px solid #174b50;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+      <div style="background:#1d2123;border:1px solid #174b50;border-radius:2px;padding:8px;display:flex;flex-direction:column;gap:5px;">
         <div style="font-size:11px;font-weight:700;color:#8ab8b8;">Connect Quest Chain (typed pins)</div>
         <div style="font-size:10.5px;color:#a3a49b;">Drag pin to pin (or click, then click): <b style="color:#c58a3a;">Ev</b> Event = info-portion chain, <b style="color:#a9b287;">Co</b> Condition = condlist gate, <b style="color:#a9b287;">Ac</b> Action = give_task effect. Only same-type pins connect.</div>
         <div style="font-size:11px;color:#bdbcb2;">
-          Connected: ${(state.currentGraph.edges || []).filter((e) => e.from === n.id).map((e) => { const pt = e.pin_type || (e.label === "give_task" ? "action" : "event"); return `<span class="bp-unlink-pill" data-target="${escapeHtml(e.to)}" data-pin-type="${pt}" title="Click to disconnect ${pt} wire ${escapeHtml(n.id)} -> ${escapeHtml(e.to)}" style="display:inline-flex;align-items:center;gap:4px;background:#303438;border:1px solid #3b4044;padding:2px 6px;border-radius:4px;margin-right:4px;cursor:pointer;color:#e9e7de;font-family:monospace;font-size:11px;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${QUEST_PIN_TYPES[pt].color};"></span>${escapeHtml(e.to)} <b style="color:#d29a86;">x</b></span>`; }).join("") || "<span style='color:#777873;'>None</span>"}
+          Connected: ${(state.currentGraph.edges || []).filter((e) => e.from === n.id).map((e) => { const pt = e.pin_type || (e.label === "give_task" ? "action" : "event"); return `<span class="bp-unlink-pill" data-target="${escapeHtml(e.to)}" data-pin-type="${pt}" title="Click to disconnect ${pt} wire ${escapeHtml(n.id)} -> ${escapeHtml(e.to)}" style="display:inline-flex;align-items:center;gap:4px;background:#303438;border:1px solid #3b4044;padding:2px 6px;border-radius:2px;margin-right:4px;cursor:pointer;color:#e9e7de;font-family:monospace;font-size:11px;"><span style="display:inline-block;width:7px;height:7px;border-radius:2px;background:${QUEST_PIN_TYPES[pt].color};"></span>${escapeHtml(e.to)} <b style="color:#d29a86;">x</b></span>`; }).join("") || "<span style='color:#777873;'>None</span>"}
         </div>
         <div style="display:flex;gap:5px;">
           <select id="qiNextQuestSelect" class="search-box" style="flex:1;font-size:11px;padding:4px;">
@@ -504,7 +504,7 @@ export async function selectBlueprintNode(n) {
           <button class="btn" id="btnLinkNextQuest" style="padding:4px 9px;font-size:11px;border-color:#8ab8b8;color:#8ab8b8;white-space:nowrap;">Link</button>
         </div>
       </div>
-      <div style="background:#1d2123;border:1px solid #c58a3a;border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+      <div style="background:#1d2123;border:1px solid #c58a3a;border-radius:2px;padding:8px;display:flex;flex-direction:column;gap:5px;">
         <div style="font-size:11px;font-weight:700;color:#d6a055;">Bind to Placed Object / NPC / Place (3D Editor)</div>
         <div style="font-size:10.5px;color:#a3a49b;">Binding fills giver / smart terrain / item from the object and is live-validated: deleting the object flags this node immediately.${boundPlaced.length || boundSpawns.length ? "" : " No placed objects or level spawns loaded yet — place something in the 3D tab first."}${boundSpawnNote}</div>
         <select id="qiBoundObject" class="search-box" style="font-size:11px;padding:4px;">
@@ -892,7 +892,7 @@ export function renderLoadscreenTipsList() {
   grid.innerHTML = filtered
     .map(
       (t) => `
-    <div class="tip-card" data-tid="${escapeHtml(t.id)}" style="background:#202326;border:1px solid #292d30;border-radius:6px;padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+    <div class="tip-card" data-tid="${escapeHtml(t.id)}" style="background:#202326;border:1px solid #292d30;border-radius:2px;padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;">
       <div style="flex:1;">
         <div style="font-weight:700;font-size:12px;color:#a9b287;margin-bottom:3px;">${escapeHtml(t.id)}</div>
         <div style="font-size:13px;color:#e9e7de;">${escapeHtml(t.eng)}</div>

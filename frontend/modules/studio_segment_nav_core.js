@@ -73,7 +73,7 @@ function injectSegmentStyles() {
       gap: 3px;
       background: #202326;
       border: 1px solid #174b50;
-      border-radius: 6px;
+      border-radius:2px;
       padding: 2px;
       margin-right: 8px;
     }
@@ -82,7 +82,7 @@ function injectSegmentStyles() {
       color: #bdbcb2;
       border: 1px solid transparent;
       padding: 5px 10px;
-      border-radius: 4px;
+      border-radius:2px;
       cursor: pointer;
       font-size: 11.5px;
       font-weight: 700;
@@ -138,7 +138,7 @@ function injectSegmentStyles() {
       color: #a9b287;
       cursor: pointer;
       padding: 4px 8px;
-      border-radius: 4px;
+      border-radius:2px;
       background: rgba(66, 200, 122, 0.1);
       border: 1px solid rgba(66, 200, 122, 0.3);
     }
@@ -153,7 +153,7 @@ function injectSegmentStyles() {
       border: 1px solid #c58a3a;
       border-left: 4px solid #c58a3a;
       padding: 10px 14px;
-      border-radius: 6px;
+      border-radius:2px;
       font-size: 12px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
     }
@@ -320,7 +320,7 @@ function ensureQuestToolbarControls() {
   if (!document.getElementById('chkQuestAutoStart')) {
     const lbl = document.createElement('label');
     lbl.title = 'Starts the quest immediately after game load for rapid in-game testing';
-    lbl.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:5px;background:#202326;border:1px solid #3b4044;color:#bdbcb2;font-size:11px;cursor:pointer;white-space:nowrap;';
+    lbl.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:2px;background:#202326;border:1px solid #3b4044;color:#bdbcb2;font-size:11px;cursor:pointer;white-space:nowrap;';
     lbl.innerHTML = `
       <input type="checkbox" id="chkQuestAutoStart" checked style="margin:0;accent-color:#8ab8b8;" />
       <span>Auto-Start</span>

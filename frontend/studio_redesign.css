@@ -1,5 +1,5 @@
 /* Anomaly Studio — UI redesign layer (2026-12-20)
-   Zone palette: Graphit/Beton/Oliv/Petrol/Amber (Nils, 2026-12-20).
+   Zone palette: Graphite/Concrete/Olive/Petrol/Amber (Nils, 2026-12-20).
    Loaded last. Rollback: remove this file + studio_redesign.js links. */
 :root{
   --palette-graphit:#292d30; --palette-beton:#777873; --palette-oliv:#51583b; --palette-petrol:#174b50; --palette-amber:#c58a3a;
@@ -8,7 +8,7 @@
   --rd-text:#e9e7de; --rd-text-2:#bdbcb2; --rd-text-3:#a3a49b;
   --rd-accent:#c58a3a; --rd-accent-soft:rgba(197,138,58,.13);
   --rd-ok:#a9b287; --rd-warn:#d6a055; --rd-danger:#c47a68; --rd-info:#8ab8b8;
-  --rd-radius:6px; --rd-radius-lg:10px;
+  --rd-radius:2px; --rd-radius-lg:2px;
   --ds-bg:var(--rd-app); --ds-surface:var(--rd-panel); --ds-surface-2:var(--rd-panel-2);
   --ds-surface-3:var(--rd-raised); --ds-border:var(--rd-border-soft);
   --ds-border-strong:var(--rd-border); --ds-accent:var(--rd-accent);
@@ -30,21 +30,21 @@ header{position:relative;background:var(--rd-app)!important;
   min-height:50px;gap:18px;flex-wrap:nowrap}
 header::after{display:none!important}
 .brand{gap:9px;color:var(--rd-text);font-size:13px;font-weight:650;letter-spacing:.01em}
-.brand-banner{width:32px;height:32px;border:0;border-radius:8px;object-fit:cover;flex:0 0 auto}
+.brand-banner{width:32px;height:32px;border:0;border-radius:2px;object-fit:cover;flex:0 0 auto}
 .brand span.badge{display:none}
 .nav-tabs{background:transparent;border:0;border-radius:0;padding:0;gap:2px;
   flex:1 1 auto;justify-content:center;min-width:0;overflow-x:auto;scrollbar-width:none}
 .nav-tabs::-webkit-scrollbar{display:none}
-.nav-btn{position:relative;background:transparent;border:0;border-radius:6px;
+.nav-btn{position:relative;background:transparent;border:0;border-radius:2px;
   color:var(--rd-text-2);padding:7px 11px!important;font-weight:550;white-space:nowrap}
 .nav-btn:hover{background:var(--rd-panel-2);color:var(--rd-text)}
 .nav-btn.active{background:transparent;color:var(--rd-text)}
 .nav-btn.active::after{content:"";position:absolute;left:11px;right:11px;bottom:1px;
   height:2px;border-radius:2px;background:var(--rd-accent)}
 .segment-switcher{display:flex;gap:0;background:var(--rd-panel);border:1px solid var(--rd-border-soft);
-  border-radius:7px;padding:2px;margin-right:10px;flex:0 0 auto}
+  border-radius:2px;padding:2px;margin-right:10px;flex:0 0 auto}
 .segment-switch-btn{background:transparent!important;border:0!important;color:var(--rd-text-3)!important;
-  border-radius:5px!important;padding:4px 8px!important;font-size:11px!important;min-height:24px}
+  border-radius:2px!important;padding:4px 8px!important;font-size:11px!important;min-height:24px}
 .segment-switch-btn:hover{color:var(--rd-text)!important}
 .segment-switch-btn.active{background:var(--rd-raised)!important;color:var(--rd-text)!important}
 .header-right{gap:8px;flex-wrap:nowrap;flex:0 0 auto}
@@ -54,7 +54,7 @@ header::after{display:none!important}
   font-size:11px!important;padding:4px 2px!important;max-width:150px;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
 #addonSelector{width:170px!important;background:var(--rd-panel)!important}
-.lang-switch{border:1px solid var(--rd-border-soft);border-radius:7px;background:var(--rd-panel)}
+.lang-switch{border:1px solid var(--rd-border-soft);border-radius:2px;background:var(--rd-panel)}
 .lang-btn{background:transparent;color:var(--rd-text-3);padding:5px 8px;min-height:26px}
 .lang-btn:hover{color:var(--rd-text)}
 .lang-btn.active{background:var(--rd-raised);color:var(--rd-text)}
@@ -97,7 +97,7 @@ label{color:var(--rd-text-2)}
   text-transform:none;font-size:12px}
 .search-box{padding:2px 12px 10px;border:0}
 .list-scroll{padding:2px 8px 12px}
-.list-item{border:0;border-radius:7px;padding:8px 10px;font-size:12.5px;color:var(--rd-text);
+.list-item{border:0;border-radius:2px;padding:8px 10px;font-size:12.5px;color:var(--rd-text);
   margin-bottom:1px;transition:background .1s}
 .list-item:hover{background:var(--rd-panel-2)}
 .list-item.selected{background:var(--rd-raised);border-left:0;
@@ -158,7 +158,7 @@ details>summary:hover{color:var(--rd-text)!important}
 #btnPlayHere:hover{background:#d6a055!important;color:#292d30!important}
 #btnPlayInEngine{background:transparent!important;color:var(--rd-text-2)!important}
 .hud-overlay{background:rgba(32,35,38,.82);border:1px solid var(--rd-border-soft);
-  color:var(--rd-text-3);border-radius:8px;font-size:11px;padding:7px 11px;backdrop-filter:blur(6px)}
+  color:var(--rd-text-3);border-radius:2px;font-size:11px;padding:7px 11px;backdrop-filter:blur(6px)}
 #fpsOverlay{color:var(--rd-text-2)}
 
 /* ---------- Quest graph / blueprint ---------- */
@@ -178,7 +178,7 @@ details>summary:hover{color:var(--rd-text)!important}
 #studioConsoleTitleText{color:var(--rd-text-3)!important;font-size:11px!important;font-weight:700;
   letter-spacing:.08em;text-transform:uppercase}
 #studioConsoleCountBadge{background:var(--rd-raised)!important;color:var(--rd-text-2)!important;
-  border-radius:20px;padding:1px 8px}
+  border-radius:2px;padding:1px 8px}
 #studioConsoleBody{color:var(--rd-text-2)!important;font-size:11.5px!important;line-height:1.6!important;
   padding:8px 14px!important;flex:1 1 auto!important;min-height:88px!important;overflow-y:auto!important}
 .console-filter-btn{background:transparent!important;border-color:transparent!important;
@@ -187,7 +187,7 @@ details>summary:hover{color:var(--rd-text)!important}
 .console-filter-btn.active{background:var(--rd-raised)!important;color:var(--rd-text)!important;
   border-color:transparent!important}
 .rd-console-toggle{background:transparent;border:0;color:var(--rd-text-3);cursor:pointer;
-  font-size:14px;padding:2px 7px;border-radius:5px}
+  font-size:14px;padding:2px 7px;border-radius:2px}
 .rd-console-toggle:hover{background:var(--rd-panel-2);color:var(--rd-text)}
 body:not(.rd-console-collapsed) #studioConsolePanel{height:auto!important}
 body.rd-console-collapsed #studioConsoleBody,
@@ -195,7 +195,7 @@ body.rd-console-collapsed #studioConsolePanel>div:last-child{display:none!import
 
 /* ---------- Dialogs, handbook, misc ---------- */
 [id$="Modal"]>div,[id$="modal"]>div{background:var(--rd-panel)!important;
-  border:1px solid var(--rd-border)!important;border-radius:12px!important;
+  border:1px solid var(--rd-border)!important;border-radius:2px!important;
   box-shadow:0 24px 60px rgba(0,0,0,.55)}
 #tab-howto h1,#tab-howto h2{color:var(--rd-text)!important;letter-spacing:-.01em}
 #tab-howto h3{color:var(--rd-text)!important}
@@ -209,7 +209,7 @@ body.rd-console-collapsed #studioConsolePanel>div:last-child{display:none!import
   font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:12.5px;line-height:1.6}
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-track{background:transparent}
-::-webkit-scrollbar-thumb{background:#555b57;border-radius:6px;border:2px solid var(--rd-panel)}
+::-webkit-scrollbar-thumb{background:#555b57;border-radius:2px;border:2px solid var(--rd-panel)}
 ::-webkit-scrollbar-thumb:hover{background:#666c66}
 
 /* ---------- Responsive ---------- */
@@ -270,7 +270,7 @@ body.rd-show-experimental-labs .studio-lab-stub.rd-landscape-section{display:blo
 @media (max-width:2100px){#addonSelector{display:none!important}}
 body.rd-console-collapsed #studioConsolePanel{height:34px!important;flex:0 0 34px!important}
 .workspace button:not(.btn){background:var(--rd-raised);color:var(--rd-text-2);
-  border:1px solid transparent;border-radius:6px}
+  border:1px solid transparent;border-radius:2px}
 #studioConsolePanel{margin-top:0!important}
 .workspace.active{flex:1 1 auto!important;min-height:0!important}
 
@@ -318,7 +318,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--rd-olive-text)!importa
 .rd-quest-toolbar{align-items:center;gap:2px;padding:6px 12px!important}
 .rd-q-status{flex:0 0 auto;background:var(--rd-petrol-soft)!important;
   border:1px solid rgba(138,184,184,.35)!important;color:var(--rd-petrol-text)!important;
-  border-radius:20px!important;padding:4px 10px!important;font-size:11px!important;
+  border-radius:2px!important;padding:4px 10px!important;font-size:11px!important;
   font-weight:600;white-space:nowrap;margin-right:10px}
 .rd-qgroup{padding-right:10px;margin-right:4px}
 .rd-qgroup-export{margin-left:auto}
@@ -333,18 +333,18 @@ input[type=checkbox],input[type=radio]{accent-color:var(--rd-olive-text)!importa
 #btnExportModZip{background:transparent!important;color:var(--rd-text-2)!important}
 .rd-overflow{position:relative;flex:0 0 auto;margin-left:2px}
 .rd-overflow-btn{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:5px;
-  background:transparent;color:var(--rd-text-2);border-radius:6px;padding:4px 9px;
+  background:transparent;color:var(--rd-text-2);border-radius:2px;padding:4px 9px;
   min-height:28px;font-size:12px;font-weight:550;white-space:nowrap}
 .rd-overflow-btn::-webkit-details-marker{display:none}
 .rd-overflow-btn::after{content:"▾";font-size:10px;color:var(--rd-text-3)}
 .rd-overflow-btn:hover{background:var(--rd-raised);color:var(--rd-text)}
 .rd-overflow[open] .rd-overflow-btn{background:var(--rd-olive-soft);color:var(--rd-olive-text)}
 .rd-overflow-menu{position:fixed;z-index:400;width:240px;display:flex;flex-direction:column;gap:2px;
-  background:var(--rd-panel);border:1px solid var(--rd-border);border-radius:10px;
+  background:var(--rd-panel);border:1px solid var(--rd-border);border-radius:2px;
   padding:6px;box-shadow:0 18px 44px rgba(0,0,0,.55)}
 .rd-overflow-menu .btn,.rd-overflow-menu label{width:100%;text-align:left;justify-content:flex-start;
   background:transparent!important;border-color:transparent!important;color:var(--rd-text-2)!important;
-  min-height:30px;padding:5px 10px!important;font-size:12px!important;border-radius:6px;
+  min-height:30px;padding:5px 10px!important;font-size:12px!important;border-radius:2px;
   display:inline-flex;align-items:center;gap:7px;cursor:pointer;white-space:normal}
 .rd-overflow-menu .btn:hover,.rd-overflow-menu label:hover{background:var(--rd-raised)!important;color:var(--rd-text)!important}
 #btnResetGraph{color:#d29a86!important}
@@ -363,7 +363,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--rd-olive-text)!importa
 .btn[aria-pressed="true"]{background:var(--rd-olive-soft)!important;color:var(--rd-olive-text)!important}
 #bpViewport{background-color:#202326}
 #qValidationPanel{border-bottom:1px solid var(--rd-border-soft)!important}
-#tab-howto .stat-card,#tab-howto [style*="border-radius:8px"]{border-color:var(--rd-border-soft)}
+#tab-howto .stat-card,#tab-howto [style*="border-radius:2px"]{border-color:var(--rd-border-soft)}
 .panel-header span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .search-box input{width:100%}
 @media (max-width:2100px){.rd-q-status{display:none}.rd-qgroup .rd-tool-label{display:none}}
@@ -417,7 +417,7 @@ header{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;
 .spawn-chips{display:flex;flex-wrap:wrap;gap:4px;padding:4px 2px 8px;
   position:sticky;top:0;background:var(--rd-panel);z-index:2}
 .spawn-chip{background:var(--rd-panel-2);color:var(--rd-text-2);
-  border:1px solid var(--rd-border-soft);border-radius:20px;padding:3px 9px;
+  border:1px solid var(--rd-border-soft);border-radius:2px;padding:3px 9px;
   font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}
 .spawn-chip:hover{color:var(--rd-text);background:var(--rd-raised)}
 .spawn-chip.active{background:var(--rd-olive-soft);color:var(--rd-olive-text);
@@ -431,21 +431,21 @@ header{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;
 .spawn-group-label{flex:1 1 auto;min-width:0;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
 .spawn-group-count{background:var(--rd-raised);color:var(--rd-text-2);
-  border-radius:20px;padding:1px 8px;font-size:11px;letter-spacing:0;flex:0 0 auto}
+  border-radius:2px;padding:1px 8px;font-size:11px;letter-spacing:0;flex:0 0 auto}
 .spawn-item{display:flex;align-items:center;gap:8px;padding:6px 8px}
 .spawn-main{flex:1 1 auto;min-width:0}
 .spawn-name-row{display:flex;align-items:center;gap:6px;min-width:0}
 .spawn-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap;font-size:12.5px}
 .spawn-ogf-badge{flex:0 0 auto;background:var(--rd-petrol-soft);
-  color:var(--rd-petrol-text);border-radius:4px;padding:0 5px;
+  color:var(--rd-petrol-text);border-radius:2px;padding:0 5px;
   font-size:10px;font-weight:700}
 .spawn-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   font-size:11px;color:var(--rd-text-3)}
 .spawn-index{flex:0 0 auto;color:var(--rd-text-3);font-size:11px;
   font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
 .spawn-show-more{display:block;width:100%;background:transparent;
-  border:1px dashed var(--rd-border);color:var(--rd-text-2);border-radius:7px;
+  border:1px dashed var(--rd-border);color:var(--rd-text-2);border-radius:2px;
   padding:6px;margin:4px 0 8px;cursor:pointer;font-size:11.5px;font-weight:600}
 .spawn-show-more:hover{color:var(--rd-text);background:var(--rd-panel-2)}
 

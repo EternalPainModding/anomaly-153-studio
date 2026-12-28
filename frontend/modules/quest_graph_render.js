@@ -69,7 +69,7 @@ export function renderBlueprintGraph() {
     const isSelected = state.selectedQuestNode && state.selectedQuestNode.id === n.id;
     const div = document.createElement("div");
     div.className = "bp-node" + (isSelected ? " selected" : "");
-    div.style.cssText = `left:${n.x}px;top:${n.y}px;width:264px;border-radius:6px;background:#202326;border:1.5px solid ${isSelected ? "#8ab8b8" : "#303438"};box-shadow:${isSelected ? "0 0 0 2px rgba(138,184,184,0.28), 0 8px 20px rgba(0,0,0,0.6)" : "0 4px 12px rgba(0,0,0,0.45)"};overflow:hidden;position:absolute;z-index:${isSelected ? 35 : 10};user-select:none;pointer-events:auto;transition:box-shadow 0.12s, border-color 0.12s;`;
+    div.style.cssText = `left:${n.x}px;top:${n.y}px;width:264px;border-radius:2px;background:#202326;border:1.5px solid ${isSelected ? "#8ab8b8" : "#303438"};box-shadow:${isSelected ? "0 0 0 2px rgba(138,184,184,0.28), 0 8px 20px rgba(0,0,0,0.6)" : "0 4px 12px rgba(0,0,0,0.45)"};overflow:hidden;position:absolute;z-index:${isSelected ? 35 : 10};user-select:none;pointer-events:auto;transition:box-shadow 0.12s, border-color 0.12s;`;
     div.dataset.nid = n.id;
     const nodeKind = window.StudioQuestWire
       ? window.StudioQuestWire.nodeKind(n) : "quest";
@@ -136,9 +136,9 @@ export function renderBlueprintGraph() {
     const pinChip = (type, dir) => {
       const spec = QUEST_PIN_TYPES[type];
       const legacyCls = type === "event" ? (dir === "in" ? " bp-pin-hit-in" : " bp-pin-hit-out") : "";
-      const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${spec.color};flex:none;"></span>`;
+      const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${spec.color};flex:none;"></span>`;
       const label = dir === "in" ? `${dot}${spec.short}` : `${spec.short}${dot}`;
-      return `<span class="bp-pin-chip${legacyCls}" data-nid="${escapeHtml(n.id)}" data-pin-type="${type}" data-pin-dir="${dir}" title="${spec.label} ${dir === "in" ? "IN" : "OUT"} (${dir === "in" ? spec.inLabel : spec.outLabel}) — drag or click to connect ${spec.label}->${spec.label} only (right-click disconnects ${spec.label} ${dir === "in" ? "incoming" : "outgoing"})" style="cursor:crosshair;font-size:9.5px;font-weight:700;color:#a3a49b;padding:3px 4px;border-radius:4px;background:rgba(255,255,255,0.03);border:1px solid #3b4044;display:inline-flex;align-items:center;gap:3px;">${label}</span>`;
+      return `<span class="bp-pin-chip${legacyCls}" data-nid="${escapeHtml(n.id)}" data-pin-type="${type}" data-pin-dir="${dir}" title="${spec.label} ${dir === "in" ? "IN" : "OUT"} (${dir === "in" ? spec.inLabel : spec.outLabel}) — drag or click to connect ${spec.label}->${spec.label} only (right-click disconnects ${spec.label} ${dir === "in" ? "incoming" : "outgoing"})" style="cursor:crosshair;font-size:9.5px;font-weight:700;color:#a3a49b;padding:3px 4px;border-radius:2px;background:rgba(255,255,255,0.03);border:1px solid #3b4044;display:inline-flex;align-items:center;gap:3px;">${label}</span>`;
     };
     // Paket K: chips follow the node kind's pins (condition:
     // Ev in/out + Co out; action: Ev + Ac in/out; dialog Ev).
@@ -156,11 +156,11 @@ export function renderBlueprintGraph() {
     div.innerHTML = `
       <div class="bp-node-header" style="background:${hdrBg};border-left:3px solid ${hdrBorder};padding:6px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid rgba(255,255,255,0.08);cursor:grab;">
         <span style="font-size:11.5px;font-weight:700;color:#f0eee6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(headerTitle)}</span>
-        <span style="font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;background:rgba(0,0,0,0.4);color:#bdbcb2;white-space:nowrap;">${badgeLabel}</span>
+        <span style="font-size:10px;font-weight:600;padding:1px 6px;border-radius:2px;background:rgba(0,0,0,0.4);color:#bdbcb2;white-space:nowrap;">${badgeLabel}</span>
       </div>
       <div class="bp-node-body" style="padding:8px 10px;display:flex;flex-direction:column;gap:6px;">
         <div style="font-size:11.5px;line-height:1.38;color:#e9e7de;min-height:32px;max-height:50px;overflow:hidden;">${bodyTextFormatted}</div>
-        ${n.bound_object_id ? `<div class="bp-bound-chip" title="Bound to placed object ${escapeHtml(n.bound_object_id)}" style="font-size:10.5px;font-weight:700;color:#d6a055;background:rgba(197,138,58,0.14);border:1px solid #c58a3a;padding:2px 7px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}</div>` : ""}
+        ${n.bound_object_id ? `<div class="bp-bound-chip" title="Bound to placed object ${escapeHtml(n.bound_object_id)}" style="font-size:10.5px;font-weight:700;color:#d6a055;background:rgba(197,138,58,0.14);border:1px solid #c58a3a;padding:2px 7px;border-radius:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Bound: ${escapeHtml((n.bound_ref && (n.bound_ref.name || n.bound_ref.id)) || n.bound_object_id)}</div>` : ""}
         <div class="bp-pin-row" style="display:flex;align-items:center;justify-content:space-between;gap:4px;padding-top:4px;border-top:1px solid #303438;user-select:none;">
           <span style="display:inline-flex;gap:3px;">${inChips}</span>
           <span class="bp-node-id" style="font-size:8.5px;color:#777873;font-family:monospace;max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(n.id)} (${n.x},${n.y})">${escapeHtml(n.id)}</span>

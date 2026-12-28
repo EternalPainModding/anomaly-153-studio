@@ -20,10 +20,10 @@ export function createProTabReference() {
       return `      <div style="flex:1;overflow-y:auto;padding:24px 36px;background:#1d2123;color:#e9e7de;line-height:1.65;">
         <style>
           .sc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;}
-          .sc-card{background:#202326;border:1px solid #292d30;border-radius:8px;padding:16px;}
+          .sc-card{background:#202326;border:1px solid #292d30;border-radius:2px;padding:16px;}
           .sc-card h3{font-size:15px;margin:0 0 10px 0;}
           .sc-row{display:flex;gap:12px;align-items:baseline;padding:3px 0;font-size:13px;}
-          .sc-keys{flex:0 0 46%;font-family:monospace;font-size:12px;color:#e9e7de;background:#303438;border:1px solid #555b57;border-radius:4px;padding:2px 7px;text-align:center;}
+          .sc-keys{flex:0 0 46%;font-family:monospace;font-size:12px;color:#e9e7de;background:#303438;border:1px solid #555b57;border-radius:2px;padding:2px 7px;text-align:center;}
         </style>
         <div style="max-width:1040px;margin:0 auto;">
           <h1 style="color:#8ab8b8;font-size:24px;margin-bottom:6px;">Studio Handbook &amp; Shortcuts</h1>
@@ -131,7 +131,7 @@ export function createProTabReference() {
     },
 
     shortcutsModal() {
-      return `      <div style="background:#202326;border:1.5px solid #8ab8b8;border-radius:10px;max-width:760px;width:100%;padding:20px 24px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);">
+      return `      <div style="background:#202326;border:1.5px solid #8ab8b8;border-radius:2px;max-width:760px;width:100%;padding:20px 24px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);">
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303438;padding-bottom:10px;margin-bottom:14px;">
           <h3 style="margin:0;color:#8ab8b8;font-size:16px;">Anomaly 1.5.3 Studio — Keyboard Shortcuts</h3>
           <button class="btn" onclick="window.toggleShortcutsModal()" style="padding:3px 9px;">Close (Esc)</button>
@@ -139,35 +139,35 @@ export function createProTabReference() {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;font-size:12px;line-height:1.6;">
           <div>
             <h4 style="margin:0 0 6px 0;color:#c58a3a;">3D Camera & Navigation</h4>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">↑</kbd> <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">↓</kbd> <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">←</kbd> <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">→</kbd> Move camera forward / backward / sideways</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">PgUp</kbd> / <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">PgDn</kbd> Raise / lower camera vertically</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Shift</kbd> + Arrow Keys — Fast camera movement (3x speed)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">↑</kbd> <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">↓</kbd> <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">←</kbd> <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">→</kbd> Move camera forward / backward / sideways</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">PgUp</kbd> / <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">PgDn</kbd> Raise / lower camera vertically</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">Shift</kbd> + Arrow Keys — Fast camera movement (3x speed)</div>
             <div><b>Hold Right Mouse + WASD/QE:</b> Eden fly (mouse looks, Q/E sink/rise, Shift fast); Ctrl/Cmd+LMB drag pans</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">F</kbd> Focus camera on selected 3D object</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Home</kbd> Reset camera to full level overview</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">F</kbd> Focus camera on selected 3D object</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">Home</kbd> Reset camera to full level overview</div>
           </div>
           <div>
             <h4 style="margin:0 0 6px 0;color:#7d8a5f;">3D Object Editing & Direct Terrain Drag</h4>
             <div><b>Hold Left Mouse Button on object + drag:</b> Move directly across the terrain!</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">W</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">1</kbd> Move Mode (3D Gizmo + Direct Terrain Drag)</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">E</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">2</kbd> Rotate Mode (3D Rotation Gizmo)</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">R</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">3</kbd> Click-Spawn (Q/E rotate ghost in place mode)</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">S</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">4</kbd> Scale Mode</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Shift</kbd> + Left-Drag — Marquee multi-select spawns</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">G</kbd> Snap selected object onto terrain ground</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">W</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">1</kbd> Move Mode (3D Gizmo + Direct Terrain Drag)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">E</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">2</kbd> Rotate Mode (3D Rotation Gizmo)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">R</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">3</kbd> Click-Spawn (Q/E rotate ghost in place mode)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">S</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">4</kbd> Scale Mode</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">Shift</kbd> + Left-Drag — Marquee multi-select spawns</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">G</kbd> Snap selected object onto terrain ground</div>
           </div>
           <div>
             <h4 style="margin:0 0 6px 0;color:#51583b;">Editor Actions</h4>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Ctrl + D</kbd> Clone selected spawn (+1.5m offset)</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Del / Backspace</kbd> Delete selected spawn</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Ctrl + Z</kbd> / <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Ctrl + Y</kbd> Undo / Redo (up to 200 steps)</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Ctrl + S</kbd> Save spawns</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">Ctrl + D</kbd> Clone selected spawn (+1.5m offset)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">Del / Backspace</kbd> Delete selected spawn</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">Ctrl + Z</kbd> / <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">Ctrl + Y</kbd> Undo / Redo (up to 200 steps)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">Ctrl + S</kbd> Save spawns</div>
           </div>
           <div>
             <h4 style="margin:0 0 6px 0;color:#8ab8b8;">Tools & Viewport</h4>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">M</kbd> Toggle 3D ruler (distance & elevation measurement)</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">V</kbd> Toggle layer menu | <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Z</kbd> AI-NavMesh | <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">Alt+W</kbd> Wireframe</div>
-            <div><kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">H</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:4px;border:1px solid #555b57;">?</kbd> Open/close this shortcut window</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">M</kbd> Toggle 3D ruler (distance & elevation measurement)</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">V</kbd> Toggle layer menu | <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">Z</kbd> AI-NavMesh | <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">Alt+W</kbd> Wireframe</div>
+            <div><kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">H</kbd> or <kbd style="background:#303438;padding:2px 6px;border-radius:2px;border:1px solid #555b57;">?</kbd> Open/close this shortcut window</div>
           </div>
         </div>
       </div>

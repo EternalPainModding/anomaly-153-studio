@@ -20,12 +20,12 @@ export function injectSdk07ActionButtons() {
     const bar = document.createElement("div");
     bar.id = "sdk07CoreMapActions";
     bar.classList.add("studio-lab-stub");
-    bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding:6px;background:rgba(20,26,34,0.9);border:1px solid #3b4044;border-radius:6px;";
+    bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding:6px;background:rgba(20,26,34,0.9);border:1px solid #3b4044;border-radius:2px;";
     bar.innerHTML = `
-      <button id="btnNavMeshTools" type="button" disabled title="Not in this build (backend 503)" style="padding:5px 9px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;">xrAI NavMesh-Builder — not in this build</button>
-      <button id="btnPlaceStaticProp" type="button" disabled title="Not in this build: static_prop_placer backend module is missing (HTTP 503). Placed objects export via Lua spawns instead." style="padding:5px 9px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;">Bake Static 3D Prop + CFORM — not in this build</button>
-      <button id="btnSmartWaypointBuilder" type="button" style="padding:5px 9px;background:#7d8a5f;color:#f0eee6;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600;">Smart-Terrain & Waypoints</button>
-      <button id="btnSpawnCatalogPicker" type="button" style="padding:5px 9px;background:#c58a3a;color:#202326;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:700;">Verified Spawn Catalog</button>
+      <button id="btnNavMeshTools" type="button" disabled title="Not in this build (backend 503)" style="padding:5px 9px;background:#3b4044;color:#a3a49b;border:none;border-radius:2px;cursor:not-allowed;font-size:11px;font-weight:600;">xrAI NavMesh-Builder — not in this build</button>
+      <button id="btnPlaceStaticProp" type="button" disabled title="Not in this build: static_prop_placer backend module is missing (HTTP 503). Placed objects export via Lua spawns instead." style="padding:5px 9px;background:#3b4044;color:#a3a49b;border:none;border-radius:2px;cursor:not-allowed;font-size:11px;font-weight:600;">Bake Static 3D Prop + CFORM — not in this build</button>
+      <button id="btnSmartWaypointBuilder" type="button" style="padding:5px 9px;background:#7d8a5f;color:#f0eee6;border:none;border-radius:2px;cursor:pointer;font-size:11px;font-weight:600;">Smart-Terrain & Waypoints</button>
+      <button id="btnSpawnCatalogPicker" type="button" style="padding:5px 9px;background:#c58a3a;color:#202326;border:none;border-radius:2px;cursor:pointer;font-size:11px;font-weight:700;">Verified Spawn Catalog</button>
     `;
     mapDrawer.appendChild(bar);
 
@@ -69,7 +69,7 @@ export function injectSdk07ActionButtons() {
     b.textContent = "ActorEditor: Binary Patch OGF — not in this build";
     b.disabled = true;
     b.title = "Not in this build: no backend endpoint for binary OGF patching";
-    b.style.cssText = "padding:5px 10px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:11px;font-weight:600;";
+    b.style.cssText = "padding:5px 10px;background:#3b4044;color:#a3a49b;border:none;border-radius:2px;cursor:not-allowed;font-size:11px;font-weight:600;";
     ogfToolbar.appendChild(b);
   }
 
@@ -79,8 +79,8 @@ export function injectSdk07ActionButtons() {
     wrap.className = "studio-lab-stub";
     wrap.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:8px;width:250px;flex:none;align-self:flex-start;";
     wrap.innerHTML = `
-      <button id="btnGenerateThmDds" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:12px;font-weight:600;">Texture Pipeline: Generate .dds + .thm — not in this build</button>
-      <button id="btnCompilePpeXr" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#3b4044;color:#a3a49b;border:none;border-radius:4px;cursor:not-allowed;font-size:12px;font-weight:600;">Postprocess (.ppe) & .xr Compiler — not in this build</button>
+      <button id="btnGenerateThmDds" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#3b4044;color:#a3a49b;border:none;border-radius:2px;cursor:not-allowed;font-size:12px;font-weight:600;">Texture Pipeline: Generate .dds + .thm — not in this build</button>
+      <button id="btnCompilePpeXr" type="button" disabled title="Not in this build (backend 503)" style="padding:6px 10px;background:#3b4044;color:#a3a49b;border:none;border-radius:2px;cursor:not-allowed;font-size:12px;font-weight:600;">Postprocess (.ppe) & .xr Compiler — not in this build</button>
     `;
     sdkTab.prepend(wrap);
   }

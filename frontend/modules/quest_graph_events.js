@@ -393,7 +393,7 @@ function wireQuestTabEvents() {
       banner = document.createElement("div");
       banner.id = "quest3DPickBanner";
       banner.style.cssText =
-        "position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:9500;background:#202326;border:2px solid #d6a055;border-radius:8px;padding:8px 16px;color:#d6a055;font-size:12px;font-weight:700;display:flex;align-items:center;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,0.85);";
+        "position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:9500;background:#202326;border:2px solid #d6a055;border-radius:2px;padding:8px 16px;color:#d6a055;font-size:12px;font-weight:700;display:flex;align-items:center;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,0.85);";
       document.body.appendChild(banner);
     }
     banner.style.display = "flex";
@@ -510,8 +510,8 @@ function wireQuestTabEvents() {
       gm.style.cssText =
         "display:none;position:fixed;inset:0;z-index:9800;background:rgba(4,8,16,0.86);align-items:center;justify-content:center;padding:24px;";
       gm.innerHTML = `
-        <div style="background:#202326;border:1.5px solid #51583b;border-radius:10px;max-width:960px;width:100%;max-height:88vh;display:flex;flex-direction:column;color:#e9e7de;box-shadow:0 24px 60px rgba(0,0,0,0.9);">
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid #303438;background:#1d2123;border-radius:10px 10px 0 0;">
+        <div style="background:#202326;border:1.5px solid #51583b;border-radius:2px;max-width:960px;width:100%;max-height:88vh;display:flex;flex-direction:column;color:#e9e7de;box-shadow:0 24px 60px rgba(0,0,0,0.9);">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid #303438;background:#1d2123;border-radius:2px 2px 0 0;">
             <div>
               <h3 style="margin:0;color:#a9b287;font-size:16px;">S.T.A.L.K.E.R. Anomaly 1.5.3 — Quest Logic, Section Fields &amp; Condlist Command Guide</h3>
               <div style="font-size:11px;color:#a3a49b;margin-top:2px;">Complete reference for Task Sections (tm_*.ltx), Condlist Syntax, Preconditions (=func), Effects (%=func%), and Console Commands</div>
@@ -522,9 +522,9 @@ function wireQuestTabEvents() {
             </div>
           </div>
           <div id="questGuideContentBody" style="padding:18px 22px;overflow-y:auto;display:flex;flex-direction:column;gap:16px;font-size:12px;line-height:1.55;">
-            <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px 14px;">
+            <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px 14px;">
               <h4 style="margin:0 0 8px 0;color:#8ab8b8;font-size:13.5px;">1. Anatomy of an Anomaly 1.5.3 Task Section (<code>gamedata/configs/misc/task/tm_*.ltx</code>)</h4>
-              <pre style="background:#202326;border:1px solid #303438;padding:10px;border-radius:6px;color:#a9c8c4;font-size:11px;overflow-x:auto;margin:0 0 8px 0;">[esc_wolf_carpark_box_task]
+              <pre style="background:#202326;border:1px solid #303438;padding:10px;border-radius:2px;color:#a9c8c4;font-size:11px;overflow-x:auto;margin:0 0 8px 0;">[esc_wolf_carpark_box_task]
 icon                  = ui_inGame2_Put_v_pripyat       ; PDA task icon from ui_ingame2_common.xml
 storyline             = false                          ; true = Golden Main Storyline Quest, false = Side / Task Quest
 prior                 = 25                             ; PDA sorting priority (higher priority appears first)
@@ -540,17 +540,17 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
               </div>
             </div>
 
-            <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px 14px;">
+            <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px 14px;">
               <h4 style="margin:0 0 8px 0;color:#c58a3a;font-size:13.5px;">2. X-Ray Condlist Syntax Rules (Conditions vs. Effects)</h4>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                <div style="background:#1a1e20;border:1px solid #303438;border-radius:6px;padding:9px;">
+                <div style="background:#1a1e20;border:1px solid #303438;border-radius:2px;padding:9px;">
                   <div style="font-weight:700;color:#a9b287;margin-bottom:4px;">Curly Braces <code>{ ... }</code> = Preconditions (Checks)</div>
                   <div>• <code>{+info_id}</code> : True if Info Portion <code>info_id</code> is active</div>
                   <div>• <code>{-info_id}</code> : True if Info Portion <code>info_id</code> is NOT active</div>
                   <div>• <code>{=func(arg1:arg2)}</code> : True if Lua function in <code>xr_conditions.script</code> returns <code>true</code></div>
                   <div>• <code>{!func(arg1:arg2)}</code> : True if Lua function returns <code>false</code> (negated)</div>
                 </div>
-                <div style="background:#1a1e20;border:1px solid #303438;border-radius:6px;padding:9px;">
+                <div style="background:#1a1e20;border:1px solid #303438;border-radius:2px;padding:9px;">
                   <div style="font-weight:700;color:#8ab8b8;margin-bottom:4px;">Percent Signs <code>% ... %</code> = Effects (Actions)</div>
                   <div>• <code>%+info_id%</code> or <code>+info_id</code> : Grants Info Portion <code>info_id</code> (unlocks next quests/dialogs)</div>
                   <div>• <code>%-info_id%</code> : Removes / disables Info Portion <code>info_id</code></div>
@@ -560,67 +560,67 @@ on_fail               = %-esc_wolf_carpark_box_task_active%</pre>
               </div>
             </div>
 
-            <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px 14px;">
+            <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px 14px;">
               <h4 style="margin:0 0 8px 0;color:#a9b287;font-size:13.5px;">3. Essential Preconditions (<code>xr_conditions.script</code> — use inside <code>{ ... }</code>) — Click any Snippet to Copy</h4>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                <div class="qguide-cmd" data-snippet="{=actor_has_item(quest_case_01)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class="qguide-cmd" data-snippet="{=actor_has_item(quest_case_01)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">=actor_has_item(section)</code>
                   <div style="font-size:11px;color:#a3a49b;">True when the player carries the specified item section in their inventory.</div>
                 </div>
-                <div class="qguide-cmd" data-snippet="{=talking_to_actor(esc_2_12_stalker_wolf)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class="qguide-cmd" data-snippet="{=talking_to_actor(esc_2_12_stalker_wolf)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">=talking_to_actor(story_id)</code>
                   <div style="font-size:11px;color:#a3a49b;">True while the player is in dialogue with the NPC matching <code>story_id</code>.</div>
                 </div>
-                <div class="qguide-cmd" data-snippet="{!squad_exist(esc_smart_terrain_7_11)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class="qguide-cmd" data-snippet="{!squad_exist(esc_smart_terrain_7_11)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">!squad_exist(smart_or_squad_id)</code>
                   <div style="font-size:11px;color:#a3a49b;">True when the target squad or smart terrain population has been eliminated.</div>
                 </div>
-                <div class="qguide-cmd" data-snippet="{=dist_to_smart_terrain_le(esc_smart_terrain_7_11:25)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class="qguide-cmd" data-snippet="{=dist_to_smart_terrain_le(esc_smart_terrain_7_11:25)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">=dist_to_smart_terrain_le(smart:meters)</code>
                   <div style="font-size:11px;color:#a3a49b;">True when the player is within <code>meters</code> of the Smart Terrain center (Recon tasks).</div>
                 </div>
-                <div class="qguide-cmd" data-snippet="{=actor_on_level(l01_escape)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class="qguide-cmd" data-snippet="{=actor_on_level(l01_escape)}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">=actor_on_level(level_name)</code>
                   <div style="font-size:11px;color:#a3a49b;">True when the player is currently on the specified level (e.g. <code>l01_escape</code>).</div>
                 </div>
-                <div class="qguide-cmd" data-snippet="{+my_previous_quest_done}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class="qguide-cmd" data-snippet="{+my_previous_quest_done}" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">+info_portion_id</code>
                   <div style="font-size:11px;color:#a3a49b;">True when the specified Info Portion has been granted (used for OUT-&gt;IN quest chains).</div>
                 </div>
               </div>
             </div>
 
-            <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px 14px;">
+            <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px 14px;">
               <h4 style="margin:0 0 8px 0;color:#a9b287;font-size:13.5px;">4. Essential Effects &amp; Rewards (<code>xr_effects.script</code> — use inside <code>%= ... %</code> in <code>on_init</code> / <code>on_complete</code>)</h4>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                <div class="qguide-cmd" data-snippet="%=reward_random_money(4500:6000)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class="qguide-cmd" data-snippet="%=reward_random_money(4500:6000)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">=reward_random_money(min:max)</code>
                   <div style="font-size:11px;color:#a3a49b;">Transfers a random Ruble reward between <code>min</code> and <code>max</code> to the player with PDA notification.</div>
                 </div>
-                <div class="qguide-cmd" data-snippet="%=reward_item(medkit_army)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class="qguide-cmd" data-snippet="%=reward_item(medkit_army)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">=reward_item(section)</code>
                   <div style="font-size:11px;color:#a3a49b;">Spawns the given item section directly into the player's inventory as a reward.</div>
                 </div>
-                <div class class="qguide-cmd" data-snippet="%=remove_item(quest_case_01)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class class="qguide-cmd" data-snippet="%=remove_item(quest_case_01)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">=remove_item(section)</code>
                   <div style="font-size:11px;color:#a3a49b;">Removes the quest item from the player's inventory when handing it over to the Quest Giver.</div>
                 </div>
-                <div class="qguide-cmd" data-snippet="%=reward_stash(true)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class="qguide-cmd" data-snippet="%=reward_stash(true)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">=reward_stash(true)</code>
                   <div style="font-size:11px;color:#a3a49b;">Reveals a random loot stash on the player's PDA map via <code>treasure_manager</code>.</div>
                 </div>
-                <div class="qguide-cmd" data-snippet="%=inc_faction_goodwill_to_actor(stalker:50)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class="qguide-cmd" data-snippet="%=inc_faction_goodwill_to_actor(stalker:50)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">=inc_faction_goodwill_to_actor(faction:delta)</code>
                   <div style="font-size:11px;color:#a3a49b;">Increases reputation with <code>stalker</code>, <code>dolg</code>, <code>freedom</code>, <code>ecolog</code>, <code>csky</code>, <code>killer</code>, <code>army</code>, or <code>bandit</code>.</div>
                 </div>
-                <div class="qguide-cmd" data-snippet="%=create_squad(esc_bandit_carpark_squad:esc_smart_terrain_7_11)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:5px;padding:7px;">
+                <div class="qguide-cmd" data-snippet="%=create_squad(esc_bandit_carpark_squad:esc_smart_terrain_7_11)%" style="cursor:pointer;background:#1a1e20;border:1px solid #3b4044;border-radius:2px;padding:7px;">
                   <code style="color:#a9b287;font-weight:700;">=create_squad(squad_sec:smart_terrain)</code>
                   <div style="font-size:11px;color:#a3a49b;">Spawns an A-Life NPC/mutant squad at the target Smart Terrain (ideal in <code>on_init</code>).</div>
                 </div>
               </div>
             </div>
 
-            <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:8px;padding:12px 14px;">
+            <div class="qguide-sec" style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px 14px;">
               <h4 style="margin:0 0 8px 0;color:#8ab8b8;font-size:13.5px;">5. Studio <code>SDK&gt;</code> Bottom Console Commands &amp; Sharing as MO2 / ModDB <code>.zip</code></h4>
               <div style="font-size:11.5px;color:#bdbcb2;display:flex;flex-direction:column;gap:4px;">
                 <div>• <code>quest.validate</code> — Runs full DAG cycle &amp; softlock verification across the active campaign graph.</div>

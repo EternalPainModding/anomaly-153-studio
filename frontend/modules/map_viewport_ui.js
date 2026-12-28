@@ -144,13 +144,13 @@ export function renderAddonsPanel(addons) {
   container.innerHTML = '';
   addons.forEach(a => {
     const row = document.createElement('div');
-    row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:10px;background:#292d30;border:1px solid var(--border);border-radius:4px;';
+    row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:10px;background:#292d30;border:1px solid var(--border);border-radius:2px;';
     row.innerHTML = `
       <div>
         <strong style="color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">${escapeHtml(a.name)}</strong>
         <div style="font-size:11px;color:var(--text-muted);">Path: <code>${escapeHtml(a.path)}</code> ${a.source_path ? ' | Source: <code>' + escapeHtml(a.source_path) + '</code>' : ''}</div>
       </div>
-      <span style="font-size:11px;padding:3px 8px;border-radius:4px;background:${a.ready ? 'rgba(169,178,135,0.18)' : 'rgba(197,138,58,0.18)'};color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">
+      <span style="font-size:11px;padding:3px 8px;border-radius:2px;background:${a.ready ? 'rgba(169,178,135,0.18)' : 'rgba(197,138,58,0.18)'};color:${a.ready ? 'var(--accent-green)' : 'var(--accent)'};">
         ${a.ready ? 'READY (' + a.levels_count + ' Levels)' : 'NOT MOUNTED — set Anomaly path in Paths & Settings'}
       </span>
     `;
@@ -245,7 +245,7 @@ export function renderMapViewportEmptyState(title, detail) {
     container.appendChild(overlay);
   }
   overlay.innerHTML = `<div class="stat-card" style="max-width:520px;margin:0 auto;padding:18px 20px;`
-    + `border:1px solid var(--rd-border-soft, #3b4044);border-radius:10px;background:rgba(32,35,38,0.92);">`
+    + `border:1px solid var(--rd-border-soft, #3b4044);border-radius:2px;background:rgba(32,35,38,0.92);">`
     + `<div style="font-weight:700;margin-bottom:8px;color:var(--rd-accent,#c58a3a);">`
     + `${escapeHtml(title)}</div>`
     + `<div style="color:var(--rd-text-2,#bdbcb2);font-size:12px;line-height:1.55;">`

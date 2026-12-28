@@ -86,8 +86,8 @@
       cluster.id = "v010TopBarCluster";
       cluster.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
       cluster.innerHTML = `
-        <span id="v010TechDemoBadge" title="v0.2.0-alpha — For testing and evaluation. Always back up your gamedata/MO2 profile." style="font-size:10.5px;color:#d6a055;background:#4a3a20;padding:3px 7px;border-radius:4px;border:1px solid #d6a055;font-weight:700;letter-spacing:0.3px;">STUDIO v0.2.0-alpha</span>
-        <button type="button" id="v010AutosaveBadge" title="Meta-Autosave: saves only active level + campaign metadata every 15s (not spawns/quests). Click to toggle." style="cursor:pointer;font-size:11px;color:#a9b287;background:#3e4630;padding:4px 8px;border-radius:4px;border:1px solid #51583b;font-weight:600;">${tr("autosave_ready")}</button>
+        <span id="v010TechDemoBadge" title="v0.2.0-alpha — For testing and evaluation. Always back up your gamedata/MO2 profile." style="font-size:10.5px;color:#d6a055;background:#4a3a20;padding:3px 7px;border-radius:2px;border:1px solid #d6a055;font-weight:700;letter-spacing:0.3px;">STUDIO v0.2.0-alpha</span>
+        <button type="button" id="v010AutosaveBadge" title="Meta-Autosave: saves only active level + campaign metadata every 15s (not spawns/quests). Click to toggle." style="cursor:pointer;font-size:11px;color:#a9b287;background:#3e4630;padding:4px 8px;border-radius:2px;border:1px solid #51583b;font-weight:600;">${tr("autosave_ready")}</button>
         <button class="btn" id="btnV010Undo" title="Undo (Ctrl+Z)" style="padding:4px 8px;font-size:11px;">${tr("btn_undo")}</button>
         <button class="btn" id="btnV010Redo" title="Redo (Ctrl+Y)" style="padding:4px 8px;font-size:11px;">${tr("btn_redo")}</button>
         <button class="btn" id="btnV010ProjectMgr" title="Godot-Style Project Manager (project.anomaly) & In-Game Lua Spawn Script Generator" style="background:#174b50;border-color:#8ab8b8;color:#a9c8c4;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_project")}</button>
@@ -648,6 +648,8 @@
       const mapRect = mapCanvasEl ? mapCanvasEl.getBoundingClientRect() : { width: 0, height: 0 };
       const mapParentRect = document.getElementById("mapCanvas")?.getBoundingClientRect() || { width: 0, height: 0 };
       const tab2Text = document.getElementById("tab-map")?.innerText || "";
+      // The German literals below are QA detection patterns for legacy
+      // German UI text, not user-facing strings.
       rep.tabs.tab2_map = {
         canvas_w: Math.round(mapRect.width),
         canvas_h: Math.round(mapRect.height),

@@ -171,7 +171,7 @@ export function createStudioEdenEditor(opts = {}) {
     const insp = doc?.getElementById("spawnInspector");
     if (!insp) return;
     insp.innerHTML = `
-      <div style="background:#3e4630;padding:8px 10px;border-radius:6px;margin-bottom:10px;color:#e9e7de;font-weight:700;font-size:12px;">
+      <div style="background:#3e4630;padding:8px 10px;border-radius:2px;margin-bottom:10px;color:#e9e7de;font-weight:700;font-size:12px;">
         Zone 3D Director Object: ${escapeHtml(String(ent.type || "").toUpperCase())} (${escapeHtml(ent.id)})
       </div>
       <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
@@ -286,13 +286,13 @@ export function createStudioEdenEditor(opts = {}) {
     toggleBtn.id = "btnToggleDirector";
     toggleBtn.style.cssText = "padding:4px 9px;font-size:11px;background:rgba(16,185,129,0.14);border:1px solid #51583b;color:#a9b287;font-weight:700;";
     toggleBtn.title = "World overlay: place waypoints, trigger zones, and quest targets on the terrain";
-    toggleBtn.innerHTML = `Zone 3D Director <span id="edenCountBadge" style="background:#3e4630;padding:1px 5px;border-radius:4px;margin-left:3px;">0</span>`;
+    toggleBtn.innerHTML = `Zone 3D Director <span id="edenCountBadge" style="background:#3e4630;padding:1px 5px;border-radius:2px;margin-left:3px;">0</span>`;
     toolbar.appendChild(toggleBtn);
 
     const vpEl = doc.getElementById("mapCanvas");
     const bar = doc.createElement("div");
     bar.id = "edenToolbarBar";
-    bar.style.cssText = "display:none;position:absolute;top:12px;right:12px;width:310px;background:rgba(15,23,42,0.96);border:1.5px solid #51583b;border-radius:8px;padding:12px;z-index:40;color:#e9e7de;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,0.8);";
+    bar.style.cssText = "display:none;position:absolute;top:12px;right:12px;width:310px;background:rgba(15,23,42,0.96);border:1.5px solid #51583b;border-radius:2px;padding:12px;z-index:40;color:#e9e7de;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,0.8);";
     bar.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;border-bottom:1px solid #303438;padding-bottom:6px;">
         <span style="font-size:12px;font-weight:700;color:#a9b287;">Zone 3D Director (Quest & AI)</span>
