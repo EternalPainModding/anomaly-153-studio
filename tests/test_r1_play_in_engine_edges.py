@@ -233,6 +233,70 @@ class TestR1PlayInEngineEdges(unittest.TestCase):
         self.assertEqual(out.get("binary_path"), "", out)
         self.assertFalse(out["launched"])
 
+    def test_missing_mo2_ini_refuses_to_guess_profile(self):
+        # Regression: with no ModOrganizer.ini the active profile is unknown.
+        # Previously the code picked the alphabetically-first profile (e.g.
+        # "Alpha"), deployed the live mod there and launched MO2 with it.
+        # It must refuse instead, for previews and launches alike.
+        for name in ("Alpha", "Beta"):
+            profile_dir = self.mo2 / "profiles" / name
+            profile_dir.mkdir(parents=True, exist_ok=True)
+            (profile_dir / "modlist.txt").write_text(
+                "# header\n", encoding="utf-8")
+        out = self._run({
+            "level": "l01_escape", "launch_mode": "mo2",
+            "mo2_path": str(self.mo2), "launch": False,
+            "position": [1, 2, 3],
+        })
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out.get("code"), "MO2_PROFILE_UNKNOWN", out)
+        self.assertIn("ModOrganizer.ini",
+                      out.get("mo2_sync_error") or "", out)
+        self.assertEqual(out.get("mo2_profile"), "", out)
+        self.assertFalse(out["launched"])
+        self.assertEqual(self.popen_calls, [])
+        for name in ("Alpha", "Beta", "Default"):
+            modlist = self.mo2 / "profiles" / name / "modlist.txt"
+            self.assertNotIn(
+                "+ZZZ_Anomaly_Studio_Live_PIE",
+                modlist.read_text(encoding="utf-8"),
+                msg=f"live mod was deployed into guessed profile {name!r}",
+            )
+
+        out_launch = self._run({
+            "level": "l01_escape", "launch_mode": "mo2",
+            "mo2_path": str(self.mo2), "launch": True,
+            "position": [1, 2, 3],
+        })
+        self.assertFalse(out_launch["ok"], out_launch)
+        self.assertEqual(out_launch.get("code"), "MO2_PROFILE_UNKNOWN",
+                         out_launch)
+        self.assertFalse(out_launch["launched"])
+        self.assertEqual(self.popen_calls, [],
+                         "missing ini must not launch MO2 in a guessed profile")
+
+        # An explicit profile still works without an ini: the client knows
+        # which profile MO2 should use, so there is nothing to guess.
+        out_explicit = self._run({
+            "level": "l01_escape", "launch_mode": "mo2",
+            "mo2_path": str(self.mo2), "mo2_profile": "Alpha",
+            "launch": False, "position": [1, 2, 3],
+        })
+        self.assertTrue(out_explicit["ok"], out_explicit)
+        self.assertTrue(out_explicit["mo2_synced"], out_explicit)
+        self.assertEqual(out_explicit.get("mo2_profile"), "Alpha", out_explicit)
+        self.assertIsNone(out_explicit.get("mo2_sync_error"), out_explicit)
+        self.assertIn(
+            "+ZZZ_Anomaly_Studio_Live_PIE",
+            (self.mo2 / "profiles" / "Alpha" / "modlist.txt").read_text(
+                encoding="utf-8"),
+        )
+        self.assertNotIn(
+            "+ZZZ_Anomaly_Studio_Live_PIE",
+            (self.mo2 / "profiles" / "Beta" / "modlist.txt").read_text(
+                encoding="utf-8"),
+        )
+
     # -- 3. unreadable MO2 ini/profiles: honest error, no 500 -------------
     def test_unreadable_mo2_ini_returns_honest_error(self):
         self._skip_if_permission_denial_unavailable()

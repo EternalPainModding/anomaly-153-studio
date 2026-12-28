@@ -293,6 +293,7 @@ def handle_play_in_engine(body: dict) -> dict:
 
     ini_path = mo2_dir / "ModOrganizer.ini"
     ini_read_error = None
+    ini_missing = False
     if not explicit_profile:
         try:
             if ini_path.is_file():
@@ -301,6 +302,8 @@ def handle_play_in_engine(body: dict) -> dict:
                     ini_path.read_text(encoding="utf-8", errors="ignore"))
                 if m_prof:
                     selected_profile = m_prof.group(1).strip()
+            else:
+                ini_missing = True
         except OSError as exc:
             ini_read_error = (
                 f"cannot read ModOrganizer.ini {ini_path}: {exc}")
@@ -309,11 +312,24 @@ def handle_play_in_engine(body: dict) -> dict:
         elif profile_read_error is None and selected_profile not in mo2_profiles:
             selected_profile = mo2_profiles[0]
 
-    # Without the ini we cannot know which profile MO2 would use.  Refuse
-    # to prepare a live mod in a guessed profile instead of silently
-    # enabling it in "Default"; the launch is blocked by mo2_sync_error.
-    profile_problem = ini_read_error if (
-        not explicit_profile and ini_read_error) else None
+    # Without a readable ini we cannot know which profile MO2 would use.
+    # Refuse to prepare a live mod in a guessed profile instead of silently
+    # enabling it in "Default" or in an arbitrary alphabetically-first
+    # profile.  An explicit body profile does not need the ini.  When the
+    # ini is unreadable that error is reported; otherwise an unverifiable
+    # profiles listing is used, and a missing ini is reported last.
+    profile_problem = None
+    if launch_mode == "mo2" and not explicit_profile:
+        if ini_read_error:
+            profile_problem = ini_read_error
+        elif profile_read_error:
+            profile_problem = profile_read_error
+        elif ini_missing:
+            profile_problem = (
+                f"ModOrganizer.ini not found: {ini_path}; refusing to guess "
+                "the MO2 profile (pass mo2_profile explicitly)")
+        if profile_problem:
+            selected_profile = ""
 
     mo2_exec_title = str(body.get("mo2_executable") or "Anomaly (DX11-AVX)").strip()
 
@@ -662,5 +678,29 @@ def handle_play_in_engine(body: dict) -> dict:
             "runner_available": False,
             "mo2_synced": False,
             "mo2_sync_error": mo2_sync_error or reason,
+        })
+    if launch_mode == "mo2" and mo2_available and profile_problem is not None:
+        # MO2 is installed but the active profile cannot be determined
+        # (missing/unreadable ini or unverifiable profiles directory).
+        # Never advertise a plan for a profile we did not use.
+        launch_note = (
+            "Not launched: MO2 live-mod profile could not be determined "
+            f"({profile_problem}); launching would use a stale teleport "
+            "hook. Fix the MO2 profile configuration and retry."
+            if launch else profile_problem
+        )
+        result.update({
+            "ok": False,
+            "code": "MO2_PROFILE_UNKNOWN",
+            "error": profile_problem,
+            "launch_error": launch_note,
+            "launched": False,
+            "pid": None,
+            "command": "",
+            "binary_path": "",
+            "runner": None,
+            "runner_available": False,
+            "mo2_synced": False,
+            "mo2_sync_error": profile_problem,
         })
     return result
