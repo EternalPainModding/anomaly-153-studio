@@ -196,10 +196,14 @@ def lzo1x_decompress_py(data: bytes, expected_size: int) -> bytes:
                 length += 2
                 lo = _byte()
                 hi = _byte()
-                offset = ((t & 0x08) << 11) + (hi << 6) + (lo >> 2)
-                if offset == 0:
+                # M4 (state 16..31) offsets are 0x4000 + field.  The
+                # bare field is only the low bits; using it directly
+                # made every large-offset match copy from the wrong
+                # place and silently corrupt output instead of raising.
+                offset_field = ((t & 0x08) << 11) + (hi << 6) + (lo >> 2)
+                if offset_field == 0:
                     break  # end-of-stream marker
-                _copy_match(offset, length)
+                _copy_match(0x4000 + offset_field, length)
                 state = lo & 0x03
             if state == 0:
                 state = _byte()
