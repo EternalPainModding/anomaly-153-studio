@@ -29,7 +29,7 @@ from smart_terrain_resolution import (  # noqa: E402
     _position_inside_bounds,
     resolve_lvid_and_gvid,
 )
-from smart_terrain_write import _write_bundle_files  # noqa: E402
+from smart_terrain_write import _resolve_output_root, _write_bundle_files  # noqa: E402
 
 
 def _resolve_chains(
@@ -181,6 +181,14 @@ def generate_smart_terrain_and_waypoints(payload: dict[str, Any]) -> dict[str, A
         spawn_subsec = "spawn_stalker@advanced"
         spawn_squads = "stalker_sim_squad_novice, stalker_sim_squad_advanced"
         spawn_num = 2
+
+    # Reject disallowed write targets before level resolution/bounds
+    # checks: the allowlist must be enforced even when the level (or its
+    # level.ai) is not installed, and nothing is written before here.
+    _, output_rejection = _resolve_output_root(
+        payload, smart_name, level_name)
+    if output_rejection is not None:
+        return output_rejection
 
     # Reject positions outside the level before resolving them: the
     # resolver always snaps to the nearest vertex, so an out-of-bounds

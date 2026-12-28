@@ -12,6 +12,7 @@ structured error before any files are written.
 from __future__ import annotations
 
 import json
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -21,10 +22,89 @@ sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
 import server  # noqa: E402
+import smart_terrain_resolution as resolution  # noqa: E402
 import smart_terrain_waypoint_service as smart  # noqa: E402
 
 
-class SmartTerrainPayloadValidationTests(unittest.TestCase):
+# Synthetic level used by the hermetic fixtures below.  The AABB covers
+# the service default center (-145, -12, -110) and the coordinates used
+# by the payload cases; CI has no mounted Anomaly install, so the tests
+# must not depend on an untracked gamedata/levels/<level>/level.ai.
+_LEVEL_MIN = (-200.0, -200.0, -200.0)
+_LEVEL_MAX = (200.0, 200.0, 200.0)
+_LEVEL_CELL = 1.0
+_LEVEL_FACTOR_Y = 400.0
+# Vertices (x, y, z): (0, 5, 0) and (5, 5, 5).
+_LEVEL_NODES = [(0.0, 5.0, 0.0), (5.0, 5.0, 5.0)]
+
+
+def _make_level_ai(nodes=_LEVEL_NODES, version=13, rec_size=25):
+    min_x, min_y, min_z = _LEVEL_MIN
+    max_x, max_y, max_z = _LEVEL_MAX
+    row_length = int((max_z - min_z) / _LEVEL_CELL + 1.5001)
+    header = struct.pack(
+        "<IIffffffff", version, len(nodes), _LEVEL_CELL, _LEVEL_FACTOR_Y,
+        min_x, min_y, min_z, max_x, max_y, max_z,
+    ).ljust(56, b"\x00")
+    body = b""
+    for x, y, z in nodes:
+        rec = bytearray(rec_size)
+        x_idx = int(round(x - min_x))
+        z_idx = int(round(z - min_z))
+        packed_xz = x_idx * row_length + z_idx
+        packed_y = int(round((y - min_y) / _LEVEL_FACTOR_Y * 65535))
+        if rec_size == 25:
+            struct.pack_into("<I", rec, 19, packed_xz)
+            struct.pack_into("<H", rec, 23, packed_y)
+        else:
+            off = rec_size - 5
+            rec[off:off + 3] = packed_xz.to_bytes(3, "little")
+            struct.pack_into("<H", rec, off + 3, packed_y)
+        body += bytes(rec)
+    return header + body
+
+
+_GRAPH_ONLY_VERTICES = {
+    "l01_escape": [
+        {"gvid": 100, "level": "l01_escape", "lvid": 0,
+         "local_pos": [2.0, 5.0, 3.0]},
+        {"gvid": 101, "level": "l01_escape", "lvid": 1,
+         "local_pos": [8.0, 5.0, 8.0]},
+    ]
+}
+
+
+class _CacheSwapTestCase(unittest.TestCase):
+    """Installs synthetic level data through the resolver caches/loader."""
+
+    def _swap_caches(self, gvid_cache, level_ai_bytes=None,
+                    level_name="l01_escape"):
+        self._old_ai = resolution._LEVEL_AI_CACHE
+        self._old_gvid = resolution._GVID_CACHE
+        self._old_load_ai = resolution._load_level_ai_bytes
+        resolution._LEVEL_AI_CACHE = {}
+        resolution._GVID_CACHE = gvid_cache
+        if level_ai_bytes is None:
+            # Simulate an unmounted level: no level.ai on disk either, so
+            # the real local install cannot leak into the result.
+            resolution._load_level_ai_bytes = lambda name: None
+        else:
+            resolution._load_level_ai_bytes = (
+                lambda name: level_ai_bytes if name == level_name else None)
+        self.addCleanup(self._restore_caches)
+
+    def _restore_caches(self):
+        resolution._LEVEL_AI_CACHE = self._old_ai
+        resolution._GVID_CACHE = self._old_gvid
+        resolution._load_level_ai_bytes = self._old_load_ai
+
+
+class SmartTerrainPayloadValidationTests(_CacheSwapTestCase):
+    def setUp(self):
+        # Hermetic fixture: valid synthetic level.ai + graph so the
+        # generation paths do not depend on a local Anomaly install.
+        self._swap_caches(_GRAPH_ONLY_VERTICES, _make_level_ai())
+
     def _call(self, payload):
         return smart.generate_smart_terrain_and_waypoints(
             {
@@ -229,6 +309,40 @@ class SmartTerrainPayloadValidationTests(unittest.TestCase):
         roles = {c["role"] for c in result["waypoint_chains"]}
         self.assertIn("patrol_walk", roles)
         self.assertIn("sniper_walk", roles)
+
+
+class SmartTerrainMissingLevelTests(_CacheSwapTestCase):
+    def test_missing_level_ai_with_graph_vertices_is_rejected(self):
+        # Regression guard: a graph without level.ai must not silently
+        # emit LVID 0; it stays a structured 400.
+        self._swap_caches(_GRAPH_ONLY_VERTICES)
+        result = smart.generate_smart_terrain_and_waypoints({
+            "level_name": "l01_escape",
+            "smart_name": "missing_level_smoke",
+            "write_files": False,
+            "center_pos": [1.0, 1.0, 1.0],
+            "waypoint_chains": [
+                {"role": "patrol_walk",
+                 "points": [[1.0, 1.0, 1.0], [2.0, 1.0, 2.0]]},
+            ],
+        })
+        self.assertFalse(result.get("ok"), result)
+        self.assertEqual(result.get("code"), "INVALID_PAYLOAD")
+        joined = " ".join(str(p) for p in result.get("problems", []))
+        self.assertIn("cannot resolve LVID", joined)
+
+
+class SmartTerrainWriteTargetOrderingTests(_CacheSwapTestCase):
+    def test_disallowed_output_dir_rejected_before_level_lookup(self):
+        # Regression for the clean-checkout CI failure: /etc/evil must be
+        # rejected by the write allowlist even though l01_escape has a
+        # graph but no level.ai (which would otherwise be a 400 first).
+        self._swap_caches(_GRAPH_ONLY_VERTICES)
+        result = smart.generate_smart_terrain_and_waypoints(
+            {"output_dir": "/etc/evil", "write_files": True})
+        self.assertFalse(result.get("ok"), result)
+        self.assertEqual(result.get("code"), "WRITE_TARGET_REJECTED")
+        self.assertEqual(result.get("written_files"), [])
 
 
 if __name__ == "__main__":
