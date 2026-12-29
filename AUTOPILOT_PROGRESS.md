@@ -3042,3 +3042,83 @@ of this commit.
   frontend/studio_v010_alpha.js 783,
   backend/config_index_service.py 744, backend/server.py 731,
   backend/export_db0.py 730, backend/texture_pipeline.py 728.
+
+## [2026-12-29] Round R1 (endless-v02-006-refactor — R1: Kill the next monolith) — completed
+  Subsystem: World-tab 3D level loading pipeline
+  (`frontend/modules/map_viewport_level.js`, 805 lines), reached through
+  loadLevel3D / loadLevel3DInner / cancelLevelLoad / describeLevelPartialLoad
+  and the map-viewport UI/bootstrap callers.
+
+  Scan result: in-scope (backend + hand-written frontend, vendor and
+  studio_pro_tabs.js excluded) the largest remaining monolith after the
+  quest_pin_schema split (846) was `frontend/modules/map_viewport_level.js`
+  (805).  Next candidates were placement_group.js (784),
+  studio_v010_alpha.js (783), config_index_service.py (744), server.py (731),
+  export_db0.py (730), texture_pipeline.py (728).  Split target:
+  map_viewport_level.js.
+
+  Split (one file, cohesive groups, behavior unchanged):
+  | File | Before | After | Owns |
+  |------|--------|-------|------|
+  | `frontend/modules/map_viewport_level.js` (shell) | 805 | 251 | cancel/start orchestration, optional-overlay fetch + validation, delegation to the three modules; describeLevelPartialLoad kept for historical extraction |
+  | `frontend/modules/map_viewport_level_progress.js` | — | 200 | honest load ticker, pending-texture counter, one-toast texture-failure gate, splat + terrain-shader cold-start pipeline |
+  | `frontend/modules/map_viewport_level_meshes.js` | — | 344 | CFORM/geom decode, geom-atlas page loader, terrain winding/UVs, six category meshes, payload stats |
+  | `frontend/modules/map_viewport_level_entities.js` | — | 127 | AI NavMesh points, spawn/OGF/patrol groups, partial-load notes, stats meta, camera/bounds reset, selection/refresh/grass finalization |
+  Total 922 lines across 4 files (was 805 in one); the monolith is now a
+  251-line shell.  New-file cap 450 respected (largest new module 344).
+
+  Wiring / compatibility:
+  - The public surface is unchanged: window.cancelLevelLoad / loadLevel3D /
+    loadLevel3DInner / describeLevelPartialLoad and the module exports are
+    preserved; describeLevelPartialLoad stays in the shell so the historical
+    extraction test still runs the real helper.
+  - Dependency order is acyclic: shell -> progress/meshes/entities ->
+    map_viewport_state.js / map_viewport_view.js / level_viewport_stats.js.
+    Entities receives describeLevelPartialLoad as a parameter (no cycle).
+  - The mesh core block is textually identical to the pre-round monolith
+    modulo the intentional parameter renames (splatPromise/terrainShaderPromise,
+    tracker.textureFailed/textureDone/increment/pending) and +2 indent;
+    the describe helper is byte-identical.  The entities AI block is a verbatim
+    extraction; finalize uses the same order (partial notes -> props tris ->
+    meta -> bounds/camera -> selection reset -> render -> loaded name ->
+    refresh -> spawn models -> grass) with the locals passed via the context.
+  - Tests that pinned monolith-internal layout now assert the owning module
+    (mesh for decode/atlas/packed stats, progress for texture-failure honesty
+    and cold-start prefetch, entities for finalization/selection/refresh and
+    patrol truncation); invariants are preserved, not dropped.
+  - New tests/test_r1_map_viewport_level_split.py (5 tests): thin shell
+    (<450, no moved implementation, keeps the fetch/validation owner), new
+    modules <=450 and non-trivial, single-owner invariants for every moved
+    token, real Node ESM import of shell+mesh with window/export identity,
+    and Node parity for describeLevelPartialLoad on the behavioural corpus.
+
+  Behaviour proof (differential, pre/post refactor):
+  - describeLevelPartialLoad extracted from HEAD and from the new shell is
+    byte-identical; Node runs on the existing corpus (ok/missing/both errors/
+    sampled AI) produce identical output.
+  - The mesh core block (CFORM/geom decode, atlas pages, winding, UVs, six
+    meshes) diff-clean against the monolith after normalizing the intentional
+    renames/indent; the entities AI block is verbatim.
+  - Full suite (including the many level-load wiring/atlas/payload/cold-start
+    tests) passes with the code in its new modules.
+
+  Verification: `node --check` clean on all touched/new frontend JS (and all
+  frontend JS); full `python3 -m unittest discover -s tests` -> **2023 ran,
+  OK (skipped=4), 0 failed** (baseline 2019 + 4 new split/guard tests;
+  the four retargeted wiring assertions are not coverage drops); monolith
+  guard OK (285 files, biggest 1211 = pre-existing cli smoke harness, all
+  new files <=344, shell shrank 805->251); required
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  FULL STATE SUITE GREEN (guard, node --check, node tests, unittest,
+  release gate).  No browser check was required: the refactor is pure
+  module extraction with no UI/DOM/markup change.
+  No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental` (a7e945d code + this docs commit).  Pre-existing
+  dirty working-tree files (index/quests_custom_overrides.json,
+  projects/other_proj/project.anomaly) were present before this milestone,
+  were not modified by it, and are not part of these commits.
+  Next largest (deferred, one per round):
+  frontend/modules/placement_group.js 784,
+  frontend/studio_v010_alpha.js 783,
+  backend/config_index_service.py 744, backend/server.py 731,
+  backend/export_db0.py 730, backend/texture_pipeline.py 728.
