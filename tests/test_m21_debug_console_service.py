@@ -215,7 +215,7 @@ class TestDebugConsoleServiceModule(unittest.TestCase):
         self.assertIn("Alpha", res["message_en"])
 
     def test_project_lua_writes_spawn_script(self):
-        fake = {"script_rel": "projects/alpha/spawn_script.lua",
+        fake = {"ok": True, "script_rel": "projects/alpha/spawn_script.lua",
                 "entity_count": 7}
         with mock.patch("project_service.generate_lua_spawn_script",
                         return_value=fake):
@@ -223,6 +223,15 @@ class TestDebugConsoleServiceModule(unittest.TestCase):
         self.assertTrue(res["ok"], res)
         self.assertEqual(res["lua_spawn_script"], fake)
         self.assertIn("7 placed 3D objects", res["message_en"])
+
+    def test_project_lua_reports_encoding_failure(self):
+        fake = {"ok": False, "code": "LUA_ENCODING_NOT_REPRESENTABLE",
+                "http_status": 400, "error": "boom"}
+        with mock.patch("project_service.generate_lua_spawn_script",
+                        return_value=fake):
+            res = dcs.execute_debug_console_command("project.lua")
+        self.assertFalse(res["ok"], res)
+        self.assertEqual(res["code"], "LUA_ENCODING_NOT_REPRESENTABLE")
 
     def test_vfs_reload_returns_report(self):
         fake_vfs = mock.Mock()

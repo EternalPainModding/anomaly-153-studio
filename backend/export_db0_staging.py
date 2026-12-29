@@ -18,6 +18,7 @@ import db0_vfs
 import export_access as exa
 from atomic_io import atomic_write_bytes
 from path_security import safe_join
+from text_encoding import cp1251_bytes
 from export_db0_context import ExportContext
 
 logger = logging.getLogger(__name__)
@@ -134,7 +135,9 @@ def build_staging(
             lua_rel = lua_rel[len("gamedata/"):]
         if lua_rel:
             lua_target = safe_join(staging_gd, lua_rel)
-            lua_bytes = lua_gen["lua_code"].replace("\r\n", "\n").replace("\n", "\r\n").encode("cp1251", errors="replace")
+            lua_bytes = cp1251_bytes(
+                    lua_gen["lua_code"].replace("\r\n", "\n").replace("\n", "\r\n"),
+                    context="export Lua spawn script")
             atomic_write_bytes(lua_target, lua_bytes)
             ctx.generated_files.add(lua_rel)
 

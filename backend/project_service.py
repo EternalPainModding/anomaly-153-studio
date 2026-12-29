@@ -56,6 +56,7 @@ from project_manifest import (  # noqa: E402
 )
 from project_lua import generate_lua_script_impl  # noqa: E402
 from project_lua_sim import simulate_lua_spawn_script_impl  # noqa: E402
+from text_encoding import TextEncodingError  # noqa: E402
 from project_ops import (  # noqa: E402
     create_project_impl,
     list_projects_impl,
@@ -125,12 +126,11 @@ def get_project_summary(project_id: str, active_project_id: str = "default") -> 
 
 
 def generate_lua_spawn_script(project_id: Optional[str] = None, write_to_disk: bool = True) -> Dict[str, Any]:
-    return generate_lua_script_impl(
-        project_id,
-        write_to_disk=write_to_disk,
-        projects_dir=PROJECTS_DIR,
-        load_manifest=load_manifest,
-    )
+    try:
+        return generate_lua_script_impl(project_id, write_to_disk=write_to_disk, projects_dir=PROJECTS_DIR, load_manifest=load_manifest)
+    except TextEncodingError as exc:
+        return {"ok": False, "code": "LUA_ENCODING_NOT_REPRESENTABLE",
+                "http_status": 400, "error": str(exc), "entity_count": 0, "lua_code": ""}
 
 
 def list_projects() -> Dict[str, Any]:

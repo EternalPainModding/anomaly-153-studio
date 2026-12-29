@@ -21,6 +21,7 @@ import autosave_service as autosave
 import settings_service
 from atomic_io import atomic_write_bytes
 from path_security import escape_lua_string
+from text_encoding import cp1251_bytes
 
 from project_manifest import _project_dir_at, sanitize_project_id
 
@@ -197,7 +198,6 @@ def generate_lua_script_impl(
             f'    [{idx}] = {{ id = "{obj_id}", name = "{name}", section = "{sec}", level = "{lvl}", '
             f'x = {x}, y = {y}, z = {z}, lvid = {lvid}, gvid = {gvid}, yaw_rad = {rot_rad}, story_id = "{story_id}" }},'
         )
-
     if scale_not_exported:
         shown = ", ".join(
             f"{e['name']} (scale "
@@ -267,8 +267,8 @@ def generate_lua_script_impl(
     ])
 
     lua_code = "\r\n".join(lines)
-    if write_to_disk:
-        atomic_write_bytes(script_path, lua_code.encode("cp1251", errors="replace"))
+    lua_bytes = cp1251_bytes(lua_code, context="Lua spawn script")
+    if write_to_disk: atomic_write_bytes(script_path, lua_bytes)
 
     result = {
         "ok": True,

@@ -244,7 +244,6 @@ def switch_project_impl(
         res["warnings"] = switch_warnings
     return res
 
-
 def save_project_and_snapshot_impl(
     payload: Dict[str, Any],
     projects_dir: Path,
@@ -283,7 +282,8 @@ def save_project_and_snapshot_impl(
         autosave.CURRENT_STATE["project"] = pid
     autosave._persist_autosave("Project Save", "Сохранение проекта")
     lua_res = generate_lua_spawn_script(pid, write_to_disk=True)
-
+    if not lua_res.get("ok"):
+        return {"ok": False, "code": lua_res.get("code") or "LUA_GENERATION_FAILED", "http_status": 400, "error": lua_res.get("error") or "Lua spawn script generation failed", "project_id": pid, "lua_spawn_script": lua_res}
     snap_file = None
     if payload.get("create_snapshot", False):
         snap_dir = _project_dir_at(pid, True, projects_dir) / "snapshots"

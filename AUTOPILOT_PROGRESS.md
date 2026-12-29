@@ -3875,3 +3875,68 @@ No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`.
 Pre-existing dirty working-tree files (`frontend/modules/quest_graph_inspector_tips.js`
 one-line deletion, untracked `projects/mod_1798489486/`) were present
 before this milestone, were not modified by it, and are not in the commit.
+
+## [2026-12-29] Round R1 (endless-v02-034-bughunt — R1: hunt real bugs) — completed
+
+  Subsystem: generated Lua 3D spawn-script encoding
+  (`backend/project_lua.py` via `project_service.generate_lua_spawn_script`,
+  export staging in `backend/export_db0_staging.py`, the save path in
+  `backend/project_ops.py`, and the debug console `project.lua` command).
+
+  Genuine bug found by adversarial probing (before any fix):
+  The generated script is a cp1251 file, but both the disk write and the
+  `write_to_disk=False` preview used `.encode("cp1251", errors="replace")`.
+  A project/object name containing a character cp1251 cannot represent
+  (emoji, CJK, some symbols) was silently rewritten as "?" while the API
+  still returned ok=True.  The export staging re-encoded the preview with
+  replace and would write the corrupted script, and the save/console paths
+  reported success with a stale or missing script.  Reproduced before the
+  fix: `generate_lua_spawn_script(..., write_to_disk=True)` returned
+  ok=True and the script contained "?" instead of the emoji; the preview
+  returned ok=True, so the export would have written the corrupted bytes.
+
+  Fix (strict encoding; no behaviour change for well-formed cp1251 data):
+  - project_lua.py: encodes the whole script strictly with
+    text_encoding.cp1251_bytes before any write (preview included), so an
+    unrepresentable character raises and no script is written/overwritten.
+  - project_service.py: generate_lua_spawn_script converts TextEncodingError
+    into {"ok": false, "code": "LUA_ENCODING_NOT_REPRESENTABLE",
+    "http_status": 400}.
+  - export_db0_staging.py: stages the script with cp1251_bytes (strict)
+    instead of replace; the export aborts via the existing ok=False check
+    when the preview was refused.
+  - project_ops.py: save_project_and_snapshot_impl propagates the Lua
+    failure as a 400 result instead of reporting a successful save with a
+    stale/missing script.
+  - debug_console_service.py: `project.lua` returns the error instead of
+    ok=True.
+
+  Tests (prove the bug first, then keep):
+  - tests/test_r1_project_lua_encoding.py (4 tests).  Before the fix the
+    write and preview tests failed (ok=True / no refusal); the cp1251-
+    representable regression test already passed and guards against
+    over-refusal.  After the fix all four pass: write and preview refuse
+    with the typed code and leave an existing script byte-identical; the
+    save path returns 400 LUA_ENCODING_NOT_REPRESENTABLE and does not
+    clobber the script; normal Cyrillic/Latin content still generates and
+    writes.  The save-propagation and debug-console tests were added with
+    the fix (they pass; they were not run against the pre-fix code).
+  - Existing suites re-run green: test_m21_debug_console_service (22 OK,
+    the old project.lua mock now carries ok=True and a new failure test was
+    added), test_m24_unified_project_state, test_lua_generation,
+    test_paket_aa_scale_honesty, test_r1_projects_input_edges,
+    test_export_db0_string_table, test_m21_export_service, test_bugfixes_services.
+
+  Verification: python3 -m py_compile clean on all touched Python files;
+  monolith guard OK (319 files, biggest 1211 = pre-existing cli smoke
+  harness; baselined files stayed at/under their recorded sizes);
+  python3 -m unittest discover -s tests -> 2095 ran, OK (skipped=4),
+  0 failed; bash /media/Main/autopilot-jobs/verify_full_state.sh ->
+  FULL STATE SUITE GREEN (guard, node --check, node tests, unittest 2095
+  OK, release gate green).  No frontend/JS source changed.  No v0.3 /
+  M6.x work started; no push/tag/release.  Committed on `experimental`.
+  Pre-existing dirty working-tree files (backend/play_in_engine.py,
+  frontend/modules/quest_graph_inspector_tips.js, untracked
+  projects/default/spawns/, projects/mod_1798489486/,
+  tests/test_play_in_engine_facade_wiring.py) were present before this
+  milestone, were not modified by it, and are not in the commit.

@@ -155,9 +155,9 @@ def execute_debug_console_command(cmd_line: Optional[str]) -> Dict[str, Any]:
     if cmd == "project.lua":
         import project_service  # noqa: E402
         lres = project_service.generate_lua_spawn_script(write_to_disk=True)
-        msg_en = (
-            f"[Lua Spawn Generator] Wrote {lres['script_rel']} "
-            f"({lres['entity_count']} placed 3D objects).")
+        if not lres.get("ok"):
+            return {"ok": False, "code": lres.get("code") or "LUA_GENERATION_FAILED", "http_status": 400, "error": lres.get("error") or "Lua spawn script generation failed", "command": cmd}
+        msg_en = f"[Lua Spawn Generator] Wrote {lres['script_rel']} ({lres['entity_count']} placed 3D objects)."
         append_log("INFO", msg_en, category="project")
         return {"ok": True, "command": cmd, "lua_spawn_script": lres,
                 "message_en": msg_en}
