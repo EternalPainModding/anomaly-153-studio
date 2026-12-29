@@ -3250,3 +3250,74 @@ of this commit.
   studio_quest_wire.js 693,
   quest_graph_events.js 684,
   ltx_editor_tab.js 659.
+
+## [2026-12-29] Round R1 (endless-v02-018-refactor — R1: Kill the largest monolith) — refactor queue empty; weakest test file strengthened
+
+  Scan (this round, before any edit):
+  - Backend: `find backend -name '*.py' | xargs wc -l | sort -rn | head` ->
+    largest is backend/server.py 731; no file is above the ~900 kill line
+    (next: export_db0.py 730, texture_pipeline.py 728, quest_logic_service.py
+    710, play_in_engine.py 706, cform_service.py 698).
+  - Frontend hand-written (excluding vendor/ and the accepted shell
+    frontend/studio_pro_tabs.js, 714): largest is
+    frontend/modules/quest_graph_inspector_quest.js 697, then
+    frontend/studio_quest_wire.js 693, frontend/modules/quest_graph_events.js
+    684, frontend/modules/ltx_editor_tab.js 659, map_viewport_render.js 620,
+    eden_editor.js 560, frontend/payload_decode.js 538,
+    map_viewport_init.js 519.  Every non-shell candidate is below the ~700
+    threshold, so per the task rule a split would be pointless: **the refactor
+    queue is empty** and no source file was moved or resized this round.
+
+  Weakest test file (testshonesty rules): tests/map_viewport_hover_node_test.js
+  was 31 lines with 5 checks, ALL of them regex-only matches over extracted
+  function source (it never executed map_viewport_interaction.js).  It passed
+  while the hover CFORM category was hardcoded to 0.
+
+  Exact breakage used as proof (one line, hover raycast only; the pointer-up
+  twin at line 237 was left intact):
+    frontend/modules/map_viewport_interaction.js:108
+      - const cat = hit.object.userData.cformCategory ?? 0;
+      + const cat = 0; // BREAK-PROOF
+  Result: old test still passed 5/5 (exit 0) -> proved the weakness.
+  After strengthening, the same breakage gives 7 passed / 1 failed, with the
+  alt+CFORM check failing on the real value:
+    expected 'Water Surface (CFORM)' (CAT_NAMES[2]), got
+    'Terrain & Roads (CFORM)' (CAT_NAMES[0]).
+  Restoring the line -> new test 8/8 (exit 0).
+
+  Change (test strengthening only; no source behavior changed):
+  | File | Before | After | Owns |
+  |------|--------|-------|------|
+  | tests/map_viewport_hover_node_test.js | 31 lines, 5 source-regex checks, 0 executed behaviors | 301 lines, 8 executed behavioral checks | real pointer interaction for the World tab |
+  No source file line count changed; no new source file; no test weakened;
+  no skip added or removed.
+
+  New test coverage (loads the real ES module under Node and runs it):
+  - hover on a spawn shows the "Spawn #N" tooltip and does NOT select;
+  - orbit/fly suppresses hover and performs ZERO raycasts (queue intact);
+  - rapid moves coalesce into one rAF/one raycast and use the latest pointer
+    (tooltip position reflects the last event);
+  - Alt+CFORM hover labels the tooltip from the hit's category (the regression
+    above; also asserts no selection and the hover ring is shown);
+  - without Alt, CFORM is not picked on hover;
+  - pointer up on a spawn selects it (real selected-spawn index);
+  - pointer up with a drag > 5px does not select and does not raycast;
+  - pointer up with a non-left button does not select/raycast.
+  Harness: reuses tests/m23_dom_fakes.js DOM and the full THREE stub, but
+  replaces Raycaster with a target-aware, invocation-counting one (the shared
+  fake returns a single hit regardless of its target list, which would hide
+  branch bugs).  The real module is imported after installing window/document/
+  THREE/performance/rAF, and selectSpawn's DOM/material needs are provided.
+
+  Verification: node --check clean on the touched/new JS (test and the
+  restored source); new test clean 8/8 and broken 7/1 with the exact message
+  above; required `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  exit 0 / FULL STATE SUITE GREEN: monolith guard OK (298 files, biggest 1211
+  = pre-existing cli smoke harness), node --check clean, node tests pass (the
+  two "Failed to load ..." lines are intentional honest-degradation outputs
+  from existing tests, not failures), unittest Ran 2043, OK (skipped=4),
+  release gate green.
+  No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental` (f78f90c code + this docs commit).
+  Refactor queue: empty (largest non-shell frontend 697 < ~700; backend max
+  731 < 900).  Next eligible target only if a file crosses ~700/900.
