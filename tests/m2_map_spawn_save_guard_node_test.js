@@ -28,12 +28,28 @@ global.fetch = async (url, opts) => {
   global.__fetchCall = { url, opts };
   return { ok: true, json: async () => ({ ok: true, count: 1 }) };
 };
+const autosaveBox = { checked: true };
 global.document = {
-  getElementById: (id) => (id === "saveSpawnStatus" ? statusEl : null),
+  getElementById: (id) => {
+    if (id === "saveSpawnStatus") return statusEl;
+    if (id === "chkAutoSave") return autosaveBox;
+    return null;
+  },
   activeElement: null,
   querySelectorAll: () => [],
   addEventListener() {},
   dispatchEvent() {},
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const poll = async (fn, timeoutMs) => {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const v = fn();
+    if (v) return v;
+    await sleep(100);
+  }
+  throw new Error('poll timed out');
 };
 
 const state = require("../frontend/modules/map_viewport_state_core.js");
@@ -127,6 +143,62 @@ function resetState() {
     assert.ok(Array.isArray(body.spawns));
     assert.strictEqual(body.spawns.length, 1);
     assert.strictEqual(body.spawns[0].id, "s1");
+  });
+
+  // --- live auto-save guard (R1: triggerAutoSaveSpawns read never-assigned
+  // window globals, so every live save was silently skipped) ---
+  resetState();
+  autosaveBox.checked = true;
+  global.__fetchCall = null;
+  inspector.triggerAutoSaveSpawns();
+  let autoStatus = "";
+  try {
+    autoStatus = await poll(
+      () => (/Spawns saved/.test(statusEl.textContent) ? statusEl.textContent : null),
+      4000,
+    );
+  } catch (e) {
+    autoStatus = statusEl.textContent;
+  }
+  check("live auto-save fires after an edit when auto-save is on and the level is loaded", () => {
+    assert.ok(global.__fetchCall, "expected an autosave request");
+    assert.strictEqual(global.__fetchCall.url, "/api/save_spawns");
+    const body = JSON.parse(global.__fetchCall.opts.body);
+    assert.strictEqual(body.level, "l01_escape");
+    assert.ok(Array.isArray(body.spawns));
+  });
+  check("live auto-save reports success instead of leaving Live Auto-Save...", () => {
+    assert.ok(/Spawns saved/.test(autoStatus), autoStatus);
+    assert.ok(!/Live Auto-Save/.test(autoStatus), autoStatus);
+  });
+
+  resetState();
+  autosaveBox.checked = true;
+  state.setLevelLoading(true);
+  global.__fetchCall = null;
+  inspector.triggerAutoSaveSpawns();
+  await sleep(700);
+  check("live auto-save blocked while a level is loading", () => {
+    assert.strictEqual(global.__fetchCall, null, "must not autosave while loading");
+  });
+
+  resetState();
+  autosaveBox.checked = true;
+  state.setLoadedLevelName("other_level");
+  global.__fetchCall = null;
+  inspector.triggerAutoSaveSpawns();
+  await sleep(700);
+  check("live auto-save blocked when the loaded level differs from the current one", () => {
+    assert.strictEqual(global.__fetchCall, null, "must not autosave a stale level");
+  });
+
+  resetState();
+  autosaveBox.checked = false;
+  global.__fetchCall = null;
+  inspector.triggerAutoSaveSpawns();
+  await sleep(700);
+  check("live auto-save skipped when the auto-save checkbox is off", () => {
+    assert.strictEqual(global.__fetchCall, null, "must not autosave when disabled");
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);
