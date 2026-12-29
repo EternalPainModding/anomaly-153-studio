@@ -3736,3 +3736,66 @@ frontend `quest_graph_inspector_quest.js` 697 / `studio_quest_wire.js` 693
   frontend next `quest_graph_inspector_quest.js` 697 /
   `studio_quest_wire.js` 693.  One file per round; this round was
   `quest_logic_service.py` 710.
+
+
+## 2026-12-29 — Round R1 endless-v02-026: play_in_engine split (706 → 405)
+
+- Monolith: `backend/play_in_engine.py` 706 lines, led by the 541-line
+  `handle_play_in_engine` orchestrator (input normalisation, settings/path
+  resolution, MO2 profile/ini handling, LTX/Lua payload generation, cache
+  staging, MO2 live-mod + direct gamedata sync, binary/runner/command plan,
+  launch guards and result assembly), plus `_parse_launch_flag`,
+  `_forbidden_path_rejection`, `_resolve_windows_exe_runner` and
+  `_resolve_mo2_dir`.
+- Split: `play_in_engine.py` 706 → 405 (thin orchestrator/facade owning
+  the patchable globals ROOT/UNPACKED_DIR/ZONA_FORBIDDEN/sys/shutil/Path/
+  subprocess and the launch guard/result assembly).  New, all under the
+  450 new-file cap: `play_in_engine_flags.py` 43 (strict flag parser +
+  finite-float coercion), `play_in_engine_paths.py` 71 (MO2 dir
+  normalisation + profile/ini resolution), `play_in_engine_runner.py` 71
+  (cross-platform .exe launcher resolution), `play_in_engine_content.py`
+  71 (LTX/Lua/MO2-meta payloads + live-mod name/paths/start args),
+  `play_in_engine_sync.py` 127 (cache staging, MO2 live-mod sync with
+  modlist handling, direct gamedata sync; logger stays `play_in_engine`),
+  `play_in_engine_launch.py` 133 (binary selection + command/cwd plan).
+  No existing file grew; facade −301.
+- The facade re-exports `_parse_launch_flag`, `_resolve_mo2_dir` and
+  `_resolve_windows_exe_runner` (the CLI imports the latter from the
+  facade), and passes its patchable globals (sys.platform, shutil.which,
+  Path.home, ROOT, UNPACKED_DIR, ZONA_FORBIDDEN, subprocess) into the
+  extracted helpers/plan at call time, so the existing patches and the
+  `_forbidden_path_rejection`/`FORBIDDEN_PATH`/`ZONA` wiring pins still
+  hold.  The sync module logs under the `play_in_engine` logger.
+- Behaviour proof (differential, pre/post): the pre-refactor module loaded
+  from `git show HEAD` vs the new facade on 28 cases — direct/MO2,
+  preview/launch, string/invalid launch flags, missing/short/long
+  position/direction, NaN/inf, level:addon and sanitisation, explicit/missing
+  profiles, missing ini/modlist/exe, system/path/mismatch cases, no-anomaly
+  and anomaly-path-is-file — plus Popen argv/cwd.  Result dict, generated
+  LTX/Lua text, sync flags/errors, command and cwd were identical in every
+  case (paths normalized to <ROOT>).
+- Tests: +12 in `tests/test_play_in_engine_modules.py` (re-export identity,
+  flag coercion, missing-ini vs explicit profile, LTX/Lua/meta payloads,
+  missing-modlist vs successful live-mod sync, direct xr_3da and MO2 launch
+  plans).  Targeted suites (r1 edges 14, m12 settings 14, paket AR 5,
+  audit frontend 57, new 12) all green.
+- Ratchet sizes: facade 706 → 405; new 43/71/71/71/127/133; test 223;
+  monolith guard OK (319 files, biggest 1211 = pre-existing cli harness).
+- Verification: `python3 -m py_compile` clean on the shell, six modules and
+  the test file; `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+  FULL STATE SUITE GREEN (guard OK, node --check clean, node tests pass,
+  unittest 2087 OK (skipped=4), release gate green).  The Linux archive
+  test packs `git ls-files`, so the new modules are committed for the
+  extracted server to boot.  No browser/UI check required (backend-only;
+  no UI strings, DOM or CSS touched; all docs/notes English).  No v0.3 /
+  M6.x work; no push/tag/release.  Committed on `experimental`
+  (61aca13 code/tests + this docs commit).  Pre-existing dirty working-tree
+  files (`frontend/modules/quest_graph_inspector_tips.js` one-line deletion,
+  untracked `projects/mod_1798489486/`) were present before this milestone,
+  were not modified by it, and are not in the commit.
+  Refactor queue: no backend/frontend hand-written file remains above
+  ~700 lines (next are `cform_service.py` 698, `quest_graph_inspector_quest.js`
+  697, `studio_quest_wire.js` 693, `quest_graph_events.js` 684,
+  `spawn_data_service.py` 668); if a round still needs a refactor target
+  above ~700, the fallback is to strengthen the weakest test file.  One
+  file per round; this round was `play_in_engine.py` 706.
