@@ -9,9 +9,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import project_scope  # noqa: E402
 import quest_pin_schema  # noqa: E402
+import dialog_save_write  # noqa: E402
 from parser_caps import glob_capped, read_text_capped  # noqa: E402
 from path_security import PathTraversalError, safe_join
-from atomic_io import atomic_write_bytes
 from quest_graph_layout import (  # noqa: E402
     apply_hierarchical_dag_layout,
     clean_stalker_color_codes,
@@ -236,6 +236,7 @@ def save_project_dialog(payload: dict) -> dict:
         return {"ok": False, "error": f"Could not save dialog: {exc}"}
 
     dialog_bundle = None
+    write_error = None
     try:
         import dialog_dxml_linker_service as _linker
         phrases = []
@@ -255,23 +256,20 @@ def save_project_dialog(payload: dict) -> dict:
             "dialogs": [{"id": dialog_id, "phrases": phrases}],
         })
         proj_gd = safe_join(svc.ROOT / "projects", active_project, "gamedata")
-        for rel_path, content in (dialog_bundle.get("files") or {}).items():
-            rel = rel_path.replace("\\", "/")
-            if rel.startswith("gamedata/"):
-                rel = rel[len("gamedata/"):]
-            target = safe_join(proj_gd, rel)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            enc = "utf-8" if rel.endswith(".script") else "cp1251"
-            atomic_write_bytes(target, content.encode(enc, errors="replace"))
+        write_error = dialog_save_write.write_dialog_bundle(
+            dialog_bundle.get("files") or {}, proj_gd)
     except Exception as exc:
-        logger.warning("Dialog bundle write for %s failed: %s", dialog_id, exc, exc_info=True)
-    else:
-        svc._invalidate_config_index_cache("dialog save")
+        logger.warning("Dialog bundle build/write for %s failed: %s",
+                       dialog_id, exc, exc_info=True)
+        write_error = {"ok": False, "code": "DIALOG_BUNDLE_FAILED",
+                       "error": str(exc)}
+    base = {"dialog_id": dialog_id, "project": active_project,
+            "phrase_count": len(nodes),
+            "dialog_bundle_ok": bool(dialog_bundle and dialog_bundle.get("ok"))}
+    if write_error is not None:
+        return {**base, "ok": False,
+                "error": write_error.get("error") or "Dialog bundle write failed",
+                "code": write_error.get("code", "DIALOG_WRITE_FAILED")}
+    svc._invalidate_config_index_cache("dialog save")
 
-    return {
-        "ok": True,
-        "dialog_id": dialog_id,
-        "project": active_project,
-        "phrase_count": len(nodes),
-        "dialog_bundle_ok": bool(dialog_bundle and dialog_bundle.get("ok")),
-    }
+    return {**base, "ok": True}

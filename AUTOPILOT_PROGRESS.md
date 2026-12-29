@@ -4258,3 +4258,48 @@ before this milestone, were not modified by it, and are not in the commit.
   modified; projects/default/spawns/ and tests/m40_export_workflow.mjs
   untracked) were present before this milestone, were not modified by it, and
   are not in this commit.
+
+## [2026-12-29] Round R1 (endless-v02-047-hardening — R1: Deep subsystem hardening) — completed
+
+  Target: backend/quest_logic_dialogs.py project-dialog persistence (dialog
+  bundle write path).
+
+  Bug: save_project_dialog wrote generated bundles with
+  content.encode(enc, errors="replace") and swallowed bundle-write errors,
+  returning ok=True.  cp1251-unrepresentable text (emoji, CJK) was silently
+  rewritten as "?" and a mid-way disk failure left a partial bundle.  That
+  is silent data corruption plus a false success, not a cosmetic issue.
+
+  Fix (committed on experimental):
+    - new backend/dialog_save_write.py (115 lines): strict all-or-nothing
+      writer; pre-encodes every target before any write; rejects traversal
+      (DIALOG_PATH_REJECTED), non-string/empty/duplicate entries
+      (DIALOG_BUNDLE_INVALID); snapshots previous bytes and rolls back on
+      any write failure (DIALOG_WRITE_FAILED).  .script stays UTF-8, other
+      targets cp1251.
+    - quest_logic_dialogs.py now delegates to the helper and returns a
+      typed error instead of ok=True when the bundle cannot be fully
+      written; the unused atomic_write_bytes import was removed (file
+      277 -> 275 lines, no growth).
+    - tests/test_r1_dialog_save_encoding.py (166 lines, 6 tests): encoding
+      failure writes nothing; mid-write rollback (injected 3rd write
+      failure); valid cp1251/UTF-8 save with byte assertions; .script UTF-8
+      vs XML cp1251 split; traversal rejection (relative/absolute/
+      gamedata-prefix escape); malformed/duplicate rejection with no writes.
+
+  Verification: bash /media/Main/autopilot-jobs/verify_full_state.sh ->
+  FULL STATE SUITE GREEN: monolith guard OK (331 files, biggest 1211 =
+  pre-existing cli harness), node --check clean, node tests pass, unittest
+  Ran 2125, OK (skipped=4) (previous baseline 2122; +3 new tests),
+  release gate PASS.  No frontend/JS source changed; all strings/docs
+  English; no browser check required (backend-only).  No v0.3 / M6.x
+  work; no push/tag/release.  Committed on experimental.
+  The dialog helper, its wiring and its regression test were the work of
+  this round and are committed.  Pre-existing dirty working-tree files
+  (docs/RELEASE_NOTES_v0.2.md, docs/guides/REVIEW_M5.4.md,
+  frontend/modules/mod_archive_panel.js,
+  frontend/modules/quest_graph_events.js, tests/m23_mod_archive_panel_node_test.js,
+  tests/m23_quest_subtab_node_test.js, tests/test_paket_ai_prompt_panels.py,
+  untracked projects/default/spawns/ and tests/m40_export_workflow.mjs)
+  were present before this milestone, were not modified by it, and are not
+  in this commit.
