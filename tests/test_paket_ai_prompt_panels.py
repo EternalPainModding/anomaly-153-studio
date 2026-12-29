@@ -176,6 +176,10 @@ class TestWiring(unittest.TestCase):
         # The panel DOM, validation-wired preview, export fetch,
         # button disable/enable and status handling now live in the
         # extracted module (frontend/modules/mod_archive_panel.js).
+        # Enable is re-derived from validation via refreshPreview()
+        # (not a bare "= false") so the button cannot be left disabled
+        # after a failed export; behavioural enable/disable itself is
+        # asserted by the m23 node test.
         for needle in (
                 'panel.id = "modArchivePanel"',
                 'id="inpModArchiveName"',
@@ -183,8 +187,9 @@ class TestWiring(unittest.TestCase):
                 'id="inpModArchiveAuthor"',
                 'id="lblModArchivePreview"',
                 'id="lblModArchiveStatus"',
-                "exportBtn.disabled = true;",
-                "exportBtn.disabled = false;",
+                "if (els.exportBtn) els.exportBtn.disabled = true;",
+                "if (els.exportBtn) els.exportBtn.disabled = !v.ok;",
+                "refreshPreview();",
                 "out.warnings",
                 "Mod archive export failed",
                 "Nothing was downloaded."):

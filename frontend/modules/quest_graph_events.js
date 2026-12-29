@@ -282,7 +282,7 @@ function wireQuestTabEvents() {
   // Single-quest MO2 export
   // ---------------------------------------------------------------
   window.exportSingleQuestMo2Zip = async function (questNode) {
-    const qn = questNode || state.selectedQuestNode || (state.currentGraph.nodes && state.currentGraph.nodes[0]);
+    const qn = questNode || state.selectedQuestNode; // no nodes[0] fallback: refuse without a selection
     if (!qn) {
       (window.showStudioToast || console.log)("Please select a quest node first.", true);
       return null;

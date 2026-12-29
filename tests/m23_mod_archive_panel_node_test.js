@@ -250,6 +250,22 @@ check("refreshPreview shows the validation error for invalid input", () => {
   assert.strictEqual(el("lblModArchiveStatus").textContent, "");
 });
 
+check("invalid input disables the export button and valid input re-enables it", () => {
+  const { win, doc, el } = mkPanelWindow();
+  const p = createStudioModArchivePanel({ window: win });
+  p.open();
+  assert.strictEqual(el("btnModArchiveExport").disabled, false, "valid defaults enable export");
+  el("inpModArchiveName").value = "   ";
+  p.refreshPreview();
+  assert.strictEqual(el("btnModArchiveExport").disabled, true,
+    "whitespace-only name must disable export");
+  assert.ok(el("lblModArchivePreview").textContent.length > 0, "error shown in preview");
+  el("inpModArchiveName").value = "My_Mod";
+  p.refreshPreview();
+  assert.strictEqual(el("btnModArchiveExport").disabled, false,
+    "valid name must re-enable export");
+});
+
 check("reopening the panel resets version/author to defaults (no stale values leak)", () => {
   const { win, doc, el } = mkPanelWindow();
   const p = createStudioModArchivePanel({ window: win });
@@ -264,6 +280,23 @@ check("reopening the panel resets version/author to defaults (no stale values le
     "a reopened export must not reuse the previous author");
   assert.strictEqual(el("lblModArchivePreview").textContent,
     "Will write exports/Other_Mod_v1.0.0.zip");
+});
+
+check("reopening resets metadata and re-syncs the export button (invalid stays disabled)", () => {
+  const { win, doc, el } = mkPanelWindow();
+  const p = createStudioModArchivePanel({ window: win });
+  p.open({ modName: "My_Mod", version: "9.9.9", author: "Someone" });
+  assert.strictEqual(el("btnModArchiveExport").disabled, false,
+    "valid overrides enable export");
+  p.open({ modName: "Other_Mod" }); // reset path must refresh the button too
+  assert.strictEqual(el("inpModArchiveVersion").value, "1.0.0");
+  assert.strictEqual(el("inpModArchiveAuthor").value, "EternalPain");
+  assert.strictEqual(el("btnModArchiveExport").disabled, false,
+    "valid defaults after reopen must enable export");
+  el("inpModArchiveName").value = "   ";
+  p.refreshPreview();
+  assert.strictEqual(el("btnModArchiveExport").disabled, true,
+    "invalid input after reopen must disable export");
 });
 
 // ---------------- export flow ----------------

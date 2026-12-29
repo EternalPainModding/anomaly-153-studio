@@ -105,6 +105,32 @@ console.log(JSON.stringify({ badge: badge.textContent, toasts, resOk: res && res
                         f"ok:false body must toast an error, got {out['toasts']!r}")
         self.assertFalse(out["resOk"], "ok:false body must not report success")
 
+    def test_spawn_ok_true_with_valid_counts_shows_pass(self):
+        # Positive control: the executed guard must not over-refuse a valid
+        # ok:true body.  Regression for a guard that only checked ok:false.
+        out = self._spawn_result({
+            "ok": True, "pass_count": 5, "warn_count": 0, "fail_count": 0,
+            "checks": [],
+        })
+        joined = "\n".join(out["logs"])
+        self.assertIn("complete: 5 PASS", joined,
+                      f"valid ok:true body must show the PASS summary: {joined!r}")
+        self.assertFalse(any(is_err for _, is_err in out["toasts"]),
+                         f"valid ok:true body must not toast an error: {out['toasts']!r}")
+
+    def test_lua_ok_true_shows_pass_badge(self):
+        # Positive control for the Lua guard: a valid ok:true body must
+        # still write the PASS badge and success toast.
+        out = self._lua_result({
+            "ok": True, "spawned_first_update": 5, "expected_count": 5,
+            "script_rel": "x.lua", "warnings": [],
+        })
+        self.assertIn("PASS: 5/5", out["badge"],
+                      f"valid ok:true body must write the PASS badge: {out['badge']!r}")
+        self.assertFalse(any(is_err for _, is_err in out["toasts"]),
+                         f"valid ok:true body must not toast an error: {out['toasts']!r}")
+        self.assertTrue(out["resOk"], "valid ok:true body must report success")
+
 
 if __name__ == "__main__":
     unittest.main()
