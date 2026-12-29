@@ -186,15 +186,15 @@ narration) for optional demo clips; no video was recorded in this environment.
 
 ## Verification (fresh runs on the `experimental` tree, this round)
 
-- `python3 -m unittest discover -s tests` → **2153 tests ran, OK (skipped=4)**
+- `python3 -m unittest discover -s tests` → **2161 tests ran, OK (skipped=4)**
   (0 failed, 0 errors).
-- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (730 tracked files
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (734 tracked files
   verified; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
   umlauts, 0 emojis in frontend, credit verified). Windows release verification
   runs natively in GitHub Actions CI
   (`.github/workflows/windows-release-verify.yml`), not on this Linux machine.
 - `python3 cli/build_releases.py --check --linux-only --no-smoke` →
-  **[RELEASE CHECK PASS]** for the Linux archive (4.46 MB), built and verified
+  **[RELEASE CHECK PASS]** for the Linux archive (4.47 MB), built and verified
   in a temporary directory; no archive was written to `exports/releases`, no
   tag, no GitHub Release. The optional native GTK self-test was skipped on this machine
   (no PyGObject/display stack) — the known honest limit; it needs a display and

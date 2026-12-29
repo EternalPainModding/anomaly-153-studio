@@ -199,13 +199,13 @@ The release-readiness gate was re-run on the current tree:
 The final release-readiness gate was re-run on the tree including the R1
 dialog-write fail-closed fix and the new writer being tracked:
 
-- `python3 -m unittest discover -s tests` -> **Ran 2153 tests, OK
+- `python3 -m unittest discover -s tests` -> **Ran 2161 tests, OK
   (skipped=4)** (0 failed, 0 errors).
-- `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 730 tracked files
+- `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 734 tracked files
   (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts,
   0 emojis in frontend, EternalPain credit verified).
 - `python3 cli/build_releases.py --check --linux-only --no-smoke` ->
-  **[RELEASE CHECK PASS]**, Linux archive 4.46 MB, verified in a temporary
+  **[RELEASE CHECK PASS]**, Linux archive 4.47 MB, verified in a temporary
   directory; no archive written to `exports/releases`, no tag/release.
 - `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
   GREEN** (monolith guard OK, node checks/tests green, unittest OK, release
@@ -213,7 +213,8 @@ dialog-write fail-closed fix and the new writer being tracked:
 - `docs/guides` re-checked: 10 Markdown files (8 guides + README + this
   report), English only (no German umlauts/sharp s, no Cyrillic/other script
   prose), internal `.md` links resolve, and `docs/RELEASE_NOTES_v0.2.md`
-  counts updated to this run (2153 / 730 / 4.46 MB).
+  counts updated to this run (2161 / 734 / 4.47 MB; refreshed after
+  the last R1 test additions in 5c6139d and f9811ba).
 - No push, tag, or GitHub Release was created.
 
 Tree note: the working tree previously carried uncommitted changes from a
