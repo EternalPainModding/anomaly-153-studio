@@ -181,16 +181,16 @@ class TestWiringPins(unittest.TestCase):
         v010 = read_v010_alpha_js()
         MOD = read("modules/project_actions.js")
         SPAWN = read("modules/spawn_load_check.js")
-        # M2.3 slice 21: window.runStudioSpawnLoadCheck moved to
-        # frontend/modules/spawn_load_check.js; v010 keeps only a thin
-        # call-time delegate (no inline fetch, toast, or pack-log logic).
-        # The ok-check-before-PASS-badge ordering (no fake PASS for an
-        # ok:false body) survives in the module.
-        self.assertIn("async function run(", SPAWN)
-        self.assertIn('typeof res.pass_count !== "number"', SPAWN)
-        self.assertIn("No result -- this is not a PASS", SPAWN)
+        # M2.3 slice 21: the moved module keeps the endpoint and the
+        # call-time delegate; the ok:false guard itself is executed below
+        # (a token grep cannot see a removed guard).
         self.assertIn("/api/spawn_load_check", SPAWN)
         self.assertIn("window.studioSpawnLoadCheck", SPAWN)
+        # Executed counterpart: real module + ok:false body with valid counts.
+        from test_paket_am_moved_logic_executed import (
+            TestMovedSpawnLuaHonesty as _MovedLogic)
+        _MovedLogic("test_spawn_ok_false_with_valid_counts_does_not_show_pass"
+                    ).test_spawn_ok_false_with_valid_counts_does_not_show_pass()
         self.assertRegex(
             v010,
             r"window\.runStudioSpawnLoadCheck[\s\S]{0,160}window\.studioSpawnLoadCheck\?\.run\(\)",
