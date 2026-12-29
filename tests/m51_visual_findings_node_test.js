@@ -157,14 +157,12 @@ async function main() {
         const lr = left ? left.getBoundingClientRect() : null;
         const pathRect = path ? path.getBoundingClientRect() : null;
         return {
-          dialogWidth: dr.width,
-          dialogTop: dr.top, dialogBottom: dr.bottom,
-          rightWidth: rr ? rr.width : 0,
+          dialogWidth: dr.width, dialogTop: dr.top, dialogBottom: dr.bottom,
+          rightWidth: rr ? rr.width : 0, rightLeft: rr ? rr.left : 0, rightRight: rr ? rr.right : 0, rightBottom: rr ? rr.bottom : 0,
           leftWidth: lr ? lr.width : 0,
-          previewTop: pr ? pr.top : null,
-          previewBottom: pr ? pr.bottom : null,
+          previewTop: pr ? pr.top : null, previewBottom: pr ? pr.bottom : null, previewLeft: pr ? pr.left : 0, previewRight: pr ? pr.right : 0,
           previewText: preview ? (preview.value || "").length : 0,
-          pathWidth: pathRect ? pathRect.width : 0,
+          pathWidth: pathRect ? pathRect.width : 0, pathLeft: pathRect ? pathRect.left : 0, pathRight: pathRect ? pathRect.right : 0,
           projectId: idCode ? idCode.textContent : "",
         };
       });
@@ -179,6 +177,8 @@ async function main() {
       assert.ok(await lineCount(page, "#lblLuaScriptRelPath") <= 2, "script path wraps into more than two lines");
       assert.equal(await lineCount(page, "#v010ProjectModal code"), 1, "Project ID wraps mid-word");
       assert.ok(await lineCount(page, "#lblLuaSpawnTitle") <= 2, "Lua spawn heading wraps into more than two lines");
+      assert.ok(geom.pathLeft >= geom.rightLeft - 1 && geom.pathRight <= geom.rightRight + 1, "script path overflows its right pane");
+      assert.ok(geom.previewLeft >= geom.rightLeft - 1 && geom.previewRight <= geom.rightRight + 1 && geom.previewBottom <= geom.rightBottom + 1, "Lua preview overflows its right pane");
       assert.ok(geom.previewTop !== null && geom.previewTop >= geom.dialogTop - 1,
         "Lua preview starts above the modal dialog");
       assert.ok(geom.previewBottom !== null && geom.previewBottom <= geom.dialogBottom + 1,
