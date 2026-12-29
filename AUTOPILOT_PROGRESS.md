@@ -3199,3 +3199,54 @@ of this commit.
   frontend/studio_v010_alpha.js 783,
   backend/config_index_service.py 744, backend/server.py 731,
   backend/export_db0.py 730, backend/texture_pipeline.py 728.
+
+## [2026-12-29] Round R1 (endless-v02-014-refactor — R1: Kill the largest monolith) — completed
+
+  Target: frontend/studio_v010_alpha.js (783 lines), the largest hand-written
+  source file in scope.  Scan: frontend hand-written next was
+  quest_graph_inspector_quest.js 697, studio_quest_wire.js 693,
+  quest_graph_events.js 684; backend max was config_index_service.py 744,
+  server.py 731, export_db0.py 730, texture_pipeline.py 728.  Above the ~700
+  threshold, so a real split was required (not a forced one).
+
+  Split (one monolith, cohesive groups, behavior unchanged):
+  | File | Before | After | Owns |
+  |------|--------|-------|------|
+  | frontend/studio_v010_alpha.js (shell) | 783 | 344 | init/boot, DAG layout, computePlacementSnapPoint, resizable-inspector trigger, autosave wiring, and thin lazy delegates (settings modal, project manager, .db0 export, Lua placer, dir picker, spawn check) |
+  | frontend/modules/studio_v010_ui.js | — | 114 | EN tr(), setupTopControlsAndTabOrder (header cluster, lang selector, tab order), refreshV010Labels; window.* registration |
+  | frontend/modules/studio_v010_history.js | — | 190 | backendHistorySteps, recordPlacedObjectHistory, seedPlacedObjectHistory, triggerHistoryDirection, jumpStudioHistory; window.* registration; call-time pollConsoleLogs delegate |
+  | frontend/modules/studio_v010_project_badge.js | — | 54 | refreshActiveProjectBadge (/api/projects, honest "Project: ? (backend error)", snapshot/generation) |
+  | frontend/modules/studio_v010_qa.js | — | 129 | runFullMultiTabBrowserQA (?qa_auto=v010 tab sweep + /api/qa_browser_report POST) |
+  Moved blocks: 99 (UI) + 176 (history) + 44 (badge) + 120 (QA) = 439 lines out of 783; shell 783 -> 344.  New files are 54-190 lines (cap 450 respected).  Total across the five files 831 lines (was 783 in one); the monolith is gone and the shell is a thin delegator.
+
+  Wiring / compatibility:
+  - index.html loads the four new ES modules before the classic v010 shell (all deferred, so their window.* registrations exist before v010's DOMContentLoaded init). v010 init calls window.setupTopControlsAndTabOrder?.(); every other integration stays a thin lazy delegate.
+  - Public window API preserved: setupTopControlsAndTabOrder, refreshV010Labels, studioV010Tr, refreshActiveProjectBadge, runFullMultiTabBrowserQA, recordPlacedObjectHistory, seedPlacedObjectHistory, triggerStudioUndo/Redo, jumpStudioHistory (history module); shell still exposes openStudioSettingsModal, openProjectManagerModal, openExportDb0Modal, runLuaPlacerSimulation, runStudioSpawnLoadCheck, openCrossPlatformDirPicker, computePlacementSnapPoint, ensureStudioAutosaveUIBound/toggle/run/sync, applyStudioHierarchicalDagLayout, setupResizableQuestInspector trigger.
+  - Moved code is textually identical to the pre-round monolith: extracting the exact line ranges from HEAD and diffing gives v010 == HEAD minus moved blocks plus two mechanical one-line replacements (autosave t() now reads window.studioV010Tr; init calls the window delegate). The history module additionally carries the call-time pollConsoleLogs delegate the shell IIFE used to own, so backendHistorySteps polls exactly as before.
+  - No UI/DOM/markup/string behavior changed; border-radius and all other markup untouched by this round.
+
+  Tests retargeted to the owning modules (coverage retained, not dropped):
+  - test_qa_fixes_20261220: backendHistorySteps extraction now reads studio_v010_history.js; asserts the shell no longer defines it.
+  - test_paket_af_history_fly: jumpStudioHistory wiring/partial toast asserted in the history module; asserts it is gone from the shell.
+  - test_studio_history: placed-kind assertion now reads the history module; asserts the shell no longer assigns window.recordPlacedObjectHistory.
+  - test_m23_es_module_globals: inspector-sync assertion moved to the history module; adds shell negative for backendHistorySteps.
+  - test_frontend_perf: project_generation assertion moved to the badge module; asserts shell negative.
+  - test_paket_am_honest_loads_actions: language-save/badge honesty strings read from UI+badge modules and asserted absent from the shell.
+  - test_audit_frontend: /api/undo,/api/redo content-type asserted in the history module (and absent from shell); autosave badge label asserted in the UI module (and absent from shell).
+  - test_paket_an_honest_stale_state: undo-seed toast asserted in the history module (and absent from shell).
+  - New tests/r1_studio_v010_split_node_test.js: shell <450/783 and no moved implementation; delegates still present; each module owns its block; index loads modules before the shell; runtime smoke of the moved history (record/coalesce, undo partial/busy/empty, jump partial toast, backend step application/state filter/sync/render, stale-selection clearing, seed only when empty) plus module API registration.
+
+  Verification: node --check clean on all touched/new JS; full unittest discover -> **2038 ran, OK (skipped=4), 0 failed**; monolith guard OK (295 files, biggest 1211 = pre-existing cli smoke harness, all new files <=190, shell 344); required `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE SUITE GREEN (guard, node --check, node tests incl. new split test, unittest, release gate).  No browser check was required: the refactor is pure module extraction with no UI/DOM/markup change.
+  No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental` (39e8079 code + this docs commit).  Pre-existing dirty working-tree files (backend/export_quest_gate.py, docs/REVIEW_INBOX.md, frontend/modules/map_viewport_*.js, index/quests_custom_overrides.json, projects/other_proj/project.anomaly, untracked inspector_numeric/r1_* files) were present before this milestone and are not part of this commit; frontend/index.html and tests/test_studio_history.py carried pre-existing hunks plus this round's edits and are committed together.
+  Next largest (deferred, one per round):
+  backend/config_index_service.py 744,
+  backend/server.py 731,
+  backend/export_db0.py 730,
+  backend/texture_pipeline.py 728,
+  backend/quest_logic_service.py 710,
+  backend/play_in_engine.py 706.
+  Frontend next: quest_graph_inspector_quest.js 697,
+  studio_quest_wire.js 693,
+  quest_graph_events.js 684,
+  ltx_editor_tab.js 659.
