@@ -3390,3 +3390,79 @@ Next largest file (deferred, one per round):
 `backend/export_db0.py` 730, then `backend/texture_pipeline.py` 728,
 `backend/quest_logic_service.py` 710, `backend/play_in_engine.py` 706;
 frontend next is `quest_graph_inspector_quest.js` 697 (below the ~700 threshold).
+
+## [2026-12-29] Round R1 (endless-v02-021-bughunt — R1: hunt real bugs) — completed
+
+  Subsystem: custom quest-item gamedata bundling and export bundling
+  (`backend/quest_item_bundle.py`, `backend/export_bundle_builder.py`,
+  reached through `POST /api/quests/clone_item` and the .db0/MO2 export
+  preflight/build).  Different subsystem from every previous bughunt
+  (promzone validation, story presets, spawn check, play_in_engine, LTX
+  save encoding); no overlap with the placement/smart-terrain/quest-graph
+  work.
+
+  Genuine bug found by adversarial probing (before any fix):
+  Both writers produced generated LTX/DLTX/string-table XML with
+  `cp1251` + `errors="replace"`.  A character the legacy encoding cannot
+  represent (emoji, CJK, some symbols) was silently rewritten as "?" while
+  the operation still reported success -- and the export reported an empty
+  error list, so the caller/UI could not tell the shipped mod was
+  corrupted.  Reproduced before the fix:
+    * clone path: `clone_quest_item_to_ltx(inv_name="st_emoji_😀_name",
+      gamedata_dir=...)` returned `ok=True` and `bundle.ok=True` but wrote
+      `inv_name = st_emoji_?_name` into items_studio_custom.ltx.
+    * export path: `bundle_into_gamedata` with an item whose `name_en`/
+      `descr_en` contained an emoji returned `errors: []` and wrote the
+      generated LTX/XML with `Export Item ?` / `Desc ?` instead of the
+      text, and still listed every generated file under `written_files`.
+  This is the same silent-corruption class that was fixed for
+  `/api/save_ltx` earlier (267f357), but it was still present in the
+  generated quest-item bundle/export paths.
+
+  Fix (strict encoding; no behaviour change for well-formed cp1251 data):
+  - New `backend/text_encoding.py`: `TextEncodingError`,
+    `cp1251_bytes()` (strict encode, no replacement) and
+    `write_cp1251_files()` (encodes every payload before the first write,
+    so an unrepresentable character raises and leaves existing files
+    untouched).
+  - `quest_item_bundle.py`: writes the LTX/DLTX pair through the strict
+    helper; on failure returns
+    `{"ok": false, "code": "BUNDLE_ENCODING_NOT_REPRESENTABLE", ...}` and
+    writes no LTX/DLTX (the clone route surfaces it as HTTP 400).
+  - `export_bundle_builder.py`: the spawn-override Lua and the generated
+    quest-item LTX/DLTX/string-table XML payloads are encoded strictly
+    before writing; on failure the report gains
+    `EXPORT_ENCODING_NOT_REPRESENTABLE` and none of the affected generated
+    text files are written, so the export gate blocks instead of shipping
+    corrupted text.  Well-formed cp1251 content produces byte-identical
+    output (the only behavior change is refusing what used to be replaced).
+
+  Tests (prove the bug first, then keep):
+  - `tests/test_r1_quest_item_encoding.py` (2 tests).  Before the fix both
+    failed exactly as the probe above (clone `ok=True`; export `errors==[]`
+    with `?` in the generated files).  After the fix both pass: the clone
+    refuses with the typed bundle code and writes no LTX/DLTX, and the
+    export builder reports `EXPORT_ENCODING_NOT_REPRESENTABLE` and writes no
+    generated text file containing `?`.
+  - Existing suites re-run green: `test_r1_quest_item_clone_bundle_failure`
+    (missing mesh / rejected write target / successful bundle / route 400
+    semantics) and `test_r1_quest_item_cloner_split` (facade, namespace,
+    renderers) -- no assertion weakened.
+
+  Verification: `python3 -m py_compile` clean on all three touched/new
+  Python files; monolith guard OK (302 files, biggest 1211 = pre-existing
+  cli smoke harness; `quest_item_bundle.py` stayed at/below its 155-line
+  baseline, `export_bundle_builder.py` at its 188-line baseline, new helper
+  65 lines); `python3 -m unittest discover -s tests` -> **2050 ran,
+  OK (skipped=4), 0 failed**; `bash /media/Main/autopilot-jobs/verify_full_state.sh`
+  -> exit 0 / FULL STATE SUITE GREEN (guard, node --check, node tests,
+  unittest 2050 OK, release gate green).  The Linux release-archive test
+  needed the new module tracked/staged because the archive packs only
+  `git ls-files` files; it is committed, so the extracted server boots.
+  No browser check was required (backend-only change; UI strings unchanged,
+  all English).
+  No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`
+  (code commit 6a163e1 + this docs commit).  Pre-existing dirty working-tree
+  files (`frontend/modules/quest_graph_inspector_tips.js` one-line deletion,
+  untracked `projects/mod_1798489486/`) were present before this milestone,
+  were not modified by it, and are not part of these commits.
