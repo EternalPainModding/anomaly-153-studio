@@ -1,17 +1,8 @@
 #!/usr/bin/env python3
 """Numerically safe aggregates for multi-object placement ops.
 
-Placed-object coordinates are finite but have no physical cap, so an
-aggregate (mean, pivot, distribute step) or a rotated position can
-overflow to ``inf``/``nan`` even when every input coordinate is finite.
-The old code wrote those values into the autosave and the Lua export.
-
-These helpers compute the exact same plans as the old code for normal
-inputs, but return ``None`` when any intermediate or result is
-non-finite.  Callers refuse the whole operation before mutation, so a
-refusal is atomic and the autosave/export invariant (finite positions)
-holds.
-"""
+Finite coordinates can overflow aggregates (mean, pivot, distribute step)
+or rotated positions to inf/nan; helpers match normal input and refuse atomically."""
 from __future__ import annotations
 
 import math
@@ -25,15 +16,27 @@ def _numbers(values: Sequence[Any]) -> bool:
                and math.isfinite(v) for v in values)
 
 
+def _finite_mean(values: Sequence[float]) -> float | None:
+    if not _numbers(values):
+        return None
+    total = sum(values)
+    if math.isfinite(total):
+        mean = total / len(values)
+    else:
+        scale = max(abs(v) for v in values)
+        mean = math.fsum(v / scale for v in values) / len(values) * scale
+    return mean if math.isfinite(mean) else None
+
+
 def safe_pivot(targets: Sequence[dict]) -> Tuple[float, float] | None:
     """Selection centre, or None if the sum/mean overflows."""
     xs = [o["x"] for o in targets]
     zs = [o["z"] for o in targets]
     if not _numbers(xs + zs):
         return None
-    px = sum(xs) / len(xs)
-    pz = sum(zs) / len(zs)
-    if not (math.isfinite(px) and math.isfinite(pz)):
+    px = _finite_mean(xs)
+    pz = _finite_mean(zs)
+    if px is None or pz is None:
         return None
     return px, pz
 
@@ -65,11 +68,8 @@ def safe_rotated_plan(
 
 
 def safe_align_mean(values: Sequence[float]) -> float | None:
-    """Arithmetic mean, or None if the sum overflows to inf/nan."""
-    if not _numbers(values):
-        return None
-    mean = sum(values) / len(values)
-    return mean if math.isfinite(mean) else None
+    """Arithmetic mean, or None if it is non-finite."""
+    return _finite_mean(values)
 
 
 def safe_distribute(
