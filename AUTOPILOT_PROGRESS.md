@@ -2948,3 +2948,97 @@ of this commit.
   (index/quests_custom_overrides.json, projects/other_proj/project.anomaly)
   were present before this milestone, were not modified by it, and are not
   part of this commit.
+
+## [2026-12-29] Round R1 (endless-v02-005-refactor — R1: Kill the largest monolith) — completed
+  Subsystem: backend typed quest-pin schema (Paket H/K)
+  (`backend/quest_pin_schema.py`, 846 lines), reached through
+  migrate_graph / migrate_edge / normalize_condition_expr /
+  normalize_action_expr / pins_for_node / validate_pin_edges /
+  validate_node_kinds / desired_kind_compiles / info_portion_flow /
+  schema_document, consumed by quest_validation_graph,
+  quest_validation_simulation, graph_persistence, quest_logic_dialogs,
+  quest_graph_export, export_quest_gate and v010_core_service.
+
+  Scan result: in-scope (backend + hand-written frontend, vendor and
+  studio_pro_tabs.js excluded) the largest monolith was
+  `backend/quest_pin_schema.py` (846).  The 1211-line
+  cli/live_engine_smoke_test.py is outside the task's backend/frontend
+  scan (live-engine test harness, cli not scanned); the next backend
+  candidate is config_index_service.py (744) and the largest frontend
+  monolith is map_viewport_level.js (805).  Split target:
+  quest_pin_schema.py.
+
+  Split (one file, cohesive groups, behavior unchanged):
+  | File | Before | After | Owns |
+  |------|--------|-------|------|
+  | `backend/quest_pin_schema.py` (facade) | 846 | 115 | pure re-export shell, no def/class/data |
+  | `backend/quest_pin_tables.py` | — | 121 | PIN_SCHEMA_VERSION, PIN_TYPES, PIN_DEFS, _LEGACY_PINS, _LABEL_PIN_TYPE, NODE_KINDS, KIND_NODE_KINDS, schema_document |
+  | `backend/quest_pin_expr.py` | — | 90 | _COND_TOKEN/_ACTION_TOKEN, normalize_condition_expr, normalize_action_expr, condition_groups, action_tokens |
+  | `backend/quest_pin_pins.py` | — | 95 | node_kind, is_kind_node, pins_for_node, pin_type_of, pins_compatible |
+  | `backend/quest_pin_migration.py` | — | 103 | migrate_edge, migrate_graph |
+  | `backend/quest_pin_validation.py` | — | 94 | validate_pin_edges, edge_pin_type |
+  | `backend/quest_pin_kind_validation.py` | — | 296 | _token_present, desired_kind_compiles, validate_node_kinds |
+  | `backend/quest_pin_info_flow.py` | — | 76 | _INFO_PRODUCER/_INFO_GROUP/_INFO_IN_GROUP, info_portion_flow |
+  Total 990 lines across 8 files (was 846 in one); the monolith is now a
+  115-line shell.  New modules total 785 lines across 7 files; the
+  new-file cap 450 is respected (largest new module 296).
+
+  Wiring / compatibility:
+  - The facade re-exports the complete historical namespace: all schema
+    constants/tables, the two private regexes, both normalizers, the four
+    pin helpers, both migrators, both validators, edge_pin_type,
+    _token_present, desired_kind_compiles, the three info-flow regexes and
+    info_portion_flow, plus the monolith's stdlib/typing imports (copy,
+    re, Any/Dict/List/Optional/Tuple).  It defines no def/class and no data.
+  - New modules use the backend convention of absolute top-level imports
+    (like db0_mount.py / quest_item_cloner_service.py); the facade inserts
+    the backend dir on sys.path (same pattern as the spawn-item facade) so
+    the split works when imported via a file path or a source tarball.
+  - Dependency order is acyclic: tables -> expr -> pins -> migration /
+    validation -> kind_validation -> info_flow -> facade.  No cycles; no
+    behavior/constant moved twice.
+  - Tests that patched monolith internals now target the owning modules
+    (none needed: the public surface is unchanged); the new guard test
+    asserts facade identity to owners and facade/owner output equality.
+  - cli/build_releases.py already lists backend/quest_pin_schema.py; the
+    archive stages all tracked files, so the new modules are packaged too
+    (confirmed by the release-archive test after they were committed).
+
+  Behaviour proof (differential, pre/post refactor):
+  - Loaded the original monolith from HEAD and the new facade in one
+    process and compared migrate_graph/migrate_edge, both expression
+    normalizers, pins_for_node, node_kind, is_kind_node,
+    pins_compatible (all 15x15 pin pairs), edge_pin_type,
+    validate_pin_edges, validate_node_kinds, desired_kind_compiles,
+    info_portion_flow and schema_document on a fixed corpus plus
+    3,500 seeded fuzz payloads (random graphs, random pins/labels, malformed
+    edges/non-dict payloads), including exception type/message parity on
+    malformed input.  Result: 0 mismatches.  The harness caught a missing
+    schema_document re-export mid-build (fixed before any test/verify run).
+  - New tests/test_r1_quest_pin_schema_split.py (4 tests): historical-name
+    identity to owners, pure-shell shape (<300 lines, no def/class/data,
+    new modules <=450), facade delegation equality on a representative
+    graph, and migration/schema isolation + exception parity.
+
+  Verification: `python3 -m py_compile` clean on all touched/new Python;
+  `node --check` clean on all frontend JS (no JS touched); full
+  `python3 -m unittest discover -s tests` -> **2018 ran, OK (skipped=4),
+  0 failed** (baseline 2014 + 4 new); monolith guard OK (282 files, biggest
+  1211 = pre-existing cli smoke harness, all new files <=296, facade
+  shrank 846->115); required
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  FULL STATE SUITE GREEN (guard, node --check, node tests, unittest,
+  release gate; the release archive test passes once the new modules are
+  committed because it stages only git ls-files).
+  No frontend/JS behavior changed, so no browser check was required.
+  No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental` (a6bf7d6 code + this docs commit).  Pre-existing
+  dirty working-tree files (index/quests_custom_overrides.json,
+  projects/other_proj/project.anomaly) were present before this milestone,
+  were not modified by it, and are not part of these commits.
+  Next largest (deferred, one per round):
+  frontend/modules/map_viewport_level.js 805,
+  frontend/modules/placement_group.js 784,
+  frontend/studio_v010_alpha.js 783,
+  backend/config_index_service.py 744, backend/server.py 731,
+  backend/export_db0.py 730, backend/texture_pipeline.py 728.
