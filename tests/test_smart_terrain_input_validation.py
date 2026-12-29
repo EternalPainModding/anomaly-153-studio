@@ -171,6 +171,56 @@ class SmartTerrainPayloadValidationTests(_CacheSwapTestCase):
                 result = self._call({"waypoint_chains": bad_chains})
                 self.assert_invalid_payload(result, "waypoint_chains")
 
+    def test_non_string_chain_name_is_rejected_with_structured_400(self):
+        # A numeric/bool/dict chain "name" used to reach
+        # _normalize_chains() and raise AttributeError ('int' object has no
+        # attribute 'startswith') -> HTTP 500.  It must be a structured
+        # 400 instead.
+        for bad_name in (123, 0, True, {"bad": "name"}, ["wp"]):
+            with self.subTest(name=bad_name):
+                chains = [
+                    {"role": "patrol_walk", "name": bad_name,
+                     "points": [[0, 0, 0], [5, 0, 5]]},
+                ]
+                result = self._call({"waypoint_chains": chains})
+                self.assert_invalid_payload(result, "name")
+
+    def test_non_string_chain_role_is_rejected_with_structured_400(self):
+        # Previously a non-empty dict role was accepted and stringified by
+        # _safe_ltx_name() with no complaint; a numeric role silently
+        # renamed the chain.  Both are malformed and must be rejected.
+        for bad_role in (123, {"bad": "role"}, ["patrol_walk"]):
+            with self.subTest(role=bad_role):
+                chains = [
+                    {"role": bad_role, "points": [[0, 0, 0], [5, 0, 5]]},
+                ]
+                result = self._call({"waypoint_chains": chains})
+                self.assert_invalid_payload(result, "role")
+
+    def test_non_string_name_in_dict_chain_mapping_is_rejected(self):
+        chains = {"patrol_walk": {
+            "name": 7, "points": [[0, 0, 0], [1, 0, 1]]}}
+        self.assert_invalid_payload(
+            self._call({"waypoint_chains": chains}), "name")
+
+    def test_non_string_name_in_dict_role_value_is_rejected(self):
+        chains = {"patrol_walk": {
+            "role": 3, "points": [[0, 0, 0], [1, 0, 1]]}}
+        self.assert_invalid_payload(
+            self._call({"waypoint_chains": chains}), "role")
+
+    def test_valid_string_chain_names_still_generate(self):
+        # A string name that already carries the smart-name prefix passes
+        # through untouched (the existing prefix rule for other names is
+        # intentionally preserved).
+        result = self._call({"waypoint_chains": [
+            {"role": "patrol_walk", "name": "validation_smoke_custom",
+             "points": [[0, 0, 0], [5, 0, 5]]},
+        ]})
+        self.assertTrue(result.get("ok"), result)
+        self.assertEqual(result["waypoint_chains"][0]["name"],
+                         "validation_smoke_custom")
+
     def test_valid_payload_still_generates(self):
         result = self._call({
             "max_population": 3,
@@ -212,6 +262,40 @@ class SmartTerrainPayloadValidationTests(_CacheSwapTestCase):
         data = json.loads(raw)
         self.assertEqual(status, 400, data)
         self.assertEqual(data.get("code"), "INVALID_PAYLOAD")
+
+    def test_http_endpoint_returns_400_not_500_for_non_string_chain_name(self):
+        # Regression: numeric chain name crashed _normalize_chains() with
+        # AttributeError ('int' object has no attribute 'startswith'),
+        # which the HTTP layer turned into a 500.  It must be a structured
+        # 400 with an actionable problem.
+        status, _ctype, raw = self._post({
+            "level_name": "l01_escape",
+            "smart_name": "http_validation_smoke",
+            "write_files": False,
+            "waypoint_chains": [
+                {"role": "patrol_walk", "name": 123,
+                 "points": [[0, 0, 0], [5, 0, 5]]},
+            ],
+        })
+        data = json.loads(raw)
+        self.assertEqual(status, 400, data)
+        self.assertEqual(data.get("code"), "INVALID_PAYLOAD")
+        self.assertIn("name", " ".join(data.get("problems", [])))
+
+    def test_http_endpoint_returns_400_not_500_for_non_string_chain_role(self):
+        status, _ctype, raw = self._post({
+            "level_name": "l01_escape",
+            "smart_name": "http_validation_smoke",
+            "write_files": False,
+            "waypoint_chains": [
+                {"role": {"bad": "role"},
+                 "points": [[0, 0, 0], [5, 0, 5]]},
+            ],
+        })
+        data = json.loads(raw)
+        self.assertEqual(status, 400, data)
+        self.assertEqual(data.get("code"), "INVALID_PAYLOAD")
+        self.assertIn("role", " ".join(data.get("problems", [])))
 
     def test_http_endpoint_happy_path_returns_200(self):
         status, _ctype, raw = self._post({
@@ -309,6 +393,21 @@ class SmartTerrainPayloadValidationTests(_CacheSwapTestCase):
         roles = {c["role"] for c in result["waypoint_chains"]}
         self.assertIn("patrol_walk", roles)
         self.assertIn("sniper_walk", roles)
+
+
+class NormalizerHardeningTests(unittest.TestCase):
+    def test_normalizer_total_on_non_string_chain_name(self):
+        # Defense in depth: direct callers of the normaliser (bypassing the
+        # API validator) must not raise AttributeError on a non-string name.
+        from smart_terrain_chains import _normalize_chains
+
+        chains = _normalize_chains(
+            {"waypoint_chains": [{"role": "patrol_walk", "name": 123,
+                                 "points": [[0, 0, 0], [1, 0, 1]]}]},
+            "smoke", [0, 0, 0],
+        )
+        self.assertIsInstance(chains[0]["name"], str)
+        self.assertEqual(chains[0]["name"], "smoke_patrol_walk")
 
 
 class SmartTerrainMissingLevelTests(_CacheSwapTestCase):

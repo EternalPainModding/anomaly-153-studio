@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from smart_terrain_chain_meta import check_chain_meta
+
 
 def coerce_int(body, key, default, problems, minimum=None, label=None):
     """Coerce a JSON scalar to int, recording a problem instead of raising."""
@@ -97,12 +99,8 @@ CHAIN_ROLE_KEYS = (
 
 
 def _check_chain_points(raw: Any, label: str, problems: list[str]) -> None:
-    """Require a non-empty points container for one chain.
-
-    Content of each point is checked later (after normalisation, where the
-    original path labels are available); this catches the cases that would
-    otherwise be silently replaced with an empty chain.
-    """
+    """Require a non-empty points container; metadata is checked too."""
+    check_chain_meta(raw, label, problems)
     if not isinstance(raw, (list, dict)):
         problems.append(f"{label} must be a list or object")
         return
