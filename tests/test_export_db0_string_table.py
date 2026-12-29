@@ -122,7 +122,7 @@ class TestExportDb0StringTableExport(unittest.TestCase):
                 db0_vfs, "pack_directory_to_db0",
                 side_effect=lambda src, out: (
                     Path(out).write_bytes(b"DB0"),
-                    {"size_bytes": 3, "elapsed_ms": 1},
+                    {"ok": True, "size_bytes": 3, "elapsed_ms": 1},
                 )[1],
             ),
             mock.patch.object(db0_vfs, "read_db0_toc", return_value=[]),

@@ -99,7 +99,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
 def cmd_pack(args: argparse.Namespace) -> int:
     res = pack_directory_to_db0(Path(args.source), Path(args.output), header_prefix=args.prefix or "")
     print(json.dumps(res, indent=2))
-    return 0
+    return 0 if res.get("ok") else 1
 
 
 def main() -> int:
