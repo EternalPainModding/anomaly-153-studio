@@ -3667,3 +3667,13 @@ frontend `quest_graph_inspector_quest.js` 697 / `studio_quest_wire.js` 693
   668; frontend next is `quest_graph_inspector_quest.js` 697 /
   `studio_quest_wire.js` 693 (both < ~700).  One file per round; this round
   was `texture_pipeline.py` 728.
+
+
+## 2026-12-29 — Round R1 endless-v02-024-hardening: non-string smart-terrain chain name/role (HTTP 500 → 400)
+
+- Bug: `POST /api/map/generate_smart_terrain` with a chain whose `name`/`role`/`type`/`chain_type` was a non-string crashed in `backend/smart_terrain_chains.py::_normalize_chains` with `AttributeError: 'int' object has no attribute 'startswith'` → HTTP 500. Numeric/dict roles in dict-mapping form were silently stringified by `_safe_ltx_name`, so the bundle differed from the request. Reproduced directly and through the HTTP route before fixing.
+- Fix: new `backend/smart_terrain_chain_meta.py` with `check_chain_meta` (wired into `validate_chains_payload` via `_check_chain_points`) and `chain_text` (keeps the normaliser total for direct callers). `_normalize_chains` now routes role/name through `chain_text`. Existing smart-name prefix behavior for string names is unchanged; string names still pass through.
+- Ratchet sizes: `smart_terrain_payload.py` 178→175, `smart_terrain_chains.py` 124→123, new `smart_terrain_chain_meta.py` 42 (<450). Monolith guard OK (311 files, biggest 1211 = pre-existing cli harness).
+- Tests: +8 focused cases in `tests/test_smart_terrain_input_validation.py` — HTTP 400-not-500 for non-string name/role, dict-mapping and dict-role forms, valid string names still generate, direct normaliser hardening. Red on the old source (verified via `git stash`: 2 failures / 4 errors), green after the fix.
+- Verified: `python3 -m unittest discover -s tests` → 2071 OK (skipped=4); `bash /media/Main/autopilot-jobs/verify_full_state.sh` → FULL STATE SUITE GREEN (monolith guard OK, node --check clean, node tests pass, unittest OK, release gate green). Commit `904324a`.
+- No UI/DOM/CSS/strings touched; no v0.3/M6.x work; no push/tag/release.
