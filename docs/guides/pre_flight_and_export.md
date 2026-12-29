@@ -50,7 +50,13 @@ Existing behavior:
 - A blocked export leaves existing `gamedata`, manifest, and any previous `.db0` byte-identical and produces no new archive; staging directories are always removed.
 - On `mod_name` change, stale generated task LTX files are removed.
 - `mod_name` is length-bound and sanitized; archive traversal is neutralized.
-- Deploy targets are validated against the configured Anomaly/MO2 paths; a mismatch or a system directory is rejected (`MO2_PATH_MISMATCH` / `WRITE_TARGET_REJECTED`).
+- Deploy targets are validated before anything is written: an unknown target
+  mode returns `INVALID_DEPLOY_TARGET`, a missing Anomaly `/mods/` or MO2
+  `/mods/` directory returns `DEPLOY_TARGET_INVALID`, and a failure during
+  the deploy copy returns `DEPLOY_COPY_FAILED` (the archive may still exist,
+  but `ok` is false and `deploy_failures` is populated). `MO2_PATH_MISMATCH`
+  and `WRITE_TARGET_REJECTED` are used by other services (play-in-engine
+  and settings), not by this Tab 5 deploy path.
 
 ## 3. MO2-ready `.zip` (Pre-flight gated)
 
@@ -74,7 +80,13 @@ The standalone **Spawn & Load Check** button runs just the spawn/load check doma
 4. **Run the unified pre-flight.** Click **Run Unified Pre-Flight Check**. Expand the per-domain checks and the summary. Resolve every error; warnings are advisory but review them. The dry run writes nothing to your project tree and packs no archive.
 5. **Build and verify the .db0.** With a green pre-flight, click **Build & verify .db0**. The backend runs the gate again and refuses to pack on failure (HTTP 400, no archive). On success the log shows the verified TOC and the output path. If a previous archive exists, a blocked export leaves it byte-identical and produces no new archive.
 6. **Build the MO2-ready .zip.** Click **Build MO2-ready .zip (pre-flight gated)**. It runs `/api/preflight` first, then POSTs to `/api/quests/export_mod` (`build_moddb_addon_zip`) and triggers a browser download of the produced `.zip`. The zip contains `meta.ini` and `README_ModDB.txt`, built in a temp directory. Failed pre-flight, `!res.ok` and network failures are handled without crashing.
-7. **Deploy.** Choose the deployment target when building the `.db0` (`exports/` only, Anomaly `/mods/`, MO2 `/mods/<ModName>/db/`, or both), or install the MO2-ready `.zip` through MO2. Deploy targets are validated against the configured Anomaly/MO2 paths; a mismatch or a system directory is rejected (`MO2_PATH_MISMATCH` / `WRITE_TARGET_REJECTED`).
+7. **Deploy.** Choose the deployment target when building the `.db0`
+   (`exports/` only, Anomaly `/mods/`, MO2 `/mods/<ModName>/db/`, or both),
+   or install the MO2-ready `.zip` through MO2. Deploy targets are validated
+   before anything is written: an unknown target mode returns
+   `INVALID_DEPLOY_TARGET`, a missing Anomaly/MO2 `mods` directory returns
+   `DEPLOY_TARGET_INVALID`, and a copy failure returns
+   `DEPLOY_COPY_FAILED`.
 8. **Verify the result.** Re-open the target install/mod folder, confirm the archive/TOC and that the mod loads in a clean test profile, and check the build log for warnings. For a repeatable UI check, use the screenshot harness or the m51 matrix (see `screenshot_test_harness.md`).
 
 ### Troubleshooting
@@ -83,7 +95,8 @@ The standalone **Spawn & Load Check** button runs just the spawn/load check doma
 |---------|---------------|
 | `PROJECT_NOT_FOUND` (HTTP 400) | The requested project is not active and has no `projects/<project>/project.anomaly`. Switch to/create it or pass the active project. |
 | `CORRUPT_AUTOSAVE_STATE` | The other project's autosave JSON is invalid. Restore/repair it before pre-flighting; the studio does not silently use the active project's state. |
-| `MO2_PATH_MISMATCH` / `WRITE_TARGET_REJECTED` | The deployment target is outside the configured Anomaly/MO2 paths or is a system directory. Fix Paths & Settings or choose `exports/` only. |
+| `INVALID_DEPLOY_TARGET` / `DEPLOY_TARGET_INVALID` | The requested deploy target mode is unknown, or the configured Anomaly `/mods/` or MO2 `/mods/` directory does not exist. Fix Paths & Settings or choose `exports/` only. |
+| `DEPLOY_COPY_FAILED` | The archive was packed and committed, but copying it to the Anomaly/MO2 deploy location failed. Check the target permissions/path; `ok` is false and `deploy_failures` lists the failure. The archive may still exist in `exports/`. |
 | HTTP 400 on build with no archive | The pre-flight gate failed. Read the per-domain errors in the log, fix them and rebuild. |
 
 ## 6. What is NOT in this build

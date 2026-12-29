@@ -103,15 +103,16 @@ Date of review: 27 Dec 2026. Branch: `experimental`.
 
 ### Noted, deliberately not changed (out of scope)
 
-- **N1.** `docs/README-DRAFT-release.md` and
-  `docs/media/walkthrough_storyboard.md` carry the same stale
-  "Save & Mount VFS" label as F2. They are release-draft/media artifacts
-  outside the M5.4 doc set audited here; whoever finalizes them should
-  use "Save & Validate All Paths".
-- **N2.** `backend/quest_logic_zone.py` docstrings contain German words
-  ("3D-Missions- & Wegpunkt-Editor", no umlauts). Pre-existing code
-  comments are outside a docs-only milestone; flagged for a future code
-  cleanup pass per the English-only rule for added code.
+- **N1 (resolved).** The stale "Save & Mount VFS" label was fixed in
+  `docs/README-DRAFT-release.md` and
+  `docs/media/walkthrough_storyboard.md` during the R1 doc refresh; both now
+  use the real button label "Save & Validate All Paths". They are
+  release-draft/media artifacts outside the M5.4 doc set audited here, but
+  the label is no longer stale.
+- **N2.** `backend/quest_logic_zone.py` docstrings contain pre-existing
+  non-English terms. Pre-existing code comments are outside a docs-only
+  milestone; flagged for a future code cleanup pass per the English-only
+  rule for added code.
 - **N3.** At the time of this review the release notes' test counts
   (1,770 tests, 1,600+) were historical claims from earlier rounds and
   were not re-run (docs-only milestone). The R1 re-verification above

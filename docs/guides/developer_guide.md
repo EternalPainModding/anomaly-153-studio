@@ -40,20 +40,33 @@ the port.
 ```bash
 python3 -m unittest discover -s tests          # Python suite; expect OK, 0 failed
 node --check frontend/*.js frontend/modules/*.js
-for f in tests/*_node_test.js; do node "$f" || exit 1; done
+for f in tests/*_node_test.js; do
+  case "$f" in *payload_decode_node_test.js) continue;; esac
+  node "$f" || exit 1
+done
 python3 cli/release_gate_check.py              # expect [STAGE 1 PASS]
 ```
 
 Node suites must await async checks; no `process.exit(0)` before promises
 settle. The fixture-only `tests/payload_decode_node_test.js` is invoked by the
-Python payload tests with its fixture directory instead of standalone.
+Python payload tests with its fixture directory instead of standalone (it needs
+a fixture directory argument and has no defaults).
 
 Frontend regressions that Node fakes miss (load order, tab races, console
 panel) are checked in a real browser with the local `studio-browser-check`
 helper when a browser/Chromium is available: 0 page/console/HTTP errors, all
-tabs clickable, live non-zero WebGL canvas, default tab quests ~2s after load
-unless `?tab=` is set. `window.studioStore` must exist in the browser after
-bootstrap (`getState` callable).
+six core tabs clickable, and a live non-zero WebGL canvas. The M5.1 responsive
+matrix adds zero horizontal overflow, a per-resolution workflow pass (gizmo,
+shortcuts, validation, pre-flight and the MO2 `.zip`) and screenshots. The
+AGENTS.md browser checklist additionally confirms `window.studioStore` exists
+with a callable `getState` and that the default tab is `quests` ~2s after
+load unless `?tab=` is set.
+
+Note: the legacy `studio-browser-check` helper uses a fixed 3 s click timeout
+and can abort on SwiftShader render stalls after the World tab loads. The M5.1
+matrix's `clickReal` helper retries with a stall-tolerant budget and is the
+authoritative browser gate; such a helper timeout is an environment/timing
+artifact, not a tab-wiring regression.
 
 ## 4. Release gates (existing)
 

@@ -187,7 +187,9 @@ narration) for optional demo clips; no video was recorded in this environment.
 ## Verification (fresh runs on the `experimental` tree, this round)
 
 - `python3 -m unittest discover -s tests` → **2165 tests ran, OK (skipped=4)**
-  (0 failed, 0 errors).
+  (0 failed, 0 errors). This is the Python gate used here; `pytest` 9.2.0 is
+  installed in this environment, but the suite and the release gate are
+  unittest-based.
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (735 tracked files
   verified; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
   umlauts, 0 emojis in frontend, credit verified). Windows release verification
@@ -196,9 +198,11 @@ narration) for optional demo clips; no video was recorded in this environment.
 - `python3 cli/build_releases.py --check --linux-only --no-smoke` →
   **[RELEASE CHECK PASS]** for the Linux archive (4.47 MB), built and verified
   in a temporary directory; no archive was written to `exports/releases`, no
-  tag, no GitHub Release. The optional native GTK self-test was skipped on this machine
-  (no PyGObject/display stack) — the known honest limit; it needs a display and
-  a matching Gdk 3.0/WebKit2 stack.
+  tag, no GitHub Release. A fresh smoke-enabled check
+  (`python3 cli/build_releases.py --check --linux-only`, which runs the
+  extracted server smoke test and the native GTK self-test when a display is
+  available) also passed on this machine (a display and GTK3 + WebKit2 4.1
+  are present); `--no-smoke` skips that optional self-test by design.
 - `node --check frontend/*.js frontend/modules/*.js` → exit 0; runnable
   `tests/*_node_test.js` pass via `node` (the fixture-only
   `payload_decode_node_test.js` is invoked by the Python payload tests with its
@@ -206,13 +210,12 @@ narration) for optional demo clips; no video was recorded in this environment.
 - M5.1 matrix (committed test): fresh R1 re-run on 28 Dec 2026 →
   `ok: true`, `failures: 0` (7/7) across 1280x720 through 5120x1440,
   including LTX validation, the quest-validation endpoint and the MO2
-  `.zip` workflow reaching an honest terminal state at every resolution. The
-  milestone's 2026-12-25 round also recorded 7/7; an intermediate re-run's
-  4K export check exceeded the 60 s workflow window under headless
+  `.zip` workflow reaching an honest terminal state at every resolution.
+  This round's rerun on 29 Dec 2026 was again `ok: true`, `failures: 0`
+  (7/7). The milestone's 2026-12-25 round also recorded 7/7; an intermediate
+  re-run's 4K export check exceeded the 60 s workflow window under headless
   SwiftShader, which the final tree's stall-tolerant click/poll budgets
   resolve. The matrix is timing-sensitive in this environment.
-- `pytest` is not installed in this environment; `python3 -m unittest discover -s tests`
-  is the Python gate used here.
 - No git tag, GitHub Release, push, or archive was created for this change.
 
 ## Installation
