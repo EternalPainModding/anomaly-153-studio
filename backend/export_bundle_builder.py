@@ -1,9 +1,7 @@
 """Bundle orchestrator: write spawn scripts, quest items and LTX overrides
-into a staged gamedata tree and return the export report.
-
-This is the live implementation behind the historical
-``export_bundle.bundle_into_gamedata`` entry point; the facade
-``backend/export_bundle.py`` re-exports it for existing callers.
+into a staged gamedata tree and return the export report.  Live
+implementation behind ``export_bundle.bundle_into_gamedata`` (the facade
+re-exports it for existing callers).
 """
 from __future__ import annotations
 
@@ -12,6 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from atomic_io import atomic_copy_file, atomic_write_bytes
+from text_encoding import TextEncodingError, write_cp1251_files
 from export_db0 import (
     _nonempty_xml_string_text,
     append_string_table_xml_lines,
@@ -47,12 +46,14 @@ def bundle_into_gamedata(root: Path, project: str,
         rel = f"scripts/mod_studio_spawn_overrides_{slug}.script"
         target = safe_join(gd_dir, rel)
         target.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_bytes(
-            target,
-            render_spawn_override_lua(spawns["levels"], project).encode(
-                "cp1251", errors="replace"))
-        written.append(rel)
-
+        try:
+            write_cp1251_files(
+                {target: render_spawn_override_lua(spawns["levels"], project)},
+                context="spawn override Lua")
+        except TextEncodingError as exc:
+            errors.append(_error("EXPORT_ENCODING_NOT_REPRESENTABLE", str(exc)))
+        else:
+            written.append(rel)
     quest_items = collect_quest_items(root, project)
     warnings.extend(quest_items["warnings"])
     errors.extend(quest_items["errors"])
@@ -116,40 +117,39 @@ def bundle_into_gamedata(root: Path, project: str,
                 "archives is used): " + ", ".join(sorted(set(missing_meshes)))))
         header = ("; Anomaly Studio custom quest items "
                   f"(project: {project})\n\n")
-        for rel, blocks in (
-                ("configs/items/items/items_studio_custom.ltx", ltx_blocks),
-                ("configs/mod_system_studio_quest_items.ltx", dltx_blocks)):
-            if blocks:
-                target = safe_join(gd_dir, rel)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write_bytes(
-                    target,
-                    (header + "\n\n".join(blocks) + "\n").encode(
-                        "cp1251", errors="replace"))
-                written.append(rel)
+        payloads = {}
+        if ltx_blocks:
+            payloads["configs/items/items/items_studio_custom.ltx"] = (
+                header + "\n\n".join(ltx_blocks) + "\n")
+        if dltx_blocks:
+            payloads["configs/mod_system_studio_quest_items.ltx"] = (
+                header + "\n\n".join(dltx_blocks) + "\n")
         for lang in ("eng", "rus"):
-            if strings[lang]:
-                xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>',
-                             "<string_table>"]
-                for sid, text in sorted(strings[lang].items()):
-                    # Never emit an empty <text> (X-Ray 1.5.3 crash):
-                    # fall back to the string id when the localized text is blank.
-                    safe_text = _nonempty_xml_string_text(text, sid)
-                    append_string_table_xml_lines(xml_lines, sid, safe_text)
-                xml_lines.append("</string_table>")
-                rel = f"configs/text/{lang}/st_studio_quest_items.xml"
-                target = safe_join(gd_dir, rel)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write_bytes(
-                    target,
-                    "\n".join(xml_lines).encode("cp1251", errors="replace"))
-                written.append(rel)
-    # LTX-editor overrides (Paket U): the user's explicit edit of a
-    # config file ships at its real gamedata path in both export
-    # routes (.db0 and MO2 zip share this bundle).  If a generated
-    # file already sits at that path with different content, the
-    # explicit edit wins and the overwrite is a loud warning --
-    # never silent either way.
+            if not strings[lang]:
+                continue
+            xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>',
+                         "<string_table>"]
+            for sid, text in sorted(strings[lang].items()):
+                # Never emit an empty <text> (X-Ray 1.5.3 crash):
+                # fall back to the string id when the localized text is blank.
+                safe_text = _nonempty_xml_string_text(text, sid)
+                append_string_table_xml_lines(xml_lines, sid, safe_text)
+            xml_lines.append("</string_table>")
+            payloads[f"configs/text/{lang}/st_studio_quest_items.xml"] = \
+                "\n".join(xml_lines)
+        try:
+            write_cp1251_files(
+                {safe_join(gd_dir, rel): text
+                 for rel, text in payloads.items()},
+                context="quest item export")
+        except TextEncodingError as exc:
+            errors.append(_error("EXPORT_ENCODING_NOT_REPRESENTABLE", str(exc)))
+        else:
+            written.extend(payloads)
+    # LTX-editor overrides (Paket U): the explicit edit ships at its real
+    # gamedata path in both export routes (.db0 and MO2 zip share the
+    # bundle); it wins over a generated file and the overwrite is a loud
+    # warning -- never silent either way.
     ltx = collect_ltx_overrides(root, project)
     warnings.extend(ltx["warnings"])
     errors.extend(ltx["errors"])
