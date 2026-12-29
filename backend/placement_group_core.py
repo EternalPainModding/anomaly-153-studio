@@ -23,6 +23,11 @@ from placement_helpers import (
     _placement_locked,
     _rebind_placed_ai,
 )
+from placement_numeric_guard import (
+    numeric_overflow_error,
+    safe_pivot,
+    safe_rotated_plan,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -382,21 +387,14 @@ def handle_group_core_ops(
                     "nothing was changed.",
                     f"{op} отклонён: некорректные позиции/поворот; "
                     "ничего не изменено.")
-            pivot_x = sum(o["x"] for o in targets) / len(targets)
-            pivot_z = sum(o["z"] for o in targets) / len(targets)
+            pivot_xy = safe_pivot(targets)
+            if pivot_xy is None:
+                return numeric_overflow_error(op, "pivot")
+            pivot_x, pivot_z = pivot_xy
             pivot = {"x": round(pivot_x, 3), "z": round(pivot_z, 3)}
-            rad = math.radians(angle)
-            cos_a, sin_a = math.cos(rad), math.sin(rad)
-            planned = []
-            for obj in targets:
-                dx = obj["x"] - pivot_x
-                dz = obj["z"] - pivot_z
-                new_x = round(pivot_x + dx * cos_a + dz * sin_a, 3)
-                new_z = round(pivot_z - dx * sin_a + dz * cos_a, 3)
-                new_rot = round(
-                    180.0 - ((180.0 - (obj.get("rot_y", 0.0)
-                                       + angle)) % 360.0), 2)
-                planned.append((obj, new_x, new_z, new_rot))
+            planned = safe_rotated_plan(targets, pivot_x, pivot_z, angle)
+            if planned is None:
+                return numeric_overflow_error(op, "rotation")
             changed = any(
                 (nx, nz, nr) != (o["x"], o["z"],
                                  round(o.get("rot_y", 0.0), 2))

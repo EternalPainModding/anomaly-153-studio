@@ -4574,3 +4574,61 @@ map_viewport_state_core.js 139 (= baseline); monolith guard OK.
 No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`
 with only the new hunks (pre-existing dirty files from earlier
 interrupted rounds left untouched).
+
+## [2026-12-29] Round R1 (endless-v02-026-bughunt — R1: Hunt more bugs) — completed
+
+Subsystem: multi-object placement ops (`group_rotate`, `group_align`
+mean, `group_distribute`) in `backend/placement_group_core.py` and
+`backend/placement_group_layout.py`.  Different subsystem from the
+previous bughunts (mod-archive commit/rollback, quest persistence,
+promzone merc, play_in_engine, story presets, Lua spawn encoding).
+
+Genuine bug (data-integrity class, found by adversarial finite inputs):
+placed-object coordinates are finite but have no physical cap, so the
+aggregates used by the group ops could overflow even when every input
+was finite.  Before the fix, with two objects at x=z=1e308:
+`group_rotate` produced `pivot=inf` and wrote `nan` positions;
+`group_align mode=mean` wrote `inf` positions; `group_distribute` over
+a span of [-1e308, 1e308] computed `step=inf` and wrote `inf`/`nan`.
+The operations returned `ok:true, changed:true`, consumed an undo
+step, and the non-finite coordinates reached the autosave and the Lua
+export (`project_lua.py` writes x/y/z directly).  Not cosmetic: it
+corrupted saved state and could export invalid spawns.
+
+Proof first, then fix:
+- New `tests/test_r1_placement_numeric_overflow.py` (4 tests) asserts
+  the contract "either the op is refused atomically with the state
+  untouched, or every x/y/z is finite".  Against the pre-fix code,
+  3 of 4 tests failed exactly as probed: rotate `nan`, align mean
+  `inf`, distribute `inf`/`nan`; the normal small-coordinate rotation
+  test passed.  (Run via
+  `python3 -m unittest discover -s tests -p test_r1_placement_numeric_overflow.py`.)
+- Fix: new `backend/placement_numeric_guard.py` (133 lines, under the
+  450 new-file cap) with `safe_pivot`, `safe_rotated_plan`,
+  `safe_align_mean`, `safe_distribute`, `safe_layout_plan` and
+  `numeric_overflow_error`.  It computes the same plans as before for
+  normal inputs and returns None when any intermediate/result is
+  non-finite.  `placement_group_core.py` (495 -> 493) and
+  `placement_group_layout.py` (447 -> 438) now use it and refuse the
+  whole operation before undo/mutation when the plan would overflow.
+  The refusal is atomic (no undo entry, no state change) and the error
+  text is English-only in this new path.  No existing file grew.
+
+Tests / verification:
+- New test 4/4 pass after the fix (3 overflow refusals unchanged +
+  normal rotation still correct).
+- Existing placement suites green: 67 tests in `test_*placement*.py`,
+  `test_paket_ac_align_distribute_hover.py` 11/11, Y duplicate/delete
+  and AH visibility/cloner suites pass.
+- `python3 -m py_compile` clean on all touched files.
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE
+  SUITE GREEN: monolith guard OK (336 files, biggest 1211 pre-existing),
+  node --check clean, node tests pass, unittest Ran 2158 OK
+  (skipped=4), release gate PASS.
+- Ratchet: core 493 <= baseline 495, layout 438 <= baseline 447,
+  new helper 133 <= 450.  The new files were `git add`ed because the
+  Linux release-archive test packs `git ls-files` and extracts the
+  server; they are included in the commit.
+- No v0.3 / M6.x work; no push/tag/release; no screenshot/vision tool
+  used (text-only).  Committed on `experimental` with only the new
+  hunks; pre-existing dirty/untracked files left untouched.

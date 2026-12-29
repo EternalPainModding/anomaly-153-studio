@@ -23,6 +23,10 @@ from placement_helpers import (
     _placement_locked,
     _rebind_placed_ai,
 )
+from placement_numeric_guard import (
+    numeric_overflow_error,
+    safe_layout_plan,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -102,23 +106,10 @@ def handle_group_layout_ops(
                     "was changed.",
                     f"{op} отклонён: некорректные позиции; "
                     "ничего не изменено.")
-            values = [o[axis] for o in targets]
-            lo, hi = min(values), max(values)
-            if op == "group_align":
-                target = {"min": lo, "max": hi,
-                          "mean": sum(values) / len(values)}[mode]
-                target = round(target, 3)
-                planned = [(o, target) for o in targets]
-                detail = {"target": target}
-            else:
-                ordered = sorted(targets,
-                                   key=lambda o: (o[axis],
-                                                  str(o.get("id"))))
-                step = (hi - lo) / (len(ordered) - 1)
-                planned = [(o, round(lo + i * step, 3))
-                           for i, o in enumerate(ordered)]
-                detail = {"span": [round(lo, 3), round(hi, 3)],
-                          "step": round(step, 3)}
+            plan = safe_layout_plan(op, mode, targets, axis)
+            if plan is None:
+                return numeric_overflow_error(op, "aggregate")
+            planned, detail = plan
             moving = [(o, v) for o, v in planned
                       if round(o[axis], 3) != v]
             if not moving:
