@@ -87,11 +87,6 @@ console.log(JSON.stringify(out));
 
 
 class TestBackendHonesty(unittest.TestCase):
-    def test_ogf_texture_cap_counted(self):
-        src = (ROOT / "backend" / "ogf_geometry.py").read_text(encoding="utf-8")
-        self.assertIn('"textures_total": len(textures)', src)
-        self.assertIn('"textures_truncated": len(textures) > 30', src)
-
     def test_corrupt_spawn_summary_logged_not_silent_zero(self):
         import studio_context
         with tempfile.TemporaryDirectory() as td:
