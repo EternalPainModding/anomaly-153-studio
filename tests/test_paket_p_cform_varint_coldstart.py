@@ -254,7 +254,8 @@ class FrontendDecoderRoundtripTests(unittest.TestCase):
 
 class FrontendWiringTests(unittest.TestCase):
     def test_index_packed_stats_and_decoder_constants(self):
-        level = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(
+        level = (ROOT / "frontend" / "modules" / "map_viewport_level_meshes.js"
+                 ).read_text(
             encoding="utf-8")
         self.assertIn("cformIndexPacked: cform.indexPacked", level)
         decoder = (ROOT / "frontend" / "payload_decode.js").read_text(
@@ -263,20 +264,27 @@ class FrontendWiringTests(unittest.TestCase):
         self.assertIn("decodeVarintIndices", decoder)
 
     def test_cold_start_prefetch_and_progress_wiring(self):
-        level = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(
-            encoding="utf-8")
-        # Splat fetch starts before the main payload fetches, atlas
-        # loads start before computeVertexNormals (both used to add
-        # their cold build time serially at the end).
-        self.assertLess(level.index("_splatTexPromise = new Promise"),
-                        level.index("fetch(`/api/level_cform_bin/"))
-        self.assertLess(level.index("level_geom_atlas?level="),
-                        level.index("fullGeom.computeVertexNormals()"))
+        shell = (ROOT / "frontend" / "modules" / "map_viewport_level.js"
+                 ).read_text(encoding="utf-8")
+        progress = (ROOT / "frontend" / "modules" / "map_viewport_level_progress.js"
+                 ).read_text(encoding="utf-8")
+        mesh = (ROOT / "frontend" / "modules" / "map_viewport_level_meshes.js"
+                 ).read_text(encoding="utf-8")
+        ent = (ROOT / "frontend" / "modules" / "map_viewport_level_entities.js"
+                 ).read_text(encoding="utf-8")
+        # The texture pipeline (splat + terrain shader) starts before the
+        # main payload fetches; atlas loads start before computeVertexNormals
+        # (both used to add their cold build time serially at the end).
+        self.assertLess(shell.index("createLevelTextures"),
+                        shell.index("fetch(`/api/level_cform_bin/"))
+        self.assertLess(mesh.index("level_geom_atlas?level="),
+                        mesh.index("fullGeom.computeVertexNormals()"))
         # Honest progress: phase + pending texture count, no fake %.
-        self.assertIn("__pendingLevelTextures", level)
-        self.assertIn("loading textures (${_pendingTextures} pending",
-                      level)
-        self.assertNotIn("Loading 100% full-resolution", level)
+        self.assertIn("__pendingLevelTextures", progress)
+        self.assertIn("loading textures (${pending} pending",
+                      progress + ent)
+        self.assertNotIn("Loading 100% full-resolution",
+                        shell + progress + mesh + ent)
 
 
 class ColdStartBackendTests(unittest.TestCase):

@@ -21,20 +21,20 @@ def read_frontend(rel: str) -> str:
 
 
 class TestGeomEarlyFunctionScope(unittest.TestCase):
-    def test_geom_early_declared_in_load_level_inner_function_scope(self):
-        src = read_frontend("modules/map_viewport_level.js")
-        fn = re.search(r"async function loadLevel3DInner\b", src)
-        self.assertIsNotNone(fn, "loadLevel3DInner missing")
-        body = src[fn.start():]
-        cform_if = body.index("if (cformBuf && cformBuf.byteLength > 60)")
-        geom_decl = body.index("let _geomEarly = null;")
-        hud_use = body.index("groupsMeta: _geomEarly && _geomEarly.groupsMeta")
+    def test_geom_early_declared_before_cform_build_and_used_after_ai(self):
+        mesh = read_frontend("modules/map_viewport_level_meshes.js")
+        cform_if = mesh.index("if (cformBuf && cformBuf.byteLength > 60)")
+        geom_decl = mesh.index("let _geomEarly = null;")
         self.assertLess(geom_decl, cform_if,
                         "_geomEarly must be declared before the CFORM block")
-        self.assertGreater(hud_use, body.index("// 2. Build AI NavMesh"),
-                           "_geomEarly HUD use must sit after the CFORM block")
-        self.assertEqual(body.count("let _geomEarly"), 1,
-                         "single function-scoped _geomEarly declaration")
+        self.assertEqual(mesh.count("let _geomEarly"), 1,
+                         "single _geomEarly declaration")
+
+        ent = read_frontend("modules/map_viewport_level_entities.js")
+        hud_use = ent.index("groupsMeta: geomEarly && geomEarly.groupsMeta")
+        ai_marker = ent.index("// 2. Build AI NavMesh Point Cloud")
+        self.assertGreater(hud_use, ai_marker,
+                           "_geomEarly HUD use must sit after the AI build")
 
 
 class TestDefaultAk74LtxPath(unittest.TestCase):

@@ -228,14 +228,15 @@ class TestWiring(unittest.TestCase):
     def test_spawn_patrol_truncation_and_dynamic_near(self):
         state = (ROOT / "frontend" / "modules" / "map_viewport_render.js"
                  ).read_text(encoding="utf-8")
-        lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js"
+        ent = (ROOT / "frontend" / "modules" / "map_viewport_level_entities.js"
                ).read_text(encoding="utf-8")
         html = read_shell_js()
-        # Spawn/patrol list truncation honesty now lives in the render module.
+        # Spawn/patrol list truncation honesty now lives in the render module
+        # and the patrol note in the load finalization module.
         for token in ("SPAWN_GROUP_RENDER_CAP", "spawn-chips",
                       "No spawns match", "Show more"):
             self.assertIn(token, state)
-        self.assertIn("Patrols shown 400/", lvl)
+        self.assertIn("Patrols shown 400/", ent)
         # Dynamic near plane follows orbit distance (shell animate loop).
         self.assertIn("orbitDist / 200", html)
         self.assertIn("wantNear", html)

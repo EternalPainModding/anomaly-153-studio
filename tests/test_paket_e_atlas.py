@@ -29,10 +29,10 @@ class N01PlacedObjectsOnLevelLoadTests(unittest.TestCase):
         cls.v010 = read_v010_alpha_js()
 
     def test_level_load_refreshes_placed_objects(self):
-        # Inside loadLevel3DInner (map_viewport_level.js), after the level
+        # In finalizeLevelLoad (map_viewport_level_entities.js), after the level
         # is marked loaded.
-        lvl = read("modules/map_viewport_level.js")
-        inner = lvl.split("async function loadLevel3DInner", 1)[1]
+        ent = read("modules/map_viewport_level_entities.js")
+        inner = ent.split("export function finalizeLevelLoad", 1)[1]
         self.assertIn("window.refreshPlacedObjectsForLevel?.(levelName)", inner)
         self.assertLess(
             inner.index("setLoadedLevelName(levelName)"),
@@ -126,7 +126,7 @@ class MultiPageAtlasTests(unittest.TestCase):
         self.assertIn(";pages=", src)
 
     def test_frontend_atlas_shader_one_material_per_page(self):
-        level = read("modules/map_viewport_level.js")
+        level = read("modules/map_viewport_level_meshes.js")
         self.assertIn("page=${page}", level)
         self.assertIn("attribute vec2 aTile;", level)
         self.assertIn("textureGrad(map, atlasUv, gradX, gradY)", level)

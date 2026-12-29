@@ -242,7 +242,7 @@ class FrontendDecoderRoundtripTests(unittest.TestCase):
 class FrontendWiringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.level = read("modules/map_viewport_level.js")
+        cls.level = read("modules/map_viewport_level_meshes.js")
 
     def test_decoder_loaded_and_used_for_both_payloads(self):
         html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")

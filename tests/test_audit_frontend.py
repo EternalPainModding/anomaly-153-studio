@@ -82,7 +82,9 @@ class TestLevelLoadRace(unittest.TestCase):
         MOD = read("modules/map_viewport_state_core.js")
         self.assertIn("levelLoadToken", MOD)
         self.assertRegex(MOD, r"\+\+levelLoadToken")
-        LVL = read("modules/map_viewport_level.js")
+        # The mesh builder re-checks the token after every await (atlas and
+        # shader/splat attaches); the shell uses the same isCurrent guard.
+        LVL = read("modules/map_viewport_level_meshes.js")
         # Nach den Awaits muss der Token geprueft werden (mind. 2 Stellen).
         self.assertGreaterEqual(LVL.count("loadToken !== getLevelLoadToken()"), 2)
 
@@ -93,7 +95,7 @@ class TestLevelLoadRace(unittest.TestCase):
         self.assertRegex(LVL, r"Array\.isArray\(spData\.spawns\)")
 
     def test_level_load_imports_resolve_to_real_exports(self):
-        """map_viewport_level.js must import cform/tri symbols from
+        """The level modules must import cform/tri symbols from
         map_viewport_state.js and studioPlainTexturesActive from
         map_viewport_view.js, and those target modules must actually export
         them.  A real Node ESM import() resolves the imports against the real
@@ -101,18 +103,26 @@ class TestLevelLoadRace(unittest.TestCase):
         import time (no ReferenceError, no silent undefined global).
         """
         LVL = read("modules/map_viewport_level.js")
+        MESH = read("modules/map_viewport_level_meshes.js")
         STATE = read("modules/map_viewport_state.js")
         VIEW = read("modules/map_viewport_view.js")
 
         # 1. The symbols must live inside the matching import { ... } from
-        #    block, not as a loose substring somewhere in the file.
+        #    block, not as a loose substring somewhere in the file.  The shell
+        #    owns the live C-form array, the mesh module the tri mats/sectors
+        #    and the atlas toggle.
         self.assertRegex(
             LVL,
-            r'import\s*\{\s*[^}]*\bgetCformMeshes\b[^}]*\bgetCformTriMats\b[^}]*\bgetCformTriSectors\b[^}]*\}\s*from\s*"\./map_viewport_state\.js"\s*;',
-            "getCformMeshes / getCformTriMats / getCformTriSectors must be imported from ./map_viewport_state.js",
+            r'import\s*\{\s*[^}]*\bgetCformMeshes\b[^}]*\}\s*from\s*"\./map_viewport_state\.js"\s*;',
+            "getCformMeshes must be imported from ./map_viewport_state.js",
         )
         self.assertRegex(
-            LVL,
+            MESH,
+            r'import\s*\{\s*[^}]*\bgetCformTriMats\b[^}]*\bgetCformTriSectors\b[^}]*\}\s*from\s*"\./map_viewport_state\.js"\s*;',
+            "getCformTriMats / getCformTriSectors must be imported from ./map_viewport_state.js",
+        )
+        self.assertRegex(
+            MESH,
             r'import\s*\{\s*[^}]*\bstudioPlainTexturesActive\b[^}]*\}\s*from\s*"\./map_viewport_view\.js"\s*;',
             "studioPlainTexturesActive must be imported from ./map_viewport_view.js",
         )
@@ -130,14 +140,16 @@ class TestLevelLoadRace(unittest.TestCase):
             "map_viewport_view.js does not export studioPlainTexturesActive",
         )
 
-        # 3. Real Node ESM resolution: importing map_viewport_level.js must
-        #    succeed headless; a missing export throws here before any
+        # 3. Real Node ESM resolution: importing the shell and the mesh module
+        #    must succeed headless; a missing export throws here before any
         #    ReferenceError can surface at runtime.
-        rc, out = _run_esm_import("frontend/modules/map_viewport_level.js")
-        self.assertEqual(
-            rc, 0,
-            f"map_viewport_level.js failed to resolve its imports headless:\n{out}",
-        )
+        for module in ("frontend/modules/map_viewport_level.js",
+                       "frontend/modules/map_viewport_level_meshes.js"):
+            rc, out = _run_esm_import(module)
+            self.assertEqual(
+                rc, 0,
+                f"{module} failed to resolve its imports headless:\n{out}",
+            )
 
     def test_save_blocked_while_loading_or_level_mismatch(self):
         MOD = read("modules/map_viewport_state_core.js")
