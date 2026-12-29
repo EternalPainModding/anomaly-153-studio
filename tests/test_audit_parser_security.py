@@ -409,9 +409,13 @@ class TextureTests(unittest.TestCase):
             self.assertEqual([p.name for p in Path(td).iterdir()], ["x.png"])
 
     def test_no_predictable_tmp_cache(self):
-        src = (ROOT / "backend" / "texture_pipeline.py").read_text(encoding="utf-8")
+        # _atomic_write lives in texture_dds.py; the facade re-exports it.
+        src = (ROOT / "backend" / "texture_dds.py").read_text(encoding="utf-8")
         self.assertNotIn("/tmp/anomaly_studio_dds_cache", src)
         self.assertIn("mkstemp", src)
+        shell = (ROOT / "backend" / "texture_pipeline.py").read_text(
+            encoding="utf-8")
+        self.assertIn("_atomic_write", shell)
 
     def test_atlas_fallback_contained(self):
         src = (ROOT / "backend" / "level_geom_atlas.py").read_text(

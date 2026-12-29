@@ -119,11 +119,6 @@ class TestBackendHonesty(unittest.TestCase):
 
     def test_former_silent_passes_now_log(self):
         checks = {
-            "backend/texture_pipeline.py": [
-                "VFS texture lookup failed",
-                "Texture disk-cache write failed",
-                "Texture decode failed",
-                "Terrain mask ensure failed"],
             "backend/level_geom_atlas.py": [
                 "Atlas disk-cache write failed"],
             "backend/reference_validation.py": [
@@ -133,10 +128,35 @@ class TestBackendHonesty(unittest.TestCase):
             "backend/ogf_geometry.py": [
                 "ensure_vfs_file failed for meshes/"],
         }
+        # The texture pipeline was split in R1: these honest-log needles
+        # live with their owners (texture_dds.py / texture_splat.py), and
+        # the facade must re-export the owning function.
+        owner_checks = {
+            "backend/texture_dds.py": [
+                "VFS texture lookup failed",
+                "Texture disk-cache write failed",
+                "Texture decode failed"],
+            "backend/texture_splat.py": [
+                "Terrain mask ensure failed"],
+        }
+        facade_re_exports = {
+            "backend/texture_dds.py": [
+                "resolve_dds_path", "load_texture_bytes"],
+            "backend/texture_splat.py": [
+                "build_level_terrain_splat_png"],
+        }
+        shell = (ROOT / "backend" / "texture_pipeline.py").read_text(
+            encoding="utf-8")
         for rel, needles in checks.items():
             src = (ROOT / rel).read_text(encoding="utf-8")
             for needle in needles:
                 self.assertIn(needle, src, f"{rel}: {needle}")
+        for owner, needles in owner_checks.items():
+            src = (ROOT / owner).read_text(encoding="utf-8")
+            for needle in needles:
+                self.assertIn(needle, src, f"{owner}: {needle}")
+            for name in facade_re_exports[owner]:
+                self.assertIn(name, shell, f"{owner}: facade must re-export {name}")
 
 
 if __name__ == "__main__":
