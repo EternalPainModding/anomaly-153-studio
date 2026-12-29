@@ -4515,3 +4515,62 @@ No push, tag, or GitHub Release; no v0.3 / M6.x work.
   projects/default/spawns/, tests/m40_export_workflow.mjs,
   tests/m53_quest_toolbar_grouping_node_test.js) were present before this
   milestone, were not modified by it, and are not in this commit.
+
+## [2026-12-29] Round R1 (endless-v02-017-ux — R1: End-to-end workflow polish)
+
+Subsystem: the mod-archive export workflow (Tab 1 "Export All Custom" /
+quest "Export Selected Quest" -> shared mod_archive_panel ->
+/api/preflight + /api/quests/export_mod -> download), including the
+active-level global it preflights against.
+
+Genuine gaps found by adversarial probing (before fix):
+1. Reopening the shared export panel reused the previous session's
+   version/author (and name) because `open()` fell back to the current
+   input values instead of the defaults.  Exporting a single quest after
+   another export silently shipped stale metadata (e.g. 9.9.9/Someone)
+   in meta.ini/README while the UI looked freshly opened.
+2. `window.currentLevel` was assigned once at init and never updated when
+   the World tab loaded another level (setCurrentLevel only touched the
+   module variable).  The mod-archive preflight (and several other callers)
+   therefore validated/staged the stale level after a level switch, which
+   can false-block or false-pass the export gate.
+
+Fix (no behaviour change for valid flows):
+- frontend/modules/mod_archive_panel.js: `open()` now seeds
+  version/author from the constants when the caller does not override
+  them, so every open is a clean export (file stays 345 lines, baseline
+  346).
+- frontend/modules/map_viewport_state_core.js: `setCurrentLevel()` mirrors
+  the active level onto `window.currentLevel` (guarded, headless-safe),
+  so the preflight and other callers see the real level.  File stays
+  139 lines (baseline 139).
+- tests/m23_mod_archive_panel_node_test.js: +1 test for the reopen reset.
+- tests/m2_map_spawn_save_guard_node_test.js: +1 test for the global mirror.
+
+Tests / verification:
+- Node: m23 mod archive 13/13 (incl. new reopen test); m2 save guard
+  19/19 (incl. new level-mirror test); full node suite green via
+  verify_full_state.sh.
+- Browser (real Chromium, hermetic stubs for preflight/export/download):
+  the real Export All Custom button -> modal -> export/download -> close
+  -> reopen passes 11/11, including version/author reset.  Regression
+  proof: with the old `els.version.value || ...` fallback the same probe
+  fails 2/11 (stale 9.9.9/Someone leak).  A separate probe loads the
+  app, starts a level switch and asserts window.currentLevel follows the
+  badge (before: l01_escape vs l02_garbage = NO; after: YES).
+- `node tests/m51_responsive_matrix.mjs` -> ok true, failures 0 (7/7
+  resolutions, MO2 zip SUCCESS at every size, all tabs clickable).
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE
+  SUITE GREEN (guard OK, node --check clean, node tests pass, unittest
+  2149 OK, release gate PASS).
+- Legacy studio-browser-check: 0 page/console/HTTP errors, WebGL true,
+  5/6 tabs clickable; the "2. World" tab still exceeds its fixed
+  30 s cold software-render timeout (pre-existing environmental
+  limitation, unchanged; m51 uses robust helpers and passes 7/7).
+  No screenshots opened (text-only round).
+
+Ratchet: mod_archive_panel.js 345 (<= baseline 346),
+map_viewport_state_core.js 139 (= baseline); monolith guard OK.
+No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`
+with only the new hunks (pre-existing dirty files from earlier
+interrupted rounds left untouched).

@@ -98,6 +98,16 @@ function resetState() {
   check("window.openSelectedSpawnInOgfViewer exposed", () =>
     assert.strictEqual(typeof window.openSelectedSpawnInOgfViewer, "function"));
 
+  // --- active-level global mirror (R1: setCurrentLevel missed
+  // window.currentLevel, so the mod-archive preflight and other callers
+  // validated the stale level after a level switch) ---
+  check("setCurrentLevel mirrors the active level onto window.currentLevel", () => {
+    state.setCurrentLevel("l02_garbage");
+    assert.strictEqual(window.currentLevel, "l02_garbage");
+    state.setCurrentLevel("l01_escape");
+    assert.strictEqual(window.currentLevel, "l01_escape");
+  });
+
   // --- save guard: allowed when the module state says loaded+current ---
   resetState();
   const ok = await inspector.saveCurrentSpawns(false);

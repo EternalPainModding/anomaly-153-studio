@@ -250,6 +250,22 @@ check("refreshPreview shows the validation error for invalid input", () => {
   assert.strictEqual(el("lblModArchiveStatus").textContent, "");
 });
 
+check("reopening the panel resets version/author to defaults (no stale values leak)", () => {
+  const { win, doc, el } = mkPanelWindow();
+  const p = createStudioModArchivePanel({ window: win });
+  p.open({ modName: "My_Mod", version: "9.9.9", author: "Someone" });
+  assert.strictEqual(el("inpModArchiveVersion").value, "9.9.9");
+  assert.strictEqual(el("inpModArchiveAuthor").value, "Someone");
+  p.open({ modName: "Other_Mod" });
+  assert.strictEqual(el("inpModArchiveName").value, "Other_Mod");
+  assert.strictEqual(el("inpModArchiveVersion").value, "1.0.0",
+    "a reopened export must not reuse the previous version");
+  assert.strictEqual(el("inpModArchiveAuthor").value, "EternalPain",
+    "a reopened export must not reuse the previous author");
+  assert.strictEqual(el("lblModArchivePreview").textContent,
+    "Will write exports/Other_Mod_v1.0.0.zip");
+});
+
 // ---------------- export flow ----------------
 
 check("export success POSTs the default payload, downloads and notifies onExported", async () => {

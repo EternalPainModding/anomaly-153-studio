@@ -2,9 +2,9 @@
  *
  * Single source of truth for World-tab mutable state. Every getter/setter
  * below closes over this module's own module-level variables. Browser/3D
- * access is avoided here so the module loads headless under Node; behavior
- * that touches the DOM/Three.js lives in the focused behavior modules that
- * import state from this file.
+ * access is avoided here except for one guarded window.currentLevel mirror
+ * so the module loads headless under Node; behavior that touches the
+ * DOM/Three.js lives in the focused behavior modules that import this state.
  */
 "use strict";
 
@@ -68,7 +68,7 @@ export function setOverviewData(v) { overviewData = v; }
 export function getAllLevels() { return allLevels; }
 export function setAllLevels(v) { allLevels = v; }
 export function getCurrentLevel() { return _currentLevel; }
-export function setCurrentLevel(v) { _currentLevel = v; }
+export function setCurrentLevel(v) { _currentLevel = v; if (typeof window !== "undefined") window.currentLevel = v; }
 export function getCurrentSpawns() { return currentSpawns; }
 export function setCurrentSpawns(v) { currentSpawns = v; }
 export function getCurrentPatrols() { return currentPatrols; }
