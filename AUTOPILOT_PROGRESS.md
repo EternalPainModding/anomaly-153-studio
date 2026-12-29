@@ -2884,3 +2884,67 @@ of this commit.
   backend/quest_pin_schema.py 846, frontend/modules/map_viewport_level.js 805,
   frontend/modules/placement_group.js 784, frontend/studio_v010_alpha.js 783,
   backend/config_index_service.py 744.
+
+## [2026-12-29] Round R1 (endless-v02-004-hardening — R1: Eden/Zone 3D Director save hardening) — completed
+  Subsystem: backend/quest_logic_zone.py (Eden / Zone 3D Director save) + new
+  backend/eden_zone_validation.py (strict level/entity validation + pure compiler),
+  reached through POST /api/eden/save and GET /api/eden/<level>.
+
+  Genuine bugs found by adversarial probing (before the fix):
+  1. HTTP 500 on malformed campaign input: an entity with pos ["not-a-number",0,0],
+     a non-numeric radius, a fractional prior, a non-list entities/links array, a
+     non-object link, or an unhashable link endpoint raised ValueError inside the
+     compiler while formatting coordinates; the route answered 500
+     BACKEND_POST_ERROR.  The old code also wrote zone_director_campaigns.json
+     BEFORE compiling, so a failed compile left a campaign JSON without its
+     logic script (partial write).
+  2. Level rekeying / cross-level overwrite: the save used the lossy
+     sanitize_component() result as both the storage key and the script directory,
+     so "../../etc/passwd" became "passwd" and collided with a real "passwd"
+     campaign, while the compiled LTX used a third spelling ("etc_passwd").
+     Non-string and separator/control-bearing levels were silently accepted and
+     rewritten.
+  3. Data loss: a corrupt/non-object zone_director_campaigns.json was silently
+     replaced by the next save (only a warning).
+
+  Fix (defensive; valid-campaign output byte-identical):
+  - New backend/eden_zone_validation.py (323 lines): _valid_eden_level() requires
+    the level to equal its lossless sanitize_component() reduction (no separators,
+    '..', drive/colon, NUL/control, leading/trailing ._, overlong, non-string);
+    _validate_zone_campaign() checks entities/links/pos/radius/prior types and
+    finiteness before any arithmetic; compile_...() raises ValueError instead of
+    500 and writes nothing.  send_eden_save/send_eden_get map INVALID_LEVEL /
+    INVALID_ENTITY / ZONE_CAMPAIGNS_CORRUPT to HTTP 400 and reject invalid GETs.
+  - quest_logic_zone.save_zone_director_campaign_locked(): validates the level,
+    compiles BEFORE any write, stores/compiles/returns the same validated level
+    (no more key/dir/LTX spelling divergence), catches compile errors as
+    INVALID_ENTITY with no files written, and refuses a corrupt/non-object store
+    after keeping .pre-save.bak (ZONE_CAMPAIGNS_CORRUPT).  The old compiler body
+    moved out so this file shrank 214->147 (no ratchet growth).
+  - Differential check: the new compiler vs the old HEAD compiler is byte-identical
+    for 6 valid campaigns (waypoint chains, triggers, tasks, empty, links);
+    malformed cases now raise ValueError.
+
+  Tests: new tests/test_r1_eden_zone_director_edges.py (8 tests) — 13 malformed
+  entity/link payloads -> 400 INVALID_ENTITY with zero files written; 19
+  traversal/lossy/non-string levels -> 400 INVALID_LEVEL with zero writes;
+  distinct valid levels no longer collide; a valid save round-trips through GET
+  with stable pt0/LTX; invalid GET -> 400; a corrupt/non-object store is backed up
+  and refused with the original preserved.
+
+  Verification: py_compile clean; new tests 8/8; targeted existing suites
+  (live verification, export parity, server delegation, route contract) pass;
+  full `python3 -m unittest discover -s tests` -> 2014 ran, OK (skipped=4),
+  0 failed (baseline 2006 + 8 new); monolith guard OK (275 files, new file
+  321 <=450, quest_logic_zone 147 <=214, route 361 <=362);
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE SUITE GREEN.
+  Note: the release archive stages only `git ls-files` files, so the new module
+  must be tracked/staged before re-running it (the first attempt failed only
+  because it was untracked and absent from the extracted archive); it is
+  committed now.
+  No frontend/JS behavior changed, so no browser check was required.
+  No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental` (048091b). Pre-existing dirty working-tree files
+  (index/quests_custom_overrides.json, projects/other_proj/project.anomaly)
+  were present before this milestone, were not modified by it, and are not
+  part of this commit.
