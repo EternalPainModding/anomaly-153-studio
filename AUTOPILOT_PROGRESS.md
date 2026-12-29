@@ -3122,3 +3122,80 @@ of this commit.
   frontend/studio_v010_alpha.js 783,
   backend/config_index_service.py 744, backend/server.py 731,
   backend/export_db0.py 730, backend/texture_pipeline.py 728.
+
+## [2026-12-29] Round R1 (endless-v02-008-refactor — R1: Kill the next monolith) — completed
+
+  Subsystem: placed-object group operations
+  (`frontend/modules/placement_group.js`, 784 lines), the next largest
+  in-scope monolith after the map_viewport_level split (805).
+
+  Scan result: in-scope (backend + hand-written frontend, vendor and
+  studio_pro_tabs.js excluded) the largest remaining file was
+  `frontend/modules/placement_group.js` (784).  Next candidates were
+  studio_v010_alpha.js (783), config_index_service.py (744), server.py (731),
+  export_db0.py (730), texture_pipeline.py (728).  Split target:
+  placement_group.js.
+
+  Split (one file, cohesive groups, behavior unchanged):
+  | File | Before | After | Owns |
+  |------|--------|-------|------|
+  | `frontend/modules/placement_group.js` (shell) | 784 | 54 | imports/re-exports and public surface; no implementation |
+  | `frontend/modules/placement_group_state.js` | — | 141 | syncPlacedGroupState, placedGroupStateTarget, setPlacedGroupState (group visibility/lock), setPlacedObjectVisibility (hide/solo/show-all), refreshPlacedGroupStateControls |
+  | `frontend/modules/placement_group_ops.js` | — | 348 | placedGroupOp, setSelectedPlacedGroup (assign/ungroup), rotate/move/align/distribute/duplicate/array commands + honest toasts |
+  | `frontend/modules/placement_group_clipboard.js` | — | 192 | copySelectedPlacedGroup, pastePlacedClipboard, selectAllPlacedObjects, deleteSelectedPlacedGroup (confirm, clipboard snapshot, story_id/AI honesty) |
+  | `frontend/modules/placement_group_list.js` | — | 145 | refreshPlacedGroupOptions (group options, selection labels, per-button counts, editor-only scale warning, hidden count) |
+  Total 880 lines across 5 files (was 784 in one); the monolith is now a
+  54-line shell.  New-file cap 450 respected (largest new module 348).
+
+  Wiring / compatibility:
+  - Public surface unchanged: all 17 named exports and every window.*
+    global the original file exposed are preserved; the shell re-exports the
+    same names and each module assigns its window globals.  placedGroupOp
+    remains internal (not exported), as before.
+  - Dependency order is acyclic: ops -> state, clipboard -> ops + state,
+    list has no imports, shell wires all four.  The shell is imported for
+    side effects by placement_3d_workspace.js, exactly as before.
+  - The implementation blocks are textually identical to the pre-round
+    monolith (only import/export headers, window wiring and the shell
+    extraction differ); no UI/DOM/markup/string behavior changed.
+  - Tests that pinned monolith-internal layout now assert the owning module:
+    the 13 affected wiring tests read placement_group_ops.js,
+    placement_group_clipboard.js, placement_group_state.js or
+    placement_group_list.js (or concatenate them) instead of the shell.
+    `test_console_placement_ui_p2` now counts the ops module in its
+    postPlacementAction usage tally.  No coverage was dropped.
+
+  Behaviour proof (differential, pre/post refactor):
+  - New `tests/r1_placement_group_split_node_test.js`: real Node ESM import of
+    the shell + all four modules; asserts the shell is <450 lines and contains
+    no moved implementation, all 17 exports and window globals are functions,
+    each shell export is identity-equal to its owning module, placedGroupOp is
+    exposed from ops, and single-owner tokens live in the right module.  PASS.
+  - Runtime smoke (stubbed window/document/postPlacementAction):
+    setSelectedPlacedGroup posts group_assign and persists the group;
+    setPlacedObjectVisibility("hide") posts object_visibility with the
+    selected ids; arraySelectedPlacedGroup posts group_array with count 2 and
+    the 1/0/2 step; selectAllPlacedObjects selects the filtered set.  All
+    succeeded through the new module graph.
+  - Full suite (including the many placement wiring/visibility/array/duplicate/
+    rotate/align/copy-paste/delete tests) passes with the code in its new
+    modules.
+
+  Verification: `node --check` clean on all touched/new frontend JS (and all
+  frontend JS); full `python3 -m unittest discover -s tests` -> **2031 ran,
+  OK (skipped=4), 0 failed** (the 13 retargeted wiring assertions are not
+  coverage drops); monolith guard OK (290 files, biggest 1211 = pre-existing
+  cli smoke harness, all new files <=348, shell shrank 784->54);
+  required `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  FULL STATE SUITE GREEN (guard, node --check, node tests, unittest,
+  release gate).  No browser check was required: the refactor is pure
+  module extraction with no UI/DOM/markup change.
+  No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental` (9a863ed code + this docs commit).  Pre-existing
+  dirty working-tree files (index/quests_custom_overrides.json,
+  projects/other_proj/project.anomaly) were present before this milestone,
+  were not modified by it, and are not part of these commits.
+  Next largest (deferred, one per round):
+  frontend/studio_v010_alpha.js 783,
+  backend/config_index_service.py 744, backend/server.py 731,
+  backend/export_db0.py 730, backend/texture_pipeline.py 728.
