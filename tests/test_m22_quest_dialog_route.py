@@ -294,11 +294,11 @@ class TestQuestDialogRouteModule(unittest.TestCase):
                     h, "/api/quests/save", {"task_id": "q1", "title_id": "t"}
                 )
             )
-        self.assertEqual(h.sent[0][2], 400)
-        mock_ql.save_quest_and_text.return_value = {"ok": True}
-        h2 = FakeHandler()
-        quest_dialog.handle_post(h2, "/api/quests/save", {"task_id": "q1"})
-        self.assertEqual(h2.sent[0][2], 200)
+            self.assertEqual(h.sent[0][2], 400)
+            mock_ql.save_quest_and_text.return_value = {"ok": True}
+            h2 = FakeHandler()
+            quest_dialog.handle_post(h2, "/api/quests/save", {"task_id": "q1"})
+            self.assertEqual(h2.sent[0][2], 200)
 
     def test_post_quests_export_mod_maps_http_status(self):
         pre_ok = {"ok": True, "checks": [], "summary": {},

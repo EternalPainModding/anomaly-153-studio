@@ -26,7 +26,7 @@ def _service():
 
 
 def get_zone_director_campaign(level_name: str) -> dict:
-    """Returns all Zone 3D Director (3D-Missions- & Wegpunkt-Editor) objects (Waypoints, Triggers, Task Modules, Sync Links) for a level."""
+    """Returns all Zone 3D Director (3D Mission & Waypoint Editor) objects (Waypoints, Triggers, Task Modules, Sync Links) for a level."""
     zd_file = _service().INDEX_DIR / "zone_director_campaigns.json"
     try:
         data = json.loads(zd_file.read_text(encoding="utf-8")) if zd_file.is_file() else {}
