@@ -400,7 +400,7 @@ header{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;
   .brand span:first-of-type{max-width:min(280px,28vw)}
   #addonSelector{display:none!important}
 }
-@media (max-width:1400px){
+@media (max-width:1800px){
   header{grid-template-columns:minmax(0,1fr) auto;
     grid-template-areas:"brand actions" "nav nav";row-gap:2px;
     padding:6px 12px 4px!important;min-height:0}

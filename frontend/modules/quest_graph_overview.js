@@ -76,7 +76,7 @@ export async function loadQuestsAndTipsOverview() {
         // listed and the first one auto-loaded.
         sel.disabled = false;
         sel.innerHTML =
-          `<option value="custom">Custom graph (your own nodes, no campaign)</option>` +
+          `<option value="custom" title="Custom graph (your own nodes, no campaign)">Custom graph (no campaign)</option>` +
           campaigns
             .map((c) => `<option value="${escapeHtml(c.file)}">${escapeHtml(c.label)} (${escapeHtml(c.count)})</option>`)
             .join("") +
@@ -90,7 +90,7 @@ export async function loadQuestsAndTipsOverview() {
             sel.value = state._graphIdentity.graph_id;
           }
         } else {
-          sel.value = "custom";
+          sel.value = "custom"; sel.title = "Custom graph (your own nodes, no campaign)";
           // Paket L: no campaign to load, but a persisted custom
           // graph (built with + New Node in this mount) must come
           // back after a reload instead of an empty canvas.

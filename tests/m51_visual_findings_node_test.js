@@ -36,6 +36,32 @@ function optionTextWidth(page, selector) {
   }, selector);
 }
 
+// Measure the text area inside a select: clientWidth minus padding and
+// border.  Comparing an option's text width to the select's OUTER width
+// (the old F2/F3 check) lets a clipped option pass, because the arrow and
+// padding sit outside the text area.  This is the measurement the DOM
+// geometry needs: text must fit the content box.
+function optionLayout(page, selector) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return { contentWidth: -1, options: [] };
+    const cs = getComputedStyle(el);
+    const border = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+    const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    return {
+      contentWidth: el.clientWidth - border - pad,
+      options: [...el.options].map((o) => ({
+        text: o.textContent,
+        title: o.title || "",
+        width: ctx.measureText(o.textContent).width,
+      })),
+    };
+  }, selector);
+}
+
 function rectInfo(page, selector) {
   return page.evaluate((sel) => {
     const el = document.querySelector(sel);
@@ -274,6 +300,113 @@ async function main() {
       await assertNoPageErrors(pageErrors);
     } finally {
       await page.close();
+    }
+  });
+
+  // ---- F6: World placement preset at 1600x900 ------------------------------
+  runner.check("F6: World placement preset labels fit at 1600x900", async () => {
+    const { page, pageErrors } = await openPage({ width: 1600, height: 900 });
+    try {
+      await tabs.openStudio(page, baseUrl);
+      await tabs.clickTabForSwitch(page, "map");
+      await tabs.waitForActiveTab(page, "map");
+      await page.waitForFunction(() => {
+        const el = document.getElementById("selPlacePreset");
+        return el && el.offsetWidth > 0 && el.selectedOptions[0];
+      }, null, { timeout: 15000 });
+      const layout = await optionLayout(page, "#selPlacePreset");
+      assert.ok(layout.contentWidth > 0, "placement select has content width");
+      assert.ok(layout.options.length > 0, "placement presets are populated");
+      for (const opt of layout.options) {
+        assert.ok(opt.width <= layout.contentWidth + 1,
+          `placement option "${opt.text}" needs ${Math.round(opt.width)}px, content is ${Math.round(layout.contentWidth)}px`);
+        assert.ok(opt.title && opt.title !== opt.text,
+          `placement option "${opt.text}" is missing its full tooltip title`);
+      }
+      const selected = await page.evaluate(() => {
+        const el = document.getElementById("selPlacePreset");
+        return {
+          text: el.selectedOptions[0].textContent,
+          title: el.selectedOptions[0].title,
+          selectTitle: el.title,
+        };
+      });
+      assert.match(selected.text, /Supply Case \(quest_case_01\)/);
+      assert.match(selected.title, /Quest Box: Supply Case \(quest_case_01\)/);
+      assert.match(selected.selectTitle, /Quest Box: Supply Case \(quest_case_01\)/);
+      await assertNoPageErrors(pageErrors);
+    } finally {
+      await page.close();
+    }
+  });
+
+  // ---- F7: Quests campaign custom label at 1600x900 / 2560x1440 -------------
+  runner.check("F7: Quests campaign custom label fits at 1600x900 and 2560x1440", async () => {
+    for (const viewport of [{ width: 1600, height: 900 }, { width: 2560, height: 1440 }]) {
+      const { page, pageErrors } = await openPage(viewport);
+      try {
+        await tabs.openStudio(page, baseUrl);
+        await page.waitForFunction(() => {
+          const el = document.getElementById("qCampaignSelect");
+          return el && el.value === "custom" && el.selectedOptions[0];
+        }, null, { timeout: 15000 });
+        const layout = await optionLayout(page, "#qCampaignSelect");
+        assert.ok(layout.contentWidth > 0, "campaign select has content width");
+        const custom = layout.options.find((o) => o.text === "Custom graph (no campaign)");
+        assert.ok(custom, "short custom-graph option is missing");
+        assert.ok(custom.width <= layout.contentWidth + 1,
+          `custom label needs ${Math.round(custom.width)}px, content is ${Math.round(layout.contentWidth)}px`);
+        assert.match(custom.title, /Custom graph \(your own nodes, no campaign\)/);
+        const selected = await page.evaluate(() => {
+          const el = document.getElementById("qCampaignSelect");
+          return {
+            text: el.selectedOptions[0].textContent,
+            title: el.selectedOptions[0].title,
+            selectTitle: el.title,
+          };
+        });
+        assert.match(selected.text, /Custom graph \(no campaign\)/);
+        assert.match(selected.title, /Custom graph \(your own nodes, no campaign\)/);
+        assert.match(selected.selectTitle, /Custom graph \(your own nodes, no campaign\)/);
+        await assertNoPageErrors(pageErrors);
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
+  // ---- ND1: header sixth nav tab from 1401 to 1800 px ----------------------
+  runner.check("ND1: header sixth nav tab fits from 1401 to 1800 px", async () => {
+    for (const width of [1401, 1500, 1600, 1799, 1800]) {
+      const { page, pageErrors } = await openPage({ width, height: 900 });
+      try {
+        await tabs.openStudio(page, baseUrl);
+        const nav = await page.evaluate(() => {
+          const nav = document.querySelector(".nav-tabs");
+          const btn = nav.querySelector('.nav-btn[data-tab="howto"]');
+          const nr = nav.getBoundingClientRect();
+          const br = btn.getBoundingClientRect();
+          return {
+            navScroll: nav.scrollWidth,
+            navClient: nav.clientWidth,
+            navRight: nr.right,
+            btnRight: br.right,
+            btnScroll: btn.scrollWidth,
+            btnClient: btn.clientWidth,
+            text: btn.textContent.trim(),
+          };
+        });
+        assert.match(nav.text, /6\. Handbook & Shortcuts/);
+        assert.ok(nav.btnRight <= nav.navRight + 1,
+          `sixth nav tab is clipped at ${width}px: right=${nav.btnRight} container right=${nav.navRight}`);
+        assert.ok(nav.btnScroll <= nav.btnClient + 1,
+          `sixth nav tab ellipsizes at ${width}px: scrollWidth=${nav.btnScroll} clientWidth=${nav.btnClient}`);
+        assert.ok(nav.navScroll <= nav.navClient + 1,
+          `nav row overflows at ${width}px: scrollWidth=${nav.navScroll} clientWidth=${nav.navClient}`);
+        await assertNoPageErrors(pageErrors);
+      } finally {
+        await page.close();
+      }
     }
   });
 
