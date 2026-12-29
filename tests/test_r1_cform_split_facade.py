@@ -185,6 +185,21 @@ class TestCformSplitFacade(unittest.TestCase):
         self.assertIs(impl.call_args.kwargs["cache_get"],
                       cform_cache.cform_cache_get)
 
+    def test_load_uses_patched_facade_cache_functions(self):
+        # The facade re-exports the cache helpers as patch targets (the
+        # monolith's load resolved them through cform_service globals).
+        # The split must forward those facade globals, not hardcode the
+        # implementation module's functions.
+        with mock.patch.object(
+                cform_load, "load_cform_binary_payload",
+                return_value=b"payload") as impl, \
+                mock.patch.object(cform_service, "cform_cache_get", "FACADE_GET"), \
+                mock.patch.object(cform_service, "cform_cache_put", "FACADE_PUT"):
+            self.assertEqual(
+                cform_service.load_cform_binary_payload("lvl"), b"payload")
+        self.assertIs(impl.call_args.kwargs["cache_get"], "FACADE_GET")
+        self.assertIs(impl.call_args.kwargs["cache_put"], "FACADE_PUT")
+
     def test_ground_height_forwards_patched_resolver(self):
         sentinel = object()
         with mock.patch.object(cform_height, "ground_height_at",

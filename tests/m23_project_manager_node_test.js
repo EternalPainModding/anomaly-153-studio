@@ -305,6 +305,32 @@ check("btnSwitch-proj switches project (wired via querySelectorAll)", async () =
   assert.deepStrictEqual(refreshPlacedCalls, ["cordon"]);
 });
 
+check("btnSwitch-proj refuses to apply a failed switch response", async () => {
+  reset();
+  fetchJsonResult = { ...projectData, projects: [{ project_id: "cordon", is_active: false, manifest: { title: "C", version: "0.1.0" }, stats: {} }] };
+  const switchBtn = new FakeEl("switch");
+  switchBtn.setAttribute("data-pid", "cordon");
+  qaResults = [switchBtn];
+  const m = mgr();
+  await m.open();
+  fetchJsonResult = {
+    ok: false,
+    code: "LUA_ENCODING_NOT_REPRESENTABLE",
+    error: "Lua spawn script is not representable in cp1251",
+  };
+  await switchBtn.onclick();
+  const switchCall = calls.find((c) => c.url === "/api/projects/switch");
+  assert.ok(switchCall, "POST /api/projects/switch called");
+  assert.strictEqual(resetCalls, 0,
+    "failed switch must not reset the quest graph");
+  assert.deepStrictEqual(refreshPlacedCalls, [],
+    "failed switch must not refresh the target project");
+  assert.ok(toasts.some((t) => t.isError
+    && t.msg.includes("Project switch failed")
+    && t.msg.includes("Lua spawn script is not representable in cp1251")),
+    "failure toast must surface the backend error");
+});
+
 check("btnSimLuaSpawnModal runs the simulation and updates the preview", async () => {
   reset();
   fetchJsonResult = projectData;
@@ -424,7 +450,7 @@ function finish() {
   _chain.then(() => {
     console.log(`\n${passed} passed, ${failed} failed`);
     if (failed > 0) process.exit(1);
-    console.log("PROJECT_MANAGER_NODE_TESTS_PASS 17");
+    console.log(`PROJECT_MANAGER_NODE_TESTS_PASS ${passed}`);
   });
 }
 finish();

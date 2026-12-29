@@ -117,7 +117,7 @@ def handle_play_in_engine(body: dict) -> dict:
 
     # Strict boolean parsing: bool("false") is True and would launch the
     # game / deploy the hook when the caller asked for a preview only.
-    launch, launch_flag_error = _flags._parse_launch_flag(body.get("launch", False))
+    launch, launch_flag_error = _parse_launch_flag(body.get("launch", False))
     if launch_flag_error is not None:
         return {
             "ok": False,
@@ -150,9 +150,9 @@ def handle_play_in_engine(body: dict) -> dict:
         return {"ok": False, "code": "WRITE_TARGET_REJECTED",
                 "error": f"Refusing MO2 path inside a system directory: {custom_mo2}"}
     if configured_mo2:
-        mo2_dir = _paths._resolve_mo2_dir(configured_mo2)
+        mo2_dir = _resolve_mo2_dir(configured_mo2)
         if custom_mo2:
-            custom_dir = _paths._resolve_mo2_dir(custom_mo2)
+            custom_dir = _resolve_mo2_dir(custom_mo2)
             try:
                 same = custom_dir.resolve() == mo2_dir.resolve()
             except OSError:
@@ -166,7 +166,7 @@ def handle_play_in_engine(body: dict) -> dict:
                         "Settings to use another MO2 installation."),
                 }
     elif custom_mo2:
-        mo2_dir = _paths._resolve_mo2_dir(custom_mo2)
+        mo2_dir = _resolve_mo2_dir(custom_mo2)
     else:
         candidates = [
             ROOT.parent / "Mod.Organizer-2.5.2",

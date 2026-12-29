@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
 import project_service  # noqa: E402
+import settings_service  # noqa: E402
 import v010_core_service as v010  # noqa: E402
 from test_bugfixes_services import IsolatedStudioTestCase  # noqa: E402
 
@@ -139,6 +140,61 @@ class ProjectSaveLuaEncodingTests(IsolatedStudioTestCase):
         # The refused save must not replace the script with a cp1251-"?" copy.
         after = script.read_bytes() if script.is_file() else None
         self.assertEqual(after, before)
+
+
+class ProjectSwitchLuaEncodingTests(IsolatedStudioTestCase):
+    def _write_project_state(self, pid, object_name):
+        autosave_dir = (self.root / "projects" / pid / "autosave")
+        autosave_dir.mkdir(parents=True, exist_ok=True)
+        state = {
+            "project": pid,
+            "active_level": "l01_escape",
+            "placed_objects": [{
+                "id": "o1",
+                "story_id": "s1",
+                "name": object_name,
+                "section": "stalker_sim_ecolog",
+                "level": "l01_escape",
+                "x": 0.0, "y": 0.0, "z": 0.0, "rot_y": 0.0,
+                "lvid": 0, "gvid": 0,
+            }],
+            "quest_edits": {},
+            "dialog_edits": {},
+            "graphs": {},
+        }
+        (autosave_dir / "state_latest.json").write_text(
+            json.dumps(state, ensure_ascii=False), encoding="utf-8")
+
+    def _script_path(self, pid):
+        return (self.root / "projects" / pid / "gamedata" / "scripts"
+                / f"mod_studio_spawns_{pid}.script")
+
+    def test_switch_to_project_with_uncp1251_spawns_aborts_without_commit(self):
+        self.assertTrue(project_service.create_project(
+            {"project_id": "src", "title": "Src", "switch_to": False})["ok"])
+        self.assertTrue(project_service.switch_project(
+            {"project_id": "src"})["ok"])
+        self.assertEqual(v010.CURRENT_STATE["project"], "src")
+        self.assertTrue(project_service.create_project(
+            {"project_id": "dst", "title": "Dst", "switch_to": False})["ok"])
+        self._write_project_state("dst", "st_\U0001F600_x")
+        script = self._script_path("dst")
+        before_script = script.read_bytes() if script.is_file() else None
+
+        res = project_service.switch_project({"project_id": "dst"})
+
+        self.assertFalse(res.get("ok"), msg=f"switch reported success: {res!r}")
+        self.assertEqual(res.get("code"), "LUA_ENCODING_NOT_REPRESENTABLE")
+        self.assertEqual(res.get("http_status"), 400)
+        # No commit: the active project and in-memory state stay on src.
+        self.assertEqual(settings_service.load_settings()["active_project"], "src")
+        self.assertEqual(v010.CURRENT_STATE["project"], "src")
+        self.assertNotIn("st_\U0001F600_x",
+                         json.dumps(v010.CURRENT_STATE.get("placed_objects", []),
+                                    ensure_ascii=False))
+        # The target's spawn script was not replaced with a corrupted copy.
+        after_script = script.read_bytes() if script.is_file() else None
+        self.assertEqual(after_script, before_script)
 
 
 if __name__ == "__main__":

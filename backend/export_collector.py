@@ -23,9 +23,9 @@ from export_db0 import (  # noqa: E402
     quest_string_table_entries,
 )
 from path_security import escape_xml_attr, escape_xml_text, safe_join, sanitize_component, sanitize_ltx_value, validate_identifier
+import export_encoding
 
 logger = logging.getLogger(__name__)
-
 
 def _warn(code: str, message: str) -> Dict[str, Any]:
     return {"severity": "WARN", "code": code, "message_en": message, "message_ru": message}
@@ -79,7 +79,7 @@ def build_task_ltx_lines(mod_name: str, quest_tasks: Dict[str, Dict[str, Any]]) 
 def _string_tables_from_tasks(
     mod_name: str,
     quest_tasks: Dict[str, Dict[str, Any]],
-    extra_strings: Optional[Dict[str, Dict[str, str]]] = None,
+    extra_strings: Optional[Dict[str, Dict[str, str]]] = None, errors: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, bytes]:
     mod_slug = mod_name.lower()
     extra_strings = extra_strings or {}
@@ -111,7 +111,7 @@ def _string_tables_from_tasks(
                 xml_lines, sid, vals.get(lang, "") or vals.get("eng", sid))
         xml_lines.append("</string_table>")
         rel = f"configs/text/{lang}/st_{mod_slug}.xml"
-        out[rel] = "\r\n".join(xml_lines).encode("cp1251", errors="replace")
+        export_encoding.store_encoded(out, rel, "\r\n".join(xml_lines), errors)
     return out
 
 
@@ -119,7 +119,7 @@ def _zone_director_payload(
     root: Path,
     project: str,
     level: str,
-    quest_tasks: Dict[str, Dict[str, Any]],
+    quest_tasks: Dict[str, Dict[str, Any]], errors: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[Dict[str, bytes], List[Dict[str, Any]]]:
     """Compile zone director campaigns into gamedata-relative files."""
     files: Dict[str, bytes] = {}
@@ -148,7 +148,7 @@ def _zone_director_payload(
     compiled = qls.compile_zone_director_to_anomaly_files(camp)
     lvl = re.sub(r"[^A-Za-z0-9_.\-]+", "_", str(camp.get("level") or level)).strip("._-") or level
     logic_rel = f"configs/scripts/{lvl}/zone_mission_logic.ltx"
-    files[logic_rel] = compiled["logic_ltx"].encode("cp1251", errors="replace")
+    export_encoding.store_encoded(files, logic_rel, compiled["logic_ltx"], errors)
     # Task LTX merged into quest_tasks under a synthetic id
     zid = f"zone_director_campaign_{lvl}"
     quest_tasks[zid] = {
@@ -256,7 +256,7 @@ def collect_project_export_payload(
 
     gamedata_files: Dict[str, bytes] = {}
 
-    zd_files, zd_warns = _zone_director_payload(root, project, level, quest_tasks)
+    zd_files, zd_warns = _zone_director_payload(root, project, level, quest_tasks, errors)
     gamedata_files.update(zd_files)
     warnings.extend(zd_warns)
 
@@ -271,9 +271,9 @@ def collect_project_export_payload(
 
     task_lines = build_task_ltx_lines(mod_name, quest_tasks)
     tasks_rel = f"configs/misc/task/tm_{mod_slug}.ltx"
-    gamedata_files[tasks_rel] = "\r\n".join(task_lines).encode("cp1251", errors="replace")
+    export_encoding.store_encoded(gamedata_files, tasks_rel, "\r\n".join(task_lines), errors)
 
-    gamedata_files.update(_string_tables_from_tasks(mod_name, quest_tasks, extra_strings))
+    gamedata_files.update(_string_tables_from_tasks(mod_name, quest_tasks, extra_strings, errors))
 
     dialog_defs = _dialog_defs_from_state(state, project)
     if dialog_defs:
@@ -295,7 +295,7 @@ def collect_project_export_payload(
                 if rel.startswith("gamedata/"):
                     rel = rel[len("gamedata/"):]
                 enc = "utf-8" if rel.endswith(".script") else "cp1251"
-                gamedata_files[rel] = content.encode(enc, errors="replace")
+                export_encoding.store_encoded(gamedata_files, rel, content, errors, enc)
         except Exception as exc:
             errors.append({
                 "severity": "ERROR",
@@ -312,7 +312,7 @@ def collect_project_export_payload(
         "mod_name": mod_name,
         "level": level,
         "quest_tasks": quest_tasks,
-        "gamedata_files": gamedata_files,
+        "gamedata_files": {} if errors else gamedata_files,
         "tasks_ltx_rel": tasks_rel,
     }
 
@@ -337,7 +337,7 @@ def apply_export_payload_to_gamedata(
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         if isinstance(data, str):
-            data = data.encode("cp1251", errors="replace")
+            data = export_encoding.encode_cp1251_strict(data, rel)
         atomic_write_bytes(target, data)
         written.append(rel)
     return written
