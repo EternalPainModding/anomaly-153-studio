@@ -156,10 +156,15 @@ class DllBuildPrepTest(unittest.TestCase):
         defined = set(re.findall(
             r"^uint32_t\s+(\w+)\s*\(", source, re.MULTILINE))
         self.assertEqual(set(self.build.EXPECTED_EXPORTS), defined)
-        # And every export is bound by the backend via ctypes.
-        backend = (ROOT / "backend" / "cform_service.py").read_text(encoding="utf-8")
+        # And every export is bound by the backend via ctypes.  The ctypes
+        # bindings moved to cform_native.py in the R1 facade split (the
+        # cform_service path keeps the import surface), so check the
+        # backend module pair rather than one file.
+        backend_source = "".join(
+            (ROOT / "backend" / name).read_text(encoding="utf-8")
+            for name in ("cform_service.py", "cform_native.py"))
         for name in self.build.EXPECTED_EXPORTS:
-            self.assertIn(name, backend)
+            self.assertIn(name, backend_source)
 
     def test_checked_in_dll_fails_verify_honestly(self):
         result = self.build.verify_library(
