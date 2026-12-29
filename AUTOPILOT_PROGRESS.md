@@ -4094,3 +4094,75 @@ before this milestone, were not modified by it, and are not in the commit.
   untracked backend/export_encoding.py, projects/ and the other
   pre-existing untracked tests) were present before this milestone, were
   not modified by it, and are not in the commit.
+
+## [2026-12-29] Round R1 (endless-v02-045-bughunt — R1: hunt real bugs) — completed
+
+  Subsystem: staged mod-archive commit/rollback (backend/settings_import.py
+  plus new backend/settings_import_commit.py), reached through
+  POST /api/settings/import_mod.  Different subsystem from every previous
+  bughunt (promzone validation, story presets, spawn check, play_in_engine,
+  quest-item bundling/export, generated Lua spawn-script encoding, quest
+  persistence, project-id validation); no overlap with placement/
+  smart-terrain/quest-graph/export-bundle work.
+
+  Genuine bug found by adversarial probing (before any fix):
+  The commit loop treated every destination that was not an existing
+  regular file as "added".  When the archive contained a regular file at
+  a path that was a directory (or a symlink) in the target project, and
+  an earlier entry had overwritten an existing project file, the commit
+  failed on the directory and the rollback's
+  ``dest.unlink(missing_ok=True)`` raised IsADirectoryError before the
+  restore loop ran.  The failed import therefore left the overwritten
+  file modified and destroyed the backup (staging was deleted in
+  finally), while still reporting failure.  A pre-existing empty
+  directory at the destination aborted rollback the same way.  A symlink
+  destination was worse: safe_join resolved it to its target, so the
+  import treated it as a regular file and rewrote the target instead of
+  replacing the link.  Reproduced before the fix:
+    * import zip [("b.txt","NEW"), ("a","FILE")] into a project with
+      gamedata/a/ (non-empty) and gamedata/b.txt="OLD" -> ok=False but
+      gamedata/b.txt == "NEW" (backup lost), gamedata/a intact;
+    * same with an empty gamedata/emptydir -> ok=False, b.txt == "NEW";
+    * zip containing "link" where gamedata/link is a symlink to
+      gamedata/b.txt plus an entry "b.txt" -> ok=True and b.txt was
+      rewritten through the link.
+
+  Fix (new backend/settings_import_commit.py, 136 lines; settings_import.py
+  shrank 373 -> 358, so no existing file grew):
+  - pre-flight every destination before the first write and refuse the
+    whole import with ok=False / code IMPORT_DESTINATION_NOT_A_FILE and
+    conflicting_paths when any destination is not a regular file
+    (directory, symlink, FIFO, ...).  The unresolved path is checked too:
+    safe_join resolves a final symlink, so writing through it would have
+    modified the target instead of replacing the link.  Nothing is
+    modified on refusal (the project is not even created).
+  - the commit re-checks each destination (race) and rolls back with an
+    exception-safe helper: it removes only regular files/symlinks the
+    import created (never a directory) and always restores every
+    overwritten file, even if one cleanup fails.  The staged->commit
+    logic moved out of settings_import.py into the new helper.
+
+  Tests: tests/test_r1_settings_import_rollback.py (6).  Before the fix
+  4 failed / 0 errors: both overwrite-restoration cases, the
+  directory-during-commit rollback case (b.txt left NEW) and the symlink
+  case (import succeeded and rewrote the target).  The 2 legitimate-
+  success cases (archive paths under existing directories, new top-level
+  file) passed before and still pass.  After the fix 6/6 pass.  Existing
+  suites green: test_import_security, test_r1_settings_routes,
+  test_audit_backend (48 tests OK); full unittest 2121 OK (skipped=4),
+  0 failed.  bash /media/Main/autopilot-jobs/verify_full_state.sh ->
+  FULL STATE SUITE GREEN (monolith guard OK 331 files, node --check
+  clean, node tests OK, unittest 2121 OK, release gate green).  The
+  Linux archive test packs git ls-files, so the new module and test are
+  committed/staged for the extracted server to boot.
+
+  No frontend/JS changes; all UI strings/docs English; no browser check
+  required (backend-only).  No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental`.  Pre-existing dirty working-tree files
+  (backend/dialog_save_write.py staged, backend/quest_logic_dialogs.py,
+  docs/RELEASE_NOTES_v0.2.md, docs/guides/REVIEW_M5.4.md,
+  frontend/modules/mod_archive_panel.js,
+  frontend/modules/quest_graph_events.js, tests/m23_* node tests,
+  tests/test_paket_ai_prompt_panels.py, projects/default/spawns/,
+  tests/m40_export_workflow.mjs) were present before this milestone,
+  were not modified by it, and are not in this commit.
