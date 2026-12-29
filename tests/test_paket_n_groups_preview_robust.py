@@ -15,7 +15,9 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
+import config_index_builder as builder  # noqa: E402
 import config_index_service as cfg  # noqa: E402
+import config_index_texts as texts  # noqa: E402
 import graph_persistence as gp  # noqa: E402
 import v010_core_service as v010  # noqa: E402
 
@@ -397,9 +399,9 @@ class TestConfigIndexFuzzCaps(unittest.TestCase):
         self.assertTrue(index["incomplete_kinds"]["item"])
 
     def test_ref_and_section_caps_downgrade_completeness(self):
-        old_refs, old_sections = cfg.MAX_REF_IDS, cfg.MAX_SECTIONS
-        cfg.MAX_REF_IDS = 5
-        cfg.MAX_SECTIONS = 3
+        old_refs, old_sections = builder.MAX_REF_IDS, builder.MAX_SECTIONS
+        builder.MAX_REF_IDS = 5
+        builder.MAX_SECTIONS = 3
         try:
             text = "\n".join(
                 [f"[sec_{i}]\nkey = value" for i in range(10)]
@@ -411,7 +413,7 @@ class TestConfigIndexFuzzCaps(unittest.TestCase):
                 "items/items.ltx": "[i]\ninv_name = x\n",
             })
         finally:
-            cfg.MAX_REF_IDS, cfg.MAX_SECTIONS = old_refs, old_sections
+            builder.MAX_REF_IDS, builder.MAX_SECTIONS = old_refs, old_sections
         self.assertLessEqual(len(index["give_task_targets"]), 5)
         self.assertTrue(index["cap_reasons"], index)
         self.assertNotIn("item", index["refs_complete_kinds"])
@@ -419,14 +421,14 @@ class TestConfigIndexFuzzCaps(unittest.TestCase):
         self.assertIn("cap", reasons)
 
     def test_skipped_names_bounded_count_exact(self):
-        old = cfg.MAX_SKIPPED_STORED
-        cfg.MAX_SKIPPED_STORED = 3
+        old = texts.MAX_SKIPPED_STORED
+        texts.MAX_SKIPPED_STORED = 3
         try:
             index = cfg.build_index_from_texts(
                 {"system.ltx": "[a]\n"},
                 skipped=[f"f{i}.ltx" for i in range(50)])
         finally:
-            cfg.MAX_SKIPPED_STORED = old
+            texts.MAX_SKIPPED_STORED = old
         self.assertEqual(index["skipped_count"], 50)
         self.assertLessEqual(len(index["skipped_files"]), 3)
 
