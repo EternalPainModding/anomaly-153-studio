@@ -1,6 +1,6 @@
 """Gamedata bundling for cloned custom quest items.
 
-Extracted from ``quest_item_cloner_service.py``.  Writes the combined
+Extracted from ``quest_item_cloner_service.py``: writes the combined
 LTX/DLTX sections and copies each item's .ogf mesh into the target
 gamedata tree.  The monolith facade re-exports this function.
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 
 from atomic_io import atomic_copy_file, atomic_write_bytes  # noqa: E402
+from text_encoding import TextEncodingError, write_cp1251_files  # noqa: E402
 from path_security import (  # noqa: E402
     PathTraversalError,
     WriteTargetError,
@@ -24,18 +25,11 @@ from quest_item_ltx import _render_item_dltx_block, _render_item_ltx_block  # no
 logger = logging.getLogger(__name__)
 
 
-def bundle_quest_items_into_gamedata(
-    gamedata_dir,
-    items: list = None,
-    *,
-    project_id: str = None,
-) -> dict:
-    """
-    Writes all cloned quest items into:
-      1. <gamedata_dir>/configs/items/items/items_studio_custom.ltx
-      2. <gamedata_dir>/configs/mod_system_studio_quest_items.ltx (DLTX autoload)
-    And copies each item's .ogf mesh from .studio_cache/vfs_mount/meshes/<mesh_rel_posix>
-    to <gamedata_dir>/meshes/<mesh_rel_posix> to guarantee 100% crash-free loading in Base Anomaly 1.5.3.
+def bundle_quest_items_into_gamedata(gamedata_dir, items: list = None, *,
+                                    project_id: str = None) -> dict:
+    """Write all cloned items into the LTX/DLTX pair and copy each
+    item's .ogf mesh from .studio_cache/vfs_mount/meshes/<rel> to
+    <gamedata_dir>/meshes/<rel> (crash-free Base Anomaly 1.5.3 loading).
     """
     active_project = (project_id if project_id is not None
                       else project_scope.active_project_id())
@@ -64,9 +58,8 @@ def bundle_quest_items_into_gamedata(
                     "error": "items must be a list",
                     "gamedata_dir": str(gd_path), "item_count": 0,
                     "copied_meshes": [], "missing_meshes": []}
-    # Always scope to the bundle's project, even when an explicit list
-    # is passed (M-6): another project's items must never leak into this
-    # gamedata tree.
+    # Scope to the bundle's project even with an explicit list (M-6):
+    # another project's items must never leak into this gamedata tree.
     items = [
         it for it in project_scope.scoped_list(raw_items, active_project)
         if isinstance(it, dict)
@@ -132,9 +125,15 @@ def bundle_quest_items_into_gamedata(
 
     ltx_content = "\n".join(ltx_sections)
     dltx_content = "\n".join(dltx_sections)
-
-    atomic_write_bytes(ltx_path, ltx_content.encode("cp1251", "replace"))
-    atomic_write_bytes(dltx_path, dltx_content.encode("cp1251", "replace"))
+    try:
+        write_cp1251_files(
+            {ltx_path: ltx_content, dltx_path: dltx_content},
+            context="custom quest items")
+    except TextEncodingError as exc:
+        return {"ok": False, "code": "BUNDLE_ENCODING_NOT_REPRESENTABLE",
+                "error": str(exc), "gamedata_dir": str(gd_path),
+                "item_count": len(items), "copied_meshes": copied_meshes,
+                "missing_meshes": missing_meshes}
     try:
         import config_index_service as _ci
         _ci.clear_cache()
