@@ -3321,3 +3321,72 @@ of this commit.
   Committed on `experimental` (f78f90c code + this docs commit).
   Refactor queue: empty (largest non-shell frontend 697 < ~700; backend max
   731 < 900).  Next eligible target only if a file crosses ~700/900.
+
+## [2026-12-29] Round R1 (endless-v02-020-refactor — R1: Kill the next monolith)
+
+Subsystem: `backend/server.py` — the largest remaining hand-written backend file at
+**731 lines** (backend/frontend scan; `cli/live_engine_smoke_test.py` 1211 is a CLI
+harness outside the backend/frontend scope, and `frontend/studio_pro_tabs.js` is the
+accepted shell). It mixed imports/support helpers, the full `StudioRequestHandler`
+(static UI, token/host/origin gate, GET/POST dispatch, guarded mutation table) and
+the in-process adapter/dispatcher. Split into focused modules; the original path is
+now a **75-line thin shell** that re-exports live and boots.
+
+Before / after line counts:
+
+| File | Before | After | Owns |
+|---|---:|---:|---|
+| `backend/server.py` (facade/shell) | 731 | 75 | boot, re-exports, spawn-helper wrappers |
+| `backend/server_core.py` (new) | — | 263 | imports, locks, caches, spawn helpers |
+| `backend/server_handler.py` (new) | — | 407 | `StudioRequestHandler` (auth, GET/POST, guarded table) |
+| `backend/server_live.py` (new) | — | 84 | `_InProcessRequestAdapter`, `dispatch_inprocess_request` |
+| `tests/test_r1_server_split_facade.py` (new) | — | 114 | facade/delegation/global-patch guards |
+| **Total server surface** | **731** | **829** | (+ test 114) |
+
+Movements (logic preserved verbatim):
+- Imports/locks/caches/`_spawns_studio_root`, `_project_spawns_file`,
+  `_legacy_spawn_claim`, `_service_status`, `_particles_catalog_payload`:
+  `server_core.py`.
+- `StudioRequestHandler` (all methods, `_GUARDED_POST_PATHS`, route delegation):
+  `server_handler.py`.
+- `_InProcessRequestAdapter` + `dispatch_inprocess_request`: `server_live.py`.
+- `server.py` keeps `SERVER_BOOT_ID`, the `__main__` boot block, re-exports the
+  historical namespace, and defines thin spawn-helper wrappers that read the
+  facade's patchable `SPAWNS_CACHE_DIR`/`ROOT`.
+
+Wiring / compatibility:
+- Namespace diff against the pre-round `server.py`: **0 missing historical
+  names** (including private names); the five private names that were not
+  re-exported by the wildcard (`_BOOT_VFS`, `_CFORM_NAME`,
+  `_GAME_GRAPH_GVID_CACHE`, `_get_level_ai_raw`, `_load_spawns_summary`) are
+  explicitly re-exported.
+- The route layer imports `server._project_spawns_file` /
+  `server._legacy_spawn_claim`; those are now wrappers that read the facade
+  globals, so tests patching `server.SPAWNS_CACHE_DIR` still win (this fixed a
+  real regression where the spawn-scope test leaked alpha spawns into beta).
+- `tests/test_paket_m_graph_reset.py` and
+  `tests/test_paket_x_multimove_cache_guard.py` now read the handler module for
+  the guarded-path/reset wiring and also assert `server.py` re-exports
+  `StudioRequestHandler`; assertions are not weakened.
+
+Behaviour proof (differential, pre/post refactor):
+- 14 in-process requests (UI shell, SDK manifest, unknown GET/POST, malformed
+  JSON, non-object body, project-guarded saves, spawn graph, level spawns)
+  produced identical status/content-type/body before and after (`GOLDEN_IDENTICAL`).
+- `python3 -m py_compile` clean on all four touched/new Python files.
+- `python3 -m unittest discover -s tests` -> **2048 ran, OK (skipped=4),
+  0 failed** (baseline 2043 + 5 new facade tests; the release-archive test now
+  sees the new modules because they are tracked).
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> exit 0 /
+  FULL STATE SUITE GREEN: monolith guard OK (301 files, biggest 1211 =
+  pre-existing cli smoke harness), node --check clean, node tests pass,
+  unittest 2048 OK, release gate green.
+- No frontend/JS source changed (the pre-existing one-line working-tree deletion
+  in `frontend/modules/quest_graph_inspector_tips.js` was left untouched and is
+  not part of this commit), so no browser check was required.
+One file group only; no v0.3 / M6.x work; no push/tag/release. Committed on
+`experimental`.
+Next largest file (deferred, one per round):
+`backend/export_db0.py` 730, then `backend/texture_pipeline.py` 728,
+`backend/quest_logic_service.py` 710, `backend/play_in_engine.py` 706;
+frontend next is `quest_graph_inspector_quest.js` 697 (below the ~700 threshold).

@@ -207,7 +207,11 @@ class FrontendWiringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.js = read_pro_tabs_js()
-        cls.server = (ROOT / "backend" / "server.py").read_text(
+        # The guarded POST table and the reset endpoint live in the handler
+        # module; server.py is the thin shell that re-exports it.
+        cls.server = (ROOT / "backend" / "server_handler.py").read_text(
+            encoding="utf-8")
+        cls.server_shell = (ROOT / "backend" / "server.py").read_text(
             encoding="utf-8")
 
     def test_reset_ui_wired(self):
@@ -229,6 +233,9 @@ class FrontendWiringTests(unittest.TestCase):
         # Guarded like other mutations (project-generation check).
         self.assertIn('"/api/quests/graph", "/api/quests/graph/reset"',
                       self.server)
+        # The thin shell re-exports the handler that owns the endpoint.
+        self.assertIn("from server_handler import StudioRequestHandler",
+                      self.server_shell)
 
     def test_custom_graph_selectable(self):
         ov = (ROOT / "frontend" / "modules" / "quest_graph_overview.js"
