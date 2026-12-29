@@ -89,10 +89,13 @@ class TestB09B10ImmediateUiSync(unittest.TestCase):
             read_fe("modules/placement_crud.js").count("mergePlacedObjects(res.objects, res.object)"), 3)
 
     def test_undo_redo_syncs_inspector_and_clears_stale_selection(self):
-        fn = V010[V010.index("async function backendHistorySteps"):]
+        # R1: backendHistorySteps lives in frontend/modules/studio_v010_history.js.
+        history = read_fe("modules/studio_v010_history.js")
+        fn = history[history.index("async function backendHistorySteps"):]
         fn = fn[: fn.index("window.recordPlacedObjectHistory")]
         self.assertIn("window.syncInspectorToStudioObject?.(sel)", fn)
         self.assertIn("window.selectedStudioObjectId = null", fn)
+        self.assertNotIn("async function backendHistorySteps", V010)
 
 
 class TestB11UndoLogDuplicates(unittest.TestCase):

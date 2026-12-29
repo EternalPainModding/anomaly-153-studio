@@ -104,7 +104,11 @@ class TestPerfWiring(unittest.TestCase):
         utils = (FE / "studio_utils.js").read_text(encoding="utf-8")
         self.assertIn("activeStudioProjectGeneration", utils)
         self.assertIn("project_generation", utils)
-        self.assertIn("data.project_generation", self.v010)
+        # R1: the active-project badge (and its generation write) lives in
+        # frontend/modules/studio_v010_project_badge.js.
+        badge = (FE / "modules" / "studio_v010_project_badge.js").read_text(encoding="utf-8")
+        self.assertIn("data.project_generation", badge)
+        self.assertNotIn("data.project_generation", self.v010)
         # Tab-4 export must use the active project, not hard-coded default.
         self.assertNotIn("{ project: 'default', mod_name:", self.index)
         self.assertIn("window.activeStudioProjectId || 'default'", self.index)

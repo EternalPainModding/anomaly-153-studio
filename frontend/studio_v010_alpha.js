@@ -30,20 +30,6 @@
   window.currentLang = "en";
   window.studioStorageSet?.("anomaly_studio_lang", "en"); // Paket AQ: EN-only product
 
-  // UI dictionary (tab labels, buttons, console, placement bar) is shared
-  // with frontend/modules/i18n.js (I18N_V010, EN/RU) and read at runtime via
-  // window.I18N_V010 -- this file no longer carries its own dictionary copy.
-  function tr(key) {
-    const v010 = window.I18N_V010 || {};
-    const dict = v010[window.currentLang] || v010.en || {};
-    if (Object.prototype.hasOwnProperty.call(dict, key)) {
-      return String(dict[key]);
-    }
-    if (v010.en && Object.prototype.hasOwnProperty.call(v010.en, key)) {
-      return String(v010.en[key]);
-    }
-    return key;
-  }
 
 
   // -------------------------------------------------------------------------
@@ -70,91 +56,6 @@
     window.studioQuestInspector?.init();
   }
 
-  // -------------------------------------------------------------------------
-  // 3. TAB ORDER: MAKE QUEST BUILDER TAB #1 & 3D WORLD TAB #2 + HEADER BAR
-  // -------------------------------------------------------------------------
-  function setupTopControlsAndTabOrder() {
-    // Reorder Core Tabs so Story/Dialog/Quest Builder is #1 and 3D Map is #2
-    const tabsBar = document.querySelector(".nav-tabs");
-    window.studioSegmentNav?.applyV010NavTabLabels?.();
-    window.studioSegmentNav?.syncCanonicalTabStrip?.(false);
-
-    // Inject v0.2.0-alpha action cluster into header-right
-    const hdrRight = document.querySelector(".header-right");
-    if (hdrRight && !document.getElementById("v010TopBarCluster")) {
-      const cluster = document.createElement("div");
-      cluster.id = "v010TopBarCluster";
-      cluster.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
-      cluster.innerHTML = `
-        <span id="v010TechDemoBadge" title="v0.2.0-alpha — For testing and evaluation. Always back up your gamedata/MO2 profile." style="font-size:10.5px;color:#d6a055;background:#4a3a20;padding:3px 7px;border-radius:2px;border:1px solid #d6a055;font-weight:700;letter-spacing:0.3px;">STUDIO v0.2.0-alpha</span>
-        <button type="button" id="v010AutosaveBadge" title="Meta-Autosave: saves only active level + campaign metadata every 15s (not spawns/quests). Click to toggle." style="cursor:pointer;font-size:11px;color:#a9b287;background:#3e4630;padding:4px 8px;border-radius:2px;border:1px solid #51583b;font-weight:600;">${tr("autosave_ready")}</button>
-        <button class="btn" id="btnV010Undo" title="Undo (Ctrl+Z)" style="padding:4px 8px;font-size:11px;">${tr("btn_undo")}</button>
-        <button class="btn" id="btnV010Redo" title="Redo (Ctrl+Y)" style="padding:4px 8px;font-size:11px;">${tr("btn_redo")}</button>
-        <button class="btn" id="btnV010ProjectMgr" title="Godot-Style Project Manager (project.anomaly) & In-Game Lua Spawn Script Generator" style="background:#174b50;border-color:#8ab8b8;color:#a9c8c4;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_project")}</button>
-        <button class="btn primary" id="btnV010ExportDb0" style="background:#7d8a5f;border-color:#51583b;color:#2e3527;padding:4px 10px;font-size:11px;font-weight:700;">${tr("btn_export_db0")}</button>
-        <button class="btn" id="btnV010Settings" style="padding:4px 10px;font-size:11px;border-color:#c58a3a;color:#d6a055;">${tr("btn_settings")}</button>
-      `;
-      hdrRight.insertBefore(cluster, hdrRight.firstChild);
-
-      document.getElementById("v010AutosaveBadge")?.addEventListener("click", () => window.toggleStudioAutosave());
-      window.syncAutosaveBadgeUI?.();
-      document.getElementById("btnV010Undo")?.addEventListener("click", () => window.triggerStudioUndo());
-      document.getElementById("btnV010Redo")?.addEventListener("click", () => window.triggerStudioRedo());
-      document.getElementById("btnV010ProjectMgr")?.addEventListener("click", () => window.openProjectManagerModal());
-      document.getElementById("btnV010ExportDb0")?.addEventListener("click", () => window.openExportDb0Modal());
-      window.refreshActiveProjectBadge?.();
-      document.getElementById("btnV010Settings")?.addEventListener("click", () => window.openStudioSettingsModal());
-    }
-
-    // Ensure #langSelect is English-only
-    const langSel = document.getElementById("langSelect");
-    if (langSel) {
-      langSel.innerHTML = `
-        <option value="en" selected>EN (English)</option>
-      `;
-      langSel.addEventListener("change", (e) => {
-        window.currentLang = "en";
-        window.studioStorageSet("anomaly_studio_lang", "en"); // Paket AQ
-        // Paket AM: was silent -- the UI switched language but
-        // the backend kept the old one, so the next start (or a
-        // settings save) silently reverted it.
-        window.studioFetchJson("/api/settings", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ language: "en" }),
-        }).catch((err) => {
-          window.showStudioToast?.(
-            `Language switched in this tab, but saving it failed (${err.message || err}) -- it may revert on restart.`,
-            true);
-        });
-        refreshV010Labels();
-        
-        window.renderConsoleLogs?.();
-      });
-    }
-  }
-
-  function refreshV010Labels() {
-    const mapIds = {
-      btnV010Undo: "btn_undo",
-      btnV010Redo: "btn_redo",
-      btnV010ExportDb0: "btn_export_db0",
-      btnV010Settings: "btn_settings",
-      studioConsoleTitleText: "console_title",
-    };
-    Object.entries(mapIds).forEach(([id, k]) => {
-      const el = document.getElementById(id);
-      if (el) el.textContent = tr(k);
-    });
-    const btnQuests = document.getElementById("tabBtnQuests") || document.querySelector('.nav-btn[data-tab="quests"]');
-    const btnMap = document.querySelector('.nav-btn[onclick*="map"], .nav-btn[data-tab="map"]');
-    const btnPack = document.querySelector('.nav-btn[onclick*="pack"], .nav-btn[data-tab="pack"]');
-    const btnHowto = document.getElementById("tabBtnHowto") || document.querySelector('.nav-btn[data-tab="howto"]');
-    if (btnQuests) btnQuests.textContent = tr("tab_quests");
-    if (btnMap) btnMap.textContent = tr("tab_map");
-    if (btnPack) btnPack.textContent = tr("tab_pack");
-    if (btnHowto) btnHowto.textContent = tr("tab_howto");
-  }
 
   // -------------------------------------------------------------------------
   // 4. PERSISTENT COLLAPSIBLE / RESIZABLE BOTTOM CONSOLE & LOG PANEL
@@ -259,50 +160,6 @@
   window.activeStudioProjectId = "default";
   window.activeStudioProjectGeneration = null;
 
-  window.refreshActiveProjectBadge = async function () {
-    try {
-      const r = await fetch("/api/projects");
-      const data = await r.json().catch(() => null);
-      if (!r.ok || !data || !data.ok) {
-        // Paket AM: was silent -- the badge kept naming the
-        // previous project as if it were confirmed current.
-        const btn = document.getElementById("btnV010ProjectMgr");
-        if (btn) {
-          btn.textContent = "Project: ?"
-            + " (backend error)";
-          btn.title = "Active project could not be loaded ("
-            + window.studioBackendError(data, r.status)
-            + "). The previous project name is not shown because it may be stale.";
-        }
-        return;
-      }
-      if (data && data.ok) {
-        if (typeof window.applyActiveProjectSnapshot === "function") {
-          window.applyActiveProjectSnapshot(data);
-        } else {
-          window.activeStudioProjectId = data.active_project || "default";
-          if (Number.isInteger(data.project_generation)) {
-            window.activeStudioProjectGeneration = data.project_generation;
-          }
-        }
-        const btn = document.getElementById("btnV010ProjectMgr");
-        const count = data.active_summary?.stats?.placed_objects_count ?? 0;
-        if (btn) {
-          btn.textContent = "Project: " + window.activeStudioProjectId + ` (${count})`;
-          btn.title = "";
-        }
-      }
-    } catch (e) {
-      const btn = document.getElementById("btnV010ProjectMgr");
-      if (btn) {
-        btn.textContent = "Project: ?"
-          + " (backend error)";
-        btn.title = "Active project could not be loaded ("
-          + String((e && e.message) || e)
-          + "). The previous project name is not shown because it may be stale.";
-      }
-    }
-  };
 
   // M2.3 slice 18: window.runLuaPlacerSimulation now lives in
   // frontend/modules/project_actions.js. window.studioProjectActions is the
@@ -368,182 +225,6 @@
     return pa.openExportDb0Modal(customProjId, customArchiveName);
   };
 
-  // -------------------------------------------------------------------------
-  // 7. ONE UNDO / REDO HISTORY (Ctrl+Z / Ctrl+Y) + AUTOSAVE
-  // Spawns, quest/dialog graph, static visuals and placed objects all
-  // record into window.studioHistory (studio_history.js) in action order.
-  // Placed objects keep their state on the backend stack; the history
-  // entry below only pops it when its turn comes, exactly once - no
-  // tab-based guessing, no double-undo fallback chain.
-  // -------------------------------------------------------------------------
-  async function backendHistorySteps(direction, entry) {
-    const switchEpoch = window.captureProjectSwitchEpoch?.();
-    const wanted = Math.max(1, Math.floor(entry.steps || 1));
-    let done = 0;
-    let last = null;
-    for (let i = 0; i < wanted; i += 1) {
-      let res;
-      try {
-        res = await window.studioFetchJson(
-          direction === "undo" ? "/api/undo" : "/api/redo",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({}),
-          },
-        );
-      } catch (err) {
-        res = { ok: false, message_en: String(err.message || err) };
-      }
-      const stale = window.rejectIfStaleProjectResponse?.(switchEpoch, `${direction} step`);
-      if (stale) {
-        last = stale;
-        break;
-      }
-      if (!res.ok) {
-        last = res;
-        break;
-      }
-      done += 1;
-      last = res;
-      if (res.state) {
-        window.placedStudioObjects = (res.state.placed_objects || []).filter(
-          (o) => !o.level || o.level === (window.currentLevel || o.level)
-        );
-        if (res.state.placed_group_state
-            && typeof res.state.placed_group_state === "object") {
-          window.placedGroupState = res.state.placed_group_state;
-        }
-        window.selectedStudioObjectIds =
-          (window.selectedStudioObjectIds || []).filter((id) =>
-            window.placedStudioObjects.some((o) => o.id === id));
-      }
-    }
-    await pollConsoleLogs();
-    if (done > 0 && typeof window.renderPlaced3DObjectsOnMap === "function") {
-      // B-09/B-10: list + inspector follow undo/redo immediately; a
-      // selection that no longer exists must not keep stale values.
-      const sel = (window.placedStudioObjects || []).find(
-        (o) => o.id === window.selectedStudioObjectId
-      );
-      if (sel) window.syncInspectorToStudioObject?.(sel);
-      else window.selectedStudioObjectId = null;
-      window.renderPlaced3DObjectsOnMap();
-    }
-    if (done === 0) {
-      return { ok: false, message: (last && last.message_en) || `Nothing to ${direction}` };
-    }
-    // Redo/undo of this entry must replay exactly the steps that were
-    // actually applied, even if the backend stack ran dry mid-burst.
-    entry.steps = done;
-    return {
-      ok: true,
-      partial: done < wanted,
-      message: done < wanted ? `Only ${done}/${wanted} placed-object steps could be ${direction === "undo" ? "undone" : "redone"}` : null,
-    };
-  }
-
-  // Record one already-applied placed-object action. Callers pass the
-  // backend step count (1 per placement op) and, for inspector typing, a
-  // coalesceKey so a burst becomes a single undo step.
-  window.recordPlacedObjectHistory = function (label, opts) {
-    if (!window.studioHistory) return false;
-    const o = opts || {};
-    return window.studioHistory.recordCommand({
-      kind: "placed",
-      label: label || "Placed object edit",
-      steps: o.steps || 1,
-      coalesceKey: o.coalesceKey || null,
-      coalesceWindowMs: o.coalesceWindowMs,
-      undo: (entry) => backendHistorySteps("undo", entry),
-      redo: (entry) => backendHistorySteps("redo", entry),
-    });
-  };
-
-  // After a page reload the backend still holds placed-object undo state.
-  // Seed it into the unified history (labels included) instead of keeping
-  // a shadow fallback that Ctrl+Z would hit unpredictably. Seeding only
-  // happens into an empty history, so it can never reorder fresh edits.
-  window.seedPlacedObjectHistory = async function () {
-    if (!window.studioHistory || window.studioHistory.state().undoCount > 0) return false;
-    try {
-      const res = await fetch("/api/undo_state");
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data || !data.ok) {
-        throw new Error(window.studioBackendError(data, res.status));
-      }
-      const mk = (cmd) => ({
-        kind: "placed",
-        label: cmd.action_en || "Placed object edit",
-        steps: 1,
-        undo: (entry) => backendHistorySteps("undo", entry),
-        redo: (entry) => backendHistorySteps("redo", entry),
-      });
-      return window.studioHistory.seed({
-        undo: (data.undo_commands || []).map(mk),
-        redo: (data.redo_commands || []).map(mk),
-      });
-    } catch (e) {
-      // Paket AN: was silent -- Ctrl+Z then covered only new edits
-      // with no hint that the backend history never seeded.
-      window.showStudioToast?.(
-        `Undo history could not be loaded (${(e && e.message) || e}) -- `
-        + "Ctrl+Z covers new edits only until reload.", true);
-      return false;
-    }
-  };
-
-  async function triggerHistoryDirection(direction) {
-    if (!window.studioHistory) return { ok: false, message_en: "History unavailable" };
-    const res = direction === "undo" ? await window.studioHistory.undo() : await window.studioHistory.redo();
-    if (res.ok) {
-      window.showStudioToast?.(
-        `${direction === "undo" ? "Undo" : "Redo"}: ${res.label}${res.partial ? ` (${res.message})` : ""}`,
-        Boolean(res.partial)
-      );
-    } else if (res.reason === "busy") {
-      // Rapid Ctrl+Z during an async placed-object undo: ignored on
-      // purpose, that is what prevents double-undo.
-      return { ok: false, message_en: "Undo already in progress" };
-    } else if (res.reason === "empty") {
-      window.showStudioToast?.(direction === "undo" ? "Nothing to undo" : "Nothing to redo", true);
-    } else {
-      window.showStudioToast?.(res.message || `Could not ${direction}: ${res.label || ""}`, true);
-    }
-    return { ok: res.ok, label: res.label, kind: res.kind, message_en: res.message || undefined };
-  }
-
-  window.triggerStudioUndo = () => triggerHistoryDirection("undo");
-  window.triggerStudioRedo = () => triggerHistoryDirection("redo");
-
-  // Paket AF: history-panel jump. Applies the requested steps through
-  // the one history (same path as Ctrl+Z/Y) and reports honestly when
-  // a step in between refuses: applied/requested, never fake success.
-  window.jumpStudioHistory = async function (direction, steps) {
-    if (!window.studioHistory) return { ok: false, message_en: "History unavailable" };
-    const res = await window.studioHistory.jump(direction, steps);
-    const verb = direction === "undo" ? "Undo" : "Redo";
-    if (res.ok) {
-      window.showStudioToast?.(
-        `${verb}: ${res.applied} step${res.applied === 1 ? "" : "s"} (${res.label || ""})`
-      );
-    } else if (res.applied > 0) {
-      window.showStudioToast?.(
-        `${verb} stopped after ${res.applied}/${res.requested} steps` +
-          (res.label ? ` at: ${res.label}` : "") +
-          (res.message ? ` — ${res.message}` : ""),
-        true
-      );
-    } else if (res.reason === "busy") {
-      return { ok: false, message_en: "Undo already in progress" };
-    } else {
-      window.showStudioToast?.(
-        res.message || `Could not ${direction}: ${res.label || "nothing to " + direction}`,
-        true
-      );
-    }
-    return res;
-  };
 
   // No local Ctrl+Z/Y handler here: the central handler in index.html calls
   // triggerStudioUndo/Redo tab-independently on the single history.
@@ -568,7 +249,7 @@
         .then((data) => ({ ok: true, ...data }))
         .catch((err) => ({ ok: false, error: String(err.message || err) })),
       showToast: (msg, isError) => window.showStudioToast?.(msg, isError),
-      t: (key) => tr(key),
+      t: (key) => (window.studioV010Tr || ((k) => k))(key),
       lang: () => window.currentLang,
       intervalMs: 15000,
     });
@@ -599,131 +280,11 @@
     return next;
   };
 
-  // -------------------------------------------------------------------------
-  // 8. X-RAY SDK 0.7 3D PLACEMENT PIPELINE (Live 3D OGF Ghost, Real OGF Meshes, Gizmo & Terrain Raycast)
-  // -------------------------------------------------------------------------
-  // 3D placement: frontend/modules/placement_3d_workspace.js (M2.3 slice 27).
-  // window.* hooks are registered by the deferred ES module at load time.
-
-  window.runFullMultiTabBrowserQA = async function runFullMultiTabBrowserQA() {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("qa_auto") !== "v010") return;
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    await sleep(250);
-    const rep = { ok: true, tabs: {} };
-    try {
-      window.switchTab("quests");
-      await sleep(500);
-      const qNodes = document.querySelectorAll("#bpNodesContainer .bp-node").length;
-      const inspEl = document.getElementById("qInspector");
-      const splitterEl = document.getElementById("questInspResizer");
-      const tab1Text = document.getElementById("tab-quests")?.innerText || "";
-      rep.tabs.tab1_quests = {
-        node_count: qNodes,
-        has_resizable_splitter: Boolean(splitterEl),
-        inspector_width: inspEl ? Math.round(inspEl.getBoundingClientRect().width) : 0,
-        has_german_remnants: /Phrasen|Suche Quest|Klicke/i.test(tab1Text),
-      };
-
-      window.switchTab("map");
-      await sleep(500);
-      if (typeof window.setGizmoMode === "function") window.setGizmoMode("place");
-      const placeModeActive = window.editorMode === "place";
-      if (typeof window.setGizmoMode === "function") window.setGizmoMode("translate");
-      const pRes = await window.placeStudio3DObject({
-        x: -146.5,
-        y: -19.8,
-        z: -145.2,
-        section: "quest_case_01",
-        mesh: "dynamics\\equipments\\quest\\box_black.ogf",
-        category: "item"
-      });
-      await sleep(450);
-      const placed3DCount = window.studioPlacementGroup3D ? window.studioPlacementGroup3D.children.length : 0;
-      const gizmoAttached = Boolean(window.transformControl && window.transformControl.object);
-      if (pRes && pRes.ok) {
-        await window.deleteSelectedStudio3DObject();
-      }
-      const mapCanvasEl = document.querySelector("#mapCanvas canvas");
-      const mapRect = mapCanvasEl ? mapCanvasEl.getBoundingClientRect() : { width: 0, height: 0 };
-      const mapParentRect = document.getElementById("mapCanvas")?.getBoundingClientRect() || { width: 0, height: 0 };
-      const tab2Text = document.getElementById("tab-map")?.innerText || "";
-      // The German literals below are QA detection patterns for legacy
-      // German UI text, not user-facing strings.
-      rep.tabs.tab2_map = {
-        canvas_w: Math.round(mapRect.width),
-        canvas_h: Math.round(mapRect.height),
-        parent_w: Math.round(mapParentRect.width),
-        parent_h: Math.round(mapParentRect.height),
-        fills_viewport:
-          mapRect.width >= mapParentRect.width - 4 &&
-          mapRect.height >= mapParentRect.height - 4 &&
-          mapRect.width > 700,
-        sdk_place_mode_ok: placeModeActive,
-        sdk_placed_3d_ogf_ok: placed3DCount >= 1 && gizmoAttached,
-        has_german_remnants: /Spawns im Level|Pfeiltasten|Klick-Auswahl|Achsen:/i.test(tab2Text),
-      };
-
-      window.switchTab("ogf");
-      if (typeof window.loadOgfModel === "function") {
-        await window.loadOgfModel("dynamics/weapons/wpn_ak74/wpn_ak74.ogf");
-      }
-      await sleep(500);
-      const ogfCanvasEl = document.querySelector("#ogfCanvas canvas");
-      const ogfRect = ogfCanvasEl ? ogfCanvasEl.getBoundingClientRect() : { width: 0, height: 0 };
-      const ogfParentRect = document.getElementById("ogfCanvas")?.getBoundingClientRect() || { width: 0, height: 0 };
-      const ogfVerts = document.querySelector("#ogfInspector .val")?.textContent || "0";
-      const ogfListCount = document.querySelectorAll("#ogfList .list-item").length;
-      const tab3Text = document.getElementById("tab-ogf")?.innerText || "";
-      rep.tabs.tab3_ogf = {
-        canvas_w: Math.round(ogfRect.width),
-        canvas_h: Math.round(ogfRect.height),
-        parent_w: Math.round(ogfParentRect.width),
-        parent_h: Math.round(ogfParentRect.height),
-        fills_viewport:
-          ogfRect.width >= ogfParentRect.width - 4 &&
-          ogfRect.height >= ogfParentRect.height - 4 &&
-          ogfRect.width > 700,
-        ogf_verts: ogfVerts,
-        ogf_list_items: ogfListCount,
-        has_custom_file_btn: Boolean(document.getElementById("lblCustomOgfFileName")),
-        has_german_remnants: /Modelle|Echte|suchen|Durchsuchen/i.test(tab3Text),
-      };
-
-      window.switchTab("pack");
-      await sleep(250);
-      const tab4Text = document.getElementById("tab-pack")?.innerText || "";
-      rep.tabs.tab4_pack = {
-        has_direct_db0_builder: tab4Text.includes("Direct .db0 Mod Archive Builder"),
-        has_german_remnants: /Quell-Ordner|Modulare|Jetzt/i.test(tab4Text),
-      };
-
-      window.switchTab("howto");
-      await sleep(250);
-      const tab5Text = document.getElementById("tab-howto")?.innerText || "";
-      rep.tabs.tab5_howto = {
-        has_shortcuts: tab5Text.includes("Keyboard & Mouse Shortcuts"),
-        has_german_remnants: /Komplettes|Klicke|Danksagungen/i.test(tab5Text),
-      };
-
-      const finalTab = params.get("tab") || "quests";
-      window.switchTab(finalTab);
-      await sleep(300);
-    } catch (err) {
-      rep.ok = false;
-      rep.error = String(err);
-    }
-    await fetch("/api/qa_browser_report", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(rep),
-    });
-  }
 
   // INITIALIZE ON DOM READY
   // -------------------------------------------------------------------------
   function initV010Alpha() {
-    setupTopControlsAndTabOrder();
+    window.setupTopControlsAndTabOrder?.();
     setupResizableQuestInspector();
     window.injectConsolePanel?.();
     window.inject3DPlacementBar?.();
@@ -731,7 +292,7 @@
 
     // Open Tab #1 (Story, Dialog & Quest Builder) by default on startup
     setTimeout(() => {
-      setupTopControlsAndTabOrder();
+      window.setupTopControlsAndTabOrder?.();
       setupResizableQuestInspector();
       window.inject3DPlacementBar?.();
       ensureStudioAutosaveUIBound();

@@ -63,10 +63,13 @@ class TestEsModuleGlobalBridges(unittest.TestCase):
 
     def test_v010_calls_placement_bridges_via_window(self):
         v010 = read_fe("studio_v010_alpha.js")
+        # R1: the undo/redo history (and its inspector sync) lives in its own module.
+        history = read_mod("studio_v010_history.js")
         self.assertIn("window.inject3DPlacementBar?.()", v010)
-        self.assertIn("window.syncInspectorToStudioObject?.(sel)", v010)
+        self.assertIn("window.syncInspectorToStudioObject?.(sel)", history)
         self.assertNotIn("async function postPlacementAction", v010)
         self.assertNotIn("if (sel) syncInspectorToStudioObject(sel)", v010)
+        self.assertNotIn("async function backendHistorySteps", v010)
 
     def test_bootstrap_instantiates_shared_store(self):
         boot = read_mod("studio_bootstrap.js")

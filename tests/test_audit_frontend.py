@@ -208,11 +208,15 @@ class TestShortcutsUndo(unittest.TestCase):
         self.assertIn("tab-map", INDEX_HTML)
 
     def test_json_content_type_for_undo_redo_clear(self):
+        # R1: /api/undo and /api/redo live in frontend/modules/studio_v010_history.js.
+        history = read("modules/studio_v010_history.js")
         for endpoint in ("/api/undo", "/api/redo"):
-            idx = V010.index(endpoint)
-            snippet = V010[idx: idx + 220]
+            idx = history.index(endpoint)
+            snippet = history[idx: idx + 220]
             self.assertIn("Content-Type", snippet, endpoint)
             self.assertIn("application/json", snippet, endpoint)
+        self.assertNotIn("/api/undo", read("studio_v010_alpha.js"))
+        self.assertNotIn("/api/redo", read("studio_v010_alpha.js"))
         # console_logs/clear lives in the extracted console panel module now.
         idx = CONSOLE.index("/api/console_logs/clear")
         snippet = CONSOLE[idx: idx + 220]
@@ -838,7 +842,11 @@ class TestXssAndMisc(unittest.TestCase):
         self.assertNotIn("function showEdenEntityInspector", PRO)
 
     def test_autosave_badge_honest(self):
-        self.assertRegex(V010, r"Meta-Autosave|Level/Campaign")
+        # R1: the badge label moved with the header UI into
+        # frontend/modules/studio_v010_ui.js.
+        ui = read("modules/studio_v010_ui.js")
+        self.assertRegex(ui, r"Meta-Autosave|Level/Campaign")
+        self.assertNotIn("Meta-Autosave", read("studio_v010_alpha.js"))
         self.assertNotIn('autosave_ready: "Autosave: ON"', V010)
 
     def test_bookmarks_defensive_parse(self):
