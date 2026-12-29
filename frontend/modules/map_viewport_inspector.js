@@ -21,6 +21,7 @@ import {
   filterSpawns, rebuildSpawnMarkers, selectSpawn,
   updateSpawnMarkerHighlight,
 } from "./map_viewport_render.js";
+import { readSpawnInspectorNumbers } from "./inspector_numeric.js";
 
 export function updateUndoRedoButtons() {
   if (typeof window.syncStudioHistoryButtons === 'function') window.syncStudioHistoryButtons();
@@ -49,7 +50,7 @@ export function pushUndoSnapshot(label = 'Spawn edit') {
   if (!window.studioHistory) return;
   if (window.selectedStudioObjectId) return;
   const staticVisual = window.studioStaticLevelVisual;
-  if (staticVisual && staticVisual.getSelectedStaticVisual?.().proxyGroup) return;
+  if (staticVisual && staticVisual.getSelectedStaticVisual?.()?.proxyGroup) return;
   window.studioHistory.recordSnapshot({
     kind: 'spawn',
     label,
@@ -102,23 +103,17 @@ export function updateSelectedSpawnField() {
     return;
   }
   const staticVisual = window.studioStaticLevelVisual;
-  if (staticVisual && staticVisual.getSelectedStaticVisual?.().proxyGroup) return;
+  if (staticVisual && staticVisual.getSelectedStaticVisual?.()?.proxyGroup) return;
   if (getSelectedSpawnIndex() < 0 || !getCurrentSpawns()[getSelectedSpawnIndex()]) return;
   const sp = getCurrentSpawns()[getSelectedSpawnIndex()];
   const ename = document.getElementById('inspName').value || `spawn_${sp.idx ?? getSelectedSpawnIndex()}`;
   const sname = document.getElementById('inspSection').value || 'stalker';
+  const numbers = readSpawnInspectorNumbers();
+  if (!numbers.ok) return; // invalid input: mark fields, block commit/autosave
   sp.entity_name = sp.name = ename;
   sp.section_name = sp.section = sname;
-  sp.position = [
-    parseFloat(document.getElementById('inspPosX').value) || 0,
-    parseFloat(document.getElementById('inspPosY').value) || 0,
-    parseFloat(document.getElementById('inspPosZ').value) || 0
-  ];
-  sp.rotation = sp.angle = [
-    (parseFloat(document.getElementById('inspRotX').value) || 0) * (Math.PI / 180),
-    (parseFloat(document.getElementById('inspRotY').value) || 0) * (Math.PI / 180),
-    (parseFloat(document.getElementById('inspRotZ').value) || 0) * (Math.PI / 180)
-  ];
+  sp.position = numbers.position;
+  sp.rotation = sp.angle = numbers.rotation.map(n => n * Math.PI / 180);
   normalizeSpawnObject(sp, getSelectedSpawnIndex());
   if (getSpawnGroup()) {
     getSpawnGroup().children.forEach(m => {
@@ -308,12 +303,12 @@ export function snapSelectedSpawnToGround() {
 }
 
 // Expose the spawn inspector operations on window: index.html inline handlers
-// (onclick="deleteSelectedSpawn()", "duplicateSelectedSpawn()",
-// "saveCurrentSpawns()") and other classic scripts call these globals, while
-// this ES module only exported them. Keep the module exports and add the
-// window aliases the existing call sites expect.
+// (updateSelectedSpawnField/pushUndoSnapshot oninput/onfocus, delete/duplicate/
+// saveCurrentSpawns on click) call these globals; this module only exported them.
 if (typeof window !== "undefined") {
   window.deleteSelectedSpawn = deleteSelectedSpawn;
   window.duplicateSelectedSpawn = duplicateSelectedSpawn;
   window.saveCurrentSpawns = saveCurrentSpawns;
+  window.updateSelectedSpawnField = updateSelectedSpawnField;
+  window.pushUndoSnapshot = pushUndoSnapshot;
 }
