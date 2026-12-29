@@ -235,9 +235,11 @@ class TestWiring(unittest.TestCase):
             encoding="utf-8")
         grp = (ROOT / "frontend" / "modules" / "placement_group.js").read_text(
             encoding="utf-8")
+        ops = (ROOT / "frontend" / "modules" / "placement_group_ops.js").read_text(
+            encoding="utf-8")
         state = (ROOT / "frontend" / "modules" / "placement_state.js").read_text(
             encoding="utf-8")
-        js = bar + "\n" + grp + "\n" + state
+        js = bar + "\n" + grp + "\n" + ops + "\n" + state
         for token in ("btnRotatePlacedGroup", "inpPlacedRotateDeg",
                       "rotateSelectedPlacedGroup", '"group_rotate"',
                       "selection centre", "placedDeltaValues",

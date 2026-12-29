@@ -258,8 +258,9 @@ class TestWiring(unittest.TestCase):
     def test_frontend_align_distribute_honest_labels(self):
         bar = read("modules/placement_bar.js")
         grp = read("modules/placement_group.js")
+        ops = read("modules/placement_group_ops.js")
         render = read("modules/placement_render.js")
-        js = bar + "\n" + grp + "\n" + render
+        js = bar + "\n" + grp + "\n" + ops + "\n" + render
         for token in ("btnAlignPlacedGroup",
                       "btnDistributePlacedGroup",
                       "selPlacedAlignAxis", "selPlacedAlignMode",

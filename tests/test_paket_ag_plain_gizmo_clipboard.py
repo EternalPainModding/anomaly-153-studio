@@ -183,7 +183,7 @@ console.log(cases.map(c => String(validatedStoredClipboard(c))).join(","));
 
     def test_wiring_persist_and_honest_failure_toast(self):
         state = read("modules/placement_state.js")
-        grp = read("modules/placement_group.js")
+        grp = read("modules/placement_group_clipboard.js")
         self.assertIn("anomaly_studio_placed_clipboard_v1", state)
         self.assertIn('story_id: ""', state)
         self.assertIn("survives a restart", grp)

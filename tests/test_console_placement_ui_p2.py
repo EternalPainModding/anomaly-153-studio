@@ -75,8 +75,8 @@ class TestPlacementFixes(unittest.TestCase):
     def test_placement_uses_post_placement_helper(self):
         crud = read_fe("modules/placement_crud.js")
         self.assertIn("async function postPlacementAction", crud)
-        mods = ("bar", "crud", "ghost", "gizmo", "group", "inspector",
-                "level", "quest", "render", "state", "3d_workspace")
+        mods = ("bar", "crud", "ghost", "gizmo", "group", "group_ops",
+                "inspector", "level", "quest", "render", "state", "3d_workspace")
         total = sum(read_fe(f"modules/placement_{m}.js").count("postPlacementAction(")
                     for m in mods)
         self.assertGreaterEqual(total, 8)

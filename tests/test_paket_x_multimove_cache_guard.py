@@ -228,9 +228,11 @@ class TestWiring(unittest.TestCase):
             encoding="utf-8")
         grp = (ROOT / "frontend" / "modules" / "placement_group.js").read_text(
             encoding="utf-8")
+        ops = (ROOT / "frontend" / "modules" / "placement_group_ops.js").read_text(
+            encoding="utf-8")
         state = (ROOT / "frontend" / "modules" / "placement_state.js").read_text(
             encoding="utf-8")
-        wiring = bar + "\n" + grp + "\n" + state
+        wiring = bar + "\n" + grp + "\n" + ops + "\n" + state
         for needle in ("btnMovePlacedGroup", "inpPlacedMoveDx",
                        "moveSelectedPlacedGroup", '"group_move"'):
             self.assertIn(needle, wiring)

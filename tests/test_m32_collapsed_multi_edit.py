@@ -27,7 +27,7 @@ class TestM32CollapsedMultiEdit(unittest.TestCase):
         self.assertNotIn("open", m.group(0))
         self.assertIn("inpPlacedMoveDx", PLACEMENT)
         self.assertIn("inpPlacedArrayCount",
-                      (ROOT / "frontend" / "modules" / "placement_group.js"
+                      (ROOT / "frontend" / "modules" / "placement_group_ops.js"
                        ).read_text(encoding="utf-8"))
 
 
