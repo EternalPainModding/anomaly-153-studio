@@ -4166,3 +4166,95 @@ before this milestone, were not modified by it, and are not in the commit.
   tests/test_paket_ai_prompt_panels.py, projects/default/spawns/,
   tests/m40_export_workflow.mjs) were present before this milestone,
   were not modified by it, and are not in this commit.
+
+## [2026-12-29] Round R1 (endless-v02-046-refactor — R1: Kill the largest monolith) — completed
+
+  Scan (exact task commands): backend max is `backend/spawn_data_service.py`
+  668 lines; the next backend files are 592/551/538.  No backend file is
+  >900.  Frontend hand-written, excluding vendor/ and the accepted shell
+  `frontend/studio_pro_tabs.js` (714): max is
+  `frontend/modules/quest_graph_inspector_quest.js` 697, then
+  `frontend/studio_quest_wire.js` 693, `frontend/modules/quest_graph_events.js`
+  684, `frontend/modules/ltx_editor_tab.js` 659, `map_viewport_render.js` 620,
+  `eden_editor.js` 560, `frontend/payload_decode.js` 538.  Every non-shell
+  candidate is below the ~700 threshold, so per the task rule a split would be
+  pointless: **the refactor queue is empty**.  No source file was moved or
+  resized this round; one file per round was satisfied by strengthening the
+  weakest test file instead.
+
+  Weakest test file (testshonesty rules): `tests/test_ui_overlap_lists.py`
+  was 80 lines / 8 tests, 100% static — string/HTML/CSS/source-token asserts
+  with zero executed behaviour.  Its docstring claimed "behaviour verified by
+  Playwright (docs/AUDIT.md)" but the suite does not run a browser, and the
+  list-navigation/grouping/cap claims it covered were exactly the kind of
+  logic that can break silently behind a passing grep.
+
+  Change (test strengthening only; no source behaviour changed):
+  | File | Before | After | Owns |
+  |------|--------|-------|------|
+  | `tests/test_ui_overlap_lists.py` | 80 lines, 8 static tests, 0 executed behaviors | 453 lines, 9 tests (8 static wiring + 1 executed behavioral test driving 5 behavioral checks) | list navigation/grouping/caps UI |
+  No source line count changed; no new source file; no test weakened; no skip
+  added or removed.  The embedded Node harness is test data inside the one
+  strengthened file (not a separate source file); `/tests/` is excluded from
+  the monolith guard by design, and the guard still passes (331 files,
+  biggest 1211 = pre-existing cli/live_engine_smoke_test.py).
+
+  New executed coverage (loads the real ES modules under Node with the shared
+  `tests/m23_dom_fakes.js` DOM/THREE fakes and drives their real click
+  handlers; no source greps):
+  - Spawn list (`map_viewport_render.js`): groups by category and orders by
+    count desc (NPCs 5, Items & Props 3, Mutants 2, Transitions 1); 100 cap
+    with `Show more (100 of 120)` revealing all 121 and removing the button;
+    Mutants chip filters to 2 items/1 head; head click collapses Mutants,
+    resets category to `all`, leaves the other expanded groups at 9 items,
+    and re-expanding gives 11.
+  - Level list (`map_viewport_ui.js`): Base Anomaly (2) / Addon: addon_x (1) /
+    Not in mounted data (1) grouping; base auto-expands for the current level
+    and marks it selected; addon/unavailable expand on click; the uncatalogued
+    item is dimmed 0.55 with a dash index; collapsing base (no current level
+    in it) leaves 2; current level `ax_1` auto-expands addon and selects it.
+  - OGF path list (`ogf_viewer_tab.js`): first-segment groups (dynamics 120,
+    textures 3) in order, 100 cap + show-more, 123 when both expanded, item
+    click calls `onPick` once with the boxed path, collapsing box leaves 3 and
+    `aria-expanded=false`.
+  - Quest sidebar (`quest_graph_sidebar.js`): real render output with grouped
+    heads Conditions 4 / Actions 3 / Tasks 3; `questShown=2` shows 2 items +
+    `Show more (2 of 10)`; cap 100 shows all 10 with no button; search "cond"
+    shows 4 and no dialog ids; dialogs cap 1 shows 1, head `dlg_…` 3 and
+    `Show more (1 of 3)`; tips cap 2 shows the first two and not the third.
+
+  Breakage proofs (old static file vs new file, sources restored byte-identical
+  afterwards and git-clean):
+    - `SPAWN_GROUP_RENDER_CAP` 100 -> 50: old static 8/8 OK, new 8/9 FAIL.
+    - removed spawn group ordering sort: old static 8/8 OK, new 8/9 FAIL.
+    - OGF `shown` cap 100 -> 50: old static 8/8 OK, new 8/9 FAIL.
+  Restored sources -> new file 9/9 OK.  The old static suite passed all three
+  breakages, proving the weakness; the new one fails each.
+
+  Verification: `python3 -m py_compile` clean on the touched test;
+  `node --check` clean (no JS source touched; the two temporarily mutated
+  sources were restored and re-verified byte-identical via git); required
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> exit 0 /
+  FULL STATE SUITE GREEN: monolith guard OK (331 files, biggest 1211 =
+  pre-existing cli smoke harness), node --check clean, node tests pass (the
+  two "Failed to load ..." lines are intentional honest-degradation outputs
+  from existing tests, not failures), unittest Ran 2122, OK (skipped=4),
+  0 failed (previous baseline 2121; +1 new behavioral test method), release
+  gate green.
+  No frontend/JS source changed; all UI strings/docs English; no browser check
+  required (the behavioral test is headless Node; CSS layout remains
+  Playwright-verified per docs/AUDIT.md).  No v0.3 / M6.x work; no
+  push/tag/release.  Committed on `experimental`.
+  Refactor queue: empty (largest non-shell frontend 697 < ~700; backend max
+  668 < 900; cli/live_engine_smoke_test.py 1211 is a pre-existing CLI harness
+  outside the backend/frontend scope and already in the baseline).  Next
+  eligible target only if a file crosses ~700/900.
+  Pre-existing dirty working-tree files (backend/dialog_save_write.py and
+  tests/test_r1_dialog_save_encoding.py staged; backend/quest_logic_dialogs.py,
+  docs/RELEASE_NOTES_v0.2.md, docs/guides/REVIEW_M5.4.md,
+  frontend/modules/mod_archive_panel.js,
+  frontend/modules/quest_graph_events.js, tests/m23_mod_archive_panel_node_test.js,
+  tests/m23_quest_subtab_node_test.js, tests/test_paket_ai_prompt_panels.py
+  modified; projects/default/spawns/ and tests/m40_export_workflow.mjs
+  untracked) were present before this milestone, were not modified by it, and
+  are not in this commit.
