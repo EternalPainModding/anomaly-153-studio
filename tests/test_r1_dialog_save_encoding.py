@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
 import autosave_service as asvc  # noqa: E402
+import dialog_dxml_linker_service  # noqa: E402
 import dialog_save_write  # noqa: E402
 import project_scope  # noqa: E402
 import quest_logic_service as qls  # noqa: E402
@@ -160,6 +161,49 @@ class TestDialogSaveEncoding(unittest.TestCase):
                 res = dialog_save_write.write_dialog_bundle(files, root)
                 self.assertEqual(res.get("code"), code, res)
         self.assertEqual(list(root.rglob("*")), [], "malformed input wrote files")
+
+    def test_unverified_bundle_fails_closed_and_writes_nothing(self):
+        # The linker contract allows an unverified bundle that still carries
+        # its file map (ok=False).  save_project_dialog must refuse it and
+        # leave the project gamedata untouched instead of writing an
+        # incomplete bundle and reporting ok=True.
+        target_rel = "gamedata/configs/text/eng/st_dialogs_unverified.xml"
+        unverified = {
+            "ok": False,
+            "verified": False,
+            "code": "DIALOG_BUNDLE_UNVERIFIED",
+            "error": "Generated dialog bundle failed verification; nothing was written.",
+            "files": {target_rel: "<dialog>broken</dialog>"},
+        }
+        with patch.object(dialog_dxml_linker_service,
+                          "build_safe_dialog_bundle",
+                          return_value=unverified):
+            res = self._save([
+                {"id": "phr_0", "phrase_id": "0",
+                 "descr_text": "Hello", "descr_ru": "Privet", "next": []},
+            ])
+        self.assertFalse(res.get("ok"), res)
+        self.assertEqual(res.get("code"), "DIALOG_BUNDLE_UNVERIFIED", res)
+        self.assertFalse(res.get("dialog_bundle_ok"), res)
+        self.assertFalse((self.proj_gamedata / "configs/text/eng"
+                          / "st_dialogs_unverified.xml").exists())
+        files = [p for p in self.proj_gamedata.rglob("*") if p.is_file()]
+        self.assertEqual(files, [], f"unverified bundle written: {files}")
+
+    def test_bundle_without_file_map_fails_closed_and_writes_nothing(self):
+        # A bundle that claims ok but carries no file map is incomplete too;
+        # it must be refused without writing anything.
+        with patch.object(dialog_dxml_linker_service,
+                          "build_safe_dialog_bundle",
+                          return_value={"ok": True, "verified": True, "files": {}}):
+            res = self._save([
+                {"id": "phr_0", "phrase_id": "0",
+                 "descr_text": "Hello", "descr_ru": "Privet", "next": []},
+            ])
+        self.assertFalse(res.get("ok"), res)
+        self.assertEqual(res.get("code"), "DIALOG_BUNDLE_INVALID", res)
+        files = [p for p in self.proj_gamedata.rglob("*") if p.is_file()]
+        self.assertEqual(files, [], f"empty bundle wrote files: {files}")
 
 
 if __name__ == "__main__":

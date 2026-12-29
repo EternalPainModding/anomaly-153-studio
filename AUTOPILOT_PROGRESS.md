@@ -4303,3 +4303,51 @@ before this milestone, were not modified by it, and are not in the commit.
   untracked projects/default/spawns/ and tests/m40_export_workflow.mjs)
   were present before this milestone, were not modified by it, and are not
   in this commit.
+
+## [2026-12-29] Round R1 (endless-v02-007-inbox — R1: Resolve open review items) — completed
+
+All 40 `docs/REVIEW_INBOX.md` checkboxes were already `[x]` (the four `[ ]`
+matches in the file are prose about previous rounds, not open items), so per
+the milestone fallback the five most recent commits were audited for
+regressions/incomplete wiring.
+
+Commit-by-commit: `0d437dc` (settings-import commit/rollback helper) and
+`bcb28d8` (Project Manager heading id + F1 regression) reviewed and clean —
+the helper is wired into the live path and the new id is unique;
+`15acfea` and `6358379` are test-only strengthening with no source behaviour
+change, so no source regression exists there. The one gap was in `c2e41ae`.
+
+Finding (in `c2e41ae`, the dialog fail-closed fix): `save_project_dialog`
+called `write_dialog_bundle(bundle.files)` even when the linker returned
+`ok: False`.  The linker's unverified path still populates `files`, so an
+incomplete bundle was written to the project and the save returned
+`ok=True` with `dialog_bundle_ok=False` — the exact false-success the commit
+claimed to prevent.  Reproduced with a regression test before the fix
+(asserted `ok is False`; got `ok=True`).
+
+Fix:
+- `backend/dialog_save_write.py` (new file, 142 lines): new
+  `write_verified_dialog_bundle(bundle, target_root)` refuses an unverified
+  bundle (`ok != True`, or a missing/non-dict/empty `files` map) with
+  `DIALOG_BUNDLE_UNVERIFIED` / `DIALOG_BUNDLE_INVALID` before any write, then
+  delegates to the existing strict all-or-nothing writer.
+- `backend/quest_logic_dialogs.py` (275 lines, unchanged vs. its 277-line
+  ratchet): the save path now calls the verified-writer helper (net −1 line).
+
+Regression tests (`tests/test_r1_dialog_save_encoding.py`, 166 → 209 lines):
+`test_unverified_bundle_fails_closed_and_writes_nothing` and
+`test_bundle_without_file_map_fails_closed_and_writes_nothing` — both fail on
+the pre-fix code (false `ok=True` / partial write) and pass now; the existing
+six encoding/rollback/traversal tests still pass.
+
+Verified: `python3 -m py_compile` clean on all three touched files;
+`bash /media/Main/autopilot-jobs/verify_full_state.sh` → monolith guard OK
+(331 files, biggest 1211 = pre-existing cli harness), node --check clean,
+node tests pass, unittest **Ran 2127, OK (skipped=4, 0 failed)** (baseline
+2125; +2 new tests, 0 regressions), release gate PASS.
+
+Committed on `experimental`.  The pre-existing dirty working tree
+(mod_archive_panel.js, quest_graph_events.js, their m23 tests, the M5.4 doc
+updates, untracked m40/spawns artifacts) was left untouched as before; this
+commit contains only the audit fix, its helper and the regression tests.
+No push, tag, or GitHub Release; no v0.3 / M6.x work.
