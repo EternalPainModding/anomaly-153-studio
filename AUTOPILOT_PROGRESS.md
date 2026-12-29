@@ -3799,3 +3799,79 @@ frontend `quest_graph_inspector_quest.js` 697 / `studio_quest_wire.js` 693
   `spawn_data_service.py` 668); if a round still needs a refactor target
   above ~700, the fallback is to strengthen the weakest test file.  One
   file per round; this round was `play_in_engine.py` 706.
+
+
+## [2026-12-29] Round R1 (endless-v02-029-ux — R1: End-to-end workflow polish)
+
+Subsystem: World-tab (Tab 2) spawn editing / live auto-save / persistence,
+reached through the inspector fields, the Auto-Save checkbox, the Save
+button, undo/redo and the export pre-flight.  New E2E:
+`tests/m39_world_autosave_workflow.mjs`.
+
+Genuine gap found by adversarial browser probing (before fix):
+1. Live auto-save was silently dead.  `triggerAutoSaveSpawns()` guarded on
+   `window.levelLoading` / `window.loadedLevelName`, which are never
+   assigned (the level-load path owns `map_viewport_state_core.js`; the
+   sibling `saveCurrentSpawns` had already been moved to those getters in
+   an earlier round).  With Auto-Save checked and a level loaded, every
+   inspector edit set the transient "Live Auto-Save..." status and then
+   never fired `/api/save_spawns`; the edit stayed memory-only and was
+   lost on reload.  Proven in Chromium: 0 save requests after the 450 ms
+   debounce, status stuck on the transient marker.
+2. E2E fixture root cause exposed by the now-live auto-save: the synthetic
+   `tests/fixtures/e2e_anomaly` spawns used GVID 1 / LV 42, which
+   `index/game_graph_gvids.json` attributes to `k00_marsh`, not
+   `l01_escape`, and `write_level_spawn` truncated the graph-point CSE so
+   its GVID/LV were zeroed (GVID 0).  Once the auto-save wrote the full
+   spawn list as an override script, the export pre-flight correctly
+   blocked on those cross-level GVIDs (3 errors) and the m51 MO2 zip
+   workflow failed.  This was fixture data, not a Studio regression.
+
+Fix (strict behaviour change only for the broken path; valid flows
+unchanged):
+- `frontend/modules/map_viewport_inspector.js`: guard now reads the module
+  state getters (`getLevelLoading` / `getLoadedLevelName`) already imported
+  and used by `saveCurrentSpawns`; file size unchanged at 314 lines (no
+  growth, no new source file).
+- `tests/m39_world_autosave_workflow.mjs` (new, 175 lines): real Chromium
+  workflow — open World, wait for a real level load, select spawn 0, edit
+  its Y through the inspector, assert `/api/save_spawns` fires and the
+  payload/status carry the edit, reload the app, and assert the edited Y
+  persisted.  Snapshots/restores `projects/default/spawns` and
+  `projects/default/autosave` so the run leaves no artifacts.
+- `tests/m2_map_spawn_save_guard_node_test.js`: +5 checks for the live
+  auto-save guard (fires when loaded/current/on; blocked while loading,
+  on level mismatch, and when the checkbox is off).  18/18 pass.
+- `tests/lib/e2e_game_fixture_bytes.py`: synthetic spawns/changer target
+  now use the real `l01_escape` (GVID 362 / LV 20328) and `l02_garbage`
+  (641 / 186053) vertices from `index/game_graph_gvids.json`, and
+  `write_level_spawn` writes a full valid graph point instead of a
+  truncated one.  The fixture parses and the pre-flight passes 4/4.
+
+Tests / verification:
+- Regression proof: with the one-line guard reverted, m39 fails 4 checks
+  (0 save requests, no persistence); with the fix it passes 9/9.
+- `node tests/m2_map_spawn_save_guard_node_test.js` → 18 passed, 0 failed.
+- `node tests/m39_world_autosave_workflow.mjs` → 9/9 PASS, 0 failures.
+- `python3 -m unittest tests.test_e2e_game_fixture` → 2/2 OK.
+- `node tests/m51_responsive_matrix.mjs` → 7/7 resolutions, ok true,
+  failures 0 (includes gizmo/shortcuts, pre-flight, MO2 zip, LTX, quest
+  validation at 720p–32:9; after the fixture/cache cleanup).
+- `python3 -m unittest discover -s tests` → 2088 OK (skipped=4).
+- `python3 cli/release_gate_check.py` → [STAGE 1 PASS].
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+  FULL STATE SUITE GREEN (guard OK, node --check clean, node tests pass,
+  unittest 2088 OK, release gate green).
+- Legacy `studio-browser-check`: 0 page/console/HTTP errors, 5/6 tabs
+  clickable; the "2. World" tab still exceeds its fixed 30 s cold
+  software-rendered load timeout (pre-existing environmental limitation
+  documented since round 015-ux; the m51 matrix uses the robust
+  click/wait helpers and passes 7/7).  No UI screenshots were opened
+  (text-only round).
+
+Ratchet: app file unchanged in size; new test 175 lines (<450);
+monolith guard OK (319 files, biggest 1211 = pre-existing cli harness).
+No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`.
+Pre-existing dirty working-tree files (`frontend/modules/quest_graph_inspector_tips.js`
+one-line deletion, untracked `projects/mod_1798489486/`) were present
+before this milestone, were not modified by it, and are not in the commit.
