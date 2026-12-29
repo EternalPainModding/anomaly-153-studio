@@ -19,6 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
 import cache_registry  # noqa: E402
+import config_index_mount as mount  # noqa: E402
 import config_index_service as cfg  # noqa: E402
 import spawn_data_service  # noqa: E402
 import v010_core_service as v010  # noqa: E402
@@ -177,8 +178,8 @@ class TestConfigIndexOverrides(unittest.TestCase):
             setattr(obj, name, value)
             self.addCleanup(setattr, obj, name, old)
 
-        patch(cfg, "_project_ltx_overrides", lambda: overrides)
-        patch(cfg, "_project_gamedata", lambda: project)
+        patch(mount, "_project_ltx_overrides", lambda: overrides)
+        patch(mount, "_project_gamedata", lambda: project)
         import db0_vfs
 
         class FakeVfs:

@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT))
 
 import autosave_service as asvc  # noqa: E402
+import config_index_mount as ci_mount  # noqa: E402
 import config_index_service as ci  # noqa: E402
 import db0_vfs  # noqa: E402
 import db0_vfs_core  # noqa: E402
@@ -80,9 +81,9 @@ class TestConfigIndexFreshness(IsolatedProjectTestCase):
         (self.proj_gd / "configs" / "existing.ltx").write_text(
             "[existing_section]\nx = 1\n", encoding="cp1251")
         self.vfs = _FakeVfs()
-        self.patch(ci, "_active_project_dir",
+        self.patch(ci_mount, "_active_project_dir",
                    lambda: self.root / "projects" / "default")
-        self.patch(ci, "_project_ltx_overrides", lambda: None)
+        self.patch(ci_mount, "_project_ltx_overrides", lambda: None)
         self.patch(db0_vfs, "get_global_vfs", lambda: self.vfs)
         self.patch(project_scope, "active_project_id", lambda: "default")
         self.patch(asvc, "_persist_autosave", lambda *a, **k: None)
@@ -232,8 +233,8 @@ class TestVfsSnapshotConcurrency(unittest.TestCase):
                 return vfs.read_bytes(key)
 
         with tempfile.TemporaryDirectory() as tmp, \
-             mock.patch.object(ci, "_active_project_dir", return_value=None), \
-             mock.patch.object(ci, "_project_ltx_overrides", return_value=None), \
+             mock.patch.object(ci_mount, "_active_project_dir", return_value=None), \
+             mock.patch.object(ci_mount, "_project_ltx_overrides", return_value=None), \
              mock.patch.object(db0_vfs, "get_global_vfs",
                                return_value=_Wrapped()):
             ci.clear_cache()
