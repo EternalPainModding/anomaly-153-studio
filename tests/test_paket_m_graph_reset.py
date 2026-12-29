@@ -233,7 +233,8 @@ class FrontendWiringTests(unittest.TestCase):
     def test_custom_graph_selectable(self):
         ov = (ROOT / "frontend" / "modules" / "quest_graph_overview.js"
               ).read_text(encoding="utf-8")
-        self.assertIn('<option value="custom">Custom graph', ov)
+        self.assertIn('<option value="custom" title="Custom graph (your own nodes, no campaign)">Custom graph (no campaign)</option>', ov)
+        self.assertIn("Custom graph (your own nodes, no campaign)", ov)
         self.assertIn("loadCustomGraph", self.js)
         self.assertIn('e.target.value === "custom"', self.js)
 

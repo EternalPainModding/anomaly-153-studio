@@ -90,14 +90,14 @@ function inject3DPlacementBar() {
             <strong style="color:#8ab8b8;">${tr("place_bar_title")}</strong>
             <span style="font-size:10px;color:#7d8a5f;font-family:monospace;">SDK 0.7 OGF + Raycast</span>
           </div>
-          <select id="selPlacePreset" class="search-box" style="width:100%;padding:4px 6px;font-size:11px;">
-            <option value="quest_case_01|dynamics/equipments/quest/box_black.ogf|item">Quest Box: Supply Case (quest_case_01)</option>
-            <option value="device_pda_1|dynamics/devices/dev_pda/dev_pda.ogf|item">Quest PDA: Stalker PDA (device_pda_1)</option>
-            <option value="stalker_sim_ecolog|actors/stalker_ecologist/stalker_ecolog.ogf|npc">NPC: Ecolog Stalker (stalker_sim_ecolog)</option>
-            <option value="sim_default_duty_2|actors/stalker_dolg/stalker_dolg_2.ogf|npc">NPC: Duty Veteran (sim_default_duty_2)</option>
-            <option value="wpn_ak74|dynamics/weapons/wpn_ak74/wpn_ak74.ogf|weapon">Weapon: AK-74 (wpn_ak74)</option>
-            <option value="af_medusa|dynamics/artefacts/af_medusa.ogf|artefact">Artefact: Jellyfish (af_medusa)</option>
-            <option value="inv_backpack|dynamics/equipments/sumka1.ogf|stash">Stash: Backpack (inv_backpack)</option>
+          <select id="selPlacePreset" class="search-box" style="width:100%;padding:4px 6px;font-size:11px;" title="Quest Box: Supply Case (quest_case_01)">
+            <option value="quest_case_01|dynamics/equipments/quest/box_black.ogf|item" title="Quest Box: Supply Case (quest_case_01)">Supply Case (quest_case_01)</option>
+            <option value="device_pda_1|dynamics/devices/dev_pda/dev_pda.ogf|item" title="Quest PDA: Stalker PDA (device_pda_1)">Stalker PDA (device_pda_1)</option>
+            <option value="stalker_sim_ecolog|actors/stalker_ecologist/stalker_ecolog.ogf|npc" title="NPC: Ecolog Stalker (stalker_sim_ecolog)">Ecolog Stalker</option>
+            <option value="sim_default_duty_2|actors/stalker_dolg/stalker_dolg_2.ogf|npc" title="NPC: Duty Veteran (sim_default_duty_2)">Duty Veteran</option>
+            <option value="wpn_ak74|dynamics/weapons/wpn_ak74/wpn_ak74.ogf|weapon" title="Weapon: AK-74 (wpn_ak74)">AK-74</option>
+            <option value="af_medusa|dynamics/artefacts/af_medusa.ogf|artefact" title="Artefact: Jellyfish (af_medusa)">Jellyfish</option>
+            <option value="inv_backpack|dynamics/equipments/sumka1.ogf|stash" title="Stash: Backpack (inv_backpack)">Backpack</option>
           </select>
           <button class="btn" id="btnInteractivePlace3D" style="padding:5px 8px;font-size:11px;border-color:#7d8a5f;color:#7d8a5f;font-weight:600;">Click-to-Place on Terrain (R)</button>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
@@ -226,7 +226,7 @@ function inject3DPlacementBar() {
     const [, mesh] = val.split("|");
     const topSel = document.getElementById("placePresetSelect");
     if (topSel) topSel.value = "";
-    if (mesh) window.ensureGhostMeshLoaded(mesh);
+    if (mesh) window.ensureGhostMeshLoaded(mesh); ev.target.title = ev.target.selectedOptions[0]?.title || ev.target.value;
   });
 
   document.getElementById("placePresetSelect")?.addEventListener("change", (ev) => {
@@ -241,7 +241,7 @@ function inject3DPlacementBar() {
         }
       }
       const [, mesh] = mapped.split("|");
-      if (mesh) window.ensureGhostMeshLoaded(mesh.replace(/\//g, "\\"));
+      if (mesh) window.ensureGhostMeshLoaded(mesh.replace(/\//g, "\\")); if (sel) sel.title = sel.selectedOptions[0]?.title || sel.value;
     }
   });
 

@@ -82,7 +82,7 @@ function wireQuestTabEvents() {
   document.getElementById("qCampaignSelect")?.addEventListener("change", (e) => {
     // Paket M: "custom" is the author's own graph, not a campaign file.
     if (e.target.value === "custom") loadCustomGraph();
-    else if (e.target.value) loadCampaignGraph(e.target.value);
+    else if (e.target.value) loadCampaignGraph(e.target.value); e.target.title = e.target.selectedOptions[0]?.title || e.target.selectedOptions[0]?.textContent || "";
   });
 
   document.getElementById("btnResetGraph")?.addEventListener("click", () => {

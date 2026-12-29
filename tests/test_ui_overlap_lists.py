@@ -29,7 +29,7 @@ class HeaderOverlapTest(unittest.TestCase):
     def test_grid_areas_two_rows_narrow(self):
         self.assertIn('grid-template-areas:"brand nav actions"', CSS)
         self.assertIn('"brand actions" "nav nav"', CSS)
-        self.assertIn("@media (max-width:1400px)", CSS)
+        self.assertIn("@media (max-width:1800px)", CSS)
 
     def test_project_ellipsis_export_primary(self):
         self.assertIn("#btnV010ProjectMgr{max-width:210px", CSS)
