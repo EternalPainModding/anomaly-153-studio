@@ -173,7 +173,7 @@ export function createStudioProjectManager(opts = {}) {
           <div style="background:#1d2123;border:1px solid #303438;border-radius:2px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0;">
             <div style="display:flex;flex-direction:column;gap:8px;min-width:0;">
               <div style="min-width:0;">
-                <div style="font-size:12px;font-weight:700;color:#a9b287;">In-Game ALife Lua Spawn Script Generator</div>
+                <div id="lblLuaSpawnTitle" style="font-size:12px;font-weight:700;color:#a9b287;">In-Game ALife Lua Spawn Script Generator</div>
                 <code id="lblLuaScriptRelPath" style="font-size:10.5px;color:#a3a49b;overflow-wrap:anywhere;">${breakablePath(luaInfo.script_rel || "gamedata/scripts/mod_studio_spawns_default.script")} (${luaInfo.entity_count || 0} entities)</code>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">

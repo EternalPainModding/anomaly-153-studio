@@ -175,12 +175,10 @@ async function main() {
         `right pane is ${Math.round(geom.rightWidth)}px wide (expected >= 400)`);
       assert.ok(geom.leftWidth >= 400,
         `left pane is ${Math.round(geom.leftWidth)}px wide (expected >= 400)`);
-      assert.ok(geom.pathWidth >= 240,
-        `script path is squeezed to ${Math.round(geom.pathWidth)}px (expected >= 240)`);
-      assert.ok(await lineCount(page, "#lblLuaScriptRelPath") <= 2,
-        "script path wraps into more than two lines");
-      assert.ok(await lineCount(page, "#v010ProjectModal code") <= 2,
-        "Project ID wraps into more than two lines");
+      assert.ok(geom.pathWidth >= 240, `script path is squeezed to ${Math.round(geom.pathWidth)}px (expected >= 240)`);
+      assert.ok(await lineCount(page, "#lblLuaScriptRelPath") <= 2, "script path wraps into more than two lines");
+      assert.ok(await lineCount(page, "#v010ProjectModal code") <= 2, "Project ID wraps into more than two lines");
+      assert.ok(await lineCount(page, "#lblLuaSpawnTitle") <= 2, "Lua spawn heading wraps into more than two lines");
       assert.ok(geom.previewTop !== null && geom.previewTop >= geom.dialogTop - 1,
         "Lua preview starts above the modal dialog");
       assert.ok(geom.previewBottom !== null && geom.previewBottom <= geom.dialogBottom + 1,
