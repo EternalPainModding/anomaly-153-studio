@@ -11,6 +11,7 @@ that a representable cp1251/Latin payload still exports.
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import sys
 import tempfile
@@ -121,6 +122,39 @@ class TestModdbZipCustomLtxEncoding(unittest.TestCase):
         self.assertIsNotNone(err)
         self.assertEqual(err["code"], "EXPORT_ENCODING_NOT_REPRESENTABLE")
         self.assertIn("st_anomaly_studio_custom.xml", err["error"])
+
+    def test_full_export_refuses_unencodable_scoped_string_and_writes_no_zip(self):
+        # Wiring proof: the real build_moddb_addon_zip path must refuse when
+        # a *scoped* string table (read from the overrides store, not the
+        # caller-supplied compiled_ltx) contains a cp1251-unrepresentable
+        # character, and must not write/replace any archive.  The helper
+        # test above only proves the encoding helper; this drives the export.
+        with tempfile.TemporaryDirectory(prefix="anomaly_moddb_scoped_") as td:
+            tmp = pathlib.Path(td)
+            root, index = tmp / "root", tmp / "root" / "index"
+            index.mkdir(parents=True)
+            (index / "quests_custom_overrides.json").write_text(
+                json.dumps({
+                    "strings": {
+                        "st_ok": {"eng": "Hello", "rus": "Привет"},
+                        "st_emoji": {"eng": "Hello",
+                                     "rus": "Привет \U0001F600"},
+                    },
+                    "string_projects": {
+                        "st_ok": "default",
+                        "st_emoji": "default",
+                    },
+                    "tasks": {},
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            res = _export(root, index, self._payload(
+                "[q_ok]\ntitle = st_q_title\n"))
+            self.assertFalse(res.get("ok"), msg=res)
+            self.assertEqual(
+                res.get("code"), "EXPORT_ENCODING_NOT_REPRESENTABLE")
+            self.assertNotIn("zip_path", res)
+            self.assertEqual(list((root / "exports").glob("*.zip")), [])
 
     def test_scoped_string_table_helper_keeps_representable_text(self):
         entries, err = moddb_zip_encoding.build_scoped_string_tables({

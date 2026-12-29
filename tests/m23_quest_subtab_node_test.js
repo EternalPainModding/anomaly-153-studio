@@ -331,6 +331,52 @@ check("ensureMapCameraBookmarks prefers a global factory override with live stor
   delete win.studioCameraBookmarks;
 });
 
+check("Export Selected Quest with no selection refuses instead of exporting nodes[0]", async () => {
+  const { state } = await setupQuestTab();
+  state.selectedQuestNode = null;
+  state.currentGraph = { nodes: [{ id: "node_a" }, { id: "node_b" }], edges: [], campaign: "" };
+  let calls = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (...args) => { calls += 1; return origFetch(...args); };
+  let toast = "";
+  const origToast = win.showStudioToast;
+  win.showStudioToast = (msg) => { toast = String(msg); };
+  let result;
+  try {
+    result = await win.exportSingleQuestMo2Zip();
+  } finally {
+    globalThis.fetch = origFetch;
+    win.showStudioToast = origToast;
+  }
+  assert.strictEqual(result, null, "no-selection export must return null");
+  assert.strictEqual(calls, 0, "no export request without a selection");
+  assert.ok(/Please select a quest node first/i.test(toast), `toast: ${toast}`);
+});
+
+check("Export Selected Quest with a selection opens the panel for that node (not nodes[0])", async () => {
+  const { state } = await setupQuestTab();
+  const node = { id: "selected_quest", title_en: "Selected" };
+  state.selectedQuestNode = node;
+  state.currentGraph = { nodes: [{ id: "other_first" }, node], edges: [], campaign: "" };
+  let opened = null;
+  win.openSingleQuestExportPanel = (opts) => { opened = opts; return true; };
+  win.location = { search: "" };
+  let calls = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (...args) => { calls += 1; return origFetch(...args); };
+  let result;
+  try {
+    result = await win.exportSingleQuestMo2Zip();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+  assert.ok(result && result.panel, "selected export should open the panel");
+  assert.ok(opened, "panel opener must be called");
+  assert.strictEqual(opened.questId, "selected_quest",
+    "must export the selected node, not the first graph node");
+  assert.strictEqual(calls, 0, "panel path makes no direct export request");
+});
+
 chain.then(() => {
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed === 0) console.log("QUEST_SUBTAB_NODE_TESTS_PASS");

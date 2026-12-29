@@ -283,6 +283,25 @@ class Db0ExportCommitRefusalTests(unittest.TestCase):
             self.assertFalse((root / "projects" / "proj" / "gamedata").exists())
             self.assertFalse((root / "exports" / "out.db0").exists())
 
+    def test_commit_refuses_with_real_packer_on_unencodable_staging_name(self):
+        # Wiring proof: the real db0 packer must be what commit_and_deploy
+        # calls, so a staging tree with an unencodable name must refuse the
+        # whole commit/deploy (no mock of the packer in this path).
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ctx = self._ctx(root)
+            (root / "staging" / "configs").mkdir(parents=True)
+            (root / "staging" / "configs" / "good.ltx").write_bytes(b"[x]\n")
+            (root / "staging" / "configs" / "bad_\U0001F600.ltx").write_bytes(b"[y]\n")
+            res = export_db0_commit.commit_and_deploy(ctx)
+            self.assertFalse(res.get("ok"), res)
+            self.assertEqual(res.get("code"), DB0_NAME_NOT_REPRESENTABLE)
+            self.assertEqual(res.get("http_status"), 400)
+            self.assertIn("nothing was written", res.get("error", ""))
+            # No project gamedata commit and no exports archive.
+            self.assertFalse((root / "projects" / "proj" / "gamedata").exists())
+            self.assertFalse((root / "exports" / "out.db0").exists())
+
     def test_commit_still_commits_when_pack_succeeds(self):
         # Control: the guard must not break the happy path (real pack).
         with tempfile.TemporaryDirectory() as td:

@@ -118,14 +118,13 @@ export function createStudioModArchivePanel(opts = {}) {
       els.name && els.name.value,
       els.version && els.version.value,
       els.author && els.author.value);
-    if (v.ok) {
-      els.preview.textContent =
-        `Will write exports/${v.zipFilename}`
+    const text = v.ok
+      ? `Will write exports/${v.zipFilename}`
         + (v.sanitized ? " (name/version sanitized to this form)" : "")
-        + (v.authorDefaulted ? " -- author empty, backend default author is used" : "");
-    } else {
-      els.preview.textContent = v.error;
-    }
+        + (v.authorDefaulted ? " -- author empty, backend default author is used" : "")
+      : v.error;
+    els.preview.textContent = text;
+    if (els.exportBtn) els.exportBtn.disabled = !v.ok;
   }
 
   function closePanel() {
@@ -214,7 +213,7 @@ export function createStudioModArchivePanel(opts = {}) {
         showToast(`Mod archive export failed: ${(err && err.message) || err}`, true);
       }
     } finally {
-      if (els.exportBtn) els.exportBtn.disabled = false;
+      if (els.exportBtn) refreshPreview();
     }
   }
 
