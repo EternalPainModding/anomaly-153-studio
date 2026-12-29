@@ -48,8 +48,11 @@ class TestHistoryPanelWiring(unittest.TestCase):
 
     def test_click_jumps_and_partial_is_reported(self):
         self.assertIn("global.jumpStudioHistory(direction, steps)", self.hist)
-        self.assertIn("window.jumpStudioHistory = async function", self.v010)
-        self.assertIn("stopped after ${res.applied}/${res.requested} steps", self.v010)
+        # R1: the jump wiring lives in frontend/modules/studio_v010_history.js.
+        history = read("modules/studio_v010_history.js")
+        self.assertIn("window.jumpStudioHistory = async function", history)
+        self.assertIn("stopped after ${res.applied}/${res.requested} steps", history)
+        self.assertNotIn("window.jumpStudioHistory = async function", self.v010)
         self.assertIn("jump,", self.hist)  # core exposes jump()
 
     def test_shortcuts_tab_documents_undo_redo(self):

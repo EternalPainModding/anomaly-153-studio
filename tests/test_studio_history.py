@@ -68,13 +68,15 @@ class TestHistoryWiring(unittest.TestCase):
 
     def test_all_worlds_record_into_one_history(self):
         # spawn snapshots (index); static level visuals are inspect-only,
-        # graph snapshots (pro tabs), placed-object commands (v010 + pro tabs)
+        # graph snapshots (pro tabs), placed-object commands (R1 history
+        # module + pro tabs)
         self.assertIn('kind: \'spawn\'', self.state)
-        # Static-visual guard now lives in the extracted static_level_visual
-        # module; map_viewport delegates to staticVisual.getSelectedStaticVisual.
-        self.assertIn("staticVisual.getSelectedStaticVisual?.().proxyGroup", self.state)
+        # Static-visual guard is null-safe in the extracted inspector module:
+        # map_viewport_inspector.js returns early when no static proxy exists.
+        self.assertIn("staticVisual.getSelectedStaticVisual?.()?.proxyGroup", self.state)
         self.assertIn('kind: "graph"', read("modules/quest_graph_persistence.js"))
-        self.assertIn('kind: "placed"', self.v010)
+        self.assertIn('kind: "placed"', read("modules/studio_v010_history.js"))
+        self.assertNotIn("window.recordPlacedObjectHistory = function", self.v010)
         self.assertGreaterEqual(
             read("modules/quest_graph_events.js").count("recordPlacedObjectHistory")
             + read("modules/quest_graph_inspector_quest.js").count("recordPlacedObjectHistory"),

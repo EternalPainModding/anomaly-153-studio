@@ -108,7 +108,7 @@
       <!-- GROUP: View — geometry & entity layer visibility -->
       <div class="tgroup" data-group="view" style="position:relative;display:inline-flex;align-items:center;gap:4px;">
         <button class="btn" id="btnToggleLayerMenu" onclick="window.toggleStudioMenu?.('layerDropdownMenu')" title="Toggle visible 3D layers (Shortcut: V)">Layers & Visibility</button>
-        <div id="layerDropdownMenu" class="studio-popover" style="display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:120;background:rgba(32,35,38,0.98);border:1px solid var(--accent);border-radius:6px;padding:10px 12px;grid-template-columns:1fr 1fr;gap:7px 14px;min-width:340px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
+        <div id="layerDropdownMenu" class="studio-popover" style="display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:120;background:rgba(32,35,38,0.98);border:1px solid var(--accent);border-radius:2px;padding:10px 12px;grid-template-columns:1fr 1fr;gap:7px 14px;min-width:340px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
           <label><input type="checkbox" id="chkTerrain" checked onchange="toggleMapLayers()" /> <span data-i18n="lbl_terrain">Terrain & Roads</span></label>
           <label><input type="checkbox" id="chkBuildings" checked onchange="toggleMapLayers()" /> <span data-i18n="lbl_buildings">Buildings & Props</span></label>
           <label><input type="checkbox" id="chkWater" checked onchange="toggleMapLayers()" /> <span data-i18n="lbl_water">Water Surfaces</span></label>
@@ -139,7 +139,7 @@
       <!-- GROUP: Snap — grid step, CFORM ground, normal align, AI-node snap, axis lock, gizmo space -->
       <div class="tgroup" data-group="snap" style="position:relative;display:inline-flex;align-items:center;gap:4px;">
         <button class="btn" id="btnSnapPopover" aria-expanded="false" onclick="window.toggleStudioMenu?.('snapDropdownMenu')" title="Snap settings (Shortcut: G / N)">Snap ▾</button>
-        <div id="snapDropdownMenu" class="studio-popover" style="display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:120;background:rgba(32,35,38,0.98);border:1px solid var(--accent);border-radius:6px;padding:10px 12px;grid-template-columns:1fr 1fr;gap:7px 14px;min-width:300px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
+        <div id="snapDropdownMenu" class="studio-popover" style="display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:120;background:rgba(32,35,38,0.98);border:1px solid var(--accent);border-radius:2px;padding:10px 12px;grid-template-columns:1fr 1fr;gap:7px 14px;min-width:300px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
           <select id="gridSnapSelect" style="width:100%;padding:4px 6px;font-size:11px;" onchange="applyGridSnap(this.value)" title="Grid & Angle Snap">
             <option value="off" data-i18n="snap_off">Snap: Off</option>
             <option value="0.5" data-i18n="snap_05" selected>0.5m / 15°</option>
@@ -147,10 +147,10 @@
             <option value="15deg" data-i18n="snap_15deg">15°</option>
           </select>
           <button class="btn" onclick="snapSelectedSpawnToGround()" style="width:100%;" title="Shortcut: G — Snaps the selected spawn onto ground collision" data-i18n="btn_snap_ground">Ground (G)</button>
-          <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#303438;padding:3px 7px;border:1px solid var(--border);border-radius:4px;width:100%;box-sizing:border-box;" title="X-Ray SDK Normal Alignment: Automatically aligns the object to the surface normal when dragging/snapping (Key N)">
+          <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#303438;padding:3px 7px;border:1px solid var(--border);border-radius:2px;width:100%;box-sizing:border-box;" title="X-Ray SDK Normal Alignment: Automatically aligns the object to the surface normal when dragging/snapping (Key N)">
             <input type="checkbox" id="chkSdkNormalAlign" /> Normal-Snap (N)
           </label>
-          <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#303438;padding:3px 7px;border:1px solid var(--border);border-radius:4px;width:100%;box-sizing:border-box;" title="AI-Node Snap: with Ground (G), the selected placed object/spawn moves onto the nearest real AI navmesh node (level.ai, max 10m away) instead of a grid. Needs a mounted level.ai; without one nothing moves and an error is shown. While gizmo-dragging it only ground-snaps the height.">
+          <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;background:#303438;padding:3px 7px;border:1px solid var(--border);border-radius:2px;width:100%;box-sizing:border-box;" title="AI-Node Snap: with Ground (G), the selected placed object/spawn moves onto the nearest real AI navmesh node (level.ai, max 10m away) instead of a grid. Needs a mounted level.ai; without one nothing moves and an error is shown. While gizmo-dragging it only ground-snaps the height.">
             <input type="checkbox" id="chkSdkVertexSnap" /> AI-Node Snap (G)
           </label>
           <select id="sdkAxisLockSelect" style="width:100%;padding:4px 6px;font-size:11px;" onchange="applySdkAxisLock(this.value)" title="X-Ray SDK 0.7 Axis Constraint (X / Y / Z / ZX Plane / XYZ)">
@@ -173,7 +173,7 @@
         <button class="btn" id="btnCameraFocus" onclick="window.focusStudioSelection?.()" title="Shortcut: F — Frame the current selection in the viewport">Focus (F)</button>
         <button class="btn" onclick="resetCamera()" title="Shortcut: Home — Reset camera" data-i18n="btn_reset_cam">Reset (Home)</button>
         <button class="btn" id="btnCameraBookmarks" onclick="window.toggleStudioMenu?.('cameraBookmarksMenu')" title="Camera bookmarks: save current view, apply a saved view, delete">Bookmarks ▾</button>
-        <div id="cameraBookmarksMenu" class="studio-popover" style="display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:120;background:rgba(32,35,38,0.98);border:1px solid var(--accent);border-radius:6px;padding:10px 12px;min-width:240px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
+        <div id="cameraBookmarksMenu" class="studio-popover" style="display:none;position:absolute;top:calc(100% + 6px);left:0;z-index:120;background:rgba(32,35,38,0.98);border:1px solid var(--accent);border-radius:2px;padding:10px 12px;min-width:240px;box-shadow:0 10px 28px rgba(0,0,0,0.8);">
           <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;" id="cameraBookmarksStatus">Loading bookmarks…</div>
           <div id="cameraBookmarksList" style="display:flex;flex-direction:column;gap:4px;"></div>
           <div style="margin-top:8px;border-top:1px solid #42474a;padding-top:6px;">
@@ -192,7 +192,7 @@
         <button class="btn" onclick="typeof window.toggleShortcutsModal === 'function' ? window.toggleShortcutsModal() : null" title="Shortcut: ? — Open the shortcuts handbook">Shortcuts (?)</button>
       </div>
     </div>
-    <div id="hoverTooltip" style="position:fixed;display:none;pointer-events:none;z-index:999;background:rgba(32,35,38,0.95);border:1px solid var(--accent);color:var(--text);padding:6px 10px;border-radius:5px;font-size:11px;box-shadow:0 4px 12px rgba(0,0,0,0.5);"></div>
+    <div id="hoverTooltip" style="position:fixed;display:none;pointer-events:none;z-index:999;background:rgba(32,35,38,0.95);border:1px solid var(--accent);color:var(--text);padding:6px 10px;border-radius:2px;font-size:11px;box-shadow:0 4px 12px rgba(0,0,0,0.5);"></div>
     <div id="mapCanvas" style="flex:1; width:100%; height:100%; position:relative;"></div>
     <div class="hud-overlay" id="fpsOverlay" title="Measured editor frame rate (requestAnimationFrame, updated twice per second). Capped by your display refresh rate / vsync." style="left:auto;right:12px;">FPS: --</div>
   </div>
@@ -228,7 +228,7 @@
         <div id="pickSubtitle" style="font-size:11px;color:var(--text-muted);margin-top:2px;">Spawns, 3D models, patrol points, AI NavMesh, or buildings/terrain</div>
         <details id="pickDeepDetails" style="margin-top:6px;font-size:11px;color:var(--text-muted);">
           <summary style="cursor:pointer;color:var(--accent);font-weight:600;">Technical Engine Details (Deep Info)</summary>
-          <div id="pickDeepBody" style="margin-top:6px;padding:6px;background:#202326;border-radius:4px;font-family:monospace;white-space:pre-wrap;font-size:11px;">Nothing selected yet.</div>
+          <div id="pickDeepBody" style="margin-top:6px;padding:6px;background:#202326;border-radius:2px;font-family:monospace;white-space:pre-wrap;font-size:11px;">Nothing selected yet.</div>
         </details>
       </div>
 
@@ -283,7 +283,7 @@
       </div>
 
       <!-- Inspector empty state — shown when nothing is selected (M3.2 §5.2). -->
-      <div id="inspectorEmptyState" style="display:none; padding:14px 10px; color:var(--text-muted); font-size:12px; text-align:center; background:#23272a; border-radius:6px; margin:8px 0;">
+      <div id="inspectorEmptyState" style="display:none; padding:14px 10px; color:var(--text-muted); font-size:12px; text-align:center; background:#23272a; border-radius:2px; margin:8px 0;">
         <div style="color:var(--accent-green); font-weight:700; font-size:13px; margin-bottom:4px;">No selection</div>
         <div style="font-size:11px;">Click an object in the 3D viewport to inspect its identity, transform, and AI node ids.</div>
       </div>
@@ -367,7 +367,7 @@
     </div>
     <div id="exportPaneLog" class="stat-card" style="padding:14px; display:flex; flex-direction:column; min-height:0; overflow:hidden;">
       <h2 style="color:var(--accent); margin:0 0 8px; font-size:15px;">Build log</h2>
-      <pre id="packResultLog" style="flex:1; margin:0; background:#1d2123; padding:12px; border-radius:4px; border:1px solid var(--border); font-size:12px; white-space:pre-wrap; overflow:auto; min-height:120px;">Ready. Run pre-flight, then build a .db0 archive or MO2-ready .zip from the right pane.</pre>
+      <pre id="packResultLog" style="flex:1; margin:0; background:#1d2123; padding:12px; border-radius:2px; border:1px solid var(--border); font-size:12px; white-space:pre-wrap; overflow:auto; min-height:120px;">Ready. Run pre-flight, then build a .db0 archive or MO2-ready .zip from the right pane.</pre>
     </div>
     <div id="exportPanePack" class="stat-card" style="padding:14px; display:flex; flex-direction:column; gap:10px; min-height:0; overflow-y:auto;">
       <h2 style="color:var(--accent); margin:0 0 4px; font-size:15px;" data-i18n="packer_title">Pack &amp; deploy</h2>
@@ -457,6 +457,10 @@
   <script type="module" src="/modules/studio_segment_nav_core.js?v=m23_slice_seg_8"></script>
   <script type="module" src="/studio_segment_nav.js?v=20261026_clean2"></script>
   <script type="module" src="/modules/placement_3d_workspace.js?v=m23_slice_29"></script>
+  <script type="module" src="/modules/studio_v010_ui.js?v=r1_split"></script>
+  <script type="module" src="/modules/studio_v010_history.js?v=r1_split"></script>
+  <script type="module" src="/modules/studio_v010_project_badge.js?v=r1_split"></script>
+  <script type="module" src="/modules/studio_v010_qa.js?v=r1_split"></script>
   <script src="/studio_v010_alpha.js?v=20261026_luaplacer_v2"></script>
   <script src="/studio_redesign.js"></script>
 </body>

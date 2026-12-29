@@ -207,7 +207,10 @@ class TestWiringPins(unittest.TestCase):
 
     def test_seed_and_texture_failures_speak(self):
         v010 = read_v010_alpha_js()
-        self.assertIn("Undo history could not be loaded", v010)
+        # R1: the undo-seed failure toast lives in the history module.
+        history = read("modules/studio_v010_history.js")
+        self.assertIn("Undo history could not be loaded", history)
+        self.assertNotIn("Undo history could not be loaded", v010)
         # Texture-failure honesty lives in the progress tracker (one toast per
         # load, gated on the first failure) and the geom-atlas loader.
         progress = (ROOT / "frontend" / "modules" / "map_viewport_level_progress.js"

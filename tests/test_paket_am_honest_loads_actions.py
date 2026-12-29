@@ -218,9 +218,13 @@ class TestWiringPins(unittest.TestCase):
         DIR = read("modules/dir_picker.js")
         PM = read("modules/project_manager.js")
         PA = read("modules/project_actions.js")
-        # Honest error strings that stayed inline in v010.
+        UI = read("modules/studio_v010_ui.js")
+        BADGE = read("modules/studio_v010_project_badge.js")
+        # R1: the language-save and badge honesty strings moved with their
+        # modules; v010 keeps only thin delegates.
         for needle in ("saving it failed", "Project: ?", "may be stale"):
-            self.assertIn(needle, v010)
+            self.assertIn(needle, UI + "\n" + BADGE)
+            self.assertNotIn(needle, v010)
         # M2.3 slice 19: the settings modal (Mod list could not be loaded /
         # Native folder dialog failed) moved to
         # frontend/modules/settings_modal.js; v010 keeps only the thin lazy
