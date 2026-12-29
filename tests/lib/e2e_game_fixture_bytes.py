@@ -58,8 +58,8 @@ def _cse(
     section: str = "campfire",
     name: str = "test_campfire",
     pos=(1.0, 2.0, 3.0),
-    gvid: int = 1,
-    lvid: int = 42,
+    gvid: int = 362,
+    lvid: int = 20328,
     object_id: int = 0,
     spawn_id: int = 200,
     custom: str = "",
@@ -80,7 +80,7 @@ def _cse(
     return body
 
 
-def _changer_tail(dest_level: str = "l02_garbage", dest_gvid: int = 2, dest_lvid: int = 777) -> bytes:
+def _changer_tail(dest_level: str = "l02_garbage", dest_gvid: int = 641, dest_lvid: int = 186053) -> bytes:
     body = bytes([1, 1]) + b"\x00" * 48 + b"\x00"
     body += struct.pack("<HI", dest_gvid, dest_lvid)
     body += struct.pack("<3f", 10.0, 0.0, -5.0)
@@ -92,13 +92,16 @@ def _changer_tail(dest_level: str = "l02_garbage", dest_gvid: int = 2, dest_lvid
 
 
 def _game_graph() -> bytes:
-    levels = [("l01_escape", 1, "level01"), ("l02_garbage", 2, "level02")]
+    # GVID/LV pairs mirror index/game_graph_gvids.json so the synthetic
+    # fixture passes the export pre-flight's GVID scope check once the
+    # auto-save writes the full spawn list as an override script.
+    levels = [("l01_escape", 2, "level01"), ("l02_garbage", 3, "level02")]
     body = struct.pack("<BHI", 10, 3, 4) + struct.pack("<I", 100)
     body += bytes(range(16)) + bytes([len(levels)])
     for name, level_id, section in levels:
         body += _z(name) + struct.pack("<3f", 0.0, 1000.0, 0.0)
         body += bytes([level_id]) + _z(section) + bytes(range(16, 32))
-    for gvid, level_id, lvid in ((0, 1, 100), (1, 1, 42), (2, 2, 777)):
+    for gvid, level_id, lvid in ((362, 2, 20328), (641, 3, 186053), (363, 2, 2294)):
         body += struct.pack("<3f", float(gvid), 0.0, 0.0)
         body += struct.pack("<3f", float(gvid), 1000.0, 0.0)
         body += bytes([level_id]) + struct.pack("<I", lvid) + b"\x00" * 13
@@ -112,8 +115,6 @@ def write_all_spawn(path: Path) -> None:
         _cse(
             section="level_changer",
             name="esc_to_garbage",
-            gvid=1,
-            lvid=42,
             object_id=1,
             custom="[pt_move_if_reject]\npath = esc_way\n",
             tail=_changer_tail(),
@@ -149,10 +150,12 @@ def write_all_spawn(path: Path) -> None:
 
 
 def write_level_spawn(path: Path) -> None:
+    # Full graph point with a real GVID/LV: truncating the CSE here used
+    # to zero the vertex ids, so the auto-saved override script carried a
+    # GVID 0 that the export pre-flight attributed to another level.
     gp = _cse(section="graph_point", name="esc_graph_point")
-    cut = gp.index(struct.pack("<I", 12)) + 4
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(_chunk(0, _cse()) + _chunk(1, gp[:cut] + b"\x00" * 12))
+    path.write_bytes(_chunk(0, _cse()) + _chunk(1, gp))
 
 
 def ensure_e2e_anomaly_gamedata(fixture_root: Path) -> None:

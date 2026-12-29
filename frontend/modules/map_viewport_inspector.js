@@ -86,7 +86,7 @@ export function redoSpawnEdit() {
 
 export function triggerAutoSaveSpawns() {
   if (!document.getElementById('chkAutoSave')?.checked) return;
-  if (window.levelLoading || window.loadedLevelName !== getCurrentLevel()) return;
+  if (getLevelLoading() || getLoadedLevelName() !== getCurrentLevel()) return;
   const boundLevel = getCurrentLevel();
   const boundSnapshot = JSON.stringify(getCurrentSpawns());
   if (getAutoSaveTimer()) clearTimeout(getAutoSaveTimer());
