@@ -3940,3 +3940,74 @@ before this milestone, were not modified by it, and are not in the commit.
   projects/default/spawns/, projects/mod_1798489486/,
   tests/test_play_in_engine_facade_wiring.py) were present before this
   milestone, were not modified by it, and are not in the commit.
+
+
+## 2026-12-29 — Round R1 endless-v02-037: cform_service split (698 → 144)
+
+- Monolith: `backend/cform_service.py` 698 lines — the native library
+  load + optional Paket capability detection, the byte-budgeted LRU
+  payload cache, the Paket F/O/P packers, the CFR4/CFR3/CFR2/CFRM
+  encoder, `level.cform` validation/native build/cache and the
+  terrain-height query all lived in one module.
+- Split: `cform_service.py` 698 → 144 (thin facade owning the
+  patchable globals and the public entry points).  New modules, all
+  under the 450 new-file cap: `cform_wire.py` 76 (generation magics /
+  flags / limits / `_GeomDrawSpec`), `cform_native.py` 177 (library
+  load + capability detection), `cform_cache.py` 60 (byte-budgeted
+  LRU + cache-registry invalidator), `cform_packers.py` 164 (Paket
+  F/O/P packers with buffer-bound checks), `cform_encode.py` 141
+  (header assembly / padding / fallbacks), `cform_load.py` 148
+  (validation + native build + cache) and `cform_height.py` 112
+  (terrain height query).  No existing file grew; facade −554.
+- The facade re-exports every historical name (`FAST_CFORM_LIB` /
+  `FAST_CFORM_SO` / `_CFORM_NAME`, the three capability flags, all
+  magics/flags/limits, `_GeomDrawSpec`, `_buffer_len` / `_count_backed`,
+  the cache functions, `_triangle_height_at_xz`, `ROOT`,
+  `resolve_level_dir`, `logger`) and delegates the behaviour-bearing
+  entry points, forwarding the live globals (library, capability
+  flags, resolver, cache get/put, encode callable) at call time.  The
+  ctypes bindings moved to `cform_native.py`; the facade keeps the
+  import surface, so `mock.patch.object(cform_service, ...)` and every
+  existing importer keep working.
+- Behaviour proof (differential vs the HEAD monolith, loaded from
+  `git show HEAD`): 20 `encode_cform_payload` cases (5 buffer sizes x
+  all four flag combinations) are byte-identical; `pack_floats` matches
+  on 9 combinations; `pack_indices_local_u16` /
+  `pack_positions_blocks` / `pack_indices_varint` match on 4 flag
+  combinations; `load_cform_binary_payload` returns the same 138-byte
+  CFR4 payload for a synthetic level.cform.  No output drift.
+- Tests: new `tests/test_r1_cform_split_facade.py` (6) pins re-export
+  identity, the live flag/library/resolver forwarding and the cache
+  short-circuit.  `test_paket_r_zlib_dll_security` now checks the ctypes
+  export bindings in `cform_native.py` (where the split moved them) while
+  still requiring every expected export to be bound in the backend
+  module pair — assertion strength unchanged.  Targeted suites green:
+  paket F 12, O 10, P 15, Q 21, m32 ground-height 8, wave2 10,
+  level geometry cache 17, cache concurrency 7, paket U 11, facade 6.
+- Ratchet sizes: facade 698 → 144; new 76/177/60/164/141/148/112;
+  test 6; monolith guard OK (327 files, biggest 1211 = pre-existing
+  cli harness).
+- Verification: `python3 -m py_compile` clean on the shell, seven
+  modules and the new test; `bash
+  /media/Main/autopilot-jobs/verify_full_state.sh` → FULL STATE SUITE
+  GREEN (guard OK, node --check clean, node tests pass, unittest 2105
+  OK (skipped=4), release gate green).  The Linux archive test packs
+  `git ls-files`, so the new modules are committed for the extracted
+  server to boot.  No browser/UI check required (backend-only; no UI
+  strings, DOM or CSS touched; all docs/notes English).  No v0.3 /
+  M6.x work; no push/tag/release.  Committed on `experimental`.
+  Refactor queue: the next largest hand-written files are
+  `frontend/modules/quest_graph_inspector_quest.js` 697,
+  `frontend/studio_quest_wire.js` 693,
+  `frontend/modules/quest_graph_events.js` 684,
+  `backend/spawn_data_service.py` 668,
+  `frontend/modules/ltx_editor_tab.js` 659 and
+  `frontend/modules/map_viewport_render.js` 620.  One file per round;
+  this round was `cform_service.py` 698.  Pre-existing dirty
+  working-tree files (backend/export_collector.py,
+  backend/play_in_engine.py, backend/quest_logic_moddb_export.py,
+  frontend/modules/quest_graph_inspector_tips.js,
+  tests/m23_quest_subtab_node_test.js, untracked
+  backend/export_encoding.py, projects/ and the other pre-existing
+  untracked tests) were present before this milestone, were not
+  modified by it, and are not in the commit.
