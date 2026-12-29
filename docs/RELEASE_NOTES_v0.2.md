@@ -179,24 +179,24 @@ narration) for optional demo clips; no video was recorded in this environment.
 
 | Item | Status | Notes |
 |------|--------|-------|
-| M5.1 — Full-SDK headless Playwright walkthrough & responsive matrix | Done | `node tests/m51_responsive_matrix.mjs` → `ok: true`, `failures: 0` (7/7); fresh R1 re-verification on 28 Dec 2026 also 7/7. |
+| M5.1 — Full-SDK headless Playwright walkthrough & responsive matrix | Done | `node tests/m51_responsive_matrix.mjs` → `ok: true`, `failures: 0` (7/7); fresh R1 re-verification on 29 Dec 2026 also 7/7. |
 | M5.2 — Isolated MO2 staging & live Anomaly 1.5.3 engine smoke test | Passed | 25 Dec 2026, silent run via Proton 10-28, exit code 0 in 17 seconds; `studio_smoke_result.json` reported `ok: true`; all 4 Lua assertions true; vanilla Anomaly SHA-256 manifest unchanged. |
 | M5.3 — Adversarial QA challenge & sign-off | Not claimed | Unchecked; QA sign-off is **not** claimed. |
 | M5.4 — English docs, guides & release notes | Docs complete | All `docs/guides/*.md` and this note are English. Optional 1440p demo videos were not recorded; the storyboard script is prepared. |
 
 ## Verification (fresh runs on the `experimental` tree, this round)
 
-- `python3 -m unittest discover -s tests` → **1950 tests ran, OK (skipped=4)**
+- `python3 -m unittest discover -s tests` → **2038 tests ran, OK (skipped=4)**
   (0 failed, 0 errors).
-- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (582 tracked files
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (665 tracked files
   verified; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
   umlauts, 0 emojis in frontend, credit verified). Windows release verification
   runs natively in GitHub Actions CI
   (`.github/workflows/windows-release-verify.yml`), not on this Linux machine.
 - `python3 cli/build_releases.py --check --linux-only --no-smoke` →
-  **[RELEASE CHECK PASS]** for the Linux archive, built and verified in a
-  temporary directory; no archive was written to `exports/releases`, no tag, no
-  GitHub Release. The optional native GTK self-test was skipped on this machine
+  **[RELEASE CHECK PASS]** for the Linux archive (4.42 MB), built and verified
+  in a temporary directory; no archive was written to `exports/releases`, no
+  tag, no GitHub Release. The optional native GTK self-test was skipped on this machine
   (no PyGObject/display stack) — the known honest limit; it needs a display and
   a matching Gdk 3.0/WebKit2 stack.
 - `node --check frontend/*.js frontend/modules/*.js` → exit 0; runnable
