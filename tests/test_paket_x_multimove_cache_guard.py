@@ -240,12 +240,17 @@ class TestWiring(unittest.TestCase):
         self.assertNotIn(
             "move/rotate/delete need a single selection",
             read_v010_alpha_js())
-        server = (ROOT / "backend" / "server.py").read_text(
+        # The guarded POST table lives with the handler that owns the routes.
+        server = (ROOT / "backend" / "server_handler.py").read_text(
             encoding="utf-8")
-        # Guard covers the two project-writing routes found in X.
         guard = server.split("_GUARDED_POST_PATHS")[1].split("}")[0]
         self.assertIn('"/api/settings/import_mod"', guard)
         self.assertIn('"/api/export_db0"', guard)
+        # The thin shell re-exports the handler.
+        shell = (ROOT / "backend" / "server.py").read_text(
+            encoding="utf-8")
+        self.assertIn("from server_handler import StudioRequestHandler",
+                      shell)
         # LTX save/delete/restore drop the config index (live routes).
         ltx_routes = (
             ROOT / "backend" / "routes" / "ltx_override_routes.py").read_text(
