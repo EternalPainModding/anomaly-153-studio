@@ -13,7 +13,6 @@ import json
 import logging
 from typing import Any
 
-import project_scope  # noqa: E402
 import quest_pin_schema  # noqa: E402
 from export_db0 import (  # noqa: E402
     _nonempty_xml_string_text,
@@ -193,15 +192,15 @@ def _save_quest_and_text_locked(payload: dict):
 
     # Project scope (Phase 1.6): legacy untagged entries are assigned
     # to the active project once, with a pre-scope backup kept.
-    active_project = project_scope.active_project_id()
+    active_project = svc.project_scope.active_project_id()
     legacy_tasks = [t for t in overrides["tasks"].values()
                     if isinstance(t, dict)
-                    and project_scope.entry_project(t) is None]
+                    and svc.project_scope.entry_project(t) is None]
     legacy_strings = [sid for sid in overrides["strings"]
                       if sid not in overrides["string_projects"]]
     if legacy_tasks or legacy_strings:
-        project_scope.backup_before_migration(custom_file)
-        project_scope.migrate_legacy_entries(legacy_tasks, active_project)
+        svc.project_scope.backup_before_migration(custom_file)
+        svc.project_scope.migrate_legacy_entries(legacy_tasks, active_project)
         for sid in legacy_strings:
             overrides["string_projects"][sid] = active_project
         warnings.append(
@@ -228,7 +227,7 @@ def _save_quest_and_text_locked(payload: dict):
             stored.pop("compiled_ltx", None)
         stored["task_id"] = task_id
         stored["quest_id"] = task_id
-        stored[project_scope.PROJECT_TAG] = active_project
+        stored[svc.project_scope.PROJECT_TAG] = active_project
         overrides["tasks"][task_id] = stored
 
     deleted_string_ids = []

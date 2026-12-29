@@ -17,6 +17,7 @@ import quest_logic_moddb_archive as archive  # noqa: E402
 import quest_logic_save  # noqa: E402
 import quest_logic_service  # noqa: E402
 import quest_logic_tasks  # noqa: E402
+import project_service  # noqa: E402
 
 
 class TestModdbArchiveModule(unittest.TestCase):
@@ -143,6 +144,57 @@ class TestQuestLogicSplitFacade(unittest.TestCase):
                     quest_logic_service.save_quest_and_text(
                         {"quest_id": "q_patch",
                          "compiled_ltx": "[q_patch]\n"})
+
+    def test_facade_patch_of_project_scope_reaches_extracted_save(self):
+        # The facade owns project_scope (it is imported there), and the
+        # commit contract says extracted persistence resolves facade-owned
+        # patch targets through the facade at call time.  Patching the
+        # facade's project_scope must therefore change where the save
+        # tags entries and reports the project.
+        class FakeProjectScope:
+            PROJECT_TAG = "_project"
+
+            def active_project_id(self):
+                return "proj_scope_test"
+
+            def entry_project(self, entry):
+                return None
+
+            def backup_before_migration(self, path):
+                return None
+
+            def migrate_legacy_entries(self, entries, project):
+                return len(entries)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            index = root / "index"
+            index.mkdir()
+            projects = root / "projects"
+            projects.mkdir()
+            fake = FakeProjectScope()
+            with mock.patch.object(
+                    quest_logic_service, "INDEX_DIR", index), \
+                    mock.patch.object(
+                        quest_logic_service, "project_scope", fake), \
+                    mock.patch.object(
+                        quest_logic_service, "TASKS_CACHE", None), \
+                    mock.patch.object(
+                        quest_logic_service, "_invalidate_config_index_cache",
+                        side_effect=lambda reason: None), \
+                    mock.patch.object(
+                        project_service, "PROJECTS_DIR", projects):
+                result = quest_logic_save._save_quest_and_text_locked(
+                    {"quest_id": "q_scope",
+                     "compiled_ltx": "[q_scope]\n"})
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["project"], "proj_scope_test")
+            overrides = json.loads(
+                (index / "quests_custom_overrides.json").read_text(
+                    encoding="utf-8"))
+            self.assertEqual(
+                overrides["tasks"]["q_scope"]["_project"],
+                "proj_scope_test")
 
     def test_extracted_task_parser_builds_campaign(self):
         with tempfile.TemporaryDirectory() as td:
