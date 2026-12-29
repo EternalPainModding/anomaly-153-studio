@@ -17,6 +17,8 @@ from typing import Any, Callable, Dict, List
 
 from path_security import PathTraversalError, is_within, safe_join
 
+import settings_import_commit  # noqa: E402
+
 logger = logging.getLogger("settings_service")
 
 
@@ -320,35 +322,19 @@ def import_mod_into_project_impl(
                     atomic_write_bytes(target, data)
                     copied_files.append(e.vfs_path)
 
-        # 2. Commit staging -> project gamedata with rollback: every
-        # overwritten file is backed up first, every newly added file
-        # is tracked, so any failure restores the previous state.
-        dest_gamedata.mkdir(parents=True, exist_ok=True)
-        backup_dir = staging_dir / "rollback"
-        added: List[Path] = []
-        overwritten: List = []  # (dest_path, backup_path)
-        try:
-            for rel in copied_files:
-                staged = safe_join(staging_gamedata, rel)
-                dest = safe_join(dest_gamedata, rel)
-                if dest.is_file():
-                    backup = safe_join(backup_dir, rel)
-                    backup.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(dest, backup)
-                    overwritten.append((dest, backup))
-                else:
-                    added.append(dest)
-                atomic_copy_file(staged, dest)
-        except Exception:
-            for dest in added:
-                dest.unlink(missing_ok=True)
-            for dest, backup in overwritten:
-                try:
-                    atomic_copy_file(backup, dest)
-                except Exception:
-                    logger.error(
-                        "Import rollback failed restoring %s", dest, exc_info=True)
-            raise
+        # 2. Commit staging -> project gamedata with all-or-nothing
+        #    rollback (see settings_import_commit).  It refuses any
+        #    destination that is not a regular file before writing and
+        #    restores overwritten files if a commit fails.
+        commit_result = settings_import_commit.commit_staged_import(
+            staging_gamedata=staging_gamedata,
+            dest_gamedata=dest_gamedata,
+            copied_files=copied_files,
+            atomic_copy_file=atomic_copy_file,
+        )
+        if not commit_result.get("ok"):
+            commit_result["project_id"] = proj_id
+            return commit_result
     except Exception as exc:
         logger.warning("Mod import failed, rolled back: %s", exc, exc_info=True)
         _rollback_created_project()
