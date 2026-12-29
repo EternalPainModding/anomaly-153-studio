@@ -3466,3 +3466,104 @@ frontend next is `quest_graph_inspector_quest.js` 697 (below the ~700 threshold)
   files (`frontend/modules/quest_graph_inspector_tips.js` one-line deletion,
   untracked `projects/mod_1798489486/`) were present before this milestone,
   were not modified by it, and are not part of these commits.
+
+## [2026-12-29] Round R1 (endless-v02-022-refactor — R1: Kill the largest monolith) — completed
+
+  Subsystem: `backend/export_db0.py` — the largest hand-written file in the
+  backend/frontend scope at **730 lines**, a single 595-line procedural
+  `export_project_to_db0()` with six small helpers mixed in (imports,
+  string-table helpers, archive-name sanitising, then the whole
+  preflight -> staging -> pack/commit/deploy flow inline).  It is the file
+  the previous round deferred as "next largest, one per round".  No backend
+  file exceeds the ~900 kill line (max is 730); 730 is still above the ~700
+  non-shell threshold and was the explicit deferred next target, so the split
+  was not a forced one.  Split into focused phase modules; the original path
+  is now a **79-line thin shell** that re-exports the historical helpers and
+  delegates live.
+
+Before / after line counts (`wc -l`):
+
+| File | Before | After | Owns |
+|---|---:|---:|---|
+| `backend/export_db0.py` (facade/shell) | 730 | 78 | defaults, settings load, phase orchestration, tempdir lifetime, re-exports |
+| `backend/export_db0_preflight.py` (new) | — | 220 | request resolution: defaults, `mod_name`/`archive_name` sanitis+truncation, project existence, corrupt-autosave load, quest gate, deploy-target validation; every early return keeps its original code/http_status/message |
+| `backend/export_db0_staging.py` (new) | — | 264 | staging tree fill, payload collection, Lua spawn script, bundle + reference validation, spawn/load check, gate aggregation and its error return |
+| `backend/export_db0_commit.py` (new) | — | 239 | output-dir resolution/fallback, pack, backup, TOC read, staging -> gamedata commit, manifest save, exports copy, Anomaly/MO2 deploy, success and `DEPLOY_COPY_FAILED` results |
+| `backend/export_db0_context.py` (new) | — | 60 | `ExportContext` dataclass carrying values between phases |
+| `backend/export_db0_string_table.py` (new) | — | 101 | the six string-table helpers (moved verbatim, re-exported by the shell) |
+| `tests/test_r1_export_db0_split_facade.py` (new) | — | 142 | delegation order/args, patched `atomic_copy_file` forwarding, error short-circuit + tempdir cleanup, defaults resolution, helper re-export identity |
+| **Total export_db0 surface** | **730** | **962** (+142 test) | monolith 730 -> 78 shell |
+
+Movements (logic preserved verbatim):
+- Imports/locks/`_EMPTY_TEXT_RE`/string-table helpers -> `export_db0_string_table.py`.
+- Defaults, `mod_name`/`archive_name` handling, state-lock snapshot, project
+  existence + corrupt-autosave load, quest gate, deploy-target validation ->
+  `export_db0_preflight.py` (`build_request` returns `(ctx, error)`).
+- Deferred imports, `manifest_before`/`previous_generated`, `gd_dir`, staging
+  copytree/stale removal, payload collection, Lua script, bundle, reference
+  validation, spawn check, gate aggregation -> `export_db0_staging.py`
+  (`build_staging`).  The `TemporaryDirectory` lifetime moved to the shell so
+  it still spans staging -> commit -> deploy, with `finally` cleanup on every
+  path (including exceptions).
+- Output-dir resolution, pack/backup/TOC, staging commit, manifest save,
+  exports copy, Anomaly/MO2 deploy, both result dicts -> `export_db0_commit.py`
+  (`commit_and_deploy(ctx, copy_file=...)`).
+
+Wiring / compatibility:
+- `export_project_to_db0` remains the name `export_service` imports; the shell
+  keeps the historical module namespace (`quest_string_table_entries`,
+  `string_table_xml_has_empty_text_nodes`, `_EMPTY_TEXT_RE`,
+  `append_string_table_xml_lines`, `is_exportable_string_id`,
+  `_nonempty_xml_string_text`, `atomic_copy_file`, ...).  Namespace diff is
+  0 for those names.
+- `export_db0.atomic_copy_file` is still the name the deploy-failure test
+  patches; the shell passes its own global into `commit_and_deploy`, so the
+  patch still wins (the existing
+  `test_deploy_copy_io_error_returns_structured_payload` proves it).
+- `exa.*` lazy access (`export_access.__getattr__` -> `export_service`) is
+  preserved, so patches on `export_service.validate_write_target` /
+  `export_service.run_spawn_and_load_check` still take effect (same call
+  expressions as before).
+- New files are all well under the 450-line new-file cap; `export_db0.py`
+  shrank 730 -> 78 (no file grew past its baseline; guard OK).
+
+Behaviour proof (differential, pre/post refactor):
+- `tests/test_r1_export_db0_split_facade.py` (7 new tests): delegation order
+  and args, the same context flowing through all three phases, the shell's
+  `atomic_copy_file` reaching commit (including when patched), preflight/staging
+  errors short-circuit without commit and still clean the staging tree, default
+  resolution from `export_access`/`settings_service`, and helper re-export
+  identity.  All 7 pass.
+- Differential harness (original module from `git show HEAD` vs the new shell)
+  on 14 scenarios with identical mocks: success/exports, success/deploy both
+  (Anomaly+MO2), force, missing project, corrupt autosave, invalid deploy
+  target, deploy missing directory, 200-char mod name, 200-char archive name
+  (truncation warning), extension-less archive name, gate-error block, gate-error
+  + force, non-active project with its own autosave, collector failure.
+  **14/14 result dictionaries identical** after normalising temp roots
+  (including `validation`, `warnings`, `deployed_paths`, `size_bytes`,
+  `verified_files`, error codes/messages).
+
+Verification: `python3 -m py_compile` clean on all six Python files; new test
+file 7/7; monolith guard OK (307 files, biggest 1211 = pre-existing cli smoke
+harness; new files 60/101/220/239/264/265 lines, all under the 450 cap);
+`bash /media/Main/autopilot-jobs/verify_full_state.sh` -> exit 0 / FULL STATE
+SUITE GREEN: guard OK, node --check clean, node tests pass (the two "Failed to
+load ..." lines are intentional honest-degradation outputs from existing tests,
+not failures), unittest **Ran 2057, OK (skipped=4), 0 failed** (baseline 2050
++ 7 facade), release gate green.  The Linux release-archive test needed the new
+modules tracked/staged (it packs `git ls-files`); they are committed, so the
+extracted server boots.
+No browser check was required (backend-only change; no UI strings or DOM
+touched, all English; log `message_ru` strings are pre-existing game/log data
+and were copied verbatim).  No v0.3 / M6.x work; no push/tag/release.
+Committed on `experimental` (code commit + this docs commit).  Pre-existing
+dirty working-tree files (`frontend/modules/quest_graph_inspector_tips.js`
+one-line deletion, untracked `projects/mod_1798489486/`) were present before
+this milestone, were not modified by it, and are not part of these commits.
+Refactor queue: `backend/export_db0.py` 730 was the largest in-scope file and
+is now a 78-line shell; next eligible targets are
+`backend/texture_pipeline.py` 728, `backend/quest_logic_service.py` 710,
+`backend/play_in_engine.py` 706, `backend/cform_service.py` 698, then the
+frontend `quest_graph_inspector_quest.js` 697 / `studio_quest_wire.js` 693
+(both below the ~700 threshold).
