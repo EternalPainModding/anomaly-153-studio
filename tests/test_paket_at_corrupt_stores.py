@@ -110,7 +110,7 @@ class TestLegacyClaimReadPath(unittest.TestCase):
         # Parsed-path warning must reach the meta line too.
         self.assertIn(
             "spData.warning",
-            (ROOT / "frontend" / "modules" / "map_viewport_level.js"
+            (ROOT / "frontend" / "modules" / "map_viewport_level_entities.js"
              ).read_text(encoding="utf-8"))
 
 

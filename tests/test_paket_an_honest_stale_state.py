@@ -208,15 +208,17 @@ class TestWiringPins(unittest.TestCase):
     def test_seed_and_texture_failures_speak(self):
         v010 = read_v010_alpha_js()
         self.assertIn("Undo history could not be loaded", v010)
-        # Texture-failure honesty now lives in map_viewport_level.js
-        # (_texFailed / _texFailures / one-toast gate), not inline in the shell.
-        lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js"
-               ).read_text(encoding="utf-8")
-        self.assertIn("_texFailed('Terrain splat texture')", lvl)
-        self.assertIn("_texFailed(`Level geom atlas page ${page}`)", lvl)
-        self.assertIn("Some level textures failed to load", lvl)
+        # Texture-failure honesty lives in the progress tracker (one toast per
+        # load, gated on the first failure) and the geom-atlas loader.
+        progress = (ROOT / "frontend" / "modules" / "map_viewport_level_progress.js"
+                   ).read_text(encoding="utf-8")
+        mesh = (ROOT / "frontend" / "modules" / "map_viewport_level_meshes.js"
+                ).read_text(encoding="utf-8")
+        self.assertIn("tracker.textureFailed('Terrain splat texture')", progress)
+        self.assertIn("Some level textures failed to load", progress)
         # exactly one toast per load: gated on first failure
-        self.assertIn("_texFailures === 1", lvl)
+        self.assertIn("failures === 1", progress)
+        self.assertIn("tracker.textureFailed(`Level geom atlas page ${page}`)", mesh)
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).

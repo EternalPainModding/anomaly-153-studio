@@ -89,6 +89,8 @@ console.log(JSON.stringify(out));
 
     def test_wiring(self):
         lvl = read("modules/map_viewport_level.js")
+        ent = read("modules/map_viewport_level_entities.js")
+        mesh = read("modules/map_viewport_level_meshes.js")
         # No more reason-swallowing catches on the optional overlays.
         self.assertNotIn(
             "fetch(`/api/level_geom/${lvlEnc}`, { signal: loadSignal })"
@@ -101,9 +103,9 @@ console.log(JSON.stringify(out));
         self.assertIn("aiRes.status === 404", lvl)
         self.assertIn("invalid response (no positions)", lvl)
         self.assertIn("empty/truncated response", lvl)
-        self.assertIn("_partialNote", lvl)
-        # Corrupt geom payload lands in the meta line too.
-        self.assertIn("corrupt payload (${e.message})", lvl)
+        self.assertIn("_partialNote", ent)
+        # Corrupt geom payload lands in the meta line too (mesh decoder).
+        self.assertIn("corrupt payload (${e.message})", mesh)
 
 
 class TestParticlesOverridesWarning(unittest.TestCase):

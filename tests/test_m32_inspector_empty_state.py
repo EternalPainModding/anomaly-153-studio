@@ -15,7 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 INDEX = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
 STATE = (ROOT / "frontend" / "modules" / "map_viewport_state.js").read_text(
     encoding="utf-8")
-LVL = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(
+LVL = (ROOT / "frontend" / "modules" / "map_viewport_level_entities.js").read_text(
     encoding="utf-8")
 
 
@@ -64,7 +64,7 @@ class TestM32InspectorEmptyState(unittest.TestCase):
         # Switching levels must reset selectedSpawnIndex, clear the Inspector,
         # and clear the shared studioStore selection so no stale spawn from the
         # previous level leaks onto the newly loaded level (P1 review fix).
-        # map_viewport_level.js performs this at level-load finalization.
+        # map_viewport_level_entities.js performs this at level-load finalization.
         self.assertIn("setSelectedSpawnIndex(-1);", LVL)
         self.assertIn("clearInspector();", LVL)
         self.assertIn("window.studioStore?.clearSelection();", LVL)

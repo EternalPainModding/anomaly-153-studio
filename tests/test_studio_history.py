@@ -49,7 +49,7 @@ class TestHistoryWiring(unittest.TestCase):
         cls.pro = read_pro_tabs_js()
         cls.v010 = read_v010_alpha_js()
         cls.state = read("modules/map_viewport_inspector.js")
-        cls.lvl = read("modules/map_viewport_level.js")
+        cls.lvl = read("modules/map_viewport_level_entities.js")
 
     def test_history_loaded_before_inline_script(self):
         self.assertIn('<script src="studio_history.js"></script>', self.index_html)

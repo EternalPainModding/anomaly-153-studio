@@ -98,13 +98,15 @@ class GeomCacheMountKeyTests(unittest.TestCase):
 
 class HudStatsSourceTests(unittest.TestCase):
     def test_props_use_groups_meta_not_full_index(self):
-        lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(
+        ent = (ROOT / "frontend" / "modules" / "map_viewport_level_entities.js"
+               ).read_text(
             encoding="utf-8")
-        self.assertIn("computePropsTriangleCount", lvl)
-        self.assertNotIn("meshes[1]?.geometry?.index ? meshes[1].geometry.index.count / 3", lvl)
+        self.assertIn("computePropsTriangleCount", ent)
+        self.assertNotIn("meshes[1]?.geometry?.index ? meshes[1].geometry.index.count / 3", ent)
 
     def test_dense_atlas_material_array(self):
-        lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(
+        lvl = (ROOT / "frontend" / "modules" / "map_viewport_level_meshes.js"
+               ).read_text(
             encoding="utf-8")
         self.assertIn("maxAtlasPage + 1", lvl)
         self.assertIn("Array.from", lvl)

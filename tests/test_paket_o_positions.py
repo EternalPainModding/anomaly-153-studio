@@ -325,7 +325,7 @@ class AddonMountMarkerTests(unittest.TestCase):
 
 class FrontendWiringTests(unittest.TestCase):
     def test_pos_packed_stats_and_decoder_constants(self):
-        level = read("modules/map_viewport_level.js")
+        level = read("modules/map_viewport_level_meshes.js")
         # Paket P moved geom decode earlier (_geomEarly); the
         # reported stat is unchanged.
         self.assertIn("geomPosPacked: _geomEarly.posPacked", level)

@@ -112,8 +112,13 @@ class FrontendInvariantTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.index = read_shell_js()
-        cls.lvl = (ROOT / "frontend" / "modules" / "map_viewport_level.js"
+        # Level-load material/terrain code now lives in the mesh and progress
+        # modules after the R1 split; read both for the shader/atlas invariants.
+        cls.lvl = ((ROOT / "frontend" / "modules" / "map_viewport_level_meshes.js"
                    ).read_text(encoding="utf-8")
+                   + "\n"
+                   + (ROOT / "frontend" / "modules" / "map_viewport_level_progress.js"
+                      ).read_text(encoding="utf-8"))
         cls.view = (ROOT / "frontend" / "modules" / "map_viewport_view.js"
                     ).read_text(encoding="utf-8")
 

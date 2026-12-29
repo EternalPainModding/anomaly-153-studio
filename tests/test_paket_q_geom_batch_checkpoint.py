@@ -268,7 +268,8 @@ class Geo5NodeRoundtripTests(unittest.TestCase):
         self.assertIn("corrupt GEO5 payloads rejected", result.stdout)
 
     def test_frontend_wiring(self):
-        level = (ROOT / "frontend" / "modules" / "map_viewport_level.js").read_text(
+        level = (ROOT / "frontend" / "modules" / "map_viewport_level_meshes.js"
+                 ).read_text(
             encoding="utf-8")
         self.assertIn("geomIndexPacked: _geomEarly.indexPacked", level)
         self.assertIn("geomTileFromMeta: _geomEarly.tileFromMeta", level)
