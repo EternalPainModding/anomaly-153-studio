@@ -293,8 +293,8 @@ export function createStudioModArchivePanel(opts = {}) {
     if (opts.title != null) els.title.textContent = String(opts.title);
     if (opts.desc != null) els.desc.textContent = String(opts.desc);
     els.name.value = String(opts.modName || MOD_NAME_DEFAULT);
-    els.version.value = String(opts.version != null ? opts.version : els.version.value || VERSION_DEFAULT);
-    els.author.value = String(opts.author != null ? opts.author : els.author.value || AUTHOR_DEFAULT);
+    els.version.value = String(opts.version != null ? opts.version : VERSION_DEFAULT);
+    els.author.value = String(opts.author != null ? opts.author : AUTHOR_DEFAULT);
     panel._buildPayload = typeof opts.buildPayload === "function" ? opts.buildPayload : null;
     panel._onExported = typeof opts.onExported === "function" ? opts.onExported : null;
     els.status.textContent = "";
