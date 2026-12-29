@@ -3666,7 +3666,9 @@ frontend `quest_graph_inspector_quest.js` 697 / `studio_quest_wire.js` 693
   `play_in_engine.py` 706, `cform_service.py` 698, `spawn_data_service.py`
   668; frontend next is `quest_graph_inspector_quest.js` 697 /
   `studio_quest_wire.js` 693 (both < ~700).  One file per round; this round
-  was `texture_pipeline.py` 728.
+  was `texture_pipeline.py` 728.  (R1 endless-v02-025 below split
+  `quest_logic_service.py` 710; next is `play_in_engine.py` 706,
+  `cform_service.py` 698, frontend `quest_graph_inspector_quest.js` 697.)
 
 
 ## 2026-12-29 — Round R1 endless-v02-024-hardening: non-string smart-terrain chain name/role (HTTP 500 → 400)
@@ -3677,3 +3679,60 @@ frontend `quest_graph_inspector_quest.js` 697 / `studio_quest_wire.js` 693
 - Tests: +8 focused cases in `tests/test_smart_terrain_input_validation.py` — HTTP 400-not-500 for non-string name/role, dict-mapping and dict-role forms, valid string names still generate, direct normaliser hardening. Red on the old source (verified via `git stash`: 2 failures / 4 errors), green after the fix.
 - Verified: `python3 -m unittest discover -s tests` → 2071 OK (skipped=4); `bash /media/Main/autopilot-jobs/verify_full_state.sh` → FULL STATE SUITE GREEN (monolith guard OK, node --check clean, node tests pass, unittest OK, release gate green). Commit `904324a`.
 - No UI/DOM/CSS/strings touched; no v0.3/M6.x work; no push/tag/release.
+
+
+## 2026-12-29 — Round R1 endless-v02-025: quest_logic_service split (710 → 293)
+
+- Monolith: `backend/quest_logic_service.py` 710 lines, including the
+  287-line `_save_quest_and_text_locked` + two helpers (308-line block)
+  and the 122-line `_parse_all_tm_tasks_locked` with the campaign-label
+  table.  Largest remaining backend file after the texture_pipeline split.
+- Split: `quest_logic_service.py` 710 → 293 (thin facade: lock, caches,
+  string-table loading, `build_campaign_graph`, lock-taking wrappers,
+  route aliases, cache registration).  New `quest_logic_save.py` 336
+  (override merge, project scoping, XML writes, cache updates) and
+  new `quest_logic_tasks.py` 146 (tm_*.ltx scanner, campaign labels,
+  parsed-campaign cache).  Both new files are under the 450 new-file
+  cap; no existing file grew (service −417).
+- The facade re-exports `_save_quest_and_text_locked`,
+  `_clean_override_string_value`, `_is_blank_override_value` and
+  `_parse_all_tm_tasks_locked`, and keeps facade-owned patch targets
+  (STRING_CACHE/TASKS_CACHE/CONFIGS/INDEX_DIR/atomic_write_text/
+  atomic_write_bytes/project_scope) resolved through the facade at call
+  time, so patches and routes that target `quest_logic_service.*` keep
+  working.  The extracted modules resolve those through a lazy
+  `_facade()` helper (same convention as the texture_pipeline split).
+- Behaviour proof (differential, pre/post): the pre-refactor module loaded
+  from `git show HEAD` vs the new facade on 5 save schemas (legacy
+  task_id, frontend quest_id/strings_en/strings_ru, condition/action kind
+  nodes, explicit deletions, resave-as-kind) and on a synthetic tm_*.ltx
+  campaign — result dict, overrides JSON, STRING_CACHE and TASKS_CACHE
+  identical in every case; parse output identical.
+- Tests: +4 in `tests/test_quest_logic_modules.py` (re-export identity,
+  facade `atomic_write_text` patch reaching the extracted save, extracted
+  tm parser building a campaign, extracted save writing the override and
+  updating the string cache).  Full suite 2075 OK (skipped=4).
+- Ratchet sizes: `quest_logic_service.py` 710 → 293, new
+  `quest_logic_save.py` 336, new `quest_logic_tasks.py` 146; monolith
+  guard OK (313 files, biggest 1211 = pre-existing
+  cli/live_engine_smoke_test.py harness).
+- Verification: `python3 -m py_compile` clean on the shell + two modules
+  and the test file; targeted suite (audit/bugfixes/phase16/paket-k/
+  quest-modules) 125 passed before the new tests; required
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` → exit 0 /
+  FULL STATE SUITE GREEN (guard OK, node --check clean, node tests pass,
+  unittest 2075 OK (skipped=4), release gate green).  The Linux
+  release-archive test packs `git ls-files`, so the two new modules were
+  staged/committed for the extracted server to boot (they are committed).
+  No browser/UI check required (backend-only; no UI strings, DOM or CSS
+  touched; all docs/notes English).  No v0.3 / M6.x work; no push/tag/
+  release.  Committed on `experimental` (0047302 code/tests + this docs
+  commit).  Pre-existing dirty working-tree files
+  (`frontend/modules/quest_graph_inspector_tips.js` one-line deletion,
+  untracked `projects/mod_1798489486/`) were present before this
+  milestone, were not modified by it, and are not in the commit.
+  Refactor queue: next backend largest is `play_in_engine.py` 706
+  (541-line `handle_play_in_engine`), then `cform_service.py` 698;
+  frontend next `quest_graph_inspector_quest.js` 697 /
+  `studio_quest_wire.js` 693.  One file per round; this round was
+  `quest_logic_service.py` 710.
