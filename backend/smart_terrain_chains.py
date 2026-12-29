@@ -3,21 +3,21 @@
 
 Turns the accepted payload shapes (``waypoint_chains`` / ``chains`` /
 ``waypoints``, per-role keys, or nothing) into the canonical list of
-chains consumed by the generator.  Defaults are synthesised here; they
-are marked ``_generated`` so the bounds check can skip caller positions
-while still snapping the layout to the level graph.
+chains consumed by the generator.  Defaults are synthesised here and
+marked ``_generated`` so the bounds check skips caller positions while
+still snapping the layout to the level graph.
 """
 from __future__ import annotations
 
 from typing import Any
 
+from smart_terrain_chain_meta import chain_text  # noqa: E402
 from smart_terrain_paths import _safe_ltx_name  # noqa: E402
 
 
 def _normalize_chains(payload: dict[str, Any], smart_name: str, center_pos: list[float]) -> list[dict[str, Any]]:
     """
-    Normalizes waypoint chains from payload into a structured list supporting:
-    guard_walk, guard_look, patrol_walk, sniper_walk, camp_work.
+    Normalizes waypoint chains from payload into the canonical list.
     """
     raw_chains = payload.get("waypoint_chains") or payload.get("chains") or payload.get("waypoints") or []
     cx, cy, cz = float(center_pos[0]), float(center_pos[1]), float(center_pos[2])
@@ -39,8 +39,8 @@ def _normalize_chains(payload: dict[str, Any], smart_name: str, center_pos: list
     elif isinstance(raw_chains, list):
         for item in raw_chains:
             if isinstance(item, dict):
-                role = item.get("role") or item.get("type") or item.get("chain_type") or item.get("name", "patrol_walk")
-                cname = item.get("name") or f"{smart_name}_{role}"
+                role = chain_text(item.get("role") or item.get("type") or item.get("chain_type") or item.get("name", "patrol_walk"), "patrol_walk")
+                cname = chain_text(item.get("name") or f"{smart_name}_{role}", f"{smart_name}_{role}")
                 if not cname.startswith(smart_name) and role in (
                     "guard_walk",
                     "guard_look",
