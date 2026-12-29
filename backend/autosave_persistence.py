@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 from path_security import sanitize_component
 from console_log import append_log, make_error_response
 import graph_persistence
+import graph_store_validation
 
 import autosave_access as ag
 
@@ -320,19 +321,10 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
                 problems.append(f"'{k}' values must be objects")
     graphs_payload = payload.get("graphs")
     if graphs_payload is not None:
-        if not isinstance(graphs_payload, dict):
-            problems.append("'graphs' must be an object")
-        elif len(graphs_payload) > graph_persistence.MAX_GRAPHS_PER_PROJECT:
-            problems.append(
-                f"'graphs' has {len(graphs_payload)} entries "
-                f"(limit {graph_persistence.MAX_GRAPHS_PER_PROJECT})")
-        else:
-            for gkey, gentry in graphs_payload.items():
-                for problem in graph_persistence.validate_graph_entry(gentry):
-                    problems.append(f"graphs[{gkey!r}]: {problem}")
-                if len(problems) >= 50:
-                    problems.append("... further graph problems omitted")
-                    break
+        problems.extend(graph_store_validation.validate_graphs_mapping(
+            graphs_payload,
+            graph_persistence.MAX_GRAPHS_PER_PROJECT,
+            len(problems)))
     if problems:
         return make_error_response(
             "INVALID_AUTOSAVE_PAYLOAD",
