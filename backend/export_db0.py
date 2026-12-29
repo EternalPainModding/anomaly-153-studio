@@ -618,7 +618,7 @@ def export_project_to_db0(
         project_service.save_manifest(project, {
             "archive_name": archive_name,
             "generated_gamedata_files": sorted(generated_files),
-        })
+        }, projects_dir=projects_dir)
 
         exports_archive_path = safe_join(exports_dir, archive_name)
         if not exports_archive_path.is_file():

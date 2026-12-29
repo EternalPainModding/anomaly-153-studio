@@ -98,12 +98,12 @@ def _load_manifest_locked(project_id: str, create: bool = False) -> Dict[str, An
     return load_manifest(project_id, create=create)
 
 
-def save_manifest(project_id: str, updates: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def save_manifest(project_id: str, updates: Optional[Dict[str, Any]] = None, projects_dir: Optional[Path] = None) -> Dict[str, Any]:
     with _MANIFEST_LOCK:
         return _save_manifest_locked_impl(
             project_id,
             updates=updates,
-            projects_dir=PROJECTS_DIR,
+            projects_dir=PROJECTS_DIR if projects_dir is None else projects_dir,
             load_manifest=load_manifest,
             manifest_corrupt_reason=manifest_corrupt_reason,
         )

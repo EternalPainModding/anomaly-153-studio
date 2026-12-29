@@ -435,6 +435,14 @@ class TestNonActiveProjectExportState(unittest.TestCase):
             toc = read_db0_toc(str(archives[0]))
             paths = [e.vfs_path for e in toc]
             self.assertIn("configs/misc/task/tm_othermod.ltx", paths)
+            # Regression: the source manifest must be updated inside the
+            # caller-supplied projects_dir, never leaked into the real
+            # projects/ tree (which would dirty the repo fixture).
+            manifest = json.loads(
+                (projects_dir / "other_proj" / "project.anomaly")
+                .read_text(encoding="utf-8"))
+            self.assertEqual(manifest.get("archive_name"), "other.db0",
+                msg="export must persist the manifest inside projects_dir")
 
     def test_other_project_broken_graph_blocks_export_route(self):
         with tempfile.TemporaryDirectory() as td:
