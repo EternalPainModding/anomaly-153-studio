@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-"""
-backend/export_db0_commit.py — Pack, commit and deploy a built .db0 export.
-
-Extracted from backend/export_db0.py (R1 monolith split).  Expects a fully
-validated staging tree (see export_db0_staging) and writes it to the project
-gamedata folder, packs the archive, optionally deploys it to Anomaly/MO2 and
-returns the exact same result/error dictionaries as the monolith.
+"""backend/export_db0_commit.py — Pack, commit and deploy a built .db0 export.
+Extracted from backend/export_db0.py (R1 monolith split); expects a fully
+validated staging tree, writes it to the project gamedata folder, packs the
+archive, optionally deploys, and returns the monolith's result/error dicts.
 """
 from __future__ import annotations
 
@@ -33,8 +30,7 @@ def commit_and_deploy(
     copy_file=None,
 ) -> Dict[str, Any]:
     """Pack ctx.staging_gd, commit it, deploy it and return the result."""
-    if copy_file is None:
-        copy_file = atomic_copy_file
+    copy_file = copy_file or atomic_copy_file
 
     exports_dir = ctx.exports_dir
     exports_dir.mkdir(parents=True, exist_ok=True)
@@ -67,11 +63,16 @@ def commit_and_deploy(
 
     out_db0 = safe_join(custom_out_dir, ctx.archive_name)
     ctx.out_db0 = out_db0
-    # Keep the previous export as <stem>.bak before overwriting it;
-    # the pack itself is atomic (tmp file + os.replace in db0_vfs).
     backup_existing_file(out_db0)
     pack_res = db0_vfs.pack_directory_to_db0(ctx.staging_gd, out_db0)
     ctx.pack_res = pack_res
+    if not pack_res.get("ok"):
+        # Fail closed: never commit/deploy a tree whose archive could not be
+        # packed (e.g. a cp1251-unrepresentable file name).
+        return {"ok": False, "code": pack_res.get("code", "DB0_PACK_FAILED"),
+                "http_status": 400, "error": pack_res.get("error", ".db0 pack failed"),
+                "archive_name": ctx.archive_name, "output_db0": str(out_db0),
+                "pack": pack_res}
     if custom_out_dir.resolve() != exports_dir.resolve():
         copy_file(out_db0, safe_join(exports_dir, ctx.archive_name), backup=True)
 

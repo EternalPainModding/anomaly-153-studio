@@ -4436,3 +4436,82 @@ No push, tag, or GitHub Release; no v0.3 / M6.x work.
   tests/m40_export_workflow.mjs, tests/m53_quest_toolbar_grouping_node_test.js)
   were present before this milestone, were not modified by it, and are not
   in this commit.
+
+## [2026-12-29] Round R1 (bughunt — db0 pack cp1251 names/header, fail closed) — completed
+
+  Subsystem: .db0 archive packing/export (`backend/db0_pack.py` +
+  new `backend/db0_pack_writer.py`, `cli/anomaly_db_tool.py`,
+  `backend/export_db0_commit.py`), reached through
+  `python cli/anomaly_db_tool.py pack`, `POST /api/pack_db` and the
+  `.db0` export commit (`POST /api/export_db0`).  Different subsystem
+  from every previous bughunt (dialog/smart-terrain/quest-item/Lua/quest
+  persistence encoding, settings-import rollback, project-id validation,
+  export_db0 split, play_in_engine, promzone, spawn_check, placement);
+  no overlap with the smart-terrain write/commit work or the dialog save
+  helper.
+
+  Genuine bug found by adversarial probing (before any fix):
+  `pack_directory_to_db0` encoded every TOC entry name and the chunk-666
+  header with `cp1251` + `errors="replace"` and still returned `ok=True`.
+  A filename such as `😀.txt` was silently rewritten to `?.txt` in the
+  archive while the API/CLI reported success and listed the original name;
+  two distinct unencodable names could collapse onto one `?` entry (the
+  engine would load the wrong/ambiguous file).  Reproduced before the fix:
+  packing a tree with `😀.txt` returned 200/ok=True, `files: ["😀.txt"]`,
+  and the TOC contained `?.txt`; the CLI always exited 0.  The export
+  commit then packed, ignored the pack result, and committed/deployed
+  using the (stale or corrupt) archive.
+
+  Fix (no existing file grew; new focused module 207 lines, all well
+  under the 450 cap):
+  - new `backend/db0_pack_writer.py` (207): strict cp1251 encoding of
+    every TOC name and the header prefix BEFORE the first write; raises
+    and `pack_directory_to_db0` returns a typed
+    `ok:false, code:"DB0_NAME_NOT_REPRESENTABLE", http_status:400,
+    written_files:[]` with no output created/modified.  The original
+    streaming pack logic moved here verbatim (same archive bytes for
+    representable input).
+  - `backend/db0_pack.py` 124 -> 13 thin facade re-exporting the strict
+    packer and the error type (no growth; shrink).
+  - `cli/anomaly_db_tool.py` `cmd_pack` now exits 1 when the pack is not
+    ok, so `/api/pack_db` and shell callers stop reporting false success
+    (file stays 131 lines).
+  - `backend/export_db0_commit.py` (240, unchanged size) checks
+    `pack_res["ok"]` right after the pack and returns a typed 400
+    without committing the staging tree or deploying; the happy path is
+    unchanged (control test proves commit still happens on ok).
+  - `tests/test_export_db0_string_table.py` stub pack result corrected
+    to include `"ok": True` (it was an incomplete stub, not a weakened
+    assertion; the exported-XML assertions are unchanged).
+
+  Tests (prove the bug first, then keep): new
+  `tests/test_r1_db0_pack_encoding.py` (12 tests).  Against the pre-fix
+  `db0_pack.py`/CLI/commit, 5 tests fail + 1 error (ok=True + `?.txt`,
+  CLI exit 0, commit proceeds); after the fix 12/12 pass.  Coverage:
+  unencodable filename refuses and writes nothing; pre-existing output
+  stays byte-identical; two distinct bad names do not collapse on "?";
+  unencodable header prefix refuses; cp1251/Latin names pack, TOC paths
+  and extraction round-trip (prefix applied at read); well-formed tree
+  is byte-identical to the old `errors="replace"` packer; strict helpers
+  raise with the offending text; export facade uses the strict packer;
+  CLI exits nonzero/zero correctly; export commit refuses and does not
+  commit/deploy on a refused pack, and still commits on a good pack.
+
+  Verification: `python3 -m py_compile` clean on all touched files;
+  monolith guard OK (334 files, biggest 1211 = pre-existing cli harness);
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE
+  SUITE GREEN (guard OK, node --check clean, node tests pass, unittest
+  Ran 2145 OK (skipped=4), release gate PASS).  New file must be
+  `git add`ed because the Linux release-archive test packs `git ls-files`
+  and extracts the server.  No frontend/JS changes; all UI strings/docs
+  English; no browser check required (backend-only).  No v0.3 / M6.x
+  work; no push/tag/release.  Committed on `experimental`.  Pre-existing
+  dirty working-tree files (docs/RELEASE_NOTES_v0.2.md,
+  docs/guides/REVIEW_M5.4.md, frontend/modules/mod_archive_panel.js,
+  frontend/modules/quest_graph_events.js, tests/m23_mod_archive_panel_
+  node_test.js, tests/m23_quest_subtab_node_test.js,
+  tests/m51_visual_findings_node_test.js,
+  tests/test_paket_ai_prompt_panels.py, untracked
+  projects/default/spawns/, tests/m40_export_workflow.mjs,
+  tests/m53_quest_toolbar_grouping_node_test.js) were present before this
+  milestone, were not modified by it, and are not in this commit.
