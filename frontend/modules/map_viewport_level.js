@@ -183,9 +183,9 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
   const geomRes = geomFetch.res;
   const aiRes = aiFetch.res;
   _throwIfCancelled();
-  if (isCurrent()) return;
+  if (!isCurrent()) return;
   try {
-    const texHdr = cformRes.headers.get('X-Studio-Geom-Textures');
+    const texHdr = geomRes && geomRes.headers.get('X-Studio-Geom-Textures');
     const m = texHdr && texHdr.match(/kept=(\d+);total=(\d+);dropped=(\d+);dropped_indices=(\d+)/);
     if (m && Number(m[3]) > 0) {
       const msg = `Atlas cap: ${m[1]} of ${m[2]} level textures shown; ${m[3]} textures (${m[4]} indices) dropped with their geometry.`;
@@ -224,7 +224,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
     aiState = { status: 'error', detail: 'invalid response (no positions)' };
   }
   _throwIfCancelled();
-  if (isCurrent()) return;
+  if (!isCurrent()) return;
   if (!spData || !Array.isArray(spData.spawns)) {
     throw new Error('Spawn response is not a valid spawn list');
   }
@@ -234,7 +234,7 @@ async function loadLevel3DInner(levelName, loadToken, loadSignal) {
   const aiData = (aiDataRaw && Array.isArray(aiDataRaw.positions))
     ? aiDataRaw
     : { positions: [], covers: [], total_nodes: 0 };
-
+  window.__levelLoadPhase = 'building meshes'; tracker.showPhase('building meshes');
   const built = buildLevelMeshes({
     levelName, loadToken, meshes, cformBuf, geomBuf, geomState,
     splatPromise, terrainShaderPromise, tracker,

@@ -7,7 +7,7 @@
 "use strict";
 
 import { toggleMapLayers, studioPlainTexturesActive } from "./map_viewport_view.js";
-import { getCformTriMats, getCformTriSectors } from "./map_viewport_state.js";
+import { getCformTriMats, getCformTriSectors, getLevelLoadToken } from "./map_viewport_state.js";
 
 export function buildLevelMeshes({
   levelName,
