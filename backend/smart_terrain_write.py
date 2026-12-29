@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 """Smart-terrain / waypoint-chain service -- gated file writing.
 
-Owns the output-directory validation, the atomic writes of the four
-generated files and the VFS-mount mirror.  Returns the list of written
-paths plus a structured rejection payload (or ``None``) so the caller
-never has to duplicate the write-target logic.
+Owns the output-directory validation and delegates the strict,
+all-or-nothing commit to ``smart_terrain_commit``.  Returns the list of
+written paths plus a structured rejection payload (or ``None``) so the
+caller never has to duplicate the write-target logic.
 """
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
-from atomic_io import atomic_write_bytes  # noqa: E402
+from atomic_io import atomic_write_bytes  # noqa: E402,F401
 from path_security import (  # noqa: E402
     WriteTargetError,
-    safe_join,
+    safe_join,  # noqa: F401
     validate_write_target,
 )
+from smart_terrain_commit import write_encoded_bundle  # noqa: E402
 from smart_terrain_paths import (  # noqa: E402
     ROOT,
     STUDIO_DIR,
@@ -33,9 +34,8 @@ def _resolve_output_root(
 
     Returns ``(root, None)`` when writing is allowed or disabled, or
     ``(None, rejection)`` when the target is disallowed.  Kept separate
-    from the atomic writes so callers can enforce the allowlist before
-    spending time resolving a level (and even when the level is not
-    installed at all).
+    from the commit so the allowlist is enforced before level resolution
+    (and even when the level is not installed).
     """
     if not payload.get("write_files", True):
         return None, None
@@ -56,33 +56,11 @@ def _write_bundle_files(
         level_name: str,
         smart_name: str,
 ) -> tuple[list[str], dict[str, Any] | None]:
-    """Write the bundle (and mirror it into the VFS mount).
-
-    Returns ``(written_files, error_payload)``; ``error_payload`` is a
-    structured rejection when the requested output directory is not
-    allowed, otherwise ``None``.
-    """
+    """Validate the target and commit the bundle strictly (see commit)."""
     if not payload.get("write_files", True):
         return [], None
     export_root, rejection = _resolve_output_root(
         payload, smart_name, level_name)
     if rejection is not None:
         return [], rejection
-
-    written_files: list[str] = []
-    for rel_key, content_key, enc in (
-        ("smart_rel", "smart_ltx", "cp1251"),
-        ("logic_rel", "logic_ltx", "cp1251"),
-        ("waypoints_rel", "waypoints_ltx", "cp1251"),
-        ("lua_rel", "lua_script", "utf-8"),
-    ):
-        target = safe_join(export_root, contents[rel_key])
-        atomic_write_bytes(target, contents[content_key].encode(enc, errors="replace"))
-        written_files.append(str(target))
-
-    # Also mirror into .studio_cache/vfs_mount/configs/scripts/<level>/smart/ so list_level_smart_terrains sees it
-    unpacked_smart = safe_join(UNPACKED_DIR, contents["smart_rel"])
-    unpacked_logic = safe_join(UNPACKED_DIR, contents["logic_rel"])
-    atomic_write_bytes(unpacked_smart, contents["smart_ltx"].encode("cp1251", errors="replace"))
-    atomic_write_bytes(unpacked_logic, contents["logic_ltx"].encode("cp1251", errors="replace"))
-    return written_files, None
+    return write_encoded_bundle(export_root, contents, UNPACKED_DIR)
