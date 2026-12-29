@@ -15,11 +15,9 @@ from typing import Any
 
 import quest_pin_schema  # noqa: E402
 from export_db0 import (  # noqa: E402
-    _nonempty_xml_string_text,
-    append_string_table_xml_lines,
     is_exportable_string_id,
 )
-from path_security import safe_join  # noqa: E402
+import quest_save_write  # noqa: E402
 
 logger = logging.getLogger("quest_logic_service")
 
@@ -261,39 +259,21 @@ def _save_quest_and_text_locked(payload: dict):
             overrides["string_projects"].pop(sid, None)
             deleted_string_ids.append(sid)
 
-    svc.atomic_write_text(custom_file, json.dumps(overrides, indent=2, ensure_ascii=False), backup=True)
+    # The overrides JSON and the per-project string tables are written as
+    # one atomic pair by quest_save_write: strict cp1251 encoding, XML
+    # before JSON, and rollback if either write fails.  See that module for
+    # the typed failure codes and the no-half-write guarantees.
+    xml_paths, write_error = quest_save_write.write_persisted_state(
+        svc,
+        custom_file=custom_file,
+        overrides=overrides,
+        active_project=active_project,
+        warnings=warnings,
+    )
+    if write_error is not None:
+        return write_error
 
-    # Project-scoped string tables only (never mutate VFS mount cache).
-    xml_paths = {}
-    try:
-        import project_service as _ps
-        proj_gd = safe_join(_ps.PROJECTS_DIR, active_project, "gamedata")
-        for lang in ("eng", "rus"):
-            st_out = safe_join(proj_gd, "configs", "text", lang,
-                               "st_anomaly_studio_custom.xml")
-            st_out.parent.mkdir(parents=True, exist_ok=True)
-            xml_lines = ['<?xml version="1.0" encoding="windows-1251" ?>', '<string_table>']
-            for sid, svals in overrides["strings"].items():
-                if not isinstance(svals, dict):
-                    continue
-                if not is_exportable_string_id(sid):
-                    continue
-                if overrides["string_projects"].get(sid, active_project) != active_project:
-                    continue
-                # Same X-Ray empty-text invariant as the export paths:
-                # fall back across languages and to the string id.
-                other_lang = "rus" if lang == "eng" else "eng"
-                text = _nonempty_xml_string_text(
-                    svals.get(lang), svals.get(other_lang), sid)
-                append_string_table_xml_lines(xml_lines, sid, text)
-            xml_lines.append('</string_table>')
-            svc.atomic_write_bytes(st_out, "\n".join(xml_lines).encode("cp1251", "replace"))
-            xml_paths[lang] = str(st_out)
-    except Exception:
-        logger.warning("Could not write project string tables for %s",
-                       active_project, exc_info=True)
-    if xml_paths:
-        svc._invalidate_config_index_cache("string table save")
+    svc._invalidate_config_index_cache("string table save")
 
     # Caches are updated only AFTER the disk writes succeeded (audit
     # fix: STRING_CACHE used to be mutated before the write, so a
@@ -325,8 +305,8 @@ def _save_quest_and_text_locked(payload: dict):
         "saved_strings": len(overrides["strings"]),
         "project": active_project,
         "overrides_path": str(custom_file),
-        "xml_path": xml_paths["eng"],
-        "xml_path_ru": xml_paths["rus"],
+        "xml_path": str(xml_paths["eng"]),
+        "xml_path_ru": str(xml_paths["rus"]),
     }
     if warnings:
         result["warnings"] = warnings

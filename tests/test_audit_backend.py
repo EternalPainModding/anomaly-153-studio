@@ -298,15 +298,30 @@ class QuestSaveMergeTests(IsolatedStudioTestCase):
             "quest_id": "q1", "compiled_ltx": "[q1]\n"})
         self.assertIsNone(quest.TASKS_CACHE)
 
-    def test_cache_not_updated_when_disk_write_fails(self):
+    def test_cache_not_updated_and_no_partial_write_when_disk_write_fails(self):
+        first = quest.save_quest_and_text(
+            {"quest_id": "q1", "strings_en": {"st_q1": "Old"}})
+        self.assertTrue(first["ok"], first)
+        before_json = (quest.INDEX_DIR / "quests_custom_overrides.json").read_bytes()
+        xml_path = (project_service.PROJECTS_DIR / "default" / "gamedata" / "configs"
+                    / "text" / "eng" / "st_anomaly_studio_custom.xml")
+        before_xml = xml_path.read_bytes()
+        # Simulate a loaded string cache, then fail the JSON write.
         quest.STRING_CACHE["eng"]["st_q1"] = "Old"
         with mock.patch.object(quest, "atomic_write_text",
                                side_effect=OSError("disk full")):
-            with self.assertRaises(OSError):
-                quest.save_quest_and_text({
-                    "quest_id": "q1",
-                    "strings_en": {"st_q1": "New"}})
+            res = quest.save_quest_and_text({
+                "quest_id": "q1",
+                "strings_en": {"st_q1": "New"}})
+        self.assertFalse(res["ok"], res)
+        self.assertEqual(res.get("code"), "STRING_TABLE_WRITE_FAILED")
+        # The cache is only updated after both disk writes succeed.
         self.assertEqual(quest.STRING_CACHE["eng"]["st_q1"], "Old")
+        # The override JSON and the XML must be byte-identical: no
+        # half-written save when the JSON write fails.
+        self.assertEqual((quest.INDEX_DIR / "quests_custom_overrides.json").read_bytes(),
+                         before_json)
+        self.assertEqual(xml_path.read_bytes(), before_xml)
 
 
 class PlacementAutosaveTests(IsolatedStudioTestCase):

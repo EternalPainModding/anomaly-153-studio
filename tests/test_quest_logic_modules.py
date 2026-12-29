@@ -139,11 +139,20 @@ class TestQuestLogicSplitFacade(unittest.TestCase):
                     pathlib.Path(td) / "index"), \
                     mock.patch.object(
                         quest_logic_service, "atomic_write_text",
-                        side_effect=OSError("disk full")):
-                with self.assertRaises(OSError):
-                    quest_logic_service.save_quest_and_text(
-                        {"quest_id": "q_patch",
-                         "compiled_ltx": "[q_patch]\n"})
+                        side_effect=OSError("disk full")), \
+                    mock.patch.object(
+                        project_service, "PROJECTS_DIR",
+                        pathlib.Path(td) / "projects"):
+                res = quest_logic_service.save_quest_and_text(
+                    {"quest_id": "q_patch",
+                     "compiled_ltx": "[q_patch]\n"})
+            # The facade write helper is reached: without the patch the save
+            # would succeed.  The failure is a typed, closed error (the
+            # extracted save no longer lets a disk error escape as a 500).
+            self.assertFalse(res["ok"], res)
+            self.assertEqual(res.get("code"), "STRING_TABLE_WRITE_FAILED")
+            self.assertIn("Could not write the custom quest overrides",
+                          res.get("error", ""))
 
     def test_facade_patch_of_project_scope_reaches_extracted_save(self):
         # The facade owns project_scope (it is imported there), and the

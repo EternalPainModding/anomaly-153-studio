@@ -4011,3 +4011,86 @@ before this milestone, were not modified by it, and are not in the commit.
   backend/export_encoding.py, projects/ and the other pre-existing
   untracked tests) were present before this milestone, were not
   modified by it, and are not in the commit.
+
+## [2026-12-29] Round R1 (endless-v02-038-bughunt — R1: hunt more bugs) — completed
+
+  Subsystem: quest persistence — `backend/quest_logic_save.py` (the
+  /api/quests/save and /api/quests/save_node path, now delegated to the
+  new `backend/quest_save_write.py` pair-write module).  Different
+  subsystem/module from the previous bughunt (generated Lua 3D spawn-script
+  encoding, endless-v02-034); no overlap with placement/smart-terrain/
+  quest-graph/quest-item/export-bundle work.
+
+  Genuine bugs found by adversarial probing (before any fix):
+  1. Silent cp1251 replacement on save.  The per-project custom string
+     table was written with `.encode("cp1251", "replace")`.  A new or
+     already-stored string containing a character cp1251 cannot represent
+     (emoji, CJK, some symbols) was rewritten as "?" in the XML while the
+     override JSON kept the real text and the save still returned
+     ok=True.  Reproduced before the fix: saving
+     {"task_id":"q_emoji","title_id":"st_emoji","title_text":"Meet the 😀 trader"}
+     returned ok=True and the eng XML contained "?" instead of the emoji;
+     the same happened for an unencodable string already in the store on
+     an unrelated save.  The project's game files were corrupted with no
+     error.
+
+  2. XML write failure was swallowed after the JSON was already written.
+     The save wrote quests_custom_overrides.json first, then rewrote the
+     string tables inside try/except that only logged.  If that write
+     failed (eng text component is a regular file -> FileExistsError, a
+     permission problem, a full disk), the function fell through and then
+     indexed xml_paths["eng"]/xml_paths["rus"], which were not populated
+     -> KeyError -> HTTP 500, with the override JSON already updated
+     (half-written save).  A mid-way failure (eng written, rus failed)
+     also left the new eng XML with no rollback and no JSON rollback.
+     Reproduced before the fix: both XML-failure tests errored with
+     KeyError ('eng'/'rus') and the JSON contained the new task/string.
+
+  Fix (fail closed; no behaviour change for well-formed cp1251 data):
+  - New backend/quest_save_write.py (171 lines): builds and strictly
+    encodes both XML tables before any write (text_encoding.cp1251_bytes),
+    writes XML then JSON, snapshots and restores both files' original
+    bytes on any write failure, and returns typed results
+    STRING_ENCODING_NOT_REPRESENTABLE / STRING_TABLE_WRITE_FAILED.
+    Nothing is written when the XML cannot be encoded; a JSON write
+    failure restores the JSON and rolls the XML back; a mid-way XML
+    failure rolls both back.
+  - backend/quest_logic_save.py: the inline write block is replaced by a
+    call to the new module (file 335 -> 315 lines, no growth; the old
+    cp1251 "replace" write and the post-write KeyError are gone).  The
+    facade still owns the patchable atomic_write helpers, so existing
+    patch-based tests keep working.
+  - tests/test_r1_quest_persistence_edges.py (5 new tests): cp1251
+    regression (Cyrillic/Latin still saves and writes the real text);
+    unencodable NEW string refuses, JSON and both XMLs byte-identical,
+    no "?" written; unencodable EXISTING string on an unrelated save
+    refuses and writes nothing; XML write failure (eng path is a file)
+    returns STRING_TABLE_WRITE_FAILED with the JSON byte-identical and no
+    partial XML; mid-way rus failure rolls the eng XML back and leaves
+    the JSON untouched.
+  - Two pre-existing tests asserted the old "JSON written then raise"
+    contract; they were updated to the stronger new contract (typed error,
+    cache unchanged, JSON byte-identical, XML rolled back) rather than
+    weakened: tests/test_quest_logic_modules.py
+    test_facade_patch_of_atomic_write_text_reaches_extracted_save and
+    tests/test_audit_backend.py
+    test_cache_not_updated_and_no_partial_write_when_disk_write_fails.
+
+  Verification: `python3 -m py_compile` clean; monolith guard OK
+  (328 files, biggest 1211 = pre-existing cli smoke harness; new module
+  171 lines, quest_logic_save.py shrank to 315); new tests 5/5 pass;
+  related suites 179 tests OK; full `python3 -m unittest discover -s tests`
+  -> 2110 ran, OK (skipped=4), 0 failed; `bash
+  /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE SUITE
+  GREEN (guard, node --check, node tests, unittest 2110 OK, release gate
+  green).  The Linux release archive packs `git ls-files`, so the new
+  module is committed/staged for the extracted server to boot.  No
+  frontend/JS source changed; all UI strings/docs English; no browser
+  check required (backend-only).  No v0.3 / M6.x work; no push/tag/
+  release.  Committed on `experimental`.  Pre-existing dirty working-tree
+  files (backend/export_collector.py, backend/play_in_engine.py,
+  backend/quest_logic_moddb_export.py, frontend/
+  modules/quest_graph_inspector_tips.js, tests/m23_quest_subtab_node_test.js,
+  untracked backend/export_encoding.py, projects/ and the other
+  pre-existing untracked tests) were present before this milestone, were
+  not modified by it, and are not in the commit.
