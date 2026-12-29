@@ -255,9 +255,9 @@ def save_project_dialog(payload: dict) -> dict:
             "write_files": False,
             "dialogs": [{"id": dialog_id, "phrases": phrases}],
         })
-        proj_gd = safe_join(svc.ROOT / "projects", active_project, "gamedata")
-        write_error = dialog_save_write.write_dialog_bundle(
-            dialog_bundle.get("files") or {}, proj_gd)
+        write_error = dialog_save_write.write_verified_dialog_bundle(
+            dialog_bundle,
+            safe_join(svc.ROOT / "projects", active_project, "gamedata"))
     except Exception as exc:
         logger.warning("Dialog bundle build/write for %s failed: %s",
                        dialog_id, exc, exc_info=True)

@@ -15,7 +15,7 @@ targets and traversal attempts) before anything is written.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from atomic_io import atomic_write_bytes
 from path_security import PathTraversalError, safe_join
@@ -86,6 +86,33 @@ def _rollback(snapshots: List[Tuple[Path, Optional[bytes], bool]]) -> None:
                 target.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def write_verified_dialog_bundle(
+    bundle: Optional[Dict[str, Any]], target_root: Path
+) -> Optional[Error]:
+    """Write *bundle* only when the linker verified it; typed error otherwise.
+
+    The linker can return ``ok: False`` with a populated ``files`` map (strict
+    verification failed).  Persisting that would write an incomplete bundle
+    and must never be reported as a successful save.
+    """
+    if not isinstance(bundle, dict) or not bundle.get("ok"):
+        info = bundle if isinstance(bundle, dict) else {}
+        return {
+            "ok": False,
+            "code": info.get("code") or "DIALOG_BUNDLE_UNVERIFIED",
+            "error": info.get("error")
+                     or "Generated dialog bundle failed verification; nothing was written.",
+        }
+    files = bundle.get("files")
+    if not isinstance(files, dict) or not files:
+        return {
+            "ok": False,
+            "code": "DIALOG_BUNDLE_INVALID",
+            "error": "Generated dialog bundle has no file map; nothing was written.",
+        }
+    return write_dialog_bundle(files, target_root)
 
 
 def write_dialog_bundle(files: Dict[str, str], target_root: Path) -> Optional[Error]:
