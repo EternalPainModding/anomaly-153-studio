@@ -279,7 +279,7 @@ class TestPreviewHonestyWiring(unittest.TestCase):
         render = (ROOT / "frontend" / "modules" / "placement_render.js").read_text(
             encoding="utf-8", errors="replace")
         self.assertIn("placedObjectsShownIn3D", render)
-        group = (ROOT / "frontend" / "modules" / "placement_group.js").read_text(
+        group = (ROOT / "frontend" / "modules" / "placement_group_list.js").read_text(
             encoding="utf-8", errors="replace")
         self.assertIn("still exported", group)
 

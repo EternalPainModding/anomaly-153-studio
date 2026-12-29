@@ -200,8 +200,9 @@ class TestFrontendWiring(unittest.TestCase):
     def test_copy_paste_select_all_wiring(self):
         bar = self.read("frontend/modules/placement_bar.js")
         grp = self.read("frontend/modules/placement_group.js")
+        clipboard = self.read("frontend/modules/placement_group_clipboard.js")
         state = self.read("frontend/modules/placement_state.js")
-        js = bar + "\n" + grp + "\n" + state
+        js = bar + "\n" + grp + "\n" + clipboard + "\n" + state
         for token in ("btnCopyPlacedGroup", "btnPastePlacedGroup",
                       "btnSelectAllPlaced",
                       "window.copySelectedPlacedGroup",

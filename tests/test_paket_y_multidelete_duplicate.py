@@ -180,7 +180,11 @@ class TestWiring(unittest.TestCase):
             encoding="utf-8")
         grp = (ROOT / "frontend" / "modules" / "placement_group.js").read_text(
             encoding="utf-8")
-        js = bar + "\n" + grp
+        ops = (ROOT / "frontend" / "modules" / "placement_group_ops.js").read_text(
+            encoding="utf-8")
+        clipboard = (ROOT / "frontend" / "modules" / "placement_group_clipboard.js").read_text(
+            encoding="utf-8")
+        js = bar + "\n" + grp + "\n" + ops + "\n" + clipboard
         for token in ("btnDuplicatePlacedGroup",
                       "btnDeletePlacedGroup",
                       "duplicateSelectedPlacedGroup",

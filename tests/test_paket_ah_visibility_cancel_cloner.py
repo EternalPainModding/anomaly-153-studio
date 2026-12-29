@@ -256,7 +256,9 @@ console.log(JSON.stringify([
     def test_visibility_ui_wiring(self):
         bar = read("modules/placement_bar.js")
         grp = read("modules/placement_group.js")
-        vg = bar + "\n" + grp
+        state = read("modules/placement_group_state.js")
+        lst = read("modules/placement_group_list.js")
+        vg = bar + "\n" + grp + "\n" + state + "\n" + lst
         for token in ("btnHidePlacedGroup", "btnSoloPlacedGroup", "btnShowAllPlaced",
                       "lblPlacedHiddenCount", "setPlacedObjectVisibility",
                       'op: "object_visibility"', "[hidden]"):

@@ -187,8 +187,8 @@ class TestFrontendWiring(unittest.TestCase):
         pa = (ROOT / "frontend/modules/project_actions.js").read_text(
             encoding="utf-8")
         self.assertIn("lblPlacedScaleWarning", read("modules/placement_bar.js"))
-        self.assertIn("Scale is editor-only", read("modules/placement_group.js"))
-        self.assertIn("they spawn at scale 1 in-game", read("modules/placement_group.js"))
+        self.assertIn("Scale is editor-only", read("modules/placement_group_list.js"))
+        self.assertIn("they spawn at scale 1 in-game", read("modules/placement_group_list.js"))
         # M2.3 slice 18: "res.warnings" moved with
         # window.runLuaPlacerSimulation to frontend/modules/project_actions.js;
         # v010 keeps only the thin call-time delegate.
