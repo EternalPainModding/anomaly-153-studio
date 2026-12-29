@@ -3567,3 +3567,103 @@ is now a 78-line shell; next eligible targets are
 `backend/play_in_engine.py` 706, `backend/cform_service.py` 698, then the
 frontend `quest_graph_inspector_quest.js` 697 / `studio_quest_wire.js` 693
 (both below the ~700 threshold).
+
+## [2026-12-29] Round R1 (endless-v02-023-refactor — R1: Kill the largest monolith) — texture_pipeline.py split into thm/dds/splat
+
+  Scan (this round, before any edit):
+  - Backend: `find backend -name '*.py' | xargs wc -l | sort -rn | head` ->
+    largest is backend/texture_pipeline.py 728 (then quest_logic_service.py
+    710, play_in_engine.py 706, cform_service.py 698, spawn_data_service.py
+    668).  It was the single largest backend source file and above the ~700
+    "do not force" line, so it is the one monolith this round kills.
+  - Frontend hand-written (excluding vendor/ and the accepted shell
+    frontend/studio_pro_tabs.js 714): largest is
+    frontend/modules/quest_graph_inspector_quest.js 697, then
+    frontend/studio_quest_wire.js 693, quest_graph_events.js 684,
+    ltx_editor_tab.js 659.  Every non-shell candidate is below ~700, so the
+    frontend queue is empty this round (one file per round).
+
+  Before / after line counts:
+
+  | File | Before | After | Owns |
+  |------|--------|-------|------|
+  | `backend/texture_pipeline.py` (facade/shell) | 728 | 104 | shared patchable state (caches/lock/Image/DDS caps/paths), re-exports, `invalidate_texture_caches`, cache-registration hook |
+  | `backend/texture_thm.py` (new) | — | 203 | alpha hints, `normalize_tex_rel`, `is_alpha_texture`, THM flag constants, `_MAX_THM_BYTES`, `_THM_CACHE`, `resolve_thm_path`, `parse_thm_params`, `read_thm_params` |
+  | `backend/texture_dds.py` (new) | — | 318 | `_check_dds_dimensions`/`_check_dds_header_file`, `_png_bytes_ok`, `_atomic_write`, `_resize_bands`, `resolve_dds_path`, `load_texture_bytes`, `load_level_terrain_dds` stub, `open_dds_fast` |
+  | `backend/texture_splat.py` (new) | — | 219 | `build_level_terrain_splat_png`, `TERRAIN_DETAIL_CHANNELS`, `terrain_texture_set` |
+  | `tests/test_r1_texture_split_facade.py` (new) | — | 171 | facade delegation, identity, patch propagation, cache identity, full invalidation |
+  | **Total texture_pipeline source surface** | **728** | **844** | shell+3 modules (104+203+318+219); **+171 test** |
+
+  Movements (logic preserved verbatim; only patchable data reads moved to a
+  per-call `_facade()` indirection so the facade stays the single patch
+  point):
+  - constants/caches/lock/Image + caps/paths/`_contained`/`resolve_level_dir`
+    stay on the facade; the three modules import it lazily and read
+    `texture_pipeline.Image/UNPACKED_DIR/ADDONS_DIR/TEXTURE_CACHE_DIR/
+    MEM_TEX_CACHE/MEM_TERRAIN_RGBA_CACHE/_THM_CACHE/_TEX_CACHE_LOCK/
+    db0_vfs/_contained/MAX_DDS_*` at call time.
+  - thm group -> texture_thm.py; dds group (header checks, atomic write,
+    resize bands, path resolution, load/cache, fast reader, stub) ->
+    texture_dds.py; splat group (baker + channel table + texture set) ->
+    texture_splat.py.
+  - `invalidate_texture_caches` stays on the facade and clears all three
+    caches; `_reg_cache("textures", ...)` registration preserved.
+
+  Wiring / compatibility:
+  - Every historical name is re-exported and identity-checked
+    (`tp.load_texture_bytes is texture_dds.load_texture_bytes`, etc.);
+    `server_core`, `level_geometry`, `level_geom_atlas`, `cform_service`,
+    `routes/vfs_level` and the tests import the facade unchanged.
+  - Patchability preserved: `mock.patch.object(tp, "Image"/"UNPACKED_DIR"/
+    "ADDONS_DIR"/"TEXTURE_CACHE_DIR"/"db0_vfs"/"MEM_TEX_CACHE"/"_THM_CACHE"`
+    still reaches the implementation (new facade test asserts this), because
+    the modules resolve the facade at call time instead of binding copies.
+  - `_THM_CACHE` lives on texture_thm and is re-exported; the facade's
+    `invalidate_texture_caches` clears it (same dict object).
+  - `load_level_terrain_dds` (the honest None stub) moved with the dds group
+    and is re-exported; `server_core` still imports it by name.
+  - New files are all well under the 450-line new-file cap
+    (203/318/219); the shell shrank 728 -> 104 (no file grew past its
+    baseline; guard OK).
+
+  Test wiring (not weakened — same needles, now checked on the owner, plus a
+  facade re-export assertion):
+  | Test | Before | After |
+  |------|--------|-------|
+  | test_audit_parser_security.test_no_predictable_tmp_cache | mkstemp in texture_pipeline.py | mkstemp in texture_dds.py (owner of `_atomic_write`) + facade re-export |
+  | test_paket_p_cform_varint_coldstart.test_splat_png_compress_level | compress_level=2 line in texture_pipeline.py | same line in texture_splat.py (owner) + facade re-export |
+  | test_station_campfire_fix.test_flora_hint_overrides_missing_thm_alpha_flag | flora comment in texture_pipeline.py | comment in texture_thm.py (owner of `is_alpha_texture`) + facade re-export |
+  | test_paket_aq_storage_honest_logs.test_former_silent_passes_now_log | 4 needles in texture_pipeline.py | 3 needles in texture_dds.py + 1 in texture_splat.py, each with a facade re-export assertion |
+
+  Behaviour proof (differential, pre/post refactor, original module loaded
+  from `git show HEAD` vs the new facade):
+  - `normalize_tex_rel` (11 variants), `parse_thm_params` (crafted 0x0812/0x0815/0x0817 blob),
+    `is_alpha_texture` (seeded thm cache: flora hint, binary-alpha bark, missing-flag fallback),
+    `open_dds_fast` (DXT1 + uncompressed BGRA pixels), `resolve_dds_path`
+    (loose-file priority with VFS failing), `load_texture_bytes` (returned PNG bytes,
+    mime and mem-cache keys) — identical.
+  - `build_level_terrain_splat_png` on a 64x64 terrain base + mask: old vs new
+    return the same mime and a byte-identical 42516-byte PNG.
+
+  Verification: `python3 -m py_compile` clean on the shell + three modules +
+  the new test file; targeted suite 122 passed; new facade test 6/6 and the
+  four wiring tests pass; required
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> exit 0 / FULL
+  STATE SUITE GREEN: monolith guard OK (310 files, biggest 1211 = pre-existing
+  cli/live_engine_smoke_test.py harness), node --check clean, node tests pass
+  (the two "Failed to load ..." lines are intentional honest-degradation
+  outputs from existing tests, not failures), unittest **Ran 2063, OK
+  (skipped=4)** (baseline 2057 + 6 facade), release gate green.  The Linux
+  release-archive test packs `git ls-files`, so the three new modules were
+  staged/committed for the extracted server to boot (they are committed).
+  No browser/UI check required (backend-only; no UI strings, DOM or CSS
+  touched; all docs/notes English).  No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental` (aef1e54 code/tests + this docs commit).
+  Pre-existing dirty working-tree files (`frontend/modules/quest_graph_inspector_tips.js`
+  one-line deletion, untracked `projects/mod_1798489486/`) were present before
+  this milestone, were not modified by it, and are not in the commit.
+  Refactor queue: next backend largest is `quest_logic_service.py` 710,
+  `play_in_engine.py` 706, `cform_service.py` 698, `spawn_data_service.py`
+  668; frontend next is `quest_graph_inspector_quest.js` 697 /
+  `studio_quest_wire.js` 693 (both < ~700).  One file per round; this round
+  was `texture_pipeline.py` 728.
