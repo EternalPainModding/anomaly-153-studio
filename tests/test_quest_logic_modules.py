@@ -2,17 +2,21 @@
 """Unit tests for the extracted quest-logic submodules."""
 from __future__ import annotations
 
+import json
 import pathlib
 import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "backend"))
 
 import quest_logic_moddb_archive as archive  # noqa: E402
+import quest_logic_save  # noqa: E402
 import quest_logic_service  # noqa: E402
+import quest_logic_tasks  # noqa: E402
 
 
 class TestModdbArchiveModule(unittest.TestCase):
@@ -107,6 +111,105 @@ class TestModdbArchiveModule(unittest.TestCase):
                       __import__("quest_logic_dialogs").list_all_dialogs)
         self.assertIs(quest_logic_service.build_moddb_zip_filename,
                       archive.build_moddb_zip_filename)
+
+
+class TestQuestLogicSplitFacade(unittest.TestCase):
+    """R1 split: persistence + tm_*.ltx parsing live in sibling modules.
+
+    The facade must re-export the same objects (so old imports work) and
+    must stay the patch target for paths/caches/write helpers that the
+    extracted modules resolve through the facade at call time.
+    """
+
+    def test_facade_reexports_extracted_persistence_and_tasks(self):
+        self.assertIs(quest_logic_service._save_quest_and_text_locked,
+                      quest_logic_save._save_quest_and_text_locked)
+        self.assertIs(quest_logic_service._clean_override_string_value,
+                      quest_logic_save._clean_override_string_value)
+        self.assertIs(quest_logic_service._is_blank_override_value,
+                      quest_logic_save._is_blank_override_value)
+        self.assertIs(quest_logic_service._parse_all_tm_tasks_locked,
+                      quest_logic_tasks._parse_all_tm_tasks_locked)
+
+    def test_facade_patch_of_atomic_write_text_reaches_extracted_save(self):
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(
+                    quest_logic_service, "INDEX_DIR",
+                    pathlib.Path(td) / "index"), \
+                    mock.patch.object(
+                        quest_logic_service, "atomic_write_text",
+                        side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    quest_logic_service.save_quest_and_text(
+                        {"quest_id": "q_patch",
+                         "compiled_ltx": "[q_patch]\n"})
+
+    def test_extracted_task_parser_builds_campaign(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            configs = root / "configs"
+            (configs / "misc" / "task").mkdir(parents=True)
+            (configs / "text" / "eng").mkdir(parents=True)
+            (configs / "text" / "rus").mkdir(parents=True)
+            (configs / "text" / "eng" / "st.xml").write_text(
+                '<?xml version="1.0" encoding="windows-1251"?>'
+                '<string_table>'
+                '<string id="st_title"><text>Hello</text></string>'
+                '</string_table>', encoding="cp1251")
+            (configs / "misc" / "task" / "tm_test.ltx").write_text(
+                "[task_one]\n"
+                "title = {=actor_has_item(medkit)} st_title\n"
+                "descr = st_title\n"
+                "on_complete = give_task(task_two)\n"
+                "on_init = +info_one\n"
+                "condlist_0 = true\n",
+                encoding="cp1251")
+            with mock.patch.object(quest_logic_service, "CONFIGS", configs), \
+                    mock.patch.object(
+                        quest_logic_service, "STRING_CACHE",
+                        {"eng": {}, "rus": {}}), \
+                    mock.patch.object(
+                        quest_logic_service, "TASKS_CACHE", None):
+                data = quest_logic_service.parse_all_tm_tasks()
+        self.assertIn("tm_test.ltx", data["campaigns"])
+        self.assertEqual(data["campaigns"]["tm_test.ltx"]["count"], 1)
+        task = data["tasks"]["task_one"]
+        self.assertEqual(task["file"], "tm_test.ltx")
+        self.assertEqual(task["title_en"], "Hello")
+        self.assertEqual(task["next_tasks"], ["task_two"])
+        self.assertEqual(task["infos_given"], ["info_one"])
+        self.assertEqual(task["condlists"], ["true"])
+
+    def test_extracted_save_writes_override_and_updates_cache(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            index = root / "index"
+            index.mkdir()
+            cache = {"eng": {"st_existing": "old"}, "rus": {}}
+            sentinel_tasks = {"campaigns": {}, "tasks": {}}
+            with mock.patch.object(
+                    quest_logic_service, "INDEX_DIR", index), \
+                    mock.patch.object(
+                        quest_logic_service, "STRING_CACHE", cache), \
+                    mock.patch.object(
+                        quest_logic_service, "TASKS_CACHE", sentinel_tasks), \
+                    mock.patch.object(
+                        quest_logic_service, "_invalidate_config_index_cache",
+                        side_effect=lambda reason: None):
+                result = quest_logic_save._save_quest_and_text_locked(
+                    {"quest_id": "q_save",
+                     "compiled_ltx": "[q_save]\n",
+                     "strings_en": {"st_new": "New"}})
+                self.assertTrue(result["ok"], result)
+                self.assertIsNone(quest_logic_service.TASKS_CACHE)
+            overrides = json.loads(
+                (index / "quests_custom_overrides.json").read_text(
+                    encoding="utf-8"))
+            self.assertEqual(
+                overrides["tasks"]["q_save"]["compiled_ltx"], "[q_save]\n")
+            self.assertEqual(overrides["strings"]["st_new"]["eng"], "New")
+            self.assertEqual(cache["eng"]["st_new"], "New")
+            self.assertEqual(cache["eng"]["st_existing"], "old")
 
 
 if __name__ == "__main__":
