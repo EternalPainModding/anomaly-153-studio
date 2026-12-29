@@ -4351,3 +4351,88 @@ Committed on `experimental`.  The pre-existing dirty working tree
 updates, untracked m40/spawns artifacts) was left untouched as before; this
 commit contains only the audit fix, its helper and the regression tests.
 No push, tag, or GitHub Release; no v0.3 / M6.x work.
+
+## [2026-12-29] Round R1 (bughunt — smart-terrain write encoding/commit) — completed
+
+  Subsystem: smart-terrain / waypoint-chain generation and gated writing
+  (`backend/smart_terrain_build.py` + `smart_terrain_write.py`,
+  reached through `POST /api/map/generate_smart_terrain` and the
+  promzone builders).  Different subsystem from every previous bughunt
+  (promzone validation, story presets, spawn check, play_in_engine,
+  quest-item bundling/export, generated Lua spawn-script encoding, quest
+  persistence, project-id validation, staged mod-archive commit/rollback,
+  dialog bundle/save encoding); no overlap with placement/smart-terrain
+  refactors or quest-graph/export-bundle work.
+
+  Genuine bugs found by adversarial probing (before any fix):
+
+  1. Silent cp1251 replacement on write (data corruption, ok=True).
+     `_write_bundle_files` encoded the three generated LTX files with
+     `errors="replace"` and still returned ok=True with written_files.
+     A waypoint name or spawn-squad entry containing a character cp1251
+     cannot represent (emoji, CJK, some symbols) was rewritten as "?" on
+     disk while the API reported success and listed the file.  The
+     in-memory response even showed the real text, so the disk artifact
+     and the reported result disagreed.  Reproduced before the fix:
+     `POST /api/map/generate_smart_terrain` with a waypoint name
+     "wp_😀_00" returned 200/ok=True, wrote
+     `encode_probe_waypoints.ltx` containing `name = wp_?__00`, and
+     reported that path in written_files.
+
+  2. Unchecked I/O error left a partial bundle (no rollback, 500).
+     The old loop wrote the four export files and then the two VFS-mirror
+     copies without any failure handling.  With an OSError on the second
+     write (disk full, a destination path that is a directory, ...), the
+     first file was already overwritten and the exception propagated as
+     an unhandled 500, leaving a partial bundle and no typed rejection.
+     Reproduced before the fix with the pre-fix writer loaded from HEAD
+     and an atomic_write_bytes stub failing on the second call: it raised
+     OSError, left the smart LTX overwritten ("SMART" instead of the
+     original bytes), and returned no structured rejection.
+
+  Fix (no existing file grew; new focused modules, all < 450 lines):
+  - `backend/smart_terrain_encoding.py` (47): `encode_bundle` strictly
+    encodes all four generated files (LTX cp1251, Lua UTF-8) before any
+    write; a UnicodeEncodeError becomes a typed
+    `STRING_ENCODING_NOT_REPRESENTABLE` rejection with nothing written.
+  - `backend/smart_terrain_commit.py` (84): `write_encoded_bundle`
+    writes the four export files plus the two VFS-mirror copies and,
+    on any OSError, restores every created/replaced file (snapshot/restore)
+    and returns `ok:false, code:"WRITE_FAILED", http_status:500` with
+    written_files=[].
+  - `backend/smart_terrain_write.py` shrank 88 -> 65 (under the ratchet):
+    it keeps `_resolve_output_root` and delegates the strict commit to
+    the new module.  The facade still re-exports the historical helpers.
+
+  Tests kept (evidence, all in `tests/test_r1_smart_terrain_encoding.py`,
+  232 lines): two refusal tests (emoji waypoint name; emoji spawn squad
+  via respawn_params) assert 400 / code STRING_ENCODING_NOT_REPRESENTABLE
+  / written_files=[] / empty output and VFS mirror; a cp1251-representable
+  test proves Cyrillic still round-trips through the written LTX files (no
+  over-refusal); and an I/O-failure test injects OSError on the second
+  write and asserts 500 / WRITE_FAILED / written_files=[] / the pre-existing
+  smart LTX byte-identical / no logic-waypoints files / no mirror write.
+  The rollback test fails on the pre-fix writer (unhandled OSError, smart
+  LTX left overwritten, no typed rejection) — demonstrated with the HEAD
+  version loaded in a harness.  The two new refusal tests failed before
+  the fix with 200/ok=True and a "?" in the waypoints LTX.
+
+  Verification: `python3 -m unittest discover -s tests` -> Ran 2133, OK
+  (skipped=4, 0 failed; baseline 2129 + 4 new);
+  `python3 /media/Main/autopilot-jobs/monolith_guard.py` -> OK (333 files,
+  biggest 1211 = pre-existing cli harness); new modules 47/84 lines, the
+  modified existing file shrank; `bash
+  /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE SUITE
+  GREEN (guard, node --check, node tests, unittest 2133 OK, release gate
+  green).
+
+  No frontend/JS changes; all UI strings/docs English; no browser check
+  required (backend-only).  No v0.3 / M6.x work; no push/tag/release.
+  Committed on `experimental`.  Pre-existing dirty working-tree files
+  (docs/RELEASE_NOTES_v0.2.md, docs/guides/REVIEW_M5.4.md,
+  frontend/modules/mod_archive_panel.js, frontend/modules/
+  quest_graph_events.js, tests/m23_* node tests, tests/
+  test_paket_ai_prompt_panels.py, projects/default/spawns/,
+  tests/m40_export_workflow.mjs, tests/m53_quest_toolbar_grouping_node_test.js)
+  were present before this milestone, were not modified by it, and are not
+  in this commit.
