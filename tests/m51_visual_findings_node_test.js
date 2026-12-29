@@ -197,11 +197,11 @@ async function main() {
     try {
       await tabs.openStudio(page, baseUrl);
       const needed = await optionTextWidth(page, "#addonSelector");
-      const info = await rectInfo(page, "#addonSelector");
-      assert.ok(info && info.width > 0, "addon selector has width");
-      assert.ok(needed <= info.width + 1,
-        `profile label needs ${Math.round(needed)}px, selector is ${Math.round(info.width)}px`);
-      assert.match(info.text, /S\.T\.A\.L\.K\.E\.R\./);
+      const layout = await optionLayout(page, "#addonSelector");
+      assert.ok(layout.contentWidth > 0, "addon selector has content width");
+      assert.ok(needed <= layout.contentWidth + 1,
+        `profile label needs ${Math.round(needed)}px, selector content is ${Math.round(layout.contentWidth)}px`);
+      assert.match(await page.evaluate(() => document.getElementById("addonSelector").selectedOptions[0].textContent), /S\.T\.A\.L\.K\.E\.R\./);
       await assertNoPageErrors(pageErrors);
     } finally {
       await page.close();
