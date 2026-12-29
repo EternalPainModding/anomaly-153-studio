@@ -186,9 +186,9 @@ narration) for optional demo clips; no video was recorded in this environment.
 
 ## Verification (fresh runs on the `experimental` tree, this round)
 
-- `python3 -m unittest discover -s tests` → **2161 tests ran, OK (skipped=4)**
+- `python3 -m unittest discover -s tests` → **2165 tests ran, OK (skipped=4)**
   (0 failed, 0 errors).
-- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (734 tracked files
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (735 tracked files
   verified; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
   umlauts, 0 emojis in frontend, credit verified). Windows release verification
   runs natively in GitHub Actions CI
