@@ -38,12 +38,10 @@ from quest_logic_moddb_archive import (  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-
 def _service():
     """Resolve the live service module for shared paths and the quest store."""
     import quest_logic_service
     return quest_logic_service
-
 
 def build_moddb_addon_zip(payload: dict) -> dict:
     """
@@ -259,6 +257,8 @@ def build_moddb_addon_zip(payload: dict) -> dict:
                 level=export_level,
                 root_dir=svc.ROOT,
             )
+            if ep.get("errors"):
+                return {"ok": False, "code": "EXPORT_ENCODING_NOT_REPRESENTABLE", "error": "; ".join(f"{e.get('code')}: {e.get('message_en', str(e))}" for e in ep["errors"]), "warnings": warnings}
             warnings.extend(
                 w.get("message_en", str(w)) for w in (ep.get("warnings") or []) if isinstance(w, dict))
             gfiles = ep.get("gamedata_files") or {}

@@ -371,9 +371,9 @@ export function createStudioProjectManager(opts = {}) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ project_id: pid }),
           });
-        } catch (err) {
-          showToast?.(`Project switch failed: ${err.message || err}`, true);
-          return;
+        } catch (err) { showToast?.(`Project switch failed: ${err.message || err}`, true); return; }
+        if (!switchRes || switchRes.ok === false) {
+          return showToast?.(`Project switch failed: ${(switchRes && (switchRes.error || switchRes.code)) || "unknown error"}`, true);
         }
         if (typeof globalThis.applyActiveProjectSnapshot === "function") {
           globalThis.applyActiveProjectSnapshot({

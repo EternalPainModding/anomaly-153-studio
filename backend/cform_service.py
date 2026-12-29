@@ -131,8 +131,8 @@ def load_cform_binary_payload(level_name: str) -> bytes | None:
         level_name,
         fast_cform_lib=FAST_CFORM_LIB,
         resolver=resolve_level_dir,
-        cache_get=_cache.cform_cache_get,
-        cache_put=_cache.cform_cache_put,
+        cache_get=cform_cache_get,
+        cache_put=cform_cache_put,
         encode_payload=encode_cform_payload,
     )
 
