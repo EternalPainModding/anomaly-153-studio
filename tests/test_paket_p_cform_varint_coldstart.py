@@ -444,10 +444,14 @@ class ColdStartBackendTests(unittest.TestCase):
                                      b"DDS " + bytes([i]) * 4096)
 
     def test_splat_png_compress_level(self):
-        src = (ROOT / "backend" / "texture_pipeline.py").read_text(
+        # The splat baker lives in texture_splat.py; the facade re-exports it.
+        src = (ROOT / "backend" / "texture_splat.py").read_text(
             encoding="utf-8")
         self.assertIn('out_im.save(buf, format="PNG", optimize=False, '
                       'compress_level=2)', src)
+        shell = (ROOT / "backend" / "texture_pipeline.py").read_text(
+            encoding="utf-8")
+        self.assertIn("build_level_terrain_splat_png", shell)
 
 
 if __name__ == "__main__":

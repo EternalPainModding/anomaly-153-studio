@@ -71,9 +71,13 @@ class GeomBudgetPriorityTests(unittest.TestCase):
         self.assertIn("cap_dropped_indices", LOADER_SOURCE)
 
     def test_flora_hint_overrides_missing_thm_alpha_flag(self):
-        src = (ROOT / "backend" / "texture_pipeline.py").read_text(
+        # is_alpha_texture lives in texture_thm.py; the facade re-exports it.
+        src = (ROOT / "backend" / "texture_thm.py").read_text(
             encoding="utf-8")
         self.assertIn("trees_vetka_akacia_green", src)
+        shell = (ROOT / "backend" / "texture_pipeline.py").read_text(
+            encoding="utf-8")
+        self.assertIn("is_alpha_texture", shell)
 
 
 if __name__ == "__main__":
