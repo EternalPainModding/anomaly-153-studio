@@ -375,9 +375,9 @@ async function main() {
     }
   });
 
-  // ---- ND1: header sixth nav tab from 1401 to 1800 px ----------------------
-  runner.check("ND1: header sixth nav tab fits from 1401 to 1800 px", async () => {
-    for (const width of [1401, 1500, 1600, 1799, 1800]) {
+  // ---- ND1: header sixth nav tab from 1401 to 2560 px ----------------------
+  runner.check("ND1: header sixth nav tab fits from 1401 to 2560 px", async () => {
+    for (const width of [1401, 1500, 1600, 1799, 1800, 1801, 1900, 2000, 2100, 2200, 2560]) {
       const { page, pageErrors } = await openPage({ width, height: 900 });
       try {
         await tabs.openStudio(page, baseUrl);
