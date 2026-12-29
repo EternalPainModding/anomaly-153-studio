@@ -247,21 +247,21 @@ def _validate_quest_sources_for_export(
                 continue
             if not project_scope.belongs_to(entry, project or ""):
                 continue
-            entry_nodes = [n for n in (entry.get("nodes") or [])
-                           if isinstance(n, dict) and n.get("id")]
-            if not entry_nodes:
+            # Validate every persisted node, including id-less ones (a corrupt graph must not pass while the export drops it).
+            all_nodes = [n for n in (entry.get("nodes") or [])
+                         if isinstance(n, dict)]
+            if not all_nodes:
                 continue
-            ids = {str(n["id"]) for n in entry_nodes}
+            ids = {str(n["id"]) for n in all_nodes if n.get("id")}
             covered |= ids
             internal_edges = [
                 {"from": e.get("from"), "to": e.get("to"),
                  "label": e.get("label") or "give_task"}
                 for e in (entry.get("edges") or [])
                 if isinstance(e, dict)
-                and e.get("from") in ids and e.get("to") in ids
-            ]
+                and e.get("from") in ids and e.get("to") in ids]
             res = _validate_graph(
-                {"id": str(key), "nodes": entry_nodes,
+                {"id": str(key), "nodes": all_nodes,
                  "edges": internal_edges})
             issues.extend(res.get("issues") or [])
 

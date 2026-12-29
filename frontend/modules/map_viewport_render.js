@@ -607,14 +607,14 @@ export function renderPlacedList() {
   });
 }
 
-// Expose spawn helpers on window: index.html inline handlers and other
-// classic scripts call window.openSelectedSpawnInOgfViewer /
-// window.loadSpawn3DModelsBatch, but this ES module only exported them.
+// Expose spawn helpers on window: index.html inline handlers and other classic
+// scripts call these globals; this ES module only exported them.
 if (typeof window !== "undefined") {
   window.openSelectedSpawnInOgfViewer = openSelectedSpawnInOgfViewer;
   window.loadSpawn3DModelsBatch = loadSpawn3DModelsBatch;
-  // placement_crud/level code call window.renderPlacedList?.() to refresh the
-  // placed-object list and count badge after mutations; it was exported but
-  // never exposed, so those calls were no-ops and the badge stayed "0".
+  window.filterSpawns = filterSpawns;
+  window.rebuildSpawnMarkers = rebuildSpawnMarkers;
+  window.onToggleSpawnModels = onToggleSpawnModels;
+  // placement_crud/level code calls window.renderPlacedList?.() to refresh the placed list; it was exported but never exposed.
   window.renderPlacedList = renderPlacedList;
 }

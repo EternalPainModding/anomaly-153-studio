@@ -8,7 +8,7 @@
 import {
   getCurrentSpawns, setCurrentSpawns, getCurrentPatrols, setCurrentPatrols,
   setSpawnOgfGroup, setPatrolGroup, setLevelBoundsCenter, setSelectedSpawnIndex,
-  setLoadedLevelName, updateSpawnSaveButtonState, clearInspector,
+  setLoadedLevelName, updateSpawnSaveButtonState, clearInspector, updateUndoRedoButtons,
 } from "./map_viewport_state.js";
 import {
   rebuildSpawnMarkers, normalizeSpawnObject, renderSpawnList, loadSpawn3DModelsBatch,
