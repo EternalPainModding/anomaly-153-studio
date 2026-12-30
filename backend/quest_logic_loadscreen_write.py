@@ -1,10 +1,9 @@
 """Strict, transactional writes for loading-screen tips (R1 hardening).
 
-The old writer decoded the game XML, substituted the new text and wrote it
-back with cp1251 + errors="replace": a character the X-Ray code page cannot
-represent became "?" while the API still returned ok=True.  Here every XML
-is rendered and strictly encoded before anything is written, and the
-override index plus every touched XML file are rolled back together on failure.
+The old writer replaced text with cp1251 + errors="replace", silently
+corrupting unencodable characters while returning ok=True.  Here every XML
+is rendered and strictly encoded first, and the override index plus every
+touched XML roll back together on failure.
 """
 from __future__ import annotations
 
@@ -48,9 +47,8 @@ def build_tip_payloads(configs: Path, sid: str,
                        eng_txt: str, rus_txt: str):
     """Return ([(xml_path, encoded_bytes)], error).
 
-    Every existing XML is rendered and strictly cp1251-encoded before the
-    caller writes anything, so one unencodable character in either
-    language aborts the whole save with no partial update.
+    Every XML is rendered and strictly cp1251-encoded before the caller
+    writes anything, so one bad character aborts the whole save.
     """
     payloads = []
     for lang, text in (("eng", eng_txt), ("rus", rus_txt or eng_txt)):
@@ -65,14 +63,11 @@ def build_tip_payloads(configs: Path, sid: str,
         except UnicodeEncodeError as exc:
             char = exc.object[exc.start] if exc.start < len(exc.object) else ""
             return [], {
-                "ok": False,
-                "code": ENCODING_CODE,
-                "http_status": 400,
+                "ok": False, "code": ENCODING_CODE, "http_status": 400,
                 "error": ("Loading-screen text is not representable in "
                           f"cp1251 (U+{ord(char):04X} at position "
                           f"{exc.start}); nothing was written"),
-                "language": lang,
-                "id": sid,
+                "language": lang, "id": sid,
             }
         payloads.append((xml_path, data))
     return payloads, None
@@ -97,23 +92,17 @@ def write_tip_transactionally(custom_ls: Path, custom_json: str,
                     atomic_write_bytes(path, original, backup=True)
             except OSError:
                 logger.exception("Could not roll back %s", path)
-        return {
-            "ok": False,
-            "code": WRITE_CODE,
-            "http_status": 500,
-            "error": (f"Loading-screen tip could not be saved: {exc}; "
-                      "previous contents were restored"),
-        }
+        return {"ok": False, "code": WRITE_CODE, "http_status": 500,
+                "error": (f"Loading-screen tip could not be saved: {exc}; "
+                          "previous contents were restored")}
     return {"ok": True}
 
 
 def prepare_tip(svc, payload: dict) -> dict:
     """Validate *payload* and build the override JSON plus XML bytes.
 
-    Returns a result dict.  Nothing is written here; the caller commits
-    only when ok is True.  A corrupt override index is refused (never
-    silently replaced) and an unencodable character is refused before any
-    file is touched.
+    Returns a result dict; nothing is written here.  A corrupt override index
+    is refused and an unencodable character is refused before any write.
     """
     if not isinstance(payload, dict):
         return _input_error("Tip payload must be an object")
@@ -136,11 +125,6 @@ def prepare_tip(svc, payload: dict) -> dict:
     if not eng_txt and not rus_txt:
         return _input_error("Tip text must not be empty")
 
-    payloads, encode_error = build_tip_payloads(
-        svc.CONFIGS, sid, eng_txt, rus_txt)
-    if encode_error is not None:
-        return encode_error
-
     custom_ls = svc.INDEX_DIR / "loadscreen_custom.json"
     try:
         ov = json.loads(custom_ls.read_text(encoding="utf-8")) if custom_ls.is_file() else {}
@@ -150,10 +134,17 @@ def prepare_tip(svc, payload: dict) -> dict:
         return {"ok": False, "code": CORRUPT_CODE, "http_status": 500,
                 "error": f"loadscreen_custom.json is corrupt ({exc}); nothing was written"}
     active_project = project_scope.active_project_id()
-    if any(isinstance(v, dict) and project_scope.entry_project(v) is None
-           for v in ov.values()):
+    if any(isinstance(v, dict) and project_scope.entry_project(v) is None for v in ov.values()):
         project_scope.backup_before_migration(custom_ls)
         project_scope.migrate_legacy_entries(ov.values(), active_project)
+    # R1 rename: previousId drops the old id from the XMLs and the override
+    # index in the same commit, so a rename cannot leave a ghost entry.
+    from quest_logic_loadscreen_rename import build_tip_payloads_with_rename
+    payloads, encode_error = build_tip_payloads_with_rename(
+        svc.CONFIGS, sid, eng_txt, rus_txt, payload.get("previousId"),
+        ov, active_project)
+    if encode_error is not None:
+        return encode_error
     ov[sid] = {"eng": eng_txt, "rus": rus_txt or eng_txt,
                project_scope.PROJECT_TAG: active_project}
     try:

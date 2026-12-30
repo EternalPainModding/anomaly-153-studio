@@ -248,7 +248,12 @@ check("inspectLoadscreenTip selects the tip, renders the real editor and Save po
 
   assert.deepStrictEqual(posted, {
     url: "/api/save_loadscreen_tip",
-    body: { id: "ls_tip_10", eng: "New English", rus: "Novyj" },
+    body: {
+      id: "ls_tip_10",
+      eng: "New English",
+      rus: "Novyj",
+      previousId: "ls_tip_9",
+    },
   });
   assert.strictEqual(tip.id, "ls_tip_10");
   assert.strictEqual(tip.eng, "New English");

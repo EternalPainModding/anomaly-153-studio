@@ -176,7 +176,12 @@ check("a unique id still saves, updates the tip and keeps exactly one list entry
   assert.strictEqual(calls.length, 1, "unique id must POST once");
   assert.deepStrictEqual(calls[0], {
     url: "/api/save_loadscreen_tip",
-    body: { id: "ls_tip_11", eng: "New English", rus: "Novyj" },
+    body: {
+      id: "ls_tip_11",
+      eng: "New English",
+      rus: "Novyj",
+      previousId: "ls_tip_9",
+    },
   });
   assert.strictEqual(tip.id, "ls_tip_11");
   assert.strictEqual(state.loadscreenTips.filter((t) => t.id === "ls_tip_11").length, 1,
