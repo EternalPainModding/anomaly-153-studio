@@ -4,8 +4,7 @@ The old writer decoded the game XML, substituted the new text and wrote it
 back with cp1251 + errors="replace": a character the X-Ray code page cannot
 represent became "?" while the API still returned ok=True.  Here every XML
 is rendered and strictly encoded before anything is written, and the
-override index plus every touched XML file are rolled back together if any
-write fails.
+override index plus every touched XML file are rolled back together on failure.
 """
 from __future__ import annotations
 
@@ -143,12 +142,13 @@ def prepare_tip(svc, payload: dict) -> dict:
         return encode_error
 
     custom_ls = svc.INDEX_DIR / "loadscreen_custom.json"
-    ov = (json.loads(custom_ls.read_text(encoding="utf-8"))
-          if custom_ls.is_file() else {})
-    if not isinstance(ov, dict):
+    try:
+        ov = json.loads(custom_ls.read_text(encoding="utf-8")) if custom_ls.is_file() else {}
+        if not isinstance(ov, dict):
+            raise ValueError("root is not a JSON object")
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
         return {"ok": False, "code": CORRUPT_CODE, "http_status": 500,
-                "error": "loadscreen_custom.json is not a JSON object; "
-                         "nothing was written"}
+                "error": f"loadscreen_custom.json is corrupt ({exc}); nothing was written"}
     active_project = project_scope.active_project_id()
     if any(isinstance(v, dict) and project_scope.entry_project(v) is None
            for v in ov.values()):
