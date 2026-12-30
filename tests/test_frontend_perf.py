@@ -110,8 +110,13 @@ class TestPerfWiring(unittest.TestCase):
         self.assertIn("data.project_generation", badge)
         self.assertNotIn("data.project_generation", self.v010)
         # Tab-4 export must use the active project, not hard-coded default.
-        self.assertNotIn("{ project: 'default', mod_name:", self.index)
-        self.assertIn("window.activeStudioProjectId || 'default'", self.index)
+        # The implementation lives in export_workflow.js (R1 split); the
+        # legacy shim is kept in the check so the contract is pinned either way.
+        packer = ((FE / "modules" / "db0_packer_tab.js").read_text(encoding="utf-8")
+                  + "\n"
+                  + (FE / "modules" / "export_workflow.js").read_text(encoding="utf-8"))
+        self.assertNotIn("{ project: 'default', mod_name:", packer)
+        self.assertIn("window.activeStudioProjectId || 'default'", packer)
 
     def test_dispose_paths_present(self):
         rnd = (ROOT / "frontend" / "modules" / "map_viewport_render.js").read_text(encoding="utf-8")

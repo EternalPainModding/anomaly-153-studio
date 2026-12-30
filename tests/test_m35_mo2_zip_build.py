@@ -7,6 +7,7 @@ crashed. This runner executes the module under Node with a fake window/fetch and
 asserts `res` stays in scope (no ReferenceError) and the download is triggered.
 """
 import pathlib
+import re
 import shutil
 import subprocess
 import unittest
@@ -23,8 +24,12 @@ class TestMo2ZipBuildNode(unittest.TestCase):
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertNotIn("FAIL", proc.stdout, proc.stdout)
-        self.assertIn("MO2_ZIP_BUILD_NODE_TESTS_PASS 4", proc.stdout)
+        self.assertNotIn("FAIL -", proc.stdout, proc.stdout)
+        match = re.search(r"(\d+) passed, (\d+) failed", proc.stdout)
+        self.assertIsNotNone(match, proc.stdout)
+        self.assertEqual(match.group(2), "0", proc.stdout)
+        self.assertGreaterEqual(int(match.group(1)), 9, proc.stdout)
+        self.assertIn(f"MO2_ZIP_BUILD_NODE_TESTS_PASS {match.group(1)}", proc.stdout)
 
     def test_mo2_zip_build_module_syntax(self):
         proc = subprocess.run(
