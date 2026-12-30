@@ -5994,3 +5994,58 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
 - No always-true asserts, no async `test_*` missing an `await`, and no wide
   mock of the subject (the strengthened test executes the real module).
 - No push/tag/release; no v0.3 / M6.x. Committed on `experimental`.
+
+## [2026-12-30] R1 endless-v02-077-bughunt — quest save must not persist non-finite JSON — completed
+
+### Real bug found, proven failing, then fixed
+- File: `backend/quest_save_write.py` (`write_persisted_state`, the shared
+  atomic pair-writer for `index/quests_custom_overrides.json` +
+  per-project string tables), reached from both
+  `POST /api/quests/save` and `POST /api/quests/save_node`.
+- Bug: the writer serialized the merged overrides with the
+  `json.dumps(..., allow_nan=True)` default. A body containing a valid
+  JSON number that overflows to infinity (`1e999`; Python parses it to
+  `inf`, JS `JSON.parse` also yields `Infinity`) or a NaN literal was
+  written into the overrides store as the non-standard `Infinity`/`NaN`
+  tokens while the HTTP call still returned 200 `ok: true`. Strict JSON
+  readers (jq, Node, build scripts) then reject the whole project store:
+  silent corruption on a "successful" save.
+- Proof (failing test first): new
+  `tests/test_r1_quest_save_nonfinite.py` (4 tests) posts the real
+  `/api/quests/save` and `/api/quests/save_node` routes with
+  `probe_number: 1e999` (and a NaN literal) and asserts a structured
+  400, an `ok:false` NON_FINITE-style error, and that the overrides
+  store is byte-for-byte unchanged with both string-table XML files
+  absent (the pair-write never starts); a fourth test proves a finite
+  save still succeeds and stays strict JSON. Before the fix the first
+  three failed with `200 != 400` and the file containing `Infinity`.
+- Fix: `write_persisted_state` now runs the existing
+  `nonfinite_number_problems` guard over the merged overrides before the
+  first write and returns a typed 400 (`NON_FINITE_PAYLOAD`) without
+  writing anything. Both save endpoints are covered by the shared
+  writer; no invalid JSON can be produced by either path.
+
+### Verification
+- New test alone after the fix: 4/4 pass.
+- Full suite: `python3 -m unittest discover -s tests` →
+  **Ran 2246 OK (skipped=4)** (baseline 2242; +4 new tests, 0 regressions).
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+  **FULL STATE SUITE GREEN** (monolith guard OK 352 files, node tests
+  pass, unittest 2246 OK skipped=4, release gate PASS).
+- `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` (784 tracked
+  files; 0 German umlauts, 0 emojis, credit verified).
+- `py_compile` clean on the modified backend file and the new test.
+
+### Ratchet / hygiene
+- `backend/quest_save_write.py`: 171 → 169 lines by the guard's counter
+  (net -2; the new guard replaced four verbose error-return literals and
+  added one import plus a compact guard, so no existing file grew and no
+  new source file was created). New test lives under `tests/` (guard-
+  excluded).
+- No skip added/removed (4 active skips unchanged, all previously
+  justified). No UI strings/docs changed; all new comments/messages
+  English. Text-only work; no image/vision tool and no PNG/JPG opened.
+- No v0.3 / M6.x work; no push/tag/release. The pre-existing untracked
+  `projects/default/spawns/` was left untouched.
+- Committed on `experimental`: code/test commit; this docs entry follows
+  in a docs commit.
