@@ -5615,3 +5615,113 @@ Break-even: against the pre-fix `graph_persistence.py` the new suite gives
 - Committed on `experimental`: code/test commit `eee3dca`; this docs entry
   follows in a docs commit.  The pre-existing untracked
   `projects/default/spawns/` was left untouched.
+
+## [2026-12-30] Round R1 (endless-v02-069-refactor — R1: Kill the next monolith) — completed; no refactor target left, weakest test strengthened
+
+### Scan (before any edit), exact task commands
+- Backend: `find backend -name '*.py' | xargs wc -l | sort -rn | head` ->
+  largest is `backend/spawn_data_service.py` 668; next 592/551/538/520/518.
+  No backend file is above the ~900 kill line.
+- Frontend hand-written, excluding `frontend/vendor/` and the accepted shell
+  `frontend/studio_pro_tabs.js` (714): largest is
+  `frontend/modules/quest_graph_events.js` 684, then
+  `frontend/modules/ltx_editor_tab.js` 659,
+  `frontend/modules/map_viewport_render.js` 620,
+  `frontend/modules/eden_editor.js` 560,
+  `frontend/payload_decode.js` 538, `map_viewport_init.js` 519.
+  Every non-shell candidate is below the ~700 threshold.
+- Therefore per the task rule a split would be pointless: **the refactor queue
+  is empty** (largest non-shell frontend 684 < ~700; backend max 668 < 900;
+  `studio_pro_tabs.js` 714 is the one file the task explicitly excludes; the
+  pre-existing `cli/live_engine_smoke_test.py` 1211 is outside backend/frontend
+  scope and already in the baseline).  No source file was moved or resized this
+  round; one file per round was satisfied by strengthening the weakest test
+  file instead.  **No refactor target was left.**
+
+### Weakest test file (testshonesty rules)
+`tests/test_ui_polish.py` was 48 lines / 4 tests / 100% static — source-text
+and CSS-token greps with zero executed behaviour.  Its docstring claimed
+"Behaviour is verified by Playwright runs documented in docs/AUDIT.md", but the
+suite runs no browser and executes nothing; the grouping/move/overflow claims
+were exactly the kind of logic that can break silently behind a passing grep.
+It was the narrowest fully static file whose claims are executable under Node
+with the real `frontend/studio_redesign.js` (an auto-applying IIFE), so it was
+the weakest actionable file.
+
+### Change (test strengthening only; no source behaviour changed)
+| File | Before | After | Owns |
+|------|--------|-------|------|
+| `tests/test_ui_polish.py` | 48 lines, 4 static tests, 0 executed | 113 lines, 5 tests (4 source/style contract + 1 executed Node harness) | quest grouping, move-not-clone, overflow accessibility + positioning, palette roles |
+| `tests/r1_ui_polish_node_test.js` (new) | — | 323 lines, 86 executed checks driving the real `frontend/studio_redesign.js` under a DOM | group membership, move-not-clone, clusters retained/cleaned, overflow open/close/position/clamp, short-label title preservation, idempotent re-apply, late-injected controls |
+| `frontend/studio_redesign.js` | 298 | 298 (restored byte-identical after breakage proofs) | unchanged |
+
+New executed coverage (loads the real module under Node with a minimal DOM;
+no source greps for the logic):
+1. Five groups exist with `role=group`, correct `aria-label`, `rd-tool-group`,
+   and exactly their members (Nodes/Check/Layout/History/Export); Export also
+   carries `rd-qgroup-export`.
+2. Every control appears exactly once (moved not cloned); the snap checkbox's
+   label is in the overflow; old clusters are emptied but retained (not
+   deleted) while late controls are missing.
+3. Overflow is a `<details>` with `role=menu`, `aria-haspopup=menu`, exact
+   members; button click closes, Escape closes and focuses the summary, outside
+   click closes, and summary click positions under the summary (`bottom+6`)
+   with the `innerWidth - 248` clamp.
+4. Short labels are applied while the original text stays in `title`
+   (non-destructive), and unmapped controls are untouched.
+5. Re-applying via the interval/observer path is idempotent (no duplicates, no
+   reshuffle).
+6. Late-injected controls (`btnRunXrayTypecheck`, `btnOpenItemCloner`,
+   `chkQuestAutoStart`) move to their groups/menu, the old clusters empty and
+   are flagged/removed once all known controls exist, with no duplicates.
+
+The static layer was also tightened with real move-target pins
+(`move(byId('btnGraphUndo'), groups.history)`, etc.) and close-path pins
+(`ev.target.closest('button')`, `!more.contains(ev.target)`, Escape, `bottom + 6`,
+`innerWidth - 248`), so a control moved to the wrong cluster or a close path
+removed fails the source contract too.
+
+### Breakage proofs (old static vs new executed; sources restored byte-identical)
+Baseline was the pre-round 48-line file from `HEAD` (4/4 OK on the clean tree):
+1. `studio_redesign.js`: `move(byId('btnGraphUndo'), groups.history)` ->
+   `groups.layout`.  Old static 4/4 OK; new harness 84 passed / 2 failed
+   (layout/history membership).  Strengthened file: 2 failures (executed).
+2. `studio_redesign.js`: `if (ev.target.closest('button')) more.open = false;`
+   -> `if (false)`.  Old static 4/4 OK; new harness 85 passed / 1 failed
+   (menu button click no longer closes).
+3. `studio_redesign.js`: `if (known.every(...))` cluster cleanup -> `if (false)`.
+   Old static 4/4 OK; new harness 85 passed / 1 failed (clusters not cleaned
+   after late controls).
+Each source was restored with `cp` and re-verified `git diff --quiet` clean;
+`git diff` for `frontend/studio_redesign.js` is empty.
+
+### Verification
+- `python3 -m py_compile tests/test_ui_polish.py` clean;
+  `node --check tests/r1_ui_polish_node_test.js` clean.
+  No JS/PY source was touched, so no source syntax check was required.
+- `node tests/r1_ui_polish_node_test.js` -> **86 passed, 0 failed**
+  (`R1_UI_POLISH_EXECUTED_PASS`).
+- `python3 -m unittest tests.test_ui_polish -v` -> **5 tests OK** (4 contract +
+  1 executed).
+- Targeted `tests.test_ui_polish` + `tests.test_m23_es_module_globals` ->
+  **14 tests OK**.
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+  GREEN**: monolith guard OK (351 files, biggest 1211 pre-existing CLI
+  harness), `node --check` clean, all node tests pass (the "Failed to load ..."
+  lines are intentional honest-degradation outputs from existing tests), unittest
+  **Ran 2237 OK (skipped=4)** (previous 2236; +1 new test method), release
+  gate PASS.
+- Ratchet: no backend/frontend source file changed or grown;
+  `frontend/studio_redesign.js` restored byte-identical (298); the new harness
+  lives under `tests/` (guard-excluded) and is 323 lines (<=450).  No skip
+  added or removed.  No frontend/UI string changes; all docs/strings English.
+  No browser/screenshot/vision tool used (headless Node execution of the real
+  module; text-only).  No v0.3 / M6.x work; no push/tag/release.
+- Committed on `experimental`: code/test commit `cf15cbf`; this docs entry
+  follows in a docs commit.  The pre-existing untracked
+  `projects/default/spawns/` was left untouched.
+
+Refactor queue: empty (largest non-shell frontend 684 < ~700; backend max
+668 < 900; only the explicitly excluded `studio_pro_tabs.js` is 714; cli
+harness 1211 pre-existing and outside scope).  Next eligible target only if a
+file crosses ~700/900.
