@@ -218,6 +218,32 @@ dialog-write fail-closed fix and the new writer being tracked:
   the last R1 test additions in 5c6139d and f9811ba).
 - No push, tag, or GitHub Release was created.
 
+### R1 final re-verification (30 Dec 2026, branch `experimental`)
+
+The release-readiness gate was re-run on the current tree:
+
+- `python3 -m unittest discover -s tests` -> **Ran 2198 tests, OK
+  (skipped=4)** (0 failed, 0 errors).
+- `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 756 tracked
+  files (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
+  umlauts, 0 emojis in frontend, EternalPain credit verified).
+- `python3 cli/build_releases.py --check --linux-only` (smoke enabled) ->
+  **[RELEASE CHECK PASS]**, Linux archive 4.47 MB with the extracted-server
+  smoke passed; no archive written to `exports/releases`, no tag/release.
+- `node tests/m51_responsive_matrix.mjs` -> fresh 30 Dec 2026 rerun
+  **ok: true, failures: 0 (7/7)** across 1280x720–5120x1440, zero
+  page/console/HTTP errors, live non-zero WebGL and no horizontal overflow
+  at every resolution.
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+  SUITE GREEN** (monolith guard OK, node --check clean, node tests pass,
+  unittest OK, release gate PASS).
+- `docs/guides` re-checked: 10 Markdown files (8 guides + README + this
+  report), English only (no German umlauts/sharp s, no Cyrillic/other script
+  prose), all internal `.md` links resolve; `docs/RELEASE_NOTES_v0.2.md`
+  counts updated to this run (2198 / 756 / 4.47 MB) and its guide list now
+  names `REVIEW_M5.4.md` as the audit report.
+- No push, tag, or GitHub Release was created.
+
 Tree note: the working tree previously carried uncommitted changes from a
 separate, interrupted bug-hunt job (`backend/spawn_check_service.py`,
 `tests/m51_responsive_matrix.mjs`,

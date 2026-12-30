@@ -125,8 +125,10 @@ English (EN) only. Step-by-step How-To guides live in `docs/guides/`:
 - `pre_flight_and_export.md` — Tab 5 pre-flight, `.db0` and MO2 `.zip` export.
 - `developer_guide.md` — repo layout, test suites, release gates, contribution rules.
 - `screenshot_test_harness.md` — M5.1 screenshot harness usage.
+- `REVIEW_M5.4.md` — the M5.4 documentation audit report (coverage table and
+  findings), not a user guide.
 
-`docs/guides/README.md` indexes the guides. `docs/TUTORIAL.md` is the
+`docs/guides/README.md` indexes the eight how-to guides. `docs/TUTORIAL.md` is the
 chapter-by-chapter beginner tutorial, and `docs/media/walkthrough_storyboard.md`
 is the prepared 1440p walkthrough recording script (scene list, capture recipe,
 narration) for optional demo clips; no video was recorded in this environment.
@@ -179,18 +181,18 @@ narration) for optional demo clips; no video was recorded in this environment.
 
 | Item | Status | Notes |
 |------|--------|-------|
-| M5.1 — Full-SDK headless Playwright walkthrough & responsive matrix | Done | `node tests/m51_responsive_matrix.mjs` → `ok: true`, `failures: 0` (7/7) in prior rounds; the 29 Dec 2026 rerun also recorded 7/7. The R1 release-check environment has no browser/Playwright runtime, so the matrix was not re-executed here. |
+| M5.1 — Full-SDK headless Playwright walkthrough & responsive matrix | Done | `node tests/m51_responsive_matrix.mjs` → `ok: true`, `failures: 0` (7/7) in prior rounds; the 29 Dec 2026 rerun also recorded 7/7, and a fresh 30 Dec 2026 R1 re-run recorded `ok: true`, `failures: 0` (7/7) across all seven resolutions with zero page/console/HTTP errors, live WebGL and no horizontal overflow. |
 | M5.2 — Isolated MO2 staging & live Anomaly 1.5.3 engine smoke test | Passed | 25 Dec 2026, silent run via Proton 10-28, exit code 0 in 17 seconds; `studio_smoke_result.json` reported `ok: true`; all 4 Lua assertions true; vanilla Anomaly SHA-256 manifest unchanged. |
 | M5.3 — Adversarial QA challenge & sign-off | Not claimed | Unchecked; QA sign-off is **not** claimed. |
 | M5.4 — English docs, guides & release notes | Docs complete | All `docs/guides/*.md` and this note are English. Optional 1440p demo videos were not recorded; the storyboard script is prepared. |
 
 ## Verification (fresh runs on the `experimental` tree, this round)
 
-- `python3 -m unittest discover -s tests` → **2185 tests ran, OK (skipped=4)**
+- `python3 -m unittest discover -s tests` → **2198 tests ran, OK (skipped=4)**
   (0 failed, 0 errors). This is the Python gate used here; `pytest` 9.2.0 is
   installed in this environment, but the suite and the release gate are
   unittest-based.
-- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (742 tracked files
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (756 tracked files
   verified; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
   umlauts, 0 emojis in frontend, credit verified). Windows release verification
   runs natively in GitHub Actions CI
@@ -215,9 +217,11 @@ narration) for optional demo clips; no video was recorded in this environment.
   milestone's 2026-12-25 round also recorded 7/7; an intermediate re-run's
   4K export check exceeded the 60 s workflow window under headless
   SwiftShader, which the final tree's stall-tolerant click/poll budgets
-  resolve. The matrix is timing-sensitive in this environment, and the R1
-  release-check environment has no browser/Playwright runtime, so it was not
-  re-executed here.
+  resolve. A fresh 30 Dec 2026 R1 re-run on this tree recorded `ok: true`,
+  `failures: 0` (7/7): all seven resolutions passed with live non-zero WebGL,
+  zero page/console/HTTP errors, zero horizontal overflow and the full
+  workflow (undo/redo, LTX validation, quest validation, MO2 `.zip` export)
+  at every resolution. The matrix is timing-sensitive in this environment.
 - No git tag, GitHub Release, push, or archive was created for this change.
 
 ## Installation
