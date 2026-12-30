@@ -14,7 +14,8 @@ from eden_zone_validation import (
 )
 import project_scope  # noqa: E402
 from atomic_io import atomic_write_bytes, atomic_write_text
-from path_security import safe_join
+from path_security import PathTraversalError, safe_join
+from text_encoding import TextEncodingError, cp1251_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,21 @@ def save_zone_director_campaign_locked(payload: dict) -> dict:
     svc = _service()
     zd_file = svc.INDEX_DIR / "zone_director_campaigns.json"
 
+    # The compiled artifacts are persisted as cp1251 (LTX/XML).  Encode
+    # them strictly BEFORE any write: errors="replace" used to silently
+    # turn unencodable text into "?" in the logic script, and a task
+    # string that failed the string-table write used to be ignored so the
+    # endpoint still returned ok:true with the overrides/string tables
+    # missing.  Refuse up front with a structured error instead.
+    try:
+        cp1251_bytes(compiled["tm_ltx"],
+                     context=f"zone-director tasks {level}")
+        logic_bytes = cp1251_bytes(compiled["logic_ltx"],
+                                  context=f"zone-director logic {level}")
+    except TextEncodingError as exc:
+        return {"ok": False, "code": "STRING_ENCODING_NOT_REPRESENTABLE",
+                "level": level, "error": str(exc)}
+
     def _refuse_corrupt(exc: Exception) -> dict:
         # Never silently discard an unreadable/non-object campaign
         # store: keep a backup and refuse so the next save cannot wipe it.
@@ -119,23 +135,67 @@ def save_zone_director_campaign_locked(payload: dict) -> dict:
     stored_payload["level"] = level
     stored_payload[project_scope.PROJECT_TAG] = active_project
     all_data[level] = stored_payload
-    atomic_write_text(zd_file, json.dumps(all_data, indent=2,
-                                          ensure_ascii=False), backup=True)
+    encoded_campaign = json.dumps(all_data, indent=2, ensure_ascii=False)
+
+    try:
+        logic_path = (safe_join(svc.INDEX_DIR, "zone_director_scripts", level)
+                      / "zone_mission_logic.ltx")
+    except PathTraversalError:
+        return {"ok": False, "code": "INVALID_ENTITY", "level": level,
+                "error": "zone-director script path is not safe"}
+
+    # Snapshot the files we are about to replace so a failure in a later
+    # step restores the whole save (campaign JSON + logic script + quest
+    # overrides/string tables are one logical commit).
+    try:
+        campaign_original = zd_file.read_bytes() if zd_file.is_file() else None
+        logic_original = (logic_path.read_bytes()
+                          if logic_path.is_file() else None)
+    except OSError as exc:
+        return {"ok": False, "code": "ZONE_CAMPAIGNS_CORRUPT",
+                "level": level,
+                "error": (f"Could not read the current zone-director "
+                          f"files: {type(exc).__name__}: {exc}")}
+
+    def _restore() -> None:
+        for path, original in ((zd_file, campaign_original),
+                              (logic_path, logic_original)):
+            try:
+                if original is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(original)
+            except OSError:
+                logger.exception("Could not roll back %s", path)
+
+    try:
+        atomic_write_text(zd_file, encoded_campaign, backup=True)
+        logic_path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_bytes(logic_path, logic_bytes)
+    except OSError as exc:
+        _restore()
+        return {"ok": False, "code": "ZONE_CAMPAIGNS_WRITE_FAILED",
+                "level": level,
+                "error": (f"Could not write the zone-director files: "
+                          f"{type(exc).__name__}: {exc}")}
 
     # Save compiled task LTX + strings via the canonical overrides
-    # store (quests_custom_overrides.json + st_anomaly_studio_custom.xml)
-    svc.save_quest_and_text({
+    # store (quests_custom_overrides.json + st_anomaly_studio_custom.xml).
+    # Its result is authoritative: if it fails, roll the campaign and
+    # logic file back so ok:true is never returned without persistence.
+    save_result = svc.save_quest_and_text({
         "quest_id": f"zone_director_campaign_{level}",
         "compiled_ltx": compiled["tm_ltx"],
         "strings_en": compiled["strings_en"],
         "strings_ru": compiled["strings_ru"],
     })
-
-    # Also write logic script file for the level so build_moddb_addon_zip can include it
-    zd_scripts_dir = safe_join(svc.INDEX_DIR, "zone_director_scripts", level)
-    zd_scripts_dir.mkdir(parents=True, exist_ok=True)
-    logic_path = zd_scripts_dir / "zone_mission_logic.ltx"
-    atomic_write_bytes(logic_path, compiled["logic_ltx"].encode("cp1251", "replace"))
+    if not isinstance(save_result, dict) or not save_result.get("ok"):
+        _restore()
+        if not isinstance(save_result, dict):
+            save_result = {"ok": False, "code": "QUEST_SAVE_FAILED",
+                           "error": "quest persistence failed"}
+        save_result.setdefault("level", level)
+        return save_result
 
     return {
         "ok": True,
