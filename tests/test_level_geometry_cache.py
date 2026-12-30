@@ -105,11 +105,11 @@ class StartupNo404Tests(unittest.TestCase):
     def test_default_ogf_ltx_only_loaded_when_mounted(self):
         src = read_shell_js()
         self.assertIn("ogfMatches.includes(defaultOgf)", src)
-        self.assertIn("ltxMatches.includes(defaultLtx)", src)
-        # The old unconditional auto-loads are gone.
-        self.assertNotIn(
-            "await loadOgfModel('dynamics/weapons/wpn_ak74/wpn_ak74.ogf'",
-            src)
+        # LTX uses the mount-aware helper (empty result = no hardcoded probe).
+        self.assertIn("selectDefaultLtx(ltxMatches", src)
+        self.assertIn("if (defaultLtx) {", src)
+        self.assertNotIn("fetch(`/api/ltx/${encodeURIComponent(defaultLtx)}`)", src)
+        self.assertNotIn("await loadOgfModel('dynamics/weapons/wpn_ak74/wpn_ak74.ogf'", src)
         self.assertNotIn("await loadLtxFile('weapons/w_ak74.ltx'", src)
 
     def test_search_lists_return_matches(self):

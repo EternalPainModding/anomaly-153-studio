@@ -228,7 +228,7 @@ export async function initApp() {
   // has it (and falls back to any other w_ak74.ltx in the mount).
   const BOOTSTRAP_DEFAULT_LTX = "items/weapons/w_ak74.ltx";
   const defaultLtx = selectDefaultLtx(ltxMatches, BOOTSTRAP_DEFAULT_LTX);
-  if (ltxMatches.includes(defaultLtx)) {
+  if (defaultLtx) {
     await window.loadLtxFile?.(defaultLtx, { silent: true });
   } else {
     // The mount has no w_ak74 config: do not probe a hardcoded path (that
