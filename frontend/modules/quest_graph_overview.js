@@ -57,15 +57,10 @@ export async function loadQuestsAndTipsOverview() {
       state.questsOverviewError = false;
       state.loadscreenTips = overview.loadscreen_tips || [];
 
-      // B-03: badge shows the real counts from the backend, never
-      // hardcoded numbers that contradict an empty list.
+      // B-03: badge shows real backend counts, never hardcoded numbers.
       const badge = document.getElementById("qGraphBadge");
-      if (badge) {
-        badge.textContent =
-          `${overview.total_tasks ?? 0} Quests | ` +
-          `${overview.total_dialogs ?? 0} Dialogs | ` +
-          `${state.loadscreenTips.length} Tips`;
-      }
+      if (badge) badge.textContent =
+        `${overview.total_tasks ?? 0} Quests | ${overview.total_dialogs ?? 0} Dialogs | ${state.loadscreenTips.length} Tips`;
 
       const sel = document.getElementById("qCampaignSelect");
       const campaigns = overview.campaigns || [];
@@ -111,6 +106,7 @@ export async function loadQuestsAndTipsOverview() {
     } catch (e) {
       console.error("Failed to load quests overview:", e);
       _questsOverviewPromise = null; // allow a retry on next tab open
+      state._validationSignature = ""; // overview failed: cached validation is stale
       applyQuestsOverviewError();
       const sel = document.getElementById("qCampaignSelect");
       if (sel) { sel.disabled = true; sel.title = QUESTS_ERROR_FULL_MESSAGE; sel.innerHTML = '<option value="">Campaigns unavailable — retry to reload</option>'; sel.options[0]?.setAttribute("aria-label", QUESTS_ERROR_FULL_MESSAGE); }
