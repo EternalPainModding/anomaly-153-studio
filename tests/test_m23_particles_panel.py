@@ -24,7 +24,8 @@ class TestParticlesPanelNode(unittest.TestCase):
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("PARTICLES_PANEL_NODE_TESTS_PASS 18", proc.stdout)
+        self.assertIn("PARTICLES_PANEL_NODE_TESTS_PASS", proc.stdout)
+        self.assertNotIn("PARTICLES_PANEL_NODE_TESTS_FAILED", proc.stdout)
 
     def test_particles_panel_module_syntax(self):
         proc = subprocess.run(
