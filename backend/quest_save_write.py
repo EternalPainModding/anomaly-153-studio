@@ -20,6 +20,7 @@ from export_db0_string_table import (
     append_string_table_xml_lines,
     is_exportable_string_id,
 )
+from autosave_json_safe import nonfinite_number_problems
 from path_security import safe_join
 from text_encoding import TextEncodingError, cp1251_bytes
 
@@ -43,6 +44,14 @@ def write_persisted_state(
     original bytes.  The XML is encoded strictly, so an unencodable
     character is refused before the first write.
     """
+    # Reject non-finite numbers before the first write: json.dumps would
+    # emit invalid Infinity/NaN tokens while the API still reported success.
+    problems = nonfinite_number_problems(overrides)
+    if problems:
+        return None, {"ok": False, "code": "NON_FINITE_PAYLOAD",
+                      "error": f"Non-finite quest override value at "
+                               f"{problems[0]}; nothing was written",
+                      "warnings": warnings}
     xml_paths: Dict[str, Path] = {}
     xml_payload: Dict[str, bytes] = {}
     try:
@@ -74,22 +83,16 @@ def write_persisted_state(
             xml_payload[lang] = cp1251_bytes(
                 "\n".join(xml_lines), context=f"string table {st_out}")
     except TextEncodingError as exc:
-        return None, {
-            "ok": False,
-            "code": "STRING_ENCODING_NOT_REPRESENTABLE",
-            "error": str(exc),
-            "warnings": warnings,
-        }
+        return None, {"ok": False,
+                      "code": "STRING_ENCODING_NOT_REPRESENTABLE",
+                      "error": str(exc), "warnings": warnings}
     except Exception:
         logger.exception("Could not build project string tables for %s",
                          active_project)
-        return None, {
-            "ok": False,
-            "code": "STRING_TABLE_WRITE_FAILED",
-            "error": (f"Could not prepare the project string tables for "
-                      f"'{active_project}'"),
-            "warnings": warnings,
-        }
+        return None, {"ok": False, "code": "STRING_TABLE_WRITE_FAILED",
+                      "error": (f"Could not prepare the project string "
+                                f"tables for '{active_project}'"),
+                      "warnings": warnings}
 
     # Keep the original XML bytes so a late failure can roll the tables
     # back instead of leaving the project half-updated.
@@ -127,13 +130,11 @@ def write_persisted_state(
         _rollback_xml()
         logger.warning("Could not write project string tables for %s: %s",
                        active_project, exc)
-        return None, {
-            "ok": False,
-            "code": "STRING_TABLE_WRITE_FAILED",
-            "error": (f"Could not write the project string tables for "
-                      f"'{active_project}': {type(exc).__name__}: {exc}"),
-            "warnings": warnings,
-        }
+        return None, {"ok": False, "code": "STRING_TABLE_WRITE_FAILED",
+                      "error": (f"Could not write the project string "
+                                f"tables for '{active_project}': "
+                                f"{type(exc).__name__}: {exc}"),
+                      "warnings": warnings}
 
     try:
         original_json = (custom_file.read_bytes()
@@ -160,12 +161,9 @@ def write_persisted_state(
         _rollback_xml()
         logger.warning("Could not write custom quest overrides for %s: %s",
                        custom_file, exc)
-        return None, {
-            "ok": False,
-            "code": "STRING_TABLE_WRITE_FAILED",
-            "error": (f"Could not write the custom quest overrides: "
-                      f"{type(exc).__name__}: {exc}"),
-            "warnings": warnings,
-        }
+        return None, {"ok": False, "code": "STRING_TABLE_WRITE_FAILED",
+                      "error": (f"Could not write the custom quest "
+                                f"overrides: {type(exc).__name__}: {exc}"),
+                      "warnings": warnings}
 
     return xml_paths, None
