@@ -44,6 +44,17 @@ def run_node(code):
     return proc.stdout
 
 
+RESTORE_HARNESS = pathlib.Path(__file__).resolve().parent / "restore_failure_harness.mjs"
+
+
+def run_restore_harness():
+    proc = subprocess.run(
+        ["node", str(RESTORE_HARNESS)], capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=30, cwd=str(ROOT))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
 class TestCopyTextCore(unittest.TestCase):
     def test_copy_outcomes_are_honest(self):
         out = run_node(f"""
@@ -251,10 +262,25 @@ global.fetch = async () => {
         self.assertEqual(r["renderedErrorCount"], 0)
 
     def test_restore_failure_toasts_instead_of_console_only(self):
-        pers = (ROOT / "frontend" / "modules" / "quest_graph_persistence.js"
-                ).read_text(encoding="utf-8")
-        self.assertIn("could not be loaded", pers)
-        self.assertIn("the saved graph was not touched", pers)
+        # Executed against the real module: a network rejection and an HTTP
+        # 500 on the restore GET must each surface a user-visible toast and
+        # must not touch the persisted/current graph.  A console-only
+        # fallback (the old fake-green behaviour) fails here.
+        r = run_restore_harness()
+        for case in ("network", "http"):
+            c = r[case]
+            self.assertFalse(c["ok"], case)
+            self.assertEqual(len(c["toasts"]), 1,
+                             f"{case}: expected one toast, got {c['toasts']}")
+            msg, is_error = c["toasts"][0]
+            self.assertTrue(is_error, case)
+            self.assertIn("could not be loaded", msg, case)
+            self.assertEqual([x["method"] for x in c["calls"]], ["GET"], case)
+            self.assertTrue(c["graphUntouched"], case)
+        self.assertIn("the saved graph was not touched",
+                      r["network"]["toasts"][0][0])
+        self.assertIn("network down", r["network"]["toasts"][0][0])
+        self.assertIn("HTTP 500", r["http"]["toasts"][0][0])
 
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).
