@@ -38,10 +38,10 @@ from __future__ import annotations
 
 import copy
 import json
-import math
 from typing import Any, Dict, List, Optional, Tuple
 
 import quest_pin_schema
+from autosave_json_safe import nonfinite_number_problems
 
 GRAPH_SCHEMA_VERSION = 1
 GRAPH_KINDS = ("quest", "dialog")
@@ -78,12 +78,6 @@ def graph_key(kind: str, graph_id: str) -> str:
     return f"{kind}:{graph_id}"
 
 
-def _is_finite_number(value: Any) -> bool:
-    return (isinstance(value, (int, float))
-            and not isinstance(value, bool)
-            and math.isfinite(float(value)))
-
-
 def validate_graph_identity(kind: Any, graph_id: Any) -> List[str]:
     problems: List[str] = []
     if kind not in GRAPH_KINDS:
@@ -103,6 +97,11 @@ def validate_graph_entry(entry: Any) -> List[str]:
     """Structural problems of a stored/payload graph entry ([] = ok)."""
     if not isinstance(entry, dict):
         return ["graph entry is not a JSON object"]
+    # Reject non-finite / overflowing JSON numbers before any numeric
+    # conversion or serialization (huge int -> 500, NaN/Infinity -> bad JSON).
+    guard_problems = nonfinite_number_problems(entry)
+    if guard_problems:
+        return guard_problems
     problems: List[str] = []
 
     def add(problem: str) -> None:
@@ -190,11 +189,11 @@ def validate_graph_entry(entry: Any) -> List[str]:
             add(
                 f"node '{nid}' has unknown node_kind {kind!r}")
         for axis in ("x", "y"):
-            if axis in node and node[axis] is not None \
-                    and not _is_finite_number(node[axis]):
-                add(
-                    f"node '{nid}' position '{axis}' is not a finite "
-                    f"number: {node[axis]!r}")
+            value = node.get(axis)
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                add(f"node '{nid}' position '{axis}' must be a number")
         compiled_into = node.get("compiled_into")
         if compiled_into is not None:
             if not isinstance(compiled_into, list):
