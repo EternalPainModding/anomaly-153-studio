@@ -130,6 +130,14 @@ def _validate_zone_campaign(lvl_data: Any) -> None:
     for index, ent in enumerate(entities):
         if not isinstance(ent, dict):
             raise ValueError(f"entities[{index}] must be an object")
+        # Entity ids are dict keys and are matched against link endpoints
+        # (which are strings); a non-string/unhashable id would otherwise
+        # raise a raw TypeError while building the map.  Reject it here
+        # with a field-oriented error instead.
+        eid = ent.get("id")
+        if not isinstance(eid, str) or not eid.strip():
+            raise ValueError(
+                f"entities[{index}].id must be a non-empty string")
         pos = ent.get("pos", [0, 0, 0])
         if not isinstance(pos, (list, tuple)) or len(pos) < 3:
             raise ValueError(
@@ -302,11 +310,15 @@ def compile_zone_director_to_anomaly_files(lvl_data: Dict[str, Any]) -> Dict[str
 
 
 def send_eden_save(handler, result: Dict[str, Any]) -> bool:
-    """Send an Eden save result; validation failures are HTTP 400."""
-    status = 400 if isinstance(result, dict) and result.get(
-        "code") in ("INVALID_LEVEL", "INVALID_ENTITY", "INVALID_INPUT",
-                    "ZONE_CAMPAIGNS_CORRUPT") else 200
-    handler.send_json(result, status)
+    """Send an Eden save result; any failure is HTTP 400.
+
+    Success is signalled by ``ok: true`` -- not by a specific code -- so a
+    new persistence/encoding failure can never fall through as 200 ok.
+    """
+    if isinstance(result, dict) and result.get("ok"):
+        handler.send_json(result, 200)
+    else:
+        handler.send_json(result, 400)
     return True
 
 
