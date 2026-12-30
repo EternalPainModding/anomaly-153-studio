@@ -179,18 +179,18 @@ narration) for optional demo clips; no video was recorded in this environment.
 
 | Item | Status | Notes |
 |------|--------|-------|
-| M5.1 — Full-SDK headless Playwright walkthrough & responsive matrix | Done | `node tests/m51_responsive_matrix.mjs` → `ok: true`, `failures: 0` (7/7); fresh R1 re-verification on 29 Dec 2026 also 7/7. |
+| M5.1 — Full-SDK headless Playwright walkthrough & responsive matrix | Done | `node tests/m51_responsive_matrix.mjs` → `ok: true`, `failures: 0` (7/7) in prior rounds; the 29 Dec 2026 rerun also recorded 7/7. The R1 release-check environment has no browser/Playwright runtime, so the matrix was not re-executed here. |
 | M5.2 — Isolated MO2 staging & live Anomaly 1.5.3 engine smoke test | Passed | 25 Dec 2026, silent run via Proton 10-28, exit code 0 in 17 seconds; `studio_smoke_result.json` reported `ok: true`; all 4 Lua assertions true; vanilla Anomaly SHA-256 manifest unchanged. |
 | M5.3 — Adversarial QA challenge & sign-off | Not claimed | Unchecked; QA sign-off is **not** claimed. |
 | M5.4 — English docs, guides & release notes | Docs complete | All `docs/guides/*.md` and this note are English. Optional 1440p demo videos were not recorded; the storyboard script is prepared. |
 
 ## Verification (fresh runs on the `experimental` tree, this round)
 
-- `python3 -m unittest discover -s tests` → **2165 tests ran, OK (skipped=4)**
+- `python3 -m unittest discover -s tests` → **2185 tests ran, OK (skipped=4)**
   (0 failed, 0 errors). This is the Python gate used here; `pytest` 9.2.0 is
   installed in this environment, but the suite and the release gate are
   unittest-based.
-- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (735 tracked files
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (742 tracked files
   verified; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
   umlauts, 0 emojis in frontend, credit verified). Windows release verification
   runs natively in GitHub Actions CI
@@ -207,15 +207,17 @@ narration) for optional demo clips; no video was recorded in this environment.
   `tests/*_node_test.js` pass via `node` (the fixture-only
   `payload_decode_node_test.js` is invoked by the Python payload tests with its
   fixture directory).
-- M5.1 matrix (committed test): fresh R1 re-run on 28 Dec 2026 →
+- M5.1 matrix (committed test): the 28 Dec 2026 run recorded
   `ok: true`, `failures: 0` (7/7) across 1280x720 through 5120x1440,
   including LTX validation, the quest-validation endpoint and the MO2
-  `.zip` workflow reaching an honest terminal state at every resolution.
-  This round's rerun on 29 Dec 2026 was again `ok: true`, `failures: 0`
-  (7/7). The milestone's 2026-12-25 round also recorded 7/7; an intermediate
-  re-run's 4K export check exceeded the 60 s workflow window under headless
+  `.zip` workflow reaching an honest terminal state at every resolution, and
+  the 29 Dec 2026 rerun was again `ok: true`, `failures: 0` (7/7). The
+  milestone's 2026-12-25 round also recorded 7/7; an intermediate re-run's
+  4K export check exceeded the 60 s workflow window under headless
   SwiftShader, which the final tree's stall-tolerant click/poll budgets
-  resolve. The matrix is timing-sensitive in this environment.
+  resolve. The matrix is timing-sensitive in this environment, and the R1
+  release-check environment has no browser/Playwright runtime, so it was not
+  re-executed here.
 - No git tag, GitHub Release, push, or archive was created for this change.
 
 ## Installation
