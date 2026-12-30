@@ -4846,4 +4846,10 @@ Fix (no file growth; monolith ratchet 285 -> 285):
 Tests: new `tests/test_r1_project_lua_huge_number.py` (148 lines, 2 tests) reproduces both 500s before the fix and passes 2/2 after; a 296-case adversarial fuzz (huge ints ±, 1e308, NaN/±inf, numeric strings, bools, null, nested lists/dicts in every numeric field, plus non-dict/empty/corrupt states) completes with no uncaught exceptions. Targeted suites (lua generation, project input edges, autosave project field, unified project state, export service) pass; full `python3 -m unittest discover -s tests` -> **Ran 2197 OK (skipped=4)**, 0 failed; `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE GREEN** (monolith guard OK 344 files, node --check clean, all node tests pass, unittest 2197 OK, release gate PASS).
 
 ### Commit
-Committed on `experimental` with only the fix, the new regression test and this progress entry (same line count as before the fix; no new source file over 450 lines; tests excluded from the guard). The two pre-existing dirty test files (`tests/m23_map_viewport_spawn_categories_node_test.js`, `tests/test_m32_marker_category_visibility.py`) were present before this milestone and are not in this commit. No frontend/UI changes; no screenshot/vision tool; no v0.3 / M6.x work; no push/tag/release.
+Code commit: `662a059` on `experimental` (fix + regression test + this
+progress entry), followed by this hash note.  Only the fix, the new
+regression test and this progress entry are in the code commit; the two
+pre-existing dirty test files (`tests/m23_map_viewport_spawn_categories_node_test.js`,
+`tests/test_m32_marker_category_visibility.py`) were present before this
+milestone and are not in either commit.  No frontend/UI changes; no
+screenshot/vision tool; no v0.3 / M6.x work; no push/tag/release.
