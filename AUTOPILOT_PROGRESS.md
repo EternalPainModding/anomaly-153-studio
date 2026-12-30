@@ -5182,3 +5182,68 @@ events 684->684, tips 134->134); new module 109 (<=450); new tests under
 `tests/` (guard-excluded). Pre-existing untracked `projects/default/spawns/`
 left untouched. No v0.3 / M6.x work; no push/tag/release. Committed on
 `experimental` as `804f289` (code+tests), followed by this docs entry.
+
+
+## [2026-12-30] Round R1 audit — last five commits: loadscreen rename ghost (FIXED)
+
+`docs/REVIEW_INBOX.md` had no open `[ ]`/`[~]` item, so per the milestone
+fallback I audited the five most recent commits (`ce5fed4` studio_quest_wire
+split, `ed239f6` overview validation invalidation, `804f289` loadscreen tips
++ idle render loop, `d3c3fe0`/`519e4ed` docs).
+
+### Audit results
+- `ce5fed4` split: loaded the pre-split 693-line module from git and ran a
+  behavioral differential against the new shell (all 23 exports present and
+  identical; compile/retract provenance, normalize, kind sync, placed helpers,
+  retract all equal on a fresh-input corpus; the first `syncKindCompiles` diff
+  was a test artifact from reusing one mutated array — with copies, no diff).
+  No regression.
+- `ed239f6` overview invalidation: reviewed; the error path clears
+  `state._validationSignature` while healthy reloads keep the cache (guarded by
+  `r1_quest_overview_healthy_reload_node_test.js`). No regression.
+- `804f289` tips + render loop: the save handler now sends `previousId`, but the
+  backend never removed the old id on rename, so the real defect below existed.
+  The idle render loop was re-checked: the vendored OrbitControls dispatches
+  `change` when the camera moved since the last update (and `resetCamera`/
+  `focusStudioSelection` call `update()` after moving), so Home/F/bookmark
+  camera moves still mark the loop dirty; no stale-view regression found.
+
+### Real defect found and fixed — renaming a loadscreen tip left a ghost duplicate
+- Repro: save `ls_tip_1`, then save the same tip as `ls_tip_2` (the inspector
+  lets the user edit the string id). The backend added `ls_tip_2` but left
+  `ls_tip_1` in both `ui_st_loadscreen.xml` files and `loadscreen_custom.json`,
+  so `get_loadscreen_tips()` returned both ids with the same text.
+- Fix: new `backend/quest_logic_loadscreen_rename.py` (106 lines) applies the
+  old-id removal and the new tip to the *same* XML text in one pass (rendering
+  both from the original would let the new write resurrect the old id), refuses
+  a rename onto another tip's id (409, no writes), and pops the old override
+  (active project only). `prepare_tip` passes the payload's `previousId`; the
+  frontend inspector now sends `previousId: tip.id` (and the two exact-body
+  tests were updated to the real payload). Non-rename saves still use the
+  existing `build_tip_payloads` path unchanged.
+- Regression tests: new `tests/test_r1_loadscreen_tip_rename.py` (5 tests:
+  rename removes old id from both XMLs + index, rename back leaves one entry,
+  rename onto another tip refused with no partial write, rename onto a base-XML
+  id not in the overrides refused, same-id edit removes nothing); the two
+  frontend tests now assert `previousId` in the POST body.
+
+### Verification
+- `python3 -m unittest tests.test_r1_loadscreen_tip_rename tests.test_r1_loadscreen_tip_encoding` → 13 tests OK.
+- `node tests/r1_loadscreen_tips_validation_node_test.js` → 7/7 pass;
+  `node tests/m23_quest_subtab_node_test.js` → 9/9 pass.
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` → **FULL STATE SUITE
+  GREEN**: monolith guard OK (351 files, biggest 1211), `node --check` clean,
+  all node tests pass, unittest 2216 OK (skipped=4), release gate PASS.
+- `/home/nils/.local/bin/studio-browser-check` → ok: true, clickedTabs 1-6,
+  0 page/console/HTTP errors, live WebGL 1700x1306.
+- `node tests/r1_world_wiring_e2e.mjs` → 0 failures.
+- `node tests/m51_responsive_matrix.mjs` → **ok: true, failures: 0** across
+  all 7 resolutions (720p→32:9), live WebGL canvas at every resolution, zero
+  page/console/HTTP errors, no horizontal overflow. (Two earlier runs hit an
+  environment flake — browser closed / gizmo-drag flake; the clean rerun passed
+  all 7 resolutions.)
+
+Ratchet: `quest_logic_loadscreen_write.py` 164→155 (shrank), new module 106
+(<=450), `quest_graph_inspector_tips.js` 134 (unchanged), new test file under
+`tests/` (guard-excluded); no existing source file grew. No push/tag/release,
+no v0.3/M6.x. Commit on `experimental`.

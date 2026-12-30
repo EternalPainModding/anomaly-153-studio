@@ -117,7 +117,7 @@ export function inspectLoadscreenTip(tip) {
       await window.studioFetchJson("/api/save_loadscreen_tip", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: idVal, eng: engVal, rus: rusVal }),
+        body: JSON.stringify({ id: idVal, eng: engVal, rus: rusVal, previousId: tip.id }),
       });
     } catch (e) {
       showStatus(`Tip NOT saved: ${(e && e.message) || e}`, true);

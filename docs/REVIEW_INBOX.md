@@ -230,3 +230,38 @@ This takes priority over M4.1. Do not continue M4.1 or any later milestone while
   4. If opening a PNG fails (for example a content-safety or vision error), say so in the evidence and do not claim the screenshots were inspected. Do not mark M5.1 done on log output alone.
   5. Record in the inbox evidence which PNG files were opened and what was visible on them.
   6. It is completely okay if you cannot do something, including reading a screenshot with vision. Say so plainly in the inbox evidence and in AUTOPILOT_PROGRESS.md: what you could not do, and the exact error. Do not hide it, skip it silently, or write that a check passed when you could not actually perform it. We need to know.
+
+
+## 2026-12-30 — R1 audit of the last five commits (endless-v02-061-ux)
+
+All prior items were `[x]`, so the milestone fallback audited the five most
+recent commits (`ce5fed4` wire split, `ed239f6` overview invalidation,
+`804f289` tips + idle render loop, `d3c3fe0`/`519e4ed` docs). The split was
+differential-tested against the pre-split module (23/23 exports, behavior
+equal); the overview invalidation and the idle render loop were reviewed and
+showed no regression. One real defect was found in the save path touched by
+`804f289` and fixed:
+
+- [x] **P1 — Renaming a loadscreen tip left a ghost duplicate (old id kept in
+  both XMLs and `loadscreen_custom.json`)** — **FIXED.**
+  - The inspector lets the user edit the tip's string id; the save payload
+    carried only the new id, so the writer added the new entry but left the
+    old one, and `get_loadscreen_tips()` returned both ids with the same text
+    (repro: save `ls_tip_1`, save the same tip as `ls_tip_2` with
+    `previousId`).
+  - `backend/quest_logic_loadscreen_rename.py` (new, 106 lines) removes the
+    old id from both XMLs and the override index in the same atomic commit
+    (removal + new tip applied to the same XML text; refuses a rename onto
+    another tip's id with 409 and writes nothing). `prepare_tip` forwards
+    `previousId`; the frontend inspector sends `previousId: tip.id`.
+  - Regression tests: `tests/test_r1_loadscreen_tip_rename.py` (5 tests) plus
+    updated POST-body assertions in `tests/r1_loadscreen_tips_validation_node_test.js`
+    and `tests/m23_quest_subtab_node_test.js`.
+  - Verified: 13/13 loadscreen tests OK; `verify_full_state.sh` FULL STATE
+    SUITE GREEN (2216 tests, skipped=4; monolith guard OK; release gate PASS);
+    browser check ok:true (6 tabs, 0 errors); `r1_world_wiring_e2e` 0 failures;
+    `m51_responsive_matrix` ok:true, failures:0 across all 7 resolutions
+    (720p→32:9), live WebGL at every resolution, 0 page/console/HTTP errors
+    (two earlier runs hit an environment flake — browser closed / gizmo-drag
+    flake; the clean rerun passed all 7).
+  - No push/tag/release; no v0.3/M6.x; committed on `experimental`.
