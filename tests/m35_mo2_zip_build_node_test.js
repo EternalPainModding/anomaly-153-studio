@@ -262,6 +262,25 @@ check("buildMo2Zip rejects an empty mod name before pre-flight", async () => {
   assert.ok(toasts.some(([m]) => m.includes("mod name")), "expected an empty-mod-name toast");
 });
 
+check("buildMo2Zip falls back to default version/author when those fields are empty or whitespace", async () => {
+  reset();
+  document._els.packModNameInput.value = "MyTestMod";
+  document._els.packMo2Version.value = "   ";
+  document._els.packMo2Author.value = "";
+  exportModResult = { ok: true, download_url: "/exports/zzz_mytestmod.zip", zip_filename: "zzz_mytestmod_v1.0.0.zip", size_bytes: 1234, included_files: [] };
+  globalThis.fetch = fakeFetch;
+  await import("../frontend/modules/db0_packer_tab.js");
+  await global.window.buildMo2Zip();
+  assert.strictEqual(exportModPayload.version, "1.0.0",
+    "empty version must fall back to 1.0.0 instead of being sent empty");
+  assert.strictEqual(exportModPayload.author, "EternalPain / Anomaly Studio 1.5.3",
+    "empty author must fall back to the default author instead of being sent empty");
+  assert.strictEqual(downloadAnchors.length, 1, "download should still be triggered");
+  assert.ok(document._els.packResultLog.textContent.includes("zzz_mytestmod_v1.0.0.zip"),
+    "the archive name/UI must stay consistent with the defaulted version");
+  assert.ok(document._els.preflightSummaryPanel.textContent.startsWith("BUILD OK"));
+});
+
 _chain.then(() => {
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);

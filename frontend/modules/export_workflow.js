@@ -192,8 +192,8 @@ export async function runUnifiedPreFlight() {
 export async function buildMo2Zip() {
   const log = document.getElementById('packResultLog');
   const modName = readTrim('packModNameInput', 'Anomaly_Studio_Custom_Mod');
-  const version = readTrim('packMo2Version', '1.0.0');
-  const author = readTrim('packMo2Author', 'EternalPain / Anomaly Studio 1.5.3');
+  const version = readTrim('packMo2Version') || '1.0.0';
+  const author = readTrim('packMo2Author') || 'EternalPain / Anomaly Studio 1.5.3';
   const project = window.activeStudioProjectId || 'default';
   const level = window.currentLevel || 'l01_escape';
   if (rejectEmptyModName(modName)) return;
