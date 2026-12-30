@@ -5022,3 +5022,95 @@ entry follows in a docs commit.  The pre-existing untracked
 Refactor queue: empty (largest non-shell frontend 693 < ~700; backend max
 668 < 900; cli harness 1211 pre-existing and outside scope).  Next eligible
 target only if a file crosses ~700/900.
+
+## [2026-12-30] Round R1 (endless-v02-058-refactor — R1: Kill the next monolith) — studio_quest_wire.js split
+
+  Target (scan this round, before any edit):
+  - Backend max is `backend/spawn_data_service.py` 668 (next 592/538/520/518);
+    no backend file is above ~900.
+  - Frontend hand-written (excluding vendor/ and the accepted shell
+    `frontend/studio_pro_tabs.js`, left alone per the job): largest is
+    `frontend/studio_quest_wire.js` 693, then
+    `frontend/modules/quest_graph_events.js` 684, `ltx_editor_tab.js` 659,
+    `map_viewport_render.js` 620, `eden_editor.js` 560, `payload_decode.js` 538.
+  - The previously split target was `quest_graph_inspector_quest.js` (697 ->
+    57, commit 539b932).  The next largest monolith after that one is
+    `studio_quest_wire.js` at 693 -- just under a strict 700 but within the
+    ~700 soft line and explicitly the "next largest monolith after the one
+    already split" per this job, so it is the meaningful target this round.
+
+  Change: split `frontend/studio_quest_wire.js` (693 -> 67-line thin ESM
+  facade) into focused modules, live-wired, no dead sidecar copies:
+    | File | Before | After | Owns |
+    |------|--------|-------|------|
+    | `frontend/studio_quest_wire.js` (shell) | 693 | 67 | composes the public api, installs `window.StudioQuestWire`, re-exports; no logic |
+    | `frontend/modules/quest_wire_compile.js` (new) | — | 267 | primitives (edgePinType/collapseSpaces/removeToken/nodeById), nodeKind/isKindNode, compileWire/retractWires |
+    | `frontend/modules/quest_wire_kinds.js` (new) | — | 298 | KIND_PINS/kindAllowsPin, normalizeConditionExpr/ActionExpr, conditionGroups/actionTokens, desiredKindCompiles/syncKindCompiles (imports compile; acyclic) |
+    | `frontend/modules/quest_wire_placed.js` (new) | — | 154 | placed-object search, group state, visibility, boundQuestNodes (standalone) |
+    | `tests/m23_quest_wire_split_node_test.js` (new) | — | 168 | thin-shell/delegation/identity/export/behavior coverage |
+    | `frontend/index.html` | 467 | 467 | shell tag changed to `type="module"` (net 0 lines) |
+    | `tests/test_no_orphan_modules.py` | 174 | 174 | guardrail seeding/regex fix (net 0 lines) |
+
+  Dependency graph is acyclic: compile (no deps) <- kinds (imports compile);
+  placed (no deps); shell imports all three.  `nodeKind`/`isKindNode` live in
+  the compile module because compileWire must reject kind nodes; kinds
+  re-exports them, avoiding a compile<->kinds cycle.
+
+  Wiring / compatibility:
+  - `frontend/index.html` loads the shell with `type="module"`; the shell
+    imports the three modules and composes the exact original 23-key public
+    api (same function identities, no copied logic).  It also installs
+    `window.StudioQuestWire` (read live by the quest/placement modules) and
+    exports named + default for the Node test and any module consumer.
+  - The original classic IIFE and its `module.exports` are gone; the Node test
+    still resolves the shell via `require(esm)` on Node 24 (no TLA) and passes
+    its 24 checks unchanged.
+
+  Orphan-guard fix (tests/test_no_orphan_modules.py, net 0 lines): the guard
+  seeded only `/modules/*.js` script tags and did not match `./modules/x.js`
+  specifiers, so the root-level shell's real imports looked orphaned.  It now
+  seeds root-level entrypoints loaded by index.html and matches
+  `./modules/x.js`; the orphan assertion (`missing == []`) is unchanged and
+  the three modules are genuinely live (imported by the shell, proven in the
+  browser).  Not a weakening: the guard now recognizes the real reachability.
+
+  Behavior preservation (executed, not static): a temporary parity harness
+  loaded the original 693-line module (from git) and the new shell and compared
+  64 cases -- compile/retract provenance (event/action/condition, shared-token
+  heirs, plain removal), desiredKindCompiles/syncKindCompiles (add + retract),
+  normalizeConditionExpr/ActionExpr, conditionGroups/actionTokens, placed
+  selection (shift range/ctrl toggle/plain), filtering/groups/group state,
+  visibility/lock, boundQuestNodes, and the primitives/kind helpers.  All 64
+  identical.  The existing `tests/quest_wire_node_test.js` (24 checks) passes
+  unchanged; the new `m23_quest_wire_split_node_test.js` passes.
+
+  Verification:
+  - `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+    SUITE GREEN**: monolith guard OK (349 files, biggest 1211 = pre-existing
+    cli smoke harness), `node --check` clean (shell + 3 modules + new test),
+    all node tests pass (the two "Failed to load ..." lines are intentional
+    honest-degradation outputs from existing tests, not failures), unittest
+    **Ran 2211 OK (skipped=4)**, release gate PASS.
+  - Live browser probe (headless Chromium, text-only): `window.StudioQuestWire`
+    is an object; compileWire event -> "+a_done" / "{+a_done} complete" with
+    provenance; normalizeConditionExpr("+a +b") -> "{+a +b}"; placed
+    shift-range -> ["a","b","c"] primary "c"; nodeKind/isKindNode correct;
+    `window.studioStore.getState` present; **0 page / console errors**.
+  - `/home/nils/.local/bin/studio-browser-check` -> 0 page/console/HTTP errors,
+    live WebGL canvases, tabs 1-2 clickable; its tab 3-6 "element is not
+    stable" timeouts are the known pre-existing harness issue (reproduced
+    identically before this change), not caused by it.  No screenshot was
+    opened (text-only).
+  - `python3 -m py_compile` clean on the touched test; `node --check` clean on
+    all touched JS.
+
+  Ratchet: studio_quest_wire.js 693 -> 67 (shrank); new modules 267/298/154
+  (all <= 450 NEW_FILE_CAP); new test 168; no existing source file grew
+  (index.html and the orphan test are net 0 lines).  No new file above 450.
+
+  No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`:
+  code commit `ce5fed4` (this split + tests + guard fix), followed by this
+  docs commit.  The pre-existing untracked `projects/default/spawns/` was left
+  untouched.  Next eligible targets (all below ~700): frontend
+  quest_graph_events.js 684, ltx_editor_tab.js 659, map_viewport_render.js 620,
+  eden_editor.js 560, payload_decode.js 538; backend spawn_data_service.py 668.
