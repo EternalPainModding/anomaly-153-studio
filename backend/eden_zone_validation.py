@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 import re
 from typing import Any, Dict, List, Optional
-
+from eden_zone_ids import reject_duplicate_entity_ids
 from path_security import sanitize_component, sanitize_ltx_value
 
 __all__ = [
@@ -176,7 +176,7 @@ def compile_zone_director_to_anomaly_files(lvl_data: Dict[str, Any]) -> Dict[str
     entities = lvl_data.get("entities", [])
     links = lvl_data.get("links", [])
     ent_map = {e["id"]: e for e in entities if "id" in e}
-
+    reject_duplicate_entity_ids(entities, _zone_safe_id)
     tm_lines = [
         "; =========================================================================",
         f"; ZONE 3D DIRECTOR CAMPAIGN TASKS FOR LEVEL: {lvl}",

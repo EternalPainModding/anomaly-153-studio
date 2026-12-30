@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""
-Unified project export payload for .db0, MO2 ZIP, and pre-flight parity.
-"""
+"""Unified project export payload for .db0, MO2 ZIP, and pre-flight parity."""
 from __future__ import annotations
 
 import copy
@@ -98,9 +96,7 @@ def _string_tables_from_tasks(
             if not isinstance(tdata, dict):
                 continue
             for sid, sval in quest_string_table_entries(tid, tdata, lang):
-                # A blank/invalid string id cannot be exported
-                # meaningfully and would become an empty <text> node
-                # via the id fallback.
+                # A blank/invalid string id would become an empty <text> node.
                 if not is_exportable_string_id(sid):
                     continue
                 append_string_table_xml_lines(xml_lines, sid, sval)
@@ -145,7 +141,11 @@ def _zone_director_payload(
             break
     if not isinstance(camp, dict):
         return files, warnings
-    compiled = qls.compile_zone_director_to_anomaly_files(camp)
+    try:
+        compiled = qls.compile_zone_director_to_anomaly_files(camp)
+    except ValueError as exc:
+        errors.append({"severity": "ERROR", "code": "ZONE_DIRECTOR_ID_COLLISION", "message_en": f"Zone director campaign for {level}: {exc}"})
+        return files, warnings
     lvl = re.sub(r"[^A-Za-z0-9_.\-]+", "_", str(camp.get("level") or level)).strip("._-") or level
     logic_rel = f"configs/scripts/{lvl}/zone_mission_logic.ltx"
     export_encoding.store_encoded(files, logic_rel, compiled["logic_ltx"], errors)
