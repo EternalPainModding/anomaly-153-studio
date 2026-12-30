@@ -5951,3 +5951,46 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
   source file changed/grew; release-note/report edits line-neutral; the
   inbox/progress log entries are appended as the round's evidence.
 - Committed on `experimental`.
+
+## [2026-12-30] Round R1 (endless-v02-076-testshonesty — R1: Kill fake-green tests) — completed
+
+### Weakest test found, proven, and fixed
+- File: `tests/test_paket_ak_honest_failures.py`,
+  `TestValidationFailureIsHonest.test_restore_failure_toasts_instead_of_console_only`.
+- Before: it only read `frontend/modules/quest_graph_persistence.js` and
+  asserted two message substrings ("could not be loaded",
+  "the saved graph was not touched"). It never executed
+  `restorePersistedGraph`, so a console-only failure path satisfied it
+  while showing the user nothing.
+- Exact one-line break used as proof (source restored byte-identical via
+  `git checkout --` afterwards): in the catch path of
+  `frontend/modules/quest_graph_persistence.js`,
+  `(window.showStudioToast || console.error)(` -> `console.error(`.
+  A network rejection during restore then logged to the console only, with
+  no user-visible toast.
+- Before the fix: old test 1/1 OK with the break in place; full suite
+  2242 OK (skipped=4) with the break in place -> fake green confirmed.
+- Change: replaced the grep with an executed ESM harness
+  (`tests/restore_failure_harness.mjs`, 37 lines) that imports the real
+  module and drives both restore failure paths (network rejection and
+  HTTP 500), asserting: returns false; exactly one user-visible error
+  toast; the honest message text; a GET-only request (no save); and the
+  current graph object is untouched. No mock of the subject under test.
+- After the fix: the same break fails the test (0 != 1 toast on the
+  network case) and the full suite (2242 ran, 1 failed, 4 skipped);
+  with the source restored the full suite is 2242 OK (skipped=4).
+- Verification: `node --check` clean on the harness; full unittest
+  2242 OK (skipped=4); `bash /media/Main/autopilot-jobs/verify_full_state.sh`
+  -> **FULL STATE SUITE GREEN** (monolith guard OK 352 files, node tests
+  pass, unittest 2242 OK skipped=4, release gate PASS).
+- Ratchet: no backend/frontend source file changed or grown (subject
+  restored byte-identical); the new harness is under `tests/` (guard-excluded)
+  and the touched test file is 311 lines (was 285; guard-excluded). No skip
+  added or removed.
+- Skip re-audit: 4 active skips, all justified and none removed: Windows-only
+  fast_cform PE verify; `pie_ai`/`pie_audio` modules are still absent and
+  unreferenced (so the two unconditional skips' reason still stands);
+  `test_real_all_spawn` needs external `ANOMALY_STUDIO_SPAWN_TESTDATA`.
+- No always-true asserts, no async `test_*` missing an `await`, and no wide
+  mock of the subject (the strengthened test executes the real module).
+- No push/tag/release; no v0.3 / M6.x. Committed on `experimental`.
