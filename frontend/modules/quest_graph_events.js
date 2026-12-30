@@ -15,7 +15,7 @@ import { selectBlueprintNode } from "./quest_graph_inspector_quest.js";
 import {
   inspectLoadscreenTip,
   renderLoadscreenTipsList,
-  resetQuestInspectorForSubTab,
+  resetQuestInspectorForSubTab, nextLoadscreenTipId,
 } from "./quest_graph_inspector_tips.js";
 import { renderQuestSidebarList } from "./quest_graph_sidebar.js";
 import {
@@ -104,7 +104,7 @@ function wireQuestTabEvents() {
   });
 
   document.getElementById("btnNewLoadscreenTip")?.addEventListener("click", () => {
-    const nextNum = state.loadscreenTips.filter((t) => t.id.startsWith("ls_tip_")).length + 1;
+    const nextNum = nextLoadscreenTipId(state.loadscreenTips);
     inspectLoadscreenTip({
       id: `ls_tip_${nextNum}`,
       eng: "New Stalker survival tip for Anomaly 1.5.3...",
