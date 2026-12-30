@@ -25,9 +25,10 @@ import { cancelLevelLoad, loadLevel3D, describeLevelPartialLoad } from "./map_vi
 import { toggleMapLayers, applyGizmoSpace, applyPlainToMaterial } from "./map_viewport_view.js";
 import {
   selectSpawn, applyGridSnap, snapSelectedSpawnToGround,
-  applyPlacedOutlinerPointerSelect,
+  applyPlacedOutlinerPointerSelect, rebuildSpawnMarkers, updateSpawnMarkerHighlight,
 } from "./map_viewport_state.js";
 import { fetchOgfCached, createThreeObjectFromOgfData } from "./map_viewport_ogf.js";
+import { installMarkerCategoryGlobals } from "./map_viewport_spawn_categories.js";
 
 // ---------------------------------------------------------------------------
 // Legacy window aliases — live bindings to the module implementations.
@@ -87,10 +88,9 @@ window.studioPlacePaletteSpec = null;
 
 window.cameraBookmarksInstance = cameraBookmarksInstance;
 window.escapeHtmlText = escapeHtmlText;
-
 export function createStub() { return {}; }
 if (typeof window !== "undefined") {
-  // studioStaticLevelVisual is created by initMap3D (via buildStaticVisual)
-  // and exposed on window there; keep the alias stable for legacy readers.
+  // World-tab Marker Categories hooks for index.html onclick/onchange handlers.
+  installMarkerCategoryGlobals(() => { try { rebuildSpawnMarkers(); } catch (_e) {} try { updateSpawnMarkerHighlight(); } catch (_e) {} });
   window.studioStaticLevelVisual = window.studioStaticLevelVisual;
 }
