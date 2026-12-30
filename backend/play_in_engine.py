@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ai_graph import find_nearest_ai_node  # noqa: E402
-from path_security import is_system_path, sanitize_component  # noqa: E402
+from path_security import is_system_path, path_is_resolvable, sanitize_component  # noqa: E402
 from studio_context import ROOT, UNPACKED_DIR  # noqa: E402
 import settings_service  # noqa: E402
 
@@ -130,6 +130,9 @@ def handle_play_in_engine(body: dict) -> dict:
 
     st = settings_service.load_settings()
     anomaly_raw = str(st.get("anomaly_path") or "").strip()
+    if anomaly_raw and not path_is_resolvable(anomaly_raw):
+        return {"ok": False, "code": "INVALID_PATH",
+                "error": f"Invalid anomaly_path (unresolvable/NUL): {anomaly_raw}"}
     anomaly_dir = None
     if anomaly_raw:
         anomaly_dir = Path(anomaly_raw).expanduser()
@@ -140,12 +143,13 @@ def handle_play_in_engine(body: dict) -> dict:
         if blocked:
             return blocked
 
-    # Resolve MO2 installation: configured settings first, an explicit
-    # body override only when no MO2 path is configured (and always
-    # checked against system directories/path shape), then safe
-    # auto-discovery of common sibling locations.
+    # Resolve MO2: configured settings first, an explicit body override only
+    # when unconfigured (system/path-checked), then safe auto-discovery.
     configured_mo2 = str(st.get("mo2_path") or "").strip()
     custom_mo2 = str(body.get("mo2_path") or "").strip()
+    if custom_mo2 and not path_is_resolvable(custom_mo2):
+        return {"ok": False, "code": "INVALID_PATH",
+                "error": f"Invalid mo2_path (unresolvable/NUL): {custom_mo2}"}
     if custom_mo2 and is_system_path(custom_mo2):
         return {"ok": False, "code": "WRITE_TARGET_REJECTED",
                 "error": f"Refusing MO2 path inside a system directory: {custom_mo2}"}
@@ -183,11 +187,7 @@ def handle_play_in_engine(body: dict) -> dict:
     mo2_exe = mo2_dir / "ModOrganizer.exe"
     mo2_available = mo2_exe.is_file()
 
-    # Discover available MO2 profiles.  An unreadable ini/profiles
-    # directory must not escape as an unhandled PermissionError (HTTP 500):
-    # it is reported through mo2_sync_error and blocks the launch.  An
-    # explicit body profile does not need the ini, but the modlist check
-    # below still gates it.
+    # Discover MO2 profiles; an unreadable ini/profiles dir must not 500 (mo2_sync_error).
     selected_profile = str(body.get("mo2_profile") or "").strip()
     mo2_profiles, selected_profile, profile_problem = _paths.resolve_mo2_profile(
         mo2_dir, selected_profile, launch_mode)

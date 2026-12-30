@@ -1,14 +1,12 @@
 """Central path-containment and output-escaping helpers for Anomaly Studio.
 
 Security model: every path that originates from an HTTP request, a mod
-archive, or user-editable project data is untrusted.  Such paths must be
-resolved through :func:`safe_join` (or checked with :func:`is_within`)
-before any read or write, so a crafted ``../`` segment, an absolute path,
-or a symlink can never escape the intended base directory.
-
-The escaping helpers cover the text formats the studio generates
-(Lua spawn scripts, XML dialog files, LTX configs).  Values coming from
-the UI or from imported mods must never be interpolated raw.
+archive, or user-editable project data is untrusted and must be resolved
+through :func:`safe_join` (or checked with :func:`is_within`) before any
+read or write, so ``../``, absolute paths and symlink escapes cannot leave
+the intended base directory.  The escaping helpers cover the generated text
+formats (Lua, XML, LTX); values from the UI or imported mods are never
+interpolated raw.
 """
 from __future__ import annotations
 
@@ -41,11 +39,9 @@ class PathTraversalError(ValueError):
 
 
 def is_within(path: Path | str, base: Path | str) -> bool:
-    """Return True iff *path* resolves to *base* itself or below it.
-
-    Uses real path resolution (symlinks included) and component-wise
-    comparison, unlike the old ``str.startswith`` checks that treated a
-    sibling such as ``configs_evil`` as inside ``configs``.
+    """Return True iff *path* resolves to *base* itself or below it, using
+    real resolution (symlinks included) and component-wise comparison,
+    unlike ``str.startswith`` (which treated ``configs_evil`` as inside).
     """
     base_resolved = Path(base).resolve()
     path_resolved = Path(path).resolve()
@@ -56,10 +52,8 @@ def safe_join(base: Path | str, *parts: str) -> Path:
     """Join *parts* under *base*, refusing anything that escapes it.
 
     Absolute parts, ``..`` segments and symlink escapes raise
-    :class:`PathTraversalError`.  Backslashes are treated as separators
-    too, so Windows-style traversal (``..\\..\\evil``) is caught on
-    POSIX systems as well.  The returned path is absolute and resolved;
-    it does not need to exist yet.
+    :class:`PathTraversalError`; backslashes are separators too (so
+    ``..\\..\\evil`` is caught on POSIX).  Result is absolute/resolved.
     """
     base_resolved = Path(base).resolve()
     candidate = base_resolved
@@ -87,12 +81,7 @@ _UNSAFE_COMPONENT_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def sanitize_component(name: str, fallback: str = "default") -> str:
-    """Reduce *name* to a single safe file/directory name component.
-
-    Directory separators and traversal segments are removed, so the
-    result can always be joined under a base directory.  Returns
-    *fallback* when nothing usable remains.
-    """
+    """Reduce *name* to one safe component; *fallback* if unusable."""
     text = str(name or "").replace("\\", "/").split("/")[-1].strip()
     text = _UNSAFE_COMPONENT_CHARS.sub("_", text).strip("._")
     if not text or text in (".", ".."):
@@ -104,12 +93,7 @@ _IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}$")
 
 
 def validate_identifier(value: str, what: str = "identifier") -> str:
-    """Validate an ID used in generated Lua/XML/LTX (quest IDs etc.).
-
-    Only a conservative character set is allowed; anything containing
-    whitespace, quotes, brackets or newlines is rejected so it cannot
-    break out of the generated syntax.
-    """
+    """Validate an ID for generated Lua/XML/LTX (conservative charset)."""
     text = str(value or "")
     if not _IDENTIFIER_RE.match(text):
         raise ValueError(f"Invalid {what}: {value!r}")
@@ -129,9 +113,8 @@ def escape_lua_string(value: object) -> str:
     )
 
 
-# XML 1.0 forbids C0 controls other than TAB/LF/CR, lone surrogates
-# and the two non-characters.  X-Ray's XML parser rejects or mangles
-# them, so they are dropped before escaping (never emitted raw).
+# XML 1.0 forbids most C0 controls, lone surrogates and non-characters;
+# X-Ray rejects/mangles them, so they are dropped before escaping.
 _XML_INVALID_CHARS_RE = re.compile(
     "[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
@@ -153,12 +136,7 @@ def escape_xml_text(value: object) -> str:
 
 
 def sanitize_ltx_value(value: object) -> str:
-    """Make *value* safe as a single-line LTX value.
-
-    LTX is line-based: a newline in a value would let it inject whole
-    new keys or ``[sections]``.  Newlines and NULs are collapsed to
-    spaces; the value itself is otherwise preserved.
-    """
+    """Make *value* safe as a single-line LTX value (newlines/NULs -> spaces)."""
     text = str(value if value is not None else "")
     return re.sub(r"[\r\n\0]+", " ", text).strip()
 
@@ -175,9 +153,7 @@ class WriteTargetError(ValueError):
     """Raised when a payload-supplied write target is not allowlisted."""
 
 
-# Directories the authenticated local API must never write into, even
-# when a payload asks for it (audit: API as write primitive).  A game
-# install or MO2 profile never legitimately lives inside these.
+# Directories the authenticated local API must never write into.
 _POSIX_SYSTEM_ROOTS = (
     "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot",
     "/sys", "/proc", "/dev", "/var/lib", "/var/log", "/root",
@@ -189,14 +165,35 @@ _WINDOWS_SYSTEM_PARTS = (
 )
 
 
+def _expanduser(raw: object) -> Path:
+    """Expand ~user/~; raise WriteTargetError (never raw RuntimeError/ValueError)."""
+    try:
+        return Path(str(raw)).expanduser()
+    except (RuntimeError, OSError, ValueError):
+        raise WriteTargetError(f"path cannot be expanded: {raw!r}") from None
+
+
+def path_is_resolvable(raw: object) -> bool:
+    """True if *raw* expands and resolves (no NUL/unknown ~user/loop)."""
+    if raw is None or "\x00" in str(raw):
+        return False
+    try:
+        _expanduser(raw).resolve()
+    except (WriteTargetError, OSError, RuntimeError, ValueError):
+        return False
+    return True
+
+
 def is_system_path(path: Path | str) -> bool:
     """True iff *path* is a system directory (or inside one)."""
-    resolved = Path(path).expanduser().resolve()
+    try:
+        resolved = _expanduser(path).resolve()
+    except (WriteTargetError, OSError, RuntimeError, ValueError):
+        # Unresolvable (unknown ~user, NUL, symlink loop): not a system dir.
+        return False
     text = str(resolved).replace("\\", "/")
     lowered = text.lower()
-    # Strip a Windows drive prefix so D:\\etc\\evil (how a payload
-    # "/etc/evil" resolves on Windows) still counts as the POSIX
-    # system directory it names.
+    # Strip a Windows drive prefix so D:\etc\evil still counts as /etc.
     undriven = re.sub(r"^[A-Za-z]:", "", text)
     for root in _POSIX_SYSTEM_ROOTS:
         if undriven == root or undriven.startswith(root + "/"):
@@ -221,22 +218,21 @@ def validate_write_target(
     """Validate a payload-supplied directory the API wants to write to.
 
     Allowlist model (Phase 1.6): the target must resolve inside one of
-    *allowed_roots* (studio root, configured Anomaly/MO2/output paths)
-    or -- unless ``allow_user_dirs=False`` -- inside the user's home
-    directory / a removable-media mount (``/mnt``, ``/media``) / ``/tmp``
-    where game installs commonly live.  System directories are always
-    refused, as are the filesystem root and the home directory itself
-    (writing a mod tree directly into ``$HOME`` or ``/`` is never
-    intended).  Callers that must not write anywhere outside explicit
-    roots (e.g. API-supplied ``gamedata_dir``) pass
-    ``allow_user_dirs=False``.  Returns the resolved path; raises
-    :class:`WriteTargetError` with an honest reason otherwise.
+    *allowed_roots* or -- unless ``allow_user_dirs=False`` -- inside the
+    user's home / a removable-media mount (``/mnt``, ``/media``) / ``/tmp``
+    where game installs commonly live.  System directories, the filesystem
+    root and the home directory itself are always refused.  Returns the
+    resolved path; raises :class:`WriteTargetError` otherwise.
     """
     if raw_path is None or not str(raw_path).strip():
         raise WriteTargetError(f"{purpose}: no directory given")
     if "\x00" in str(raw_path):
         raise WriteTargetError(f"{purpose}: path contains a NUL byte")
-    target = Path(str(raw_path)).expanduser().resolve()
+    try:
+        target = _expanduser(raw_path).resolve()
+    except (WriteTargetError, OSError, RuntimeError, ValueError):
+        raise WriteTargetError(
+            f"{purpose}: path cannot be resolved: {raw_path!r}") from None
     if is_system_path(target):
         raise WriteTargetError(
             f"{purpose}: refusing to write into system directory {target}")
@@ -250,7 +246,11 @@ def validate_write_target(
     explicit: list[Path] = []
     for root in allowed_roots:
         if root:
-            explicit.append(Path(root).expanduser().resolve())
+            try:
+                explicit.append(_expanduser(root).resolve())
+            except (WriteTargetError, OSError, RuntimeError, ValueError):
+                raise WriteTargetError(
+                    f"{purpose}: allowed root cannot be resolved: {root!r}")
     if allow_user_dirs:
         roots = explicit + [home, Path("/mnt"), Path("/media"), Path("/tmp")]
     else:
@@ -260,9 +260,7 @@ def validate_write_target(
         for root in explicit:
             if target == root or root in target.parents:
                 return target
-        # A POSIX-style absolute path ("/opt/...", "/etc/...") has no
-        # drive letter; on Windows it silently means "root of the
-        # current drive", which is never what a payload intends.
+        # POSIX-style absolute paths mean "root of the current drive" on Windows.
         raw = str(raw_path).strip().replace("\\", "/")
         if raw.startswith("/") and not raw.startswith("//"):
             raise WriteTargetError(
@@ -272,8 +270,7 @@ def validate_write_target(
             raise WriteTargetError(
                 f"{purpose}: {target} is outside the allowed write roots "
                 f"({', '.join(str(r) for r in roots) or 'none'})")
-        # Any non-system drive is a plausible game location on Windows;
-        # the system-directory block above is the real guard there.
+        # Any non-system drive is plausible; the system block above is the guard.
         return target
     for root in roots:
         if target == root or root in target.parents:
@@ -297,15 +294,18 @@ def validate_gamedata_target(
     """Strict allowlist for API-supplied ``gamedata`` directories.
 
     Unlike :func:`validate_write_target` in its default mode, user home,
-    ``/tmp``, ``/mnt`` and ``/media`` are never accepted here.  Only the
-    Studio's own project/export gamedata directories are valid:
-    ``<root>/gamedata`` (CLI), ``<root>/exports/gamedata``,
+    ``/tmp``, ``/mnt`` and ``/media`` are never accepted here.  Only
+    ``<root>/gamedata``, ``<root>/exports/gamedata``,
     ``<root>/exports/<name>/gamedata`` and
     ``<root>/projects/<name>/gamedata`` (optionally constrained to
-    *project*).  Returns the resolved path or raises
+    *project*) are valid.  Returns the resolved path or raises
     :class:`WriteTargetError`.
     """
-    root_resolved = Path(root).expanduser().resolve()
+    try:
+        root_resolved = _expanduser(root).resolve()
+    except (WriteTargetError, OSError, RuntimeError, ValueError):
+        raise WriteTargetError(
+            f"{purpose}: root cannot be resolved: {root!r}") from None
     target = validate_write_target(
         raw_path,
         allowed_roots=[root_resolved],

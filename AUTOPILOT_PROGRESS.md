@@ -5336,3 +5336,82 @@ byte-identical); new test files live under `tests/` (guard-excluded) and the
 Node test is 300 lines (<=450 and guard-excluded). No skip added or removed.
 No push/tag/release, no v0.3/M6.x. Committed on `experimental` as `ebdfda7`
 (tests); this entry follows in a docs commit.
+
+## [2026-12-30] Round R1 (endless-v02-066-bughunt — R1: Hunt real bugs, path resolution) — completed
+
+### Scan (before any edit)
+- Read the path/settings subsystem: `path_security.py`, `settings_core.py`,
+  `settings_paths.py`, `play_in_engine.py`, and every caller of
+  `is_system_path` / `validate_write_target` / `validate_gamedata_target`.
+- Adversary probes on the pure helpers: `is_system_path`,
+  `validate_write_target`, `validate_gamedata_target`,
+  `_normalize_anomaly_root_uncached_impl`, `validate_paths_impl` with
+  `~no-such-user/...`, NUL bytes, system dirs, roots, home, relative paths,
+  and Windows-style input.
+- Real HTTP repro via `server.dispatch_inprocess_request("POST", "/api/settings", ...)`.
+
+### Real defects found (all the same root cause: `Path.expanduser()` /
+  `resolve()` raise `RuntimeError` (unknown `~user`) or `ValueError`
+  (embedded NUL), and callers did not translate them into the documented
+  `WriteTargetError` / 400 — they leaked as HTTP 500 `BACKEND_POST_ERROR`)
+1. `POST /api/settings` with `anomaly_path`/`mo2_path`/etc. =
+   `"~no_such_user_xyz/mods"` → **500** (`RuntimeError: Could not determine
+   home directory`) from `_normalize_anomaly_root_uncached_impl`
+   (settings_core normalizes before validating) and from
+   `path_security.is_system_path`.
+2. Same with an embedded NUL byte (`"/tmp/\u0000evil"`) → **500**
+   (`ValueError: lstat: embedded null character`) from
+   `is_system_path`/`_normalize_anomaly_root_uncached_impl`.
+3. `POST /api/play_in_engine` with a body `mo2_path` of `"~no_such_user_xyz/mo2"`
+   (or a configured `~bad` anomaly_path) → **500** from
+   `_resolve_mo2_dir`/`Path.expanduser`, even though `is_system_path` had
+   been made total (returned False, so the system guard no longer fired).
+   Pure helpers also leaked: `is_system_path` raised `ValueError` on NUL and
+   `RuntimeError` on unknown `~user`; `validate_write_target`/
+   `validate_gamedata_target` raised `RuntimeError` instead of
+   `WriteTargetError` (which the X-Ray typechecker and other callers catch).
+
+### Fix (net line-neutral; no file grew)
+- `backend/path_security.py` (334 = baseline): added `_expanduser()` (raises
+  `WriteTargetError`, never raw RuntimeError/ValueError) and public
+  `path_is_resolvable()`; `is_system_path` returns False for unresolvable
+  input; `validate_write_target` / `validate_gamedata_target` raise
+  `WriteTargetError` instead of leaking; allowed roots and the Studio root
+  are resolved through the same helper.
+- `backend/settings_core.py` (205 = original): `save_settings_impl` now
+  rejects any non-empty path that is not resolvable with a clean 400
+  (`INVALID_PATH`) *before* normalize/write, so the settings file is not
+  touched; existing system-directory rejection unchanged.
+- `backend/settings_paths.py` (260 = original): `_normalize_anomaly_root_*`
+  and `validate_paths_impl` never raise on unknown `~user`/NUL (return the
+  value / report invalid); the early-return validation dict has the same 15
+  keys as the normal path.
+- `backend/play_in_engine.py` (406 = original): `handle_play_in_engine`
+  rejects unresolvable `anomaly_path` (settings) and `mo2_path` (body) with
+  `INVALID_PATH` before any path resolution/launch; two comment blocks
+  compressed to keep the file net-neutral.
+
+### Regression tests (kept)
+- New `tests/test_r1_path_security_expanduser.py` (7 tests): all four path
+  keys on `~no-such-user` and on a NUL path return HTTP 400 `INVALID_PATH`
+  and leave the settings file byte-identical; direct helper assertions that
+  `is_system_path`/`normalize`/`validate_paths` never raise and that
+  `validate_write_target`/`validate_gamedata_target` raise `WriteTargetError`.
+- `tests/test_r1_play_in_engine_edges.py` +2: route with a `~bad` body
+  `mo2_path` → 400 `INVALID_PATH` (not 500), and a configured `~bad`
+  anomaly_path → clean refusal. Both were proven to fail with 500 on the
+  pre-fix code (guards temporarily removed: `RuntimeError` → HTTP 500) and
+  pass with the fix.
+
+### Verification
+- `python3 -m unittest tests.test_r1_path_security_expanduser
+  tests.test_r1_play_in_engine_edges tests.test_r1_settings_routes
+  tests.test_m3d_settings_split` → 51 tests OK.
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` → **FULL STATE SUITE
+  GREEN**: monolith guard OK (351 files, biggest 1211), `node --check` clean,
+  all node tests pass, unittest **Ran 2227 OK (skipped=4)** (previous
+  2218; +9 new test methods), release gate PASS.
+- Line ratchet: path_security 334 (baseline), settings_core 205 (original),
+  settings_paths 260 (original), play_in_engine 406 (original) — no existing
+  file grew; new test files are under `tests/` (guard-excluded).
+- No push/tag/release, no v0.3/M6.x. Commit on `experimental`.

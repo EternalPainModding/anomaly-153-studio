@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
 """Path detection, normalisation and validation for the settings service.
 
-Focused implementation module for the M3d split of
-``backend/settings_service.py``.  The facade (:mod:`settings_service`)
-owns the live configuration roots and forwards them at call time; this
-module is pure with respect to those roots (it receives them as
-arguments), so patching the facade globals still reaches the logic.
+M3d split of ``backend/settings_service.py``; facade forwards live roots
+at call time (pure w.r.t. arguments).
 """
 from __future__ import annotations
 
@@ -15,6 +12,8 @@ import re
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List
+
+from path_security import path_is_resolvable
 
 logger = logging.getLogger("settings_service")
 
@@ -120,7 +119,12 @@ def _normalize_anomaly_root_uncached_impl(
 ) -> str:
     if not raw_path:
         return ""
-    p = Path(raw_path).expanduser()
+    try:
+        p = Path(raw_path).expanduser()
+        if "\x00" in str(raw_path):
+            raise ValueError("NUL byte")
+    except (RuntimeError, OSError, ValueError):
+        return str(raw_path)  # unknown ~user / NUL: unchanged, never raise
     if p.is_file():
         p = p.parent
     # Walk up ancestors if the user selected db/, db/configs/, db/levels/, bin/, gamedata/, etc.
@@ -149,8 +153,7 @@ def _normalize_anomaly_root_impl(
     ttl_sec: float,
     uncached: Callable[[str], str],
 ) -> str:
-    # Cached (TTL): the uncached version rglobs db/**/*.db* on every
-    # call, which get_global_vfs() does per request.
+    # Cached (TTL): the uncached version rglobs db/**/*.db* per request.
     if raw_path:
         now = time.monotonic()
         cached = cache.get(raw_path)
@@ -170,9 +173,7 @@ def resolve_mods_output_path_impl(
 ) -> Path:
     """Resolve configured mods output dir relative to *studio_root*, not cwd."""
     base = Path(studio_root).resolve()
-    fallback = (
-        Path(default).resolve() if default is not None else (base / "exports")
-    )
+    fallback = Path(default).resolve() if default is not None else (base / "exports")
     text = str(raw or "").strip()
     if not text:
         return fallback
@@ -196,36 +197,40 @@ def validate_paths_impl(
     normalize_anomaly_root: Callable[[str], str],
     find_db0_archives: Callable[[Path], List[Path]],
 ) -> Dict[str, Any]:
-    """Validate configured paths.
+    """Validate configured paths (read-only unless create_dirs=True).
 
-    Read-only by default (B07): GET routes must not create directories.
-    Only explicit write operations (``save_settings``) pass
-    ``create_dirs=True``.  Empty values stay unset and are never
-    interpreted as ``Path("")`` (the current working directory)."""
-    anomaly_path = normalize_anomaly_root(str(anomaly_path or "").strip())
-    mo2_path = str(mo2_path or "").strip()
+    Empty values stay unset; an unresolvable path (NUL/unknown ~user)
+    is reported invalid instead of raising.
+    """
+    raw_paths = (str(anomaly_path or "").strip(), str(mo2_path or "").strip(),
+                 str(addons_input_path or "").strip(), str(mods_output_path or "").strip())
+    if any(p and not path_is_resolvable(p) for p in raw_paths):
+        return {"anomaly_path": raw_paths[0], "anomaly_valid": False,
+                "anomaly_db_dir": "", "anomaly_db0_count": 0, "db0_count": 0,
+                "mo2_path": raw_paths[1], "mo2_valid": False,
+                "mo2_mods_dir": "", "mo2_mod_count": 0, "mo2_mods_Count": 0,
+                "addons_input_path": raw_paths[2], "addons_input_valid": False,
+                "addons_input_count": 0,
+                "mods_output_path": raw_paths[3], "mods_output_valid": False}
+    anomaly_path = normalize_anomaly_root(raw_paths[0])
+    mo2_path, addons_input_path, mods_output_path = raw_paths[1:]
     anom_p = Path(anomaly_path).expanduser() if anomaly_path else None
     mo2_p = Path(mo2_path).expanduser() if mo2_path else None
     in_p = Path(addons_input_path).expanduser() if addons_input_path else addons_input_dir
     out_p = Path(mods_output_path).expanduser() if mods_output_path else exports_dir
-
     anom_db = anom_p / "db" if anom_p is not None else None
     db0_files = find_db0_archives(anom_db) if anom_db is not None else []
-    anom_valid = bool(
-        anom_p is not None and anom_p.is_dir()
-        and anom_db is not None and anom_db.is_dir()
-        and len(db0_files) > 0)
+    anom_valid = bool(anom_p is not None and anom_p.is_dir()
+                      and anom_db is not None and anom_db.is_dir()
+                      and len(db0_files) > 0)
 
     if mo2_p is None:
-        mo2_mods = None
-        mo2_valid = False
+        mo2_mods, mo2_valid = None, False
     else:
         mo2_mods = mo2_p / "mods" if (mo2_p / "mods").is_dir() else (mo2_p if mo2_p.is_dir() else None)
-        mo2_valid = mo2_p.is_dir() and (
-            (mo2_p / "ModOrganizer.exe").is_file()
-            or (mo2_p / "mods").is_dir()
-            or mo2_p.name.lower() == "mods"
-        )
+        mo2_valid = mo2_p.is_dir() and ((mo2_p / "ModOrganizer.exe").is_file()
+                                        or (mo2_p / "mods").is_dir()
+                                        or mo2_p.name.lower() == "mods")
     mo2_mod_count = 0
     if mo2_mods and mo2_mods.is_dir():
         mo2_mod_count = sum(1 for x in mo2_mods.iterdir() if x.is_dir() and not x.name.startswith("."))
@@ -235,8 +240,7 @@ def validate_paths_impl(
             try:
                 directory.mkdir(parents=True, exist_ok=True)
             except Exception:
-                logger.debug("Could not create %s dir %s", label, directory,
-                             exc_info=True)
+                logger.debug("Could not create %s dir %s", label, directory, exc_info=True)
 
     input_valid = in_p.is_dir()
     output_valid = out_p.is_dir() and os.access(str(out_p), os.W_OK)
@@ -245,16 +249,12 @@ def validate_paths_impl(
         "anomaly_path": str(anom_p) if anom_p is not None else "",
         "anomaly_valid": anom_valid,
         "anomaly_db_dir": str(anom_db) if anom_db is not None and anom_db.is_dir() else "",
-        "anomaly_db0_count": len(db0_files),
-        "db0_count": len(db0_files),
+        "anomaly_db0_count": len(db0_files), "db0_count": len(db0_files),
         "mo2_path": str(mo2_p) if mo2_p is not None else "",
         "mo2_valid": mo2_valid,
         "mo2_mods_dir": str(mo2_mods) if mo2_mods else "",
-        "mo2_mod_count": mo2_mod_count,
-        "mo2_mods_Count": mo2_mod_count,
-        "addons_input_path": str(in_p),
-        "addons_input_valid": input_valid,
+        "mo2_mod_count": mo2_mod_count, "mo2_mods_Count": mo2_mod_count,
+        "addons_input_path": str(in_p), "addons_input_valid": input_valid,
         "addons_input_count": sum(1 for x in in_p.iterdir() if not x.name.startswith(".")) if in_p.is_dir() else 0,
-        "mods_output_path": str(out_p),
-        "mods_output_valid": output_valid,
+        "mods_output_path": str(out_p), "mods_output_valid": output_valid,
     }
