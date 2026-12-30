@@ -4935,3 +4935,90 @@ needed (backend-only; text-only).  No v0.3 / M6.x work; no push/tag/release.
 Committed on `experimental` as `e9b1cb8` (fix + helper + test); this entry and
 the hash note follow in a docs commit.  The pre-existing untracked
 `projects/default/spawns/` was left untouched.
+
+## [2026-12-30] Round R1 (endless-v02-056-refactor — R1: Kill the largest monolith) — completed
+
+Scan (before any edit), exact task commands:
+- Backend: `find backend -name '*.py' | xargs wc -l | sort -rn | head` ->
+  largest is `backend/spawn_data_service.py` 668; next 592/551/538.  No
+  backend file is above the ~900 kill line.
+- Frontend hand-written, excluding vendor/ and the accepted shell
+  `frontend/studio_pro_tabs.js` (714): largest is
+  `frontend/studio_quest_wire.js` 693, then
+  `frontend/modules/quest_graph_events.js` 684,
+  `frontend/modules/ltx_editor_tab.js` 659,
+  `frontend/modules/map_viewport_render.js` 620,
+  `frontend/modules/eden_editor.js` 560,
+  `frontend/payload_decode.js` 538.  Every non-shell candidate is below the
+  ~700 threshold.
+- Therefore per the task rule a split would be pointless: **the refactor queue
+  is empty** (largest non-shell frontend 693 < ~700; backend max 668 < 900).
+  No source file was moved or resized this round; one file per round was
+  satisfied by strengthening the weakest test file instead.
+  (`cli/live_engine_smoke_test.py` 1211 is a pre-existing CLI harness outside
+  the backend/frontend scope and already in the baseline.)
+
+Weakest test file (testshonesty rules): `tests/test_tutorial_shot_fixes.py`
+was 56 lines / 5 tests, 16 static greps and 0 executed behaviors.  It asserted
+formula/string presence for logic that is executable under Node (cage
+EdgesGeometry, framePlacedSelection fit*1.35, alphaTest aref-only, glow_ghost
+invisible-visual material + placeholder retention), and no executed test
+covered it anywhere.
+
+Change (test strengthening only; no source behaviour changed):
+| File | Before | After | Owns |
+|------|--------|-------|------|
+| `tests/test_tutorial_shot_fixes.py` | 56 lines, 5 static tests, 0 executed behaviors | 387 lines, 6 tests (5 static + 1 executed Node test driving 6 executed checks) | tutorial-shot rendering logic |
+
+New executed coverage (loads the real `frontend/modules/placement_render.js`
+and `frontend/modules/map_viewport_ogf.js` under Node with a minimal THREE stub
+that has real geometry bounds; no source greps for the logic):
+- cage is an `EdgesGeometry` wrapping a 0.75x1.2x0.75 `BoxGeometry`, used by a
+  line material (not a filled box);
+- `framePlacedSelection` returns the analytic
+  `min(600, max(4.2, fit*1.35))` distance for a 10-cube at fov 60/aspect 1.6
+  (23.3826859...), and differs from the old `radius*0.9+10` formula;
+- `alphaTest` is 0 for a non-aref shader and 0.5 for an aref shader;
+- an all-glow_ghost model sets `invisibleVisual` and uses a basic
+  wireframe/transparent/opacity-0.85 material; a mixed normal+glow model is
+  not invisible and stays a standard material with alphaTest 0;
+- the real `renderPlaced3DObjectsOnMap` path disposes the invisible OGF group
+  exactly once and keeps the role placeholder (does not attach the disposed
+  OGF).
+
+Static config checks tightened: zoom constants now read from
+`frontend/modules/map_viewport_init.js` (where they live) and the old
+`Math.min(500, Math.max(12,` clamp is asserted absent; the docstring states
+explicitly which logic is executed vs static (the zoom/gizmo values are
+configuration, not executable logic).
+
+Breakage proofs (old source vs new file, sources restored byte-identical
+afterwards and git-clean):
+  - `placement_render.js`: `fit * 1.35` -> `radius * 0.9 + 10`: new file
+    2 failures (executed F-frame + static F-frame), exit 1.
+  - `map_viewport_ogf.js`: `alphaTest: /aref/i.test(...) ? 0.5 : 0` ->
+    `alphaTest: 0.5`: new file 2 failures (executed alphaTest + static
+    alphaTest), exit 1.
+  - `map_viewport_ogf.js`: glow_ghost regex -> `glow/nope`: new file 2
+    failures (executed invisible-visual + placeholder path + static
+    invisible test), exit 1.
+  Restored via `git checkout --`; `git diff` clean for both sources.
+
+Verification: `python3 -m py_compile` clean on the touched test;
+`node --check` clean (no JS source touched); the three temporary source
+mutations were restored and re-verified byte-identical via git; required
+`bash /media/Main/autopilot-jobs/verify_full_state.sh` -> exit 0 /
+**FULL STATE SUITE GREEN**: monolith guard OK (345 files, biggest 1211 =
+pre-existing cli smoke harness), node --check clean, node tests pass (the two
+"Failed to load ..." lines are intentional honest-degradation outputs from
+existing tests, not failures), unittest **Ran 2206 OK (skipped=4)** (previous
+baseline 2205; +1 new executed test), release gate PASS.
+No frontend/JS source changed; all UI strings/docs English; no browser check
+required (headless Node execution; the static zoom/gizmo config is documented
+as such).  No v0.3 / M6.x work; no push/tag/release.
+Committed on `experimental`: test commit `0793fb6` (test file only); this
+entry follows in a docs commit.  The pre-existing untracked
+`projects/default/spawns/` was left untouched.
+Refactor queue: empty (largest non-shell frontend 693 < ~700; backend max
+668 < 900; cli harness 1211 pre-existing and outside scope).  Next eligible
+target only if a file crosses ~700/900.
