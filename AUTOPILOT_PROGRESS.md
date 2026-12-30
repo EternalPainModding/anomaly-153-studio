@@ -6049,3 +6049,98 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
   `projects/default/spawns/` was left untouched.
 - Committed on `experimental`: code/test commit; this docs entry follows
   in a docs commit.
+
+## [2026-12-30] Round R1 (endless-v02-081-bughunt — R1: Hunt more bugs, particle preview panel) — completed
+
+### Subsystem
+Tab 6 "Particle Preview" (`frontend/modules/particles_panel.js`, reached
+through the monolith's `window.studioParticlesPanel` and the
+`GET /api/particles` catalog).  Different subsystem/module from the
+previous hunt (`backend/quest_save_write.py`, quest-save non-finite JSON):
+this is the frontend particle-preview catalog pipeline.
+
+### Genuine bug found (proved failing first)
+`loadCatalog` trusted the catalog entry shape: it only checked that
+`particles` is an array.  A malformed entry (not an object, or a missing
+/ non-string / empty `name`) made the panel throw a raw `TypeError` in
+`selectEffect` (when the malformed entry was first) or in the
+`renderSidebar` filter (when a search query was active), and the generic
+catch reported "Particle catalog failed to load ... Nothing is previewed;
+reopen the tab to retry" even though the catalog was valid and the bad
+entry was a single record.  The backend (`server_core._particles_catalog_payload`)
+validates only the top-level object and the `particles` array, not entry
+shape, so a corrupt/partial `index/particles_index.json` could take down
+the whole preview with a misleading error and a leaked TypeError.
+
+Reproduction (new regression tests drive the real factory with a real
+fetch stub; no mocks of the panel, no source greps):
+
+Pre-fix (`node tests/m23_particles_panel_node_test.js`, 18 existing checks):
+
+```
+FAIL - loadCatalog previews valid entries when an entry has no name: AssertionError
+FAIL - renderSidebar survives a malformed entry while a search query is active:
+       AssertionError: Got unwanted exception: renderSidebar threw on a malformed entry
+FAIL - loadCatalog reports an all-malformed catalog clearly, not a TypeError:
+       AssertionError ... got: Particle catalog failed to load (Cannot read
+       properties of undefined (reading 'toLowerCase')) ...
+PARTICLES_PANEL_NODE_TESTS_FAILED 3/21
+```
+
+A direct probe with four malformed shapes (missing name, empty name,
+numeric name, non-object) around two valid entries showed the same:
+whole-catalog failure banner and a leaked `toLowerCase` TypeError.
+
+### Fix (net -1 line; 424 -> 423, under the ratchet)
+`frontend/modules/particles_panel.js` `loadCatalog` now normalizes the
+entry list before use: keeps only objects with a non-empty string `name`
+(dropping unpreviewable records); if the original array was non-empty but
+nothing survives, it throws a clear typed error
+("particle catalog entries are malformed (no usable names)") instead of a
+`TypeError`. `particlesData` carries the sanitized list, so category
+counts, rendering and the initial selection all use valid entries.
+Compressions (loading banner, two comments, title assignment) kept the
+file at 423; no new source file, no existing file grew.
+
+### Tests kept (evidence)
+Added 3 checks to `tests/m23_particles_panel_node_test.js` (existing
+file, guard-excluded under `tests/`):
+1. malformed entry first + valid second -> valid entry is selected and
+   listed, no failure banner (pre-fix: FAIL).
+2. valid first + malformed second + active search -> `renderSidebar`
+   does not throw and shows the valid match (pre-fix: FAIL).
+3. all entries malformed -> clear "malformed" error, no leaked
+   `TypeError`/toLowerCase (pre-fix: FAIL).
+Post-fix: `PARTICLES_PANEL_NODE_TESTS_PASS 21` (18 original + 3 new).
+The Python wrapper `tests/test_m23_particles_panel.py` pinned the node
+suite's exact count ("PASS 18"), which broke on the legitimate additions;
+it now asserts the runner's pass/fail contract (returncode 0, PASS marker
+present, FAILED marker absent) instead of a count. The node harness still
+exits non-zero on any failed check, so this does not hide a bug.
+
+A probe with the fixed module confirmed: valid entries preview, category
+counts = 2 (malformed entries excluded), no failure banner, active search
+still works.
+
+### Verification
+- `node --check frontend/modules/particles_panel.js` clean.
+- New/updated node suite: 21/21 pass (pre-fix 3 failures / 18 passes).
+- Targeted Python: `python3 -m unittest tests.test_m23_particles_panel` ->
+  2 tests OK.
+- Full `python3 -m unittest discover -s tests` -> Ran 2246 OK (skipped=4),
+  0 failed (same count as the pre-round baseline; the wrapper fix is not
+  a new test).
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+  SUITE GREEN**: monolith guard OK (352 files, biggest 1211 pre-existing
+  CLI harness), `node --check` clean, all node tests pass (the
+  "Failed to load ..." lines are the pre-existing honest-degradation
+  outputs), unittest 2246 OK skipped=4, release gate PASS.
+- Ratchet: `particles_panel.js` 423 <= baseline 424 (net -1); test file
+  under `tests/` (guard-excluded); no skip added/removed (4 active skips
+  unchanged). No frontend UI string changed; all comments/messages
+  English. Text-only: no image/vision tool, no PNG/JPG opened, no browser
+  check needed (this is a pure module/logic fix; the DOM node test drives
+  the real factory).
+- No v0.3 / M6.x work; no push/tag/release. The pre-existing untracked
+  `projects/default/spawns/` was left untouched.
+- Committed on `experimental`: code/test commit, then this docs entry.
