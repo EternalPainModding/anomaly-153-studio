@@ -324,3 +324,31 @@ found in `8051f54` and fixed:
     (`export_workflow.js` 281 lines); test under `tests/` (guard-excluded).
     No UI string changes; English only; text-only, no image/vision tool.
     No v0.3 / M6.x; no push/tag/release. Committed on `experimental`.
+
+## 2026-12-30 — R1 release readiness (endless-v02-074-release) — completed
+
+- No open items; all prior inbox items `[x]`. Ran
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+  GREEN** (monolith guard OK, all node tests, unittest **Ran 2242 OK
+  (skipped=4)**, release gate PASS 782 tracked files).
+- `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 782 tracked files
+  (0 bundled assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0
+  frontend emojis, credit verified).
+- `python3 cli/build_releases.py --check --linux-only` (smoke enabled) ->
+  **[RELEASE CHECK PASS]**, Linux archive 4.50 MB, extracted-server smoke
+  passed; no archive/tag/release.
+- `node tests/m51_responsive_matrix.mjs` -> **ok: true, failures: 0 (7/7)**
+  across 1280x720–5120x1440 (21:9/32:9 included), live WebGL, zero
+  page/console/HTTP errors, no horizontal overflow.
+- `/home/nils/.local/bin/studio-browser-check` -> **ok: true**, six tabs
+  clickable, live WebGL, 0 page/console/HTTP errors.
+- Docs: refreshed stale counts in `docs/RELEASE_NOTES_v0.2.md` and
+  `docs/guides/REVIEW_M5.4.md` (2216 / 774 / 4.49 MB -> 2242 / 782 / 4.50 MB)
+  and recorded the 072 honest export states/empty-input validation in
+  `docs/guides/pre_flight_and_export.md`. Re-checked `docs/guides/*.md`: 10
+  Markdown files, English only (no German umlauts/sharp s, no Cyrillic/other
+  script prose), all internal `.md` links resolve.
+- No failure or regression found; docs-only change this round. Text-only; no
+  image/vision tool; no PNG/JPG opened.
+- No v0.3 / M6.x; no push/tag/release; no archive written. Committed on
+  `experimental`.
