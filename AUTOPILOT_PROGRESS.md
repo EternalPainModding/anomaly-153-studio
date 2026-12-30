@@ -4632,3 +4632,64 @@ Tests / verification:
 - No v0.3 / M6.x work; no push/tag/release; no screenshot/vision tool
   used (text-only).  Committed on `experimental` with only the new
   hunks; pre-existing dirty/untracked files left untouched.
+
+## [2026-12-30] Round R1 (endless-v02-035-hardening — R1: Deep subsystem hardening) — completed
+
+  Subsystem: loading-screen tips — `backend/quest_logic_loadscreen.py`
+  (POST /api/save_loadscreen_tip, also reachable from
+  `quest_logic_service.save_loadscreen_tip`), with the new strict/write
+  helper `backend/quest_logic_loadscreen_write.py`.
+
+  Genuine bug found by adversarial probing (before any fix):
+  The writer read ui_st_loadscreen.xml, substituted the new text and
+  wrote it back with `cp1251` + `errors="replace"` while the override
+  JSON had already been updated.  A character the X-Ray code page cannot
+  represent (emoji, CJK, some symbols) was silently rewritten as "?" in
+  the XML the game reads, yet the API returned ok=True -- silent data
+  loss with a success response.  Additionally: non-string eng/rus/id
+  were `str()`-coerced (e.g. id 42 -> "42", rus null -> "None"); a
+  corrupt (non-object) override index was silently reset to {} and
+  overwritten; and a failure writing the second XML left the index (and
+  the first XML) already updated.  Reproduced before the fix:
+  saving "Smiley 😀 tip" returned ok=True and the XML contained "?"
+  instead of the emoji.
+
+  Fix (fail closed; no behaviour change for well-formed cp1251 data):
+  - New `backend/quest_logic_loadscreen_write.py` (164 lines, under the
+    450 new-file cap): `prepare_tip` validates types/id/text, renders
+    both XMLs and strictly cp1251-encodes them before any write, and
+    refuses a corrupt override index; `write_tip_transactionally`
+    snapshots the index and every touched XML, writes them, and restores
+    all originals on any failure.  A refusal returns
+    STRING_ENCODING_NOT_REPRESENTABLE (400) with nothing written; a
+    mid-commit failure returns LOADSCREEN_WRITE_FAILED (500) with a full
+    rollback.  Explicit null/non-string text/id is rejected with
+    INVALID_TIP_INPUT (400) instead of coercion.
+  - `backend/quest_logic_loadscreen.py` (124 -> 96 lines, no growth)
+    now delegates validation and the commit to the helper; the inline
+    "replace" write and the silent corrupt-index reset are gone.
+  - The frontend needs no change: `studioFetchJson` already throws on
+    ok:false, so the 400 surfaces as "Tip NOT saved: ...".
+
+  Tests: new `tests/test_r1_loadscreen_tip_encoding.py` (225 lines, 8
+  tests) proves the bug is gone and the valid path is intact: unencodable
+  tip refused with both XMLs and the index byte-identical (no "?"); a bad
+  Russian tip does not partially update English; Cyrillic still saves and
+  round-trips; a new id is still appended before </string_table>;
+  non-string/empty inputs and a corrupt index are refused without writes;
+  a simulated mid-commit failure rolls the index and both XMLs back; and
+  the HTTP route maps the encoding refusal to 400 (not 200).
+
+  Verification: `python3 -m py_compile` clean; new suite 8/8; targeted
+  quest/route suites green (`test_quest_logic_modules`,
+  `test_m22_quest_dialog_route`, `test_r1_quest_persistence_edges`,
+  `test_paket_al_honest_saves_loads`); `bash
+  /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE SUITE
+  GREEN (monolith guard OK 337 files, biggest 1211 pre-existing; node
+  --check clean; node tests pass; unittest Ran 2176 OK, skipped=4;
+  release gate PASS).
+- Ratchet: main file 95 <= baseline 124, new helper 164 <= 450, new test
+  225 (tests are excluded from the guard).  No existing file grew.
+- No v0.3 / M6.x work; no push/tag/release; no screenshot/vision tool
+  used (text-only).  Committed on `experimental` with only the new
+  hunks; pre-existing dirty/untracked files left untouched.
