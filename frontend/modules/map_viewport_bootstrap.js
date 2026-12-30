@@ -22,6 +22,7 @@ import {
 } from "./map_viewport_ui.js";
 import { toggleMapLayers } from "./map_viewport_view.js";
 import { loadLevel3D } from "./map_viewport_level.js";
+import { selectDefaultLtx } from "./ltx_default_selection.js";
 
 /** Reload Tab 2 level list / VFS mount status (e.g. after settings save). */
 export async function refreshWorldOverviewFromServer(opts = {}) {
@@ -223,31 +224,23 @@ export async function initApp() {
     }
   }
   const ltxMatches = (await window.searchLtxList?.()) || [];
-  const defaultLtx = ltxMatches.includes('items/weapons/w_ak74.ltx')
-    ? 'items/weapons/w_ak74.ltx'
-    : (ltxMatches.find((p) => p.endsWith('w_ak74.ltx'))
-      || 'items/weapons/w_ak74.ltx');
+  // Canonical startup LTX; the helper only opens it when the mount actually
+  // has it (and falls back to any other w_ak74.ltx in the mount).
+  const BOOTSTRAP_DEFAULT_LTX = "items/weapons/w_ak74.ltx";
+  const defaultLtx = selectDefaultLtx(ltxMatches, BOOTSTRAP_DEFAULT_LTX);
   if (ltxMatches.includes(defaultLtx)) {
     await window.loadLtxFile?.(defaultLtx, { silent: true });
   } else {
-  try {
-    const res = await fetch(`/api/ltx/${encodeURIComponent(defaultLtx)}`);
-    const probe = await res.json().catch(() => null);
-    if (res.ok && probe && typeof probe.content === 'string') {
-      await window.loadLtxFile?.(defaultLtx, { silent: true });
-    } else {
-      const statusEl = document.getElementById('ltxSaveStatus');
-      if (statusEl) {
-        statusEl.style.color = '';
-        statusEl.textContent = 'No LTX file open — pick a config from the folder tree on the left.';
-      }
-      const ltxTitle = document.getElementById('currentLtxPath');
-      if (ltxTitle) ltxTitle.textContent = 'No LTX loaded';
-    }
-  } catch (_e) {
+    // The mount has no w_ak74 config: do not probe a hardcoded path (that
+    // would 404 and look like a load failure).  Leave the editor empty and
+    // let the user pick a config from the folder tree.
     const statusEl = document.getElementById('ltxSaveStatus');
-    if (statusEl) statusEl.textContent = 'No LTX file open — pick a config from the folder tree on the left.';
-  }
+    if (statusEl) {
+      statusEl.style.color = '';
+      statusEl.textContent = 'No LTX file open — pick a config from the folder tree on the left.';
+    }
+    const ltxTitle = document.getElementById('currentLtxPath');
+    if (ltxTitle) ltxTitle.textContent = 'No LTX loaded';
   }
   if (new URLSearchParams(window.location.search).get('qa_auto') && typeof window.runFullMultiTabBrowserQA === 'function') {
     await window.runFullMultiTabBrowserQA();
