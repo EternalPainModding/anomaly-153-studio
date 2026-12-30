@@ -4871,3 +4871,67 @@ screenshot/vision tool; no v0.3 / M6.x work; no push/tag/release.
 
 **Ratchet:** map_viewport_state_core.js 139 = baseline 139 (no growth); new test 100 lines (tests excluded from guard); no existing file grew. No v0.3 / M6.x work; no push/tag/release; no screenshot/vision tool used (text-only). Committed on `experimental` with only the fix, the new regression test and this progress entry; the two pre-existing dirty test files (`tests/m23_map_viewport_spawn_categories_node_test.js`, `tests/test_m32_marker_category_visibility.py`) were present before this milestone and are not in the commit.
 Code commit: `1d7f029` (fix + regression test + this entry); follow-up docs commit records this hash. No push/tag/release; no v0.3 / M6.x work.
+
+## [2026-12-30] Round R1 (endless-v02-055-bughunt — R1: Hunt real bugs) — completed
+
+**Subsystem:** autosave state persistence — `backend/autosave_persistence.py:save_autosave_payload`
+(reached through `POST /api/autosave` and every mutating op that applies a full
+state payload), with the new `backend/autosave_json_safe.py` guard.  Different
+subsystem from every previous bughunt (placement ops/groups, project Lua, db0
+pack, quest persistence, smart terrain, mod-archive commit, loadscreen tips,
+promzone, play-in-engine, story presets, spawn check).
+
+### Genuine bug found (proved failing first)
+`save_autosave_payload` merged the client payload into `CURRENT_STATE` and
+`_persist_autosave` wrote it with `json.dumps(...)` using the default
+`allow_nan=True`.  JSON has no Infinity/NaN literals, but Python's `json.loads`
+accepts the syntactically valid number `1e999` (it parses to `inf`) and the
+non-standard `NaN`/`Infinity` tokens, and `json.dumps` then writes the invalid
+JSON literal `Infinity`/`NaN` into `projects/<id>/autosave/state_latest.json`
+and into every `/api/autosave` response.  The HTTP call still returned
+`200 ok`, so the corruption was silent: the persisted autosave (and the API
+body) is invalid JSON for strict parsers (browsers' `JSON.parse`, Node), i.e.
+the project autosave becomes unreadable.  The same applied to integers too
+large to convert to a float (e.g. `10**400`), which are valid JSON integer
+literals but not representable as a finite number.
+
+Reproduced before the fix with the new test through the real in-process route
+(`POST /api/autosave`): a payload with `"x": 1e999` in `quest_edits.q1`
+returned `200 {"ok": true, ... "x": Infinity}` and wrote `Infinity` into
+`state_latest.json`; the same for `placed_objects[0].lvid`, `dialog_edits`,
+`graphs`, and for a 400-digit integer.  5 of the 7 new tests failed exactly
+this way (200 instead of 400, and/or the file not byte-identical).
+
+Fix (no existing file grew; autosave_persistence 419 -> 421, baseline 427):
+- New `backend/autosave_json_safe.py` (66 lines, under the 450 cap): an
+  iterative (no recursion limit), path-aware scan of the payload for
+  non-finite floats and integers that overflow float conversion, capped at 20
+  reported problems.
+- `save_autosave_payload` now calls it before any mutation/write and returns
+  the existing `INVALID_AUTOSAVE_PAYLOAD` error naming the path
+  (e.g. `quest_edits.q1.x`), leaving the previous autosave byte-identical.
+  Valid finite data (including `1e308` and `10**18`) still persists and
+  round-trips; `GET /api/autosave` stays strict-JSON parseable.
+
+Tests: new `tests/test_r1_autosave_nonfinite.py` (204 lines, 7 tests) drives
+the real route: `1e999` in quest_edits / placed_objects[].lvid / dialog_edits /
+graphs is refused with the file untouched; `NaN`, `Infinity`, `-Infinity`
+tokens are never persisted; a 400-digit integer is refused; valid finite
+values (1e308, 10**18) persist and round-trip, and the GET response strict-
+parses.  Against the pre-fix tree 5/7 failed with `200 != 400` and/or the
+file containing `Infinity`; all 7 pass with the fix.  Targeted suites
+green: `test_autosave_service`, `test_audit_backend`, `test_bugfixes_services`,
+`test_m24_unified_project_state`, `test_r1_autosave_project_field` (102 tests
+OK, 0 failures).
+
+Verification: `python3 -m py_compile` clean; new suite 7/7;
+`bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+GREEN** (monolith guard OK 345 files, biggest 1211 pre-existing; node
+--check clean; all node tests pass; unittest Ran 2205 OK, skipped=4; release
+gate PASS).  Ratchet: autosave_persistence 421 <= baseline 427 (no growth),
+new helper 66 <= 450, new test 204 (tests excluded from the guard); no
+existing file grew.  No frontend/UI changes, no browser/screenshot/vision tool
+needed (backend-only; text-only).  No v0.3 / M6.x work; no push/tag/release.
+Committed on `experimental` as `e9b1cb8` (fix + helper + test); this entry and
+the hash note follow in a docs commit.  The pre-existing untracked
+`projects/default/spawns/` was left untouched.
