@@ -106,10 +106,28 @@ def _references_module(text: str, basename: str) -> bool:
     patterns = [
         r'(?:^|[\s("])' r'\.\/' + esc + r'(?:["\')]|$)',            # ./x.js
         r'["\']/modules/' + esc + r'["\']',                           # "/modules/x.js"
+        r'(?:["\'])?\.?/modules/' + esc + r'["\']',                   # "./modules/x.js"
         r'from\s+["\'](?:\.\/)+' + esc + r'["\']',                    # from "./x.js"
         r'src\s*=\s*["\'][^"\']*/' + esc + r'["\']',                  # src=".../x.js"
     ]
     return any(re.search(p, text) for p in patterns)
+
+
+def _root_entry_paths(html: str) -> list:
+    """Root-level frontend JS entrypoints referenced by index.html.
+
+    The quest wire shell lives outside frontend/modules/ (frontend/
+    studio_quest_wire.js) and is loaded by index.html, so it must seed the
+    reachability scan too -- otherwise the modules it imports would be
+    reported as orphans even though they are live.
+    """
+    paths = []
+    for m in re.finditer(r'src=["\']([^"\']+\.js)', html):
+        rel = m.group(1).lstrip("/")
+        p = (FRONTEND / rel)
+        if p.is_file() and p.parent == FRONTEND and p.suffix == ".js":
+            paths.append(p)
+    return paths
 
 
 def _loaded_frontend_modules() -> set:
@@ -117,20 +135,21 @@ def _loaded_frontend_modules() -> set:
     loaded = set(_html_module_refs(html))
     module_dir = FRONTEND / "modules"
     module_files = {p.name: p for p in module_dir.glob("*.js")}
-    # Transitively pull in modules referenced by already-loaded modules.
+    # Seed every frontend JS entrypoint index.html loads (root-level and
+    # /modules/) and transitively pull in the modules they import.
+    seeds = _root_entry_paths(html)
+    seeds += [module_files[n] for n in loaded if n in module_files]
     changed = True
     while changed:
         changed = False
-        for name in list(loaded):
-            p = module_files.get(name)
-            if p is None:
-                continue
+        for p in list(seeds):
             text = p.read_text(encoding="utf-8")
             for cand in module_files:
                 if cand in loaded:
                     continue
                 if _references_module(text, cand):
                     loaded.add(cand)
+                    seeds.append(module_files[cand])
                     changed = True
     return loaded
 
