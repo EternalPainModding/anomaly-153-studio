@@ -41,6 +41,7 @@ from dialog_dxml_rendering import (  # noqa: E402
     _render_string_table_xml,
 )
 from dialog_dxml_verify import verify_dialog_bundle  # noqa: E402
+import dialog_save_write  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -343,14 +344,13 @@ def build_safe_dialog_bundle(
         except WriteTargetError as exc:
             return {"ok": False, "verified": False, "code": "WRITE_TARGET_REJECTED",
                     "error": str(exc), "written_files": []}
-        for rel_path, content in files_map.items():
-            # rel_path is built from sanitized slugs, but contain it
-            # anyway: a symlink inside target_root must not redirect
-            # the write outside the chosen output directory.
-            full_path = safe_join(target_root, rel_path)
-            encoding = "utf-8" if rel_path.endswith(".script") else "cp1251"
-            atomic_write_bytes(full_path, content.encode(encoding, errors="replace"))
-            written_files.append(str(full_path))
+        write_error = dialog_save_write.write_dialog_bundle(
+            files_map, target_root / "gamedata")
+        if write_error is not None:
+            return {**write_error, "verified": verification["verified"],
+                    "written_files": []}
+        for rel_path in files_map:
+            written_files.append(str(safe_join(target_root, rel_path)))
 
     return {
         "ok": verification["verified"],
