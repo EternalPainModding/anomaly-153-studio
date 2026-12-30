@@ -418,6 +418,37 @@ check("renderSidebar survives a malformed entry while a search query is active",
     "renderSidebar reported a load failure: " + html);
 });
 
+check("loadCatalog keeps valid entries when non-object records are mixed in", async () => {
+  reset();
+  const data = { total: 5, particles: [
+    { name: "good_fire", category: "fire" },
+    null,
+    "not_an_object",
+    42,
+    { name: "good_acid", category: "acid" },
+  ]};
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async () => ({ ok: true, status: 200, json: async () => data }),
+    showToast: () => {},
+  });
+  await p.loadCatalog();
+  const html = global.document.getElementById("ptItemList").innerHTML;
+  const names = [...html.matchAll(/data-pname="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepStrictEqual([...names].sort(), ["good_acid", "good_fire"],
+    "only the previewable entries should be listed, got: " + names);
+  assert.ok(!html.includes("catalog failed to load"),
+    "valid catalog reported as a load failure: " + html);
+  assert.ok(global.document.getElementById("ptActiveTitle").textContent
+    .includes("good_fire"),
+    "wrong entry selected: " + global.document.getElementById("ptActiveTitle").textContent);
+  const cats = global.document.getElementById("ptCategorySelect").innerHTML;
+  assert.ok(cats.includes("All categories (2)"),
+    "category counts should exclude non-objects: " + cats);
+  assert.ok(cats.includes("fire (1)") && cats.includes("acid (1)"),
+    "category counts wrong: " + cats);
+});
+
 check("loadCatalog reports an all-malformed catalog clearly, not a TypeError", async () => {
   reset();
   const data = { total: 2, particles: [ { category: "acid" }, { name: 5 } ]};

@@ -282,6 +282,22 @@ global.fetch = async () => {
         self.assertIn("network down", r["network"]["toasts"][0][0])
         self.assertIn("HTTP 500", r["http"]["toasts"][0][0])
 
+        # A 200 with an explicit error body must surface the backend's own
+        # message (the out.error branch), keep the GET-only request and leave
+        # the graph untouched.  The old source-grep test never reached this
+        # branch; a fall-through that treated the body as a graph would fail.
+        c = r["httpErrorBody"]
+        self.assertFalse(c["ok"], "httpErrorBody")
+        self.assertEqual(len(c["toasts"]), 1,
+                         f"httpErrorBody: expected one toast, got {c['toasts']}")
+        msg, is_error = c["toasts"][0]
+        self.assertTrue(is_error, "httpErrorBody")
+        self.assertIn("corrupt persisted graph", msg,
+                      "httpErrorBody: backend error text missing from toast")
+        self.assertEqual([x["method"] for x in c["calls"]], ["GET"],
+                         "httpErrorBody")
+        self.assertTrue(c["graphUntouched"], "httpErrorBody")
+
     def test_shortcuts_tab_only_no_handbook(self):
         # Handbook removed 2026-12-21 (shortcuts only, per Nils).
         pro = read_pro_tabs_js()
