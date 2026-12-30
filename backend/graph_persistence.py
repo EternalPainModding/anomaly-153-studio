@@ -242,13 +242,13 @@ def validate_graph_entry(entry: Any) -> List[str]:
         for role, pin in (("from_pin", from_pin), ("to_pin", to_pin)):
             if pin is not None and str(pin) not in quest_pin_schema.PIN_DEFS:
                 add(f"{where} has unknown {role} {pin!r}")
-        if from_pin and to_pin \
-                and str(from_pin) in quest_pin_schema.PIN_DEFS \
-                and str(to_pin) in quest_pin_schema.PIN_DEFS \
-                and not quest_pin_schema.pins_compatible(from_pin, to_pin):
-            add(
-                f"{where} wires incompatible pins "
-                f"'{from_pin}' -> '{to_pin}'")
+        # Half-typed: present pin must be OUT-from / IN-to.
+        if bool(from_pin) != bool(to_pin) and not (
+                (from_pin and str(from_pin).endswith("_out"))
+                or (to_pin and str(to_pin).endswith("_in"))):
+            add(f"{where} half-typed wire needs a complete typed wire")
+        elif from_pin and to_pin and not quest_pin_schema.pins_compatible(from_pin, to_pin):
+            add(f"{where} wires incompatible pins '{from_pin}' -> '{to_pin}'")
         if pin_type and from_pin \
                 and quest_pin_schema.pin_type_of(from_pin) not in (None, pin_type):
             add(
