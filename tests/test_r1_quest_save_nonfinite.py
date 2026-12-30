@@ -44,6 +44,30 @@ def _post(path: str, payload: dict):
     return server.dispatch_inprocess_request("POST", path, raw)
 
 
+def _post_raw(path: str, body: bytes):
+    return server.dispatch_inprocess_request("POST", path, body)
+
+
+_NONFINITE_SENTINEL = "__NONFINITE_NUMBER__"
+
+
+def _save_with_raw_number(path: str, number_literal: str, task_id: str):
+    """Post a body whose *number_literal* is the raw JSON token on the wire.
+
+    json.dumps rewrites 1e999 as the non-standard Infinity token and NaN as
+    NaN, so the overflow cases must hand the server the documented valid
+    JSON literal (1e999) itself instead of a Python-only spelling.
+    """
+    payload = {
+        "task_id" if path == "/api/quests/save" else "quest_id": task_id,
+        "compiled_ltx": f"[{task_id}]\ntitle = probe\n",
+        "strings_en": {"probe_title": "Probe"},
+        "probe_number": _NONFINITE_SENTINEL,
+    }
+    body = json.dumps(payload).replace(f'"{_NONFINITE_SENTINEL}"', number_literal)
+    return _post_raw(path, body.encode("utf-8"))
+
+
 def _strict_json_loads(text: str):
     def reject(const):
         raise ValueError(f"non-standard JSON constant: {const}")
@@ -114,46 +138,36 @@ class QuestSaveNonFiniteTests(unittest.TestCase):
                 f"string table {xml} was written despite the refusal")
 
     def test_save_endpoint_rejects_overflowing_json_number(self):
-        # 1e999 is a valid JSON number literal; Python parses it to
-        # inf and json.dumps would write the invalid Infinity token.
-        status, _ctype, raw = self._save({
-            "task_id": "nonfinite_probe",
-            "compiled_ltx": "[nonfinite_probe]\ntitle = probe\n",
-            "strings_en": {"probe_title": "Probe"},
-            "probe_number": 1e999,
-        })
+        # 1e999 is a valid JSON number literal (RFC 8259); Python parses it
+        # to inf and the writer must refuse it instead of persisting the
+        # non-standard Infinity token json.dumps would emit.
+        status, _ctype, raw = _save_with_raw_number(
+            "/api/quests/save", "1e999", "nonfinite_probe")
         self._assert_rejected_and_unchanged(
             status, raw, "non-finite")
 
     def test_save_node_endpoint_rejects_overflowing_json_number(self):
-        status, _ctype, raw = _post("/api/quests/save_node", {
-            "quest_id": "nonfinite_probe_node",
-            "compiled_ltx": "[nonfinite_probe_node]\ntitle = probe\n",
-            "strings_en": {"probe_title": "Probe"},
-            "probe_number": 1e999,
-        })
+        status, _ctype, raw = _save_with_raw_number(
+            "/api/quests/save_node", "1e999", "nonfinite_probe_node")
         self._assert_rejected_and_unchanged(
             status, raw, "non-finite")
 
     def test_save_endpoint_rejects_nan_literal(self):
-        # json.dumps emits NaN (Python-only literal, accepted by this
-        # parser); the writer must refuse it rather than persist it.
-        status, _ctype, raw = self._save({
-            "task_id": "nan_probe",
-            "compiled_ltx": "[nan_probe]\ntitle = probe\n",
-            "strings_en": {"probe_title": "Probe"},
-            "probe_number": float("nan"),
-        })
+        # NaN is not valid JSON but this parser accepts it; the writer must
+        # refuse it rather than persist the NaN token.
+        status, _ctype, raw = _save_with_raw_number(
+            "/api/quests/save", "NaN", "nan_probe")
         self._assert_rejected_and_unchanged(status, raw, "non-finite")
 
     def test_valid_save_still_works(self):
-        # Guard against over-eager rejection: a finite payload must save
-        # and the store must remain strict JSON.
+        # Guard against over-eager rejection: a finite payload -- including a
+        # large finite double -- must save and stay strict JSON.
         status, _ctype, raw = self._save({
             "task_id": "finite_probe",
             "compiled_ltx": "[finite_probe]\ntitle = probe\n",
             "strings_en": {"probe_title": "Probe"},
             "probe_number": 1.5,
+            "probe_number_large": 1e308,
         })
         data = json.loads(raw)
         self.assertTrue(data.get("ok"), data)
@@ -161,6 +175,8 @@ class QuestSaveNonFiniteTests(unittest.TestCase):
             self.store.read_text(encoding="utf-8"))
         self.assertEqual(
             stored["tasks"]["finite_probe"]["probe_number"], 1.5)
+        self.assertEqual(
+            stored["tasks"]["finite_probe"]["probe_number_large"], 1e308)
 
 
 if __name__ == "__main__":
