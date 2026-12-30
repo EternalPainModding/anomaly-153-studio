@@ -8,17 +8,29 @@ Transitions, Props & Objects, Other) so the viewport stays uncluttered
 state and toggle/getter helpers live in
 ``frontend/modules/map_viewport_spawn_categories.js`` (wired from
 ``map_viewport.js``).  The toggle checkboxes live in ``frontend/index.html``.
-map_viewport.js is not headless-Node loadable (top-level THREE/DOM), so this
-test pins the real modular wiring in source; runtime behavior is verified by
-studio-browser-check.
+
+The module is headless-Node loadable, so its logic is executed for real by
+``tests/m23_map_viewport_spawn_categories_node_test.js``; this file runs that
+suite (classification, toggle/getter, unknown keys, copy semantics, chip
+refresh, menu show/hide, and window globals).  A separate Node suite,
+``tests/m23_marker_category_wiring_node_test.js``, loads the real
+``frontend/modules/map_viewport.js`` shell and asserts the Marker Categories
+window hooks are actually installed and drive the marker rebuild (the
+extraction must not leave index.html's onclick/onchange handlers as no-ops).
+The ``TestM32MarkerCategoryVisibility`` tests below pin the structural wiring
+that needs a browser: the module exports/UI presence and the render gating in
+``map_viewport_render.js``.  Runtime behaviour of ``map_viewport.js`` itself is
+verified by the two Node suites plus studio-browser-check.
 """
 from __future__ import annotations
 
 import pathlib
 import re
+import subprocess
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+NODE_TEST = ROOT / "tests" / "m23_map_viewport_spawn_categories_node_test.js"
 CATEGORIES = (
     ROOT / "frontend" / "modules" / "map_viewport_spawn_categories.js"
 ).read_text(encoding="utf-8")
@@ -89,6 +101,48 @@ class TestM32MarkerCategoryVisibility(unittest.TestCase):
         self.assertIn("rebuildSpawnMarkers();", insp)
         # Menu toggle shows/hides the category panel.
         self.assertIn("window.toggleMarkerCategoryMenu = toggleMarkerCategoryMenu", CATEGORIES)
+
+
+class TestMarkerCategoryNodeExecution(unittest.TestCase):
+    def test_node_logic_suite_executes_real_module(self):
+        proc = subprocess.run(
+            ["node", str(NODE_TEST)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("all checks passed", proc.stdout)
+        # Assert the new checks actually ran, so reverting the Node suite to
+        # its old four checks fails this test instead of passing silently.
+        for name in (
+            "spawnCategory classifies every entity group",
+            "toggleMarkerCategory ignores unknown keys",
+            "getMarkerCategoryVisibility returns a copy",
+            "refreshMarkerCategoryChips mirrors the visibility state",
+            "toggleMarkerCategoryMenu toggles the panel and refreshes on hide",
+            "installMarkerCategoryGlobals exposes and wires the toggle",
+        ):
+            self.assertIn("ok " + name, proc.stdout, name)
+
+
+class TestMarkerCategoryWiringNodeExecution(unittest.TestCase):
+    def test_wiring_suite_loads_real_map_viewport_shell(self):
+        node_test = ROOT / "tests" / "m23_marker_category_wiring_node_test.js"
+        self.assertTrue(node_test.is_file(), node_test.name)
+        proc = subprocess.run(
+            ["node", str(node_test)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("MARKER_CATEGORY_WIRING_NODE_TESTS_PASS", proc.stdout)
+        # Assert the key wiring checks ran, so reverting the test to a
+        # trivial pass fails instead of silently skipping coverage.
+        for name in (
+            "ok hooks installed by map_viewport.js",
+            "ok toggle rebuilds markers and hides category",
+            "ok menu show/hide refreshes chips on hide",
+            "ok refreshMarkerCategoryChips mirrors state",
+        ):
+            self.assertIn(name, proc.stdout, name)
 
 
 if __name__ == "__main__":
