@@ -9,13 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import project_scope  # noqa: E402
-from atomic_io import atomic_write_bytes, atomic_write_text
 from parser_caps import read_text_capped
-from path_security import (  # noqa: E402
-    escape_xml_attr,
-    escape_xml_text,
-    validate_identifier,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -80,45 +74,23 @@ def save_loadscreen_tip(payload: dict):
 
 
 def _save_loadscreen_tip_locked(payload: dict):
-    svc = _service()
-    """Saves an edited or new loading screen tip directly into ui_st_loadscreen.xml (ENG & RUS) and loadscreen_custom.json."""
-    sid = str(payload.get("id", "")).strip()
-    eng_txt = str(payload.get("eng", "")).strip()
-    rus_txt = str(payload.get("rus", "")).strip()
-    if not sid:
-        return {"ok": False, "error": "Missing id"}
-    try:
-        sid = validate_identifier(sid, "string id")
-    except ValueError:
-        return {"ok": False, "error": "Invalid id"}
+    """Validate, then commit the override index and both XMLs together.
 
-    custom_ls = svc.INDEX_DIR / "loadscreen_custom.json"
-    ov = json.loads(custom_ls.read_text(encoding="utf-8")) if custom_ls.is_file() else {}
-    if not isinstance(ov, dict):
-        ov = {}
-    active_project = project_scope.active_project_id()
-    if any(isinstance(v, dict) and project_scope.entry_project(v) is None
-           for v in ov.values()):
-        project_scope.backup_before_migration(custom_ls)
-        project_scope.migrate_legacy_entries(ov.values(), active_project)
-    ov[sid] = {"eng": eng_txt, "rus": rus_txt or eng_txt,
-               project_scope.PROJECT_TAG: active_project}
-    atomic_write_text(custom_ls, json.dumps(ov, indent=2, ensure_ascii=False), backup=True)
+    Strict cp1251 encoding and rollback-on-failure live in
+    quest_logic_loadscreen_write so an unencodable character can never
+    reach the game XML with a silent "?" or a ok=True result.
+    """
+    from quest_logic_loadscreen_write import (
+        prepare_tip, write_tip_transactionally,
+    )
 
-    # Update ui_st_loadscreen.xml directly so Anomaly 1.5.3 shows it immediately on next load!
-    for lang, new_val in [("eng", eng_txt), ("rus", rus_txt or eng_txt)]:
-        if not new_val:
-            continue
-        xf = svc.CONFIGS / "text" / lang / "ui_st_loadscreen.xml"
-        if not xf.is_file():
-            continue
-        raw = xf.read_bytes().decode("cp1251", "ignore")
-        esc = escape_xml_text(new_val)
-        pat = re.compile(r'(<string\s+id="' + re.escape(sid) + r'"\s*>\s*<text>)(.*?)(</text>\s*</string>)', re.S)
-        if pat.search(raw):
-            raw = pat.sub(lambda m: m.group(1) + esc + m.group(3), raw)
-        else:
-            ins = f'\n\t<string id="{escape_xml_attr(sid)}">\n\t\t<text>{esc}</text>\n\t</string>\n</string_table>'
-            raw = raw.replace("</string_table>", ins)
-        atomic_write_bytes(xf, raw.encode("cp1251", "replace"), backup=True)
-    return {"ok": True, "id": sid, "eng": eng_txt, "rus": rus_txt}
+    prepared = prepare_tip(_service(), payload)
+    if not prepared.get("ok"):
+        return prepared
+    result = write_tip_transactionally(
+        _service().INDEX_DIR / "loadscreen_custom.json",
+        prepared["custom_json"], prepared["payloads"],
+    )
+    if result.get("ok"):
+        result.update({k: prepared[k] for k in ("id", "eng", "rus")})
+    return result
