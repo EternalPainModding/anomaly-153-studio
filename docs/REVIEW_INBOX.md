@@ -265,3 +265,29 @@ showed no regression. One real defect was found in the save path touched by
     (two earlier runs hit an environment flake — browser closed / gizmo-drag
     flake; the clean rerun passed all 7).
   - No push/tag/release; no v0.3/M6.x; committed on `experimental`.
+
+## 2026-12-30 — R1 bug hunt 070 (dialog bundle strict writes) — completed
+
+- [x] **P1 — `build_safe_dialog_bundle(..., write_files=True)` wrote cp1251
+  targets with `errors="replace"` and reported success** —
+  `backend/dialog_dxml_service.py` used
+  `content.encode(encoding, errors="replace")` per file, so emoji/CJK text
+  was silently shipped as `?` while returning `ok: True`; a late failure
+  left earlier files written (partial/corrupted bundle).  This bypassed the
+  strict, rollback-safe writer already used by `save_project_dialog`.
+  **FIXED:** the builder now calls `dialog_save_write.write_dialog_bundle`
+  (pre-encodes every payload before the first write, returns typed
+  `DIALOG_ENCODING_NOT_REPRESENTABLE` with `written_files: []`, rolls back
+  mid-write failures as `DIALOG_WRITE_FAILED`) and preserves the
+  `output_dir/gamedata/...` layout.  New `tests/test_r1_dialog_bundle_write_encoding.py`
+  (5 executed checks: EN/RU unencodable text fail closed and write nothing;
+  representable text writes exact cp1251 bytes; pre-existing targets stay
+  byte-identical; `write_files=False` keeps the in-memory text).  Pre-fix
+  3 failed / 2 passed; post-fix 5/5 pass; related 41 tests green;
+  `verify_full_state.sh` FULL STATE SUITE GREEN (2242 tests, skipped=4;
+  monolith guard OK; release gate PASS).  No source file grew
+  (`dialog_dxml_service.py` 386 = baseline 386); test under `tests/`
+  (guard-excluded).  No UI strings; text-only; no v0.3/M6.x; no
+  push/tag/release.  Committed on `experimental` as `d71bd38` (code/test),
+  followed by a docs commit.  Report:
+  `/media/Main/autopilot-jobs/reports/endless-v02-070-bughunt-r1.md`.
