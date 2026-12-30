@@ -115,20 +115,21 @@ export function createStudioParticlesPanel(opts = {}) {
   async function loadCatalog() {
     const token = ++loadToken;
     const listEl = getEl("ptItemList");
-    if (listEl) {
-      listEl.innerHTML =
-        '<div class="list-item" style="color:#a3a49b;">Loading particle catalog…</div>';
-    }
+    if (listEl) listEl.innerHTML =
+      '<div class="list-item" style="color:#a3a49b;">Loading particle catalog…</div>';
     try {
       const res = await fetchJson(PT_PREVIEW_URL);
       const data = await res.json().catch(() => null);
       if (token !== loadToken) return;
-      // An ok:false body (e.g. a corrupt particles_index.json -> backend 500)
-      // used to read as "no catalog in this build"; treat it as a failure.
+      // An ok:false body (e.g. corrupt particles_index.json -> backend 500) is a failure.
       if (!res.ok || !data || data.ok === false || !Array.isArray(data.particles)) {
         throw new Error(studioBackendError(data, res.status));
       }
-      particlesData = data;
+      // Drop unpreviewable entries (non-object / no usable string name); all-malformed is an error.
+      const particles = data.particles.filter(
+        (p) => p && typeof p.name === "string" && p.name.trim() !== "");
+      if (!particles.length && data.particles.length) throw new Error("particle catalog entries are malformed (no usable names)");
+      particlesData = { ...data, particles };
       if (data.custom_overrides_warning) {
         showToast(data.custom_overrides_warning, true);
       }
@@ -137,12 +138,10 @@ export function createStudioParticlesPanel(opts = {}) {
       if (particlesData.particles && particlesData.particles[0]) {
         selectEffect(particlesData.particles[0]);
       } else {
-        // No particles_index.json in this build/mount: say so instead of
-        // showing invented category/effect counts.
+        // No particles_index.json in this build/mount: say so, not invented counts.
         selectedParticle = null;
         const titleEl = getEl("ptActiveTitle");
-        if (titleEl) titleEl.textContent =
-          "Particle Preview — no catalog in this build";
+        if (titleEl) titleEl.textContent = "Particle Preview — no catalog in this build";
         if (listEl) listEl.innerHTML =
           '<div class="list-item" style="color:#a3a49b;">No particle catalog (index/particles_index.json) in this build, so there are no effects to preview. This tab is a preview shell, not a particles.xr editor.</div>';
         const catSel = getEl("ptCategorySelect");

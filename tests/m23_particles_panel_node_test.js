@@ -377,6 +377,61 @@ check("loadCatalog is latest-wins: a slow stale failure cannot overwrite a newer
     "stale failure overwrote fresh catalog");
 });
 
+check("loadCatalog previews valid entries when an entry has no name", async () => {
+  reset();
+  const data = { total: 2, particles: [
+    { category: "acid" },                       // missing name
+    { name: "good_fire", category: "fire" },
+  ]};
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async () => ({ ok: true, status: 200, json: async () => data }),
+    showToast: () => {},
+  });
+  await p.loadCatalog();
+  assert.strictEqual(global.document.getElementById("ptActiveTitle").textContent,
+    "Particle Preview (approximation): good_fire");
+  const html = global.document.getElementById("ptItemList").innerHTML;
+  assert.ok(html.includes("good_fire"), "valid entry missing from list: " + html);
+  assert.ok(!html.includes("catalog failed to load"),
+    "valid catalog reported as a load failure: " + html);
+});
+
+check("renderSidebar survives a malformed entry while a search query is active", async () => {
+  reset();
+  const data = { total: 2, particles: [
+    { name: "good_fire", category: "fire" },
+    { category: "acid" },
+  ]};
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async () => ({ ok: true, status: 200, json: async () => data }),
+    showToast: () => {},
+  });
+  await p.loadCatalog();
+  global.document.getElementById("ptSearchInput").value = "good";
+  assert.doesNotThrow(() => p.renderSidebar(),
+    "renderSidebar threw on a malformed entry");
+  const html = global.document.getElementById("ptItemList").innerHTML;
+  assert.ok(html.includes("good_fire"), "valid search result missing: " + html);
+  assert.ok(!html.includes("catalog failed to load"),
+    "renderSidebar reported a load failure: " + html);
+});
+
+check("loadCatalog reports an all-malformed catalog clearly, not a TypeError", async () => {
+  reset();
+  const data = { total: 2, particles: [ { category: "acid" }, { name: 5 } ]};
+  const p = createStudioParticlesPanel({
+    document: global.document,
+    fetchJson: async () => ({ ok: true, status: 200, json: async () => data }),
+    showToast: () => {},
+  });
+  await p.loadCatalog();
+  const html = global.document.getElementById("ptItemList").innerHTML;
+  assert.ok(html.includes("malformed"), "expected a clear malformed-entry error, got: " + html);
+  assert.ok(!html.includes("toLowerCase"), "raw TypeError leaked to the user: " + html);
+});
+
 _chain.then(() => {
   if (failed === 0) {
     console.log(`PARTICLES_PANEL_NODE_TESTS_PASS ${passed}`);
