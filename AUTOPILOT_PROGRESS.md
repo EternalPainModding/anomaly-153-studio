@@ -5725,3 +5725,86 @@ Refactor queue: empty (largest non-shell frontend 684 < ~700; backend max
 668 < 900; only the explicitly excluded `studio_pro_tabs.js` is 714; cli
 harness 1211 pre-existing and outside scope).  Next eligible target only if a
 file crosses ~700/900.
+
+## [2026-12-30] Round R1 (endless-v02-070-bughunt — R1: Hunt more bugs) — completed; genuine dialog-write encoding bug fixed
+
+- Previous hunt: `endless-v02-069-refactor` (frontend `studio_redesign.js`
+  grouping/overflow test strengthening).  Different subsystem/module chosen:
+  backend dialog DXML bundle generation and its write path
+  (`backend/dialog_dxml_service.py`, reusing the strict
+  `backend/dialog_save_write.py` writer).
+- Model text-only; no image/vision tool, no PNG/JPG opened.  Evidence is
+  node/unittest textual output and the real builder/writer execution.
+
+### Genuine bug (proved failing first)
+`build_safe_dialog_bundle(..., write_files=True)` wrote each target with
+`content.encode(encoding, errors="replace")` inside the per-file loop.
+A cp1251-unrepresentable character (emoji/CJK) was silently rewritten as
+`?` and the caller still got `ok: True`; a late failure left the earlier
+files written, so a "successful" call could return a partial/corrupted
+bundle.  This is the same data-loss class fixed in
+`dialog_save_write.py`/`quest_logic_dialogs.py` and export collection, but
+the builder's own direct write path bypassed the strict writer.
+
+Reproduction (real linker + writer, no mocks/source greps):
+one phrase with `text_en = "Hello 😀 world"`, `write_files=True`,
+isolated temp `output_dir`.  Pre-fix: `ok: True`, 5 written paths, cp1251
+string tables contain `?`; the in-memory bundle kept the original emoji
+(generation was fine, the write path was not).
+
+Pre-fix new test results (`tests/test_r1_dialog_bundle_write_encoding.py`,
+5 tests): 3 failures — English/RU unencodable writes reported ok=True and
+left files; an encoding failure with pre-existing targets overwrote the
+ENG target instead of leaving it untouched.  2 passes (representable
+positive control, in-memory non-write preservation).
+
+### Fix
+`backend/dialog_dxml_service.py` now writes through the existing strict,
+rollback-safe `dialog_save_write.write_dialog_bundle`:
+- pre-encodes every payload before the first write and returns a typed
+  `DIALOG_ENCODING_NOT_REPRESENTABLE` error with `written_files: []` when
+  anything is not representable;
+- snapshots/restores (or removes) targets on a mid-write failure and
+  returns `DIALOG_WRITE_FAILED`;
+- preserves the documented `output_dir/gamedata/...` layout by passing
+  `target_root / "gamedata"` (the helper strips the bundle prefix, same as
+  the save path);
+- no source file grew: `dialog_dxml_service.py` is 386 lines = baseline
+  386; the new test is under `tests/` (guard-excluded, 96 lines).
+
+### Tests kept (evidence)
+New `tests/test_r1_dialog_bundle_write_encoding.py` (5 executed checks,
+real builder/writer):
+1. English unencodable text -> ok False, typed code, no files written.
+2. Russian unencodable text -> same contract.
+3. Representable cp1251 text -> ok True, 5 files, ENG/RUS bytes exactly
+   round-trip to the generated XML (positive control; no `?` smuggling).
+4. Encoding failure with pre-existing targets leaves them byte-identical.
+5. `write_files=False` keeps the original emoji in the in-memory XML and
+   writes nothing.
+
+Pre-fix 3 failed / 2 passed; post-fix 5/5 pass.  Related suites (41 tests)
+green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
+`test_dialog_dxml_linker_hardening`, `test_dialog_dxml_split_facade`,
+`test_dialog_dxml_linker`, `test_r1_export_collector_encoding`,
+`test_r1_moddb_zip_encoding`.
+
+### Verification
+- `python3 -m py_compile backend/dialog_dxml_service.py` clean.
+- `node --check frontend/*.js frontend/modules/*.js` clean (no JS changed;
+  run as part of the full gate).
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+  SUITE GREEN**: monolith guard OK (351 files, biggest 1211 pre-existing
+  CLI harness), `node --check` clean, all node tests pass (the "Failed to
+  load ..." lines are intentional honest-degradation outputs from existing
+  tests), unittest **Ran 2242 OK (skipped=4)** (previous 2237; +5 new test
+  methods), release gate PASS.
+- Ratchet: no backend/frontend source file grew; changed service file
+  386 = baseline 386; no new source file (test under `tests/`,
+  guard-excluded).  No skip added/removed.  No frontend/UI string
+  changes; all docs/strings English.  Text-only; no image/vision tool.
+  No v0.3 / M6.x work; no push/tag/release.
+- Committed on `experimental`: code/test commit `d71bd38`; this docs entry
+  follows in a docs commit.  The pre-existing untracked
+  `projects/default/spawns/` was left untouched.
+- Report: `/media/Main/autopilot-jobs/reports/endless-v02-070-bughunt-r1.md`.
