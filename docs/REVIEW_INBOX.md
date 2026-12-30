@@ -352,3 +352,52 @@ found in `8051f54` and fixed:
   image/vision tool; no PNG/JPG opened.
 - No v0.3 / M6.x; no push/tag/release; no archive written. Committed on
   `experimental`.
+
+## 2026-12-30 — R1 fallback audit of the last five commits (endless-v02-084-inbox)
+
+All inbox items were `[x]`, so the milestone fallback audited the five most
+recent commits (`46ad45a` unmounted-default-LTX fix, `2b2ee22`/`b7b43ad`
+docs records, `6f6faa3` test-fidelity/EOF fixes, `f7f16a5` particle
+malformed-entry fix).  The particle and quest fixes re-verified green
+(22/22 particle node, 5/5 LTX helper node, full suite).  One real wiring
+gap was found in `46ad45a`: the fix was covered only by the extracted pure
+helper, while the World bootstrap still re-ran `ltxMatches.includes(
+defaultLtx)` after the helper had already guaranteed membership, and no
+committed test drove the real bootstrap with a mount lacking the canonical
+file — the old 404 / misleading-empty state could return unnoticed.
+
+- [x] **P1 — World bootstrap LTX default selection had no end-to-end wiring
+  test and re-checked the helper result redundantly** — **FIXED.**
+  - `frontend/modules/map_viewport_bootstrap.js`: the helper's return value
+    is now the single source of truth (`if (defaultLtx)` instead of a
+    redundant `ltxMatches.includes(defaultLtx)`); the helper still returns
+    `""` when no w_ak74.ltx is mounted, so the hardcoded probe is impossible.
+    File remains 250 lines (baseline 258; no growth).
+  - `frontend/modules/ltx_default_selection.js`: restored the trailing EOF
+    newline (the prior 6f6faa3 newline sweep missed this new file).
+  - New browser E2E `tests/m84_ltx_bootstrap_wiring_e2e.mjs` (14 checks)
+    drives the real bootstrap through the real `/api/ltx_list` and
+    `/api/ltx/<path>` endpoints with route interception: (a) mount has other
+    configs but no w_ak74 → no w_ak74 request, honest "No LTX loaded" empty
+    state; (b) canonical mounted → loads it (200, editor content, title);
+    (c) only a non-canonical `addons/weapons/w_ak74.ltx` mounted → loads the
+    fallback and does not probe the canonical.
+  - Mutation check: forcing the helper to return the canonical even when
+    unmounted makes the E2E fail (negative scenario no longer reaches the
+    honest empty state); restoring the helper makes it pass 14/14.
+  - Updated the stale static assertion in
+    `tests/test_level_geometry_cache.py` (`ltxMatches.includes(defaultLtx)`
+    → `selectDefaultLtx(...)` + `if (defaultLtx)` + no hardcoded
+    `/api/ltx/...defaultLtx` probe) so the 404-guard test still pins the
+    wiring without asserting the redundant re-check; file kept at 214 lines.
+  - Verified: new E2E 14/14 PASS; `node --check` clean on bootstrap, helper
+    and E2E; targeted `tests.test_level_geometry_cache` 17/17 OK;
+    `r1_world_wiring_e2e` 0 failures; particle 22/22, helper 5/5;
+    `bash /media/Main/autopilot-jobs/verify_full_state.sh` → FULL STATE SUITE
+    GREEN (monolith guard OK, all node tests, unittest **Ran 2246 OK
+    (skipped=4)**, release gate PASS); `studio-browser-check` → ok, 6 tabs,
+    0 page/console/HTTP errors; `node tests/m51_responsive_matrix.mjs` →
+    ok: true, failures 0 across all 7 resolutions (720p→32:9), live WebGL,
+    0 page/console/HTTP errors.
+  - No UI strings changed; English only; text-only (no PNG/JPG opened);
+    no v0.3/M6.x; no push/tag/release. Committed on `experimental`.
