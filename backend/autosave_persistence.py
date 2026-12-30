@@ -111,10 +111,10 @@ def load_autosave_state(project: str = "default", apply_to_current: bool = False
         if loaded is None and apply_to_current and _quarantine_corrupt:
             quarantine_corrupt_autosave(project)
     if loaded is not None:
-        # Paket N: nested group-state corruption degrades to
-        # defaults entry-by-entry (the top-level shape was already
-        # gated by _autosave_state_problem); object group fields
-        # are normalized so the editor filter never sees non-strings.
+        # The project directory is authoritative; normalize the redundant
+        # field so a mismatch cannot re-activate another project.
+        from autosave_project_field import normalize_project_field
+        loaded = normalize_project_field(loaded, project)
         loaded = copy.deepcopy(loaded)
         if "placed_group_state" in loaded:
             loaded["placed_group_state"] = \
