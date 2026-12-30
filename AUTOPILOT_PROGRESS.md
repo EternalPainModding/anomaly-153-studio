@@ -5882,3 +5882,42 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
   The pre-existing untracked `projects/default/spawns/` was left untouched.
 - Committed on `experimental`: code/test commit `8051f54`; this docs entry
   follows in a docs commit.
+
+## [2026-12-30] R1 fallback audit of the last five commits — completed
+
+- All items in `docs/REVIEW_INBOX.md` were already `[x]`, so the milestone
+  fallback audited the five most recent commits:
+  `3f54447` (docs 072), `8051f54` (fix Tab 5 export states/empty inputs),
+  `ca393a1` (docs 070 evidence refresh), `9af056c` (style: drop unused
+  import), `afe91f3` (docs 070).
+- `9af056c` verified safe: the removed `atomic_write_bytes` import has no
+  remaining reference in `backend/dialog_dxml_service.py`; the full suite is
+  green. The two docs commits are documentation-only.
+- Real regression found in `8051f54`: the trim refactor in
+  `frontend/modules/export_workflow.js` replaced the old `||` defaults for
+  the MO2 version/author with `readTrim(id, default)`. `readTrim` returns
+  the default only when the element is missing/non-string, so an empty or
+  whitespace version/author was now sent as `""` while the UI still built
+  the archive name with `version || '1.0.0'` (the pre-split code defaulted).
+  Repro: blank MO2 version → payload `version: ""`, log/summary claimed
+  `..._v1.0.0.zip`.
+- Fix (commit `830f24b`): `readTrim('packMo2Version') || '1.0.0'` and
+  `readTrim('packMo2Author') || 'EternalPain / Anomaly Studio 1.5.3'`
+  in `buildMo2Zip` — restores the pre-split defaults while still trimming.
+- Regression test: new check in `tests/m35_mo2_zip_build_node_test.js`
+  sets a whitespace version and empty author, asserts the
+  `/api/quests/export_mod` payload carries `version: "1.0.0"` and the
+  default author and that the UI/archive name stays `_v1.0.0`.
+  Pre-fix the check fails (9 passed, 1 failed); post-fix 10/10 pass.
+- Verification: `node --check` clean; `node tests/m35_mo2_zip_build_node_test.js`
+  → 10 passed, 0 failed, `MO2_ZIP_BUILD_NODE_TESTS_PASS 10`;
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+  **FULL STATE SUITE GREEN** (monolith guard OK, all node tests, unittest
+  **Ran 2242 OK (skipped=4)**, release gate PASS);
+  `studio-browser-check` → `ok: true`, 6 tabs, 0 page/console/HTTP errors.
+- Ratchet: `export_workflow.js` remains 281 lines (no growth); test file
+  under `tests/` (guard-excluded). No skip added/removed. No UI string
+  changes; English only. Text-only; no image/vision tool; no PNG/JPG
+  opened. No v0.3 / M6.x work; no push/tag/release.
+- Committed on `experimental`: code/test commit `830f24b`; this docs entry
+  follows in a docs commit.
