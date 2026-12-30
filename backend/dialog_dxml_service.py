@@ -14,7 +14,6 @@ from typing import Any, Dict, List, Set
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from atomic_io import atomic_write_bytes  # noqa: E402
 from parser_caps import read_text_capped  # noqa: E402
 from path_security import (  # noqa: E402
     WriteTargetError,
