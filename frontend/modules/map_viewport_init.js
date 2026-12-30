@@ -18,7 +18,7 @@ import {
   getCurrentLevel, applyGridSnap,
   getSelectedSpawnIndex, getCurrentSpawns, getCformMeshes, selectSpawn,
 } from "./map_viewport_state.js";
-
+import { installMapRenderLoop } from "./map_viewport_render_loop.js";
 // ---------------------------------------------------------------------------
 // initMap3D — Three.js scene setup + input wiring (unchanged behaviour)
 // ---------------------------------------------------------------------------
@@ -441,7 +441,6 @@ export function initMap3D() {
   const flyRight = new THREE.Vector3();
   const flyMove = new THREE.Vector3();
   const worldUp = new THREE.Vector3(0, 1, 0);
-
   let lastEditorAnimTime = performance.now();
   let _fpsFrames = 0, _fpsWindowStart = performance.now();
   window.__editorFps = null;
@@ -505,13 +504,14 @@ export function initMap3D() {
     const isMapTabActive = Boolean(document.getElementById('tab-map')?.classList.contains('active'));
     const isOgfTabActive = Boolean(document.getElementById('tab-ogf')?.classList.contains('active'));
     if (isMapTabActive) {
-      mapRenderer.render(mapScene, mapCamera);
+      (window.mapRenderFrame ? window.mapRenderFrame(mapScene, mapCamera) : mapRenderer.render(mapScene, mapCamera));
     } else if (isOgfTabActive && window.ogfControls && window.ogfRenderer && window.ogfScene && window.ogfCamera) {
       window.ogfControls.update();
       window.ogfRenderer.render(window.ogfScene, window.ogfCamera);
     }
     publishMapSpawnBridge();
   }
+  installMapRenderLoop();
   animate();
   if (typeof window.ensureMapCameraBookmarks === 'function') {
     window.ensureMapCameraBookmarks();

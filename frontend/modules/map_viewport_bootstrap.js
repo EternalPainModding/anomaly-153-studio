@@ -116,11 +116,10 @@ export async function initApp() {
   const availableKeys = getLoadableLevelKeys();
   const initLvl = spInit.get('level')
     || (availableKeys.includes('l01_escape') ? 'l01_escape' : availableKeys[0] || null);
-  if (initLvl && isWorldDataMounted()) {
-    await loadLevel3D(initLvl);
-  } else if (!initLvl || !isWorldDataMounted()) {
-    showWorldTabNoLevelEmptyState(overviewError);
-  }
+  const startupMapRequested = spInit.get('tab') === 'map' || spInit.has('level')
+    || document.getElementById('tab-map')?.classList.contains('active');
+  if (initLvl && isWorldDataMounted() && startupMapRequested) await loadLevel3D(initLvl);
+  else if (!initLvl || !isWorldDataMounted()) showWorldTabNoLevelEmptyState(overviewError);
   if (window.mapRenderer && window.mapScene && window.mapCamera) {
     window.mapRenderer.render(window.mapScene, window.mapCamera);
   }
