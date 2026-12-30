@@ -5808,3 +5808,77 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
   cleanup `9af056c`; this docs entry follows in a docs commit.  The
   pre-existing untracked `projects/default/spawns/` was left untouched.
 - Report: `/media/Main/autopilot-jobs/reports/endless-v02-070-bughunt-r1.md`.
+
+## [2026-12-30] R1 end-to-end workflow polish 072 (Tab 5 .db0 Export & Spawn Check) — completed
+
+- Chosen workflow: **Tab 5 (.db0 Export & Spawn Check)** — Run Unified
+  Pre-Flight → Build & verify .db0 → Build MO2-ready .zip (pre-flight
+  gated + download). Audited live against `/api/preflight`,
+  `/api/export_db0` and `/api/quests/export_mod` (including the download
+  endpoint) with a real headless browser against a temp studio copy, so
+  the protected `exports/`/`projects/` trees were not touched.
+- Genuine gaps found (proved before fixing):
+  1. **Stale success state:** after a failed .db0 build (HTTP 400 with no
+     checks/summary) the summary panel still said `PASS — 4/4 checks`, and
+     after a successful build the toast still showed the previous error
+     (the success path never wrote a toast or summary). A failed MO2 export
+     after a passed pre-flight had the same stale PASS.
+  2. **Missing validation / silent default:** an empty or whitespace-only
+     mod name (and empty archive name) was sent to the backend, which
+     silently substituted its default mod identity; the .db0 log showed
+     `SUCCESS!` while the internal mod name was not what the field
+     implied. MO2 with an empty mod name similarly ran the whole
+     pre-flight/export before using the default addon name.
+- Fix (modular, no monolith growth):
+  - New `frontend/modules/export_workflow.js` (281 lines) owns the three
+    actions and all result UI. Every terminal state rewrites both the log
+    and `#preflightSummaryPanel`: `BUILD OK — …` on success, `BLOCKED — …`
+    on a rejected/blocked build, `PARTIAL — …` for a deploy-copy failure,
+    `ERROR — …` on network/JSON failure. `runUnifiedPreFlight` and
+    `buildMo2Zip` also clear the previous state at start and never leave a
+    stale PASS. Success now shows a success toast (replacing the old error
+    toast). Inputs are trimmed; empty mod/archive names abort with a
+    `BLOCKED` log/toast before any fetch (MO2 checks the mod name before
+    pre-flight). The 400 preflight-report path still renders the full
+    per-domain report.
+  - `frontend/modules/db0_packer_tab.js` (217 → 30 lines) is now a thin
+    compatibility shim that re-exports the workflow and keeps the window
+    aliases used by inline handlers, `studio_segment_nav_pack.js` and
+    `project_actions.js`. `studio_segment_nav_pack.js` and the inline
+    `#btnPackUnifiedPreflight` / `#btnPackExportMo2Zip` handlers are
+    unchanged in behaviour.
+- Tests kept/strengthened (all executed, not grepped):
+  - `tests/m35_mo2_zip_build_node_test.js`: 9 checks now cover the MO2
+    `res`-in-scope regression, failed/network export_mod, and new
+    buildDbArchive BUILD OK, stale-PASS replacement on 400, empty mod
+    name, empty archive name, and MO2 empty mod name (no pre-flight).
+  - `tests/test_paket_am_honest_loads_actions.py`: the executed Paket AM
+    harness now extracts the real implementation from `export_workflow.js`
+    (ESM export keywords stripped) and supplies the input values; the
+    ok:false/network/real-empty/truncated honesty cases still pass.
+  - `tests/test_m35_mo2_zip_build.py`: asserts the dynamic pass count and
+    0 failures instead of the old hard-coded `... PASS 4`.
+  - `tests/test_frontend_perf.py`: the active-project wiring pin now
+    checks the shim + `export_workflow.js` (the string moved with the
+    split), not a hardcoded copy.
+- Browser/DOM evidence (text-only, no screenshots opened): with the new
+  code in a temp studio copy, preflight PASS → failed build shows
+  `BLOCKED — 'mod_name' must be at most 128…` (not PASS); a following
+  successful build shows `BUILD OK — … (… B, 7 TOC entries)` and the toast
+  is replaced by `.db0 exported and verified: …`; empty mod name shows
+  `BLOCKED — Enter a mod name before exporting.` with **0** `/api/export_db0`
+  requests; MO2 empty mod name shows BLOCKED with **0** pre-flight/export
+  requests. `studio-browser-check` on the real repo: `ok: true`, all 6 tabs
+  clickable, 0 page/console/HTTP errors, live WebGL.
+- Verification: `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+  **FULL STATE SUITE GREEN**: monolith guard OK (352 files, new file
+  281 ≤ 450; shim 30 ≤ baseline 217; no existing source file grew),
+  `node --check` clean, all node tests pass (m35 suite 9/9), unittest
+  **Ran 2242 OK (skipped=4)**, release gate PASS.
+- Ratchet: new file 281 ≤ 450; changed shim 30 ≤ 217; no other source
+  file grew; test changes under `tests/` (guard-excluded). No skip
+  added/removed. All new UI strings/docs English. Text-only; no image/vision
+  tool and no PNG/JPG opened. No v0.3 / M6.x work; no push/tag/release.
+  The pre-existing untracked `projects/default/spawns/` was left untouched.
+- Committed on `experimental`: code/test commit `8051f54`; this docs entry
+  follows in a docs commit.
