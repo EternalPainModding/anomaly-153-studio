@@ -2,8 +2,9 @@
 (BUG_REPORT_EXPERIMENTAL.md §1–§2).
 
 The 3D viewport and transform-gizmo code lives in browser-dependent
-frontend modules (window / document / THREE / DOM) and cannot be executed
-under Node. These tests lock in the verified bugfixes as structural
+frontend modules and is mostly not executable under Node; the static-level
+visual selection executes for real in test_m14_static_level_visual_execution.py.
+These tests lock in the verified bugfixes as structural
 invariants: if a later change removes or weakens a fix, the test
 asserting it fails.
 
@@ -46,33 +47,8 @@ class TestM14ViewportGizmoBugfixes(unittest.TestCase):
         cls.gzmo = read("modules/placement_gizmo.js")
         cls.static_visual = read("modules/static_level_visual.js")
 
-    # ---- §1: Selection Z-fighting / flickering on static level objects ----
-
-    def test_static_level_selection_is_wireframe_with_depth_test_false(self):
-        # selectStaticLevelVisualFromHit() must build a wireframe bounding
-        # box with depthTest: false (no coplanar proxy surface over
-        # cformMeshes[1] that z-fights with the level draw call).
-        # The wireframe bounding box (depthTest: false) lives in the extracted
-        # static_level_visual module; assert the invariant pieces are present.
-        self.assertIn("color: 0x7d8a5f", self.static_visual)
-        self.assertIn("wireframe: true", self.static_visual)
-        self.assertIn("depthTest: false", self.static_visual)
-        self.assertIn("opacity: 0.9", self.static_visual)
-        self.assertIn("boxWire.renderOrder = 995;", self.static_visual)
-        sel = section(self.static_visual, "function selectStaticLevelVisualFromHit",
-                      "  return true;")
-        self.assertIn("proxyGroup.add(boxWire);", sel)
-        self.assertIn("scene.add(proxyGroup);", sel)
-
-    def test_static_level_selection_detaches_gizmo_read_only_inspector(self):
-        # Static geometry is inspect-only: the gizmo is detached and the
-        # inspector transform fields are read-only.
-        sel = section(self.static_visual, "function selectStaticLevelVisualFromHit",
-                      "  return true;")
-        self.assertIn("getTransformControl()", sel)
-        self.assertIn("if (tc) tc.detach();", sel)
-        self.assertIn("applyInspectorTransformFieldsReadOnly(true);", sel)
-        self.assertIn("STATIC_LEVEL_GEOM_READ_ONLY_NOTICE", sel)
+    # ---- §1/§2: static-level selection execution lives in the companion test;
+    # remaining structural invariants below ----
 
     def test_dynamic_near_plane_floor_is_zero_point_one(self):
         # animate() must not drop the camera near plane to 0.05 (depth
