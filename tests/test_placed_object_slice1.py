@@ -1,53 +1,86 @@
-"""Slice 1: placed Studio objects place-then-move and gizmo commit wiring."""
+"""Slice 1: placed Studio objects place-then-move and gizmo commit wiring.
+
+The gizmo/placement CRUD behaviour is executed for real under Node against
+the shipped ES modules (see r1_placed_object_gizmo_node_test.js): transform
+read/sync (including the force/drag guard), commit success/failure rollback
+and the "no full rebuild on success" rule, stay-in-place placement, and the
+dragging-changed commit/flag ordering in the real map viewport listener.
+
+The only static assertion left is the shift-click pass-through that feeds
+stayInPlaceMode into placement_crud.js; the branch it controls is executed.
+"""
+from __future__ import annotations
+
 import pathlib
+import subprocess
 import unittest
-from frontend_shell_sources import read_shell_js
-from v010_sources import read_v010_alpha_js
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-FE = ROOT / "frontend"
+NODE_TEST = pathlib.Path(__file__).resolve().parent / "r1_placed_object_gizmo_node_test.js"
 
 
-def read(name):
-    return (FE / name).read_text(encoding="utf-8")
+def run_harness(*only: str) -> subprocess.CompletedProcess:
+    cmd = ["node", str(NODE_TEST)]
+    if only:
+        cmd.append("--only=" + ",".join(only))
+    return subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=60,
+    )
 
 
-class TestPlacedObjectSlice1Wiring(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.index = read_shell_js()
-        cls.v010 = read_v010_alpha_js()
+def assert_harness_passes(self, stdout: str, expected: int) -> None:
+    self.assertIn(f"PLACED_OBJECT_GIZMO_NODE_TESTS_PASS {expected}", stdout)
 
-    def test_read_transform_helper_and_force_sync(self):
-        gizmo = read("modules/placement_gizmo.js")
-        self.assertIn("function readStudioObjectTransformFromGroup", gizmo)
-        self.assertIn("window.readStudioObjectTransformFromGroup", gizmo)
-        self.assertIn("opts && opts.force", gizmo)
-        self.assertIn("window.readStudioObjectTransformFromGroup(threeGroup, obj)", gizmo)
 
-    def test_commit_avoids_full_rebuild_on_success(self):
-        gizmo = read("modules/placement_gizmo.js")
-        start = gizmo.index("async function commitStudioObjectGizmoTransform")
-        end = gizmo.index("\nexport {", start)
-        commit = gizmo[start:end]
-        self.assertIn("refreshPlacedObjectUiAfterTransform", commit)
-        success = commit.split("res && res.ok && res.changed")[1].split("} else if")[0]
-        self.assertNotIn("renderPlaced3DObjectsOnMap()", success)
+class TestPlacedObjectSlice1Executed(unittest.TestCase):
+    def test_read_transform_and_force_drag_sync_execute_real_modules(self):
+        proc = run_harness("readStudioObjectTransformFromGroup",
+                           "syncStudioObjectGizmoLive")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        assert_harness_passes(self, proc.stdout, 3)
+        self.assertIn("rounds position/rotation", proc.stdout)
+        self.assertIn("collapses non-uniform scale", proc.stdout)
+        self.assertIn("requires force or an active drag", proc.stdout)
 
-    def test_place_then_move_unless_shift_rapid_place(self):
-        self.assertIn("stayInPlaceMode", read("modules/placement_crud.js"))
-        # stayInPlaceMode: e.shiftKey lives in the interaction module.
-        self.assertIn('stayInPlaceMode: e.shiftKey',
-                      read("modules/map_viewport_interaction.js"))
-        self.assertIn("attachTransformControlToPlacedObject", read("modules/placement_gizmo.js"))
+    def test_commit_success_avoids_full_rebuild_and_failure_rolls_back(self):
+        proc = run_harness("commit success", "commit failure")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        assert_harness_passes(self, proc.stdout, 2)
+        self.assertIn("without a full rebuild", proc.stdout)
+        self.assertIn("restores the drag-start snapshot", proc.stdout)
 
-    def test_placed_gizmo_commit_before_drag_flag_cleared(self):
-        block = self.index[self.index.index("dragging-changed"):]
-        block = block[: block.index("transformControl.addEventListener('change'")]
-        self.assertIn("commitStudioObjectGizmoTransform(dragObj)", block)
-        commit_pos = block.index("commitStudioObjectGizmoTransform(dragObj)")
-        false_pos = block.index("window._transformDragging = false", commit_pos)
-        self.assertGreater(false_pos, commit_pos)
+    def test_place_stay_in_place_mode_executes_real_crud(self):
+        proc = run_harness("placeStudio3DObject")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        assert_harness_passes(self, proc.stdout, 3)
+        self.assertIn("stayInPlaceMode leaves gizmo mode/attach alone", proc.stdout)
+        self.assertIn("without stayInPlaceMode leaves place mode / attaches", proc.stdout)
+        self.assertIn("without stayInPlaceMode leaves place mode via setGizmoMode", proc.stdout)
+
+    def test_drag_changed_commit_order_executes_real_listener(self):
+        proc = run_harness("dragging-changed")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        assert_harness_passes(self, proc.stdout, 2)
+        self.assertIn("commits while the drag flag is still set", proc.stdout)
+        self.assertIn("failed begin re-enables", proc.stdout)
+
+    def test_shift_click_pass_stay_in_place_mode_to_crud(self):
+        # Wiring contract only: the pointer handler must forward the shift
+        # modifier; the CRUD branch it controls is executed above.
+        interaction = (ROOT / "frontend" / "modules" / "map_viewport_interaction.js").read_text(
+            encoding="utf-8")
+        crud = (ROOT / "frontend" / "modules" / "placement_crud.js").read_text(
+            encoding="utf-8")
+        self.assertIn("stayInPlaceMode: e.shiftKey", interaction)
+        self.assertIn("const stayInPlaceMode = Boolean(customParams?.stayInPlaceMode);", crud)
+        self.assertIn("if (!stayInPlaceMode) {", crud)
+
+    def test_full_harness_runs_all_ten_checks(self):
+        proc = run_harness()
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        assert_harness_passes(self, proc.stdout, 10)
+        self.assertEqual(proc.stdout.count("ok - "), 10)
 
 
 if __name__ == "__main__":
