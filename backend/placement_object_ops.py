@@ -16,6 +16,7 @@ from placement_validation import (
     _placement_targets,
     normalize_placement_category,
 )
+from placement_category import normalized_updated_category
 from placement_helpers import (
     PLACEMENT_OPS,
     _group_locked_error,
@@ -246,15 +247,6 @@ def handle_object_ops(
                         "'group' must be at most 64 characters")
                 else:
                     updates[k] = body[k].strip()
-        if "category" in updates:
-            sec_for_cat = updates.get("section")
-            if not isinstance(sec_for_cat, str):
-                # A non-string section is rejected below; normalize with
-                # an empty prefix instead of dereferencing it here and
-                # raising AttributeError before the payload check runs.
-                sec_for_cat = ""
-            updates["category"] = normalize_placement_category(
-                sec_for_cat, updates["category"])
         if problems:
             return make_error_response(
                 "INVALID_PLACEMENT_PAYLOAD",
@@ -265,6 +257,9 @@ def handle_object_ops(
             target = next((o for o in objs if isinstance(o, dict) and o.get("id") == obj_id), None)
             if not target:
                 return make_error_response("OBJ_NOT_FOUND", f"3D object not found: {obj_id}", f"3D объект не найден: {obj_id}")
+            if "section" in updates or "category" in updates:
+                updates["category"] = normalized_updated_category(
+                    updates, target)
             changed = any(target.get(k) != v for k, v in updates.items())
             if changed:
                 # Paket N lock: a locked group's objects cannot be

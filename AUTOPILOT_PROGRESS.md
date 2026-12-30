@@ -4693,3 +4693,62 @@ Tests / verification:
 - No v0.3 / M6.x work; no push/tag/release; no screenshot/vision tool
   used (text-only).  Committed on `experimental` with only the new
   hunks; pre-existing dirty/untracked files left untouched.
+
+## [2026-12-30] Round R1 (endless-v02-044-bughunt — R1: Hunt real bugs) — completed
+
+  Subsystem: single-object placement `update` (backend/placement_object_ops.py,
+  reached via POST /api/placement/action op=update and the v010 facade).
+
+  Genuine bug found by adversarial probing (before any fix):
+  The update path normalized the category only when `category` was in the
+  payload, and then against an EMPTY section instead of the object's current
+  section; a `section`-only update did not re-normalize at all.  So the stored
+  (section, category) pair could contradict the pair place()/paste() would
+  store: placing wpn_ak74 with category "npc" stores "weapon" (the section
+  prefix dominates), but update {category:"item"} stored ("wpn_ak74","item");
+  placing sim_ecolog + "npc" and updating {section:"af_medusa"} kept "npc"
+  instead of "artefact".  The category is what promzone/export classify objects
+  by, so the mismatch silently mis-classifies the object in those paths.
+  Reproduced before the fix with the new test (2 of 4 tests failed exactly as
+  probed: ('wpn_ak74','item') != ('wpn_ak74','weapon') and
+  ('af_medusa','npc') != ('af_medusa','artefact')).  A stateful 3000-step
+  fuzz over all placement ops (finite/overflow coords, locks, undo/redo
+  exactness, duplicate ids, visibility/paste/array) also flagged the same
+  invariant; after the fix it is green.
+
+  Fix (fail closed only where the invariant was broken; valid data unchanged):
+  - New `backend/placement_category.py` (31 lines, under the 450 cap) with
+    `normalized_updated_category(updates, target)`: derives the effective
+    section (new else current) and category (new else current), then applies
+    the same `normalize_placement_category` as placement.
+  - `backend/placement_object_ops.py` (523 -> 518, shrank) removed the
+    empty-prefix normalization and now re-normalizes inside the state lock
+    after the target is found, before the undo snapshot/mutation, whenever
+    section or category is in the payload.  The pre-lock problems check and
+    all refusal/atomicity behavior are unchanged; non-string section/category
+    still return INVALID_PLACEMENT_PAYLOAD before any mutation.
+  - No existing file grew; the new helper is 31 lines.
+
+  Tests: new `tests/test_r1_placement_update_category_normalization.py` (96
+  lines, 4 tests) proves the bug is gone and the valid path is intact:
+  category-only update keeps the section-dominant "weapon"; section-only
+  update to af_medusa renormalizes "npc" -> "artefact"; both fields use the
+  effective pair (wpn_ + mutant -> "weapon"); outside the dominant prefixes
+  the explicit category still wins (sim_ecolog + mutant -> "mutant").  The
+  two originally failing tests pass after the fix; the other two pass before
+  and after as regressions.
+
+  Verification: `python3 -m py_compile` clean; new suite 4/4; targeted
+  placement suites 65 tests OK (input edges, numeric guards/overflow, group
+  array/duplicate, placement actions, validation); full
+  `python3 -m unittest discover -s tests` -> Ran 2189 OK (skipped=4),
+  0 failed; `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  FULL STATE SUITE GREEN (monolith guard OK 340 files, biggest 1211
+  pre-existing; node --check clean; node tests pass; unittest 2189 OK;
+  release gate PASS).  Ratchet: placement_object_ops 518 <= baseline 523,
+  new helper 31 <= 450, new test 96 (tests excluded from the guard).
+  No frontend/JS source changed; all UI strings/docs English; no browser
+  check required (backend-only); no screenshot/vision tool used (text-only).
+  No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`
+  with only the new hunks; the working tree was clean at the start of the
+  round (fuzz side effects under index/ were reverted, not committed).
