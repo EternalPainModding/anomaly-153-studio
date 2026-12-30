@@ -159,10 +159,19 @@ class TestFrontendWiring(unittest.TestCase):
             self.assertIn(needle, validation)
 
     def test_bound_object_picker_present(self):
-        inspector = (ROOT / "frontend" / "modules" / "quest_graph_inspector_quest.js"
-                     ).read_text(encoding="utf-8")
-        for needle in ("qiBoundObject", "bound_object_id", "bound_ref"):
-            self.assertIn(needle, inspector)
+        # The picker/bound fields live in the extracted builder form; the
+        # bind-change handler (bound_ref resolution) lives in the events
+        # module; the shell only dispatches to both.
+        form = (ROOT / "frontend" / "modules" / "quest_graph_inspector_builder_form.js"
+                ).read_text(encoding="utf-8")
+        events = (ROOT / "frontend" / "modules" / "quest_graph_inspector_builder_events.js"
+                  ).read_text(encoding="utf-8")
+        shell = (ROOT / "frontend" / "modules" / "quest_graph_inspector_quest.js"
+                 ).read_text(encoding="utf-8")
+        for needle in ("qiBoundObject", "bound_object_id"):
+            self.assertIn(needle, form)
+        self.assertIn("bound_ref", events)
+        self.assertIn("bindQuestBuilderInspectorEvents(n, presets", shell)
 
 
 if __name__ == "__main__":

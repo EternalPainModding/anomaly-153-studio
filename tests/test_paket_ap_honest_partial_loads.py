@@ -223,11 +223,15 @@ ui.runAutosaveNow().then((first) => {{
 
 class TestSilentCaps(unittest.TestCase):
     def test_bind_dropdown_cap_and_bound_kept(self):
-        pro = read("modules/quest_graph_inspector_quest.js")
-        self.assertIn("allBoundSpawns", pro)
-        self.assertIn("boundSpawnExtra", pro)
-        self.assertIn("Showing first 400 of", pro)
-        self.assertIn("${boundSpawnNote}", pro)
+        # The 400-spawn cap and the kept bound-spawn option live in the
+        # extracted builder form; the shell only delegates to it.
+        form = read("modules/quest_graph_inspector_builder_form.js")
+        self.assertIn("allBoundSpawns", form)
+        self.assertIn("boundSpawnExtra", form)
+        self.assertIn("Showing first 400 of", form)
+        self.assertIn("${boundSpawnNote}", form)
+        shell = read("modules/quest_graph_inspector_quest.js")
+        self.assertIn("buildQuestBuilderInspector(n, presets)", shell)
 
     def test_typecheck_error_cap_named(self):
         seg = read("modules/studio_segment_nav_typecheck.js")

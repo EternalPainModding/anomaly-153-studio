@@ -4752,3 +4752,79 @@ Tests / verification:
   No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`
   with only the new hunks; the working tree was clean at the start of the
   round (fuzz side effects under index/ were reverted, not committed).
+
+## [2026-12-30] Round R1 (endless-v02-047-refactor — R1: Kill the next monolith) — completed
+
+  Scan (exact task commands, backend wc -l / frontend hand-written only,
+  vendor + minified ignored, `studio_pro_tabs.js` left alone):
+  backend max is `backend/spawn_data_service.py` 668 (next 592/551/538).
+  Frontend max is `frontend/modules/quest_graph_inspector_quest.js` 697,
+  then `frontend/studio_quest_wire.js` 693,
+  `frontend/modules/quest_graph_events.js` 684, `ltx_editor_tab.js` 659,
+  `map_viewport_render.js` 620.  The last committed split was
+  `backend/cform_service.py` (698 -> 143, fff1e5a), so the next largest
+  monolith after the one already split is `quest_graph_inspector_quest.js`
+  at 697.  It sits just under a strict 700 but within the ~700 soft line
+  and is explicitly the "next largest monolith after the one already
+  split" per this job; no file above 700 exists in backend/frontend, so
+  this is the last meaningful target before the queue empties.
+
+  Change: split `frontend/modules/quest_graph_inspector_quest.js`
+  (697 -> 57-line thin shell) into focused ES modules, live-wired with no
+  dead sidecar copies:
+    | File | Before | After | Owns |
+    |------|--------|-------|------|
+    | quest_graph_inspector_quest.js | 697 | 57 | shell: selection/persistence + dispatch |
+    | quest_graph_inspector_dialog.js | - | 108 | dialog phrase HTML + link/save bindings |
+    | quest_graph_inspector_builder_form.js | - | 309 | builder HTML, X-Ray rebuild, template apply |
+    | quest_graph_inspector_builder_events.js | - | 283 | all builder event wiring |
+  All new files are under the 450 NEW_FILE_CAP; the existing file shrank
+  (ratchet 697 -> 57, no growth).  Template literals were extracted
+  byte-identically (no reindent, so generated HTML strings are
+  unchanged); only the two nested helpers' call signatures changed
+  (`rebuildXrayExpressionsFromGuided(n)`,
+  `applyQuestTemplateById(n, templates, reselect, selId)`).  The old
+  unresolved bare globals `pushGraphUndoState` / `QUEST_PIN_TYPES` are now
+  real imports in the extracted modules; no call-site behavior changed.
+
+  Behavior preservation (executed, not just static): a Node harness loaded
+  the original 697-line module and the new shell/modules with the same
+  fake DOM/fetch and compared `body.innerHTML` plus the rebuilt
+  qiTarget/qiCond0/qiOnComplete/qiSpawn* field values for (a) a dialog
+  phrase node, (b) a quest node with cond_0 set, and (c) a quest node
+  without cond_0 (rebuild path).  All three: identical HTML
+  (2850 / 12439 / 12011 chars) and identical fields.  A line-level diff
+  of every extracted block against the original confirmed byte-identical
+  code apart from the four deliberate call-signature edits and the added
+  function closing brace.
+
+  Tests: new `tests/m23_quest_inspector_quest_split_node_test.js` (61
+  lines: thin shell <200 lines, no inline monolith markers, delegates to
+  all three modules, exports present, cap logic in the form module, save
+  endpoints in the dialog/events modules).  Updated legacy source-text
+  tests to the modular homes (roadmap rule 8): test_paket_ap (cap logic
+  in form + shell delegates), test_paket_g (picker in form, bound_ref in
+  events), test_studio_history (recordPlacedObjectHistory count includes
+  the new events module), test_bugfixes_server (dialog save strings in
+  the dialog module + shell delegates), test_paket_al
+  (read_inspector_sources now includes the three new modules).
+
+  Verification: `node --check` clean on all four JS files;
+  `python3 -m py_compile` clean on modified tests; new split node test
+  PASS; facade node test PASS; comparison harness 3/3 identical;
+  targeted unittest 51 OK; full `python3 -m unittest discover -s tests`
+  -> Ran 2195, OK (skipped=4), 0 failed;
+  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE
+  SUITE GREEN (monolith guard OK 344 files, biggest 1211 pre-existing cli
+  harness; node --check clean; all node tests pass; unittest 2195 OK;
+  release gate PASS).  `studio-browser-check`: app boots with 0
+  page/console/HTTP errors; the harness's tab-click visibility timeouts
+  on tabs 3/4 are unrelated to this change (no tab/CSS/index.html touched)
+  and also appeared in the pre-change run; no screenshot opened
+  (text-only).  Ratchet: 697 -> 57, new modules 108/309/283 (<= 450),
+  new test 61 (tests excluded from the guard).  No v0.3 / M6.x work; no
+  push/tag/release.  Committed on `experimental` with only the
+  split/test/progress hunks; the two pre-existing dirty test files
+  (tests/m23_map_viewport_spawn_categories_node_test.js,
+  tests/test_m32_marker_category_visibility.py) were present before this
+  milestone and are not in this commit.

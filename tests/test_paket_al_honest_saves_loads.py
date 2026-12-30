@@ -41,6 +41,9 @@ def read_inspector_sources():
         for name in (
             "quest_graph_inspector.js",
             "quest_graph_inspector_quest.js",
+            "quest_graph_inspector_dialog.js",
+            "quest_graph_inspector_builder_form.js",
+            "quest_graph_inspector_builder_events.js",
             "quest_graph_inspector_tips.js",
         )
     )

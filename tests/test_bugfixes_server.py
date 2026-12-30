@@ -241,9 +241,14 @@ class FrontendStaticTests(unittest.TestCase):
         return (REPO / "frontend" / name).read_text(encoding="utf-8")
 
     def test_dialog_save_checks_response_and_shows_error(self):
-        src = self._read("modules/quest_graph_inspector_quest.js")
+        # The dialog save handler moved to the extracted dialog module;
+        # the shell only dispatches to it.
+        src = self._read("modules/quest_graph_inspector_dialog.js")
         self.assertIn('fetch("/api/quests/dialog/save"', src)
         self.assertIn("Save failed:", src)
+        shell = self._read("modules/quest_graph_inspector_quest.js")
+        self.assertIn("renderDialogPhraseInspector(n)", shell)
+        self.assertIn("bindDialogPhraseInspectorEvents(n)", shell)
 
     def test_item_cloner_offers_only_valid_templates(self):
         src = self._read("modules/studio_segment_nav_cloner.js")
