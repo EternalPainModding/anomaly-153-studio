@@ -23,6 +23,7 @@ import graph_store_validation
 
 import autosave_access as ag
 
+from autosave_json_safe import nonfinite_number_problems
 from autosave_state import (
     GROUP_NAME_MAX,
     MAX_GROUP_STATE_LEVELS,
@@ -276,6 +277,7 @@ def save_autosave_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
             "Данные автосохранения должны быть объектом.",
         )
     problems: List[str] = []
+    problems.extend(nonfinite_number_problems(payload))
     for k in ("project", "active_level", "active_campaign", "active_dialog", "action_en", "action_ru"):
         if k in payload and payload[k] is not None and not isinstance(payload[k], str):
             problems.append(f"'{k}' must be a string")
