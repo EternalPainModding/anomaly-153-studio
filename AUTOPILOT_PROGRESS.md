@@ -5530,3 +5530,88 @@ Each source was restored with `git checkout --`/`cp` and re-verified
 Refactor queue: empty (largest non-shell frontend 684 < ~700; backend max
 668 < 900; cli harness 1211 pre-existing and outside scope).  Next eligible
 target only if a file crosses ~700/900.
+
+## [2026-12-30] Round R1 (endless-v02-068-bughunt — R1: Deep subsystem hardening) — completed
+
+### Subsystem
+Quest/dialog graph persistence + structural validation:
+`backend/graph_persistence.py` (`validate_graph_entry`, used by
+`POST /api/quests/graph` via `autosave_service.save_graph_payload` and by
+graph load/`extract_entry`).  Distinct from every prior round (autosave
+non-finite 055, placement numeric 056/066-adjacent, path expanduser 066,
+MO2 prior non-finite, project Lua huge int, group mean overflow).
+
+### Genuine bug found (proved failing first, live HTTP)
+`POST /api/quests/graph` with a JSON integer too large for a double in a
+node position (`"x": 10**400`, valid JSON, arbitrary precision) escaped
+`validate_graph_entry` -> `_is_finite_number` -> `float(value)` as an
+unhandled `OverflowError`, surfacing as HTTP 500 `BACKEND_POST_ERROR`
+instead of the documented 400 `INVALID_GRAPH`.  Same root class as the
+placement 10**400 fix (055/066) but still present on the graph path.
+Second defect in the same validator: it only inspected node x/y, so a
+`NaN`/`Infinity` (accepted by Python's JSON parser as a literal) in ANY
+field -- including an extra node property -- passed validation and was
+persisted by `_persist_autosave` as a `NaN` literal in
+`state_latest.json`, invalid JSON for strict parsers (browsers/Node)
+while the save returned ok=True (the 055 gap, not covered for graphs).
+
+Repro before fix: live POST with `x=10**400` -> 500
+`OverflowError: int too large to convert to float`; a graph with
+`note.v = NaN` in an extra field -> 200 ok and `NaN` written into the
+autosave (strict parse rejects).
+
+### Fix (net -1 line; ratchet respected)
+- `backend/graph_persistence.py` 356 -> 355 (baseline 356, no growth):
+  - removed the overflow-prone `_is_finite_number` helper and its x/y
+    loop; replaced with a recursive call to the existing
+    `autosave_json_safe.nonfinite_number_problems(entry)` guard (iterative,
+    path-aware, caps at 20) at the top of `validate_graph_entry`, so huge
+    ints and non-finite floats anywhere in the entry are rejected before
+    any conversion/serialization with a path-aware message.
+  - kept an explicit bool/non-number position check (`x`/`y` must be a
+    real number, not a bool/string) so the previous per-position
+    validation is preserved; finite large integers (e.g. 10**18) still
+    validate.  Dropped the now-unused `import math`.
+- No new source file; no frontend/UI change.
+
+### Regression tests (new, executed)
+`tests/test_r1_graph_json_safe.py` (182 lines, 7 tests) drives the real
+in-process HTTP route:
+1. huge int in x and y -> 400 `INVALID_GRAPH` with a path-aware problem
+   (not 500), nothing persisted;
+2. huge int in an extra node field -> 400 `INVALID_GRAPH`;
+3. NaN in an extra field -> 400 and the autosave is byte-identical before
+  /after (no partial write, no NaN literal; strict parse via
+   `parse_constant` rejection);
+4. NaN in x/y -> 400;
+5. finite 10**18 position still 200 ok and the autosave is strict JSON
+   (proves no over-rejection);
+6. bool/string positions -> 400 (bool was already rejected; numeric
+   strings previously slipped through the finiteness check and are now
+   correctly rejected as non-numbers);
+7. direct `validate_graph_entry` unit checks.
+
+Break-even: against the pre-fix `graph_persistence.py` the new suite gives
+4 failures + 1 error (500s and NaN persisted); with the fix 7/7 pass.
+
+### Verification
+- `python3 -m py_compile` clean on the modified source and test.
+- New suite: 7/7 pass (pre-fix 4F/1E).
+- Targeted: `test_r1_graph_json_safe`, `test_paket_l_graph_persistence`,
+  `test_paket_m_graph_reset`, `test_r1_graph_key_identity`,
+  `test_m22_quest_dialog_route`, `test_r1_autosave_nonfinite`,
+  `test_m21_live_path_delegation` -> 87 tests OK, 0 failures.
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+  SUITE GREEN**: monolith guard OK (351 files, biggest 1211 pre-existing
+  CLI harness), `node --check` clean, all node tests pass, unittest
+  **Ran 2236 OK (skipped=4)** (previous 2229; +7 new test methods),
+  release gate PASS.
+- Ratchet: `backend/graph_persistence.py` 355 <= baseline 356 (no growth);
+  new test 182 lines under the 450 cap and under guard-excluded `tests/`;
+  no existing file grew, no skip added/removed.  No frontend/UI strings
+  changed; all docs/strings English.  No browser/screenshot/vision tool
+  needed (backend-only; text-only).  No v0.3 / M6.x work; no
+  push/tag/release.
+- Committed on `experimental`: code/test commit `eee3dca`; this docs entry
+  follows in a docs commit.  The pre-existing untracked
+  `projects/default/spawns/` was left untouched.
