@@ -6283,3 +6283,58 @@ file (the old 404 / misleading-empty state could return unnoticed).
 - No v0.3 / M6.x work; no push/tag/release.  The pre-existing untracked
   `projects/default/spawns/` was left untouched.
 - Committed on `experimental`: code/test commit, then this docs entry.
+
+## [2026-12-31] Round R1 (endless-v02-088-bughunt — R1: Hunt real bugs, quest-graph typed wires) — completed
+
+### Subsystem
+Quest/dialog graph persistence + typed-pin validation
+(`backend/graph_persistence.py::validate_graph_entry`, reached via
+`POST /api/quests/graph` and `GET /api/quests/graph`), different from every
+previous bughunt (autosave/quest-save non-finite JSON, project Lua, db0,
+placement, dialog, particle panel, ...).
+
+### Genuine bug found (proved failing first)
+A graph edge with only one pin (`from_pin` without `to_pin`) whose present
+pin is an IN pin on the **from** side (e.g. `from_pin: "condition_in"`)
+is malformed.  `save_graph_payload` validated it as OK and
+`normalize_graph_entry` -> `migrate_edge` completed the missing side with
+the *same* polarity, storing `condition_in -> condition_in`.  The graph
+then failed to reload with CORRUPT_GRAPH_STATE, i.e. a "saved" graph
+became unloadable (silent corruption / broken round-trip).  Before the
+fix, the new tests failed with exactly:
+- service: `save_graph_payload` returned ok and stored
+  `from_pin=condition_in, to_pin=condition_in`;
+- route: `POST /api/quests/graph` returned 200 ok with the corrupt wire
+  instead of 400.
+
+### Fix (net 0 lines in backend/graph_persistence.py; no file growth)
+`validate_graph_entry` now rejects a half-typed wire whose present pin is
+on the wrong side (IN on from / OUT on to) with
+`half-typed wire needs a complete typed wire`, before anything is written.
+Legitimate half-typed wires (OUT on from / IN on to) still save and are
+completed correctly by the existing migration, and full incompatible-pin
+pairs still report `wires incompatible pins ...`.
+
+### Tests kept (evidence)
+New `tests/test_r1_graph_half_pin_wire.py` (4 checks): malformed IN-on-from
+wire rejected at service level with nothing persisted and a clean reload;
+the same wire rejected end-to-end via `POST /api/quests/graph` (400
+INVALID_GRAPH, no persist); the two legitimate half-typed shapes still save
+and reload with the inferred correct pin.  Pre-fix: 2 failures (service +
+route) as shown.  Post-fix: 4/4 pass.
+
+### Verification
+- New suite: 4/4 pass (pre-fix 2/4 fail).
+- Full `python3 -m unittest discover -s tests` -> **Ran 2250 OK
+  (skipped=4)** (baseline 2246; +4 new tests, 0 regressions).
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+  SUITE GREEN** (monolith guard OK 353 files, node --check clean, all node
+  tests pass, unittest 2250 OK skipped=4, release gate PASS).
+- Ratchet: `backend/graph_persistence.py` 355 -> 355 lines (net 0; guard
+  baseline 356, no growth).  New test file 137 lines under `tests/`
+  (guard-excluded).  No skip added/removed (4 active skips unchanged).
+  No UI strings changed; all new comments/messages English.  Text-only:
+  no image/vision tool, no PNG/JPG opened.
+- No v0.3 / M6.x work; no push/tag/release.  The pre-existing untracked
+  `projects/default/spawns/` was left untouched.
+- Committed on `experimental`: fix+test commit, then this docs entry.
