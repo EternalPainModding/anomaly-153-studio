@@ -5415,3 +5415,118 @@ No push/tag/release, no v0.3/M6.x. Committed on `experimental` as `ebdfda7`
   settings_paths 260 (original), play_in_engine 406 (original) — no existing
   file grew; new test files are under `tests/` (guard-excluded).
 - No push/tag/release, no v0.3/M6.x. Commit on `experimental`.
+
+## [2026-12-30] Round R1 (endless-v02-067-refactor — R1: Kill the largest monolith) — completed; refactor queue empty, weakest test strengthened
+
+### Scan (before any edit), exact task commands
+- Backend: `find backend -name '*.py' | xargs wc -l | sort -rn | head` ->
+  largest is `backend/spawn_data_service.py` 668; next 592/551/538/520/518.
+  No backend file is above the ~900 kill line.
+- Frontend hand-written, excluding `frontend/vendor/` and the accepted shell
+  `frontend/studio_pro_tabs.js` (714): largest is
+  `frontend/modules/quest_graph_events.js` 684, then
+  `frontend/modules/ltx_editor_tab.js` 659,
+  `frontend/modules/map_viewport_render.js` 620,
+  `frontend/modules/eden_editor.js` 560,
+  `frontend/payload_decode.js` 538, `map_viewport_init.js` 519.
+  Every non-shell candidate is below the ~700 threshold.
+- Therefore per the task rule a split would be pointless: **the refactor queue
+  is empty** (largest non-shell frontend 684 < ~700; backend max 668 < 900;
+  `cli/live_engine_smoke_test.py` 1211 is a pre-existing CLI harness outside
+  the backend/frontend scope and already in the baseline).  No source file was
+  moved or resized this round; one file per round was satisfied by strengthening
+  the weakest test file instead.
+
+### Weakest test file (testshonesty rules)
+`tests/test_placed_object_slice1.py` was 54 lines / 4 tests / 100% static
+(source-text greps) and 0 executed behaviours.  Its docstring claimed behavior
+that only existed as source text: the "force" sync, the successful commit
+avoiding a full rebuild, and the drag-end commit-before-flag-clear ordering.
+An audit found `test_m14_viewport_gizmo_bugfixes.py` is also fully static, but
+it covers a broader set including DOM/THREE-only visuals; this file was the
+narrowest fully static file whose claims were executable under Node with the
+same stub pattern already used by `test_paket_ao_honest_placed_pick_grass.py`
+(commit rollback there, but not the no-full-rebuild, force/drag guard, or
+listener ordering).  It was therefore the weakest actionable file.
+
+### Change (test strengthening only; no source behaviour changed)
+| File | Before | After | Owns |
+|------|--------|-------|------|
+| `tests/test_placed_object_slice1.py` | 54 lines, 4 static tests, 0 executed | 87 lines, 6 tests (5 executed harness-driven + 1 wiring contract) | gizmo read/sync/commit, stay-in-place CRUD, dragging-changed ordering |
+| `tests/r1_placed_object_gizmo_node_test.js` (new) | — | 428 lines, 10 executed checks | real shipped ES modules under Node |
+| `frontend/modules/placement_gizmo.js` | 200 | 200 | unchanged |
+| `frontend/modules/placement_crud.js` | 254 | 254 | unchanged |
+| `frontend/modules/map_viewport_init.js` | 519 | 519 | unchanged |
+
+No existing source file grew and no new source file was created above the 450
+shape cap (the new harness is a test file under the guard-excluded `tests/`,
+428 lines).  No source behavior was changed.
+
+### New executed coverage (10 checks, real modules, no source greps for logic)
+1. `readStudioObjectTransformFromGroup` rounds position/rotation and averages
+   all three scale axes; non-uniform scale is collapsed to the average and the
+   group scale is renormalized.
+2. `syncStudioObjectGizmoLive` requires force or an active drag: with neither
+   it must not touch the object/inspector; with force or `_transformDragging`
+   it updates the object, inspector, and selection ring.
+3. `commitStudioObjectGizmoTransform` success posts the new pose, refreshes UI
+   with `reattachGizmo`, clears the drag snapshot, and does **not** call
+   `renderPlaced3DObjectsOnMap` (no full rebuild).
+4. Same commit on backend failure restores the drag-start snapshot on object
+   and group, shows the honest toast, and still avoids a full rebuild.
+5. `placeStudio3DObject` with `stayInPlaceMode: true` leaves gizmo mode and
+   attach control alone and posts `snap_to_ai_y: false` with a POSIX mesh and
+   the requested group.
+6. Without `stayInPlaceMode` in translate mode it attaches the transform
+   control to the placed object.
+7. Without `stayInPlaceMode` in place mode it switches to translate and does
+   not attach (the "place then move unless Shift" contract).
+8. The real `dragging-changed` listener from `map_viewport_init.js` commits a
+   placed-object drag while `_transformDragging` is still true and then
+   re-enables `mapControls`.
+9. The same listener start guard sets the flag/disables controls and, when
+   `beginStudioObjectGizmoDrag` returns false, detaches and re-enables.
+The one remaining static assertion is the shift-click pass-through
+(`stayInPlaceMode: e.shiftKey`) that feeds the executed CRUD branch; it is a
+wiring contract, not behavior.
+
+### Breakage proofs (old static vs new executed; sources restored byte-identical)
+Baseline was the pre-round 54-line file from `HEAD~1` (4/4 OK on the clean tree):
+1. `placement_gizmo.js` sync guard `!force && !window._transformDragging` ->
+   `!force`: old static 4/4 OK; new read/sync test FAILS (object not updated
+   while dragging without force).
+2. `placement_crud.js` `if (!stayInPlaceMode)` -> `if (stayInPlaceMode)`:
+   old static 4/4 OK; new place-stay-in-place test FAILS (gizmo mode/attach
+   runs when it should not).
+3. `map_viewport_init.js` removed `mapControls.enabled = true;` after the
+   placed-object commit: old static 4/4 OK (it only checked commit-before-flag
+   text order); new drag-order test FAILS (controls stay disabled).
+Each source was restored with `git checkout --`/`cp` and re-verified
+`git diff --quiet` clean for all three files.
+
+### Verification
+- `python3 -m py_compile tests/test_placed_object_slice1.py` clean;
+  `node --check tests/r1_placed_object_gizmo_node_test.js` clean.
+  No JS/PY source was touched, so no source syntax check was required.
+- `node tests/r1_placed_object_gizmo_node_test.js` -> **10/10 pass**
+  (`PLACED_OBJECT_GIZMO_NODE_TESTS_PASS 10`).
+- `python3 -m unittest tests.test_placed_object_slice1 -v` -> **6 tests OK**.
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+  GREEN**: monolith guard OK (351 files, biggest 1211 pre-existing CLI
+  harness), `node --check` clean, all node tests pass (the four
+  "Failed to load ..." lines are intentional honest-degradation outputs from
+  existing tests, not failures), unittest **Ran 2229 OK (skipped=4)**
+  (previous 2227; +2 net new test methods), release gate PASS.
+- Ratchet: no backend/frontend source file changed or grown; new test files
+  live under `tests/` (guard-excluded); the new Node test is 428 lines
+  (<=450).  No skip added or removed.  No frontend/UI string changes; all
+  docs/strings English.  No browser check required (headless Node execution
+  of the real modules; no screenshot/vision tool used).  No v0.3/M6.x work;
+  no push/tag/release.
+- Committed on `experimental`: code/test commit `49482f6`; this docs entry
+  follows in a docs commit.  The pre-existing untracked
+  `projects/default/spawns/` was left untouched.
+
+Refactor queue: empty (largest non-shell frontend 684 < ~700; backend max
+668 < 900; cli harness 1211 pre-existing and outside scope).  Next eligible
+target only if a file crosses ~700/900.
