@@ -254,3 +254,30 @@ apart from the R1 test and documentation updates in this commit; the checks
 above were re-run on the current tree.
 `FEATURE_ROADMAP.md` was not modified. No push, tag or merge was
 performed.
+
+### R1 release-readiness re-verification (30 Dec 2026, current round)
+
+The release-readiness gate was re-run on the final R1 tree after the latest
+loadscreen-tip, quest-overview-reload, queue-empty and tutorial-shot commits:
+
+- `python3 -m unittest discover -s tests` -> **Ran 2216 tests, OK (skipped=4)**
+  (0 failed, 0 errors).
+- `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 774 tracked files
+  (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts,
+  0 emojis in frontend, EternalPain credit verified).
+- `python3 cli/build_releases.py --check --linux-only` (smoke enabled) ->
+  **[RELEASE CHECK PASS]**, Linux archive 4.49 MB, extracted-server smoke
+  passed; no archive written to `exports/releases`, no tag/release.
+  The `--no-smoke` variant also passes (4.49 MB).
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+  GREEN** (monolith guard OK, node --check clean, node tests pass, unittest
+  OK, release gate PASS).
+- `node tests/m51_responsive_matrix.mjs` -> fresh 30 Dec 2026 rerun
+  **ok: true, failures: 0 (7/7)** across 1280x720–5120x1440 (including 21:9
+  and 32:9), with the six core tabs clicking, live WebGL, zero page/console/
+  HTTP errors and zero horizontal overflow at every resolution.
+- `docs/guides` re-checked: 10 Markdown files (8 guides + README + this
+  report), English only (no German umlauts/sharp s, no Cyrillic/other script
+  prose), all internal `.md` links resolve; `docs/RELEASE_NOTES_v0.2.md`
+  counts updated to this run (2216 / 774 / 4.49 MB).
+- No push, tag, or GitHub Release was created.
