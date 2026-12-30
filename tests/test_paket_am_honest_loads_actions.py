@@ -22,6 +22,7 @@ for real under Node; the rest is wiring-pinned.
 """
 import json
 import pathlib
+import re
 import subprocess
 import tempfile
 import unittest
@@ -34,6 +35,15 @@ FE = ROOT / "frontend"
 
 def read(name):
     return (FE / name).read_text(encoding="utf-8")
+
+
+def read_export_workflow_js():
+    """R1 split: the Tab 5 implementation lives in export_workflow.js.
+
+    Strip ESM export keywords so the existing extraction harness (plain
+    concatenated script executed with node -e) can run the real logic.
+    """
+    return re.sub(r"^export ", "", read("modules/export_workflow.js"), flags=re.M)
 
 
 def extract(text, start, end):
@@ -53,16 +63,17 @@ def run_node(code):
 class TestIndexListAndExportHonesty(unittest.TestCase):
     def _run(self, fetch_impl):
         index = read_shell_js()
+        impl = read_export_workflow_js()
         helper = extract(index, "const pathListState",
                          "async function searchOgfList")
         ogf = extract(index, "async function searchOgfList",
                       "function reloadCurrentOgf")
         ltx = extract(index, "function ensureLtxLazyTree",
                       "async function loadLtxFile")
-        preflight_ui = extract(index, "function formatPreflightReportLines",
+        preflight_ui = extract(impl, "function formatPreflightReportLines",
                                "async function buildDbArchive")
-        db0 = extract(index, "async function buildDbArchive",
-                      "export function createStub")
+        db0 = extract(impl, "async function buildDbArchive",
+                      "// === TAB 5: unified pre-flight")
         code = f"""
 let ogfLazyTree = null;
 let ltxLazyTree = null;
@@ -96,6 +107,9 @@ global.fetch = {fetch_impl};
 {ltx}
 {preflight_ui}
 {db0}
+els.packModNameInput = mkEl("packModNameInput"); els.packModNameInput.value = "TestMod";
+els.packOutputName = mkEl("packOutputName"); els.packOutputName.value = "out.db0";
+els.preflightSummaryPanel = mkEl("preflightSummaryPanel");
 (async () => {{
   const ogfRes = await searchOgfList();
   const ltxRes = await searchLtxList();
