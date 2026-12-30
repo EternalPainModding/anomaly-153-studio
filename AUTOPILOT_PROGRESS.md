@@ -6144,3 +6144,71 @@ still works.
 - No v0.3 / M6.x work; no push/tag/release. The pre-existing untracked
   `projects/default/spawns/` was left untouched.
 - Committed on `experimental`: code/test commit, then this docs entry.
+
+## [2026-12-30] Round R1 self-review (endless-v02-082-selfreview — R1: review last six commits) — completed
+
+### Scope
+`git show` of the last six commits on `experimental` (two fixes, two docs
+records, two test-only commits: particle malformed entries, quest non-finite
+persistence, restore-failure harness, second-pass ND1 visual findings).
+Hunted for bugs, regressions, incomplete wiring and tests that do not assert
+real behaviour.  Three test-fidelity gaps and one whitespace defect found;
+no production bug remained in the six commits (both fixes re-verified by
+mutation: reverting the particle normalisation or the non-finite guard made
+the new checks fail, and restoring them made them pass again).
+
+### Findings and fixes (all test-only except one EOF newline)
+1. `tests/test_r1_quest_save_nonfinite.py` did not send the payload its
+   docstring claims.  `json.dumps(1e999)` emits the non-standard `Infinity`
+   token (and NaN as `NaN`), so the valid-JSON overflow literal `1e999` was
+   never on the wire; the test relied on the server also accepting
+   Python-only constants.  Added `_save_with_raw_number`, which posts the
+   raw token: both overflow endpoints now send `1e999` (valid JSON number
+   that overflows to `inf`), the NaN case sends the literal `NaN`, and the
+   finite case gained a `1e308` control so an over-eager guard cannot hide.
+   Asserted unchanged: 400 + `NON_FINITE_PAYLOAD`, store byte-identical,
+   both string tables absent, finite save still strict-JSON.
+2. `tests/m23_particles_panel_node_test.js` covered missing/numeric names but
+   not the reported non-object records (`null`, string, number) mixed with
+   valid entries.  Added a fourth check: exact rendered `data-pname` set
+   (only the two valid records), no failure banner, correct first selection,
+   and category counts excluding non-objects (`All categories (2)`,
+   `fire (1)`, `acid (1)`).
+3. `tests/restore_failure_harness.mjs` + its Python test drove only a
+   network rejection and an HTTP 500 whose body was `{}`, so the
+   `out.error` branch (200 with an explicit error body) was never executed
+   even though the commit claimed to exercise the restore failure paths.
+   Added a third harness scenario (HTTP 200, `{ok:false,error}`) and
+   assertions: one error toast containing the backend text, GET-only, graph
+   untouched.  Removing the `out.error` preference makes this assertion fail.
+4. Whitespace: `backend/quest_save_write.py` and
+   `tests/restore_failure_harness.mjs` had no trailing EOF newline
+   (introduced by 7fb3148 / the new file).  Restored.  The monolith guard's
+   line count for `quest_save_write.py` is unchanged at 169 (its counter
+   counts the unterminated last line as a line), so the ratchet is unaffected.
+
+### Proof (mutation, then restore)
+- Particle fix reverted: 4/22 checks fail, including the new non-object
+  check; fixed source: 22/22 pass.
+- Quest guard removed: 3/4 non-finite tests fail with `200 != 400` and an
+  `Infinity` store; guard restored: 4/4 pass.
+- `out.error` preference removed: the restore test fails on
+  `httpErrorBody: backend error text missing from toast`; restored: passes.
+
+### Verification
+- Targeted: `node tests/m23_particles_panel_node_test.js` -> 22/22;
+  `python3 -m unittest tests.test_r1_quest_save_nonfinite
+  tests.test_paket_ak_honest_failures` -> 14 tests OK.
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+  SUITE GREEN**: monolith guard OK (352 files, biggest 1211 pre-existing
+  CLI harness), `node --check` clean, all node tests pass, unittest
+  2246 OK (skipped=4, same count: no new test methods, assertions and one
+  new node check added), release gate PASS.
+- Ratchet: no source file grew (`quest_save_write.py` 169 = recorded,
+  `particles_panel.js` 423 = recorded); test files under `tests/` are
+  guard-excluded; no skip added/removed (4 active skips unchanged).
+- No UI string changed; all new comments/messages English.  Text-only: no
+  image/vision tool, no PNG/JPG opened.  No v0.3 / M6.x work; no
+  push/tag/release.  The pre-existing untracked `projects/default/spawns/`
+  was left untouched.
+- Committed on `experimental`: test/newline commit, then this docs entry.
