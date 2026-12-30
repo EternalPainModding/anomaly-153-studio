@@ -20,6 +20,7 @@ from moddb_zip_encoding import (  # noqa: E402
     encode_custom_ltx,
     encoding_failure,
 )
+from moddb_export_input import coerce_prior
 from path_security import (  # noqa: E402
     WriteTargetError,
     is_within,
@@ -38,7 +39,6 @@ from quest_logic_moddb_archive import (  # noqa: E402
     resolve_archive_entries,
     write_archive,
 )
-
 logger = logging.getLogger(__name__)
 
 def _service():
@@ -137,9 +137,9 @@ def build_moddb_addon_zip(payload: dict) -> dict:
         on_comp = single_qnode.get("on_complete") or "%=reward_random_money(4500:6000)%"
         on_fail = single_qnode.get("on_fail") or ""
         try:
-            prior = int(prior)
-        except (TypeError, ValueError):
-            prior = 25
+            prior = coerce_prior(prior)
+        except ValueError as exc:
+            return {"ok": False, "code": "INVALID_EXPORT_FIELD", "http_status": 400, "error": f"{exc}; nothing was exported"}
         compiled_ltx = (
             f"[{single_qid}]\n"
             f"icon = {sanitize_ltx_value(icon)}\n"
