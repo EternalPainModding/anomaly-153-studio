@@ -97,8 +97,8 @@ export function applyActiveProjectSnapshot(snapshot = {}, options = {}) {
 
   if (switched) {
     _switchEpoch += 1;
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("studio-project-switch", { detail: { projectId, generation } }));
   }
-
   window.activeStudioProjectId = projectId;
   if (generation !== null) {
     window.activeStudioProjectGeneration = generation;

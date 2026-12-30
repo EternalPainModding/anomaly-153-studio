@@ -5,7 +5,7 @@
 "use strict";
 
 import { createVfsLazyTree } from "./vfs_lazy_tree.js";
-
+import { initLtxProjectSwitch } from "./ltx_project_switch.js";
 // === TAB 3: LTX CONFIG EDITOR ===
 let ltxLazyTree = null;
 let currentLtxRel = '';
@@ -17,7 +17,6 @@ let ltxLoadToken = 0;
 let ltxDirty = false;
 let ltxSaveInFlight = false;
 let ltxLoadInFlight = false;
-
 function ensureLtxLazyTree() {
   const container = document.getElementById('ltxList');
   if (!container) return null;
@@ -31,7 +30,6 @@ function ensureLtxLazyTree() {
   }
   return ltxLazyTree;
 }
-
 async function searchLtxList() {
   // Latest search wins (kept on the function so the page-level function stays
   // self-contained when extracted for headless tests).
@@ -655,5 +653,7 @@ if (typeof window !== "undefined") {
   window.showLtxDiff = showLtxDiff;
   window.deleteLtxOverride = deleteLtxOverride;
   window.undoDeleteLtxOverride = undoDeleteLtxOverride;
+  window.setLtxLoadedForTesting = setLtxLoadedForTesting;
 }
+initLtxProjectSwitch({ isDirty: isLtxDirty, reload: (rel) => loadLtxFile(rel, { forceReload: true, skipDirtyPrompt: true }) });
 
