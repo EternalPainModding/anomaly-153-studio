@@ -188,22 +188,22 @@ narration) for optional demo clips; no video was recorded in this environment.
 
 ## Verification (fresh runs on the `experimental` tree, this round)
 
-- `python3 -m unittest discover -s tests` → **2216 tests ran, OK (skipped=4)**
+- `python3 -m unittest discover -s tests` → **2242 tests ran, OK (skipped=4)**
   (0 failed, 0 errors). This is the Python gate used here; `pytest` 9.2.0 is
   installed in this environment, but the suite and the release gate are
   unittest-based.
-- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (774 tracked files
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (782 tracked files
   verified; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
   umlauts, 0 emojis in frontend, credit verified). Windows release verification
   runs natively in GitHub Actions CI
   (`.github/workflows/windows-release-verify.yml`), not on this Linux machine.
 - `python3 cli/build_releases.py --check --linux-only --no-smoke` →
-  **[RELEASE CHECK PASS]** for the Linux archive (4.49 MB), built and verified
+  **[RELEASE CHECK PASS]** for the Linux archive (4.50 MB), built and verified
   in a temporary directory; no archive was written to `exports/releases`, no
   tag, no GitHub Release. A fresh smoke-enabled check
   (`python3 cli/build_releases.py --check --linux-only`, which runs the
   extracted server smoke test and the native GTK self-test when a display is
-  available) also passed on this tree (4.49 MB archive, extracted-server smoke
+  available) also passed on this tree (4.50 MB archive, extracted-server smoke
   test passed; a display and GTK3 + WebKit2 4.1 are present); `--no-smoke`
   skips that optional self-test by design.
 - `node --check frontend/*.js frontend/modules/*.js` → exit 0; runnable

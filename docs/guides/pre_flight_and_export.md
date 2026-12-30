@@ -66,7 +66,7 @@ Existing behavior:
 - `buildMo2Zip()` runs `/api/preflight` first.
 - Only if pre-flight passes does it POST to `/api/quests/export_mod` (`build_moddb_addon_zip`) and trigger a browser download of the produced archive.
 - The produced `.zip` contains `meta.ini` and `README_ModDB.txt`, built in a temp directory (never the real `exports/` folder in tests).
-- Failed pre-flight, `!res.ok`, and network failures are handled without crashing; no `ReferenceError` is thrown.
+- Failed pre-flight, `!res.ok`, and network failures are handled without crashing; no `ReferenceError` is thrown. Every terminal state rewrites the log and summary (`BUILD OK`, `BLOCKED`, `PARTIAL`, or `ERROR`), and empty or whitespace-only mod/archive names abort with `BLOCKED` before any fetch (MO2 checks the mod name before pre-flight).
 
 ## 4. Run Pre-Flight Spawn & Load Check
 

@@ -5921,3 +5921,33 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
   opened. No v0.3 / M6.x work; no push/tag/release.
 - Committed on `experimental`: code/test commit `830f24b`; this docs entry
   follows in a docs commit.
+
+## [2026-12-30] R1 release readiness (endless-v02-074-release) — completed
+
+- Ran `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+  SUITE GREEN**: monolith guard OK (352 files, biggest 1211), `node --check`
+  clean, all node tests pass, unittest **Ran 2242 OK (skipped=4)**, release
+  gate PASS (782 tracked files).
+- Ran `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]** (782 tracked
+  files; 0 bundled assets, 0 symlinks, 0 forbidden handles, 0 German umlauts,
+  0 frontend emojis, credit verified).
+- Ran `python3 cli/build_releases.py --check --linux-only` twice (smoke
+  enabled) -> **[RELEASE CHECK PASS]**, Linux archive 4.50 MB, extracted-server
+  smoke passed; no archive in `exports/releases`, no tag/release.
+- Ran `node tests/m51_responsive_matrix.mjs` -> **ok: true, failures: 0 (7/7)**
+  across 1280x720–5120x1440 (including 21:9/32:9), live WebGL, zero
+  page/console/HTTP errors, no horizontal overflow.
+- Ran `/home/nils/.local/bin/studio-browser-check` -> **ok: true**, six core
+  tabs clickable, live WebGL, 0 page/console/HTTP errors.
+- Docs: refreshed stale counts in `docs/RELEASE_NOTES_v0.2.md` and
+  `docs/guides/REVIEW_M5.4.md` (2216 / 774 / 4.49 MB -> 2242 / 782 / 4.50 MB)
+  and recorded the 072 honest export states/empty-input validation in
+  `docs/guides/pre_flight_and_export.md`. Re-checked `docs/guides/*.md`: 10
+  Markdown files, English only (no German umlauts/sharp s, no Cyrillic/other
+  script prose), all internal `.md` links resolve.
+- No failure or regression found; no source change needed this round
+  (docs-only). Text-only; no PNG/JPG opened and no image/vision tool called.
+- No v0.3 / M6.x work; no push/tag/release; no archive written. Ratchet: no
+  source file changed/grew; release-note/report edits line-neutral; the
+  inbox/progress log entries are appended as the round's evidence.
+- Committed on `experimental`.
