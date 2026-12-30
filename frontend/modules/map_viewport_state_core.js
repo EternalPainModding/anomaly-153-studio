@@ -91,8 +91,8 @@ export function getSpawnOgfGroup() { return spawnOgfGroup; }
 export function setSpawnOgfGroup(v) { spawnOgfGroup = v; }
 export function getPatrolGroup() { return patrolGroup; }
 export function setPatrolGroup(v) { patrolGroup = v; }
-export function getEditorMode() { return editorMode; }
-export function setEditorMode(v) { editorMode = v; }
+export function getEditorMode() { return (typeof window !== "undefined" && typeof window.editorMode === "string") ? window.editorMode : editorMode; } // window.editorMode is what the gizmo/toolbar write; the pointer handlers must not read a stale local copy.
+export function setEditorMode(v) { editorMode = v; if (typeof window !== "undefined") window.editorMode = v; }
 export function getPointerDownPos() { return pointerDownPos; }
 export function setPointerDownPos(v) { pointerDownPos = v; }
 export function getSpawnOgfLoadedCount() { return spawnOgfLoadedCount; }
