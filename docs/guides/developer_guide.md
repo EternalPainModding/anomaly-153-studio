@@ -110,7 +110,7 @@ and the maintenance checklist. Rules for every guide:
   a "What is NOT in this build" section when the workflow has limits.
 - Cross-link related guides instead of duplicating API/backend detail; keep the
   API table in the guide that owns the surface.
-- Before committing, run the milestone check: at least 8 Markdown files in
-  `docs/guides/` and no German umlauts in that directory.
+- Before committing, run the milestone check: between 8 and 12 Markdown
+  files in `docs/guides/` and no German umlauts in that directory.
 - Do not touch `projects/`, `exports/`, `addons_input/`, `.studio_cache/`; do
   not push, create tags or publish releases without explicit approval.
