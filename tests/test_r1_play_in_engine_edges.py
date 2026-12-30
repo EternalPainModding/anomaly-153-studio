@@ -195,6 +195,38 @@ class TestR1PlayInEngineEdges(unittest.TestCase):
         self.assertEqual(data.get("command"), "")
         self.assertEqual(data.get("binary_path"), "")
 
+    def test_route_unresolvable_mo2_body_path_returns_400_not_500(self):
+        # A body-supplied ~user for a nonexistent account used to raise
+        # RuntimeError in _resolve_mo2_dir -> HTTP 500.
+        status, _ctype, payload = self._route_post({
+            "level": "l01_escape", "launch_mode": "mo2",
+            "mo2_path": "~no_such_user_xyz/mo2", "launch": False,
+            "position": [1, 2, 3],
+        })
+        data = json.loads(payload)
+        self.assertEqual(status, 400, (status, payload))
+        self.assertFalse(data["ok"])
+        self.assertEqual(data.get("code"), "INVALID_PATH")
+        self.assertIn("no_such_user_xyz", data["error"])
+        self.assertEqual(self.popen_calls, [])
+
+    def test_unresolvable_configured_anomaly_path_is_rejected(self):
+        # Same class via settings: the configured anomaly_path with an
+        # unknown ~user must be a clean refusal, not a 500.
+        old = settings_service.load_settings
+        settings_service.load_settings = lambda: {
+            "anomaly_path": "~no_such_user_xyz/anomaly",
+            "mo2_path": str(self.mo2),
+            "active_project": "default",
+        }
+        self.addCleanup(setattr, settings_service, "load_settings", old)
+        out = self._run({"level": "l01_escape", "launch_mode": "mo2",
+                         "launch": False, "position": [1, 2, 3]})
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["code"], "INVALID_PATH")
+        self.assertIn("no_such_user_xyz", out["error"])
+        self.assertEqual(self.popen_calls, [])
+
     # -- 2. MO2 missing exe must not fall back to a direct launch -------
     def _remove_mo2_exe(self):
         (self.mo2 / "ModOrganizer.exe").unlink()

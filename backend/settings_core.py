@@ -12,7 +12,7 @@ import logging
 from pathlib import Path
 from typing import Any, Callable, Dict
 
-from path_security import is_system_path
+from path_security import is_system_path, path_is_resolvable
 
 logger = logging.getLogger("settings_service")
 
@@ -166,23 +166,23 @@ def save_settings_impl(
     ):
         if k in updates and updates[k] is not None:
             current[k] = updates[k]
-    if current.get("anomaly_path"):
-        current["anomaly_path"] = normalize_anomaly_root(str(current["anomaly_path"]))
-    # Configured paths become deploy/write targets later: never let a
-    # settings payload point them into a system directory.
-    for key in ("anomaly_path", "mo2_path", "addons_input_path",
-                "mods_output_path"):
+    path_keys = ("anomaly_path", "mo2_path", "addons_input_path",
+                 "mods_output_path")
+    for key in path_keys:
         value = str(current.get(key) or "").strip()
-        if value and is_system_path(value):
+        if not value:
+            continue
+        if not path_is_resolvable(value):
+            return {"ok": False, "code": "INVALID_PATH",
+                    "error": f"{key} is not a valid path: {value}",
+                    "settings": current}
+        if is_system_path(value):
             return {"ok": False, "code": "WRITE_TARGET_REJECTED",
                     "error": f"Refusing {key} inside a system directory: {value}",
                     "settings": current}
-    # No auto-detect refill here (B18): load_settings() already
-    # pre-fills a detected path when none was ever saved, so an empty
-    # anomaly_path at this point means the user explicitly cleared it
-    # (or nothing was detected).  Refilling would undo the clearing on
-    # any unrelated save (e.g. switching projects).  Explicit
-    # auto_detect above remains available.
+    if current.get("anomaly_path"):
+        current["anomaly_path"] = normalize_anomaly_root(str(current["anomaly_path"]))
+    # No auto-detect refill (B18): empty anomaly_path means the user cleared it.
     if current.get("anomaly_path"):
         current["first_run_completed"] = True
     if current.get("language") not in ("en", "ru"):
