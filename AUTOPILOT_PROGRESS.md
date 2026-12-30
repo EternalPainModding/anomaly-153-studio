@@ -5800,11 +5800,11 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
   tests), unittest **Ran 2242 OK (skipped=4)** (previous 2237; +5 new test
   methods), release gate PASS.
 - Ratchet: no backend/frontend source file grew; changed service file
-  386 = baseline 386; no new source file (test under `tests/`,
+  385 <= baseline 386; no new source file (test under `tests/`,
   guard-excluded).  No skip added/removed.  No frontend/UI string
   changes; all docs/strings English.  Text-only; no image/vision tool.
   No v0.3 / M6.x work; no push/tag/release.
-- Committed on `experimental`: code/test commit `d71bd38`; this docs entry
-  follows in a docs commit.  The pre-existing untracked
-  `projects/default/spawns/` was left untouched.
+- Committed on `experimental`: code/test commit `d71bd38`, unused-import
+  cleanup `9af056c`; this docs entry follows in a docs commit.  The
+  pre-existing untracked `projects/default/spawns/` was left untouched.
 - Report: `/media/Main/autopilot-jobs/reports/endless-v02-070-bughunt-r1.md`.

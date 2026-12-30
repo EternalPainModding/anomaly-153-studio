@@ -286,8 +286,8 @@ showed no regression. One real defect was found in the save path touched by
   3 failed / 2 passed; post-fix 5/5 pass; related 41 tests green;
   `verify_full_state.sh` FULL STATE SUITE GREEN (2242 tests, skipped=4;
   monolith guard OK; release gate PASS).  No source file grew
-  (`dialog_dxml_service.py` 386 = baseline 386); test under `tests/`
+  (`dialog_dxml_service.py` 385 <= baseline 386); test under `tests/`
   (guard-excluded).  No UI strings; text-only; no v0.3/M6.x; no
-  push/tag/release.  Committed on `experimental` as `d71bd38` (code/test),
-  followed by a docs commit.  Report:
+  push/tag/release.  Committed on `experimental` as `d71bd38` (code/test)
+  + `9af056c` (unused-import cleanup), followed by a docs commit.  Report:
   `/media/Main/autopilot-jobs/reports/endless-v02-070-bughunt-r1.md`.
