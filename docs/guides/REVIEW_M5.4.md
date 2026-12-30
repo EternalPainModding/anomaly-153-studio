@@ -224,7 +224,7 @@ The release-readiness gate was re-run on the current tree:
 
 - `python3 -m unittest discover -s tests` -> **Ran 2198 tests, OK
   (skipped=4)** (0 failed, 0 errors).
-- `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 756 tracked
+- `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 757 tracked
   files (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
   umlauts, 0 emojis in frontend, EternalPain credit verified).
 - `python3 cli/build_releases.py --check --linux-only` (smoke enabled) ->
@@ -240,7 +240,7 @@ The release-readiness gate was re-run on the current tree:
 - `docs/guides` re-checked: 10 Markdown files (8 guides + README + this
   report), English only (no German umlauts/sharp s, no Cyrillic/other script
   prose), all internal `.md` links resolve; `docs/RELEASE_NOTES_v0.2.md`
-  counts updated to this run (2198 / 756 / 4.47 MB) and its guide list now
+  counts updated to this run (2198 / 757 / 4.47 MB) and its guide list now
   names `REVIEW_M5.4.md` as the audit report.
 - No push, tag, or GitHub Release was created.
 

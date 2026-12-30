@@ -192,7 +192,7 @@ narration) for optional demo clips; no video was recorded in this environment.
   (0 failed, 0 errors). This is the Python gate used here; `pytest` 9.2.0 is
   installed in this environment, but the suite and the release gate are
   unittest-based.
-- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (756 tracked files
+- `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (757 tracked files
   verified; 0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German
   umlauts, 0 emojis in frontend, credit verified). Windows release verification
   runs natively in GitHub Actions CI
