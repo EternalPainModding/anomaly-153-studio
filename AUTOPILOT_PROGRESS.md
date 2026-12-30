@@ -6212,3 +6212,74 @@ the new checks fail, and restoring them made them pass again).
   push/tag/release.  The pre-existing untracked `projects/default/spawns/`
   was left untouched.
 - Committed on `experimental`: test/newline commit, then this docs entry.
+
+## [2026-12-30] Round R1 fallback audit of the last five commits (endless-v02-084-inbox) — completed
+
+### Scope
+All inbox items were `[x]`, so the milestone fallback audited the five most
+recent commits on `experimental`: `f7f16a5` (particle panel malformed
+catalog entries), `b7b43ad` (docs record for 081), `6f6faa3` (test-fidelity
+strengthening + EOF newlines), `2b2ee22` (docs record for 082), and
+`46ad45a` (do not probe an unmounted default LTX on World bootstrap).
+Hunted for regressions, incomplete wiring and tests that do not assert real
+behaviour.  The particle and quest/test fixes re-verified green (22/22
+particle node, 5/5 LTX helper node, full suite).  One real wiring gap was
+found in `46ad45a`: the fix was proven only through the extracted pure
+helper, while the World bootstrap still re-ran `ltxMatches.includes(
+defaultLtx)` after the helper had already guaranteed membership, and no
+committed test drove the real bootstrap with a mount lacking the canonical
+file (the old 404 / misleading-empty state could return unnoticed).
+
+### Findings and fixes
+1. `frontend/modules/map_viewport_bootstrap.js` re-checked the helper result
+   with `ltxMatches.includes(defaultLtx)` instead of treating the helper's
+   return value as authoritative.  Replaced with `if (defaultLtx)`; the
+   helper still returns `""` when no w_ak74.ltx is mounted, so the hardcoded
+   probe is impossible.  No line-count growth (250 = current; baseline 258).
+2. `frontend/modules/ltx_default_selection.js` (new in 46ad45a) had no
+   trailing EOF newline; the 6f6faa3 newline sweep missed it.  Restored.
+3. Added `tests/m84_ltx_bootstrap_wiring_e2e.mjs` (14 checks), a real-browser
+   E2E that drives the bootstrap through the actual `/api/ltx_list` and
+   `/api/ltx/<path>` endpoints with route interception: no w_ak74 in mount →
+   no request and honest empty state; canonical mounted → loaded (200,
+   editor content, title); only a non-canonical w_ak74.ltx mounted → fallback
+   loaded and canonical not probed.
+4. Updated the stale static assertion in
+   `tests/test_level_geometry_cache.py` that pinned the redundant
+   `ltxMatches.includes(defaultLtx)` string; it now pins
+   `selectDefaultLtx(ltxMatches`, `if (defaultLtx) {`, and the absence of the
+   hardcoded `/api/ltx/...defaultLtx` probe.  File kept at 214 lines (no
+   growth).
+
+### Proof (mutation, then restore)
+- Helper mutated to `return preferred || found || ""` (always canonical even
+  when unmounted): the new E2E fails — the negative scenario no longer
+  reaches the honest empty state (timeout / unexpected canonical probe).
+  Helper restored: E2E 14/14 PASS, exit 0.
+
+### Verification
+- `node tests/m84_ltx_bootstrap_wiring_e2e.mjs` → 14/14 PASS,
+  `M84_LTX_BOOTSTRAP_WIRING_PASS`, exit 0.
+- `node --check` clean on `map_viewport_bootstrap.js`,
+  `ltx_default_selection.js`, and the E2E.
+- Targeted: `python3 -m unittest discover -s tests -p
+  'test_level_geometry_cache.py'` → 17/17 OK; `r1_world_wiring_e2e` 0
+  failures; particle 22/22; LTX helper 5/5.
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` → **FULL STATE
+  SUITE GREEN**: monolith guard OK (353 files, biggest 1211 pre-existing
+  CLI harness), `node --check` clean, all node tests pass, unittest
+  **Ran 2246 OK (skipped=4)**, release gate PASS.
+- `/home/nils/.local/bin/studio-browser-check` → ok, six tabs clickable,
+  0 page/console/HTTP errors.
+- `node tests/m51_responsive_matrix.mjs` → ok: true, failures: 0 (7/7)
+  across 1280x720–5120x1440 (21:9/32:9 included), live WebGL, zero
+  page/console/HTTP errors.
+- Ratchet: no source file grew (`map_viewport_bootstrap.js` 250 = current,
+  `ltx_default_selection.js` new/under the 450 new-file cap,
+  `test_level_geometry_cache.py` 214 = original, new E2E under `tests/`
+  guard-excluded and 172 lines); no skip added/removed (4 active skips
+  unchanged).  No UI string changed; all comments/messages English.
+  Text-only: no image/vision tool, no PNG/JPG opened.
+- No v0.3 / M6.x work; no push/tag/release.  The pre-existing untracked
+  `projects/default/spawns/` was left untouched.
+- Committed on `experimental`: code/test commit, then this docs entry.
