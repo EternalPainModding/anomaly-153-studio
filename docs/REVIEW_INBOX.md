@@ -291,3 +291,36 @@ showed no regression. One real defect was found in the save path touched by
   push/tag/release.  Committed on `experimental` as `d71bd38` (code/test)
   + `9af056c` (unused-import cleanup), followed by a docs commit.  Report:
   `/media/Main/autopilot-jobs/reports/endless-v02-070-bughunt-r1.md`.
+
+
+## 2026-12-30 — R1 fallback audit of the last five commits (endless-v02-072-ux)
+
+All prior items were `[x]`, so the fallback audited the five most recent
+commits (`3f54447`, `8051f54`, `ca393a1`, `9af056c`, `afe91f3`). The docs
+commits and the unused-import cleanup were clean. One real regression was
+found in `8051f54` and fixed:
+
+- [x] **P1 — Empty MO2 version/author fields lost their defaults after the
+  trim refactor** — **FIXED.**
+  - `frontend/modules/export_workflow.js` (`buildMo2Zip`) read the version/
+    author through `readTrim(id, default)`. `readTrim` returns the default
+    only when the input is missing/non-string, so an empty or whitespace
+    version/author was now sent as `""` while the UI still named the archive
+    with `version || '1.0.0'`; the pre-8051f54 code used `||` and defaulted.
+  - Fix: `readTrim('packMo2Version') || '1.0.0'` and
+    `readTrim('packMo2Author') || 'EternalPain / Anomaly Studio 1.5.3'`
+    (still trims the values; defaults restored).
+  - Regression test: `tests/m35_mo2_zip_build_node_test.js` now sets a
+    whitespace version and empty author, asserts the
+    `/api/quests/export_mod` payload carries `version: "1.0.0"` and the
+    default author and that the UI/archive name stays `_v1.0.0`.
+    Pre-fix: 9 passed, 1 failed; post-fix: 10 passed, 0 failed
+    (`MO2_ZIP_BUILD_NODE_TESTS_PASS 10`).
+  - Verified: `node --check frontend/modules/export_workflow.js` clean;
+    `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+    **FULL STATE SUITE GREEN** (monolith guard OK, all node tests, unittest
+    **Ran 2242 OK (skipped=4)**, release gate PASS); `studio-browser-check`
+    → `ok: true`, 6 tabs, 0 page/console/HTTP errors. No source growth
+    (`export_workflow.js` 281 lines); test under `tests/` (guard-excluded).
+    No UI string changes; English only; text-only, no image/vision tool.
+    No v0.3 / M6.x; no push/tag/release. Committed on `experimental`.
