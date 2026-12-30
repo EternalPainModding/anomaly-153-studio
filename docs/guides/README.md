@@ -29,8 +29,8 @@ findings), not a user guide.
 3. Numbered step-by-step actions with exact control labels and expected results.
 4. A "What is NOT in this build" section when the workflow has limits.
 5. Cross-link related guides instead of duplicating API/backend detail.
-6. At least 8 Markdown files in this directory and no German umlauts in any
-   guide before committing (the milestone check).
+6. Between 8 and 12 Markdown files in this directory and no German umlauts in
+   any guide before committing (the milestone check).
 7. Do not touch `projects/`, `exports/`, `addons_input/`, `.studio_cache/`;
    do not push, tag or publish releases without explicit approval.
 
