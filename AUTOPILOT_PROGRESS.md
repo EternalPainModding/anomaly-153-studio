@@ -5247,3 +5247,92 @@ Ratchet: `quest_logic_loadscreen_write.py` 164→155 (shrank), new module 106
 (<=450), `quest_graph_inspector_tips.js` 134 (unchanged), new test file under
 `tests/` (guard-excluded); no existing source file grew. No push/tag/release,
 no v0.3/M6.x. Commit on `experimental`.
+
+## [2026-12-30] Round R1 (endless-v02-065-testshonesty — R1: Kill fake-green tests) — completed
+
+Scan (before any edit), exact task commands:
+- `grep -rn "unittest.skip\|skipIf" tests --include=*.py` -> 69 markers; all but
+  two are environment guards (`shutil.which("node")`, `os.name` posix/nt,
+  Pillow, cform packers). The two unconditional skips
+  (`test_paket_an_honest_stale_state.py:52`,
+  `test_paket_as_corrupt_indexes.py:217`) are still justified:
+  `frontend/modules/pie_ai.js` and `pie_audio.js` do not exist and are not
+  referenced by index.html (verified), so the v0.2 UI-cut reason stands. No
+  skip added or removed.
+- Always-true asserts (`assertTrue(True)`, `assertEqual(x, x)`) -> none in
+  Python or Node.
+- Async scan: every Python `async def test_*` contains an `await` (0 without);
+  the three Node files with `async` but no `await` do purely synchronous work
+  (the harness awaits the check anyway), so no async work is left un-awaited.
+- Bare `except: pass` swallows: only narrow cleanup/retry/expected-parse
+  handlers (FileNotFoundError in a retry loop, OSError cleanup, SpawnParseError,
+  JSON decode in HTTP helpers). The HTTP helpers wrap only `json.loads`, not
+  the request under test, so a request failure cannot produce a false pass.
+- Wide mocks of the subject under test: none found that replace the logic being
+  asserted.
+
+Weakest test file (testshonesty rules): `tests/test_m32_collapsed_multi_edit.py`
+was 35 lines / 1 test / 0 executed behaviours. It only regexed
+`frontend/modules/placement_bar.js` and `placement_group_ops.js` for the
+multi-edit markup and the array-id string. No executed test covered the
+multi-edit command logic anywhere, so a broken guard passed.
+
+Exact breakage used as proof (one line each; source restored byte-identical
+via `git checkout --` afterwards, `git diff` clean):
+1. `frontend/modules/placement_group_ops.js:92`
+   `if (((angle % 360) + 360) % 360 === 0) {` -> `if (false) {`
+   Old test: 1/1 OK (exit 0). New executed suite: 11 passed / 1 failed —
+   `rotate(360) should refuse` (exit 1).
+2. `frontend/modules/placement_group_ops.js:291`
+   `if (!Number.isInteger(count) || count < 1 || count > 100) {` ->
+   `if (count < 1 || count > 100) {`
+   Old test: 1/1 OK. New suite: 10 passed / 2 failed — `array("2.5")` and
+   `array("-1")` accepted (NaN slips the range checks).
+
+Change (test strengthening only; no source behaviour changed):
+| File | Before | After | Owns |
+|------|--------|-------|------|
+| `tests/test_m32_collapsed_multi_edit.py` | 35 lines, 1 test, 0 executed (100% source greps) | 104 lines, 3 tests (2 tightened markup + 1 executed Node harness), 12 executed checks | collapsed multi-edit markup + command logic |
+| `tests/m32_collapsed_multi_edit_node_test.js` | absent | 300 lines, 12 executed checks driving the real `placement_group_ops.js` under Node with a stub DOM | move/rotate/align/distribute/duplicate/array payloads, arity, integer/full-turn/zero-step validation, selection sync, honest refusals |
+
+New executed coverage (real module, no source greps):
+- Move posts `group_move` with the delta, syncs response objects, records
+  history; refuses non-numeric / 0-0-0 deltas.
+- Rotate posts `group_rotate` with the parsed angle; refuses full turns
+  (360/720) and non-numbers.
+- Align needs 2 ids and posts axis+mode; Distribute needs 3 and posts axis.
+- Duplicate posts `group_duplicate` with the copy offset and selects the copies.
+- Array rejects non-integer/blank counts (2.5/3.0/1e2/blank/-1/0/101) and a
+  zero step; accepts 1..100 and posts `group_array` with the step.
+- Backend refusal is honest: no optimistic mutation, no history entry, toast
+  carries the backend error.
+
+The markup test was tightened too: every rendered control lives inside the
+collapsed `<details>`, it has no `open` attribute, ids inside the block are
+unique, and the ops module really reads `inpPlacedArrayCount`/posts
+`group_array`.
+
+Note (not changed, flagged for a UI-fix round): the array count input/button
+ids are referenced by the ops/list modules but have no element in the current
+markup; the executed test drives the ops module with a stub DOM that provides
+them, so it covers command logic, not that missing control. Fixing it would be
+a source change/growth outside this test-honesty milestone (monolith ratchet),
+so it is recorded here rather than patched.
+
+### Verification
+- `python3 -m py_compile` clean on the touched test; `node --check` clean.
+- `node tests/m32_collapsed_multi_edit_node_test.js` -> 12 passed, 0 failed.
+- Break 1: old 1/1 OK, new 11 passed/1 failed. Break 2: old 1/1 OK, new
+  10 passed/2 failed. Source restored -> new 12/12, old 3/3 OK.
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+  GREEN**: monolith guard OK (351 files, biggest 1211 pre-existing CLI
+  harness), `node --check` clean, all node tests pass (the two "Failed to
+  load ..." lines are intentional honest-degradation outputs), unittest
+  **Ran 2218 OK (skipped=4)** (previous baseline 2216; +2 test methods),
+  release gate PASS.
+
+Ratchet: no backend/frontend source file changed or grown (subject restored
+byte-identical); new test files live under `tests/` (guard-excluded) and the
+Node test is 300 lines (<=450 and guard-excluded). No skip added or removed.
+No push/tag/release, no v0.3/M6.x. Committed on `experimental` as `ebdfda7`
+(tests); this entry follows in a docs commit.
