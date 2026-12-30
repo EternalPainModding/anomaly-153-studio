@@ -127,7 +127,7 @@ def generate_lua_script_impl(
     def _num(value: Any, default: float = 0.0) -> float:
         try:
             v = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return default
         return v if math.isfinite(v) else default
 
@@ -182,7 +182,7 @@ def generate_lua_script_impl(
         else:
             try:
                 scale_val = float(raw_scale)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 scale_val = None
             if scale_val is not None and not math.isfinite(scale_val):
                 scale_val = None

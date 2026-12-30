@@ -4828,3 +4828,22 @@ Tests / verification:
   (tests/m23_map_viewport_spawn_categories_node_test.js,
   tests/test_m32_marker_category_visibility.py) were present before this
   milestone and are not in this commit.
+
+## [2026-12-30] Round R1 (endless-v02-048-bughunt — R1: Hunt more bugs) — completed
+
+**Subsystem:** project Lua 3D spawn-script generation (`backend/project_lua.py`), reached through `POST /api/projects/generate_lua_spawns` and the Lua preview in `GET /api/projects` (different subsystem from the previous placement/import hunts).
+
+### Genuine bug found (proved failing first)
+A project autosave (or in-memory autosave state) containing a JSON integer too large for a float — e.g. `10**400` in a placed object's `x`/`y`/`z`/`lvid`/`gvid`/`scale` — is valid JSON but `float()` raises `OverflowError`. `generate_lua_script_impl` caught only `TypeError`/`ValueError` in `_num()` and in the scale branch, so generation crashed. Before the fix, the new regression test failed with exactly:
+- `POST /api/projects/generate_lua_spawns` -> **500** `BACKEND_POST_ERROR ... (OverflowError: int too large to convert to float)` (in-memory state);
+- `GET /api/projects` -> **500** `BACKEND_GET_ERROR ... (OverflowError: int too large to convert to float)` (on-disk autosave preview).
+
+Both are user-facing: the project list and the "generate spawns" action could be taken down by one huge number in the active project's autosave, and `/api/projects/save` regenerates the Lua from the same state.
+
+Fix (no file growth; monolith ratchet 285 -> 285):
+- `backend/project_lua.py`: `_num()` and the scale conversion now catch `OverflowError` too, so an out-of-float-range integer falls back to the same 0.0 / "not exported" path already used for NaN/inf coordinates and scales. The script is still generated and returned; `scale_not_exported`/warnings report the huge scale as before.
+
+Tests: new `tests/test_r1_project_lua_huge_number.py` (148 lines, 2 tests) reproduces both 500s before the fix and passes 2/2 after; a 296-case adversarial fuzz (huge ints ±, 1e308, NaN/±inf, numeric strings, bools, null, nested lists/dicts in every numeric field, plus non-dict/empty/corrupt states) completes with no uncaught exceptions. Targeted suites (lua generation, project input edges, autosave project field, unified project state, export service) pass; full `python3 -m unittest discover -s tests` -> **Ran 2197 OK (skipped=4)**, 0 failed; `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE GREEN** (monolith guard OK 344 files, node --check clean, all node tests pass, unittest 2197 OK, release gate PASS).
+
+### Commit
+Committed on `experimental` with only the fix, the new regression test and this progress entry (same line count as before the fix; no new source file over 450 lines; tests excluded from the guard). The two pre-existing dirty test files (`tests/m23_map_viewport_spawn_categories_node_test.js`, `tests/test_m32_marker_category_visibility.py`) were present before this milestone and are not in this commit. No frontend/UI changes; no screenshot/vision tool; no v0.3 / M6.x work; no push/tag/release.
