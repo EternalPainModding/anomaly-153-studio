@@ -5114,3 +5114,71 @@ target only if a file crosses ~700/900.
   untouched.  Next eligible targets (all below ~700): frontend
   quest_graph_events.js 684, ltx_editor_tab.js 659, map_viewport_render.js 620,
   eden_editor.js 560, payload_decode.js 538; backend spawn_data_service.py 668.
+
+## [2026-12-30] Round R1 (endless-v02-061-ux — R1: End-to-end workflow polish) — Loadscreen Tips workflow + 3D World nav responsiveness
+
+Workflow audited end-to-end: Tab 5 "Quests & Dialogs" → Loadscreen Tips subtab (list → inspect → edit → POST /api/save_loadscreen_tip → list/sidebar refresh), plus the 3D World tab navigation path exposed by the official browser check.
+
+### Real gaps found and fixed
+
+1. Loadscreen Tips save had no client-side validation or duplicate guard (`frontend/modules/quest_graph_inspector_tips.js`):
+   - Saving under an id owned by a DIFFERENT tip overwrote that tip in
+     `ui_st_loadscreen.xml` / `loadscreen_custom.json` but the in-memory list
+     kept the old text (the edited object was not re-pushed), desyncing list
+     and file.
+   - Empty id or empty ENG+RUS was sent to the backend instead of being blocked.
+   - The Save button could be double-submitted (no in-flight guard).
+   Fix: validate id/text (mirrors backend `prepare_tip`), block a different
+   tip's id with a clear message, disable/label the button while saving and
+   re-enable in `finally`, keep the success path idempotent.
+
+2. "+ New Loadscreen Tip" used the list LENGTH + 1, so after deleting/renaming
+   the highest tip it proposed an existing id (e.g. `ls_tip_3` after
+   `ls_tip_3` was deleted) and would overwrite it. Fixed with
+   `nextLoadscreenTipId()` = max numeric suffix + 1 (exported; wired into
+   `quest_graph_events.js` with line-neutral import/statement changes).
+
+3. The 3D World tab froze the main thread under software WebGL and the official
+   browser check could not click tabs 3-6 after opening World. Root causes:
+   - the animate loop re-rendered the full scene every frame even when idle;
+   - the map level was loaded at startup even on the default Quests tab;
+   - `frontend/studio_redesign.js` re-dispatches a resize every ~500ms and the
+     render loop treated every resize as dirty, forcing a slow render (resize
+     storm).
+   Fix: new `frontend/modules/map_viewport_render_loop.js` schedules renders on
+   dirty/interaction only (controls change, pointer hover/down/up, fly keys,
+   store selection/mapSpawn, level/resize, tab activation) and ignores
+   same-size resizes; the map level loads lazily on the World tab switch
+   (`map_viewport_bootstrap.js`; `?tab=map` / `?level=` / active map tab still
+   preload); the animate loop calls `window.mapRenderFrame` with a direct-render
+   fallback.
+
+### Tests added
+- `tests/r1_loadscreen_tips_validation_node_test.js` (7 checks): max-based next
+  id, new-tip collision after deleting the highest id, duplicate-id block before
+  any request, empty id/text block, unique-id save + single list entry, unchanged
+  id allowed, button re-enabled after failure. Break-proven: on the pre-fix code
+  4 checks fail; on the fixed code 7/7 pass.
+- `tests/r1_map_render_loop_node_test.js` (2 checks): dirty-once/idle-skip,
+  reactions to hover/controls/store/real resize/interaction, same-size resize
+  ignored, inactive tab silent + render on return.
+
+### Verification
+- New suites pass; `m23_quest_subtab` 9/9, `m37` quest goodwill 14/14,
+  `m40` export workflow 22/22, `r1_world_wiring_e2e` 0 failures,
+  `m51_responsive_matrix` failures 0 across 720p→32:9 (LTX + quest validation
+  green, 3D World loads).
+- `/home/nils/.local/bin/studio-browser-check` -> **ok: true**, clickedTabs
+  1-6, 0 page/console/HTTP errors (previously red: tabs 3-6 "element is not
+  stable" after World; fixed by the idle render loop + lazy level load).
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+  GREEN**: monolith guard OK (350 files, biggest 1211 pre-existing CLI harness),
+  `node --check` clean, all node tests pass (the two "Failed to load ..." lines
+  are intentional honest-degradation outputs), unittest 2211 OK (skipped=4),
+  release gate PASS.
+
+Ratchet: no existing source file grew (bootstrap 258->257, init 519->519,
+events 684->684, tips 134->134); new module 109 (<=450); new tests under
+`tests/` (guard-excluded). Pre-existing untracked `projects/default/spawns/`
+left untouched. No v0.3 / M6.x work; no push/tag/release. Committed on
+`experimental` as `804f289` (code+tests), followed by this docs entry.
