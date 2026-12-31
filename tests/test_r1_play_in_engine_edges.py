@@ -25,7 +25,10 @@ Genuine bugs pinned here (all reproduced before the fix):
 All filesystem state lives in temp dirs; the real Studio tree, settings
 file and any game installation are never touched.  subprocess.Popen is
 patched so a test can prove whether a launch was attempted without
-running a game.
+running a game.  Runner availability is injected for the launch tests so
+they are deterministic on CI images that do not have wine/umu-run/
+PortProton installed; the "no runner" case asserts the honest failure
+instead of requiring a host to have one.
 """
 import copy
 import json
@@ -144,16 +147,99 @@ class TestR1PlayInEngineEdges(unittest.TestCase):
              / "studio_play_here.ltx").exists(),
             "invalid launch flag must not deploy the teleport hook")
 
-    def test_real_boolean_true_still_launches(self):
+    def _launch_body(self, flag):
+        return {
+            "level": "l01_escape",
+            "launch_mode": "direct",
+            "launch": flag,
+            "position": [1, 2, 3],
+        }
+
+    def _fake_runner_available(self, exe, extra_args,
+                               preferred_runner="auto", *, is_mo2=False):
+        # A host that has a working Windows runner (Windows native, or Linux
+        # with wine/umu-run/PortProton).  The command uses a fake token on
+        # purpose: subprocess.Popen is mocked in setUp, so nothing is executed
+        # and the test needs no executable fake binary or local runner.  The
+        # temp Anomaly .exe is only a path the launcher resolves.
+        return ("fake-runner",
+                ["fake-runner", str(exe)] + list(extra_args), True)
+
+    def _fake_runner_unavailable(self, exe, extra_args,
+                                 preferred_runner="auto", *, is_mo2=False):
+        # Exactly what play_in_engine_runner._resolve_windows_exe_runner
+        # returns on a clean Linux CI runner when no wine/umu-run/PortProton
+        # is installed: a plan is built, but the runner is unavailable, so
+        # the launcher must not claim a launch it did not attempt.
+        return ("wine", ["wine", str(exe)] + list(extra_args), False)
+
+    def test_real_boolean_true_launches_when_runner_available(self):
+        # Contract: a real boolean True/1 must actually attempt the spawn and
+        # report launched=True/pid when the launcher has a usable runner.
+        # The runner is injected so this holds on any CI image (including a
+        # bare Linux runner without wine) instead of depending on host tools.
         for flag in (True, 1):
             with self.subTest(launch=flag):
                 self.popen_calls.clear()
-                out = self._run({
-                    "level": "l01_escape", "launch_mode": "direct",
-                    "launch": flag, "position": [1, 2, 3],
-                })
+                with mock.patch.object(
+                        play_in_engine, "_resolve_windows_exe_runner",
+                        side_effect=self._fake_runner_available):
+                    out = self._run(self._launch_body(flag))
                 self.assertTrue(out["launched"], out)
+                self.assertIsNone(out["launch_error"], out)
+                self.assertIsNotNone(out["pid"], out)
+                self.assertEqual(out["runner"], "fake-runner", out)
                 self.assertEqual(len(self.popen_calls), 1, out)
+                cmd, kwargs = self.popen_calls[0]
+                self.assertEqual(
+                    cmd,
+                    ["fake-runner",
+                     str(self.anomaly / "bin" / "AnomalyDX11AVX.exe"),
+                     "-dbg", "-start",
+                     "server(all/single/alife/new)",
+                     "client(localhost)"], out)
+                self.assertEqual(kwargs.get("cwd"), str(self.anomaly), out)
+                self.assertEqual(
+                    out["binary_path"],
+                    str(self.anomaly / "bin" / "AnomalyDX11AVX.exe"), out)
+                self.assertIn("AnomalyDX11AVX.exe", out["command"], out)
+                for token in ("-dbg", "-start",
+                              "server(all/single/alife/new)",
+                              "client(localhost)"):
+                    self.assertIn(token, out["command"], out)
+
+    def test_real_boolean_true_reports_not_launched_without_runner(self):
+        # Regression for the CI red: a clean Linux runner has no
+        # wine/umu-run/PortProton, so the launcher builds a wine plan but
+        # cannot spawn it.  It must say so truthfully (launched=False,
+        # pid=None, launch_error) and must NOT report a launch that never
+        # happened.  ok=True is the existing API contract for a handled
+        # request/plan; launched=False + launch_error is the spawn result.
+        for flag in (True, 1):
+            with self.subTest(launch=flag):
+                self.popen_calls.clear()
+                with mock.patch.object(
+                        play_in_engine, "_resolve_windows_exe_runner",
+                        side_effect=self._fake_runner_unavailable):
+                    out = self._run(self._launch_body(flag))
+                self.assertEqual(out["launched"], False, out)
+                self.assertIsNone(out["pid"], out)
+                self.assertEqual(self.popen_calls, [],
+                                 "spawned the game without a runner")
+                self.assertIsNotNone(out["launch_error"], out)
+                self.assertTrue(
+                    "not found" in out["launch_error"].lower()
+                    or "not launched" in out["launch_error"].lower(), out)
+                # The resolved plan/command is still reported honestly.
+                self.assertTrue(out["ok"], out)
+                self.assertEqual(
+                    out["binary_path"],
+                    str(self.anomaly / "bin" / "AnomalyDX11AVX.exe"), out)
+                self.assertIn("AnomalyDX11AVX.exe", out["command"], out)
+                for token in ("-dbg", "-start",
+                              "server(all/single/alife/new)",
+                              "client(localhost)"):
+                    self.assertIn(token, out["command"], out)
 
     # -- route level: invalid input is a 400, never a 500 -----------------
     def _route_post(self, body):
