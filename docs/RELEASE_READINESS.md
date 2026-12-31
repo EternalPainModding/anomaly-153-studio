@@ -7,8 +7,8 @@
 | Release | `v0.2.0-alpha` — pre-release, not published |
 | Branch | `experimental` |
 | Base release commit | `042a116d260abdcc1e0f5ce04a87152d4ec70de4` — `fix(release): align remaining v0.2.0-alpha version strings`; this report is committed on top of it on `experimental` |
-| Ahead of `origin/experimental` | 4 pre-existing release/CI commits plus this report's commits; all unpushed. Pushed tip is `003ff1e2a7668baa017d65deb7c48a6e5f6ab8f6` |
-| Last full-state gate | exit 0, `FULL STATE SUITE GREEN` (see section 4) |
+| Ahead of `origin/experimental` | 9 commits at the commit containing this report: 3 M1 test/CI commits (`b56dcf6`, `48f97d8`, `0dfdcf8`), 1 version-alignment commit (`042a116`), 4 release-document commits (`c57f800`, `2bc4b2f`, `b329b87`, `77fb074`) and this final documentation commit. All unpushed; pushed tip is `003ff1e2a7668baa017d65deb7c48a6e5f6ab8f6`. |
+| Last full-state gate | exit 0, `FULL STATE SUITE GREEN` (re-run after the final edit; see section 4) |
 | Date | 2026-12-31 |
 | Scope of this milestone | Write this report, run `bash /media/Main/autopilot-jobs/verify_full_state.sh`, commit on `experimental`. No push, tag or release. |
 
@@ -24,7 +24,7 @@ Each row is backed by the exact command or artifact shown.
 | Node syntax | `node --check frontend/*.js frontend/modules/*.js` | exit 0, no diagnostics |
 | Node behavior | sweep of `tests/*_node_test.js` (excluding `payload_decode_node_test.js`, which needs a fixture directory and is exercised by `tests/test_paket_f_payload.py`, `test_paket_o_positions.py`, `test_paket_p_cform_varint_coldstart.py`, `test_paket_q_geom_batch_checkpoint.py`) | 76/76 files pass |
 | Monolith guard | `python3 /media/Main/autopilot-jobs/monolith_guard.py` | `monolith guard OK: 355 files checked, biggest=1213 lines` |
-| Static release gate | `python3 cli/release_gate_check.py` | `[STAGE 1 PASS] Static Gate: 798 tracked files verified (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis in frontend, EternalPain credit verified).` exit 0 |
+| Static release gate | `python3 cli/release_gate_check.py` | `[STAGE 1 PASS] Static Gate: 799 tracked files verified (0 bundled game assets, 0 symlinks, 0 forbidden handles, 0 German umlauts, 0 emojis in frontend, EternalPain credit verified).` exit 0 |
 | Release gate in full-state gate | `bash /media/Main/autopilot-jobs/verify_full_state.sh` | exit 0, `FULL STATE SUITE GREEN` (section 4) |
 
 The full-state gate runs the monolith guard, `node --check`, the 76-file Node sweep, the full Python suite and the static release gate. `payload_decode_node_test.js` is skipped by that sweep because it requires a fixture directory argument; the Python tests listed above invoke it with the real encoded payloads.
@@ -43,7 +43,7 @@ Result:
 [LINUX ARCHIVE PASS] Anomaly_Studio_v0.2.0-alpha_Linux_x86_64.tar.gz (4.53 MB) verified: launcher +x, clean default settings, no game assets, 0 OPSEC leaks, extracted server smoke test passed.
 ```
 
-The archive contains **470 entries** (the build was re-run after this report was committed, so it includes this document) and was verified with the extracted-server smoke test (it starts the unpacked server on `127.0.0.1`, fetches the UI, and stops). It excludes `tests/`, `.github/`, `docs/AUDIT.md`, `docs/RELEASE_CHECKLIST.md`, the builder and the release gate. It includes `docs/PLAYTEST.md`, `docs/promzone-base.md`, `tools/build_promzone_base.py`, `cli/anomaly_db_tool.py` and the launcher sources.
+The archive contains **470 entries** (rebuilt from the current tree after this document's final content, so it includes this document) and was verified with the extracted-server smoke test (it starts the unpacked server on `127.0.0.1`, fetches the UI, and stops). It excludes `tests/`, `.github/`, `docs/AUDIT.md`, `docs/RELEASE_CHECKLIST.md`, the builder and the release gate. It includes `docs/PLAYTEST.md`, `docs/promzone-base.md`, `tools/build_promzone_base.py`, `cli/anomaly_db_tool.py` and the launcher sources. The builder stages `git ls-files` only, so the untracked local `projects/default/spawns/` is not packaged and is not a release input.
 
 `python3 cli/build_releases.py --verify-only --out-dir <that directory>` reports the Linux archive as `PASS`, then fails only on the missing Windows archive (`Anomaly_Studio_v0.2.0-alpha_Windows_x86_64.zip`), which is blocker B3.
 
@@ -57,7 +57,7 @@ python3 tools/build_fast_cform.py --verify backend/libfast_cform.so
 
 Result: `format=elf machine=None exports=9 missing=[]` / `VERIFY OK`, exit 0.
 
-The checked-in `backend/fast_cform.dll` does **not** verify (blocker B2):
+The checked-in `backend/fast_cform.dll` (v0.1.0-era build) does **not** verify (blocker B2): it exports the three required legacy entry points plus CRT/toolchain symbols (51 symbols total) but not the six packer exports:
 
 ```
 python3 tools/build_fast_cform.py --verify backend/fast_cform.dll
@@ -99,7 +99,7 @@ Exact command:
 python3 tools/build_fast_cform.py --target windows
 ```
 
-The checked-in DLL is from v0.1.0 and exports only the three legacy entry points; the six packer exports are missing, so the verify above fails and Windows ships legacy payloads (Promzone-scale roughly 239 + 111 MB instead of GEO5/CFR4 79 + 50 MB, per the checklist). The build script builds to a temp file, pins nine exports via a generated `.def`, and replaces the DLL only after export/x64 verification passes. After the rebuild on Windows/MSVC or MinGW, `--verify backend/fast_cform.dll` must pass and a level smoke test must show GEO5/CFR4 payload statistics.
+The checked-in DLL is from v0.1.0 and exports the three legacy entry points (plus CRT/toolchain symbols; 51 symbols total), not the six packer exports; the verify above fails and Windows ships legacy payloads (Promzone-scale roughly 239 + 111 MB instead of GEO5/CFR4 79 + 50 MB, per the checklist). The build script builds to a temp file, pins nine exports via a generated `.def`, and replaces the DLL only after export/x64 verification passes. After the rebuild on Windows/MSVC or MinGW, `--verify backend/fast_cform.dll` must pass and a level smoke test must show GEO5/CFR4 payload statistics.
 
 ### B3 — Windows release archive (`AnomalyStudio.exe` + `tools/win_runtime/`)
 
@@ -118,11 +118,11 @@ The independent challenger round and sign-off are not done. `docs/QA_CHALLENGE.m
 
 ### B5 — Tag/release itself, only with Nils’ explicit approval
 
-No `v0.2.0-alpha` tag exists (`git tag -l 'v0.2.0-alpha'` is empty; the version tags are `v0.1.0-alpha` and `v0.1.1-alpha`, plus two `backup/*` tags), and no GitHub Release for it exists (the latest published release is `v0.1.1-alpha`). `CHANGELOG.md` remains `[Unreleased]`, and README download links still point at `v0.1.1-alpha`. At the real release moment, and only after Nils’ explicit approval: rename the CHANGELOG section, create the tag, publish the archives with release notes, and verify the download links. This milestone does none of that.
+No `v0.2.0-alpha` tag exists (`git tag -l 'v0.2.0-alpha'` is empty; the version tags are `v0.1.0-alpha` and `v0.1.1-alpha`, plus two `backup/*` tags), and no GitHub Release for it exists (`gh release list --limit 5` shows only `v0.1.1-alpha` and `v0.1.0-alpha`; the latest published release is `v0.1.1-alpha`). `CHANGELOG.md` remains `[Unreleased]`, and README download links still point at `v0.1.1-alpha`. At the real release moment, and only after Nils’ explicit approval: rename the CHANGELOG section, create the tag, publish the archives with release notes, and verify the download links. This milestone does none of that.
 
 ### B6 — Green GitHub CI on the pushed commit
 
-The pushed tip `003ff1e` has a red CI run: `gh run view 52963218651` shows all six jobs `failure` (ubuntu-latest/Python 3.12, windows-latest/Python 3.11, ubuntu-latest/Python 3.10, windows-latest/Python 3.10, ubuntu-latest/Python 3.11, windows-latest/Python 3.12), SHA `003ff1e2a7668baa017d65deb7c48a6e5f6ab8f6`. The four pre-existing commits on top of the pushed tip (including the M1 launcher-contract fix and the release/version alignment) plus this report's commits are unpushed, so the current `experimental` HEAD has no CI run yet. A human must push/open the PR and get a green run on that exact pushed commit; otherwise the release remains blocked. This milestone does not push.
+The pushed tip `003ff1e` has a red CI run: `gh run view 52963218651` shows all six jobs `failure` (ubuntu-latest/Python 3.12, windows-latest/Python 3.11, ubuntu-latest/Python 3.10, windows-latest/Python 3.10, ubuntu-latest/Python 3.11, windows-latest/Python 3.12), SHA `003ff1e2a7668baa017d65deb7c48a6e5f6ab8f6`. Nine commits are on top of the pushed tip at the commit containing this report: three M1 commits (including the launcher-contract fix), one version-alignment commit, four release-document commits, and this final documentation commit. All are unpushed, so the current `experimental` HEAD has no CI run yet. A human must push/open the PR and get a green run on that exact pushed commit; otherwise the release remains blocked. This milestone does not push.
 
 ## 3. Explicitly out of scope
 
@@ -139,7 +139,7 @@ Command:
 bash /media/Main/autopilot-jobs/verify_full_state.sh
 ```
 
-Result: **exit 0**, ending with:
+Result (re-run after the final documentation edit): **exit 0**, ending with:
 
 ```
 == monolith guard ==
