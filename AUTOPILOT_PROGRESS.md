@@ -6724,3 +6724,128 @@ Post-fix:
 - No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`
   as `588ef7c` (code+test); this docs entry follows in a docs commit.
   The pre-existing untracked `projects/default/spawns/` was left untouched.
+
+## [2026-12-31] Round R1 (studio-v020-release M1 — green the red CI: deterministic R1 launcher edge test) — completed
+
+### Subsystem
+`tests/test_r1_play_in_engine_edges.py::TestR1PlayInEngineEdges::test_real_boolean_true_still_launches`, reviewed against
+`backend/play_in_engine.py` + `backend/play_in_engine_launch.py` + `backend/play_in_engine_runner.py`.
+No production source changed; the fix is the test/regression coverage.
+
+### Root cause (proved failing first)
+The old test asserted `out["launched"] is True` for a Windows `.exe` on every
+host. On a clean Linux CI runner there is no wine/umu-run/PortProton/flatpak,
+so `play_in_engine_runner._resolve_windows_exe_runner` returns
+`("wine", ["wine", <exe>, ...], False)`. `build_launch_plan` still builds the
+command, but the facade sees `runner_available=False`, does not call
+`subprocess.Popen`, and honestly returns `launched=False`, `pid=None`,
+`launch_error="Configured Anomaly binary or Wine not found under ...; command
+& teleport script generated."`, while still returning the generated plan with
+`ok=True`. The test mistook "a plan was built" for "a spawn was attempted".
+
+Reproduction in THIS working copy with a CI-like PATH containing no
+wine/umu/flatpak/portproton (same code path as ubuntu-latest / Python 3.12;
+the local shell had those binaries in /usr/sbin and /usr/bin, so they were
+removed from PATH):
+```
+$ PATH=<minbin without wine/umu/flatpak/portproton>:<venv/bin> \
+    python3 -m unittest \
+    tests.test_r1_play_in_engine_edges.TestR1PlayInEngineEdges.test_real_boolean_true_still_launches -v
+test_real_boolean_true_still_launches (... (launch=True) ... FAIL
+test_real_boolean_true_still_launches (... (launch=1) ... FAIL)
+
+FAIL: test_real_boolean_true_still_launches (... (launch=True))
+  File ".../tests/test_r1_play_in_engine_edges.py", line 155, in test_real_boolean_true_still_launches
+    self.assertTrue(out["launched"], out)
+AssertionError: False is not true : {'ok': True, 'level': 'l01_escape', 'addon': 'anomaly153',
+ 'launch_mode': 'direct', 'mo2_available': True, 'mo2_profile': 'Default',
+ 'gamedata_synced': True, 'binary_path': '<tmp>/anomaly/bin/AnomalyDX11AVX.exe',
+ 'runner': 'wine',
+ 'command': 'cd "<tmp>/anomaly" && wine "<tmp>/anomaly/bin/AnomalyDX11AVX.exe" '
+ '-dbg -start "server(all/single/alife/new)" "client(localhost)" '
+ '# Teleport -> [1.00, 2.00, 3.00] (LVID 302517)',
+ 'launched': False, 'pid': None,
+ 'launch_error': 'Configured Anomaly binary or Wine not found under '
+ '<tmp>/anomaly; command & teleport script generated.'}
+(identical failure for (launch=1))
+Ran 1 test in 0.058s
+FAILED (failures=2)
+```
+Full suite before the change (same CI-like PATH):
+```
+$ python3 -m unittest discover -s tests
+Ran 2264 tests in 43.424s
+FAILED (failures=2, skipped=4)
+```
+The only failures were those two subtests — exactly the CI red.
+
+Production review: `backend/play_in_engine.py` sets `launched=True` only
+immediately after `subprocess.Popen` returns; when the runner is unavailable
+it sets `launch_error` and leaves `launched=False`/`pid=None`. It does NOT
+misreport `launched`. `ok=True` is the existing API contract for a handled
+request/generated plan (the other refused-launch tests assert
+`ok=True` + `launched=False` + a `launch_error`, e.g.
+`test_launch_refused_when_mo2_sync_fails` and
+`test_direct_launch_refused_without_configured_anomaly_path`). Therefore the
+honest fix is the test, not production.
+
+### Fix (test only; no production behaviour change)
+Replaced the single over-broad test with two platform-independent tests:
+- `test_real_boolean_true_launches_when_runner_available`: injects a fake
+  runner through the same seam production uses
+  (`play_in_engine._resolve_windows_exe_runner`), relies on the existing
+  `subprocess.Popen` mock, and for `True` and `1` asserts `launched=True`,
+  `launch_error is None`, `pid` not None, exactly one Popen call, the exact
+  argv `["fake-runner", "<anomaly>/bin/AnomalyDX11AVX.exe", "-dbg", "-start",
+  "server(all/single/alife/new)", "client(localhost)"]`, `cwd=<anomaly>`,
+  `binary_path`, and that the returned command contains the exe and all start
+  arguments.
+- `test_real_boolean_true_reports_not_launched_without_runner`: injects the
+  exact resolver fallback for a clean Linux CI (no wine/umu/PortProton) and
+  for `True` and `1` asserts `launched=False`, `pid=None`, zero Popen calls,
+  a non-empty truthful `launch_error` containing "not found"/"not launched",
+  `ok=True` (handled plan), and that the resolved plan/command is still
+  reported with the binary and start args. This is the regression that would
+  fail if the launcher ever claimed a launch it did not attempt.
+
+No test was deleted, skipped, or weakened: the old `launched is True`
+assertion is now asserted in the available-runner case, and its honest
+opposite (`launched is False` + truthful error) is asserted in the no-runner
+case. No executable fake binary is run; Popen is mocked and the fake runner
+is a token. The temp Anomaly `.exe` is only a path the launcher resolves.
+
+### After (exact)
+Targeted file under CI-like PATH (no wine/umu/flatpak/portproton):
+```
+$ PATH="$MIN:$(dirname "$PY")" python3 -m unittest tests.test_r1_play_in_engine_edges -v
+Ran 17 tests in 0.282s
+OK
+```
+Full suite, normal PATH:
+```
+$ python3 -m unittest discover -s tests
+Ran 2265 tests in 42.900s
+
+OK (skipped=4)
+EXIT_CODE=0
+```
+Full suite, CI-like PATH:
+```
+$ PATH="$MIN:$(dirname "$PY")" python3 -m unittest discover -s tests
+Ran 2265 tests in 41.215s
+
+OK (skipped=4)
+EXIT_CODE=0
+```
+(2265 = 2264 baseline + 1 net new test method; the old one method became two.)
+
+### Verification
+- `python3 -m py_compile tests/test_r1_play_in_engine_edges.py` clean;
+  `git diff --check` clean.
+- Full suite green both normal and CI-like PATH, exit 0, 2265 OK / 4 skipped.
+- Ruff is not installed in this workspace (CI installs ruff==0.17.8); the
+  file uses only pre-existing imports and follows the file's style, so CI's
+  narrow E9/F63/F7/F82 selection has no new syntax/undefined-name issues.
+- No v0.3 / M6.x work; no push/tag/release. Committed on `experimental` as
+  `b56dcf6` (test); this docs entry follows in a docs commit. The pre-existing
+  untracked `projects/default/spawns/` was left untouched.
