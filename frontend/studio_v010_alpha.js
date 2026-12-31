@@ -1,5 +1,5 @@
 /**
- * Anomaly Studio v0.2.0 — Must-Ship Core Extension (English only)
+ * Anomaly Studio v0.2.0-alpha — Must-Ship Core Extension (English only)
  * =================================================================================
  * Author / Credits: EternalPain
  *

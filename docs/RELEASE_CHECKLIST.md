@@ -88,7 +88,7 @@ Step-by-step guide: **`docs/PLAYTEST.md`** (FPS table, MO2 zip, report template,
 
 Prep branch `cursor/v020-alpha-release-prep-ee6c` applied the in-tree bumps below. Remaining items are **release-moment** (CHANGELOG heading, tag, published archives).
 
-- [x] `frontend/index.html`: title; badge/handbook version via `studio_v010_alpha.js` / UI strings (`v0.2.0` / `STUDIO v0.2.0`).
+- [x] `frontend/index.html`: title; badge/handbook version via `studio_v010_alpha.js` / UI strings (`v0.2.0-alpha` / `STUDIO v0.2.0-alpha`).
 - [x] Backend strings: `backend/db0_vfs.py` (docstring + creator line), `backend/native_desktop_app.py`, `backend/settings_service.py`, `backend/v010_core_service.py` (docstring, generated-by, `sdk_version` `0.2.0`), `cli/anomaly_db_tool.py`.
 - [x] `cli/build_releases.py`: `VERSION` `v0.2.0-alpha` (asset names follow).
 - [x] Release-gate assert in `cli/release_gate_check.py` (`sdk_version` `0.2.0`, `schema_version` `1.0.0`).

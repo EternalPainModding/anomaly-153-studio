@@ -23,8 +23,8 @@ Normally, modding Anomaly requires unpacking tens of gigabytes of `.db0` archive
 
 Get the latest build from the [GitHub Releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases) and download the archive for your system:
 
-- **Windows (`x86_64`):** The latest published GitHub release is `v0.1.1-alpha`; `v0.2.0` is upcoming / in pre-release QA and has no published release archive yet. Download `v0.1.1-alpha` from the [GitHub Releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases), extract it anywhere, and launch **`AnomalyStudio.exe`**.
-- **Linux (`x86_64`):** The latest published GitHub release is `v0.1.1-alpha`; `v0.2.0` is upcoming / in pre-release QA and has no published release archive yet. Download `v0.1.1-alpha` from the [GitHub Releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases), extract it, and launch **`./AnomalyStudio`**.
+- **Windows (`x86_64`):** The latest published GitHub release is `v0.1.1-alpha`; `v0.2.0-alpha` is upcoming / in pre-release QA and has no published release archive yet. Download `v0.1.1-alpha` from the [GitHub Releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases), extract it anywhere, and launch **`AnomalyStudio.exe`**.
+- **Linux (`x86_64`):** The latest published GitHub release is `v0.1.1-alpha`; `v0.2.0-alpha` is upcoming / in pre-release QA and has no published release archive yet. Download `v0.1.1-alpha` from the [GitHub Releases page](https://github.com/EternalPainModding/anomaly-153-studio/releases), extract it, and launch **`./AnomalyStudio`**.
 
 *(Version strings and archives are only created at release time; the `experimental` branch carries the pre-release state.)*
 

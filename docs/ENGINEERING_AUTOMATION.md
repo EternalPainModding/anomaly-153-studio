@@ -145,7 +145,7 @@ Two adaptive behaviours matter here:
 
 ## Honest limits
 
-- This is an **alpha**: `v0.2.0` is pre-release QA, not a finished product.
+- This is an **alpha**: `v0.2.0-alpha` is pre-release QA, not a finished product.
 - The adversarial QA sign-off is **not claimed** yet.
 - Some browser checks depend on tool timeouts and system load; when such a check cannot
   pass for environmental reasons it is reported as an environment limitation, not as a pass.
