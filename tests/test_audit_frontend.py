@@ -380,7 +380,7 @@ class TestPlayMode(unittest.TestCase):
         eng = (ROOT / "backend" / "play_in_engine.py").read_text(encoding="utf-8")
         self.assertIn("launch_error", eng)
         self.assertIn("FORBIDDEN_PATH", eng)
-        self.assertIn("/media/SanDisk/Zona", eng)
+        self.assertIn("STUDIO_FORBIDDEN_GAME_ROOT", eng)
 
 
 class Test3dBugs(unittest.TestCase):

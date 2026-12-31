@@ -55,10 +55,11 @@ HARNESS = r"""// Executed-behaviour harness for tests/test_ui_overlap_lists.py.
 import path from "path";
 import { pathToFileURL } from "url";
 import assert from "assert";
-import { createDocument, createWindow, createThreeStub } from "/media/Main/anomaly-studio-cleanroom/tests/m23_dom_fakes.js";
-
-const REPO = process.env.ANOMALY_REPO || "/media/Main/anomaly-studio-cleanroom";
+const REPO = process.env.ANOMALY_REPO || process.cwd();
 const mod = (p) => pathToFileURL(path.join(REPO, p)).href;
+
+const { createDocument, createWindow, createThreeStub } =
+  await import(mod("tests/m23_dom_fakes.js"));
 
 const dom = createDocument();
 const win = createWindow(dom);

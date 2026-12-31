@@ -31,7 +31,10 @@ import play_in_engine_sync as _sync  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-ZONA_FORBIDDEN = Path("/media/SanDisk/Zona")
+# Forbidden game tree: configurable so the guard is portable; defaults to a
+# directory named "Zona" in the user's home. Never read, stage or launch it.
+ZONA_FORBIDDEN = Path(
+    os.environ.get("STUDIO_FORBIDDEN_GAME_ROOT", str(Path.home() / "Zona")))
 
 # Re-exports for CLI/tests that import the helpers from the facade.
 _parse_launch_flag = _flags._parse_launch_flag

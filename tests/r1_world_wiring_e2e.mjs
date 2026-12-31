@@ -15,7 +15,7 @@ const REPO = process.env.STUDIO_E2E_REPO || DEFAULT_REPO_DIR;
 const pw = await resolvePlaywrightModule();
 const chromium = pw.chromium || pw.default?.chromium;
 const exe = process.env.CHROME_PATH
-  || '/home/nils/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
+  || (process.env.HOME || '') + '/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
 
 const failures = [];
 const isRed = (v) => v === '#d29a86' || v === 'rgb(210, 154, 134)';

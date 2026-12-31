@@ -5,12 +5,12 @@ independent `qa-challenger` round and `QA_SIGN_OFF.md` were **not** run/created
 in B3; see [Honest gaps](#7-honest-gaps--not-claimed). No verdict, score, or
 warning-free claim is made that was not produced by an actual run.
 
-- **Repository:** `/media/Main/anomaly-studio-cleanroom`
+- **Repository:** `$STUDIO_REPO`
 - **Branch:** `qwen/autonomous-hardening` (local; no push, tag, release, or force-push)
 - **Base commit:** `877b54e` ("Fix M5.1 E2E timeout ..."), 2 commits ahead of `origin/experimental`
 - **Round date:** 2026-12-26
 - **Scope:** adversarial edge-case unit tests + honest QA documentation only. No M6.1/v0.3/v0.4 work,
-  no changes under `/media/SanDisk/Anomaly-1.5.3-Full.2`, no Zona paths, no pushes.
+  no changes under `$ANOMALY_DIR`, no Zona paths, no pushes.
 
 > **Revision note:** an untracked draft of this file described modules/tests that
 > were not present in the working tree at review time and cited counts that did
@@ -390,7 +390,7 @@ The post-commit gate is re-run in section 8.
 - Final `git status` is clean (no `__pycache__`, no stray files; ignored runtime
   caches removed before the final status check). No push, tag, release, or
   force-push was performed. `main` was not touched. Hard-rule paths
-  (`/media/SanDisk/Anomaly-1.5.3-Full.2`, Zona) were not modified.
+  (`$ANOMALY_DIR`, Zona) were not modified.
 - The post-commit full suites ran before this doc-only amend; the amend changes
   only this document's verification wording, not code or tests, so the section
   4 numbers remain the measured results for the committed code tree.
