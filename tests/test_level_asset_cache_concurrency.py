@@ -5,6 +5,7 @@ AI raw cache identity key, and the atlas disk-cache source token.
 """
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 from collections import OrderedDict
@@ -16,6 +17,20 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
+
+def _write_bumped(path, data):
+    """Write *data* and force a distinct mtime.
+
+    On filesystems with coarse timestamp granularity (tmpfs on a 250 Hz kernel)
+    two writes inside the same tick share ``st_mtime_ns``, so an mtime-keyed
+    cache legitimately cannot tell them apart. Bumping the mtime explicitly
+    makes the "file identity changed" condition deterministic instead of
+    depending on the filesystem clock.
+    """
+    path.write_bytes(data)
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+
 
 import ai_graph  # noqa: E402
 import cform_service  # noqa: E402
@@ -144,9 +159,8 @@ class _CacheFreshnessTests(unittest.TestCase):
                 got1 = ai_graph._get_level_ai_raw("lvl")
                 self.assertEqual(got1, first)
                 # Same-size replacement with a new mtime must invalidate.
-                time.sleep(0.002)
                 second = b"B" * 64
-                ai.write_bytes(second)
+                _write_bumped(ai, second)
                 got2 = ai_graph._get_level_ai_raw("lvl")
                 self.assertEqual(got2, second)
                 self.assertNotEqual(got1, got2)
@@ -178,8 +192,7 @@ class _CacheFreshnessTests(unittest.TestCase):
                                    lambda *a, **k: lvl_dir):
                 token1 = geom._level_source_token("lvl")
                 self.assertNotEqual(token1, "nosrc")
-                time.sleep(0.002)
-                (lvl_dir / "level.geom").write_bytes(b"geom-v2")
+                _write_bumped(lvl_dir / "level.geom", b"geom-v2")
                 token2 = geom._level_source_token("lvl")
                 self.assertNotEqual(token1, token2)
 

@@ -9,6 +9,7 @@ behaving exactly as before.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -303,6 +304,11 @@ class FacadePatchCompatibilityTests(SettingsTestCase):
         self.assertEqual(settings.load_settings()["active_project"], "one")
         settings.SETTINGS_FILE.write_text(
             json.dumps({"active_project": "two"}), encoding="utf-8")
+        # Force a distinct mtime: coarse filesystem timestamps would otherwise
+        # make an external edit invisible to the mtime-keyed cache.
+        _st = settings.SETTINGS_FILE.stat()
+        os.utime(settings.SETTINGS_FILE,
+                 ns=(_st.st_atime_ns, _st.st_mtime_ns + 1_000_000_000))
         self.assertEqual(settings.load_settings()["active_project"], "two")
         self.assertTrue(settings.save_settings({"active_project": "three"})["ok"])
         self.assertEqual(settings.load_settings()["active_project"], "three")
