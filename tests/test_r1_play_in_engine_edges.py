@@ -173,11 +173,13 @@ class TestR1PlayInEngineEdges(unittest.TestCase):
         # the launcher must not claim a launch it did not attempt.
         return ("wine", ["wine", str(exe)] + list(extra_args), False)
 
-    def test_real_boolean_true_launches_when_runner_available(self):
+    def test_real_boolean_true_still_launches(self):
         # Contract: a real boolean True/1 must actually attempt the spawn and
         # report launched=True/pid when the launcher has a usable runner.
         # The runner is injected so this holds on any CI image (including a
         # bare Linux runner without wine) instead of depending on host tools.
+        # This keeps the original CI node name; the no-runner counterpart is
+        # test_real_boolean_true_reports_not_launched_without_runner.
         for flag in (True, 1):
             with self.subTest(launch=flag):
                 self.popen_calls.clear()

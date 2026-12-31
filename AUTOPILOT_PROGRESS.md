@@ -6790,8 +6790,10 @@ request/generated plan (the other refused-launch tests assert
 honest fix is the test, not production.
 
 ### Fix (test only; no production behaviour change)
-Replaced the single over-broad test with two platform-independent tests:
-- `test_real_boolean_true_launches_when_runner_available`: injects a fake
+Replaced the single over-broad test with two platform-independent tests
+(the available-runner case keeps the original CI node name
+`test_real_boolean_true_still_launches`):
+- `test_real_boolean_true_still_launches`: injects a fake
   runner through the same seam production uses
   (`play_in_engine._resolve_windows_exe_runner`), relies on the existing
   `subprocess.Popen` mock, and for `True` and `1` asserts `launched=True`,
