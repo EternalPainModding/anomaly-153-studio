@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import project_scope
 from export_diagnostics import _error, _warn, logger
 from path_security import escape_lua_string, safe_join, sanitize_component
+from spawn_numbers import finite_number, reject_invalid_number
 
 
 def _level_from_file_key(file_key: str) -> str:
@@ -38,11 +39,7 @@ def _spawn_identity(spawn: Dict[str, Any]) -> Tuple[str, str]:
 
 def _spawn_signature(spawn: Dict[str, Any]) -> Tuple[Any, ...]:
     def num(value: Any) -> float:
-        try:
-            out = float(value)
-        except (TypeError, ValueError):
-            return 0.0
-        return round(out, 3) if math.isfinite(out) else 0.0
+        return finite_number(value)
 
     pos = spawn.get("position") if isinstance(spawn.get("position"), (list, tuple)) else []
     rot = spawn.get("rotation") or spawn.get("angle")
@@ -131,6 +128,8 @@ def collect_spawn_overrides(root: Path, project: str) -> Dict[str, Any]:
                 f"({type(exc).__name__}: {exc}); export blocked so "
                 "spawns are not lost silently"))
             continue
+        if reject_invalid_number(errors, fp.name, overrides):
+            continue
         overrides = [s for s in overrides if isinstance(s, dict)]
         base_file = root / "index" / "spawns_parsed" / f"{key}_spawns.json"
         base: Optional[List[Dict[str, Any]]] = None
@@ -142,6 +141,9 @@ def collect_spawn_overrides(root: Path, project: str) -> Dict[str, Any]:
             except Exception:
                 logger.warning("Base spawns %s unreadable", base_file,
                                exc_info=True)
+        if base is not None and reject_invalid_number(
+                errors, f"parsed base spawns for level '{level}'", base):
+            continue
         if base is None:
             warnings.append(_warn(
                 "SPAWN_OVERRIDE_NO_BASE",
@@ -204,11 +206,9 @@ def render_spawn_override_lua(levels: Dict[str, Any], project: str) -> str:
                 rot = [0, 0, 0]
 
             def num(seq: Any, i: int) -> float:
-                try:
-                    value = float(seq[i]) if len(seq) > i else 0.0
-                except (TypeError, ValueError):
+                if len(seq) <= i:
                     return 0.0
-                return round(value, 3) if math.isfinite(value) else 0.0
+                return finite_number(seq[i])
 
             yaw = num(rot, 1)
             # Frontend stores rotation in radians (normalizeSpawnObject
