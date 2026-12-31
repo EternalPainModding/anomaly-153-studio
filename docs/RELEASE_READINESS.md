@@ -148,12 +148,14 @@ monolith guard OK: 355 files checked, biggest=1213 lines
 == node tests ==
 == unittest ==
 ----------------------------------------------------------------------
-Ran 2265 tests in 40.752s
+Ran 2265 tests
 
 OK (skipped=4)
 == release gate ==
 FULL STATE SUITE GREEN
 ```
+
+(The exact wall-clock time varies between runs; the count and result are stable.)
 
 The gate also runs the static release gate (exit 0, `[STAGE 1 PASS]`), the Node syntax check, the 76-file Node sweep, the full Python suite (2265 tests, OK, 4 skipped) and the monolith guard (355 files, largest 1213 lines). The Node test output includes expected logged error-path warnings from negative tests; those are test fixtures, not failures.
 
