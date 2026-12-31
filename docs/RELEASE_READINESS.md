@@ -6,8 +6,8 @@
 |---|---|
 | Release | `v0.2.0-alpha` — pre-release, not published |
 | Branch | `experimental` |
-| HEAD | `042a116d260abdcc1e0f5ce04a87152d4ec70de4` — `fix(release): align remaining v0.2.0-alpha version strings` |
-| Ahead of `origin/experimental` | 4 commits; pushed tip is `003ff1e2a7668baa017d65deb7c48a6e5f6ab8f6` |
+| Base release commit | `042a116d260abdcc1e0f5ce04a87152d4ec70de4` — `fix(release): align remaining v0.2.0-alpha version strings`; this report is committed on top of it on `experimental` |
+| Ahead of `origin/experimental` | 4 pre-existing release/CI commits plus this report's commits; all unpushed. Pushed tip is `003ff1e2a7668baa017d65deb7c48a6e5f6ab8f6` |
 | Last full-state gate | exit 0, `FULL STATE SUITE GREEN` (see section 4) |
 | Date | 2026-12-31 |
 | Scope of this milestone | Write this report, run `bash /media/Main/autopilot-jobs/verify_full_state.sh`, commit on `experimental`. No push, tag or release. |
@@ -20,7 +20,7 @@ Each row is backed by the exact command or artifact shown.
 
 | Item | Proof | Result |
 |---|---|---|
-| Python suite | `python3 -m unittest discover -s tests` | `Ran 2265 tests in 40.752s` / `OK (skipped=4)` |
+| Python suite | `python3 -m unittest discover -s tests` | `Ran 2265 tests` / `OK (skipped=4)` |
 | Node syntax | `node --check frontend/*.js frontend/modules/*.js` | exit 0, no diagnostics |
 | Node behavior | sweep of `tests/*_node_test.js` (excluding `payload_decode_node_test.js`, which needs a fixture directory and is exercised by `tests/test_paket_f_payload.py`, `test_paket_o_positions.py`, `test_paket_p_cform_varint_coldstart.py`, `test_paket_q_geom_batch_checkpoint.py`) | 76/76 files pass |
 | Monolith guard | `python3 /media/Main/autopilot-jobs/monolith_guard.py` | `monolith guard OK: 355 files checked, biggest=1213 lines` |
@@ -118,11 +118,11 @@ The independent challenger round and sign-off are not done. `docs/QA_CHALLENGE.m
 
 ### B5 — Tag/release itself, only with Nils’ explicit approval
 
-No `v0.2.0-alpha` tag exists (`git tag -l 'v0.2.0-alpha'` is empty; the only tags are `v0.1.0-alpha` and `v0.1.1-alpha`), and no GitHub Release for it exists (the latest published release is `v0.1.1-alpha`). `CHANGELOG.md` remains `[Unreleased]`, and README download links still point at `v0.1.1-alpha`. At the real release moment, and only after Nils’ explicit approval: rename the CHANGELOG section, create the tag, publish the archives with release notes, and verify the download links. This milestone does none of that.
+No `v0.2.0-alpha` tag exists (`git tag -l 'v0.2.0-alpha'` is empty; the version tags are `v0.1.0-alpha` and `v0.1.1-alpha`, plus two `backup/*` tags), and no GitHub Release for it exists (the latest published release is `v0.1.1-alpha`). `CHANGELOG.md` remains `[Unreleased]`, and README download links still point at `v0.1.1-alpha`. At the real release moment, and only after Nils’ explicit approval: rename the CHANGELOG section, create the tag, publish the archives with release notes, and verify the download links. This milestone does none of that.
 
 ### B6 — Green GitHub CI on the pushed commit
 
-The pushed tip `003ff1e` has a red CI run: `gh run view 52963218651` shows all six jobs `failure` (ubuntu-latest/Python 3.12, windows-latest/Python 3.11, ubuntu-latest/Python 3.10, windows-latest/Python 3.10, ubuntu-latest/Python 3.11, windows-latest/Python 3.12), SHA `003ff1e2a7668baa017d65deb7c48a6e5f6ab8f6`. The four local commits on top (including the M1 launcher-contract fix and the release/version alignment) are unpushed, so HEAD `042a116` has no CI run yet. A human must push/open the PR and get a green run on that exact pushed commit; otherwise the release remains blocked. This milestone does not push.
+The pushed tip `003ff1e` has a red CI run: `gh run view 52963218651` shows all six jobs `failure` (ubuntu-latest/Python 3.12, windows-latest/Python 3.11, ubuntu-latest/Python 3.10, windows-latest/Python 3.10, ubuntu-latest/Python 3.11, windows-latest/Python 3.12), SHA `003ff1e2a7668baa017d65deb7c48a6e5f6ab8f6`. The four pre-existing commits on top of the pushed tip (including the M1 launcher-contract fix and the release/version alignment) plus this report's commits are unpushed, so the current `experimental` HEAD has no CI run yet. A human must push/open the PR and get a green run on that exact pushed commit; otherwise the release remains blocked. This milestone does not push.
 
 ## 3. Explicitly out of scope
 
@@ -159,7 +159,7 @@ FULL STATE SUITE GREEN
 
 The gate also runs the static release gate (exit 0, `[STAGE 1 PASS]`), the Node syntax check, the 76-file Node sweep, the full Python suite (2265 tests, OK, 4 skipped) and the monolith guard (355 files, largest 1213 lines). The Node test output includes expected logged error-path warnings from negative tests; those are test fixtures, not failures.
 
-No sign-off is claimed. Nils must clear B1–B6 before a tag/release is considered. This milestone’s own verification (the full-state gate above) passes; the work is committed on `experimental` after that result.
+No sign-off is claimed. Nils must clear B1–B6 before a tag/release is considered. This milestone's own verification (the full-state gate above) passes; the work is committed on `experimental`, and the final full-state gate passes on that tree.
 
 ## 5. Reproduction / next actions
 
