@@ -43,11 +43,11 @@ Result:
 [LINUX ARCHIVE PASS] Anomaly_Studio_v0.2.0-alpha_Linux_x86_64.tar.gz (4.53 MB) verified: launcher +x, clean default settings, no game assets, 0 OPSEC leaks, extracted server smoke test passed.
 ```
 
-The archive contains **469 entries** and was verified with the extracted-server smoke test (it starts the unpacked server on `127.0.0.1`, fetches the UI, and stops). It excludes `tests/`, `.github/`, `docs/AUDIT.md`, `docs/RELEASE_CHECKLIST.md`, the builder and the release gate. It includes `docs/PLAYTEST.md`, `docs/promzone-base.md`, `tools/build_promzone_base.py`, `cli/anomaly_db_tool.py` and the launcher sources.
+The archive contains **470 entries** (the build was re-run after this report was committed, so it includes this document) and was verified with the extracted-server smoke test (it starts the unpacked server on `127.0.0.1`, fetches the UI, and stops). It excludes `tests/`, `.github/`, `docs/AUDIT.md`, `docs/RELEASE_CHECKLIST.md`, the builder and the release gate. It includes `docs/PLAYTEST.md`, `docs/promzone-base.md`, `tools/build_promzone_base.py`, `cli/anomaly_db_tool.py` and the launcher sources.
 
 `python3 cli/build_releases.py --verify-only --out-dir <that directory>` reports the Linux archive as `PASS`, then fails only on the missing Windows archive (`Anomaly_Studio_v0.2.0-alpha_Windows_x86_64.zip`), which is blocker B3.
 
-Caveat (packaging consistency, not a functional blocker): the current builder output is 4.53 MB / 469 entries. The earlier Package U measurement of 1.32 MB / 106 entries predates later tracked files (index catalogs, tutorial images, `docs/REVIEW_INBOX.md`, `AUTOPILOT_PROGRESS.md`). The slim-size target in the checklist should be re-checked before the final asset list is frozen.
+Caveat (packaging consistency, not a functional blocker): the current builder output is 4.53 MB / 470 entries. The earlier Package U measurement of 1.32 MB / 106 entries predates later tracked files (index catalogs, tutorial images, `docs/REVIEW_INBOX.md`, `AUTOPILOT_PROGRESS.md`). The slim-size target in the checklist should be re-checked before the final asset list is frozen.
 
 ### 1.3 Linux native packer library
 
