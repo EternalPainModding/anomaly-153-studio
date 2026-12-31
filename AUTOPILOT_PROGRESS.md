@@ -6605,3 +6605,121 @@ Refactor queue: empty (largest non-shell frontend 684 < ~700; backend max
 668 < 900; only the explicitly excluded `studio_pro_tabs.js` is 714; cli
 harness 1211 pre-existing and outside scope).  Next eligible target only if a
 file crosses ~700/900.
+
+## [2026-12-31] Round R1 (endless-v02-092-bughunt — R1: Hunt more bugs, project create/switch failure) — completed
+
+### Subsystem
+Frontend **Project Workspace Manager** create path
+(`frontend/modules/project_manager.js`, `btnCreateNewProj.onclick`) reached
+through `POST /api/projects/create`, with the backend switch/abort logic in
+`backend/project_ops.py::create_project_impl` -> `backend/project_switch.py`.
+Different subsystem/module from the previous hunt (launcher port/startup,
+`launch_anomaly_studio.sh`) and from every previous bughunt (quest save
+non-finite, quest-graph typed wires, particle panel, LTX bootstrap, project
+Lua, placement, dialog, smart terrain, db0, spawn overrides, settings
+rollback, ...): this is the frontend project lifecycle error path.
+
+### Genuine bug found (proved failing first)
+The manager always creates with `switch_to: true`, but treated **any**
+`createRes` as success. When the backend wrote the new `project.anomaly`
+and then aborted the switch (e.g. the generated cp1251 Lua script cannot
+encode a title/emoji), `/api/projects/create` returns `ok:false` /
+`LUA_ENCODING_NOT_REPRESENTABLE` / HTTP 400 with the old project still
+active. The UI nevertheless:
+- applied the new project snapshot (`applyActiveProjectSnapshot` with
+  `createRes.active_project || project_id`, i.e. the **new** id),
+- reset the quest graph for a switch that never happened,
+- refreshed the active-project badge and the new project's placed objects,
+- seeded the placed-object undo history, and
+- toasted `Created & switched to project '<id>'` for a project that is
+  **not active**.
+
+Real backend reproduction (temporary isolation, real service/route, no mocks
+of the bug):
+```
+POST /api/projects/create {"project_id":"emoji_mod",
+  "title":"Cordon 😀 Story","switch_to":true}
+-> 400 {"ok":false,"code":"LUA_ENCODING_NOT_REPRESENTABLE",
+         "http_status":400,
+         "error":"Lua spawn script is not representable in cp1251 (U+1F600 ...)",
+         "project_id":"emoji_mod","active_project":"default", ...}
+projects/emoji_mod/project.anomaly exists (manifest written),
+settings.active_project == "default" (switch aborted)
+```
+Pre-fix node suite (`tests/m23_project_manager_node_test.js`), driving the
+real factory with that exact payload:
+```
+FAIL - btnCreateNewProj does not claim success when the create/switch
+       response is ok:false: AssertionError: backend failure must be
+       surfaced as an error, not a success
+18 passed, 1 failed
+```
+The failure was the fake-success toast plus the side effects
+(reset/refresh/history) on a non-switch.
+
+### Fix (net 0 lines; `project_manager.js` stays 403 = baseline)
+After the create response, reject a missing/`ok:false` result before any
+switch side effect:
+```
+btnCreateNewProj.disabled = false;
+if (!createRes || createRes.ok === false) {
+  const reason = (createRes && (createRes.error || createRes.message_en))
+    || "Project create was not confirmed by the backend.";
+  showToast?.(`Project create failed: ${reason}`, true);
+  open();
+  return;
+}
+```
+The error toast surfaces the backend reason, `open()` refreshes the project
+list (so a manifest that was written before the aborted switch is visible
+and can be switched from), and the snapshot/reset/badge/placed-object
+refresh/history seeding/success toast are skipped. To keep the file at its
+403-line ratchet baseline, the 6-line `applyActiveProjectSnapshot` call was
+compressed to one line (-3) and three separator blank lines removed (-3),
+exactly offsetting the +6-line guard; no behavior change outside the new
+guard. The switch path still has its own existing `ok === false` refusal
+(and now the create path matches it).
+
+### Tests kept (evidence)
+New `tests/m23_project_manager_node_test.js` check
+"btnCreateNewProj does not claim success when the create/switch response
+is ok:false": pre-fix it fails on the missing error toast (shown above);
+post-fix it passes and also asserts no success toast, no quest-graph reset,
+no placed-object refresh and no badge refresh. The harness was made
+URL-aware (`fetchJsonCreateResult` only for `/api/projects/create`) so the
+re-open after failure does not feed the create error object into the
+`/api/projects` renderer; `reset()` clears it.
+New `tests/test_r1_projects_input_edges.py::ProjectCreateSwitchFailureTests`
+(1 test): real route/service with an unencodable emoji title asserts the
+400/`LUA_ENCODING_NOT_REPRESENTABLE`, the manifest exists, the old project
+is still active (both in the response and settings), and a direct switch to
+the same project also fails honestly and leaves it inactive.
+Post-fix:
+- node suite: **19 passed, 0 failed** (`PROJECT_MANAGER_NODE_TESTS_PASS 19`);
+  pre-fix 18 passed / 1 failed (above).
+- backend file: **10 tests OK**.
+- Targeted: `python3 -m unittest tests.test_m23_project_manager` -> 2 OK;
+  `tests.test_r1_projects_input_edges` -> 10 OK.
+
+### Verification
+- `node --check frontend/modules/project_manager.js` clean.
+- `python3 -m py_compile` clean on the touched test file.
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` (with
+  `TMPDIR=/media/Main/tmpverify`, roomy filesystem) -> **FULL STATE SUITE
+  GREEN**: monolith guard OK (355 files, biggest 1211 pre-existing CLI
+  harness), `node --check` clean, all node tests pass (the "Failed to load
+  ..." lines are pre-existing honest-degradation outputs), unittest
+  **Ran 2264 OK (skipped=4)** (baseline 2263; +1 new backend test method,
+  0 regressions), release gate PASS.
+- `/home/nils/.local/bin/studio-browser-check` -> ok, six tabs clickable,
+  0 page/console/HTTP errors (screenshots written but NOT opened; text-only
+  rule respected).
+- Ratchet: `frontend/modules/project_manager.js` 403 = baseline 403 (no
+  growth; guard-clean); changed/added test files are under `tests/` and
+  guard-excluded; no new source file; no skip added/removed (4 active
+  skips unchanged).  No frontend UI strings changed (only an error toast
+  reusing existing copy); all new comments/messages English.  Text-only:
+  no image/vision tool, no PNG/JPG opened.
+- No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`
+  as `588ef7c` (code+test); this docs entry follows in a docs commit.
+  The pre-existing untracked `projects/default/spawns/` was left untouched.
