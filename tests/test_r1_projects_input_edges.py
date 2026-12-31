@@ -160,6 +160,47 @@ class ProjectIdInputTests(unittest.TestCase):
             self.assertEqual(payload["code"], "INVALID_PROJECT_ID")
 
 
+class ProjectCreateSwitchFailureTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = _install_project_isolation(self)
+        # server import can leave the in-memory state pointing at another
+        # project; align it with the isolated settings before the switch.
+        autosave_service.CURRENT_STATE["project"] = self.settings["active_project"]
+
+    def test_unencodable_title_fails_create_switch_and_leaves_old_project_active(self):
+        # The Project Workspace Manager always creates with switch_to:true
+        # and must not report success when the backend refuses the switch
+        # (e.g. the generated cp1251 Lua script cannot encode the title).
+        status, _ctype, body = _post("/api/projects/create", {
+            "project_id": "emoji_mod",
+            "title": "Cordon \U0001F600 Story",
+            "switch_to": True,
+        })
+        # The route reports the typed 400 from the aborted switch; the
+        # frontend must treat any ok:false as failure, not as success.
+        self.assertEqual(status, 400, body)
+        created = json.loads(body)
+        self.assertFalse(created["ok"])
+        self.assertEqual(created["code"], "LUA_ENCODING_NOT_REPRESENTABLE")
+        self.assertEqual(created["http_status"], 400)
+        self.assertIn("not representable in cp1251", created["error"])
+        self.assertEqual(created["project_id"], "emoji_mod")
+        # The manifest was written, but the switch was rolled back/aborted:
+        # the old project is still active and the new one is not switched.
+        self.assertEqual(created["active_project"], "default")
+        self.assertEqual(self.settings["active_project"], "default")
+        manifest = project_service.PROJECTS_DIR / "emoji_mod" / "project.anomaly"
+        self.assertTrue(manifest.is_file(), "create writes the manifest before switching")
+
+        # Switching directly to the same project must also fail honestly.
+        status, _ctype, body = _post("/api/projects/switch", {"project_id": "emoji_mod"})
+        self.assertEqual(status, 400, body)
+        switched = json.loads(body)
+        self.assertFalse(switched["ok"])
+        self.assertEqual(switched["active_project"], "default")
+        self.assertEqual(self.settings["active_project"], "default")
+
+
 class ProjectIdValidInputTests(unittest.TestCase):
     def setUp(self):
         self.settings = _install_project_isolation(self)

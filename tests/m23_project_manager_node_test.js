@@ -77,6 +77,7 @@ function reset() {
   badgeCalls = 0;
   flushCalls = 0;
   resetCalls = 0;
+  fetchJsonCreateResult = null;
   refreshPlacedCalls.length = 0;
   exportModalArgs = null;
   currentLevel = "l01_escape";
@@ -89,10 +90,12 @@ function reset() {
 
 const calls = [];
 let fetchJsonResult = null;
+let fetchJsonCreateResult = null;
 let fetchJsonShouldThrow = null;
 async function fetchJson(url, options) {
   calls.push({ url, options });
   if (fetchJsonShouldThrow) throw new Error(fetchJsonShouldThrow);
+  if (url === "/api/projects/create" && fetchJsonCreateResult) return fetchJsonCreateResult;
   return fetchJsonResult;
 }
 
@@ -284,6 +287,41 @@ check("btnCreateNewProj creates, switches, refreshes and re-opens", async () => 
   assert.deepStrictEqual(refreshPlacedCalls, ["cordon_story"]);
   // open() re-rendered -> another /api/projects fetch
   assert.strictEqual(calls.filter((c) => c.url === "/api/projects").length, 2);
+});
+
+check("btnCreateNewProj does not claim success when the create/switch response is ok:false", async () => {
+  reset();
+  fetchJsonResult = projectData;
+  const m = mgr();
+  await m.open();
+  const idEl = global.document.getElementById("inpNewProjId");
+  const titleEl = global.document.getElementById("inpNewProjTitle");
+  idEl.value = "emoji_mod";
+  titleEl.value = "Cordon 😀 Story";
+  // A real backend answer when the new project's cp1251 Lua script cannot
+  // be generated (e.g. an unencodable title): the manifest may exist, but
+  // the switch was aborted and the project is NOT active.
+  fetchJsonCreateResult = {
+    ok: false,
+    code: "LUA_ENCODING_NOT_REPRESENTABLE",
+    http_status: 400,
+    error: "Lua spawn script is not representable in cp1251",
+    project_id: "emoji_mod",
+  };
+  const createBtn = global.document.getElementById("btnCreateNewProj");
+  await createBtn.onclick();
+  assert.ok(toasts.some((t) => t.isError === true
+    && t.msg.includes("Project create failed")
+    && t.msg.includes("not representable in cp1251")),
+    "backend failure must be surfaced as an error, not a success");
+  assert.ok(!toasts.some((t) => t.msg.includes("Created & switched")),
+    "must not fake a successful create/switch");
+  assert.strictEqual(resetCalls, 0,
+    "failed create must not reset the quest graph");
+  assert.deepStrictEqual(refreshPlacedCalls, [],
+    "failed create must not refresh the new project's placed objects");
+  assert.strictEqual(badgeCalls, 0,
+    "failed create must not refresh the active-project badge");
 });
 
 check("btnSwitch-proj switches project (wired via querySelectorAll)", async () => {

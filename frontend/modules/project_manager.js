@@ -53,7 +53,6 @@ export function createStudioProjectManager(opts = {}) {
   } = opts;
 
   let modal = null; const breakablePath = (value) => escapeHtml(String(value)).replace(/\//g, "/<wbr>");
-
   function ensureModal() {
     if (!modal) {
       modal = doc.createElement("div");
@@ -68,7 +67,6 @@ export function createStudioProjectManager(opts = {}) {
     }
     return modal;
   }
-
   async function open() {
     const m = ensureModal();
     let projectLoadError = "";
@@ -95,7 +93,6 @@ export function createStudioProjectManager(opts = {}) {
     const mf = act.manifest || {};
     const luaInfo = data.lua_spawn_script || {};
     const projects = data.projects || [];
-
     m.style.display = "flex";
     m.innerHTML = `
       <div style="width:1180px;max-width:96vw;max-height:92vh;overflow:auto;resize:both;background:#202326;border:1px solid #8ab8b8;border-radius:2px;padding:18px;color:#e9e7de;box-shadow:0 20px 50px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:14px;">
@@ -345,11 +342,14 @@ export function createStudioProjectManager(opts = {}) {
         return;
       }
       btnCreateNewProj.disabled = false;
+      if (!createRes || createRes.ok === false) {
+        const reason = (createRes && (createRes.error || createRes.message_en)) || "Project create was not confirmed by the backend.";
+        showToast?.(`Project create failed: ${reason}`, true);
+        open();
+        return;
+      }
       if (typeof globalThis.applyActiveProjectSnapshot === "function") {
-        globalThis.applyActiveProjectSnapshot({
-          active_project: createRes?.active_project || project_id,
-          project_generation: createRes?.project_generation,
-        }, { projectSwitch: true });
+        globalThis.applyActiveProjectSnapshot({ active_project: createRes?.active_project || project_id, project_generation: createRes?.project_generation }, { projectSwitch: true });
       }
       await resetQuestGraphForProjectSwitch?.();
       await pollConsoleLogs();
