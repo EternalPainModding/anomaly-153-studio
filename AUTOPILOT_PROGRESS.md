@@ -6438,3 +6438,76 @@ Refactor queue: empty (largest non-shell frontend 684 < ~700; backend max
 668 < 900; only the explicitly excluded `studio_pro_tabs.js` is 714; cli
 harness 1211 pre-existing and outside scope).  Next eligible target only if a
 file crosses ~700/900.
+
+## [2026-12-31] Round R1 (endless-v02-090-hardening — R1: Deep subsystem hardening) — completed
+
+### Subsystem
+Level spawn-override persistence/export: `POST /api/save_spawns`
+(`backend/routes/placement.py` -> new `backend/spawn_save.py`) and
+`collect_spawn_overrides`/`render_spawn_override_lua`
+(`backend/spawn_overrides.py`), with shared helpers in new
+`backend/spawn_numbers.py`.
+
+### Genuine bug found (proved failing first)
+Valid JSON permits arbitrary-precision integers and Python's json also
+accepts non-finite literals.  `POST /api/save_spawns` wrote them verbatim
+into `projects/<id>/spawns/<level>_spawns.json` and the legacy cache.
+`collect_spawn_overrides` then called `float()`/`int()` on those values
+while diffing/emitting Lua and raised an unhandled `OverflowError`
+(`int too large to convert to float`); the export gate could only report a
+generic `PREFLIGHT_BUNDLE_FAILED` with the underlying message buried.
+Repro before the fix: `POST /api/save_spawns` with
+`level_vertex_id = 10**400` returned 200 and wrote the file; a preflight
+on that project returned `PREFLIGHT_BUNDLE_FAILED` instead of naming the
+field; direct `collect_spawn_overrides`/`render_spawn_override_lua`
+raised `OverflowError`.
+
+### Fix (fail closed; no behaviour change for valid data)
+- New `backend/spawn_numbers.py` (65): `finite_number` coerces with
+  `OverflowError` handled (huge int/NaN/inf -> documented 0.0 fallback,
+  matching `project_lua`), `reject_invalid_number` appends the typed
+  `SPAWN_OVERRIDE_INVALID_NUMBER` export error using the existing
+  `export_diagnostics._error` envelope.
+- New `backend/spawn_save.py` (96): `/api/save_spawns` validates the
+  spawn list before any write and returns 400 `INVALID_SPAWN_INPUT` with
+  the path-aware reason and "nothing was written"; both the cache and
+  project copies are left untouched.  Finite large integers (10**18)
+  still save.  Route group stays a thin delegation.
+- `backend/spawn_overrides.py` (270 == baseline): rejects a bad override
+  or parsed base with the typed error (export blocks, no crash) and uses
+  `finite_number` in signatures/Lua emission as defense in depth.
+- New `tests/test_r1_spawn_override_numbers.py` (217 lines, 9 tests):
+  save rejects huge int / non-finite and writes neither file; finite
+  10**18 still saves; collector rejects override, parsed base, and
+  no-base cases with the typed code and does not export the level;
+  direct render degrades to finite 0.0 instead of raising; preflight
+  blocks with `SPAWN_OVERRIDE_INVALID_NUMBER` naming the file.
+
+### Breakage proof (final structure)
+Pre-fix (HEAD sources, new modules absent): 4 failures + 3 errors --
+save returned 200 and wrote, preflight returned the generic
+`PREFLIGHT_BUNDLE_FAILED: int too large to convert to float`, and the
+collector/render assertions errored.  Post-fix: 9/9 pass.
+
+### Verification
+- `python3 -m py_compile` clean on all four touched/added source files
+  and the test; backend-only so no `node --check` needed.
+- New suite: 9/9 pass.
+- Targeted regression suites green: `test_bugfixes_server` (18 tests,
+  incl. save_spawns empty/roundtrip/invalid 400s),
+  `test_m22_server_delegation`, `test_r1_project_lua_huge_number`.
+- Full `python3 -m unittest discover -s tests` -> **Ran 2260 OK
+  (skipped=4)** (previous 2251; +9 new tests, 0 regressions).
+- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+  SUITE GREEN**: monolith guard OK (355 files, biggest 1211 pre-existing
+  CLI harness), `node --check` clean, all node tests pass, unittest 2260
+  OK skipped=4, release gate PASS.
+- Ratchet: `backend/spawn_overrides.py` 270 == baseline 270 (no growth);
+  `backend/routes/placement.py` 62 <= baseline 134; new helpers
+  65/96 <= 450 new-file cap.  No existing file grew.  No skip added or
+  removed (4 active skips unchanged).  No frontend/UI strings changed;
+  all comments/messages English.  Text-only: no image/vision tool, no
+  PNG/JPG opened.
+- No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`
+  as `b67bec8` (code+test); this docs entry follows in a docs commit.
+  The pre-existing untracked `projects/default/spawns/` was left untouched.
