@@ -6511,3 +6511,97 @@ collector/render assertions errored.  Post-fix: 9/9 pass.
 - No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`
   as `b67bec8` (code+test); this docs entry follows in a docs commit.
   The pre-existing untracked `projects/default/spawns/` was left untouched.
+
+## [2026-12-31] Round R1 (endless-v02-091-refactor — R1: Kill the next monolith) — completed; refactor queue empty, weakest test strengthened
+
+### Scan (before any edit), exact task commands
+- Backend: `find backend -name '*.py' | xargs wc -l | sort -rn | head` -> largest is
+  `backend/spawn_data_service.py` 668; next 592/551/538/520/518/509/493.
+  No backend file is above the ~900 kill line.
+- Frontend hand-written, excluding `frontend/vendor/` and the accepted shell
+  `frontend/studio_pro_tabs.js` (714): largest is
+  `frontend/modules/quest_graph_events.js` 684, then
+  `frontend/modules/ltx_editor_tab.js` 659,
+  `frontend/modules/map_viewport_render.js` 620,
+  `frontend/modules/eden_editor.js` 560, `frontend/payload_decode.js` 538,
+  `frontend/modules/map_viewport_init.js` 519.
+  Every non-shell candidate is below the ~700 threshold; the previous round
+  (089) already recorded the queue as empty at exactly these sizes and no
+  file crossed ~700/900 since.
+- Therefore per the task rule a split would be pointless: **the refactor queue
+  is empty** (largest non-shell frontend 684 < ~700; backend max 668 < 900;
+  `studio_pro_tabs.js` 714 is the one file the task explicitly excludes; the
+  pre-existing `cli/live_engine_smoke_test.py` 1211 is outside
+  backend/frontend scope and already in the baseline).  No source file was
+  moved or resized this round; one file per round was satisfied by strengthening
+  the weakest test file instead.  **No refactor target was left.**
+
+### Weakest test file (testshonesty rules)
+`tests/test_launcher_hardening.py` was 32 lines / 4 static tests / **0 executed**:
+it grepped the launcher shell, the Linux/Windows C launchers and the .bat for
+strings (`fuser -k` absent, `already in use` present, `WEXITSTATUS`,
+`MessageBoxA`, `if not exist`, CRLF), but never ran the launcher.  The headline
+fix -- "port in use must not kill the foreign process" -- could regress through
+a different kill mechanism (or the success/startup paths could break) and all
+four static tests would still pass.  It was the smallest fully static file
+whose claims are executable by running the real bash launcher under a controlled
+port/backend.
+
+### Change (test strengthening only; no source behaviour changed)
+| File | Before | After | Owns |
+|------|--------|-------|------|
+| `tests/test_launcher_hardening.py` | 32 lines, 4 static tests, 0 executed | 261 lines, 7 tests (4 contract + 3 executed) | launcher port safety, startup failure, success path |
+| `launch_anomaly_studio.sh` | 40 | 40 (restored byte-identical after breakage proof; sha256 54237a3d...) | unchanged |
+
+New executed coverage (runs the real `launch_anomaly_studio.sh` with fake
+backend/foreign server; no source greps for the behaviour):
+1. Port in use: a real HTTP server in a **separate OS process** holds the port;
+   the launcher exits 1 with "already in use" / "not killing the foreign
+   process", and the foreign server is still alive and returning 200.
+2. Startup failure: a copied launcher with a fake `backend/server.py` that exits
+   3 exits 1 with "server exited during startup" and leaves no listener.
+3. Success path: a copied launcher with a fake backend that serves HTTP starts
+   it, polls until ready, exits 0 with "Server ready", writes the backend PID
+   file, and the test cleans the detached backend up.
+
+### Breakage proof (then restore)
+1. Replaced the real launcher with a copy that adds
+   `fuser -k "${PORT}/tcp" 2>/dev/null || true` before `exit 1` in the
+   port-in-use branch (the exact regression the static test could not see).
+   New test failed:
+   `AssertionError: None != 200 : launcher stopped the foreign process on the port`.
+2. Restored the launcher; `sha256sum` matched the original
+   `54237a3d307f80fb502ab5fd0bb95e42bf1702ff0c1f6047073a765fc9234cad`,
+   `git diff --exit-code` clean, and the new test passed.
+   Environment note: `/tmp` is a full 16G tmpfs (ENOSPC); the first `/tmp`
+   backup failed and briefly truncated the launcher, which was restored with
+   `git checkout --` and verified by sha256.  No net source change.
+   All later backups/proofs used `/media/Main/tmpverify` (roomy).
+
+### Verification
+- `python3 -m py_compile tests/test_launcher_hardening.py` clean.
+- `python3 tests/test_launcher_hardening.py -v` -> **7 tests OK** in ~0.75s
+  (4 static contract + 3 executed behaviour).
+- Full `python3 -m unittest discover -s tests` -> **Ran 2263 OK
+  (skipped=4)** (previous 2260; +3 new test methods, 0 regressions).
+- `TMPDIR=/media/Main/tmpverify bash /media/Main/autopilot-jobs/verify_full_state.sh`
+  -> **FULL STATE SUITE GREEN**: monolith guard OK (355 files, biggest 1211
+  pre-existing CLI harness), `node --check` clean, all node tests pass, unittest
+  2263 OK skipped=4, release gate PASS.  (The plain run hit the full `/tmp`
+  tmpfs and failed only the vision sandbox setup with ENOSPC; re-run green with
+  `TMPDIR` on the roomy filesystem.  Not a code failure.)
+- Ratchet: no backend/frontend source file changed or grown;
+  `launch_anomaly_studio.sh` restored byte-identical (40, sha256 above);
+  the touched test file is under `tests/` (guard-excluded) and is 261 lines;
+  no new source files, no file above the 450 new-file cap.  No skip added or
+  removed (4 active skips unchanged).  No frontend/UI strings changed; all
+  new comments/messages English.  Text-only: no image/vision tool and no
+  PNG/JPG opened.
+- No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`
+  as `97dc5b9` (test); this docs entry follows in a docs commit.
+  The pre-existing untracked `projects/default/spawns/` was left untouched.
+
+Refactor queue: empty (largest non-shell frontend 684 < ~700; backend max
+668 < 900; only the explicitly excluded `studio_pro_tabs.js` is 714; cli
+harness 1211 pre-existing and outside scope).  Next eligible target only if a
+file crosses ~700/900.
