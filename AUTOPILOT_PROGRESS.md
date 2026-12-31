@@ -6717,8 +6717,9 @@ Post-fix:
 - Ratchet: `frontend/modules/project_manager.js` 403 = baseline 403 (no
   growth; guard-clean); changed/added test files are under `tests/` and
   guard-excluded; no new source file; no skip added/removed (4 active
-  skips unchanged).  No frontend UI strings changed (only an error toast
-  reusing existing copy); all new comments/messages English.  Text-only:
+  skips unchanged).  No existing frontend UI strings were renamed or
+  removed; the new failure toast is English and follows the module's
+  existing error-copy style.  All new comments/messages English.  Text-only:
   no image/vision tool, no PNG/JPG opened.
 - No v0.3 / M6.x work; no push/tag/release.  Committed on `experimental`
   as `588ef7c` (code+test); this docs entry follows in a docs commit.
