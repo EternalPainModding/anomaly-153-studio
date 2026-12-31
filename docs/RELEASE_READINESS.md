@@ -170,3 +170,5 @@ No sign-off is claimed. Nils must clear B1–B6 before a tag/release is consider
 5. Re-run `bash /media/Main/autopilot-jobs/verify_full_state.sh` on the final commit and report the final gate line and test count.
 
 This document is the basis for human review, not a substitute for it.
+
+**M4 final gate (2026-12-31):** `bash /media/Main/autopilot-jobs/verify_full_state.sh` → exit 0, `FULL STATE SUITE GREEN`; `Ran 2265 tests`, `OK (skipped=4)`; no regressions since M3.
