@@ -11,7 +11,7 @@ Verified P0/P1 findings (`+100 pts` bugs, crashes, state leaks, fake tests, or r
   - Slice done this round: extracted static level visual selection (~245 lines) out of `map_viewport.js` into `frontend/modules/static_level_visual.js`; `map_viewport.js` 3896 → 3692 lines; live delegation via `window.studioStaticLevelVisual`; browser smoke green.
   - Work only on this item, one whole file per round: finish splitting the current largest remaining file in one round. Move its cohesive groups into focused plain ES modules under `frontend/modules/` until that original file is a thin shell that delegates live. Do not stop after one 150–300 line helper group, and do not start a second file in the same round. No dead sidecar copies. Behavior must stay unchanged.
   - Do not change behavior, UI text, or tests just to make a split look done. Do not rewrite existing tests to hide a behavior change. If a source-text test breaks only because code moved, update that test to assert the real module wiring.
-  - After each slice run `node --check` on touched JS, the related node tests, `python3 -m unittest discover -s tests`, and `/home/nils/.local/bin/studio-browser-check`.
+  - After each slice run `node --check` on touched JS, the related node tests, `python3 -m unittest discover -s tests`, and `$HOME/.local/bin/studio-browser-check`.
   - Record before/after line counts in `AUTOPILOT_PROGRESS.md`. This round's slice (`quest_graph_workspace.js` → thin shell) is split + smoke green; mark `[x]` per this round's completion. Remaining monolith slices continue in later rounds; leave `frontend/studio_pro_tabs.js` (1787) alone as the accepted final shell.
   - English only. Vanilla Anomaly 1.5.3 only. Do not touch Zona.
 
@@ -145,7 +145,7 @@ Also: `- [x] **P2 — Duplicate quest export button**` in the Workflow Coherence
   - Root cause: `frontend/modules/map_viewport.js:584` still did `window.setGizmoMode = setGizmoMode;` referencing a local `setGizmoMode` that no longer exists (it was extracted into `frontend/modules/gizmo_transform.js` as `gizmo.setGizmoMode` during M2.3). The dangling reference threw `ReferenceError` at module load, aborting `map_viewport.js` evaluation, so `window.setGizmoMode` was never defined → index.html `onclick="setGizmoMode('translate')"` threw `setGizmoMode is not defined`, and downstream code (everything after line 584 never ran) threw `Cannot read properties of undefined (reading 'add')`.
   - Fix: replaced the dangling assignment in `frontend/modules/map_viewport.js` with a guarded delegate `window.setGizmoMode = (mode) => { if (typeof gizmo?.setGizmoMode === 'function') gizmo.setGizmoMode(mode); };`. This defines the global the index.html mode buttons need and stops the module from aborting at load.
   - Regression test: `tests/test_audit_frontend.py` `TestGizmoTransformExtracted.test_gizmo_transform_lives_in_its_own_module` now asserts `window.setGizmoMode = (mode) => {` and `gizmo?.setGizmoMode` are present in `modules/map_viewport.js`, and that the bare `window.setGizmoMode = setGizmoMode;` reference is absent.
-  - Verification: `node --check frontend/modules/map_viewport.js` clean; `python3 -m unittest discover -s tests` → **1430 ran, OK (skipped=1, 0 failed)**; `/home/nils/.local/bin/studio-browser-check` → `ok: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable, live WebGL canvas 1700×1208 (screenshots in `/tmp/studio-browser-check/*.png`).
+  - Verification: `node --check frontend/modules/map_viewport.js` clean; `python3 -m unittest discover -s tests` → **1430 ran, OK (skipped=1, 0 failed)**; `$HOME/.local/bin/studio-browser-check` → `ok: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable, live WebGL canvas 1700×1208 (screenshots in `/tmp/studio-browser-check/*.png`).
 
 
 ## 2026-12-24 — M3.5 review and unfinished M2.3 (cleanroom 99953be)
@@ -159,7 +159,7 @@ These take priority over M3.6. Fix one item per round, add a real regression tes
 - [x] [P1] **Finish splitting `map_viewport.js` into focused ES modules (this round's M2.3 slice)** — **FIXED.**
   - `frontend/modules/map_viewport.js` (~3608 → ~800 lines) is now a thin live-delegating shell importing/wiring 7 focused modules (`map_viewport_state.js`, `map_viewport_level.js`, `map_viewport_ogf.js`, `map_viewport_camera.js`, `map_viewport_view.js`, `map_viewport_interaction.js`, `map_viewport_ui.js`) plus `map_texture_cache.js`, `gizmo_transform.js`, `static_level_visual.js`. State mutated via exported getters/setters; `window.editorMode` remains single source of truth for mode. No dead sidecar copies; behavior unchanged.
   - Remaining large monoliths (`placement_3d_workspace.js` 2500, `studio_play_mode.js` 1685, `studio_segment_nav.js` 1181) stay `[~]` for later rounds; `frontend/studio_pro_tabs.js` (1787) left alone as the accepted final shell.
-  - Verification: `node --check frontend/*.js frontend/modules/*.js` clean; `python3 -m unittest discover -s tests` → **1449 ran, OK (skipped=1, 0 failed)**; `/home/nils/.local/bin/studio-browser-check` → `ok: True`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable, live WebGL canvas.
+  - Verification: `node --check frontend/*.js frontend/modules/*.js` clean; `python3 -m unittest discover -s tests` → **1449 ran, OK (skipped=1, 0 failed)**; `$HOME/.local/bin/studio-browser-check` → `ok: True`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable, live WebGL canvas.
 - [x] [P1] **Pre-flight counts every spawn `PASS` as a warning** (`backend/export_service.py:162-172` vs `backend/spawn_check_service.py:234-236`) — **FIXED.**
   - `run_spawn_and_load_check` returns status `PASS`, `WARN`, or `FAIL`. The old mapping treated every status except `FAIL` as `severity: "WARN"` and appended it to `spawn_warnings`, so healthy `PASS` checks inflated `warnings`/`warn_count`. Fixed: only `WARN` → `spawn_warnings`, `FAIL` → `spawn_errors`, `PASS` ignored (`backend/export_service.py` lines 162-172).
   - New regression test: `tests/test_m35_preflight.py` `test_preflight_spawn_pass_not_counted_as_warning` asserts a single `PASS` spawn check yields `warn_count == 0`, `error_count == 0`, empty `spawns["warnings"]`, and `res["ok"]` is true.
@@ -180,10 +180,10 @@ This takes priority over M4.1. Do not continue M4.1 or any later milestone while
 - [x] [P1] **Finish the remaining M2.3 frontend splits.** All remaining map-viewport monoliths are now thin live-delegating shells: `quest_graph_workspace.js` (155 lines), `placement_3d_workspace.js` (97 lines), `studio_play_mode.js` (32 lines), `studio_segment_nav.js` (28 lines), and `map_viewport.js` (853 → **95 lines**, delegating live to `map_viewport_init.js` for `initMap3D` and `map_viewport_bootstrap.js` for `initApp`; all legacy `window.*` aliases wired to the focused modules). `frontend/studio_pro_tabs.js` left alone as the accepted final shell. No dead sidecar copies; behavior unchanged. Verified: `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)**; `node --check frontend/*.js frontend/modules/*.js` clean; all non-fixture `tests/*_node_test.js` pass; `studio-browser-check` → `ok: true`, 0 page/console/HTTP errors, live WebGL canvas, all 6 tabs clickable; `python3 cli/release_gate_check.py` → [STAGE 1 PASS].
 
 - [x] [P1] **GitHub CI is red on cleanroom while local tests are green.** Last failing run: https://github.com/EternalPainModding/anomaly-153-studio/actions/runs/51515931120 on `c1ea08a`. All 6 jobs fail (ubuntu-latest and windows-latest, Python 3.10-3.12). Do this only after the open remaining M2.3 frontend splits item is actually finished. Do not mark that splits item done just to reach this one.
-  1. Three M2.3 Node tests hardcode Nils' local path `/media/Main/anomaly-studio-cleanroom/frontend/modules/...`, so CI fails with `ERR_MODULE_NOT_FOUND` on Linux and Windows:
-     - `tests/m23_gizmo_transform_node_test.js:44` imports `/media/Main/anomaly-studio-cleanroom/frontend/modules/gizmo_transform.js`
-     - `tests/m23_map_texture_cache_node_test.js:35` imports `/media/Main/anomaly-studio-cleanroom/frontend/modules/map_texture_cache.js`
-     - `tests/static_level_visual_node_test.js:30` imports `/media/Main/anomaly-studio-cleanroom/frontend/modules/static_level_visual.js`
+  1. Three M2.3 Node tests hardcode Nils' local path `$STUDIO_REPO/frontend/modules/...`, so CI fails with `ERR_MODULE_NOT_FOUND` on Linux and Windows:
+     - `tests/m23_gizmo_transform_node_test.js:44` imports `$STUDIO_REPO/frontend/modules/gizmo_transform.js`
+     - `tests/m23_map_texture_cache_node_test.js:35` imports `$STUDIO_REPO/frontend/modules/map_texture_cache.js`
+     - `tests/static_level_visual_node_test.js:30` imports `$STUDIO_REPO/frontend/modules/static_level_visual.js`
      Resolve each module relative to the repo root, the same way `tests/m23_studio_bootstrap_node_test.js` uses `path.join(__dirname, "..")`. Do not hardcode any machine path. Keep the existing assertions.
   2. On windows-latest only, `tests/test_m35_mod2_zip_export.py:82` fails: `self.assertTrue(str(zip_path).startswith(str(root / "exports")))`. `build_moddb_addon_zip` returns `safe_join(...)`, which is resolved, while the test compares against the unresolved temp `root`. On Windows those strings can differ (short 8.3 names or casing) even when the zip is inside the temp exports directory. Compare resolved paths, for example `zip_path.resolve().is_relative_to((root / "exports").resolve())`, and keep the check that the archive is under the patched temp root and not the real `exports/`.
   Verify with `python3 -m unittest discover -s tests`. Local green is not enough if these absolute imports remain.
@@ -192,13 +192,13 @@ This takes priority over M4.1. Do not continue M4.1 or any later milestone while
   - Root cause: `frontend/modules/map_viewport_level.js` referenced `getCformMeshes()`, `getCformTriMats()`, `getCformTriSectors()` and `window.studioPlainTexturesActive()` without importing them, so the module aborted with `ReferenceError` at load and the World viewport stayed an empty grid (`getCformMeshes`/`getCformTriMats`/`getCformTriSectors` are re-exported via `./map_viewport_state.js`; `studioPlainTexturesActive` lives in `./map_viewport_view.js`).
   - Fix: added the missing imports to `frontend/modules/map_viewport_level.js` and called `studioPlainTexturesActive()` directly (was `window.studioPlainTexturesActive()`).
   - Regression test: `tests/test_audit_frontend.py` `TestLevelLoadRace.test_level_load_imports_cform_meshes_and_tri_arrays` pins all four imports are present.
-  - Screenshot wait: added `waitForLevelLoaded(page)` to `/home/nils/.local/share/studio-browser-check/check.mjs` and `tests/m51_responsive_matrix.mjs`; it waits (real condition, 30s timeout) for `window.__levelLoading === false`, `window.__pendingLevelTextures` 0/unset, no "Level load failed" toast, and a live WebGL canvas before screenshotting the 3D World tab; m51 also captures `2. 3D World & Eden Placement` per resolution after returning to it and waiting.
+  - Screenshot wait: added `waitForLevelLoaded(page)` to `$HOME/.local/share/studio-browser-check/check.mjs` and `tests/m51_responsive_matrix.mjs`; it waits (real condition, 30s timeout) for `window.__levelLoading === false`, `window.__pendingLevelTextures` 0/unset, no "Level load failed" toast, and a live WebGL canvas before screenshotting the 3D World tab; m51 also captures `2. 3D World & Eden Placement` per resolution after returning to it and waiting.
   - Verification: `node --check` clean on all touched JS/mjs; `python3 -m unittest discover -s tests` → **1466 ran, OK (skipped=1)**; `studio-browser-check` → `ok: true`, pageErrors/consoleErrors/httpErrors empty; `node tests/m51_responsive_matrix.mjs` → `ok: true`, failures 0 across all 7 resolutions (720p→32:9), 3D World screenshots saved to `/tmp/studio-browser-check/m51/m51_3dworld_*.png`.
 
   1. `frontend/modules/map_viewport_level.js:154` calls `getCformMeshes()`, but that function is not imported in this file and is not on `window`. The live UI shows `Level load failed (l01_escape): getCformMeshes is not defined`, and the 3D World viewport stays an empty grid. Import `getCformMeshes` (and `setCformMeshes` if it is used) from `./map_viewport_state.js`, which re-exports it from `map_viewport_state_core.js`. Check the rest of `map_viewport_level.js` for any other symbol that is used but not imported. Add a regression test that fails if `map_viewport_level.js` references `getCformMeshes` without importing it. After the fix, `l01_escape` must actually render terrain and buildings, and the red level-load error must be gone.
 
   2. Screenshot tests currently wait only a fixed time (`domcontentloaded` plus about 2–2.5 s) and then capture. Apply the load wait only where it is relevant: screenshots of views that load level geometry, textures, or 3D models, such as `2. 3D World & Eden Placement` and the asset/OGF viewer when a model is shown. Do not wait for the level load before screenshots of tabs that do not depend on it, such as Handbook, Story, LTX Config Editor, or Export.
-     For the relevant screenshots, `/home/nils/.local/share/studio-browser-check/check.mjs` and `tests/m51_responsive_matrix.mjs` must wait until that view is fully loaded:
+     For the relevant screenshots, `$HOME/.local/share/studio-browser-check/check.mjs` and `tests/m51_responsive_matrix.mjs` must wait until that view is fully loaded:
      - `window.__levelLoading` is false
      - `window.__pendingLevelTextures` is 0 or unset
      - the level geometry is present (`getCformMeshes` meshes exist, or the loaded-level state says `l01_escape` loaded)
@@ -206,13 +206,13 @@ This takes priority over M4.1. Do not continue M4.1 or any later milestone while
      Use a real condition wait with a generous timeout, not only a fixed sleep. If a relevant view fails to load or never finishes, fail the check instead of saving an empty screenshot and reporting ok.
      `tests/m51_responsive_matrix.mjs` also clicks every nav tab and then takes one screenshot, which ends on Handbook. For the responsive-matrix evidence, also capture `2. 3D World & Eden Placement` after returning to it and waiting until that level view is fully loaded. Other tab screenshots only need to wait when that tab itself loads 3D content.
 
-  Verify with `node --check` on the changed JS, `python3 -m unittest discover -s tests`, `/home/nils/.local/bin/studio-browser-check`, and `node tests/m51_responsive_matrix.mjs`. Inspect the saved PNGs: the 3D World shots must show the loaded level, not an empty grid.
+  Verify with `node --check` on the changed JS, `python3 -m unittest discover -s tests`, `$HOME/.local/bin/studio-browser-check`, and `node tests/m51_responsive_matrix.mjs`. Inspect the saved PNGs: the 3D World shots must show the loaded level, not an empty grid.
 
 ## 2026-12-24 — Tagescheck verified P1 test-gate findings (queued by Chef)
 
 - [x] [P1] **Weak/false-positive `waitForLevelLoaded` in `tests/m51_responsive_matrix.mjs:53-73`:** `waitForFunction` returned `true` immediately when `window.__levelLoading` was `undefined`/`false` and `window.__pendingLevelTextures` was `undefined`/`0`, and the canvas-size check passed on an empty grid. **FIXED.**
   - `frontend/modules/map_viewport_store.js`: `installMapSpawnWindowAccessors` now installs read-only window accessors `window.__loadedLevelName` (getter over `getLoadedLevelName()`) and `window.__cformMeshCount` (getter over `getCformMeshes().filter(Boolean).length`), so the browser-E2E wait has real loaded-level/geometry state to inspect.
-  - `tests/m51_responsive_matrix.mjs` and `/home/nils/.local/share/studio-browser-check/check.mjs`: `waitForLevelLoaded` rewritten to wait until loading is not in progress AND (`loadedLevelName` non-empty OR cform mesh count > 0) AND pending textures are 0/unset AND no "Level load failed" toast, then fail if no live geometry / level name / meshes. Uses OR logic because `setLoadedLevelName` is gated by the load token and can stay `null` even when geometry loads; mesh count is the reliable indicator.
+  - `tests/m51_responsive_matrix.mjs` and `$HOME/.local/share/studio-browser-check/check.mjs`: `waitForLevelLoaded` rewritten to wait until loading is not in progress AND (`loadedLevelName` non-empty OR cform mesh count > 0) AND pending textures are 0/unset AND no "Level load failed" toast, then fail if no live geometry / level name / meshes. Uses OR logic because `setLoadedLevelName` is gated by the load token and can stay `null` even when geometry loads; mesh count is the reliable indicator.
   - New regression test `tests/m23_level_load_wait_node_test.js` + `tests/test_m23_level_load_wait.py` verifies the accessors are installed read-only and reflect state (3/3 Node checks, `LEVEL_LOAD_WAIT_NODE_TESTS_PASS 3`).
   - Verification: `node --check` clean on both `.mjs` and `map_viewport_store.js`; `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed**; `studio-browser-check` → `ok: true`, zero page/console/HTTP errors, live WebGL; `node tests/m51_responsive_matrix.mjs` → **`failures: 0`, all 7 resolutions `ok: true`** (720p→32:9), live non-zero WebGL canvas at every resolution, zero horizontal overflow. Confirmed via direct browser diagnostics that clicking the 3D World tab loads `l01_escape` geometry (`__cformMeshCount: 6`, `__levelLoading: false`) — the old check was a false positive on an empty grid.
 - [x] [P1] **Substring-only regression test in `tests/test_audit_frontend.py:45-53` (`test_level_load_imports_cform_meshes_and_tri_arrays`):** Only checks literal `assertIn` substrings (`"getCformMeshes, getCformTriMats, getCformTriSectors,"`, `'} from "./map_viewport_state.js";'`, `"studioPlainTexturesActive"`, `'} from "./map_viewport_view.js";'`). It does not verify the symbols belong to the matching `import { ... } from` block, that the target modules export them, or that `map_viewport_level.js` parses/resolves without `ReferenceError`. **REPLACED** with `test_level_load_imports_resolve_to_real_exports` in `tests/test_audit_frontend.py`, which (1) asserts `getCformMeshes`, `getCformTriMats`, `getCformTriSectors` live inside `import { ... } from "./map_viewport_state.js"` and `studioPlainTexturesActive` inside `import { ... } from "./map_viewport_view.js"` (regex on the real import blocks, not loose substrings), (2) asserts `map_viewport_state.js` and `map_viewport_view.js` actually export those symbols (parsed from real `export` declarations), and (3) runs a real Node ESM `import()` of `map_viewport_level.js` under a minimal fake window — Node throws `X is not exported` at import time for any missing/mismatched symbol, proving resolution without `ReferenceError`. Negative check confirmed: removing `getCformMeshes` from `map_viewport_state.js` exports makes the test fail; restoring it passes.
@@ -290,7 +290,7 @@ showed no regression. One real defect was found in the save path touched by
   (guard-excluded).  No UI strings; text-only; no v0.3/M6.x; no
   push/tag/release.  Committed on `experimental` as `d71bd38` (code/test)
   + `9af056c` (unused-import cleanup), followed by a docs commit.  Report:
-  `/media/Main/autopilot-jobs/reports/endless-v02-070-bughunt-r1.md`.
+  `$AUTOPILOT/reports/endless-v02-070-bughunt-r1.md`.
 
 
 ## 2026-12-30 — R1 fallback audit of the last five commits (endless-v02-072-ux)
@@ -317,7 +317,7 @@ found in `8051f54` and fixed:
     Pre-fix: 9 passed, 1 failed; post-fix: 10 passed, 0 failed
     (`MO2_ZIP_BUILD_NODE_TESTS_PASS 10`).
   - Verified: `node --check frontend/modules/export_workflow.js` clean;
-    `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+    `bash $AUTOPILOT/verify_full_state.sh` →
     **FULL STATE SUITE GREEN** (monolith guard OK, all node tests, unittest
     **Ran 2242 OK (skipped=4)**, release gate PASS); `studio-browser-check`
     → `ok: true`, 6 tabs, 0 page/console/HTTP errors. No source growth
@@ -328,7 +328,7 @@ found in `8051f54` and fixed:
 ## 2026-12-30 — R1 release readiness (endless-v02-074-release) — completed
 
 - No open items; all prior inbox items `[x]`. Ran
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+  `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE SUITE
   GREEN** (monolith guard OK, all node tests, unittest **Ran 2242 OK
   (skipped=4)**, release gate PASS 782 tracked files).
 - `python3 cli/release_gate_check.py` -> **[STAGE 1 PASS]**, 782 tracked files
@@ -340,7 +340,7 @@ found in `8051f54` and fixed:
 - `node tests/m51_responsive_matrix.mjs` -> **ok: true, failures: 0 (7/7)**
   across 1280x720–5120x1440 (21:9/32:9 included), live WebGL, zero
   page/console/HTTP errors, no horizontal overflow.
-- `/home/nils/.local/bin/studio-browser-check` -> **ok: true**, six tabs
+- `$HOME/.local/bin/studio-browser-check` -> **ok: true**, six tabs
   clickable, live WebGL, 0 page/console/HTTP errors.
 - Docs: refreshed stale counts in `docs/RELEASE_NOTES_v0.2.md` and
   `docs/guides/REVIEW_M5.4.md` (2216 / 774 / 4.49 MB -> 2242 / 782 / 4.50 MB)
@@ -393,7 +393,7 @@ file — the old 404 / misleading-empty state could return unnoticed.
   - Verified: new E2E 14/14 PASS; `node --check` clean on bootstrap, helper
     and E2E; targeted `tests.test_level_geometry_cache` 17/17 OK;
     `r1_world_wiring_e2e` 0 failures; particle 22/22, helper 5/5;
-    `bash /media/Main/autopilot-jobs/verify_full_state.sh` → FULL STATE SUITE
+    `bash $AUTOPILOT/verify_full_state.sh` → FULL STATE SUITE
     GREEN (monolith guard OK, all node tests, unittest **Ran 2246 OK
     (skipped=4)**, release gate PASS); `studio-browser-check` → ok, 6 tabs,
     0 page/console/HTTP errors; `node tests/m51_responsive_matrix.mjs` →

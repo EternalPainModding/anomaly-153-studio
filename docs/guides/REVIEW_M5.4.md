@@ -208,7 +208,7 @@ dialog-write fail-closed fix and the new writer being tracked:
 - `python3 cli/build_releases.py --check --linux-only --no-smoke` ->
   **[RELEASE CHECK PASS]**, Linux archive 4.47 MB, verified in a temporary
   directory; no archive written to `exports/releases`, no tag/release.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE SUITE
   GREEN** (monolith guard OK, node checks/tests green, unittest OK, release
   gate PASS).
 - `docs/guides` re-checked: 10 Markdown files (8 guides + README + this
@@ -234,7 +234,7 @@ The release-readiness gate was re-run on the current tree:
   **ok: true, failures: 0 (7/7)** across 1280x720–5120x1440, zero
   page/console/HTTP errors, live non-zero WebGL and no horizontal overflow
   at every resolution.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE
   SUITE GREEN** (monolith guard OK, node --check clean, node tests pass,
   unittest OK, release gate PASS).
 - `docs/guides` re-checked: 10 Markdown files (8 guides + README + this
@@ -269,7 +269,7 @@ after the 084 LTX bootstrap wiring fix and this release-readiness re-run:
   **[RELEASE CHECK PASS]**, Linux archive 4.51 MB, extracted-server smoke
   passed; no archive written to `exports/releases`, no tag/release.
   The `--no-smoke` variant also passes (4.51 MB).
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE SUITE
   GREEN** (monolith guard OK, node --check clean, node tests pass, unittest
   OK, release gate PASS).
 - `node tests/m51_responsive_matrix.mjs` -> fresh 30 Dec 2026 rerun

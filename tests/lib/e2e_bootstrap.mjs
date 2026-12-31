@@ -101,7 +101,7 @@ export function stopServerProc(proc) {
 
 const PLAYWRIGHT_CANDIDATES = [
   () => process.env.PLAYWRIGHT_CORE_MODULE,
-  () => '/home/nils/.local/share/studio-browser-check/node_modules/playwright-core/index.js',
+  () => path.join(os.homedir(), '.local/share/studio-browser-check/node_modules/playwright-core/index.js'),
   () => {
     const req = createRequire(import.meta.url);
     return req.resolve('playwright-core');
@@ -153,7 +153,7 @@ export function resolveChromiumExecutable() {
   }
   const caches = [
     process.env.PLAYWRIGHT_BROWSERS_PATH,
-    '/home/nils/.cache/ms-playwright',
+    path.join(os.homedir(), '.cache/ms-playwright'),
     path.join(process.env.HOME || '', '.cache/ms-playwright'),
   ].filter(Boolean);
   for (const cache of caches) {

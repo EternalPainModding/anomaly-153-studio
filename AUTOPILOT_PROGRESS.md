@@ -1040,7 +1040,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `node --check frontend/modules/map_viewport.js` clean.
 - `py_compile` clean on `tests/test_audit_frontend.py`; `ast.parse` (Python 3.10) clean on all `backend`, `cli`, `tools`, `tests` `.py` files (0 bad).
 - `python3 -m unittest discover -s tests` → **1430 ran, OK (skipped=1, 0 failed)** (0 regressions).
-- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable, live WebGL canvas 1700×1208** (screenshots in `/tmp/studio-browser-check/*.png`). Both page errors resolved.
+- `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable, live WebGL canvas 1700×1208** (screenshots in `/tmp/studio-browser-check/*.png`). Both page errors resolved.
 - `docs/REVIEW_INBOX.md` browser-check P1 item marked `[x]` with evidence.
 
 ## Completed this round — M2.3 finish slice 1: extract static level visual selection out of `frontend/modules/map_viewport.js`
@@ -1062,7 +1062,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - Node suite `STATIC_LEVEL_VISUAL_NODE_TESTS_PASS 20/20`, exit 0.
 - `py_compile` clean on every modified/added `.py`.
 - `python3 -m unittest discover -s tests` → **1432 ran, OK (skipped=1, 0 failed)** (baseline 1430 ran; +2 new runner tests, 0 regressions).
-- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
 - `docs/REVIEW_INBOX.md:10` kept at `[~]` (map_viewport.js now 3692 lines; `quest_graph_workspace.js` 3678, `placement_3d_workspace.js` 2500, `studio_play_mode.js` 1685, `studio_segment_nav.js` 1181 still need splitting below ~500 lines; `studio_pro_tabs.js` 1787 left alone per roadmap).
 
 ## Completed this round — M2.3 finish slice 2: extract texture & OGF cache out of `frontend/modules/map_viewport.js`
@@ -1083,7 +1083,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `py_compile` clean on every modified/added `.py`.
 - `python3 -m unittest discover -s tests` → **1434 ran, OK (skipped=1, 0 failed)** (baseline 1432 ran; +2 new runner tests, 0 regressions).
 - `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` (0 German umlauts, EXIT 0).
-- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
 
 ## Completed this round — M2.3 finish slice 3: split `quest_graph_workspace.js` into focused modules (thin shell) + retarget legacy source-text tests
 
@@ -1108,7 +1108,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 
 **Fixes:** `quest_graph_bind.js` re-exports `selectBlueprintNode`; `quest_graph_sidebar.js` imports `loadFreshDialogGraph` from `quest_graph_overview.js` (not persistence); `quest_graph_events.js` / `quest_graph_overview.js` import `renderLoadscreenTipsList` from `quest_graph_inspector.js`; `quest_graph_workspace.js` no longer references module-scope variables that are only `window.*` globals set by `events.js`.
 
-**Verification:** `node --check` clean on all touched JS; `python3 -m unittest discover -s tests` → **1434 ran, OK (skipped=1, 0 failed)**; `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable**; `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`.
+**Verification:** `node --check` clean on all touched JS; `python3 -m unittest discover -s tests` → **1434 ran, OK (skipped=1, 0 failed)**; `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable**; `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]`.
 
 **Line counts:** `quest_graph_workspace.js` ~3.7k → 159 (thin shell); 10 focused modules ≈3864 lines total (`quest_graph_state.js` 47, `quest_graph_overview.js` 290, `quest_graph_sidebar.js` 194, `quest_graph_persistence.js` 454, `quest_graph_validation.js` 274, `quest_graph_wire.js` 479, `quest_graph_bind.js` 114, `quest_graph_render.js` 426, `quest_graph_inspector.js` 935, `quest_graph_events.js` 651).
 
@@ -1143,7 +1143,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `python3 -m py_compile` clean on `backend/export_service.py`, `backend/routes/export_preflight.py`, `tests/test_m35_preflight.py`.
 - `node --check` clean on `frontend/modules/db0_packer_tab.js` (`index.html` is HTML).
 - `python3 -m unittest discover -s tests` → **1441 ran, OK (skipped=1, 0 failed)** (baseline 1434; +7 new M3.5 tests, 0 regressions).
-- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable incl. "4. .db0 Export & Spawn Check"** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable incl. "4. .db0 Export & Spawn Check"** (screenshots in `/tmp/studio-browser-check/*.png`).
 - `python3 cli/release_gate_check.py` → not re-run (no German strings touched; backend-only + additive frontend button).
 
 **Files changed:** `backend/export_service.py`, `backend/routes/export_preflight.py`, `frontend/modules/db0_packer_tab.js`, `frontend/index.html`, `tests/test_m35_preflight.py`, `FEATURE_ROADMAP.md` (M3.5 `[~]`), `AUTOPILOT_PROGRESS.md` (this entry).
@@ -1164,7 +1164,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `node --check` clean on `frontend/modules/db0_packer_tab.js` and all `frontend/*.js frontend/modules/*.js`.
 - `python3 -m unittest discover -s tests` → **1447 ran, OK (skipped=1, 0 failed)** (baseline 1442 at M3.5 slice 2; +5 new tests, 0 regressions).
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
-- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable incl. "4. .db0 Export & Spawn Check"** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable incl. "4. .db0 Export & Spawn Check"** (screenshots in `/tmp/studio-browser-check/*.png`).
 - M3.5 marked `[x]` in `FEATURE_ROADMAP.md` (all three slices complete: unified pre-flight, pre-flight-gated `.db0` export, MO2 `.zip` end-to-end flow + tests).
 
 **Files changed:** `frontend/modules/db0_packer_tab.js`, `frontend/index.html`, `tests/test_m35_mod2_zip_export.py`, `FEATURE_ROADMAP.md` (M3.5 `[~]`→`[x]`), `AUTOPILOT_PROGRESS.md` (this entry). Next top-to-bottom item: **M3.6** `[ ]`.
@@ -1182,7 +1182,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `node tests/m35_mo2_zip_build_node_test.js` → `MO2_ZIP_BUILD_NODE_TESTS_PASS 4`, exit 0.
 - `python3 -m unittest discover -s tests` → **1449 ran, OK (skipped=1, 0 failed)** (baseline 1447 ran at M3.5 completion; +2 new tests, 0 regressions). The `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated.
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
-- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors: []`, `consoleErrors: []`, `httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
 - `docs/REVIEW_INBOX.md` P0 item line 155 marked `[x]` with evidence. Zero open P0/P1 review items remain.
 
 ## Completed this round — P1 review fix: Pre-flight ignores a requested non-active project (`docs/REVIEW_INBOX.md` lines 167-168, item 1 of 2) — `[x]`.
@@ -1226,7 +1226,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `py_compile` clean on `tests/test_m36_handbook.py`, `tests/test_shortcuts_tab.py`.
 - `python3 -m unittest discover -s tests` → **1454 ran, OK (skipped=1, 0 failed)** (baseline 1452 ran; +2 new tests, 0 regressions).
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, 0 emojis in frontend).
-- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, live WebGL canvas 1700×1208, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable incl. "5. Handbook & Shortcuts (?)"** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, live WebGL canvas 1700×1208, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable incl. "5. Handbook & Shortcuts (?)"** (screenshots in `/tmp/studio-browser-check/*.png`).
 
 ## Completed this round — M3.6 slice 2: console collapsed as status bar (`FEATURE_ROADMAP.md` M3.6 `[~]`, slice continues)
 
@@ -1243,11 +1243,11 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `py_compile` clean on `tests/test_console_placement_ui_p2.py`.
 - `python3 -m unittest discover -s tests` → **1455 ran, OK (skipped=1, 0 failed)** (baseline 1454 ran; +1 new test, 0 regressions).
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
-- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable, live WebGL canvas** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable, live WebGL canvas** (screenshots in `/tmp/studio-browser-check/*.png`).
 - M3.6 `[x]` (Tab 5 UI Polish / Handbook / Shortcuts / Diagnostics Console — 100% complete).
   - Slice: lab panels honestly disabled + UI_DESIGN_SYSTEM.md CSS load order verification.
   - `tests/test_console_placement_ui_p2.py`: added `TestM36UiPolish` — `test_css_load_order_design_system_before_redesign` (asserts `studio_design_system.css` loads before `studio_redesign.css` in `frontend/index.html`, required because redesign redefines the `--ds-*` design-system tokens) and `test_lab_buttons_honestly_disabled` (asserts `btnNavMeshTools`, `btnPlaceStaticProp`, `btnGenerateThmDds`, `btnCompilePpeXr` are HTML `disabled` with 503 titles; `btnPatch5Layers`/`btnPatchOgfBinary` set via JS `disabled = true` with honest 503 titles).
-  - Verified: `python3 -m unittest discover -s tests` → **1457 ran, OK (skipped=1, 0 failed)** (baseline 1455 ran; +2 new tests, 0 regressions); `node --check frontend/*.js frontend/modules/*.js` clean; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0); `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
+  - Verified: `python3 -m unittest discover -s tests` → **1457 ran, OK (skipped=1, 0 failed)** (baseline 1455 ran; +2 new tests, 0 regressions); `node --check frontend/*.js frontend/modules/*.js` clean; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0); `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
   - `FEATURE_ROADMAP.md` M3.6 marked `[~]` → `[x]`. M1.1–M3.6 now complete; next top-to-bottom item is **M4.1** (Dedicated Linux Runtime).
 
 ## Completed this round — M4.1 `[x]` (Dedicated Linux Runtime & Native Desktop Launcher — 100% complete)
@@ -1285,7 +1285,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `node --check frontend/*.js frontend/modules/*.js` clean.
 - `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)** (baseline 1457 at M4.1; placement tests retargeted, 0 regressions — the `Exception: no vfs in tests` traceback is the pre-existing deliberate mock side_effect in `tests/test_texture_pipeline.py:155`, unrelated).
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
-- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable** (screenshots in `/tmp/studio-browser-check/*.png`).
 
 ## Completed this round — M2.3 slice: `studio_play_mode.js` split into 13 focused `pie_*.js` modules + thin live-delegating shell
 
@@ -1295,7 +1295,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - New focused modules (exact original behavior): `pie_state.js` (66), `pie_i18n.js` (43), `pie_cform.js` (261), `pie_audio.js` (99), `pie_flashlight.js` (47), `pie_ui.js` (450), `pie_spawn.js` (175), `pie_ai.js` (57), `pie_interaction.js` (260), `pie_physics.js` (117), `pie_engine.js` (116), `pie_input.js` (128), `pie_loop.js` (67) — 1918 lines combined. Every imported symbol exists in its target module; no dead sidecar copies; behavior unchanged.
 - `frontend/index.html`: loads all `pie_*.js` module `<script>` tags before `studio_play_mode.js`; live-path wiring.
 - Legacy source-text tests retargeted to assert modular wiring in the owning `pie_*.js` modules (roadmap rule 8): `tests/test_paket_ar_honest_pie_models.py`, `tests/test_paket_as_corrupt_indexes.py`, `tests/test_paket_aq_storage_honest_logs.py`, `tests/test_paket_an_honest_stale_state.py`, `tests/test_audit_frontend.py`, `tests/test_paket_ak_honest_failures.py`.
-- Verification: `node --check frontend/*.js frontend/modules/*.js` clean; `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**; `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable**.
+- Verification: `node --check frontend/*.js frontend/modules/*.js` clean; `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**; `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable**.
 - Next top-to-bottom remaining M2.3 split is `studio_segment_nav.js` (1181 lines).
 
 ## Completed this round — M2.3 slice: `studio_segment_nav.js` split into 8 focused `studio_segment_nav_*.js` modules + thin live-delegating shell
@@ -1307,7 +1307,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `frontend/index.html`: loads all 8 `studio_segment_nav_*.js` module `<script>` tags before `studio_segment_nav.js`; live-path wiring.
 - Legacy source-text tests retargeted to assert modular wiring in the owning modules (roadmap rule 8): `test_paket_ao_honest_placed_pick_grass.py` (grass), `test_paket_ah_visibility_cancel_cloner.py` (cloner validation + panel wiring), `test_paket_as_corrupt_indexes.py` (fallback toast), `test_shortcuts_tab.py` (tab label), `test_paket_ap_honest_partial_loads.py` (typecheck error cap), `test_console_placement_ui_p2.py` (tab strip + lab buttons), `test_qa_fixes_20261220.py` (grass labels), `test_audit_frontend.py` (sdk07 buttons, typecheck summary, cloner section ids, grass labels), `test_bugfixes_server.py` (cloner templates), `test_review_inbox_cleanroom.py` (canonical tab strip).
 - Fixed: `triggerQuestItemCloner` declared `async` (it uses `await`; the original was `async function`).
-- Verification: `node --check frontend/*.js frontend/modules/*.js` clean (incl. strict ES-module parse of every new module); `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**; `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable**.
+- Verification: `node --check frontend/*.js frontend/modules/*.js` clean (incl. strict ES-module parse of every new module); `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**; `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable**.
 - Remaining M2.3 slice: `map_viewport.js` thin shell (studio_pro_tabs.js left alone per roadmap).
 
 ## Completed this round — M2.3 slice: split `map_viewport_state.js` into 5 focused modules + thin re-export shell
@@ -1319,7 +1319,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - Moved orphan functions into owning modules: `syncPlacedSelectionToStore` → store.js; `snapSelectedSpawnToGround` → inspector.js; `placedObjectsForOutliner`/`applyPlacedOutlinerPointerSelect`/`renderPlacedList` → render.js.
 - Legacy source-text tests retargeted to assert modular wiring in the owning modules (roadmap rule 8): `tests/test_audit_frontend.py`, `tests/test_m23_es_module_globals.py`, `tests/test_m23_map_viewport_spawn_categories.py`, `tests/test_m32_inspector_empty_state.py`, `tests/test_m32_marker_category_visibility.py`, `tests/test_m14_viewport_gizmo_bugfixes.py`, `tests/test_frontend_perf.py`, `tests/test_paket_ab_ai_snap.py`, `tests/test_paket_ad_array_honesty.py`, `tests/test_paket_ao_honest_placed_pick_grass.py`, `tests/test_paket_i_editor_sim.py`, `tests/test_review_inbox_cleanroom.py`, `tests/test_studio_history.py`, `tests/test_ui_overlap_lists.py`, `tests/test_no_orphan_modules.py`.
 - `frontend/modules/map_viewport.js` cleaned of dead duplicates (905 → 853 lines).
-- Verification: `node --check frontend/*.js frontend/modules/*.js` clean; `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**; `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, 0 page/console/HTTP errors, WebGL supported, live canvas, all 6 tabs clickable**.
+- Verification: `node --check frontend/*.js frontend/modules/*.js` clean; `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)**; `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]**; `$HOME/.local/bin/studio-browser-check` → **`ok: true`, 0 page/console/HTTP errors, WebGL supported, live canvas, all 6 tabs clickable**.
 - `docs/REVIEW_INBOX.md` line 180 stays `[~]`: `studio_play_mode.js` (32) and `studio_segment_nav.js` (28) are thin shells, but `map_viewport.js` (853 lines) is not yet a thin shell, so the item's own exit criteria are not met. It becomes `[x]` once `map_viewport.js` is split to a thin shell.
 
 ## Completed this round — M2.3 finish: `map_viewport.js` split to a thin live-delegating shell
@@ -1340,7 +1340,7 @@ M3.2 stays `[~]`: place palette (category chips vs. the current preset select) a
 - `python3 -m unittest discover -s tests` → **1460 ran, OK (skipped=1, 0 failed)** (was 1460 baseline; 0 regressions).
 - All non-fixture `tests/*_node_test.js` pass (`payload_decode_node_test.js` is fixture-only, excluded per baseline).
 - `python3 cli/release_gate_check.py` → **[STAGE 1 PASS]** (0 German umlauts, EXIT 0).
-- `/home/nils/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable, live WebGL canvas** (screenshots in `/tmp/studio-browser-check/*.png`).
+- `$HOME/.local/bin/studio-browser-check` → **`ok: true`, `webglSupported: true`, `pageErrors/consoleErrors/httpErrors: []`, all 6 tabs clickable, live WebGL canvas** (screenshots in `/tmp/studio-browser-check/*.png`).
 - `docs/REVIEW_INBOX.md` line 180 marked `[x]`: `studio_play_mode.js` (32), `studio_segment_nav.js` (28), and `map_viewport.js` (95) are all thin shells. Line 182 (GitHub CI red) is now the next inbox item but intentionally not started this round (one scoped slice).
 
 ## Completed this round — M4.2 slice: local Windows path-handling tests (active item M4.2 `[~]`)
@@ -1440,17 +1440,17 @@ These match the cross-platform style already used by the passing node tests (`m3
 **Changes:**
 - `frontend/modules/map_viewport_level.js`: added `getCformMeshes, getCformTriMats, getCformTriSectors` to the `./map_viewport_state.js` import and `studioPlainTexturesActive` to the `./map_viewport_view.js` import; replaced `window.studioPlainTexturesActive()` with a direct `studioPlainTexturesActive()` call (line 619). Level load now completes (the app auto-loads a level via `map_viewport_bootstrap.js:76` `loadLevel3D(initLvl)`).
 - `tests/test_audit_frontend.py`: new `TestLevelLoadRace.test_level_load_imports_cform_meshes_and_tri_arrays` pins all four imports present (regression test that fails if `map_viewport_level.js` references these symbols without importing them).
-- `/home/nils/.local/share/studio-browser-check/check.mjs`: added `waitForLevelLoaded(page)` — real condition wait (30s timeout) for `window.__levelLoading === false`, `window.__pendingLevelTextures` 0/unset, no "Level load failed" toast, and a live WebGL canvas — applied before screenshotting the 3D World tab.
+- `$HOME/.local/share/studio-browser-check/check.mjs`: added `waitForLevelLoaded(page)` — real condition wait (30s timeout) for `window.__levelLoading === false`, `window.__pendingLevelTextures` 0/unset, no "Level load failed" toast, and a live WebGL canvas — applied before screenshotting the 3D World tab.
 - `tests/m51_responsive_matrix.mjs`: added same `waitForLevelLoaded` helper; waits for level load before screenshotting the 3D World tab in each resolution, plus a dedicated "2. 3D World & Eden Placement" capture after returning to it and waiting (DOM click via `page.evaluate` to avoid Playwright "stable" flakiness on the animated tab strip).
 
 **Verification:**
 - `node --check frontend/modules/map_viewport_level.js` clean; `node --check` clean on both `.mjs` files.
 - `python3 -m py_compile tests/test_audit_frontend.py` clean.
 - `python3 -m unittest discover -s tests` → **1466 ran, OK (skipped=1, 0 failed)** (+1 new regression test vs. 1465 baseline, 0 regressions).
-- `/home/nils/.local/bin/studio-browser-check` → `ok: true`, pageErrors/consoleErrors/httpErrors empty, live WebGL canvas, all tabs clickable (level-load `ReferenceError` gone).
+- `$HOME/.local/bin/studio-browser-check` → `ok: true`, pageErrors/consoleErrors/httpErrors empty, live WebGL canvas, all tabs clickable (level-load `ReferenceError` gone).
 - `node tests/m51_responsive_matrix.mjs` → **`ok: true`, failures: 0 across all 7 resolutions** (720p→32:9), live non-zero WebGL canvas at every resolution, zero page/console/HTTP errors, zero horizontal overflow; 3D World screenshots saved to `/tmp/studio-browser-check/m51/m51_3dworld_*.png`.
 
-**Files changed:** `frontend/modules/map_viewport_level.js`, `tests/test_audit_frontend.py`, `/home/nils/.local/share/studio-browser-check/check.mjs`, `tests/m51_responsive_matrix.mjs`, `docs/REVIEW_INBOX.md` (level-load P1 item marked `[x]`), `AUTOPILOT_PROGRESS.md` (this entry).
+**Files changed:** `frontend/modules/map_viewport_level.js`, `tests/test_audit_frontend.py`, `$HOME/.local/share/studio-browser-check/check.mjs`, `tests/m51_responsive_matrix.mjs`, `docs/REVIEW_INBOX.md` (level-load P1 item marked `[x]`), `AUTOPILOT_PROGRESS.md` (this entry).
 
 ## Completed this round — P1 review fix: strict `waitForLevelLoaded` (first unchecked `docs/REVIEW_INBOX.md` item) — `[x]`.
 
@@ -1458,12 +1458,12 @@ These match the cross-platform style already used by the passing node tests (`m3
 
 **Changes:**
 - `frontend/modules/map_viewport_store.js`: `installMapSpawnWindowAccessors` now installs read-only window accessors `window.__loadedLevelName` (getter over `getLoadedLevelName()`) and `window.__cformMeshCount` (getter over `getCformMeshes().filter(Boolean).length`).
-- `tests/m51_responsive_matrix.mjs` and `/home/nils/.local/share/studio-browser-check/check.mjs`: `waitForLevelLoaded` rewritten to wait until loading is not in progress AND (`loadedLevelName` non-empty OR cform mesh count > 0 — OR logic because `setLoadedLevelName` is load-token gated and can stay `null` even when geometry loads) AND pending textures are 0/unset AND no "Level load failed" toast, then fail if no live geometry / level name / meshes.
+- `tests/m51_responsive_matrix.mjs` and `$HOME/.local/share/studio-browser-check/check.mjs`: `waitForLevelLoaded` rewritten to wait until loading is not in progress AND (`loadedLevelName` non-empty OR cform mesh count > 0 — OR logic because `setLoadedLevelName` is load-token gated and can stay `null` even when geometry loads) AND pending textures are 0/unset AND no "Level load failed" toast, then fail if no live geometry / level name / meshes.
 - New regression test `tests/m23_level_load_wait_node_test.js` + `tests/test_m23_level_load_wait.py` (accessors installed read-only and reflect state).
 
 **Verification:** Confirmed via direct browser diagnostics that clicking the 3D World tab loads `l01_escape` geometry (`__cformMeshCount: 6`, `__levelLoading: false`) — the old check was a false positive on an empty grid. `node --check` clean on both `.mjs` and `map_viewport_store.js`; `python3 -m unittest discover -s tests` → **1468 ran, OK (skipped=1), 0 failed**; `studio-browser-check` → `ok: true`, zero page/console/HTTP errors, live WebGL; `node tests/m51_responsive_matrix.mjs` → **`failures: 0`, all 7 resolutions `ok: true`** (720p→32:9), live non-zero WebGL canvas at every resolution, zero horizontal overflow. `docs/REVIEW_INBOX.md` first item marked `[x]`.
 
-**Files changed:** `frontend/modules/map_viewport_store.js`, `tests/m51_responsive_matrix.mjs`, `/home/nils/.local/share/studio-browser-check/check.mjs`, `tests/m23_level_load_wait_node_test.js`, `tests/test_m23_level_load_wait.py`, `docs/REVIEW_INBOX.md`, `AUTOPILOT_PROGRESS.md` (this entry).
+**Files changed:** `frontend/modules/map_viewport_store.js`, `tests/m51_responsive_matrix.mjs`, `$HOME/.local/share/studio-browser-check/check.mjs`, `tests/m23_level_load_wait_node_test.js`, `tests/test_m23_level_load_wait.py`, `docs/REVIEW_INBOX.md`, `AUTOPILOT_PROGRESS.md` (this entry).
 
 ## Completed this round — P1 review fix: real import/export resolution test (first unchecked `docs/REVIEW_INBOX.md` item) — `[x]`.
 
@@ -2788,7 +2788,7 @@ of this commit.
   0 failed** (baseline 1994 + 4 new); `python3 cli/release_gate_check.py`
   -> [STAGE 1 PASS] (625 tracked files); monolith guard OK (269 files,
   biggest 1211 = pre-existing cli smoke harness); required
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  `bash $AUTOPILOT/verify_full_state.sh` ->
   FULL STATE SUITE GREEN. No frontend/JS behavior changed, so no browser
   check was required. No v0.3 / M6.x work; no push/tag/release.
   Committed on `experimental`. Pre-existing dirty working-tree files
@@ -2869,7 +2869,7 @@ of this commit.
   -> [STAGE 1 PASS] (638 tracked files); monolith guard OK (274 files,
   biggest 1211 = pre-existing cli smoke harness, all new files <=450,
   spawn_parser.py shrank 849->123); required
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  `bash $AUTOPILOT/verify_full_state.sh` ->
   FULL STATE SUITE GREEN.  Note: the release archive test stages only
   `git ls-files` files, so the new modules were staged/committed before
   re-running it (the first run failed only because they were untracked
@@ -2937,7 +2937,7 @@ of this commit.
   full `python3 -m unittest discover -s tests` -> 2014 ran, OK (skipped=4),
   0 failed (baseline 2006 + 8 new); monolith guard OK (275 files, new file
   321 <=450, quest_logic_zone 147 <=214, route 361 <=362);
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE SUITE GREEN.
+  `bash $AUTOPILOT/verify_full_state.sh` -> FULL STATE SUITE GREEN.
   Note: the release archive stages only `git ls-files` files, so the new module
   must be tracked/staged before re-running it (the first attempt failed only
   because it was untracked and absent from the extracted archive); it is
@@ -3026,7 +3026,7 @@ of this commit.
   0 failed** (baseline 2014 + 4 new); monolith guard OK (282 files, biggest
   1211 = pre-existing cli smoke harness, all new files <=296, facade
   shrank 846->115); required
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  `bash $AUTOPILOT/verify_full_state.sh` ->
   FULL STATE SUITE GREEN (guard, node --check, node tests, unittest,
   release gate; the release archive test passes once the new modules are
   committed because it stages only git ls-files).
@@ -3108,7 +3108,7 @@ of this commit.
   the four retargeted wiring assertions are not coverage drops); monolith
   guard OK (285 files, biggest 1211 = pre-existing cli smoke harness, all
   new files <=344, shell shrank 805->251); required
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  `bash $AUTOPILOT/verify_full_state.sh` ->
   FULL STATE SUITE GREEN (guard, node --check, node tests, unittest,
   release gate).  No browser check was required: the refactor is pure
   module extraction with no UI/DOM/markup change.
@@ -3186,7 +3186,7 @@ of this commit.
   OK (skipped=4), 0 failed** (the 13 retargeted wiring assertions are not
   coverage drops); monolith guard OK (290 files, biggest 1211 = pre-existing
   cli smoke harness, all new files <=348, shell shrank 784->54);
-  required `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  required `bash $AUTOPILOT/verify_full_state.sh` ->
   FULL STATE SUITE GREEN (guard, node --check, node tests, unittest,
   release gate).  No browser check was required: the refactor is pure
   module extraction with no UI/DOM/markup change.
@@ -3236,7 +3236,7 @@ of this commit.
   - test_paket_an_honest_stale_state: undo-seed toast asserted in the history module (and absent from shell).
   - New tests/r1_studio_v010_split_node_test.js: shell <450/783 and no moved implementation; delegates still present; each module owns its block; index loads modules before the shell; runtime smoke of the moved history (record/coalesce, undo partial/busy/empty, jump partial toast, backend step application/state filter/sync/render, stale-selection clearing, seed only when empty) plus module API registration.
 
-  Verification: node --check clean on all touched/new JS; full unittest discover -> **2038 ran, OK (skipped=4), 0 failed**; monolith guard OK (295 files, biggest 1211 = pre-existing cli smoke harness, all new files <=190, shell 344); required `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE SUITE GREEN (guard, node --check, node tests incl. new split test, unittest, release gate).  No browser check was required: the refactor is pure module extraction with no UI/DOM/markup change.
+  Verification: node --check clean on all touched/new JS; full unittest discover -> **2038 ran, OK (skipped=4), 0 failed**; monolith guard OK (295 files, biggest 1211 = pre-existing cli smoke harness, all new files <=190, shell 344); required `bash $AUTOPILOT/verify_full_state.sh` -> FULL STATE SUITE GREEN (guard, node --check, node tests incl. new split test, unittest, release gate).  No browser check was required: the refactor is pure module extraction with no UI/DOM/markup change.
   No v0.3 / M6.x work; no push/tag/release.
   Committed on `experimental` (39e8079 code + this docs commit).  Pre-existing dirty working-tree files (backend/export_quest_gate.py, docs/REVIEW_INBOX.md, frontend/modules/map_viewport_*.js, index/quests_custom_overrides.json, projects/other_proj/project.anomaly, untracked inspector_numeric/r1_* files) were present before this milestone and are not part of this commit; frontend/index.html and tests/test_studio_history.py carried pre-existing hunks plus this round's edits and are committed together.
   Next largest (deferred, one per round):
@@ -3311,7 +3311,7 @@ of this commit.
 
   Verification: node --check clean on the touched/new JS (test and the
   restored source); new test clean 8/8 and broken 7/1 with the exact message
-  above; required `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  above; required `bash $AUTOPILOT/verify_full_state.sh` ->
   exit 0 / FULL STATE SUITE GREEN: monolith guard OK (298 files, biggest 1211
   = pre-existing cli smoke harness), node --check clean, node tests pass (the
   two "Failed to load ..." lines are intentional honest-degradation outputs
@@ -3377,7 +3377,7 @@ Behaviour proof (differential, pre/post refactor):
 - `python3 -m unittest discover -s tests` -> **2048 ran, OK (skipped=4),
   0 failed** (baseline 2043 + 5 new facade tests; the release-archive test now
   sees the new modules because they are tracked).
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> exit 0 /
+- `bash $AUTOPILOT/verify_full_state.sh` -> exit 0 /
   FULL STATE SUITE GREEN: monolith guard OK (301 files, biggest 1211 =
   pre-existing cli smoke harness), node --check clean, node tests pass,
   unittest 2048 OK, release gate green.
@@ -3454,7 +3454,7 @@ frontend next is `quest_graph_inspector_quest.js` 697 (below the ~700 threshold)
   cli smoke harness; `quest_item_bundle.py` stayed at/below its 155-line
   baseline, `export_bundle_builder.py` at its 188-line baseline, new helper
   65 lines); `python3 -m unittest discover -s tests` -> **2050 ran,
-  OK (skipped=4), 0 failed**; `bash /media/Main/autopilot-jobs/verify_full_state.sh`
+  OK (skipped=4), 0 failed**; `bash $AUTOPILOT/verify_full_state.sh`
   -> exit 0 / FULL STATE SUITE GREEN (guard, node --check, node tests,
   unittest 2050 OK, release gate green).  The Linux release-archive test
   needed the new module tracked/staged because the archive packs only
@@ -3547,7 +3547,7 @@ Behaviour proof (differential, pre/post refactor):
 Verification: `python3 -m py_compile` clean on all six Python files; new test
 file 7/7; monolith guard OK (307 files, biggest 1211 = pre-existing cli smoke
 harness; new files 60/101/220/239/264/265 lines, all under the 450 cap);
-`bash /media/Main/autopilot-jobs/verify_full_state.sh` -> exit 0 / FULL STATE
+`bash $AUTOPILOT/verify_full_state.sh` -> exit 0 / FULL STATE
 SUITE GREEN: guard OK, node --check clean, node tests pass (the two "Failed to
 load ..." lines are intentional honest-degradation outputs from existing tests,
 not failures), unittest **Ran 2057, OK (skipped=4), 0 failed** (baseline 2050
@@ -3648,7 +3648,7 @@ frontend `quest_graph_inspector_quest.js` 697 / `studio_quest_wire.js` 693
   Verification: `python3 -m py_compile` clean on the shell + three modules +
   the new test file; targeted suite 122 passed; new facade test 6/6 and the
   four wiring tests pass; required
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> exit 0 / FULL
+  `bash $AUTOPILOT/verify_full_state.sh` -> exit 0 / FULL
   STATE SUITE GREEN: monolith guard OK (310 files, biggest 1211 = pre-existing
   cli/live_engine_smoke_test.py harness), node --check clean, node tests pass
   (the two "Failed to load ..." lines are intentional honest-degradation
@@ -3677,7 +3677,7 @@ frontend `quest_graph_inspector_quest.js` 697 / `studio_quest_wire.js` 693
 - Fix: new `backend/smart_terrain_chain_meta.py` with `check_chain_meta` (wired into `validate_chains_payload` via `_check_chain_points`) and `chain_text` (keeps the normaliser total for direct callers). `_normalize_chains` now routes role/name through `chain_text`. Existing smart-name prefix behavior for string names is unchanged; string names still pass through.
 - Ratchet sizes: `smart_terrain_payload.py` 178→175, `smart_terrain_chains.py` 124→123, new `smart_terrain_chain_meta.py` 42 (<450). Monolith guard OK (311 files, biggest 1211 = pre-existing cli harness).
 - Tests: +8 focused cases in `tests/test_smart_terrain_input_validation.py` — HTTP 400-not-500 for non-string name/role, dict-mapping and dict-role forms, valid string names still generate, direct normaliser hardening. Red on the old source (verified via `git stash`: 2 failures / 4 errors), green after the fix.
-- Verified: `python3 -m unittest discover -s tests` → 2071 OK (skipped=4); `bash /media/Main/autopilot-jobs/verify_full_state.sh` → FULL STATE SUITE GREEN (monolith guard OK, node --check clean, node tests pass, unittest OK, release gate green). Commit `904324a`.
+- Verified: `python3 -m unittest discover -s tests` → 2071 OK (skipped=4); `bash $AUTOPILOT/verify_full_state.sh` → FULL STATE SUITE GREEN (monolith guard OK, node --check clean, node tests pass, unittest OK, release gate green). Commit `904324a`.
 - No UI/DOM/CSS/strings touched; no v0.3/M6.x work; no push/tag/release.
 
 
@@ -3719,7 +3719,7 @@ frontend `quest_graph_inspector_quest.js` 697 / `studio_quest_wire.js` 693
 - Verification: `python3 -m py_compile` clean on the shell + two modules
   and the test file; targeted suite (audit/bugfixes/phase16/paket-k/
   quest-modules) 125 passed before the new tests; required
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` → exit 0 /
+  `bash $AUTOPILOT/verify_full_state.sh` → exit 0 /
   FULL STATE SUITE GREEN (guard OK, node --check clean, node tests pass,
   unittest 2075 OK (skipped=4), release gate green).  The Linux
   release-archive test packs `git ls-files`, so the two new modules were
@@ -3782,7 +3782,7 @@ frontend `quest_graph_inspector_quest.js` 697 / `studio_quest_wire.js` 693
 - Ratchet sizes: facade 706 → 405; new 43/71/71/71/127/133; test 223;
   monolith guard OK (319 files, biggest 1211 = pre-existing cli harness).
 - Verification: `python3 -m py_compile` clean on the shell, six modules and
-  the test file; `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+  the test file; `bash $AUTOPILOT/verify_full_state.sh` →
   FULL STATE SUITE GREEN (guard OK, node --check clean, node tests pass,
   unittest 2087 OK (skipped=4), release gate green).  The Linux archive
   test packs `git ls-files`, so the new modules are committed for the
@@ -3859,7 +3859,7 @@ Tests / verification:
   validation at 720p–32:9; after the fixture/cache cleanup).
 - `python3 -m unittest discover -s tests` → 2088 OK (skipped=4).
 - `python3 cli/release_gate_check.py` → [STAGE 1 PASS].
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+- `bash $AUTOPILOT/verify_full_state.sh` →
   FULL STATE SUITE GREEN (guard OK, node --check clean, node tests pass,
   unittest 2088 OK, release gate green).
 - Legacy `studio-browser-check`: 0 page/console/HTTP errors, 5/6 tabs
@@ -3931,7 +3931,7 @@ before this milestone, were not modified by it, and are not in the commit.
   monolith guard OK (319 files, biggest 1211 = pre-existing cli smoke
   harness; baselined files stayed at/under their recorded sizes);
   python3 -m unittest discover -s tests -> 2095 ran, OK (skipped=4),
-  0 failed; bash /media/Main/autopilot-jobs/verify_full_state.sh ->
+  0 failed; bash $AUTOPILOT/verify_full_state.sh ->
   FULL STATE SUITE GREEN (guard, node --check, node tests, unittest 2095
   OK, release gate green).  No frontend/JS source changed.  No v0.3 /
   M6.x work started; no push/tag/release.  Committed on `experimental`.
@@ -3989,7 +3989,7 @@ before this milestone, were not modified by it, and are not in the commit.
   cli harness).
 - Verification: `python3 -m py_compile` clean on the shell, seven
   modules and the new test; `bash
-  /media/Main/autopilot-jobs/verify_full_state.sh` → FULL STATE SUITE
+  $AUTOPILOT/verify_full_state.sh` → FULL STATE SUITE
   GREEN (guard OK, node --check clean, node tests pass, unittest 2105
   OK (skipped=4), release gate green).  The Linux archive test packs
   `git ls-files`, so the new modules are committed for the extracted
@@ -4081,7 +4081,7 @@ before this milestone, were not modified by it, and are not in the commit.
   171 lines, quest_logic_save.py shrank to 315); new tests 5/5 pass;
   related suites 179 tests OK; full `python3 -m unittest discover -s tests`
   -> 2110 ran, OK (skipped=4), 0 failed; `bash
-  /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE SUITE
+  $AUTOPILOT/verify_full_state.sh` -> FULL STATE SUITE
   GREEN (guard, node --check, node tests, unittest 2110 OK, release gate
   green).  The Linux release archive packs `git ls-files`, so the new
   module is committed/staged for the extracted server to boot.  No
@@ -4150,7 +4150,7 @@ before this milestone, were not modified by it, and are not in the commit.
   file) passed before and still pass.  After the fix 6/6 pass.  Existing
   suites green: test_import_security, test_r1_settings_routes,
   test_audit_backend (48 tests OK); full unittest 2121 OK (skipped=4),
-  0 failed.  bash /media/Main/autopilot-jobs/verify_full_state.sh ->
+  0 failed.  bash $AUTOPILOT/verify_full_state.sh ->
   FULL STATE SUITE GREEN (monolith guard OK 331 files, node --check
   clean, node tests OK, unittest 2121 OK, release gate green).  The
   Linux archive test packs git ls-files, so the new module and test are
@@ -4234,7 +4234,7 @@ before this milestone, were not modified by it, and are not in the commit.
   Verification: `python3 -m py_compile` clean on the touched test;
   `node --check` clean (no JS source touched; the two temporarily mutated
   sources were restored and re-verified byte-identical via git); required
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> exit 0 /
+  `bash $AUTOPILOT/verify_full_state.sh` -> exit 0 /
   FULL STATE SUITE GREEN: monolith guard OK (331 files, biggest 1211 =
   pre-existing cli smoke harness), node --check clean, node tests pass (the
   two "Failed to load ..." lines are intentional honest-degradation outputs
@@ -4287,7 +4287,7 @@ before this milestone, were not modified by it, and are not in the commit.
       vs XML cp1251 split; traversal rejection (relative/absolute/
       gamedata-prefix escape); malformed/duplicate rejection with no writes.
 
-  Verification: bash /media/Main/autopilot-jobs/verify_full_state.sh ->
+  Verification: bash $AUTOPILOT/verify_full_state.sh ->
   FULL STATE SUITE GREEN: monolith guard OK (331 files, biggest 1211 =
   pre-existing cli harness), node --check clean, node tests pass, unittest
   Ran 2125, OK (skipped=4) (previous baseline 2122; +3 new tests),
@@ -4341,7 +4341,7 @@ the pre-fix code (false `ok=True` / partial write) and pass now; the existing
 six encoding/rollback/traversal tests still pass.
 
 Verified: `python3 -m py_compile` clean on all three touched files;
-`bash /media/Main/autopilot-jobs/verify_full_state.sh` → monolith guard OK
+`bash $AUTOPILOT/verify_full_state.sh` → monolith guard OK
 (331 files, biggest 1211 = pre-existing cli harness), node --check clean,
 node tests pass, unittest **Ran 2127, OK (skipped=4, 0 failed)** (baseline
 2125; +2 new tests, 0 regressions), release gate PASS.
@@ -4419,10 +4419,10 @@ No push, tag, or GitHub Release; no v0.3 / M6.x work.
 
   Verification: `python3 -m unittest discover -s tests` -> Ran 2133, OK
   (skipped=4, 0 failed; baseline 2129 + 4 new);
-  `python3 /media/Main/autopilot-jobs/monolith_guard.py` -> OK (333 files,
+  `python3 $AUTOPILOT/monolith_guard.py` -> OK (333 files,
   biggest 1211 = pre-existing cli harness); new modules 47/84 lines, the
   modified existing file shrank; `bash
-  /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE SUITE
+  $AUTOPILOT/verify_full_state.sh` -> FULL STATE SUITE
   GREEN (guard, node --check, node tests, unittest 2133 OK, release gate
   green).
 
@@ -4499,7 +4499,7 @@ No push, tag, or GitHub Release; no v0.3 / M6.x work.
 
   Verification: `python3 -m py_compile` clean on all touched files;
   monolith guard OK (334 files, biggest 1211 = pre-existing cli harness);
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE
+  `bash $AUTOPILOT/verify_full_state.sh` -> FULL STATE
   SUITE GREEN (guard OK, node --check clean, node tests pass, unittest
   Ran 2145 OK (skipped=4), release gate PASS).  New file must be
   `git add`ed because the Linux release-archive test packs `git ls-files`
@@ -4560,7 +4560,7 @@ Tests / verification:
   badge (before: l01_escape vs l02_garbage = NO; after: YES).
 - `node tests/m51_responsive_matrix.mjs` -> ok true, failures 0 (7/7
   resolutions, MO2 zip SUCCESS at every size, all tabs clickable).
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE
+- `bash $AUTOPILOT/verify_full_state.sh` -> FULL STATE
   SUITE GREEN (guard OK, node --check clean, node tests pass, unittest
   2149 OK, release gate PASS).
 - Legacy studio-browser-check: 0 page/console/HTTP errors, WebGL true,
@@ -4621,7 +4621,7 @@ Tests / verification:
   `test_paket_ac_align_distribute_hover.py` 11/11, Y duplicate/delete
   and AH visibility/cloner suites pass.
 - `python3 -m py_compile` clean on all touched files.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE
+- `bash $AUTOPILOT/verify_full_state.sh` -> FULL STATE
   SUITE GREEN: monolith guard OK (336 files, biggest 1211 pre-existing),
   node --check clean, node tests pass, unittest Ran 2158 OK
   (skipped=4), release gate PASS.
@@ -4684,7 +4684,7 @@ Tests / verification:
   quest/route suites green (`test_quest_logic_modules`,
   `test_m22_quest_dialog_route`, `test_r1_quest_persistence_edges`,
   `test_paket_al_honest_saves_loads`); `bash
-  /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE SUITE
+  $AUTOPILOT/verify_full_state.sh` -> FULL STATE SUITE
   GREEN (monolith guard OK 337 files, biggest 1211 pre-existing; node
   --check clean; node tests pass; unittest Ran 2176 OK, skipped=4;
   release gate PASS).
@@ -4742,7 +4742,7 @@ Tests / verification:
   placement suites 65 tests OK (input edges, numeric guards/overflow, group
   array/duplicate, placement actions, validation); full
   `python3 -m unittest discover -s tests` -> Ran 2189 OK (skipped=4),
-  0 failed; `bash /media/Main/autopilot-jobs/verify_full_state.sh` ->
+  0 failed; `bash $AUTOPILOT/verify_full_state.sh` ->
   FULL STATE SUITE GREEN (monolith guard OK 340 files, biggest 1211
   pre-existing; node --check clean; node tests pass; unittest 2189 OK;
   release gate PASS).  Ratchet: placement_object_ops 518 <= baseline 523,
@@ -4814,7 +4814,7 @@ Tests / verification:
   PASS; facade node test PASS; comparison harness 3/3 identical;
   targeted unittest 51 OK; full `python3 -m unittest discover -s tests`
   -> Ran 2195, OK (skipped=4), 0 failed;
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE
+  `bash $AUTOPILOT/verify_full_state.sh` -> FULL STATE
   SUITE GREEN (monolith guard OK 344 files, biggest 1211 pre-existing cli
   harness; node --check clean; all node tests pass; unittest 2195 OK;
   release gate PASS).  `studio-browser-check`: app boots with 0
@@ -4843,7 +4843,7 @@ Both are user-facing: the project list and the "generate spawns" action could be
 Fix (no file growth; monolith ratchet 285 -> 285):
 - `backend/project_lua.py`: `_num()` and the scale conversion now catch `OverflowError` too, so an out-of-float-range integer falls back to the same 0.0 / "not exported" path already used for NaN/inf coordinates and scales. The script is still generated and returned; `scale_not_exported`/warnings report the huge scale as before.
 
-Tests: new `tests/test_r1_project_lua_huge_number.py` (148 lines, 2 tests) reproduces both 500s before the fix and passes 2/2 after; a 296-case adversarial fuzz (huge ints ±, 1e308, NaN/±inf, numeric strings, bools, null, nested lists/dicts in every numeric field, plus non-dict/empty/corrupt states) completes with no uncaught exceptions. Targeted suites (lua generation, project input edges, autosave project field, unified project state, export service) pass; full `python3 -m unittest discover -s tests` -> **Ran 2197 OK (skipped=4)**, 0 failed; `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE GREEN** (monolith guard OK 344 files, node --check clean, all node tests pass, unittest 2197 OK, release gate PASS).
+Tests: new `tests/test_r1_project_lua_huge_number.py` (148 lines, 2 tests) reproduces both 500s before the fix and passes 2/2 after; a 296-case adversarial fuzz (huge ints ±, 1e308, NaN/±inf, numeric strings, bools, null, nested lists/dicts in every numeric field, plus non-dict/empty/corrupt states) completes with no uncaught exceptions. Targeted suites (lua generation, project input edges, autosave project field, unified project state, export service) pass; full `python3 -m unittest discover -s tests` -> **Ran 2197 OK (skipped=4)**, 0 failed; `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE SUITE GREEN** (monolith guard OK 344 files, node --check clean, all node tests pass, unittest 2197 OK, release gate PASS).
 
 ### Commit
 Code commit: `662a059` on `experimental` (fix + regression test + this
@@ -4867,7 +4867,7 @@ screenshot/vision tool; no v0.3 / M6.x work; no push/tag/release.
 
 **Browser evidence (text-only; no screenshots opened):** custom Playwright probes (`/tmp/opencode/probe_workflow_place.mjs`, `probe_ogf_handoff.mjs`, `probe_negative_place.mjs`) — toolbar placement, R/3 hotkey, OGF handoff, mode exit/re-entry, Escape, and the translate negative control all pass; 0 page/console errors. Placement payloads: `{op:"place", level:"l01_escape", section:"quest_case_01", mesh:"dynamics/equipments/quest/box_black.ogf", category:"item", x,y,z, rot_y}` and the OGF handoff `{section:"it_brain", mesh:"it_brain.ogf", ...}`. Placement persisted across server restarts (objects visible after reboot from autosave).
 
-**Verification:** `node --check` clean; new test 5/5; targeted hover 8/8, gizmo 25/25, level-load 3/3, spawn-save guard 19/19, audit_frontend 57 OK; `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> FULL STATE SUITE GREEN (monolith guard OK, node --check clean, node tests pass, unittest Ran 2197 OK / skipped=4, release gate PASS). `studio-browser-check` -> 0 page/console/HTTP errors, WebGL live, tabs 1-2 clickable; its only `ok` blocker is the known pre-existing nav-tab "element is not stable" timeout on tabs 3-6, reproduced identically with this fix stashed (baseline) and documented in earlier rounds — environmental under current load, not caused by this change. The functional placement workflow was verified by custom Playwright probes (toolbar/hotkey/OGF handoff, ghost, click, count +1, mode exit, Escape, translate negative control).
+**Verification:** `node --check` clean; new test 5/5; targeted hover 8/8, gizmo 25/25, level-load 3/3, spawn-save guard 19/19, audit_frontend 57 OK; `bash $AUTOPILOT/verify_full_state.sh` -> FULL STATE SUITE GREEN (monolith guard OK, node --check clean, node tests pass, unittest Ran 2197 OK / skipped=4, release gate PASS). `studio-browser-check` -> 0 page/console/HTTP errors, WebGL live, tabs 1-2 clickable; its only `ok` blocker is the known pre-existing nav-tab "element is not stable" timeout on tabs 3-6, reproduced identically with this fix stashed (baseline) and documented in earlier rounds — environmental under current load, not caused by this change. The functional placement workflow was verified by custom Playwright probes (toolbar/hotkey/OGF handoff, ghost, click, count +1, mode exit, Escape, translate negative control).
 
 **Ratchet:** map_viewport_state_core.js 139 = baseline 139 (no growth); new test 100 lines (tests excluded from guard); no existing file grew. No v0.3 / M6.x work; no push/tag/release; no screenshot/vision tool used (text-only). Committed on `experimental` with only the fix, the new regression test and this progress entry; the two pre-existing dirty test files (`tests/m23_map_viewport_spawn_categories_node_test.js`, `tests/test_m32_marker_category_visibility.py`) were present before this milestone and are not in the commit.
 Code commit: `1d7f029` (fix + regression test + this entry); follow-up docs commit records this hash. No push/tag/release; no v0.3 / M6.x work.
@@ -4925,7 +4925,7 @@ green: `test_autosave_service`, `test_audit_backend`, `test_bugfixes_services`,
 OK, 0 failures).
 
 Verification: `python3 -m py_compile` clean; new suite 7/7;
-`bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+`bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE SUITE
 GREEN** (monolith guard OK 345 files, biggest 1211 pre-existing; node
 --check clean; all node tests pass; unittest Ran 2205 OK, skipped=4; release
 gate PASS).  Ratchet: autosave_persistence 421 <= baseline 427 (no growth),
@@ -5007,7 +5007,7 @@ afterwards and git-clean):
 Verification: `python3 -m py_compile` clean on the touched test;
 `node --check` clean (no JS source touched); the three temporary source
 mutations were restored and re-verified byte-identical via git; required
-`bash /media/Main/autopilot-jobs/verify_full_state.sh` -> exit 0 /
+`bash $AUTOPILOT/verify_full_state.sh` -> exit 0 /
 **FULL STATE SUITE GREEN**: monolith guard OK (345 files, biggest 1211 =
 pre-existing cli smoke harness), node --check clean, node tests pass (the two
 "Failed to load ..." lines are intentional honest-degradation outputs from
@@ -5085,7 +5085,7 @@ target only if a file crosses ~700/900.
   unchanged; the new `m23_quest_wire_split_node_test.js` passes.
 
   Verification:
-  - `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+  - `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE
     SUITE GREEN**: monolith guard OK (349 files, biggest 1211 = pre-existing
     cli smoke harness), `node --check` clean (shell + 3 modules + new test),
     all node tests pass (the two "Failed to load ..." lines are intentional
@@ -5096,7 +5096,7 @@ target only if a file crosses ~700/900.
     provenance; normalizeConditionExpr("+a +b") -> "{+a +b}"; placed
     shift-range -> ["a","b","c"] primary "c"; nodeKind/isKindNode correct;
     `window.studioStore.getState` present; **0 page / console errors**.
-  - `/home/nils/.local/bin/studio-browser-check` -> 0 page/console/HTTP errors,
+  - `$HOME/.local/bin/studio-browser-check` -> 0 page/console/HTTP errors,
     live WebGL canvases, tabs 1-2 clickable; its tab 3-6 "element is not
     stable" timeouts are the known pre-existing harness issue (reproduced
     identically before this change), not caused by it.  No screenshot was
@@ -5168,10 +5168,10 @@ Workflow audited end-to-end: Tab 5 "Quests & Dialogs" → Loadscreen Tips subtab
   `m40` export workflow 22/22, `r1_world_wiring_e2e` 0 failures,
   `m51_responsive_matrix` failures 0 across 720p→32:9 (LTX + quest validation
   green, 3D World loads).
-- `/home/nils/.local/bin/studio-browser-check` -> **ok: true**, clickedTabs
+- `$HOME/.local/bin/studio-browser-check` -> **ok: true**, clickedTabs
   1-6, 0 page/console/HTTP errors (previously red: tabs 3-6 "element is not
   stable" after World; fixed by the idle render loop + lazy level load).
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE SUITE
   GREEN**: monolith guard OK (350 files, biggest 1211 pre-existing CLI harness),
   `node --check` clean, all node tests pass (the two "Failed to load ..." lines
   are intentional honest-degradation outputs), unittest 2211 OK (skipped=4),
@@ -5231,10 +5231,10 @@ split, `ed239f6` overview validation invalidation, `804f289` loadscreen tips
 - `python3 -m unittest tests.test_r1_loadscreen_tip_rename tests.test_r1_loadscreen_tip_encoding` → 13 tests OK.
 - `node tests/r1_loadscreen_tips_validation_node_test.js` → 7/7 pass;
   `node tests/m23_quest_subtab_node_test.js` → 9/9 pass.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` → **FULL STATE SUITE
+- `bash $AUTOPILOT/verify_full_state.sh` → **FULL STATE SUITE
   GREEN**: monolith guard OK (351 files, biggest 1211), `node --check` clean,
   all node tests pass, unittest 2216 OK (skipped=4), release gate PASS.
-- `/home/nils/.local/bin/studio-browser-check` → ok: true, clickedTabs 1-6,
+- `$HOME/.local/bin/studio-browser-check` → ok: true, clickedTabs 1-6,
   0 page/console/HTTP errors, live WebGL 1700x1306.
 - `node tests/r1_world_wiring_e2e.mjs` → 0 failures.
 - `node tests/m51_responsive_matrix.mjs` → **ok: true, failures: 0** across
@@ -5324,7 +5324,7 @@ so it is recorded here rather than patched.
 - `node tests/m32_collapsed_multi_edit_node_test.js` -> 12 passed, 0 failed.
 - Break 1: old 1/1 OK, new 11 passed/1 failed. Break 2: old 1/1 OK, new
   10 passed/2 failed. Source restored -> new 12/12, old 3/3 OK.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE SUITE
   GREEN**: monolith guard OK (351 files, biggest 1211 pre-existing CLI
   harness), `node --check` clean, all node tests pass (the two "Failed to
   load ..." lines are intentional honest-degradation outputs), unittest
@@ -5407,7 +5407,7 @@ No push/tag/release, no v0.3/M6.x. Committed on `experimental` as `ebdfda7`
 - `python3 -m unittest tests.test_r1_path_security_expanduser
   tests.test_r1_play_in_engine_edges tests.test_r1_settings_routes
   tests.test_m3d_settings_split` → 51 tests OK.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` → **FULL STATE SUITE
+- `bash $AUTOPILOT/verify_full_state.sh` → **FULL STATE SUITE
   GREEN**: monolith guard OK (351 files, biggest 1211), `node --check` clean,
   all node tests pass, unittest **Ran 2227 OK (skipped=4)** (previous
   2218; +9 new test methods), release gate PASS.
@@ -5511,7 +5511,7 @@ Each source was restored with `git checkout --`/`cp` and re-verified
 - `node tests/r1_placed_object_gizmo_node_test.js` -> **10/10 pass**
   (`PLACED_OBJECT_GIZMO_NODE_TESTS_PASS 10`).
 - `python3 -m unittest tests.test_placed_object_slice1 -v` -> **6 tests OK**.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE SUITE
   GREEN**: monolith guard OK (351 files, biggest 1211 pre-existing CLI
   harness), `node --check` clean, all node tests pass (the four
   "Failed to load ..." lines are intentional honest-degradation outputs from
@@ -5601,7 +5601,7 @@ Break-even: against the pre-fix `graph_persistence.py` the new suite gives
   `test_paket_m_graph_reset`, `test_r1_graph_key_identity`,
   `test_m22_quest_dialog_route`, `test_r1_autosave_nonfinite`,
   `test_m21_live_path_delegation` -> 87 tests OK, 0 failures.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE
   SUITE GREEN**: monolith guard OK (351 files, biggest 1211 pre-existing
   CLI harness), `node --check` clean, all node tests pass, unittest
   **Ran 2236 OK (skipped=4)** (previous 2229; +7 new test methods),
@@ -5705,7 +5705,7 @@ Each source was restored with `cp` and re-verified `git diff --quiet` clean;
   1 executed).
 - Targeted `tests.test_ui_polish` + `tests.test_m23_es_module_globals` ->
   **14 tests OK**.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE SUITE
   GREEN**: monolith guard OK (351 files, biggest 1211 pre-existing CLI
   harness), `node --check` clean, all node tests pass (the "Failed to load ..."
   lines are intentional honest-degradation outputs from existing tests), unittest
@@ -5793,7 +5793,7 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
 - `python3 -m py_compile backend/dialog_dxml_service.py` clean.
 - `node --check frontend/*.js frontend/modules/*.js` clean (no JS changed;
   run as part of the full gate).
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE
   SUITE GREEN**: monolith guard OK (351 files, biggest 1211 pre-existing
   CLI harness), `node --check` clean, all node tests pass (the "Failed to
   load ..." lines are intentional honest-degradation outputs from existing
@@ -5807,7 +5807,7 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
 - Committed on `experimental`: code/test commit `d71bd38`, unused-import
   cleanup `9af056c`; this docs entry follows in a docs commit.  The
   pre-existing untracked `projects/default/spawns/` was left untouched.
-- Report: `/media/Main/autopilot-jobs/reports/endless-v02-070-bughunt-r1.md`.
+- Report: `$AUTOPILOT/reports/endless-v02-070-bughunt-r1.md`.
 
 ## [2026-12-30] R1 end-to-end workflow polish 072 (Tab 5 .db0 Export & Spawn Check) — completed
 
@@ -5870,7 +5870,7 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
   requests; MO2 empty mod name shows BLOCKED with **0** pre-flight/export
   requests. `studio-browser-check` on the real repo: `ok: true`, all 6 tabs
   clickable, 0 page/console/HTTP errors, live WebGL.
-- Verification: `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+- Verification: `bash $AUTOPILOT/verify_full_state.sh` →
   **FULL STATE SUITE GREEN**: monolith guard OK (352 files, new file
   281 ≤ 450; shim 30 ≤ baseline 217; no existing source file grew),
   `node --check` clean, all node tests pass (m35 suite 9/9), unittest
@@ -5911,7 +5911,7 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
   Pre-fix the check fails (9 passed, 1 failed); post-fix 10/10 pass.
 - Verification: `node --check` clean; `node tests/m35_mo2_zip_build_node_test.js`
   → 10 passed, 0 failed, `MO2_ZIP_BUILD_NODE_TESTS_PASS 10`;
-  `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+  `bash $AUTOPILOT/verify_full_state.sh` →
   **FULL STATE SUITE GREEN** (monolith guard OK, all node tests, unittest
   **Ran 2242 OK (skipped=4)**, release gate PASS);
   `studio-browser-check` → `ok: true`, 6 tabs, 0 page/console/HTTP errors.
@@ -5924,7 +5924,7 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
 
 ## [2026-12-30] R1 release readiness (endless-v02-074-release) — completed
 
-- Ran `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+- Ran `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE
   SUITE GREEN**: monolith guard OK (352 files, biggest 1211), `node --check`
   clean, all node tests pass, unittest **Ran 2242 OK (skipped=4)**, release
   gate PASS (782 tracked files).
@@ -5937,7 +5937,7 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
 - Ran `node tests/m51_responsive_matrix.mjs` -> **ok: true, failures: 0 (7/7)**
   across 1280x720–5120x1440 (including 21:9/32:9), live WebGL, zero
   page/console/HTTP errors, no horizontal overflow.
-- Ran `/home/nils/.local/bin/studio-browser-check` -> **ok: true**, six core
+- Ran `$HOME/.local/bin/studio-browser-check` -> **ok: true**, six core
   tabs clickable, live WebGL, 0 page/console/HTTP errors.
 - Docs: refreshed stale counts in `docs/RELEASE_NOTES_v0.2.md` and
   `docs/guides/REVIEW_M5.4.md` (2216 / 774 / 4.49 MB -> 2242 / 782 / 4.50 MB)
@@ -5980,7 +5980,7 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
   network case) and the full suite (2242 ran, 1 failed, 4 skipped);
   with the source restored the full suite is 2242 OK (skipped=4).
 - Verification: `node --check` clean on the harness; full unittest
-  2242 OK (skipped=4); `bash /media/Main/autopilot-jobs/verify_full_state.sh`
+  2242 OK (skipped=4); `bash $AUTOPILOT/verify_full_state.sh`
   -> **FULL STATE SUITE GREEN** (monolith guard OK 352 files, node tests
   pass, unittest 2242 OK skipped=4, release gate PASS).
 - Ratchet: no backend/frontend source file changed or grown (subject
@@ -6029,7 +6029,7 @@ green: `test_r1_dialog_bundle_write_encoding`, `test_r1_dialog_save_encoding`,
 - New test alone after the fix: 4/4 pass.
 - Full suite: `python3 -m unittest discover -s tests` →
   **Ran 2246 OK (skipped=4)** (baseline 2242; +4 new tests, 0 regressions).
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` →
+- `bash $AUTOPILOT/verify_full_state.sh` →
   **FULL STATE SUITE GREEN** (monolith guard OK 352 files, node tests
   pass, unittest 2246 OK skipped=4, release gate PASS).
 - `python3 cli/release_gate_check.py` → `[STAGE 1 PASS]` (784 tracked
@@ -6130,7 +6130,7 @@ still works.
 - Full `python3 -m unittest discover -s tests` -> Ran 2246 OK (skipped=4),
   0 failed (same count as the pre-round baseline; the wrapper fix is not
   a new test).
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE
   SUITE GREEN**: monolith guard OK (352 files, biggest 1211 pre-existing
   CLI harness), `node --check` clean, all node tests pass (the
   "Failed to load ..." lines are the pre-existing honest-degradation
@@ -6199,7 +6199,7 @@ the new checks fail, and restoring them made them pass again).
 - Targeted: `node tests/m23_particles_panel_node_test.js` -> 22/22;
   `python3 -m unittest tests.test_r1_quest_save_nonfinite
   tests.test_paket_ak_honest_failures` -> 14 tests OK.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE
   SUITE GREEN**: monolith guard OK (352 files, biggest 1211 pre-existing
   CLI harness), `node --check` clean, all node tests pass, unittest
   2246 OK (skipped=4, same count: no new test methods, assertions and one
@@ -6265,11 +6265,11 @@ file (the old 404 / misleading-empty state could return unnoticed).
 - Targeted: `python3 -m unittest discover -s tests -p
   'test_level_geometry_cache.py'` → 17/17 OK; `r1_world_wiring_e2e` 0
   failures; particle 22/22; LTX helper 5/5.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` → **FULL STATE
+- `bash $AUTOPILOT/verify_full_state.sh` → **FULL STATE
   SUITE GREEN**: monolith guard OK (353 files, biggest 1211 pre-existing
   CLI harness), `node --check` clean, all node tests pass, unittest
   **Ran 2246 OK (skipped=4)**, release gate PASS.
-- `/home/nils/.local/bin/studio-browser-check` → ok, six tabs clickable,
+- `$HOME/.local/bin/studio-browser-check` → ok, six tabs clickable,
   0 page/console/HTTP errors.
 - `node tests/m51_responsive_matrix.mjs` → ok: true, failures: 0 (7/7)
   across 1280x720–5120x1440 (21:9/32:9 included), live WebGL, zero
@@ -6327,7 +6327,7 @@ route) as shown.  Post-fix: 4/4 pass.
 - New suite: 4/4 pass (pre-fix 2/4 fail).
 - Full `python3 -m unittest discover -s tests` -> **Ran 2250 OK
   (skipped=4)** (baseline 2246; +4 new tests, 0 regressions).
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE
   SUITE GREEN** (monolith guard OK 353 files, node --check clean, all node
   tests pass, unittest 2250 OK skipped=4, release gate PASS).
 - Ratchet: `backend/graph_persistence.py` 355 -> 355 lines (net 0; guard
@@ -6418,7 +6418,7 @@ Baseline was the pre-round 63-line file from `HEAD` (4/4 OK on the clean tree):
   **5 tests OK** (4 contract + 1 executed).
 - Full `python3 -m unittest discover -s tests` -> **Ran 2251 OK (skipped=4)**
   (previous 2250; +1 new test method).
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE SUITE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE SUITE
   GREEN**: monolith guard OK (353 files, biggest 1211 pre-existing CLI harness),
   `node --check` clean, all node tests pass, unittest 2251 OK skipped=4, release
   gate PASS.
@@ -6498,7 +6498,7 @@ collector/render assertions errored.  Post-fix: 9/9 pass.
   `test_m22_server_delegation`, `test_r1_project_lua_huge_number`.
 - Full `python3 -m unittest discover -s tests` -> **Ran 2260 OK
   (skipped=4)** (previous 2251; +9 new tests, 0 regressions).
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` -> **FULL STATE
+- `bash $AUTOPILOT/verify_full_state.sh` -> **FULL STATE
   SUITE GREEN**: monolith guard OK (355 files, biggest 1211 pre-existing
   CLI harness), `node --check` clean, all node tests pass, unittest 2260
   OK skipped=4, release gate PASS.
@@ -6576,7 +6576,7 @@ backend/foreign server; no source greps for the behaviour):
    Environment note: `/tmp` is a full 16G tmpfs (ENOSPC); the first `/tmp`
    backup failed and briefly truncated the launcher, which was restored with
    `git checkout --` and verified by sha256.  No net source change.
-   All later backups/proofs used `/media/Main/tmpverify` (roomy).
+   All later backups/proofs used `$TMPDIR` (roomy).
 
 ### Verification
 - `python3 -m py_compile tests/test_launcher_hardening.py` clean.
@@ -6584,7 +6584,7 @@ backend/foreign server; no source greps for the behaviour):
   (4 static contract + 3 executed behaviour).
 - Full `python3 -m unittest discover -s tests` -> **Ran 2263 OK
   (skipped=4)** (previous 2260; +3 new test methods, 0 regressions).
-- `TMPDIR=/media/Main/tmpverify bash /media/Main/autopilot-jobs/verify_full_state.sh`
+- `TMPDIR=$TMPDIR bash $AUTOPILOT/verify_full_state.sh`
   -> **FULL STATE SUITE GREEN**: monolith guard OK (355 files, biggest 1211
   pre-existing CLI harness), `node --check` clean, all node tests pass, unittest
   2263 OK skipped=4, release gate PASS.  (The plain run hit the full `/tmp`
@@ -6704,14 +6704,14 @@ Post-fix:
 ### Verification
 - `node --check frontend/modules/project_manager.js` clean.
 - `python3 -m py_compile` clean on the touched test file.
-- `bash /media/Main/autopilot-jobs/verify_full_state.sh` (with
-  `TMPDIR=/media/Main/tmpverify`, roomy filesystem) -> **FULL STATE SUITE
+- `bash $AUTOPILOT/verify_full_state.sh` (with
+  `TMPDIR=$TMPDIR`, roomy filesystem) -> **FULL STATE SUITE
   GREEN**: monolith guard OK (355 files, biggest 1211 pre-existing CLI
   harness), `node --check` clean, all node tests pass (the "Failed to load
   ..." lines are pre-existing honest-degradation outputs), unittest
   **Ran 2264 OK (skipped=4)** (baseline 2263; +1 new backend test method,
   0 regressions), release gate PASS.
-- `/home/nils/.local/bin/studio-browser-check` -> ok, six tabs clickable,
+- `$HOME/.local/bin/studio-browser-check` -> ok, six tabs clickable,
   0 page/console/HTTP errors (screenshots written but NOT opened; text-only
   rule respected).
 - Ratchet: `frontend/modules/project_manager.js` 403 = baseline 403 (no

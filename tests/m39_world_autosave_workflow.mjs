@@ -43,7 +43,7 @@ function restoreTree(snap) {
 const pw = await resolvePlaywrightModule();
 const chromium = pw.chromium || pw.default?.chromium;
 const exe = process.env.CHROME_PATH
-  || '/home/nils/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
+  || (process.env.HOME || '') + '/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
 
 const failures = [];
 function check(name, cond, extra) {

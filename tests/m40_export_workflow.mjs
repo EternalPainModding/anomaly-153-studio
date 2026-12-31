@@ -71,7 +71,7 @@ print("OK" if all(r in names for r in sys.argv[2:]) else "MISSING:" + ",".join(r
 const pw = await resolvePlaywrightModule();
 const chromium = pw.chromium || pw.default?.chromium;
 const exe = process.env.CHROME_PATH
-  || '/home/nils/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
+  || (process.env.HOME || '') + '/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
 
 const { proc, baseUrl } = await startStudioServer(REPO);
 await waitForServer(baseUrl);

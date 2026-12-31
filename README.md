@@ -108,7 +108,9 @@ The **latest downloadable release** above is still **`v0.1.1-alpha`**. The `expe
 
 ## Transparency (how we build & test)
 
-Anomaly Studio is **human-directed** (vanilla Anomaly 1.5.3 scope, UX, and domain rules) with a structured **AI-assisted engineering** workflow: implementation agents, independent read-only Lead Engineer audits, **1,600+** automated tests on Linux and Windows CI, and local verification against vanilla Anomaly 1.5.3.
+Anomaly Studio is **human-directed** (vanilla Anomaly 1.5.3 scope, UX, and domain rules) with a structured **AI-assisted engineering** workflow: implementation agents, independent read-only audits, **2,200+** automated tests on Linux and Windows CI, and local verification against vanilla Anomaly 1.5.3.
+
+The automation pipeline behind the project — job runner, model routing, verification gates, monolith guard and guardrails — is documented in [`docs/ENGINEERING_AUTOMATION.md`](docs/ENGINEERING_AUTOMATION.md).
 
 - **Tested on:** **Nobara Linux 44** (Fedora-based, KDE Plasma 6) with vanilla Anomaly 1.5.3 via **Proton 10-28**.
 - **Windows build:** **Experimental** — built and unit-tested in GitHub Actions; not yet verified on a physical Windows desktop by the maintainer team.
@@ -125,3 +127,5 @@ See also [`DISCLAIMER.md`](DISCLAIMER.md).
 - **Offline UI:** Three.js is vendored under `frontend/vendor/` (MIT, hashes documented there) — the editor needs no CDN at runtime.
 - **Audit:** the full Phase 1.5 audit (findings, fixes, open risks, 3D-editor usability, checklist for testing on a real installation) lives in [`docs/AUDIT.md`](docs/AUDIT.md) (source repository only).
 - **Honest status:** this is an early alpha. Some advertised modules are not part of the repository yet; those endpoints answer `FEATURE_UNAVAILABLE` instead of pretending to work. Treat foreign mods and archives as untrusted input and keep backups of your `gamedata/`, savegames, and MO2 profiles.
+- **Contributing:** see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Security:** see [`SECURITY.md`](SECURITY.md) — please report vulnerabilities privately, not in a public issue.

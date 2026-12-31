@@ -1,7 +1,7 @@
 # Anomaly Studio — Independent Code Review (`experimental`)
 
 **Date:** 2026-12-21  
-**Reviewed snapshot:** `/home/nils/Downloads/anomaly-studio-experimental/anomaly-153-studio-experimental`  
+**Reviewed snapshot:** `$HOME/Downloads/anomaly-studio-experimental/anomaly-153-studio-experimental`  
 **Relation:** Supplement to `docs/AUDIT.md` and `docs/BUG_REPORT_EXPERIMENTAL.md` (known open items are referenced and not restated in full).
 
 ## Scope and methodology

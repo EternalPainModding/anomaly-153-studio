@@ -10,7 +10,7 @@ source. Merges an exported Studio MO2 mod plus a Lua quit harness, launches
 via PortProton / umu-run / wine (optional gamescope; optional --wine-bin for
 silent Proton/Wine), and fail-closes on harness JSON + xray log.
 
-Never writes under the Studio repo, /media/SanDisk/Zona, or the source
+Never writes under the Studio repo, the forbidden game root, or the source
 Anomaly tree.
 """
 from __future__ import annotations
@@ -41,8 +41,10 @@ import settings_service  # noqa: E402
 
 ROOT = get_studio_root()
 
-DEFAULT_ANOMALY_DIR = Path("/media/SanDisk/Anomaly-1.5.3-Full.2")
-FORBIDDEN_ZONA_ROOT = Path("/media/SanDisk/Zona")
+DEFAULT_ANOMALY_DIR = Path(
+    os.environ.get("STUDIO_ANOMALY_DIR", str(Path.home() / "Anomaly-1.5.3-Full.2")))
+FORBIDDEN_ZONA_ROOT = Path(
+    os.environ.get("STUDIO_FORBIDDEN_GAME_ROOT", str(Path.home() / "Zona")))
 DEFAULT_SANDBOX_TMP = Path("/tmp/anomaly-smoke-sandbox")
 DEFAULT_SANDBOX_HOME = (
     Path.home() / ".local" / "share" / "anomaly-smoke-sandbox")

@@ -480,7 +480,7 @@ class TestCheckExtractedTree(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = self._make_tree(td, {
                 "config/studio_settings.json": json.dumps({
-                    "anomaly_path": "/home/nils/secret",
+                    "anomaly_path": "/home/user/secret",
                     "mo2_path": "", "first_run_completed": False}),
             })
             errors = []

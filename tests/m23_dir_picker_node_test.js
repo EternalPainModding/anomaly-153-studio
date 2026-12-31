@@ -149,12 +149,12 @@ check("loads without a window and exposes the factory API", async () => {
 
 function dirListing(overrides) {
   return Object.assign({
-    current_path: "/home/nils/anomaly",
-    parent_path: "/home/nils",
+    current_path: "/home/user/anomaly",
+    parent_path: "/home/user",
     roots: ["C:", "/", "/mnt/data"],
     subdirs: [
-      { name: "gamedata", path: "/home/nils/anomaly/gamedata", is_anomaly_candidate: true },
-      { name: "mods", path: "/home/nils/anomaly/mods" },
+      { name: "gamedata", path: "/home/user/anomaly/gamedata", is_anomaly_candidate: true },
+      { name: "mods", path: "/home/user/anomaly/mods" },
     ],
     truncated: false,
     total_subdirs: 2,
@@ -164,7 +164,7 @@ function dirListing(overrides) {
 check("open() builds the picker once, shows title/roots/input, reuses instance, close hides", async () => {
   const { win, doc, calls, el } = mkWindow(dirListing());
   const target = el("inpAnomalyPath");
-  target.value = "/home/nils/anomaly";
+  target.value = "/home/user/anomaly";
   const p = createStudioDirPicker({ window: win });
   assert.strictEqual(await p.open("inpAnomalyPath", "Pick S.T.A.L.K.E.R. root"), true);
   const picker = byId(doc, "v010CrossDirPickerModal");
@@ -183,12 +183,12 @@ check("open() builds the picker once, shows title/roots/input, reuses instance, 
   // Path input mirrors the target input.
   const inp = byId(doc, "inpDirPickerCurrent");
   assert.ok(inp);
-  assert.strictEqual(inp.value, "/home/nils/anomaly");
+  assert.strictEqual(inp.value, "/home/user/anomaly");
   // Subdir rows.
   const rows = doc.created.filter((e) => e.className === "dir-row-item");
   assert.strictEqual(rows.length, 2);
-  assert.strictEqual(rows[0].dataset.path, "/home/nils/anomaly/gamedata");
-  assert.strictEqual(rows[1].dataset.path, "/home/nils/anomaly/mods");
+  assert.strictEqual(rows[0].dataset.path, "/home/user/anomaly/gamedata");
+  assert.strictEqual(rows[1].dataset.path, "/home/user/anomaly/mods");
   assert.strictEqual(rows[0].children[0].textContent, "[DIR] gamedata");
   assert.strictEqual(rows[0].children[1].textContent, "[db/*.db0 detected]");
   // Reopening reuses the same picker instance (no duplicates) and re-renders.
@@ -197,7 +197,7 @@ check("open() builds the picker once, shows title/roots/input, reuses instance, 
   assert.strictEqual(byId(doc, "v010CrossDirPickerModal"), first);
   assert.strictEqual(first.style.display, "flex");
   assert.strictEqual(calls.length, 2);
-  assert.deepStrictEqual(JSON.parse(calls[0].body), { path: "/home/nils/anomaly" });
+  assert.deepStrictEqual(JSON.parse(calls[0].body), { path: "/home/user/anomaly" });
   assert.deepStrictEqual(JSON.parse(calls[1].body), { path: "" }); // re-open with no target input
   p.close();
   assert.strictEqual(first.style.display, "none");
@@ -207,17 +207,17 @@ check("clicking a subdirectory re-renders into that folder", async () => {
   let secondPath = null;
   const { win, doc, calls, el } = mkWindow((url, opts) => {
     const body = JSON.parse(opts.body);
-    if (!body.path || body.path === "/home/nils/anomaly") return dirListing();
+    if (!body.path || body.path === "/home/user/anomaly") return dirListing();
     secondPath = body.path;
-    return dirListing({ current_path: body.path, subdirs: [], roots: [], parent_path: "/home/nils" });
+    return dirListing({ current_path: body.path, subdirs: [], roots: [], parent_path: "/home/user" });
   });
   const target = el("inpX");
-  target.value = "/home/nils/anomaly";
+  target.value = "/home/user/anomaly";
   const p = createStudioDirPicker({ window: win });
   await p.open("inpX", "t");
   const row = doc.created.filter((e) => e.className === "dir-row-item")[0];
   row._listeners.click[0]();
-  assert.strictEqual(secondPath, "/home/nils/anomaly/gamedata");
+  assert.strictEqual(secondPath, "/home/user/anomaly/gamedata");
   assert.strictEqual(calls.length, 2);
 });
 
@@ -228,7 +228,7 @@ check("a drive root button re-renders that root", async () => {
     return dirListing({ current_path: rootPath, subdirs: [], parent_path: "/" });
   });
   const target = el("inpY");
-  target.value = "/home/nils/anomaly";
+  target.value = "/home/user/anomaly";
   const p = createStudioDirPicker({ window: win });
   await p.open("inpY", "t");
   const rootBtns = doc.created.filter((e) => e.className === "btn-dir-root");
@@ -243,16 +243,16 @@ check("Up One Level re-renders with parent_path", async () => {
   let upPath = null;
   const { win, doc, calls, el } = mkWindow((url, opts) => {
     upPath = JSON.parse(opts.body).path;
-    return dirListing({ current_path: upPath, subdirs: [], roots: [], parent_path: "/home/nils" });
+    return dirListing({ current_path: upPath, subdirs: [], roots: [], parent_path: "/home/user" });
   });
   const target = el("inpZ");
-  target.value = "/home/nils/anomaly";
+  target.value = "/home/user/anomaly";
   const p = createStudioDirPicker({ window: win });
   await p.open("inpZ", "t");
   const btnUp = byId(doc, "btnDirUp");
   assert.ok(btnUp);
   btnUp._listeners.click[0]();
-  assert.strictEqual(upPath, "/home/nils");
+  assert.strictEqual(upPath, "/home/user");
   assert.strictEqual(calls.length, 2);
 });
 
@@ -263,7 +263,7 @@ check("Go re-renders from the path input", async () => {
     return dirListing({ current_path: goPath, subdirs: [], roots: [], parent_path: "/" });
   });
   const target = el("inpW");
-  target.value = "/home/nils/anomaly";
+  target.value = "/home/user/anomaly";
   const p = createStudioDirPicker({ window: win });
   await p.open("inpW", "t");
   const goInp = byId(doc, "inpDirPickerCurrent");
